@@ -1722,6 +1722,79 @@ The installed greeter on crunch switches to the user before running
 the desktop entry. That entry cannot perform this handoff. Keep this
 mode out of user scripts and ordinary login until release acceptance.
 
+#### Protected greetd entry on Void Linux
+
+The optional [greetd patch](../tools/assistant_login/greetd-0.10.3.patch)
+targets the [0.10.3 source](https://git.sr.ht/~kennylevinsen/greetd/tree/0.10.3)
+used on crunch. It changes a privileged login component. Review the
+patch and the entire protected installation before any host trial.
+Keep the distribution daemon and configuration for recovery.
+
+Only the single command `/opt/sophia-assistant-login/manager` selects
+this path. Require a user login with authentication enabled, the
+`greetd` PAM service and the configured terminal `/dev/tty7`. Exclude
+the greeter and automatic login. The worker discards the greeter's
+environment for this entry and supplies the tty session type. After
+opening PAM, require the same nonroot account. The worker forks as
+usual. Its child binds its lifetime to the worker, closes descriptors
+above stderr and directly executes the fixed manager with the numeric
+UID and an empty environment. Failure ends the child. There is no
+fallback through a profile or shell. The worker retains PAM until exit.
+
+The [manager](../tools/assistant_login/login.c) verifies the UID against
+the protected account and the active local login on tty7. It checks
+the foreground terminal, starts the independent emergency guard and
+passes the input class directory to the supervisor. This trial uses the
+[Assistant key](#assistant-key) profile with Scroll Lock and local F12
+confirmation. It does not provide an external source of manager requests.
+The personal profile grants one named WM command for up to ten seconds
+per approval and no inspection. The five-minute Session opens two test
+applications. No approval survives as standing consent in this profile.
+
+For a reproducible build, use the same Sophia binaries and reviewed
+WM and display profile as the [attended kit](#attended-tty8-login-on-void-linux).
+Set `source_dir` to an empty temporary directory and `archive` to the
+[release archive](https://git.sr.ht/~kennylevinsen/greetd/archive/0.10.3.tar.gz).
+Verify the digest against the
+[Void recipe](https://github.com/void-linux/void-packages/blob/8f59ff18204/srcpkgs/greetd/template).
+Start in the Sophia checkout.
+
+```sh
+set -eu
+echo "ee5cb70e0add4ca9c9fe57e47581ab0002d44c07743fb5492469f3b570db640b  $archive" | sha256sum -c -
+tar -xzf "$archive" -C "$source_dir" --strip-components=1
+patch --batch --forward --fuzz=0 -p1 -d "$source_dir" <tools/assistant_login/greetd-0.10.3.patch
+(
+    cd "$source_dir"
+    export RUSTUP_TOOLCHAIN=1.96.1
+    cargo-slot greetd cargo fetch --locked --target x86_64-unknown-linux-gnu
+    cargo-slot greetd cargo test --offline --locked -p greetd
+    cargo-slot greetd cargo build --offline --locked --release -p greetd
+)
+cargo-slot greetd bash -ec '
+    export daemon="$CARGO_TARGET_DIR/release/greetd"
+    cargo-slot sophia python3 -IS tools/assistant_login/package.py "$1" \
+        --greetd "$daemon" --wm "$2" --profile "$3" --command "$4"
+' _ "$kit" "$wm" "$profile" "$action"
+python3 -IS tools/assistant_login/check.py "$kit/login.zip"
+```
+
+Use an uncontended greetd slot for the build and packaging. Verify both
+kit digests before staging. The generated `install` takes no arguments
+for this variant. It requires local administrator authentication and
+creates only `/opt/sophia-assistant-login`. It refuses an existing
+destination. The private config adds a session directory to tuigreet
+without remembering the trial as the user's preferred session. The
+system greeter, service, login menu and PAM policy remain unchanged.
+
+Activating this daemon requires separate release approval and a recovery
+console. Only one daemon may own tty7. The trial daemon takes
+`--config /opt/sophia-assistant-login/config.toml`. Never start it
+alongside the system service. Restore the stock daemon and its original
+config after logout. Retain the protected state for checkpoint recovery.
+The [crunch record](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#greetd-handoff-on-crunch-2026-12-21)
+distinguishes package checks from live login evidence.
+
 #### Attended tty8 login on Void Linux
 
 The optional [login manager](../tools/assistant_login/login.c) uses

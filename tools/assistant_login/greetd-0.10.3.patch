@@ -1,0 +1,71 @@
+--- a/greetd/src/session/worker.rs
++++ b/greetd/src/session/worker.rs
+@@ -97,2 +97,22 @@
+
++const SOPHIA_MANAGER: &str = "/opt/sophia-assistant-login/manager";
++
++fn sophia_entry(cmd: &[String], authenticated: bool) -> Result<bool, Error> {
++    match cmd {
++        [name] if name == SOPHIA_MANAGER && authenticated => Ok(true),
++        [name, ..] if name == SOPHIA_MANAGER => Err("invalid Sophia login".into()),
++        _ => Ok(false),
++    }
++}
++
++#[test]
++fn sophia_requires_explicit_authenticated_selection() {
++    let mut args = vec![SOPHIA_MANAGER.to_string()];
++    assert!(sophia_entry(&args, true).unwrap());
++    assert!(sophia_entry(&args, false).is_err());
++    args.push("extra".to_string());
++    assert!(sophia_entry(&args, true).is_err());
++    assert!(!sophia_entry(&["ordinary".to_string()], true).unwrap());
++}
++
+ /// The entry point for the session worker process. The session worker is
+@@ -125,2 +145,6 @@
+
++    let local_user = authenticate
++        && service == "greetd"
++        && matches!(class, SessionClass::User)
++        && matches!(&tty, TerminalMode::Terminal { path, vt: 7, .. } if path == "/dev/tty7");
+     let conv = Box::pin(SessionConv::new(sock));
+@@ -152,2 +176,9 @@
+
++    // No greeter-supplied environment enters the protected PAM session.
++    let protected = sophia_entry(&cmd, local_user)?;
++    let env = if protected {
++        vec!["XDG_SESSION_TYPE=tty".to_string()]
++    } else {
++        env
++    };
+     SessionChildToParent::Success.send(sock)?;
+@@ -226,2 +257,10 @@
+
++    let manager = if protected && !user.uid.is_root() && pam.get_user()? == user.name {
++        let path = CString::new(SOPHIA_MANAGER)?;
++        let uid = CString::new(user.uid.as_raw().to_string())?;
++        Some((path, uid, nix::unistd::getpid()))
++    } else {
++        None
++    };
++
+     // Prepare some strings in C format that we'll need.
+@@ -251,2 +290,17 @@
+
++            if let Some((path, uid, parent)) = manager {
++                if prctl(PrctlOption::SET_PDEATHSIG(libc::SIGKILL)).is_ok()
++                    && nix::unistd::getppid() == parent
++                    && unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) } == 0
++                {
++                    let empty: [&CString; 0] = [];
++                    let _ = execve(&path, &[&path, &uid], &empty);
++                }
++                unsafe { libc::_exit(1) }
++            }
++
++            if protected {
++                unsafe { libc::_exit(1) }
++            }
++
+             // Drop privileges to target user

@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--wm", required=True, type=Path)
     parser.add_argument("--profile", required=True, type=Path)
     parser.add_argument("--command", required=True)
+    parser.add_argument("--greetd", type=Path, help="patched 0.10.3 binary for the ordinary VT")
     args = parser.parse_args()
     if not os.getuid() or os.getuid() != os.geteuid():
         parser.error("prepare the kit as the intended login account")
@@ -33,14 +34,20 @@ def main():
     spec = dict(user=user.pw_name, uid=user.pw_uid, gid=user.pw_gid,
                 command=args.command, wm=str(wm),
                 wm_digest=hashlib.sha256(wm.read_bytes()).hexdigest())
+    if args.greetd:
+        spec["greetd"] = True
     args.directory.mkdir()
     package = args.directory / "login.zip"
     with tempfile.TemporaryDirectory() as temp, zipfile.ZipFile(package, "x", zipfile.ZIP_DEFLATED, compresslevel=1) as out:
         obj = Path(temp) / "binary"
         subprocess.run(["cc", "-std=c11", "-O2", "-D_FORTIFY_SOURCE=3", "-fstack-protector-strong",
                         "-fPIE", "-pie", "-Wl,-z,relro,-z,now", "-Wall", "-Wextra", "-Werror",
+                        *(["-DSOPHIA_GREETD"] if args.greetd else []),
                         src / "login.c", "-lpam_misc", "-lpam", "-lelogind", "-o", obj], check=True)
         out.write(obj, "manager")
+        if args.greetd:
+            subprocess.run(["strip", "-o", obj, args.greetd], check=True)
+            out.write(obj, "greetd")
         for name in ("sophia", "sophia-factotum", "sophia-factotum-pam", "sophia-assistant-login",
                      "sophia-assistant-action", "sophia-assistant-signer"):
             subprocess.run(["strip", "-o", obj, debug / name], check=True)
@@ -50,7 +57,8 @@ def main():
         out.writestr("spec", json.dumps(spec))
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     entry = args.directory / "install"
-    entry.write_text((src / "install").read_text().replace("KIT_SHA256", digest))
+    entry.write_text((src / "install").read_text().replace("KIT_SHA256", digest)
+                     .replace("GREETD_KIT", str(bool(args.greetd))))
     entry.chmod(0o700)
     print(f"{digest}  {package}")
 

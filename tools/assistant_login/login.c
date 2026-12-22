@@ -1,4 +1,4 @@
-// One attended login from runit's agetty on a separate VT. Never setuid.
+// Build separate entrypoints for the authenticated greetd child and agetty. Never setuid.
 #define _GNU_SOURCE
 #include <elogind/sd-login.h>
 #include <errno.h>
@@ -23,30 +23,34 @@
 #include <termios.h>
 #include <unistd.h>
 
+#ifdef SOPHIA_GREETD
+#define BASE "/opt/sophia-assistant-login"
+#define LOGIN_VT 7
+#else
 #define BASE "/opt/sophia-assistant-trial"
+#define LOGIN_VT 8
+#endif
 #define STATE BASE "/state"
 
 static bool active(void) {
     struct vt_stat state;
-    return ioctl(0, VT_GETSTATE, &state) == 0 && state.v_active == 8 &&
+    return ioctl(0, VT_GETSTATE, &state) == 0 && state.v_active == LOGIN_VT &&
            tcgetpgrp(0) == getpgrp();
 }
 
-static bool same_login(pam_handle_t *pam, const char *user, uid_t uid) {
-    const void *name;
-    const char *id = pam_getenv(pam, "XDG_SESSION_ID");
+static bool same_login(uid_t uid, const char *id) {
     char *own = NULL;
     unsigned vt;
     uid_t owner;
-    bool ok = pam_get_item(pam, PAM_USER, &name) == PAM_SUCCESS && name &&
-              !strcmp(name, user) && id && sd_pid_get_session(0, &own) >= 0 &&
-              !strcmp(id, own) && sd_session_get_uid(own, &owner) >= 0 && owner == uid &&
-              sd_session_get_vt(own, &vt) >= 0 && vt == 8 &&
+    bool ok = sd_pid_get_session(0, &own) >= 0 && (!id || !strcmp(id, own)) &&
+              sd_session_get_uid(own, &owner) >= 0 && owner == uid &&
+              sd_session_get_vt(own, &vt) >= 0 && vt == LOGIN_VT &&
               sd_session_is_active(own) > 0 && sd_session_is_remote(own) == 0 && active();
     free(own);
     return ok;
 }
 
+#ifndef SOPHIA_GREETD
 // Pin the exact event directory selected at installation. Never scan for a substitute.
 static int keyboard(void) {
     struct stat device;
@@ -56,6 +60,7 @@ static int keyboard(void) {
     snprintf(path, sizeof path, "/sys/dev/char/13:%u", minor(device.st_rdev));
     return open(path, O_PATH | O_DIRECTORY | O_CLOEXEC);
 }
+#endif
 
 static void terminate(pid_t child) {
     if (child <= 0) return;
@@ -160,6 +165,7 @@ static bool supervise(int key, const char *user, uid_t uid, gid_t gid) {
     return !sigprocmask(SIG_SETMASK, &saved, NULL) && ok;
 }
 
+#ifndef SOPHIA_GREETD
 static bool login_owner(const char *user, uid_t uid, gid_t gid, int key) {
     const struct pam_conv conv = {misc_conv, NULL};
     pam_handle_t *pam = NULL;
@@ -179,43 +185,62 @@ static bool login_owner(const char *user, uid_t uid, gid_t gid, int key) {
     credentials = true;
     CHECK(pam_open_session(pam, 0));
     session = true;
-    if (same_login(pam, user, uid)) ok = supervise(key, user, uid, gid);
+    const char *id = pam_getenv(pam, "XDG_SESSION_ID");
+    CHECK(pam_get_item(pam, PAM_USER, &name));
+    if (name && !strcmp(name, user) && id && same_login(uid, id))
+        ok = supervise(key, user, uid, gid);
 cleanup:
     if (session && pam_close_session(pam, 0) != PAM_SUCCESS) ok = false;
     if (credentials && pam_setcred(pam, PAM_DELETE_CRED) != PAM_SUCCESS) ok = false;
     return pam_end(pam, status) == PAM_SUCCESS && ok;
 }
+#endif
 
-int main(void) {
+int main(int argc, char **argv) {
     struct termios tty;
     int display, mode;
     struct stat st;
     char user[128];
-    char *inherited = NULL;
     if (getuid() || geteuid() || clearenv() || chdir(STATE) ||
         setrlimit(RLIMIT_CORE, &(struct rlimit){0, 0}) ||
-        prctl(PR_SET_DUMPABLE, 0) || close_range(3, ~0U, 0) ||
-        sd_pid_get_session(0, &inherited) != -ENODATA) return 1;
+        prctl(PR_SET_DUMPABLE, 0) || close_range(3, ~0U, 0)) return 1;
     umask(077);
     for (int i = 0; i < 3; i++)
-        if (fstat(i, &st) || !S_ISCHR(st.st_mode) || st.st_rdev != makedev(4, 8)) return 1;
+        if (fstat(i, &st) || !S_ISCHR(st.st_mode) || st.st_rdev != makedev(4, LOGIN_VT)) return 1;
     FILE *file = fopen("account", "re");
     if (!file || fscanf(file, "%127s", user) != 1 || fclose(file)) return 1;
     struct passwd *pw = getpwnam(user);
     if (!pw || !pw->pw_uid || !pw->pw_gid) return 1;
     uid_t uid = pw->pw_uid;
     gid_t gid = pw->pw_gid;
+#ifdef SOPHIA_GREETD
+    // greetd owns PAM. Match its authenticated UID, the installation and login1.
+    char expected[32];
+    snprintf(expected, sizeof expected, "%u", uid);
+    if (argc != 2 || strcmp(argv[1], expected) || !same_login(uid, NULL)) return 1;
+    int key = open("/sys/class/input", O_PATH | O_DIRECTORY | O_CLOEXEC);
+#else
+    (void)argc;
+    (void)argv;
+    char *inherited = NULL;
+    if (sd_pid_get_session(0, &inherited) != -ENODATA ||
+        ioctl(0, VT_WAITACTIVE, LOGIN_VT)) return 1;
     int key = keyboard();
-    if (key < 0 || ioctl(0, VT_WAITACTIVE, 8) || !active() ||
+#endif
+    if (key < 0 || !active() ||
         tcgetattr(0, &tty) || ioctl(0, KDGETMODE, &display) || display != KD_TEXT ||
         ioctl(0, KDGKBMODE, &mode) || tcflush(0, TCIFLUSH)) return 1;
+#ifdef SOPHIA_GREETD
+    bool ok = supervise(key, user, uid, gid);
+#else
     fprintf(stderr, "Sophia Assistant trial on tty8 for %s\n", user);
     pam_misc_conv_die_time = time(NULL) + 90;
     bool ok = login_owner(user, uid, gid, key);
+#endif
     close(key);
     if (ioctl(0, KDSETMODE, display)) ok = false;
     if (ioctl(0, KDSKBMODE, mode)) ok = false;
     if (tcsetattr(0, TCSAFLUSH, &tty)) ok = false;
-    fprintf(stderr, "Sophia trial %s. Regular login remains on tty7.\n", ok ? "ended" : "stopped");
+    fprintf(stderr, "Sophia trial %s.\n", ok ? "ended" : "stopped");
     return ok ? 0 : 1;
 }

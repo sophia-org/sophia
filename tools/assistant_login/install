@@ -7,7 +7,10 @@ import sys
 
 
 def main():
-    if len(sys.argv) != 2:
+    if GREETD_KIT:
+        if len(sys.argv) != 1:
+            raise SystemExit("Usage: install")
+    elif len(sys.argv) != 2:
         raise SystemExit("Usage: install /dev/input/by-id/KEYBOARD-event-kbd")
     package = Path(__file__).with_name("login.zip")
     digest = "KIT_SHA256"
@@ -22,10 +25,10 @@ if len(data) > 134217728 or hashlib.sha256(data).hexdigest() != sys.argv[1]:
     raise SystemExit("Invalid kit")
 with zipfile.ZipFile(io.BytesIO(data)) as kit:
     exec(compile(kit.read("install.py"), "install.py", "exec"))
-    install(kit, Path(sys.argv[2]))
+    install(kit, Path(sys.argv[2]) if len(sys.argv) == 3 else None)
 """
     raise SystemExit(subprocess.run(["/usr/bin/sudo", "--", "/usr/bin/python3", "-IS", "-c",
-                                     loader, digest, sys.argv[1]], input=data).returncode)
+                                     loader, digest, *sys.argv[1:]], input=data).returncode)
 
 
 if __name__ == "__main__":

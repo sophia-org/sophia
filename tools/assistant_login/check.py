@@ -23,17 +23,38 @@ def check():
     import runpy
     installer = runpy.run_path("/install.py")
     install = installer["install"]
-    root, service = installer["BASE"], installer["SERVICE"]
+    greetd = spec.get("greetd") is True
+    root = installer["GREETD" if greetd else "BASE"]
+    service = installer["SERVICE"]
     try:
         install(kit, Path("/dev/null"))
         raise AssertionError("accepted a path outside the keyboard directory")
     except SystemExit as error:
-        assert "keyboard" in str(error)
+        assert ("seat" if greetd else "keyboard") in str(error)
     assert not root.exists()
-    install(kit, key)
-    assert (installer["LINK"].resolve() == service and (service / "down").is_file())
-    subprocess.run(["/bin/sh", "-n", service / "run"], check=True)
+    selection_key = None if greetd else key
+    install(kit, selection_key)
     state = root / "state"
+    if greetd:
+        assert not service.exists() and not installer["LINK"].is_symlink()
+        assert not (state / "keyboard").is_symlink()
+        assert not Path("/etc/sv/greetd").exists()
+        assert not Path("/etc/pam.d/greetd").exists()
+        import tomllib
+        config = tomllib.loads((root / "config.toml").read_text())
+        assert config["terminal"]["vt"] == 7
+        assert config["default_session"]["user"] == "_greeter"
+        command = config["default_session"]["command"].split()
+        assert command[command.index("--sessions") + 1] == f"/usr/share/wayland-sessions:{root}/sessions"
+        assert "--remember-user-session" not in command
+        entry = (root / "sessions/sophia-assistant.desktop").read_text().splitlines()
+        assert [line for line in entry if line.startswith("Exec=")] == [f"Exec={root}/manager"]
+        for name in ("greetd", "manager"):
+            assert (root / name).stat().st_mode & 0o7777 == 0o700
+        assert subprocess.run([root / "manager", str(spec["uid"])], stdin=subprocess.DEVNULL).returncode == 1
+    else:
+        assert (installer["LINK"].resolve() == service and (service / "down").is_file())
+        subprocess.run(["/bin/sh", "-n", service / "run"], check=True)
     for name in ("", "assistant", "policies", "receipts"):
         assert (state / name).stat().st_mode & 0o777 == 0o700
     assert (state / "assistant/identity").stat().st_mode & 0o777 == 0o600
@@ -50,11 +71,11 @@ def check():
     subprocess.run([profile["session"], "session", "run", *profile["args"][1:], "--validate-session-args"],
                    env=env, check=True)
     try:
-        install(kit, key)
+        install(kit, selection_key)
         raise AssertionError("replaced installation")
     except SystemExit as error:
         assert "replace" in str(error)
-    print("Verified stopped service, protected provisioning, profile, refusal outside tty8 and no replacement")
+    print("Verified inert installation, protected provisioning, profile, refusal outside the VT and no replacement")
 
 
 if __name__ == "__main__":

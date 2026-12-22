@@ -25,8 +25,11 @@ runs the ordinary desktop script after the account switch. Neither
 a shell nor a 9P client can provide the [post-PAM handoff](../../sophia-operator-security.md#executing-the-supervisor-after-pam).
 The [managed route](#managed-seat-on-crunch-2026-12-21) now supports
 the owner's eligible keyboards on the authenticated seat. It needs
-a protected caller in the login manager before the account switch.
-No keyboard selection or separate VT is part of this route. Leave the
+a protected caller with a trusted source of requests. The
+[optional greetd build](#greetd-handoff-on-crunch-2026-12-21) now
+reaches the supervisor before the account switch using local review.
+The installed daemon remains unchanged. No keyboard selection or
+separate VT is part of this route. Leave the
 [old attended kit](#attended-login-kit-on-crunch-2026-12-21) inactive.
 The Assistant route permits reviewed commands and inspection only.
 The test relay and test PAM configuration cannot be installed as
@@ -180,6 +183,40 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Greetd handoff on crunch, 2026-12-21
+
+The [greetd entry](../../sophia-operator-security.md#protected-greetd-entry-on-void-linux)
+is staged under `~/.local/share/sophia-greetd.xLGgce7T/trial`.
+The launcher SHA-256 is `97ba340ce1ed51f7e0e343bfa308f97987236f816ffa1ca14f60d88cd8759f63`.
+The archive SHA-256 is `c407ceedbf11243f8e172b62525835ba1dde6de9cb6b5bd711ca65bf32517fad`.
+The archive contains the patched daemon, manager and the Sophia executables
+built at `a7d861a72`. It contains no provisioned identity.
+
+The Void recipes for greetd 0.10.3_2 and tuigreet 0.11.2_1 matched the
+downloaded upstream archives by SHA-256. The non-X11 entry without a
+wrapper produces a single command string. The patched worker accepts
+only the fixed manager path for the protected branch. Other entries
+retain the ordinary account switch. The trial uses the existing two
+output profile, a single `focus-column-prev` command and explicit local
+confirmation on each invocation. The manager supplies the seat selector.
+It does not return an instruction endpoint to an agent or grant a shell
+desktop access.
+
+Logs are under `~/.local/state/t331/t364-greetd.fKFxu7oX`. The patch
+applied without fuzz. `build.log` records all eight greetd tests passing,
+including exact selection, extra argument and unauthenticated refusals.
+`release.log` records the optimized daemon build. Rust reported two
+unreachable expressions after upstream exec calls and a lifetime warning
+in the upstream conversation helper. `sophia-build.log` records the
+incremental Sophia builds. `final.log` records both installer variants
+inside isolated namespaces, protected provisioning, profile validation,
+off-VT refusal and refusal to overwrite an installation. The greetd test
+also checked the private session entry and absence of host service edits.
+
+Host sudo required authentication. No live PAM login, privileged exec
+on a real VT, physical stop, scanout or recovery was tested. The stock
+daemon still runs. No change to t364 acceptance.
 
 ## Managed seat on crunch, 2026-12-21
 
