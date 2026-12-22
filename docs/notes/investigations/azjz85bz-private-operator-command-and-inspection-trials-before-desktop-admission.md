@@ -28,8 +28,9 @@ the owner's eligible keyboards on the authenticated seat. It needs
 a protected caller with a trusted source of requests. The
 [optional greetd build](#greetd-handoff-on-crunch-2026-12-21) now
 reaches the supervisor before the account switch using local review.
-The installed daemon remains unchanged. No keyboard selection or
-separate VT is part of this route. Leave the
+The host kit is staged in `/opt/sophia-assistant-login`. Stock greetd
+still owns tty7. No keyboard selection or separate VT is part of
+this route. Leave the
 [old attended kit](#attended-login-kit-on-crunch-2026-12-21) inactive.
 The Assistant route permits reviewed commands and inspection only.
 The test relay and test PAM configuration cannot be installed as
@@ -214,9 +215,18 @@ inside isolated namespaces, protected provisioning, profile validation,
 off-VT refusal and refusal to overwrite an installation. The greetd test
 also checked the private session entry and absence of host service edits.
 
-Host sudo required authentication. No live PAM login, privileged exec
-on a real VT, physical stop, scanout or recovery was tested. The stock
-daemon still runs. No change to t364 acceptance.
+After niltempus staged the kit on the host, `host-staged.log` recorded
+the checks at 20:18 EST. The archive and launcher match the signed
+record. In `/opt/sophia-assistant-login`, all five readable payloads
+match the archive. The external WM matches its recorded digest. For the
+four root-only executables the check covers ownership, permissions
+and size only. The configuration is 0600 and the state directory is
+0700. Their contents were inaccessible to the account.
+
+The stock daemon, runit script and greeter configuration still match
+their pre-installation hashes. The active tty7 login belonged to
+`_greeter`. No trial PAM login, privileged exec on a real VT, physical
+stop, scanout or recovery was tested. Keep t364 open.
 
 ## Managed seat on crunch, 2026-12-21
 
