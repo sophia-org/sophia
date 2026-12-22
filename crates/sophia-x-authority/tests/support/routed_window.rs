@@ -340,6 +340,295 @@ fn routed_window_drag_keeps_coordinates_and_state_local() {
     assert!(t.rx.protocol.try_recv().is_err());
 }
 
+const PRESS: InputEventKind = PointerButton {
+    button: 272,
+    pressed: true,
+};
+
+const RELEASE: InputEventKind = PointerButton {
+    button: 272,
+    pressed: false,
+};
+
+const BUTTONS: u32 = 4 | 8;
+
+/// Presses land at (12, 34) in the top-level, inside each of these children.
+impl Trial {
+    fn tree<T>(&self, change: impl FnOnce(&mut XCoreEventSelectionState) -> T) -> T {
+        let client = self.broker.registry.client_senders(self.client).unwrap();
+        let state = client.connection_state.get().unwrap();
+        change(&mut state.selections.lock().unwrap())
+    }
+
+    fn child(&self, raw: u64, parent: XResourceId, mask: u32) -> XResourceId {
+        let window = XResourceId::new(raw, 1);
+        self.tree(|s| {
+            s.register(
+                window,
+                parent,
+                Rect {
+                    x: 3,
+                    y: 5,
+                    width: 80,
+                    height: 60,
+                },
+            );
+            s.set_border_width(window, 2);
+            s.observe_mapped(window);
+            s.update(window, Some(mask), None);
+        });
+        window
+    }
+
+    fn apply(&mut self, kind: InputEventKind) -> std::result::Result<(), XWindowRefusal> {
+        let mut ticket = self.ticket(kind);
+        self.input.commit(&mut ticket, Point { x: 112., y: 34. })
+    }
+
+    fn landed(&self) -> Option<(XResourceId, i16, i16)> {
+        match self.rx.protocol.try_recv().ok()? {
+            XClientEvent::PointerButton {
+                event,
+                event_x,
+                event_y,
+                ..
+            }
+            | XClientEvent::PointerMotion {
+                event,
+                event_x,
+                event_y,
+                ..
+            } => Some((event, event_x, event_y)),
+            other => panic!("not a pointer event: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn routed_window_reaches_the_deepest_child_and_holds_it_for_the_drag() {
+    let mut t = Trial::new(6);
+    let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+    let outer = t.child(0x20_0003, t.window, 0);
+    let inner = t.child(0x20_0004, outer, BUTTONS | 1 << 8);
+    // Another top-level of this client covers the same point.
+    t.child(0x20_0005, root, BUTTONS | 1 << 6);
+    t.apply(PRESS).unwrap();
+    t.apply(PointerMotion).unwrap();
+    t.apply(RELEASE).unwrap();
+    // Two borders and two offsets: the child's origin is (10, 14).
+    assert_eq!(t.landed(), Some((inner, 2, 20)));
+    assert_eq!(t.landed(), Some((inner, -11, -14)));
+    assert_eq!(t.landed(), Some((inner, -11, -14)));
+    // Keys still go to the bound top-level.
+    t.apply(DOWN).unwrap();
+    assert!(
+        matches!(t.rx.protocol.try_recv(), Ok(XClientEvent::Key { event, .. }) if event == t.window)
+    );
+    assert_eq!(t.landed(), None);
+}
+
+#[test]
+fn routed_window_propagates_no_further_than_the_top_level() {
+    let mut t = Trial::new(6);
+    let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+    let child = t.child(0x20_0003, t.window, 0);
+    t.apply(PRESS).unwrap();
+    assert_eq!(t.landed(), Some((t.window, 12, 34)));
+    // The top-level holds the button, so a child that now selects gets nothing.
+    t.tree(|s| s.update(child, Some(BUTTONS), None));
+    t.apply(RELEASE).unwrap();
+    assert_eq!(t.landed(), Some((t.window, -1, 0)));
+
+    t.tree(|s| s.update(child, Some(0), Some(BUTTONS)));
+    assert_eq!(t.apply(PRESS), Err(Unfocused));
+    t.tree(|s| {
+        s.update(child, None, Some(0));
+        s.update(t.window, Some(0), None);
+        s.update(root, Some(BUTTONS), None);
+    });
+    assert_eq!(t.apply(PRESS), Err(Unfocused));
+    assert_eq!(t.landed(), None);
+}
+
+#[test]
+fn routed_window_refuses_a_deeper_tree_than_it_can_walk() {
+    for (depth, landed) in [(8, true), (70, false)] {
+        let mut t = Trial::new(4);
+        let mut parent = t.window;
+        for raw in 0..depth {
+            parent = t.child(0x20_0010 + raw, parent, 0);
+            t.tree(|s| {
+                s.configure_geometry(parent, Some(0), Some(0), Some(200), Some(100));
+                s.set_border_width(parent, 0);
+            });
+        }
+        assert_eq!(t.apply(PRESS).is_ok(), landed);
+        assert_eq!(t.landed().is_some(), landed);
+    }
+}
+
+#[test]
+fn routed_window_resolves_the_child_at_commit() {
+    let mut t = Trial::new(6);
+    let child = t.child(0x20_0003, t.window, BUTTONS);
+    t.tree(|s| s.update(t.window, Some(0), None));
+    let mut ticket = t.ticket(PRESS);
+    t.tree(|s| s.observe_unmapped(child));
+    assert_eq!(
+        t.input.commit(&mut ticket, Point::default()),
+        Err(Unfocused)
+    );
+    let mut ticket = t.ticket(PRESS);
+    t.tree(|s| s.observe_mapped(child));
+    // An interrupted tree change identifies no child.
+    let revision = t.tree(|s| s.applied_revision.take());
+    assert_eq!(t.apply(PRESS), Err(Unfocused));
+    t.tree(|s| s.applied_revision = revision);
+    t.input.commit(&mut ticket, Point::default()).unwrap();
+    assert_eq!(t.landed(), Some((child, 7, 27)));
+}
+
+#[test]
+fn routed_window_never_redirects_a_drag_to_a_replacement_child() {
+    for same_id in [true, false] {
+        let mut t = Trial::new(6);
+        let child = t.child(0x20_0003, t.window, BUTTONS | 1 << 8);
+        t.apply(PRESS).unwrap();
+        assert_eq!(t.landed(), Some((child, 7, 27)));
+        // Even two changes that share one revision make a new window.
+        let revision = t.tree(|s| {
+            s.remove(child);
+            s.applied_revision
+        });
+        let raw = if same_id { 0x20_0003 } else { 0x20_0004 };
+        let next = t.child(raw, t.window, BUTTONS | 1 << 8);
+        t.tree(|s| s.applied_revision = revision);
+        assert_eq!(t.apply(PointerMotion), Err(Unfocused));
+        assert_eq!(t.apply(RELEASE), Err(Unfocused));
+        // Cleanup retires the hold in silence, once.
+        t.input.release(RELEASE, 20).unwrap();
+        assert_eq!(t.input.release(RELEASE, 21), Err(Protected));
+        assert_eq!(t.landed(), None);
+        t.apply(PRESS).unwrap();
+        assert_eq!(t.landed(), Some((next, 7, 27)));
+        t.input.release(RELEASE, 22).unwrap();
+        assert_eq!(t.landed(), Some((next, 7, 27)));
+    }
+}
+
+#[test]
+fn routed_window_drag_survives_changes_that_keep_its_child() {
+    let mut t = Trial::new(6);
+    let child = t.child(0x20_0003, t.window, BUTTONS | 1 << 8);
+    let sibling = t.child(0x20_0004, t.window, 0);
+    t.tree(|s| s.observe_unmapped(sibling));
+    t.apply(PRESS).unwrap();
+    assert_eq!(t.landed(), Some((child, 7, 27)));
+    t.tree(|s| {
+        s.observe_mapped(sibling);
+        s.update(sibling, Some(BUTTONS | 1 << 6), None);
+        s.restack(sibling, None, Some(0));
+        s.configure_geometry(sibling, Some(0), Some(0), Some(200), Some(100));
+        s.update(child, Some(BUTTONS | 1 << 8 | 1 << 15), None);
+    });
+    t.apply(PointerMotion).unwrap();
+    assert_eq!(t.landed(), Some((child, -6, -7)));
+    t.tree(|s| {
+        s.remove(sibling);
+        s.configure_geometry(child, Some(20), Some(30), None, None);
+    });
+    // The child moved from (3, 5) to (20, 30), so its coordinates follow.
+    t.apply(PointerMotion).unwrap();
+    assert_eq!(t.landed(), Some((child, -23, -32)));
+    let holder = t.child(0x20_0005, t.window, 0);
+    t.tree(|s| s.reparent(child, holder, 1, 1));
+    t.apply(RELEASE).unwrap();
+    assert_eq!(t.landed(), Some((child, -9, -10)));
+    assert_eq!(t.landed(), None);
+}
+
+#[test]
+fn routed_window_ends_a_drag_when_its_child_leaves_the_top_level() {
+    let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+    for other_top_level in [false, true] {
+        let mut t = Trial::new(6);
+        let child = t.child(0x20_0003, t.window, BUTTONS | 1 << 8);
+        let other = t.child(0x20_0004, root, 0);
+        t.apply(PRESS).unwrap();
+        assert_eq!(t.landed(), Some((child, 7, 27)));
+        let parent = if other_top_level { other } else { root };
+        t.tree(|s| s.reparent(child, parent, 0, 0));
+        assert_eq!(t.apply(PointerMotion), Err(Unfocused));
+        assert_eq!(t.apply(RELEASE), Err(Unfocused));
+        t.input.release(RELEASE, 20).unwrap();
+        assert_eq!(t.input.release(RELEASE, 21), Err(Protected));
+        assert_eq!(t.landed(), None);
+        // The next press starts afresh.
+        t.apply(PRESS).unwrap();
+        assert_eq!(t.landed(), Some((t.window, 12, 34)));
+    }
+}
+
+#[test]
+fn routed_window_cleanup_releases_a_child_after_its_tree_changed() {
+    let mut t = Trial::new(6);
+    let child = t.child(0x20_0003, t.window, BUTTONS);
+    t.apply(PRESS).unwrap();
+    assert_eq!(t.landed(), Some((child, 7, 27)));
+    t.child(0x20_0004, t.window, BUTTONS);
+    t.tree(|s| s.configure_geometry(child, Some(4), Some(6), None, None));
+    t.broker.routed_input_sender().set_synthetic_admitted(false);
+    t.input.release(RELEASE, 20).unwrap();
+    assert_eq!(t.landed(), Some((child, 6, 26)));
+    assert_eq!(t.input.release(RELEASE, 21), Err(Protected));
+    assert_eq!(t.landed(), None);
+    // Records go with their windows; issued numbers never return.
+    t.tree(|s| {
+        let (records, issued) = (s.windows.len(), s.instances);
+        for _ in 0..3 {
+            s.remove(child);
+            s.register(child, t.window, Rect::default());
+        }
+        assert_eq!((s.windows.len(), s.instances), (records, issued + 3));
+        assert_eq!(s.windows[&child].instance, s.instances);
+    });
+}
+
+#[test]
+fn routed_window_refuses_a_child_under_a_grab_or_without_the_release() {
+    let mut t = Trial::new(6);
+    let child = t.child(0x20_0003, t.window, 4);
+    t.apply(PRESS).unwrap();
+    assert_eq!(t.landed(), Some((child, 7, 27)));
+    assert_eq!(t.apply(RELEASE), Err(Unfocused));
+    t.input.release(RELEASE, 20).unwrap();
+    assert_eq!(t.landed(), None);
+    let ns = admitted(t.client).namespace.id;
+    t.broker
+        .registry
+        .input_authority
+        .lock()
+        .unwrap()
+        .grab_button(
+            ns,
+            crate::XPassiveInputGrab {
+                owner: t.client.raw(),
+                window: child,
+                detail: 3,
+                modifiers: 4,
+                owner_events: false,
+                pointer_mode: 1,
+                keyboard_mode: 1,
+                event_mask: 4,
+                xi_event_mask: [0; 8],
+                xi_event_mask_words: 0,
+            },
+        )
+        .unwrap();
+    assert_eq!(t.apply(PRESS), Err(Unfocused));
+    assert_eq!(t.landed(), None);
+}
+
 fn window_event_request(
     kind: sophia_protocol::InputEventKind,
     global: (f64, f64),

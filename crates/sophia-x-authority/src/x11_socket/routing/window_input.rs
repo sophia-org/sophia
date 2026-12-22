@@ -43,6 +43,19 @@ pub struct XWindowInput {
     held: BTreeMap<u32, (ProtocolSlot, RoutedInputRequest)>,
     buttons: u16,
     pointer: Option<RoutedInputRequest>,
+    /// Where the first held button went. All pointer input follows it there.
+    press: Option<PointerPlace>,
+}
+
+/// A window at or below the bound top-level, on the bound connection.
+#[derive(Clone, Copy)]
+struct PointerPlace {
+    window: XResourceId,
+    /// Offset of its origin from the top-level's.
+    origin: (i32, i32),
+    /// The child's creation, since X may reuse its id. None for the top-level,
+    /// whose identity is the bound route.
+    instance: Option<u64>,
 }
 
 impl XWindowIngress {
@@ -82,6 +95,7 @@ impl XWindowIngress {
             held: BTreeMap::new(),
             buttons: 0,
             pointer: None,
+            press: None,
         })
     }
 }
@@ -205,9 +219,82 @@ impl XWindowInput {
         self.send(request, None)
     }
 
+    /// A registered window under the bound top-level, where it is now.
+    fn child(
+        &self,
+        selections: &XCoreEventSelectionState,
+        window: XResourceId,
+    ) -> Option<PointerPlace> {
+        let top = self.row.window;
+        // An interrupted change leaves the tree unreliable.
+        selections.applied_revision?;
+        let instance = selections.windows.get(&window)?.instance;
+        if instance == 0 || !selections.ancestors(window).contains(&top) {
+            return None;
+        }
+        let (from, to) = (
+            selections.root_origin(top)?,
+            selections.root_origin(window)?,
+        );
+        Some(PointerPlace {
+            window,
+            origin: (to.0 - from.0, to.1 - from.1),
+            instance: Some(instance),
+        })
+    }
+
+    /// Core X delivery inside the bound top-level: the deepest mapped child at
+    /// the point, then up to the first window that selects the event. A held
+    /// button captures. None means its child was replaced or left the top-level.
+    fn place(
+        &self,
+        selections: &XCoreEventSelectionState,
+        r: &RoutedInputRequest,
+        mask: u32,
+    ) -> Result<Option<PointerPlace>> {
+        let top = self.row.window;
+        let whole = PointerPlace {
+            window: top,
+            origin: (0, 0),
+            instance: None,
+        };
+        if matches!(r.kind, InputEventKind::Key { .. }) {
+            return Ok(Some(whole));
+        }
+        if let Some(press) = self.press {
+            return Ok(if press.instance.is_none() {
+                Some(press)
+            } else {
+                self.child(selections, press.window)
+                    .filter(|now| now.instance == press.instance)
+            });
+        }
+        let x = coordinate(r.local_position.x).ok_or(Protected)?;
+        let y = coordinate(r.local_position.y).ok_or(Protected)?;
+        if !selections.surface_contains(top, x, y) {
+            return Ok(Some(whole));
+        }
+        let mut window = selections.pointer_event_target(top, x, y);
+        // The same bound as the descent. A longer chain refuses.
+        for _ in 0..64 {
+            if window == top {
+                return Ok(Some(whole));
+            }
+            let selection = selections.windows.get(&window).copied().unwrap_or_default();
+            if selection.mask & mask != 0 {
+                return self.child(selections, window).ok_or(Unfocused).map(Some);
+            }
+            if selection.do_not_propagate_mask & mask != 0 {
+                return Err(Unfocused);
+            }
+            window = selections.parent(window).ok_or(Unfocused)?;
+        }
+        Err(Unfocused)
+    }
+
     fn send(&mut self, r: RoutedInputRequest, admission: Option<(u64, Instant)>) -> Result<()> {
         use InputEventKind::{Key, PointerButton, PointerMotion};
-        let (event, mask) = window_event(self.row.window, &r, self.buttons).ok_or(Protected)?;
+        let (mut event, mask) = window_event(self.row.window, &r, self.buttons).ok_or(Protected)?;
         let control = match r.kind {
             // shortcut: accept only unmodified letters, numbers and space in the
             // isolated trial until target-local XKB state is available.
@@ -230,6 +317,17 @@ impl XWindowInput {
             || !Arc::ptr_eq(&client.connection_state, &self.connection)
         {
             return Err(Gone);
+        }
+        let connection = self.connection.get().ok_or(Gone)?;
+        let selections = connection.selections.try_lock().map_err(|_| Busy)?;
+        let place = self.place(&selections, &r, mask)?;
+        if let Some(place) = place.filter(|p| p.window != self.row.window) {
+            let mut inside = r.clone();
+            inside.local_position.x -= f64::from(place.origin.0);
+            inside.local_position.y -= f64::from(place.origin.1);
+            event = window_event(place.window, &inside, self.buttons)
+                .ok_or(Protected)?
+                .0;
         }
         let protocol = &client.protocol;
         let mut output = X11ProtocolEvent::untracked(event);
@@ -275,17 +373,17 @@ impl XWindowInput {
                 return Err(Unfocused);
             }
         }
-        let connection = self.connection.get().ok_or(Gone)?;
-        let selections = connection.selections.try_lock().map_err(|_| Busy)?;
         let window = self.row.window;
-        let selected = selections.is_viewable(window)
-            && selections.windows.get(&window).is_some_and(|s| {
-                if release.is_some() {
-                    s.mask & mask == mask
-                } else {
-                    s.mask & mask != 0
-                }
-            });
+        let selected = place.is_some_and(|place| {
+            selections.is_viewable(place.window)
+                && selections.windows.get(&place.window).is_some_and(|s| {
+                    if release.is_some() {
+                        s.mask & mask == mask
+                    } else {
+                        s.mask & mask != 0
+                    }
+                })
+        });
         if let Some((epoch, deadline)) = admission {
             if !selected
                 || (matches!(r.kind, Key { .. })
@@ -322,6 +420,11 @@ impl XWindowInput {
             && let XClientEvent::PointerButton { button, .. } = event
         {
             self.buttons ^= 1 << (button + 7);
+            self.press = if self.buttons == 0 {
+                None
+            } else {
+                self.press.or(place)
+            };
         }
         if matches!(r.kind, PointerButton { .. } | PointerMotion) {
             self.pointer = Some(r);

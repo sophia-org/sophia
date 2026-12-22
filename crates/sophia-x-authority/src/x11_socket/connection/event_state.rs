@@ -143,6 +143,9 @@ pub(crate) enum XKeyDelivery {
 struct XCoreWindowEventSelection {
     mask: u32,
     do_not_propagate_mask: u32,
+    /// Which creation of this id the record describes. Never reused by this
+    /// connection. Zero until the window is registered.
+    instance: u64,
 }
 
 #[cfg(unix)]
@@ -180,6 +183,8 @@ struct XCoreMapTransition {
 struct XCoreEventSelectionState {
     // None is an interrupted/exhausted mutation, never a clear selection.
     applied_revision: Option<u64>,
+    // The last window instance issued.
+    instances: u64,
     // Bound only by private connection setup; ordinary clients do not use it.
     #[cfg_attr(not(test), allow(dead_code))]
     private_origin: Option<PrivateAppliedSelectionOrigin>,
@@ -201,6 +206,7 @@ impl Default for XCoreEventSelectionState {
     fn default() -> Self {
         Self {
             applied_revision: Some(1),
+            instances: 0,
             private_origin: None,
             xkb_state_details: 0,
             windows: BTreeMap::new(),
@@ -297,6 +303,8 @@ impl XCoreEventSelectionState {
 
     fn register(&mut self, window: XResourceId, parent: XResourceId, geometry: Rect) {
         let revision = self.begin_applied_mutation();
+        self.instances += 1;
+        self.windows.entry(window).or_default().instance = self.instances;
         self.parents.insert(window, parent);
         self.geometries.insert(window, geometry);
         self.stacking.retain(|candidate| *candidate != window);
