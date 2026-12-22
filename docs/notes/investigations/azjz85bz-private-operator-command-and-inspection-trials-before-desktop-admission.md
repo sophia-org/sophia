@@ -38,7 +38,8 @@ window's geometry. The [latest kit](#initial-x11-backgrounds-on-crunch-2026-12-2
 also includes the mapped background in the first software frame.
 [Repeated operation and independent enrollment](#repeated-operation-and-enrollment-on-crunch-2026-12-22)
 keep one running application for up to five cycles. Each disposable
-client can retain approved identities across launches.
+client can retain approved identities across launches. Both clients
+[used those identities for development](#enrolled-development-on-crunch-2026-12-22).
 
 The [two-agent restart](#two-agent-restart-on-crunch-2026-12-21)
 now removes Writer with a command pending. Both streams closed and
@@ -248,6 +249,31 @@ The console, display indicator and input remain simulated. Each
 invocation uses a fresh key and isolated temporary custody. There is
 no unattended extension of an expired lease or registration on the
 installed personal desktop.
+
+## Enrolled development on crunch, 2026-12-22
+
+Codex and Claude used their separate disposable registrations to
+diagnose and verify [the late-child fix](id869143-x11-drawable-readback-and-an-operator-capture-path.md#t368).
+Each client inspected a running X11 application, applied synthetic
+clicks and examined independently approved captures. Edits and builds
+ran outside the desktop grant. Both used the scroller layout.
+
+Codex's 40 by 20 child had zero background pixels on map and only
+25 ink pixels on the next click. The fix showed all 800 pixels on
+map, then 775 background and 25 ink. No parent repaint was needed.
+The independent application checked a larger child against Xvfb.
+Both registrations were revoked and no role keys remained.
+
+Under `~/.local/state/t331/t364-late.9IXtJGWN`, see `use.py`,
+`before.log`, `after.log`, `final.log` and `cleanup.log`. The first
+and final kit hashes are in `first.sha256` and `installed.sha256`.
+The wire regression failed before the fix and passed after it. The
+wire suite passed 656 cases with one ignored. All ten installed
+application tests passed on the final kit. The repository gate passed
+(`full.log`). Reproduce the child case with
+[the application suite](../../../tools/tests/x11_application_test.py)
+and the three kit variables in its header. These checks used scripted
+approvals, software composition and private desktops.
 
 ## Repeated operation and enrollment on crunch, 2026-12-22
 

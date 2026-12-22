@@ -180,6 +180,32 @@ at map time with stacking and clipping intact. Verify an untouched
 child, then one with a partial draw, without requiring a parent redraw
 or overwriting a newer client presentation.
 
+On crunch on 2026-12-22, `f088a09f7` published one update on
+MapWindow or MapSubwindows. It composites only newly visible painted
+areas onto the most recent software frame. It preserves clipping,
+higher siblings and newer client pixels outside the child. It waits
+for the first client frame. If the latest frame is a DMA-BUF, or the
+software snapshot no longer matches the generation or size, a later
+client draw is still needed.
+
+The [installed development exercise](azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#enrolled-development-on-crunch-2026-12-22)
+checked composed pixels. On the first build Claude's independent Xlib
+program matched Xvfb for a clipped grandchild, remapping a subtree,
+stacking beneath a sibling, a tiled background, ParentRelative and
+None. An untouched child had all 4,800 expected pixels. A partial draw
+left 4,775 background and 25 foreground pixels. Three trials of a late
+map over a newer CPU Present preserved that frame outside the child.
+Allow a presentation turn before sampling a newly submitted Present.
+
+Evidence under `~/.local/state/t331/t368-late-child-0UjzNy` includes
+`run1.txt`, `run2-present.txt`, `run3-fixed.txt`, `run4-present-idle.txt`
+and `kit-after.txt`. The final build also records density changes and
+propagates publication failure. The wire regression checks the GPU
+skip with a descriptor. No live GPU overlays were tested. Clearing
+stale pixels on unmap, destroy or move, raising windows, child borders
+and preserving children across a subsequent client Present are separate
+issues. The MapSubwindows interiors matched despite the border difference.
+
 ### t369
 
 A WM resize from 1278 to 638 pixels wide sent no new exposure and a
