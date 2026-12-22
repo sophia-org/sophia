@@ -2442,7 +2442,9 @@ and lock epoch under which authentication began.
 
 Keep the opaque fill on every physical head. The activity line names the
 human device, input and frame authority and Pause to stop. Use only the
-built-in lock cover without provider images. The [lock proof](../crates/sophia-engine/src/session_lock.rs)
+built-in lock cover without provider images. The [lock provider](sophia-lock-files.md)
+has no access to this line or to remote control.
+The [lock proof](../crates/sophia-engine/src/session_lock.rs)
 accepts the fill with one opaque bar and one line, all on this output
 and lock epoch. Ordinary notices cannot serve as lock content. During
 repaint the old fill still proves privacy. Wait separately for the

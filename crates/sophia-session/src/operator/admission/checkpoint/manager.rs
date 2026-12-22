@@ -165,11 +165,6 @@ fn launch(
 }
 
 impl AssistantLogin {
-    #[cfg(test)]
-    pub(crate) fn with_test_seat(manager: OwnedFd, seat: Command) -> io::Result<()> {
-        launch(manager, |_| Ok(seat))
-    }
-
     fn run_managed(
         self,
         command: Command,
