@@ -42,6 +42,9 @@ fn login_parent() {
             "TEST_MANAGER_LOSS",
             "1",
             "--setenv",
+            "TEST_SKIP_ENROLLMENT",
+            &std::env::var("TEST_SKIP_ENROLLMENT").unwrap(),
+            "--setenv",
             "TEST_BUTTON",
             &std::env::var("TEST_BUTTON").unwrap(),
             "--setenv",
@@ -97,7 +100,12 @@ fn run_manager(button: bool, action: bool) {
     chosen["consent"] = serde_json::json!("AlwaysAllowWhileUnlocked");
     let _selection = selection::stored(&serde_json::to_vec(&chosen).unwrap());
     let keyboard = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
-    for mode in ["--create", "--resume"] {
+    let resume = if button {
+        "--resume-pending"
+    } else {
+        "--resume"
+    };
+    for mode in ["--create", resume] {
         let module = module_path!().split_once("::").unwrap().1;
         let mut parent = Command::new("/test");
         parent.args([
@@ -106,6 +114,14 @@ fn run_manager(button: bool, action: bool) {
             &format!("{module}::login_parent"),
             "--nocapture",
         ]);
+        parent.env(
+            "TEST_SKIP_ENROLLMENT",
+            if action && mode == "--create" {
+                "1"
+            } else {
+                "0"
+            },
+        );
         parent.env("TEST_BUTTON", if button { "1" } else { "0" });
         parent.env("TEST_ACTION", if action { "1" } else { "0" });
         parent.env("TEST_MASKED", "1");
@@ -125,9 +141,6 @@ fn run_manager(button: bool, action: bool) {
         if button {
             supervisor.join().unwrap().unwrap();
             assert!(File::open("/tmp/assistant/identity").is_ok());
-            if action {
-                return;
-            }
             continue;
         }
         use rustix::event::{PollFd, PollFlags, Timespec, poll};

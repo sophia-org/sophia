@@ -275,6 +275,11 @@ fn registered_session() {
     .unwrap();
     owner::review::pin_handoff(&mut seat);
     assert!(!std::path::Path::new("/tmp/assistant").exists());
+    if std::env::var("TEST_SKIP_ENROLLMENT").as_deref() == Ok("1") {
+        assert!(!resumed);
+        seat.finish_session().unwrap();
+        return;
+    }
     let mut display = TrialDisplay::new();
     let lock = SessionLockState::new();
     let mut catalog = restart::catalog();
@@ -283,7 +288,7 @@ fn registered_session() {
     }
     let deadline = Instant::now() + Duration::from_secs(8);
     let mut gestures = 0;
-    let mut standing = !resumed;
+    let mut standing = !resumed || std::env::var("TEST_ACTION").as_deref() == Ok("1");
     let mut confirmed = false;
     let button = std::env::var("TEST_BUTTON").as_deref() == Ok("1");
     owner::review::check_button_routing(&mut seat, button);

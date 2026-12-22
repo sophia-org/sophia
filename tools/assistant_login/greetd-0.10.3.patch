@@ -1,20 +1,55 @@
 --- a/greetd/src/session/worker.rs
 +++ b/greetd/src/session/worker.rs
-@@ -97,2 +97,22 @@
+@@ -97,2 +97,57 @@
 
-+const SOPHIA_MANAGER: &str = "/opt/sophia-assistant-login/manager";
++// Bind the ordinary entry at build time. Never resolve the greeter's command as root.
++const DESKTOP: Option<&str> = option_env!("SOPHIA_DESKTOP_ENTRY");
++const SOPHIA_MANAGER: &str = if DESKTOP.is_some() {
++    "/opt/sophia-assistant-desktop/manager"
++} else {
++    "/opt/sophia-assistant-login/manager"
++};
++
++#[derive(Deserialize)]
++struct DesktopRegistration {
++    owner: u32,
++    expires_unix: u64,
++}
++
++impl DesktopRegistration {
++    fn allows(&self, uid: u32, now: u64) -> bool {
++        uid != 0 && self.owner == uid && now < self.expires_unix
++    }
++}
++
++fn registered(uid: u32) -> bool {
++    use std::time::{SystemTime, UNIX_EPOCH};
++    let path = "/opt/sophia-assistant-desktop/state/selection";
++    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else { return false };
++    std::fs::read(path).ok()
++        .and_then(|b| serde_json::from_slice::<DesktopRegistration>(&b).ok())
++        .is_some_and(|selection| selection.allows(uid, now.as_secs()))
++}
 +
 +fn sophia_entry(cmd: &[String], authenticated: bool) -> Result<bool, Error> {
++    let entry = DESKTOP.unwrap_or(SOPHIA_MANAGER);
 +    match cmd {
-+        [name] if name == SOPHIA_MANAGER && authenticated => Ok(true),
-+        [name, ..] if name == SOPHIA_MANAGER => Err("invalid Sophia login".into()),
++        [name] if name == entry && authenticated => Ok(true),
++        [name, ..] if name == entry => Err("invalid Sophia login".into()),
 +        _ => Ok(false),
 +    }
 +}
 +
 +#[test]
 +fn sophia_requires_explicit_authenticated_selection() {
-+    let mut args = vec![SOPHIA_MANAGER.to_string()];
++    let registration = DesktopRegistration { owner: 42, expires_unix: 100 };
++    assert!(registration.allows(42, 99));
++    assert!(!registration.allows(42, 100));
++    assert!(!registration.allows(43, 99));
++    let mut args = vec![DESKTOP.unwrap_or(SOPHIA_MANAGER).to_string()];
++    if DESKTOP.is_some() {
++        assert!(!sophia_entry(&[SOPHIA_MANAGER.to_string()], true).unwrap());
++    }
 +    assert!(sophia_entry(&args, true).unwrap());
 +    assert!(sophia_entry(&args, false).is_err());
 +    args.push("extra".to_string());
@@ -23,24 +58,30 @@
 +}
 +
  /// The entry point for the session worker process. The session worker is
-@@ -125,2 +145,6 @@
+@@ -125,2 +180,6 @@
 
 +    let local_user = authenticate
 +        && service == "greetd"
 +        && matches!(class, SessionClass::User)
 +        && matches!(&tty, TerminalMode::Terminal { path, vt: 7, .. } if path == "/dev/tty7");
      let conv = Box::pin(SessionConv::new(sock));
-@@ -152,2 +176,9 @@
+@@ -152,2 +211,4 @@
 
 +    // No greeter-supplied environment enters the protected PAM session.
-+    let protected = sophia_entry(&cmd, local_user)?;
++    let selected = sophia_entry(&cmd, local_user)?;
+     SessionChildToParent::Success.send(sock)?;
+@@ -165,2 +226,10 @@
+
++    let protected = selected && (DESKTOP.is_none() || registered(user.uid.as_raw()));
 +    let env = if protected {
-+        vec!["XDG_SESSION_TYPE=tty".to_string()]
++        let kind = if DESKTOP.is_some() { "x11" } else { "tty" };
++        vec![format!("XDG_SESSION_TYPE={}", kind)]
 +    } else {
 +        env
 +    };
-     SessionChildToParent::Success.send(sock)?;
-@@ -226,2 +257,10 @@
++
+     // Make this process a session leader.
+@@ -226,2 +295,10 @@
 
 +    let manager = if protected && !user.uid.is_root() && pam.get_user()? == user.name {
 +        let path = CString::new(SOPHIA_MANAGER)?;
@@ -51,7 +92,7 @@
 +    };
 +
      // Prepare some strings in C format that we'll need.
-@@ -251,2 +290,17 @@
+@@ -251,2 +328,17 @@
 
 +            if let Some((path, uid, parent)) = manager {
 +                if prctl(PrctlOption::SET_PDEATHSIG(libc::SIGKILL)).is_ok()

@@ -12,6 +12,7 @@ pub enum AssistantStartup {
     Create(File),
     Resume,
     Reselect(File),
+    ResumePending(File),
 }
 
 pub struct AssistantSupervisor {
@@ -49,6 +50,9 @@ impl Installation {
         let startup = match mode {
             "--create" => AssistantStartup::Create(open("selection", OFlags::empty())?),
             "--resume" => AssistantStartup::Resume,
+            "--resume-pending" => {
+                AssistantStartup::ResumePending(open("selection", OFlags::empty())?)
+            }
             "--reselect" => AssistantStartup::Reselect(open("selection", OFlags::empty())?),
             _ => return Err(denied()),
         };
@@ -212,6 +216,7 @@ impl AssistantSupervisor {
             AssistantStartup::Create(file) => (1, Some(file)),
             AssistantStartup::Resume => (2, None),
             AssistantStartup::Reselect(file) => (3, Some(file)),
+            AssistantStartup::ResumePending(file) => (4, Some(file)),
         };
         protected_pair(&self.store, &policies)?;
         protected_pair(&self.store, &receipts)?;

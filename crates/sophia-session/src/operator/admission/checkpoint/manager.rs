@@ -97,7 +97,7 @@ fn launch(
     let ([profile, policies, receipts, keyboard], mode) =
         packet(&manager, &peer, deadline, b"SOPHLM01")?;
     let (signer, selection) = match mode {
-        1 | 3 => {
+        1 | 3 | 4 => {
             let ([signer, selection], tag) = packet(&manager, &peer, deadline, b"SOPHLS01")?;
             if tag != mode {
                 return Err(denied());
@@ -148,7 +148,15 @@ fn launch(
     } else {
         scope.resume(&policies, &receipts)?
     };
-    if let Some(selection) = selection {
+    // An owner can log out without enrolling. Never use the initial
+    // selection to replace an enrollment, withdrawal or retired key.
+    let pending = if mode == 4 {
+        let snapshot = custodian.restored_snapshot()?;
+        snapshot.records.is_empty() && snapshot.retired.is_empty()
+    } else {
+        true
+    };
+    if pending && let Some(selection) = selection {
         custodian.select_assistant(selection)?;
     }
     custodian.assistant_button = button.is_some();

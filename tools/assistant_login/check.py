@@ -17,6 +17,11 @@ def check():
     wm = Path(spec["wm"])
     wm.parent.mkdir(parents=True)
     shutil.copy("/policy", wm)
+    if "agent" in spec:
+        # Host root is unmapped here. Recreate the protected file as namespace root.
+        agent = Path(spec["agent"])
+        agent.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy("/agent", agent)
     key = Path("/dev/input/by-id/test-event-kbd")
     key.parent.mkdir(parents=True)
     key.symlink_to("/dev/null")
@@ -24,7 +29,8 @@ def check():
     installer = runpy.run_path("/install.py")
     install = installer["install"]
     greetd = spec.get("greetd") is True
-    root = installer["GREETD" if greetd else "BASE"]
+    desktop = "entry" in spec
+    root = installer["DESKTOP" if desktop else "GREETD" if greetd else "BASE"]
     service = installer["SERVICE"]
     try:
         install(kit, Path("/dev/null"))
@@ -40,15 +46,19 @@ def check():
         assert not (state / "keyboard").is_symlink()
         assert not Path("/etc/sv/greetd").exists()
         assert not Path("/etc/pam.d/greetd").exists()
-        import tomllib
-        config = tomllib.loads((root / "config.toml").read_text())
-        assert config["terminal"]["vt"] == 7
-        assert config["default_session"]["user"] == "_greeter"
-        command = config["default_session"]["command"].split()
-        assert command[command.index("--sessions") + 1] == f"/usr/share/wayland-sessions:{root}/sessions"
-        assert "--remember-user-session" not in command
-        entry = (root / "sessions/sophia-assistant.desktop").read_text().splitlines()
-        assert [line for line in entry if line.startswith("Exec=")] == [f"Exec={root}/manager"]
+        if desktop:
+            assert not (root / "sessions").exists() and not (root / "config.toml").exists()
+            assert (root / "core.kdl").read_bytes() == kit.read("core.kdl")
+        else:
+            import tomllib
+            config = tomllib.loads((root / "config.toml").read_text())
+            assert config["terminal"]["vt"] == 7
+            assert config["default_session"]["user"] == "_greeter"
+            command = config["default_session"]["command"].split()
+            assert command[command.index("--sessions") + 1] == f"/usr/share/wayland-sessions:{root}/sessions"
+            assert "--remember-user-session" not in command
+            entry = (root / "sessions/sophia-assistant.desktop").read_text().splitlines()
+            assert [line for line in entry if line.startswith("Exec=")] == [f"Exec={root}/manager"]
         for name in ("greetd", "manager"):
             assert (root / name).stat().st_mode & 0o7777 == 0o700
         assert subprocess.run([root / "manager", str(spec["uid"])], stdin=subprocess.DEVNULL).returncode == 1
@@ -61,11 +71,20 @@ def check():
     assert not (state / "started").exists()
     assert subprocess.run([root / "manager"], stdin=subprocess.DEVNULL).returncode == 1
     selection = json.loads((state / "selection").read_bytes())
-    assert selection["commands"] == [spec["command"]] and not selection["inspection"]
-    assert selection["consent"] == "AskEveryTime"
+    assert selection["commands"] == spec["commands"]
+    assert selection["inspection"] == spec.get("inspection", False)
+    assert selection["consent"] == ("AlwaysAllowWhileUnlocked" if spec.get("standing") else "AskEveryTime")
     profile = json.loads((state / "profile").read_bytes())
     assert profile["sha256"] == list(hashlib.sha256(Path(profile["program"]).read_bytes()).digest())
+    if "agent" in spec:
+        assert profile["program"] == spec["agent"]
+        assert bytes(profile["sha256"]).hex() == spec["agent_digest"]
     assert profile["args"][0] == "--assistant-scroll-lock"
+    if desktop:
+        assert not any(a.startswith(("--max-runtime", "--session-start", "--session-app=", "--admit-xtest"))
+                       for a in profile["args"])
+        assert f"--config={root}/core.kdl" in profile["args"]
+        assert "host-admin" not in (root / "desktop.kdl").read_text()
     env = dict(profile["environment"])
     env["USER"] = env["LOGNAME"] = profile["user"]
     subprocess.run([profile["session"], "session", "run", *profile["args"][1:], "--validate-session-args"],
@@ -84,7 +103,8 @@ if __name__ == "__main__":
     else:
         package = Path(sys.argv[1]).resolve(strict=True)
         with zipfile.ZipFile(package) as kit:
-            wm = json.loads(kit.read("spec"))["wm"]
+            spec = json.loads(kit.read("spec"))
+            wm = spec["wm"]
             assert kit.read("install.py") == Path(__file__).with_name("install.py").read_bytes()
         os.umask(0o022)
         subprocess.run(["/usr/bin/bwrap", "--die-with-parent", "--unshare-all", "--uid", "0", "--gid", "0",
@@ -93,6 +113,7 @@ if __name__ == "__main__":
                         "--ro-bind", "/etc/passwd", "/etc/passwd", "--ro-bind", "/etc/group", "/etc/group",
                         "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--dir", "/opt",
                         "--dir", "/etc/sv", "--dir", "/var/service", "--ro-bind", wm, "/policy",
+                        *(["--ro-bind", spec["agent"], "/agent"] if "agent" in spec else []),
                         "--ro-bind", package, "/kit", "--ro-bind", __file__, "/check.py",
                         "--ro-bind", Path(__file__).with_name("install.py"), "/install.py", "--clearenv",
                         "/usr/bin/python3", "-IS", "/check.py"], check=True)

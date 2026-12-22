@@ -19,6 +19,10 @@ The [installed trial](#installed-trial-on-crunch-2026-12-20) and the
 [registered Assistant check](#registered-assistant-startup-on-crunch-2026-12-21)
 use disposable sessions. Ordinary login issues no grants. Keep the task open.
 
+The [existing desktop entry](#desktop-entry-on-crunch-2026-12-21)
+now has a separate opt-in build. It remains off. The candidate can
+request one WM command. No general agent client has been registered.
+
 **Release gate on crunch, 2026-12-21.** Seat 0 was at the `_greeter`
 login on tty7. The installed `niltempus-22323d2dc94f5acfaffd` entry
 runs the ordinary desktop script after the account switch. Neither
@@ -184,6 +188,47 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Desktop entry on crunch, 2026-12-21
+
+The [desktop variant](../../sophia-operator-security.md#existing-desktop-entry-on-void-linux)
+binds the exact command
+`/opt/sophia-niltempus-desktop/current/bin/sophia-niltempus-desktop-session`
+in a separate greetd build. Stock greetd remains in place. The candidate
+uses the installed two-output profile with host admin disabled and a
+core snapshot without the developer capture namespace. It retains Lom,
+Bemenu, Kleis and the application catalog. The protected manager starts
+Session directly. It skips the ordinary wrapper and its diagnostics.
+
+Evidence in `~/.local/state/t331/t364-desktop.eFsmvNLN`:
+
+- The patch applied with zero fuzz and reproduced the tested worker.
+  All eight greetd tests and the release build passed (`greetd2.log`).
+- Strict Session Clippy and three isolated manager tests passed
+  (`focused.log`). They include clean logout before first enrollment,
+  later enrollment and resume after withdrawal. A checkpoint failure
+  still requires recovery.
+- The first CLI lacked native transaction support. Rebuilding with
+  native transactions and readback and supplying the profile's scanout
+  guard passed argument validation and the inert installation check
+  (`native.log`, `final.log`). No device was exposed.
+- A second kit required a registered executable for two commands and
+  inspection. The namespace check recreated the executable as namespace
+  root because a host bind mount had unmapped ownership. Registration
+  passed (`agent-package2.log`). The trial action binary stood in for
+  the executable only. It cannot implement that broader scope.
+
+The uninstalled candidate in
+`~/.local/share/sophia-desktop.Y58lDHC5/ready` requests standing consent
+for `focus-column-prev` only. SHA-256 digests follow.
+
+```text
+516213905559dd8dea1426c06ba421cbec12fbf353c55f9a4540b951b3b015fb  install
+bdadeee36ea7ca8052bc8012e05240e439e793274d9af2658342f8256e22fec7  login.zip
+```
+
+No PAM login, physical display, local stop or real agent operation was
+observed with this build. Leave both greeter variants inactive.
 
 ## Greetd handoff on crunch, 2026-12-21
 

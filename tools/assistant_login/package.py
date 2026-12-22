@@ -16,9 +16,25 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--wm", required=True, type=Path)
     parser.add_argument("--profile", required=True, type=Path)
-    parser.add_argument("--command", required=True)
+    parser.add_argument("--command", action="append", default=[])
+    parser.add_argument("--inspection", action="store_true", help="request separate access to window inspection")
     parser.add_argument("--greetd", type=Path, help="patched 0.10.3 binary for the ordinary VT")
+    parser.add_argument("--desktop-entry", type=Path, help="existing command bound into the desktop greetd build")
+    parser.add_argument("--core", type=Path, help="reviewed core configuration for the desktop")
+    parser.add_argument("--agent", type=Path, help="protected executable implementing the private Assistant protocol")
+    parser.add_argument("--while-unlocked", action="store_true", help="request standing consent during local enrollment")
     args = parser.parse_args()
+    if args.desktop_entry:
+        if not args.greetd or not args.core or not args.desktop_entry.is_absolute():
+            parser.error("desktop integration requires a patched greetd, a core configuration and an absolute entry")
+    elif args.core or args.agent or args.while_unlocked:
+        parser.error("agent registration requires the desktop entry")
+    if args.inspection and not args.agent:
+        parser.error("inspection requires a registered agent")
+    if not args.command and not args.inspection:
+        parser.error("select commands or inspection")
+    if len(args.command) != 1 and not args.agent:
+        parser.error("the built-in requester supports one command")
     if not os.getuid() or os.getuid() != os.geteuid():
         parser.error("prepare the kit as the intended login account")
     os.umask(0o077)
@@ -29,13 +45,26 @@ def main():
     for parent in [wm, *wm.parents]:
         if parent.stat().st_uid or parent.stat().st_mode & 0o022:
             parser.error("the WM and its ancestors must be protected")
-    if not args.command or not args.command.isprintable() or not args.command.isascii():
-        parser.error("expected a single printable command name")
+    if (len(args.command) > 15 or len(set(args.command)) != len(args.command) or
+            any(not c or len(c) > 124 or not c.isprintable() or not c.isascii() for c in args.command)):
+        parser.error("expected up to 15 distinct printable command names")
     spec = dict(user=user.pw_name, uid=user.pw_uid, gid=user.pw_gid,
-                command=args.command, wm=str(wm),
+                commands=sorted(args.command), wm=str(wm),
                 wm_digest=hashlib.sha256(wm.read_bytes()).hexdigest())
     if args.greetd:
         spec["greetd"] = True
+    if args.desktop_entry:
+        if str(args.desktop_entry).encode() not in args.greetd.read_bytes():
+            parser.error("greetd build does not contain the requested desktop entry")
+        spec.update(entry=str(args.desktop_entry), standing=args.while_unlocked)
+        if args.agent:
+            agent = args.agent.resolve(strict=True)
+            if not os.access(agent, os.X_OK) or not agent.is_file() or agent.stat().st_mode & 0o6000:
+                parser.error("expected an executable without set-id bits")
+            for parent in [agent, *agent.parents]:
+                if parent.stat().st_uid or parent.stat().st_mode & 0o022:
+                    parser.error("the agent and its ancestors must be protected")
+            spec.update(agent=str(agent), inspection=args.inspection, agent_digest=hashlib.sha256(agent.read_bytes()).hexdigest())
     args.directory.mkdir()
     package = args.directory / "login.zip"
     with tempfile.TemporaryDirectory() as temp, zipfile.ZipFile(package, "x", zipfile.ZIP_DEFLATED, compresslevel=1) as out:
@@ -43,6 +72,7 @@ def main():
         subprocess.run(["cc", "-std=c11", "-O2", "-D_FORTIFY_SOURCE=3", "-fstack-protector-strong",
                         "-fPIE", "-pie", "-Wl,-z,relro,-z,now", "-Wall", "-Wextra", "-Werror",
                         *(["-DSOPHIA_GREETD"] if args.greetd else []),
+                        *(["-DSOPHIA_DESKTOP"] if args.desktop_entry else []),
                         src / "login.c", "-lpam_misc", "-lpam", "-lelogind", "-o", obj], check=True)
         out.write(obj, "manager")
         if args.greetd:
@@ -52,6 +82,8 @@ def main():
                      "sophia-assistant-action", "sophia-assistant-signer"):
             subprocess.run(["strip", "-o", obj, debug / name], check=True)
             out.write(obj, name)
+        if args.desktop_entry:
+            out.write(args.core, "core.kdl")
         out.write(args.profile, "desktop.kdl")
         out.write(src / "install.py", "install.py")
         out.writestr("spec", json.dumps(spec))

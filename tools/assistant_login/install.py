@@ -10,6 +10,7 @@ import time
 
 BASE = Path("/opt/sophia-assistant-trial")
 GREETD = Path("/opt/sophia-assistant-login")
+DESKTOP = Path("/opt/sophia-assistant-desktop")
 SERVICE = Path("/etc/sv/sophia-assistant-trial")
 LINK = Path("/var/service") / SERVICE.name
 KEYBOARDS = Path("/dev/input/by-id")
@@ -27,7 +28,8 @@ def install(kit, keyboard):
     os.umask(0o077)
     spec = json.loads(kit.read("spec"))
     greetd = spec.get("greetd") is True
-    base = GREETD if greetd else BASE
+    desktop = "entry" in spec
+    base = DESKTOP if desktop else GREETD if greetd else BASE
     pw = pwd.getpwnam(spec["user"])
     wm = Path(spec["wm"])
     if (os.getuid() or os.geteuid() or not pw.pw_uid or not pw.pw_gid
@@ -36,6 +38,16 @@ def install(kit, keyboard):
             or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in (wm, *wm.parents))
             or hashlib.sha256(wm.read_bytes()).hexdigest() != spec["wm_digest"]):
         raise SystemExit("Account or WM changed, or installer is not root")
+    if desktop:
+        if not greetd or not Path(spec["entry"]).is_absolute():
+            raise SystemExit("Incomplete desktop registration")
+        if "agent" in spec:
+            agent = Path(spec["agent"])
+            if (agent.resolve(strict=True) != agent or not os.access(agent, os.X_OK)
+                    or agent.stat().st_mode & 0o6000
+                    or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in (agent, *agent.parents))
+                    or hashlib.sha256(agent.read_bytes()).hexdigest() != spec["agent_digest"]):
+                raise SystemExit("Agent registration changed")
     if greetd:
         if keyboard is not None:
             raise SystemExit("The greetd profile uses the authenticated seat")
@@ -74,16 +86,23 @@ def install(kit, keyboard):
     common = dict(version=1, owner=pw.pw_uid, authority=secrets.randbelow(2**64 - 1) + 1,
                   agent=1, principal=1, audience=2)
     selection = dict(common, key=public, expires_unix=int(time.time()) + 86400,
-                     namespace=2, commands=[spec["command"]], consent="AskEveryTime", inspection=False)
-    program = base / "sophia-assistant-action"
+                     namespace=2, commands=spec["commands"], inspection=spec.get("inspection", False),
+                     consent="AlwaysAllowWhileUnlocked" if desktop and spec["standing"] else "AskEveryTime")
+    program = Path(spec["agent"]) if desktop and "agent" in spec else base / "sophia-assistant-action"
     env = dict(HOME=pw.pw_dir, PATH="/usr/bin:/bin", LANG="C.UTF-8",
                XDG_RUNTIME_DIR=f"/run/user/{pw.pw_uid}", SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")
-    args = ["--assistant-scroll-lock", "--session-mode=normal", "--display=:89", "--native-scanout",
-            "--input-seat=seat0", "--session-app=clock=/usr/bin/xclock", "--session-app=eyes=/usr/bin/xeyes",
-            "--session-start=clock", "--session-start=eyes", f"--desktop-profile={base}/desktop.kdl",
+    args = ["--assistant-scroll-lock", "--session-mode=normal", "--native-scanout",
+            "--input-seat=seat0", f"--desktop-profile={base}/desktop.kdl",
             "--wm-interface=sophia_wm_v1", "--wm-transport=9p2000.L", f"--wm-process={wm}",
-            f"--factotum-agent={base}/sophia-factotum", f"--factotum-pam-helper={base}/sophia-factotum-pam",
-            "--max-runtime-ms=300000"]
+            f"--factotum-agent={base}/sophia-factotum", f"--factotum-pam-helper={base}/sophia-factotum-pam"]
+    if desktop:
+        write(base / "core.kdl", kit.read("core.kdl"), 0o644)
+        args.extend(["--display=:77", f"--config={base}/core.kdl",
+                     "--experimental-native-frame-transaction", "--experimental-native-frame-terminal-only",
+                     "--experimental-native-frame-lean"])
+    else:
+        args.extend(["--display=:89", "--session-app=clock=/usr/bin/xclock", "--session-app=eyes=/usr/bin/xeyes",
+                     "--session-start=clock", "--session-start=eyes", "--max-runtime-ms=300000"])
     profile = dict(common, user=pw.pw_name, uid=pw.pw_uid, gid=pw.pw_gid, args=args,
                    session=str(base / "sophia"), program=str(program), environment=list(env.items()),
                    sha256=list(hashlib.sha256(program.read_bytes()).digest()), button_lease_ms=10000)
@@ -91,6 +110,10 @@ def install(kit, keyboard):
     write(state / "profile", json.dumps(profile).encode())
     if greetd:
         write(base / "greetd", kit.read("greetd"), 0o700)
+        if desktop:
+            base.chmod(0o755)
+            print("Staged the normal desktop integration. No service or login menu changed.")
+            return
         sessions = base / "sessions"
         sessions.mkdir()
         write(sessions / "sophia-assistant.desktop", f"""[Desktop Entry]

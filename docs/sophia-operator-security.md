@@ -1575,11 +1575,15 @@ the same mode byte and the listed descriptors in one `SCM_RIGHTS` message.
 | Magic | Descriptors in order |
 | --- | --- |
 | `SOPHLM01` | Protected login profile, policy directory, receipt directory, owner keyboard directory opened with `O_PATH` |
-| `SOPHLS01` | Signer control endpoint, then the [selection](#choosing-a-local-assistant) for modes 1 and 3 only |
+| `SOPHLS01` | Signer control endpoint, then the [selection](#choosing-a-local-assistant) for modes 1, 3 and 4 only |
 
 Use mode 1 only to create a new checkpoint and select a new Assistant.
 Mode 2 resumes an existing enrollment. Mode 3 resumes a checkpoint with
-a new selection. Never follow a failed resume with automatic creation.
+a new selection. Mode 4 resumes with the initial selection pending. Offer
+it again only if the verified checkpoint contains neither records nor
+retired keys. This allows logout before first enrollment. It cannot
+replace an enrollment or undo withdrawal. Never follow a failed resume
+with automatic creation.
 
 The profile is a single JSON object in a root-owned, singly linked 0600
 regular file, opened read-only, at most 65,536 bytes. Require every field
@@ -1638,8 +1642,9 @@ and thread throughout. Keep the release and its libraries immutable.
    authenticated login. Abandoning the supervisor stops its signer.
 3. Call `run` with the canonical launcher, profile with `button_lease_ms`,
    policy root, receipt root, keyboard and one `AssistantStartup`.
-   Choose `Create(selection)`, `Resume` or `Reselect(selection)` for
-   modes 1, 2 or 3 respectively. The supervisor checks the three paths
+   Choose `Create(selection)`, `Resume`, `Reselect(selection)` or
+   `ResumePending(selection)` for modes 1 through 4 respectively.
+   The supervisor checks the three paths
    against the open directories and sends the two packets above.
    Before exec the [child](../crates/sophia-linux-peer/src/lib.rs)
    creates a private mount namespace, disables mount propagation and
@@ -1708,11 +1713,12 @@ mounts of the same stores.
 | `profile` | [Protected profile](#private-login-manager-entry) selecting the source of requests |
 | `assistant` | Isolated signer's provisioned store |
 | `policies`, `receipts` | Separate protected [checkpoint roots](#policy-checkpoints) |
-| `selection` | Protected selection for creation or reselection only |
+| `selection` | Protected selection for creation, reselection or pending enrollment |
 
 Choose `--create` for first use, `--resume` for the existing registration
-or `--reselect` for a new selection on an existing checkpoint. Resume
-ignores any selection file. The supervisor checks the local login before
+or `--reselect` for a new selection on an existing checkpoint. Only
+`--resume` ignores the selection file. Use `--resume-pending` for mode 4
+with the original file. The supervisor checks the local login before
 starting the signer. It then starts a second copy of the login executable
 with no arguments and the private descriptor packets. That child checks
 the login again before consuming a receipt. Never retry a failure with
@@ -1722,7 +1728,54 @@ The installed greeter on crunch switches to the user before running
 the desktop entry. That entry cannot perform this handoff. Keep this
 mode out of user scripts and ordinary login until release acceptance.
 
+#### Existing desktop entry on Void Linux
+
+For a protected desktop candidate, follow the [greetd build](#protected-greetd-entry-on-void-linux)
+below with `SOPHIA_DESKTOP_ENTRY` exported during testing and compilation.
+Set it to the exact absolute command in the installed desktop entry.
+This build replaces the trial selector. It never executes the selected
+command as root. Package with `--desktop-entry "$SOPHIA_DESKTOP_ENTRY"`,
+`--core "$core"` and the matching `--greetd`, WM, profile and command.
+Review the binary provenance separately. The packaging check for the
+command string only catches build mistakes.
+
+Keep the normal menu and greetd configuration. Staging creates only
+`/opt/sophia-assistant-desktop`. Activation requires the same release
+review, single daemon and recovery arrangements as the trial. The
+patched worker requires the authenticated tty7 login described below.
+For the exact command it reads the protected selection. A different
+account, missing or unreadable registration or expired selection leaves
+the ordinary desktop path and its own access policy in effect. The
+selection expires 24 hours after installation. Login cannot renew it.
+
+For an eligible login, the worker sets the X11 session type and runs
+the fixed desktop manager after PAM. Once selected, a manager failure
+ends that login. The manager uses `--create` once and `--resume-pending`
+thereafter. Session starts directly with the protected configuration,
+display `:77`, native frame transactions and no trial applications or
+five-minute limit. Build the CLI with native session, experimental native
+frame transaction and readback support. Review both KDL files as public,
+root-owned snapshots. Disable host admin in the profile. Changes to user
+startup scripts or settings do not update those snapshots.
+
+By default the built-in requester performs one named WM command.
+For an independently reviewed [registered Assistant](#registered-assistant-startup),
+supply `--agent` with a protected executable implementing the private
+protocol. Packaging and installation check the canonical path, ownership,
+permissions and digest. Session binds the launch to that program.
+Only this variant accepts multiple distinct `--command` values (up to
+15) or separate `--inspection` access. Neither grants arbitrary input.
+
+Scroll Lock initiates review. F12 confirms the displayed enrollment.
+Each invocation needs a fresh Scroll Lock request, proof and visible
+indicator. By default each grant also needs F12. With `--while-unlocked`
+the owner can approve standing consent at enrollment. Pause withdraws
+consent even while idle. Unlock never restores a grant. No shell or
+vendor account acquires a request channel.
+
 #### Protected greetd entry on Void Linux
+
+Leave `SOPHIA_DESKTOP_ENTRY` unset for this separate trial build.
 
 The optional [greetd patch](../tools/assistant_login/greetd-0.10.3.patch)
 targets the [0.10.3 source](https://git.sr.ht/~kennylevinsen/greetd/tree/0.10.3)
@@ -1871,7 +1924,7 @@ The launcher must protect both endpoints and the child's environment.
 
 The [Session entry](../crates/sophia-session/src/live_session/assistant.rs)
 `run_assistant_session` takes the received handoff and Session arguments.
-Ordinary login never calls it. It requires
+The stock desktop entry never calls it. It requires
 native scanout, input and Factotum. It refuses host admin control,
 host admin inspection and XTEST. The owner keyboard, presentation
 and review requirements still apply. Keep this entry out of ordinary

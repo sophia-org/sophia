@@ -24,11 +24,19 @@
 #include <unistd.h>
 
 #ifdef SOPHIA_GREETD
+#ifdef SOPHIA_DESKTOP
+#define BASE "/opt/sophia-assistant-desktop"
+#define RESUME "--resume-pending"
+#else
 #define BASE "/opt/sophia-assistant-login"
+#endif
 #define LOGIN_VT 7
 #else
 #define BASE "/opt/sophia-assistant-trial"
 #define LOGIN_VT 8
+#endif
+#ifndef RESUME
+#define RESUME "--resume"
 #endif
 #define STATE BASE "/state"
 
@@ -141,7 +149,7 @@ static bool supervise(int key, const char *user, uid_t uid, gid_t gid) {
     if (!child) {
         if (sigprocmask(SIG_SETMASK, &saved, NULL) || setpgid(0, 0) || dup2(key, 0) < 0 ||
             close_range(3, ~0U, 0)) _exit(1);
-        char *args[] = {"sophia-assistant-login", first >= 0 ? "--create" : "--resume", parent, NULL};
+        char *args[] = {"sophia-assistant-login", first >= 0 ? "--create" : RESUME, parent, NULL};
         char *env[] = {NULL};
         execve(BASE "/sophia-assistant-login", args, env);
         _exit(1);
