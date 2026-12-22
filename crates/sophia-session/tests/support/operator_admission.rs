@@ -86,6 +86,12 @@ impl Signer {
         self.relay_on([3; 32])
     }
 
+    fn disconnect(&self) {
+        // A parallel test can fork with a copy of the descriptor before exec.
+        let relay = self.relays.borrow_mut().pop().unwrap();
+        relay.shutdown(std::net::Shutdown::Both).unwrap();
+    }
+
     fn relay_on(&self, host: [u8; 32]) -> Peer {
         let serial = self.connection.get() + 1;
         self.connection.set(serial);

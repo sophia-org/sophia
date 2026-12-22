@@ -284,12 +284,11 @@ fn transport_loss_before_approval_or_after_issue_ends_only_its_attempt() {
     let (_f, mut seat, lock, catalog) = fixture();
     let who = Signer::new(22);
     let enroll = || Request::Enroll(who.policy(catalog.clone()));
-    let disconnect = || drop(who.relays.borrow_mut().pop().unwrap());
     let dead = who.peer();
-    disconnect();
+    who.disconnect();
     assert!(seat.begin(enroll(), dead, &lock, &catalog).is_err());
     let lost = who.prove(&mut seat, enroll(), &lock, &catalog);
-    disconnect();
+    who.disconnect();
     assert!(
         seat.settle(&lost, Decision::ConfirmEnrollment, &lock, &catalog)
             .is_err()
@@ -302,15 +301,19 @@ fn transport_loss_before_approval_or_after_issue_ends_only_its_attempt() {
             .unwrap()
     };
     let lost = review(&mut seat);
-    disconnect();
+    who.disconnect();
     assert!(seat.presented(&lost, None, &lock, &catalog).is_err());
     let current = review(&mut seat);
     let streams = seat.presented(&current, None, &lock, &catalog).unwrap();
     let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
     // Ending the earlier enrollment transport cannot revoke this admission.
-    drop(who.relays.borrow_mut().remove(0));
+    who.relays
+        .borrow_mut()
+        .remove(0)
+        .shutdown(std::net::Shutdown::Both)
+        .unwrap();
     assert_eq!(client.commands().unwrap(), catalog);
-    disconnect();
+    who.disconnect();
     // The relay process and indicator are still alive. No owner poll.
     assert!(client.commands().is_err());
 }

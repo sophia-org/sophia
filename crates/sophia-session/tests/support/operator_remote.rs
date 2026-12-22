@@ -365,14 +365,14 @@ fn remote_holder_never_unlocks_the_console() {
                             remote.preempt(&mut held, &mut events);
                             assert!(held.is_empty() && events == [motion]);
                         }
-                        "loss" => drop(signer.relays.borrow_mut().pop().unwrap()),
+                        "loss" => signer.disconnect(),
                         "agent_loss" | "agent_revoke" => {
                             // Drop custody after the owner check, before the next 9P pump.
                             remote
                                 .turn(&lock, Some(cover), 5, |control| {
                                     control.pump()?;
                                     if case == "agent_loss" {
-                                        drop(signer.relays.borrow_mut().pop().unwrap());
+                                        signer.disconnect();
                                     } else {
                                         f.coordinator.revoke(registration, Instant::now()).unwrap();
                                     }
