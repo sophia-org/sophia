@@ -19,6 +19,8 @@ impl crate::operator::OperatorDisplay for NativeOperatorDisplay<'_> {
 /// configuration, control ticket or application can install an owner.
 trait OperatorHost {
     fn unavailable(&mut self) {}
+    #[cfg(feature = "operator-trial")]
+    fn command_queued(&mut self, _seat: &mut crate::operator::AuthenticatedSeat) {}
     fn namespace_capabilities(&self) -> NamespaceCapabilities {
         NamespaceCapabilities::NONE
     }
@@ -465,6 +467,10 @@ impl LiveControlState {
                 };
                 if public.queue_cause(cause) == LiveWmRequestAdmission::Admitted {
                     public.control_tickets.insert(serial.raw(), ticket);
+                    #[cfg(feature = "operator-trial")]
+                    if let (Some(host), Some(seat)) = (&mut self.operator_host, &mut self.operator) {
+                        host.command_queued(seat);
+                    }
                 } else {
                     ticket.finish(O::Overloaded);
                 }

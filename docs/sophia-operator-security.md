@@ -230,9 +230,11 @@ Session starts the same installed agent twice, with different fixture
 keys, launch identities and confined namespaces. Both can inspect the
 WM. Reader (42) can invoke only the first action. Writer (43) can
 invoke both. Reader runs the first action and stops. Writer runs the
-second action and then the first. The owner removes Writer during its
-grant, leaving Reader enrolled. Each agent checks that both of its
-streams have closed.
+second action and then the first. Writer repeats the second action.
+Once Session has queued that ticket, the trial owner removes Writer
+before dispatch, leaving Reader enrolled. The repeated action must
+fail and leave focus on A. Writer checks that both streams have
+closed before asking for stop confirmation.
 
 The new Session must refuse Writer before issuing a challenge, including
 re-enrollment with either key and reuse of the retired key under a new

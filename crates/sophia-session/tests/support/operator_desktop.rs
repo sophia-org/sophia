@@ -139,6 +139,17 @@ struct Trial {
 }
 
 impl OperatorHost for Trial {
+    fn command_queued(&mut self, seat: &mut AuthenticatedSeat) {
+        if let Some(writer) = self.writer.as_mut().filter(|w| w.next.is_none()) {
+            writer.queued += 1;
+            // Repeat Writer's first successful action, this time revoking before dispatch.
+            if writer.queued == 3 && seat.needs_notice() {
+                eprintln!("operator_trial writer=pending");
+                seat.remove(writer::PRINCIPAL);
+            }
+        }
+    }
+
     fn namespace_capabilities(&self) -> NamespaceCapabilities {
         window::capabilities(window::right_name(self.window_access), false)
     }
@@ -459,8 +470,7 @@ impl Trial {
                                 self.switch_agent(next)?;
                                 return Ok(());
                             }
-                            require(seat.needs_notice(), "writer stopped before removal")?;
-                            seat.remove(writer::PRINCIPAL);
+                            require(writer.queued == 3, "missing pending writer command")?;
                             require(!seat.needs_notice(), "writer grant survived removal")?;
                             eprintln!("operator_trial writer=removed");
                         } else if let Some(windows) = &mut self.windows {

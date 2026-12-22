@@ -7,6 +7,7 @@ pub(super) struct Writer {
     pub(super) agent: (WorkerAuthority, [u8; 32]),
     pub(super) replacement: Option<[u8; 32]>,
     pub(super) next: Option<Event>,
+    pub(super) queued: u8,
 }
 
 impl Writer {
@@ -56,6 +57,7 @@ impl Writer {
             agent: (worker, key),
             replacement,
             next: Some(next),
+            queued: 0,
         })
     }
 

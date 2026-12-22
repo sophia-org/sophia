@@ -240,9 +240,12 @@ def two_agents_passed(log):
     if len(parts) != 3:
         return False
     stop = "operator_trial stop=pass"
+    pending = "operator_trial writer=pending"
     removed = "operator_trial writer=removed"
+    closed = "operator_trial writer=closed"
     refused = "operator_trial writer=refused admission=denied reenroll=denied replacement=denied rename=denied"
-    for session, focus, verdicts in zip(parts, ("ABABA", "ABA", ""), ([stop, removed, stop], [refused, stop], [])):
+    before = [stop, pending, closed, removed, stop]
+    for session, focus, verdicts in zip(parts, ("ABABA", "ABA", ""), (before, [refused, stop], [])):
         evidence = [line for line in session.splitlines()
                     if line.startswith(("operator_trial writer=", "operator_trial stop="))]
         if (re.findall(r"^operator_window (.)$", session, re.MULTILINE) != list(focus)

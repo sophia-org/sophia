@@ -50,7 +50,7 @@ class AgentRequest(unittest.TestCase):
 class OwnerDisplay(unittest.TestCase):
     def test_writer_removal_and_refusal_belong_to_different_sessions(self):
         stop = "operator_trial stop=pass\n"
-        removed = "operator_trial writer=removed\n"
+        removed = "operator_trial writer=pending\noperator_trial writer=closed\noperator_trial writer=removed\n"
         refused = "operator_trial writer=refused admission=denied reenroll=denied replacement=denied rename=denied\n"
         checkpoint = "operator_trial checkpoint=committed round=0\n"
         focus = "".join(f"operator_window {letter}\n" for letter in "ABA")
@@ -59,6 +59,8 @@ class OwnerDisplay(unittest.TestCase):
         self.assertTrue(two_agents_passed(good))
         for bad in (good.replace(checkpoint + refused, refused + checkpoint),
                     good.replace(removed, ""), good.replace(stop, stop * 2, 1),
+                    good.replace("writer=removed", ""), good.replace("writer=pending", ""), good.replace("writer=closed", "writer=open"),
+                    good.replace(checkpoint, "operator_window B\n" + checkpoint),
                     good.replace("operator_window A\n" + checkpoint, checkpoint + "operator_window A\n"),
                     good.replace("rename=denied", "rename=allowed"), good + stop):
             self.assertFalse(two_agents_passed(bad))

@@ -555,6 +555,8 @@ fn exercise(
         snapshot.outputs[0].focus.unwrap()
     };
     let mut focus = observe();
+    let repeat =
+        (std::env::var("TRIAL_AGENT").as_deref() == Ok("writer")).then(|| actions[0].clone());
     for name in actions {
         if let Some((client, permitted)) = &mut internal {
             let command = permitted.commands.iter().find(|c| c.name == name).unwrap();
@@ -588,6 +590,15 @@ fn exercise(
             assert!(Instant::now() < deadline, "focus unchanged");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+    if let Some(name) = repeat {
+        let (client, permitted) = internal.as_mut().unwrap();
+        let command = permitted.commands.iter().find(|c| c.name == name).unwrap();
+        let pending = client.invoke(command.clone());
+        assert!(pending.is_err() || pending.unwrap().1 == ControlOutcome::Denied);
+        assert!(client.commands().is_err());
+        assert!(view.walk(&root, &[b"snapshot"]).is_err());
+        eprintln!("operator_trial writer=closed");
     }
     if internal.is_none() {
         assert!(
