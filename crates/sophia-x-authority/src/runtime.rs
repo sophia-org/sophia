@@ -307,6 +307,8 @@ pub struct XAuthorityRuntime {
     /// with no entry has an undefined background, which is the protocol's
     /// default and means it is not painted at all.
     window_backgrounds: BTreeMap<crate::XResourceId, crate::XWindowBackground>,
+    /// Map paint waits for the client's first frame, even if it changes the attribute meanwhile.
+    pending_map_paint: BTreeMap<crate::XResourceId, crate::XWindowBackground>,
     window_visuals: BTreeMap<crate::XResourceId, (u8, u32, crate::XResourceId)>,
     /// A window's win-gravity where it is not NorthWest, the default (t199).
     window_gravities: BTreeMap<crate::XResourceId, u8>,
@@ -442,6 +444,7 @@ impl Default for XAuthorityRuntime {
             next_fence_handle: 1,
             graphics_contexts: Default::default(),
             window_backgrounds: Default::default(),
+            pending_map_paint: Default::default(),
             window_visuals: Default::default(),
             window_gravities: Default::default(),
             window_bit_gravities: Default::default(),
@@ -704,17 +707,7 @@ impl XAuthorityRuntime {
                 };
                 if let Some(surface) = self.windows.apply(event)? {
                     response.surfaces.push(surface);
-                    // Becoming viewable with no remembered contents means the
-                    // window is painted with its background, and its viewable
-                    // inferiors with theirs: mapping a parent can make a whole
-                    // subtree visible at once.
-                    if self.window_map_state(request.namespace, *window)
-                        == Ok(crate::XMapState::Viewable)
-                    {
-                        for target in self.viewable_subtree(*window) {
-                            self.paint_window_background(target);
-                        }
-                    }
+                    self.paint_mapped_subtree(request.namespace, *window);
                 }
             }
             XAuthorityRequestKind::PresentPixmap {

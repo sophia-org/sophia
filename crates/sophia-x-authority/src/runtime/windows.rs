@@ -734,6 +734,7 @@ impl XAuthorityRuntime {
          self.render_drop_pictures_of_drawable(window);
          self.forget_window_shapes(window);
          self.window_backgrounds.remove(&window);
+         self.pending_map_paint.remove(&window);
          self.window_visuals.remove(&window);
          self.window_gravities.remove(&window);
          self.window_bit_gravities.remove(&window);

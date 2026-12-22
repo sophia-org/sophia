@@ -79,6 +79,22 @@ impl XAuthorityRuntime {
         found
     }
 
+    // Mapping a parent can make a whole subtree viewable at once.
+    fn paint_mapped_subtree(
+        &mut self,
+        namespace: NamespaceId,
+        window: crate::XResourceId,
+    ) -> Option<crate::XWindowBackground> {
+        if self.window_map_state(namespace, window) != Ok(crate::XMapState::Viewable) {
+            return None;
+        }
+        let background = self.paint_window_background(window);
+        for child in self.viewable_subtree(window).into_iter().skip(1) {
+            self.paint_window_background(child);
+        }
+        background
+    }
+
     /// Paints a window with its background, as becoming viewable requires.
     ///
     /// "When the window or one of its inferiors becomes viewable and no
@@ -86,10 +102,14 @@ impl XAuthorityRuntime {
     /// its background." We keep no earlier contents, so this applies every
     /// time. Silent when the window has no size or no backing yet: a window
     /// nobody can see owes nobody a repaint.
-    pub(crate) fn paint_window_background(&mut self, window: crate::XResourceId) {
-        let Some(record) = self.windows.get(window) else {
-            return;
-        };
+    fn paint_window_background(
+        &mut self,
+        window: crate::XResourceId,
+    ) -> Option<crate::XWindowBackground> {
+        if self.window_is_input_only(window) {
+            return None;
+        }
+        let record = self.windows.get(window)?;
         let size = Size {
             width: record.geometry.width,
             height: record.geometry.height,
@@ -100,13 +120,14 @@ impl XAuthorityRuntime {
             // was on the screen underneath it shows through.
             crate::XWindowBackground::Undefined | crate::XWindowBackground::ParentRelative => {
                 self.retain_pixels_beneath_window(window);
-                return;
+                return None;
             }
             crate::XWindowBackground::Pixel(pixel) => (pixel, None),
             crate::XWindowBackground::Pixmap(_) => (0, Some((owner, origin))),
         };
         self.software_buffers
-            .paint_window_background(window, size, pixel, tile);
+            .paint_window_background(window, size, pixel, tile)?;
+        Some(background)
     }
 
     /// Background None preserves the screen at mapping time. Seed a

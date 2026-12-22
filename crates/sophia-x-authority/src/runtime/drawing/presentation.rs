@@ -53,7 +53,16 @@ impl XAuthorityRuntime {
             width: root.geometry.width,
             height: root.geometry.height,
         };
-        let painted = self.painted_subtree(root.namespace, presentation, whole);
+        let mut painted = self.painted_subtree(root.namespace, presentation, whole);
+        // IncludeInferiors has already folded these layers into the drawing window.
+        if let Some(through) = self.drawing_through
+            && let Some(index) = painted.iter().position(|window| window.layer.window == through)
+        {
+            let depth = painted[index].depth;
+            let start = index + 1;
+            let count = painted[start..].iter().take_while(|window| window.depth > depth).count();
+            painted.drain(start..start + count);
+        }
         if source == presentation {
             let above = if self.drawing_through == Some(source) {
                 Vec::new()
@@ -71,17 +80,9 @@ impl XAuthorityRuntime {
                 above: Vec::new(),
             };
         };
-        let depth = painted[index].depth;
-        let after = &painted[index + 1..];
-        // A window's inferiors follow it directly in painting order, deeper.
-        let inferiors = if self.drawing_through == Some(source) {
-            after.iter().take_while(|window| window.depth > depth).count()
-        } else {
-            0
-        };
         crate::XPresentStacking {
             source_clip: Some(painted[index].layer.clip),
-            above: after[inferiors..].iter().map(|window| window.layer).collect(),
+            above: painted[index + 1..].iter().map(|window| window.layer).collect(),
         }
     }
 
@@ -123,11 +124,30 @@ impl XAuthorityRuntime {
                     (true, rects) => Some(rects),
                     (false, _) => None,
                 };
-            let stacking = self.present_stacking(presentation_window, source_window);
+            // Publish map paint with the first client draw, even when a child draws first.
+            let background = self.pending_map_paint.get(&presentation_window).copied();
+            let whole = Rect {
+                x: 0,
+                y: 0,
+                width: presentation_size.width,
+                height: presentation_size.height,
+            };
+            let (paint_source, offset_x, offset_y) = if background.is_some() {
+                update.damage = Region::single(whole);
+                (presentation_window, 0, 0)
+            } else {
+                (source_window, offset_x, offset_y)
+            };
+            let stacking = self.present_stacking(presentation_window, paint_source);
+            if source_window != paint_source
+                && !stacking.above.iter().any(|layer| layer.window == source_window)
+            {
+                return XAuthorityResponsePacket::accepted(transaction_id);
+            }
             let Some(presentation_update) = self.software_buffers.present_window_damage(
                 presentation_window,
                 presentation_size,
-                source_window,
+                paint_source,
                 offset_x,
                 offset_y,
                 &update.damage.rects,
@@ -161,7 +181,24 @@ impl XAuthorityRuntime {
                     .collect(),
             };
             cpu_buffer_updates.push(presentation_update.clone());
-            if let Some(command) = semantic_command {
+            if let Some(background) = background {
+                if let crate::XWindowBackground::Pixel(pixel) = background
+                    && stacking.above.is_empty()
+                    && source_window == presentation_window
+                {
+                    cpu_buffer_updates.extend(self.raster_store.record(
+                        presentation_window,
+                        presentation_size,
+                        XAuthorityRasterCommand::Clear { rect: whole, pixel },
+                    ));
+                } else {
+                    self.raster_store.invalidate_unjournaled_presentation(
+                        presentation_window,
+                        presentation_size,
+                    );
+                }
+            }
+            if let Some(command) = semantic_command.filter(|_| source_window == paint_source) {
                 let mut command = command.translated(offset_x, offset_y);
                 // Replay draws over the whole toplevel, so a command is held
                 // to what its window shows there (t200).
@@ -214,6 +251,7 @@ impl XAuthorityRuntime {
         if let Err(error) = self.windows.advance_generation(window, previous_generation) {
             return XAuthorityResponsePacket::rejected(transaction_id, error.into());
         }
+        self.pending_map_paint.remove(&window);
         self.cpu_present_predecessors.remove(&window);
         // A retained CPU background is not the source of a later DRI3 Present.
         // Expand density variants only for the exact backing this draw chose;

@@ -97,6 +97,9 @@ impl XAuthorityRuntime {
              id: window,
              generation,
          })?;
+         if let Some(background) = self.paint_mapped_subtree(namespace, window) {
+             self.pending_map_paint.insert(window, background);
+         }
          Ok(geometry)
      }
 
@@ -116,6 +119,7 @@ impl XAuthorityRuntime {
              id: window,
              generation,
          })?;
+         self.pending_map_paint.remove(&window);
          // The ordinary way a focus window stops being viewable.
          self.revert_focus_if_unviewable(namespace);
          self.xdnd_retire_ineligible();
@@ -361,14 +365,7 @@ impl XAuthorityRuntime {
              };
              if let Some(surface) = self.windows.apply(event)? {
                  surfaces.push(surface);
-                 // As MapWindow: a subwindow made viewable with no remembered
-                 // contents is painted with its background, and its viewable
-                 // inferiors with theirs.
-                 if self.window_map_state(namespace, window) == Ok(crate::XMapState::Viewable) {
-                     for target in self.viewable_subtree(window) {
-                         self.paint_window_background(target);
-                     }
-                 }
+                 self.paint_mapped_subtree(namespace, window);
              }
          }
          Ok(surfaces)

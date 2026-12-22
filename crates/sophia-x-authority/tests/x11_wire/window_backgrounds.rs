@@ -231,3 +231,62 @@ fn x11_mapping_an_already_mapped_window_says_nothing() {
         "mapping an already-mapped window has no effect, events included: {again:?}"
     );
 }
+
+#[test]
+fn deferred_map_paints_the_admitted_size_and_newly_viewable_children() {
+    let ns = NamespaceId::from_raw(0x5803);
+    let top = 0x700020;
+    let child = top + 1;
+    let id = XResourceId::new(u64::from(top), 1);
+    for (first, through) in [(top, false), (child, false), (child, true)] {
+        let mut f = InferiorsFixture::new();
+        f.runtime.set_policy_map_deferred(true);
+        let order = f.order;
+        for (window, parent, color) in [
+            (top, X_SETUP_DEFAULT_ROOT, 0x123456),
+            (child, top, 0xabcdef),
+        ] {
+            f.send(
+                ns,
+                1,
+                create_window_request_with_parent(order, window, parent, 0, 0, 10, 10),
+            );
+            f.runtime
+                .set_window_background(
+                    ns,
+                    XResourceId::new(u64::from(window), 1),
+                    XWindowBackground::Pixel(color),
+                )
+                .unwrap();
+        }
+        if through {
+            let inner = child + 1;
+            f.send(
+                ns,
+                1,
+                create_window_request_with_parent(order, inner, child, 4, 4, 4, 4),
+            );
+            f.send(ns, 8, map_window_request(order, inner));
+        }
+        f.send(ns, 8, map_window_request(order, child));
+        f.send(ns, 8, map_window_request(order, top));
+        assert_eq!(f.runtime.window_map_state(ns, id), Ok(XMapState::Unmapped));
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            width: 40,
+            height: 30,
+        };
+        f.runtime.admit_window_from_engine(ns, id, rect).unwrap();
+        assert_eq!(f.read(ns, top, 39, 29), 0x123456);
+        assert_eq!(f.read(ns, child, 0, 0), 0xabcdef);
+        assert!(f.updates.is_empty());
+        let gc = top + 3;
+        f.gc(ns, gc, top, 0xff00, through);
+        let x = if first == top { 15 } else { 5 };
+        f.fill(ns, first, gc, (x, 5, 2, 2));
+        assert_eq!(f.on_screen(top, i32::from(x), 5), 0xff00);
+        assert_eq!(f.on_screen(top, 39, 29), 0x123456);
+        assert_eq!(f.on_screen(top, 0, 0), 0xabcdef);
+    }
+}

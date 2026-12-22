@@ -69,7 +69,13 @@ class X11Application(unittest.TestCase):
                 self.assertEqual(done.returncode, 0)
                 self.assertTrue(result["stopped"])
                 pixels = base64.b64decode(result["ppm_base64"], validate=True).split(b"\n255\n", 1)[1]
-                self.assertEqual(pixels.count(bytes.fromhex("257ab3")), 90 * 60)
+                marker = bytes.fromhex("257ab3")
+                self.assertEqual(pixels.count(marker), 90 * 60)
+                # The probe draws only the marker at (120, 5). Both windows start white.
+                start = pixels.index(marker)
+                for x, y in ((210, 5), (55, 35)):
+                    offset = start + 3 * ((y - 5) * result["width"] + x - 120)
+                    self.assertEqual(pixels[offset:offset + 3], b"\xff" * 3, (x, y))
             else:
                 self.assertEqual(done.returncode, 1)
                 self.assertEqual(result, {"error": "refused_or_unconfirmed"})
