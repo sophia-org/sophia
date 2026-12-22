@@ -118,6 +118,15 @@ content as well as `stopped=true` and exit status zero. A static build
 can be recomposed after approval without another application redraw.
 Use separate invocations to compare two builds at startup.
 
+For a reliable first frame, wait for `Expose` and draw at the assigned
+size. For a managed X11 window with a background pixel or pixmap,
+the first software draw includes the background and any children
+that became visible with the parent. A background alone does not
+present the window. Drawing before placement can leave the capture
+at the original size. Check the geometry before comparing pixels.
+Windows mapped later inside the parent and windows resized by the
+WM can lose content. Repaint those areas explicitly.
+
 To check the result of a click in the **same running X11 application**,
 authorize both operations and request the screenshot explicitly.
 

@@ -715,8 +715,11 @@ approving one screenshot in the same disposable X11 application.
 Both clients have also [chosen gestures from 9P inspection](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#choosing-an-action-on-crunch-2026-12-22)
 and checked application fixes against the resulting pixels. One
 inspection supports one gesture sequence and an optional screenshot.
-Keep focus and surface continuity across approvals. Qualify X11
-background rendering before trusting untouched areas of the image.
+Keep focus and surface continuity across approvals. The
+[first X11 software frame](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22)
+now includes the mapped background for clients drawing after placement.
+Check pre-placement drawing against the assigned size, then qualify
+children mapped later and WM resizes before relying on those pixels.
 The common client still needs repeat decisions on one running app,
 native application support and independent persistent enrollment.
 

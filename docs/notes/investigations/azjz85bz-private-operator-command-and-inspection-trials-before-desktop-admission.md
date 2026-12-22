@@ -34,7 +34,8 @@ now captures the result of a preselected gesture under a second
 approval without restarting the application. A
 [separate inspection grant](#choosing-an-action-on-crunch-2026-12-22)
 now lets the caller choose the gesture after seeing the running
-window's geometry.
+window's geometry. The [latest kit](#initial-x11-backgrounds-on-crunch-2026-12-22)
+also includes the mapped background in the first software frame.
 
 The [two-agent restart](#two-agent-restart-on-crunch-2026-12-21)
 now removes Writer with a command pending. Both streams closed and
@@ -244,6 +245,64 @@ The console, display indicator and input remain simulated. Each
 invocation uses a fresh key and isolated temporary custody. There is
 no unattended extension of an expired lease or registration on the
 installed personal desktop.
+
+## Initial X11 backgrounds on crunch, 2026-12-22
+
+The [panel exercise](#choosing-an-action-on-crunch-2026-12-22)
+exposed a rendering fault. On the previous installation the app had
+to clear its own window to see the white background it had already
+specified. The same app on Xvfb needed no clear.
+
+For a managed window, the map request can precede placement. In
+`5c520f79a` Sophia paints the newly visible subtree at the size assigned by the WM.
+A defined background on the top-level window joins the first software
+draw, including a first draw on a child. Painting the backing alone
+fixed `GetImage` but still left the presentation black outside the
+small drawing. The fix composes the whole window on that first draw.
+A window that never draws still supplies no frame. The change adds
+no approval, input or capture rights.
+
+Use `~/.local/share/sophia-paint.l0c2UzvU` on crunch with the
+[existing WM](#disposable-control-on-crunch-2026-12-21). See
+`~/.local/state/t331/t364-paint.P3h7Kbgr` for the following checks.
+
+- `sources.sha256` and `installed.sha256` identify the patch and kit.
+  The wire regression failed first on readback (`red.log`), then on
+  presentation (`store-only.log`). Both passed in `green.log`, including
+  a first draw through a nested child.
+- `x11-before.log` caught a black pixel beside the marker on the old kit.
+  All seven installed checks passed in `x11-final.log`. The marker
+  retained its 5,400 pixels and both windows showed white around it.
+  The panel had 208,966 white background pixels with or without an
+  explicit clear (`background.log`).
+- `first.c` and `first.py` checked readback and counted captured pixels
+  after a change to the background attribute. Existing pixels kept
+  their colour. A subsequent clear changed only the requested 81
+  pixels. The control without drawing received no screenshot.
+- `slider.log`, `approval.log`, `results.txt` and `restart.log` repeat
+  the gesture exercise, nine withheld console decisions, six renewal
+  cases and revocation of one of two agents across a Session restart.
+  The guide example passed against the slider (`guide.log`).
+- Workspace Clippy with warnings denied and `cargo xtask check` passed
+  (`preflight.log`, `full.log`). The gate also verified buffer age,
+  GLX and EGL first frames and pixmap export on the host render node.
+
+Claude independently checked a private copy. See
+`~/.local/state/t331/t364-inspect-act/paint/`. All 50 application
+cases and 14 X11 restart cases with the private C and Rust peers
+passed (`run50.txt`, `sdk-results.txt`). The fixed panel passed for
+all three buttons. The original defect still produced 27,456 incorrect
+pixels (`panel.txt`). The colour and tiled cases recovered all 456,884
+undrawn pixels, and the child recovered all 4,800. The control with
+no background stayed unchanged (`bg-old.txt`, `bg-new.txt`).
+
+Keep three separate cases open. In `bg-new.txt`, a client drawing
+before placement could still produce a 300 by 200 capture despite a
+638 by 718 configure event. A child mapped later lacked its background
+until drawing covered it. In `split-new.txt` a WM resize gave no new
+exposure event and the next draw could erase retained content.
+The disposable checks used synthetic input. The render-node tests
+do not cover the panel under GPU Present or physical scanout.
 
 ## Choosing an action on crunch, 2026-12-22
 
