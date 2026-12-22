@@ -29,6 +29,8 @@ mod presenter;
 pub mod remote;
 mod window;
 pub use binding::*;
+#[cfg(feature = "operator-trial")]
+pub use checkpoint::enrollment;
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};

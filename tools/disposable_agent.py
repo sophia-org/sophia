@@ -216,6 +216,7 @@ def deadline():
 class Application(Request):
     """Bounded choices on one application, with a separate grant for each operation."""
     preview = True
+    enrollment = None
 
     def __init__(self, allowed, grants=1):
         require(1 <= grants <= 5)
@@ -279,6 +280,15 @@ class Application(Request):
         require(mode not in self.policies or self.policies[mode] == policy)
 
     def run(self, console):
+        if self.enrollment:
+            state = self.enrollment.read_state(console)
+            self.next_attempt = state["next_attempt"]
+            for role, facts in self.enrollment.roles.items():
+                mode = "input" if role == "driver" else role
+                self.roles[mode] = (facts["principal"], facts["namespace"])
+                self.keys[mode] = facts["fingerprint"]
+                if (credential := state["credentials"][role]) is not None:
+                    self.credentials[mode] = credential
         for cycle in range(1, self.grants + 1):
             self.authorize(console, self)
             with trial["request_channel"](console) as channel:
@@ -381,11 +391,15 @@ def main():
     parser.add_argument("--session", action="store_true",
                         help="inspect then act on an X11 application, or run up to eight WM requests per grant")
     parser.add_argument("--grants", type=int, default=1, help="maximum WM grants or application cycles (1 to 5)")
+    parser.add_argument("--client", help="enrolled disposable X11 application client")
+    parser.add_argument("--enrollment-root", type=Path, help="private enrollment directory for --client")
     parser.add_argument("--allow", choices=RIGHTS, action="append", default=[])
     parser.add_argument("--command", action="append", default=[], help="permitted WM command, repeat up to eight times")
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.layout))
     require(len(args.command) <= 8 and all(re.fullmatch(r"[A-Za-z0-9._-]{1,128}", a) for a in args.command))
+    require((args.client is None) == (args.enrollment_root is None))
+    require(args.client is None or (args.session and args.application and args.x11))
     if args.session and args.application:
         require(args.x11 and not args.command)
         request = Application(set(args.allow), args.grants)
@@ -416,7 +430,10 @@ def main():
         options.native_peer = args.installed.resolve() / "sophia-operator-native"
     if request.mode in ("copy", "paste"):
         options.clipboard = request.mode
-    with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()):
+    with contextlib.ExitStack() as stack, tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()):
+        if args.client is not None:
+            enrollment = runpy.run_path(str(Path(__file__).with_name("operator_enrollment.py")))
+            request.enrollment = stack.enter_context(enrollment["client"](args.enrollment_root, args.client))
         result = trial["run"](Path(work), options, request)
     print(json.dumps(result, separators=(",", ":")))
 

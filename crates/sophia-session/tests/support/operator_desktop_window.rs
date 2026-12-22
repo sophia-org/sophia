@@ -53,7 +53,7 @@ impl Windows {
     pub(super) fn new(
         registry: &Arc<Mutex<NamespaceRegistry>>,
         namespace: sophia_protocol::NamespaceId,
-        launch_generation: u64,
+        authentication: ClientAuthenticationMethod,
         stop_during: &str,
         native_launch: Option<&mut LaunchCoordinator>,
         right: &'static str,
@@ -62,13 +62,7 @@ impl Windows {
         let driver = registry
             .lock()
             .map_err(|_| "poisoned registry")?
-            .prepare_admission(
-                namespace,
-                ClientAuthenticationMethod::FactotumLaunch {
-                    principal: 42,
-                    launch_generation,
-                },
-            )?
+            .prepare_admission(namespace, authentication)?
             .publish_lease();
         let service = DriverService::new(
             SeatId::from_raw(SESSION_SEAT_RAW),

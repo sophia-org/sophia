@@ -159,6 +159,40 @@ class X11Application(unittest.TestCase):
             self.assertEqual(process.returncode, 0)
             self.assertTrue(json.loads(out)["stopped"])
 
+    def test_persistent_roles_survive_refusal_and_need_fresh_grants(self):
+        kit = Path(KIT)
+        root = self.work / "agents"
+        manage = [kit / "operator_enrollment.py", "--root", root]
+        trial = ["--trial", kit / "sophia-operator-trial"]
+        command = [kit / "disposable_agent.py", "--wm", WM, "--layout", LAYOUT, "--session",
+                   "--x11", "--application", self.work / "case-2", "--allow", "inspect",
+                   "--allow", "click", "--client", "fixture", "--enrollment-root", root]
+
+        def act(code, *, request_capture=False, allow_capture=False):
+            action = dict(op="input", events=[CLICK])
+            if request_capture:
+                action["capture"] = True
+            args = command + (["--allow", "capture"] if allow_capture else [])
+            done = subprocess.run(args, input='{"op":"inspect"}\n' + json.dumps(action) + "\n",
+                                  capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode, code)
+            return list(map(json.loads, done.stdout.splitlines()))
+
+        subprocess.run([*manage, "enroll", "fixture", *trial], check=True)
+        first, refused = act(1, request_capture=True)
+        self.assertEqual(refused, {"error": "refused_or_unconfirmed"})
+        second, action = act(0)
+        self.assertEqual(second["key"], first["key"])
+        self.assertTrue(action["stopped"])
+        self.assertNotIn("capture", action)
+        third, final = act(0, request_capture=True, allow_capture=True)
+        self.assertEqual(third["key"], first["key"])
+        self.assertEqual(final["key"], action["key"])
+        self.assertEqual(len({first["key"], action["key"], final["capture"]["key"]}), 3)
+        self.assertTrue(final["stopped"] and final["capture"]["stopped"])
+        subprocess.run([*manage, "revoke", "fixture", *trial], check=True)
+        self.assertEqual(act(1), [refused])
+
     def test_top_level_still_receives(self):
         self.assertEqual(self.results[1, "click"], (0, ["press window=top x=20 y=20", "release window=top x=20 y=20"]))
         self.assertEqual(self.results[1, "drag"], (0, [

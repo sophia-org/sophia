@@ -165,6 +165,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             agent, namespace, credential, enrolled, resumed_attempt = application.admission(bridge, key)
             source = {"principal": agent, "namespace": namespace, "audience": agent}
             receipts = application.receipts.copy()
+        client = application.enrollment if application else None
         stages = (("enroll", b"E"), ("admit", b"A"), ("active", b"V"))
         for stage, decision in stages[1:] if enrolled else stages:
             frame = json.loads(replies.readline(4096))
@@ -176,7 +177,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                     or bytes(receipt) in receipts
                     or not all(type(frame.get(k)) is int and 0 < frame[k] < 2**64 for k in numbers)
                     or (no_view and frame.get("inspection", 0) is not None)
-                    or not time.time() < frame["expires"] <= time.time() + 3600):
+                    or frame["expires"] <= time.time()
+                    or (frame["expires"] != client.expires_unix if client else frame["expires"] > time.time() + 3600)):
                 raise ValueError("unapproved operator or scope")
             receipts.add(bytes(receipt))
             if policy is None:
@@ -420,7 +422,9 @@ def run(probe, args, bridge=None):
     capture = bool(args.capture_peer or (bridge and bridge.mode == "capture"))
     frames = bool(args.frame_peer or args.desktop_peer)
     remote = bool(args.desktop_peer and args.ssh_relay)
-    expires = int(time.time()) + 300
+    client = bridge.enrollment if preview else None
+    expires = client.expires_unix if client else int(time.time()) + 300
+    custody = client.binds if client else ["--tmpfs", "/custody"]
     launch = bool(args.launch_peer)
     # The launch trial starts the frame witness as the frame trials do.
     confined = frames or desktop or launch or capture
@@ -516,7 +520,7 @@ session {{ application-catalog "probe"; }}
         "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
         "--symlink", "usr/bin", "/bin", "--dev", "/dev", "--proc", "/proc",
-        "--tmpfs", "/tmp", "--tmpfs", "/custody", "--tmpfs", "/helper", "--tmpfs", "/etc/pam.d",
+        "--tmpfs", "/tmp", *custody, "--tmpfs", "/helper", "--tmpfs", "/etc/pam.d",
         "--ro-bind", probe, "/probe", "--ro-bind", host, "/build/trial",
         "--ro-bind", agent, "/build/operator-agent",
         "--ro-bind", args.wm, "/build/wm",
@@ -531,6 +535,7 @@ session {{ application-catalog "probe"; }}
         "--setenv", "LANG", "C.UTF-8", "--setenv", "USER", "trial",
         "--setenv", "SOPHIA_TRIAL_ACTIONS", json.dumps(args.action),
         "--setenv", "TRIAL_EXPIRES", str(expires),
+        "--setenv", "BRIDGE_CLIENT", "1" if client else "",
         "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
         "--setenv", "SOPHIA_TRIAL_TWO_AGENTS", "1" if args.two_agents else "0",
         "--setenv", "SOPHIA_TRIAL_DISCONNECT", "1" if args.disconnect else "0",

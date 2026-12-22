@@ -108,6 +108,11 @@ enum Reply {
     Disconnected,
 }
 
+enum End {
+    Completed,
+    Refused,
+}
+
 #[derive(PartialEq)]
 enum Phase {
     Waiting,
@@ -134,7 +139,7 @@ struct Trial {
     scope: Vec<String>,
     expires_unix: u64,
     events: SyncSender<Event>,
-    completed: SyncSender<()>,
+    completed: SyncSender<End>,
     replies: Receiver<Reply>,
     wake: Option<sophia_wake::Notifier>,
     phase: Phase,
@@ -276,10 +281,15 @@ impl OperatorHost for Trial {
             .env("TRIAL_WINDOW_RIGHT", window::right_name(self.window_access))
             .env("TRIAL_EDIT", if self.edit { "1" } else { "" })
             .env("RESUMED", self.enrolled.to_string());
+        let (principal, spec) = choice::identity(
+            spec,
+            self.clients.as_ref().and_then(|c| c.state.as_ref()),
+            enrollment::Role::Driver,
+        )?;
         let policy = LaunchPolicy {
-            principal: 42,
+            principal,
             namespace: namespace.raw(),
-            audience: 42,
+            audience: principal,
             role: ProtectionDomainRole::NamespaceClient,
         };
         let (registration, supervisor, worker, mut wire, _) =
@@ -293,7 +303,10 @@ impl OperatorHost for Trial {
             self.windows = Some(window::Windows::new(
                 registry,
                 namespace,
-                registration.launch_generation(),
+                sophia_protocol::ClientAuthenticationMethod::FactotumLaunch {
+                    principal,
+                    launch_generation: registration.launch_generation(),
+                },
                 &self.stop_during,
                 self.native.then_some(launches),
                 window::right_name(self.window_access),
@@ -460,6 +473,7 @@ impl Trial {
         self.windows.take();
         self.stop_reader();
         self.phase = Phase::Stopped;
+        let _ = self.completed.try_send(End::Refused);
         eprintln!("operator_trial status=failed reason={error}");
     }
 
@@ -505,7 +519,7 @@ impl Trial {
                 self.windows.take();
                 self.phase = Phase::Stopped;
                 self.events.try_send(Event::Stopped)?;
-                self.completed.try_send(())?;
+                self.completed.try_send(End::Completed)?;
             }
             return Ok(());
         }
@@ -515,9 +529,7 @@ impl Trial {
             }
             if !console_connected(&self.console) {
                 seat.indicator_lost(self.indicator.as_ref().ok_or("missing indicator")?);
-                self.stop_reader();
-                self.phase = Phase::Stopped;
-                return Ok(());
+                return Err("operator console closed".into());
             }
             match self.replies.try_recv() {
                 Ok(Reply::Renew) if self.renewals > 0 => {
@@ -602,15 +614,11 @@ impl Trial {
                         self.windows.take();
                         self.phase = Phase::Stopped;
                         self.events.try_send(Event::Stopped)?;
-                        self.completed.try_send(())?;
+                        self.completed.try_send(End::Completed)?;
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),
-                _ => {
-                    seat.interrupt();
-                    self.stop_reader();
-                    self.phase = Phase::Stopped;
-                }
+                _ => return Err("operator disconnected".into()),
             }
             return Ok(());
         }
@@ -825,21 +833,74 @@ pub fn run_operator_trial() -> TrialResult {
     // Both sandbox layers map exactly one uid. Refuse initial-namespace root.
     let map = std::fs::read_to_string("/proc/self/uid_map")?;
     let ids: Vec<_> = map.split_whitespace().collect();
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let cwd = if matches!(args.as_slice(), [verb] if verb == "signer") {
+        "/tmp/key"
+    } else {
+        "/tmp"
+    };
     require(
         rustix::process::geteuid().as_raw() == 0
             && matches!(ids.as_slice(), ["0", _, "1"])
-            && std::env::current_dir()? == std::path::Path::new("/tmp"),
+            && std::env::current_dir()? == std::path::Path::new(cwd),
         "expected disposable launcher namespace",
     )?;
+    if enrollment::run(&args)? {
+        return Ok(());
+    }
     let channel = private_input()?;
-    match std::env::args_os().skip(1).collect::<Vec<_>>().as_slice() {
+    match args.as_slice() {
         [arg] if arg == "launch" => desktop_launcher(channel),
-        [arg] if arg == "session" => delegated_desktop(SessionHandoff::receive(channel)?),
+        [arg] if arg == "session" => {
+            delegated_desktop(SessionHandoff::receive_disposable(channel)?)
+        }
         _ => Err("expected launch or session".into()),
     }
 }
 
+fn session_command() -> std::process::Command {
+    let mut command = std::process::Command::new("/usr/bin/bwrap");
+    command.args([
+        "--die-with-parent",
+        "--unshare-user",
+        "--unshare-all",
+        "--uid",
+        "0",
+        "--gid",
+        "0",
+        "--cap-add",
+        "CAP_SETFCAP",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--tmpfs",
+        "/custody",
+        "--chdir",
+        "/tmp",
+        "/build/trial",
+        "session",
+    ]);
+    command
+}
+
 fn desktop_launcher(console: UnixStream) -> TrialResult {
+    if std::env::var("BRIDGE_CLIENT").as_deref() == Ok("1") {
+        require(
+            std::env::var("SOPHIA_TRIAL_RESTART")? == "0"
+                && std::env::var("BRIDGE_INSPECT")? == "1",
+            "enrolled clients require one application Session",
+        )?;
+        let (custodian, policy, _signers) = enrollment::open(&console)?.ok_or("missing client")?;
+        custodian.run_session(policy, &console, session_command())?;
+        eprintln!("operator_trial checkpoint=committed round=0");
+        return Ok(());
+    }
     let directory = |path| -> std::io::Result<_> {
         std::fs::DirBuilder::new().mode(0o700).create(path)?;
         std::fs::File::open(path)
@@ -862,34 +923,7 @@ fn desktop_launcher(console: UnixStream) -> TrialResult {
         } else {
             scope.resume(&policies, &receipts)
         }?;
-        let mut command = std::process::Command::new("/usr/bin/bwrap");
-        command.args([
-            "--die-with-parent",
-            "--unshare-user",
-            "--unshare-all",
-            "--uid",
-            "0",
-            "--gid",
-            "0",
-            "--cap-add",
-            "CAP_SETFCAP",
-            "--ro-bind",
-            "/",
-            "/",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--tmpfs",
-            "/tmp",
-            "--tmpfs",
-            "/custody",
-            "--chdir",
-            "/tmp",
-            "/build/trial",
-            "session",
-        ]);
-        custodian.run_session(policy, &console, command)?;
+        custodian.run_session(policy, &console, session_command())?;
         eprintln!("operator_trial checkpoint=committed round={round}");
     }
     Ok(())
@@ -902,6 +936,10 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "custodian directories visible to Session",
     )?;
     let resumed = handoff.resumed();
+    let enrolled_client = std::env::var("BRIDGE_CLIENT").as_deref() == Ok("1");
+    let state = enrolled_client
+        .then(|| enrollment::state(&handoff))
+        .transpose()?;
     for name in ["runtime", "config", "home", "cache", "state"] {
         std::fs::DirBuilder::new()
             .mode(0o700)
@@ -963,7 +1001,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
 
     if !bridge.is_empty() {
         require(
-            !resumed
+            resumed == enrolled_client
                 && stop_during.is_empty()
                 && !std::path::Path::new("/build/ssh-relay").exists()
                 && match bridge.as_str() {
@@ -1022,6 +1060,10 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         )?;
     }
     let choose = std::env::var("BRIDGE_INSPECT").as_deref() == Ok("1");
+    require(
+        !enrolled_client || choose,
+        "client requires application inspection",
+    )?;
     let interactive = matches!(bridge.as_str(), "browse" | "control");
     let grants = if interactive || choose {
         let count = std::env::var("BRIDGE_GRANTS")?.parse::<u8>()?;
@@ -1134,7 +1176,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "invalid capture followup",
     )?;
     let trial = Trial {
-        clients: choose.then(choice::Clients::new),
+        clients: choose.then(|| choice::Clients::new(state)),
         followup: None,
         capture_target: None,
         single_capture: bridge == "capture"
@@ -1205,10 +1247,17 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     });
     let outcome = worker.join().map_err(|_| "operator worker failed")?;
     result?;
+    let end = stopped.try_recv();
+    // After a clean Session shutdown the custodian must retain attempts even on refusal.
+    // The console still rejects the operation and never returns a result.
+    if enrolled_client && matches!(end, Ok(End::Refused)) {
+        return Ok(());
+    }
     outcome?;
-    stopped
-        .try_recv()
-        .map_err(|_| "host did not confirm stop")?;
+    require(
+        matches!(end, Ok(End::Completed)),
+        "host did not confirm stop",
+    )?;
     if driving || frames {
         return Ok(());
     }

@@ -8,6 +8,8 @@ mod action;
 #[cfg(feature = "assistant-login")]
 pub use action::{run_assistant_action, run_assistant_client};
 mod control;
+#[cfg(feature = "operator-trial")]
+pub mod enrollment;
 mod links;
 mod login;
 pub use login::{AssistantLogin, AssistantOwner};
@@ -372,6 +374,7 @@ impl CheckpointCustodian {
 /// Startup only, on the dedicated channel from CheckpointCustodian.
 /// Never accept a handoff over an application or operator connection.
 pub struct SessionHandoff {
+    disposable: bool,
     signers: Vec<AssistantLink>,
     instructions: Option<OwnedFd>,
     policy: File,
@@ -382,7 +385,28 @@ pub struct SessionHandoff {
 }
 
 impl SessionHandoff {
-    pub fn receive(mut channel: UnixStream) -> io::Result<Self> {
+    pub fn receive(channel: UnixStream) -> io::Result<Self> {
+        Self::receive_from(channel, false)
+    }
+
+    /// The disposable trial entry only. Its signers belong to no keyboard
+    /// owner, and each one goes to its own client through `take_signer`.
+    #[cfg(feature = "operator-trial")]
+    pub fn receive_disposable(channel: UnixStream) -> io::Result<Self> {
+        Self::receive_from(channel, true)
+    }
+
+    /// Before `open`, which refuses a disposable handoff with signers left.
+    #[cfg(feature = "operator-trial")]
+    pub fn take_signer(&mut self, principal: NonZeroU64) -> io::Result<UnixStream> {
+        if !self.disposable {
+            return Err(denied());
+        }
+        let index = self.signers.iter().position(|s| s.agent() == principal);
+        self.signers.remove(index.ok_or_else(denied)?).into_wire()
+    }
+
+    fn receive_from(mut channel: UnixStream, disposable: bool) -> io::Result<Self> {
         rustix::io::fcntl_setfd(&channel, rustix::io::FdFlags::CLOEXEC)?;
         channel.set_nonblocking(true)?;
         let mut header = [0; 33];
@@ -392,7 +416,8 @@ impl SessionHandoff {
         if rights.bytes != header.len()
             || rights.count != 2 + usize::from(has_keyboard)
             || count > MAX_ENROLLED
-            || (count != 0 && !has_keyboard)
+            || (count != 0 && !has_keyboard && !disposable)
+            || (disposable && has_keyboard)
         {
             return Err(denied());
         }
@@ -406,10 +431,11 @@ impl SessionHandoff {
             keyboard_directory(node)?;
         }
         let (signers, instructions) = links::receive(&channel, count)?;
-        if channel.read(&mut [0])? != 0 {
+        if channel.read(&mut [0])? != 0 || (disposable && instructions.is_some()) {
             return Err(denied());
         }
         Ok(Self {
+            disposable,
             signers,
             instructions,
             keyboard,
@@ -429,7 +455,9 @@ impl SessionHandoff {
         desktop: Desktop,
         launches: &LaunchCoordinator,
     ) -> io::Result<AuthenticatedSeat> {
-        if self.instructions.is_some() || self.keyboard.is_some() != (desktop == Desktop::Personal)
+        if self.instructions.is_some()
+            || self.keyboard.is_some() != (desktop == Desktop::Personal)
+            || (self.disposable && (desktop != Desktop::Disposable || !self.signers.is_empty()))
         {
             return Err(denied());
         }
@@ -493,7 +521,18 @@ impl AuthenticatedSeat {
     pub fn close_checkpoint(mut self) -> io::Result<[u8; 32]> {
         self.interrupt();
         let file = self.checkpoint.take().ok_or_else(denied)?;
-        let bytes = self.snapshot()?;
+        let snapshot = Snapshot {
+            last: self.last,
+            retired: std::mem::take(&mut self.retired),
+            records: std::mem::take(&mut self.records),
+        };
+        snapshot.write(self.grants.desktop, &file)
+    }
+}
+
+impl Snapshot {
+    fn write(&self, desktop: Desktop, file: &File) -> io::Result<[u8; 32]> {
+        let bytes = self.encode(desktop)?;
         // Keep byte zero invalid until the entire new body is durable.
         file.write_all_at(&bytes[1..], 1)?;
         file.set_len(bytes.len() as u64)?;
@@ -503,9 +542,9 @@ impl AuthenticatedSeat {
         Ok(Sha256::digest(&bytes).into())
     }
 
-    fn snapshot(&self) -> io::Result<Vec<u8>> {
+    fn encode(&self, desktop: Desktop) -> io::Result<Vec<u8>> {
         let mut out = MAGIC.to_vec();
-        out.push(u8::from(self.grants.desktop == Desktop::Personal));
+        out.push(u8::from(desktop == Desktop::Personal));
         out.extend(self.last.to_le_bytes());
         out.extend((self.retired.len() as u16).to_le_bytes());
         for &(key, id) in &self.retired {

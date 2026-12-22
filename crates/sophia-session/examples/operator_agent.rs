@@ -3,6 +3,8 @@
 mod agent_io;
 #[path = "operator_agent/bridge.rs"]
 mod bridge;
+#[path = "operator_agent/enrollment.rs"]
+mod enrollment;
 use agent_io::{bounded, read, receive_stream};
 use sophia_9p_client::client::{Client, ClientLimits};
 use sophia_factotum::operator::Purpose;
@@ -114,22 +116,49 @@ fn authenticate(
 ) -> std::io::Result<()> {
     let drive = window.is_some();
     let frames = desktop.is_some();
-    // Seat-wide attempts follow the protected launch order.
-    let (principal, mut credential) = match role {
-        "preview" => (43, 1),
-        "chosen" => (42, 3),
-        "after" => (44, 5),
-        "writer" | "capture" => (43, 3),
-        _ => (42, 1),
+    let application = matches!(role, "preview" | "chosen" | "after");
+    // A persistent role receives only its public facts and a private signer channel.
+    let (principal, key, mut credential, local) = match std::env::var("TRIAL_IDENTITY") {
+        Ok(identity) if application && !bridge.is_empty() => {
+            let (principal, key, credential): (NonZeroU64, [u8; 32], Option<NonZeroU64>) =
+                serde_json::from_str(&identity)?;
+            (
+                principal.get(),
+                key,
+                credential.map_or(0, NonZeroU64::get),
+                None,
+            )
+        }
+        Err(std::env::VarError::NotPresent) => {
+            let (principal, credential) = match role {
+                "preview" => (43, 0),
+                "chosen" => (42, 0),
+                "after" => (44, 0),
+                "writer" | "capture" => (43, 3),
+                _ => (42, 1),
+            };
+            let mut seed = [principal as u8; 32];
+            if !bridge.is_empty() {
+                assert_eq!(
+                    rustix::rand::getrandom(&mut seed, rustix::rand::GetRandomFlags::empty())?,
+                    32
+                );
+            }
+            let pair = Ed25519Keypair::from_seed(&seed);
+            (
+                principal,
+                pair.public.0,
+                credential,
+                Some(PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap()),
+            )
+        }
+        _ => return Err(std::io::ErrorKind::InvalidData.into()),
     };
-    let mut seed = [principal as u8; 32];
-    if !bridge.is_empty() {
-        assert_eq!(
-            rustix::rand::getrandom(&mut seed, rustix::rand::GetRandomFlags::empty()).unwrap(),
-            32
-        );
-    }
-    let pair = Ed25519Keypair::from_seed(&seed);
+    wire.write_all(&key)?;
+    let mut remote = local
+        .is_none()
+        .then(|| agent_io::try_receive_stream(wire, b'K'))
+        .transpose()?;
     let commands: Vec<_> = scope
         .iter()
         .map(|name| sophia_protocol::ControlCommand {
@@ -137,14 +166,10 @@ fn authenticate(
             owner: ControlOwner::Policy,
         })
         .collect();
-    let key = pair.public.0;
-    let signer = PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap();
-    wire.write_all(&key)?;
     // Reconstruct scope and operation from the protected launch, never from a digest.
     let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
     let mut original = None;
     let interactive = matches!(bridge, "control" | "browse");
-    let application = matches!(role, "preview" | "chosen" | "after");
     let grants = if interactive || application {
         let limit = std::env::var("BRIDGE_GRANTS")
             .unwrap()
@@ -165,7 +190,6 @@ fn authenticate(
     let mut last = 0;
     let mut admitted = 0;
     if application {
-        credential = 0;
         wire.set_read_timeout(Some(Duration::from_secs(60)))?;
     }
     loop {
@@ -253,18 +277,34 @@ fn authenticate(
                 10_000
             },
         };
-        let data =
-            sophia_factotum::operator::message(purpose, statement.binding().unwrap(), read(wire));
-        let proof = SshSig::sign(
-            &signer,
-            sophia_factotum::operator::namespace(purpose),
-            HashAlg::Sha512,
-            &data,
-        )
-        .unwrap()
-        .to_pem(LineEnding::LF)
-        .unwrap()
-        .into_bytes();
+        let nonce = read(wire);
+        let proof = if let Some(signer) = &mut remote {
+            enrollment::sign(
+                signer,
+                &enrollment::Facts {
+                    purpose,
+                    seat,
+                    session,
+                    launch,
+                    attempt,
+                    catalog: generation,
+                    inspection,
+                    nonce,
+                },
+            )?
+        } else {
+            let data = sophia_factotum::operator::message(purpose, statement.binding()?, nonce);
+            SshSig::sign(
+                local.as_ref().unwrap(),
+                sophia_factotum::operator::namespace(purpose),
+                HashAlg::Sha512,
+                &data,
+            )
+            .unwrap()
+            .to_pem(LineEnding::LF)
+            .unwrap()
+            .into_bytes()
+        };
         wire.write_all(&(proof.len() as u32).to_le_bytes())?;
         wire.write_all(&proof)?;
         if purpose == Purpose::Admit && !bridge.is_empty() {

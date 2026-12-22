@@ -45,6 +45,22 @@ pub(super) fn insert(
 }
 
 impl AssistantLink {
+    #[cfg(feature = "operator-trial")]
+    pub(super) fn agent(&self) -> NonZeroU64 {
+        self.agent
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(super) fn key(&self) -> [u8; 32] {
+        self.key
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(super) fn into_wire(self) -> io::Result<UnixStream> {
+        OperatorCommands::check_peer(&self.peer)?;
+        Ok(self.channel)
+    }
+
     pub(super) fn send_to(
         self,
         parent: &UnixStream,
@@ -141,7 +157,7 @@ enum Stage {
     Armor(usize),
 }
 
-fn send_once(channel: &UnixStream, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn send_once(channel: &UnixStream, bytes: &[u8]) -> io::Result<()> {
     if !owner::quiet(channel)
         || send(channel, bytes, SendFlags::NOSIGNAL | SendFlags::DONTWAIT)? != bytes.len()
     {

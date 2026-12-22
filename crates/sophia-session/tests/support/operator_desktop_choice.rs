@@ -2,11 +2,35 @@
 use super::*;
 use sophia_protocol::inspection::{InspectionState, decode_inspection_snapshot};
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Role {
-    Inspect,
-    Input,
-    Capture,
+use enrollment::Role;
+
+fn principal(state: Option<&enrollment::State>, role: Role) -> u64 {
+    match state {
+        Some(s) => s.role(role).principal.get(),
+        None => match role {
+            Role::Inspect => 43,
+            Role::Driver => 42,
+            Role::Capture => 44,
+        },
+    }
+}
+
+pub(super) fn identity(
+    spec: ProcessLaunchSpec,
+    state: Option<&enrollment::State>,
+    role: Role,
+) -> TrialResult<(u64, ProcessLaunchSpec)> {
+    let principal = principal(state, role);
+    let spec = if let Some(state) = state {
+        let r = state.role(role);
+        spec.env(
+            "TRIAL_IDENTITY",
+            serde_json::to_string(&(principal, r.key, r.credential))?,
+        )
+    } else {
+        spec
+    };
+    Ok((principal, spec))
 }
 
 struct Client {
@@ -16,14 +40,16 @@ struct Client {
 }
 
 pub(super) struct Clients {
+    pub(super) state: Option<enrollment::State>,
     clients: Vec<Client>,
     current: Role,
     capture: bool,
 }
 
 impl Clients {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(state: Option<enrollment::State>) -> Self {
         Self {
+            state,
             clients: Vec::new(),
             current: Role::Inspect,
             capture: false,
@@ -40,16 +66,29 @@ impl Clients {
 
     fn add(
         &mut self,
-        principal: u64,
+        role: Role,
         staged: writer::Staged,
+        handoff: &mut SessionHandoff,
         events: &SyncSender<Event>,
     ) -> TrialResult {
+        require(self.clients.len() == role as usize, "wrong client order")?;
+        let principal = principal(self.state.as_ref(), role);
+        let mut enrolled = false;
+        if let Some(state) = &self.state {
+            let r = state.role(role);
+            let Event::Launched(_, wire, _) = &staged.event else {
+                return Err("missing agent".into());
+            };
+            require(staged.agent.1 == r.key, "unexpected client key")?;
+            send_stream(wire, b'K', handoff.take_signer(r.principal)?)?;
+            enrolled = r.credential.is_some();
+        }
         self.clients.push(Client {
             principal: Principal::ConfinedAgent(
                 NonZeroU64::new(principal).ok_or("invalid principal")?,
             ),
             agent: staged.agent,
-            enrolled: false,
+            enrolled,
         });
         events.try_send(staged.event)?;
         Ok(())
@@ -66,7 +105,8 @@ impl Trial {
     ) -> TrialResult {
         let expires = self.expires_unix.to_string();
         let grants = (self.renewals + 1).to_string();
-        let mut launch_peer = |principal, role, mode| {
+        let state = self.clients.as_ref().and_then(|c| c.state);
+        let mut launch_peer = |identity_role, role, mode| {
             let spec = ProcessLaunchSpec::new("/build/operator-agent")
                 .env("TRIAL_AGENT", role)
                 .env("BRIDGE", mode)
@@ -74,18 +114,32 @@ impl Trial {
                 .env("ACTIONS", "[]")
                 .env("TRIAL_EXPIRES", expires.clone())
                 .env("RESUMED", "false");
+            let (principal, spec) = identity(spec, state.as_ref(), identity_role)?;
             writer::Staged::launch(launches, registry, bubblewrap, principal, spec)
         };
         let capture = std::env::var("BRIDGE_CAPTURE").as_deref() == Ok("1");
         if let Some(clients) = &mut self.clients {
-            clients.add(43, launch_peer(43, "preview", "inspect")?, &self.events)?;
+            let handoff = self.handoff.as_mut().ok_or("missing handoff")?;
+            clients.add(
+                Role::Inspect,
+                launch_peer(Role::Inspect, "preview", "inspect")?,
+                handoff,
+                &self.events,
+            )?;
             let driver = writer::Staged {
                 agent: self.agent.take().ok_or("missing driver")?,
                 event,
             };
-            clients.add(42, driver, &self.events)?;
+            clients.add(Role::Driver, driver, handoff, &self.events)?;
             if capture {
-                clients.add(44, launch_peer(44, "after", "capture")?, &self.events)?;
+                clients.add(
+                    Role::Capture,
+                    launch_peer(Role::Capture, "after", "capture")?,
+                    handoff,
+                    &self.events,
+                )?;
+            } else if let Some(state) = &state {
+                drop(handoff.take_signer(state.role(Role::Capture).principal)?);
             }
             return self.activate(Role::Inspect);
         }
@@ -94,7 +148,7 @@ impl Trial {
                 self.windows.as_ref().is_some_and(|w| w.single),
                 "expected one X11 application",
             )?;
-            self.followup = Some(launch_peer(43, "capture", "capture")?);
+            self.followup = Some(launch_peer(Role::Inspect, "capture", "capture")?);
         }
         if !self.bridge.is_empty() {
             self.console
@@ -113,7 +167,7 @@ impl Trial {
         clients.current = role;
         self.agent = Some(client.agent.clone());
         self.enrolled = client.enrolled;
-        self.window_access = (role == Role::Input).then_some(WindowAccess::Input);
+        self.window_access = (role == Role::Driver).then_some(WindowAccess::Input);
         self.single_capture = role == Role::Capture;
         self.desktop = self.single_capture.then_some(DesktopAccess::Capture);
         self.console.write_all(&client.agent.1)?;
@@ -151,9 +205,9 @@ impl Trial {
                     .ok_or("lost driver")?
                     .approve(records)?;
                 clients.capture = capture;
-                self.activate(Role::Input)
+                self.activate(Role::Driver)
             }
-            Reply::InputClosed if clients.current == Role::Input && clients.capture => {
+            Reply::InputClosed if clients.current == Role::Driver && clients.capture => {
                 self.activate(Role::Capture)
             }
             Reply::Inspect
@@ -167,7 +221,7 @@ impl Trial {
             Reply::Finished => {
                 self.windows.take();
                 self.phase = Phase::Stopped;
-                self.completed.try_send(())?;
+                self.completed.try_send(End::Completed)?;
                 Ok(())
             }
             _ => Err("unexpected application handoff".into()),
@@ -229,7 +283,7 @@ pub(super) fn serve(
         let event = next()?;
         let target = match (&event, role) {
             (Event::Preview(_, target), Role::Inspect) => Some(*target),
-            (Event::Window(_, Some(_)), Role::Input) | (Event::Desktop(_), Role::Capture) => None,
+            (Event::Window(_, Some(_)), Role::Driver) | (Event::Desktop(_), Role::Capture) => None,
             _ => return Err("wrong application stream".into()),
         };
         deliver(wire, event)?;
@@ -260,7 +314,7 @@ pub(super) fn serve(
         let mut records = vec![0; usize::from(count) * 16];
         choice.read_exact(&mut records)?;
         tx.send(Reply::Choice(records, capture == 1))?;
-        run(Role::Input)?;
+        run(Role::Driver)?;
         if capture == 1 {
             tx.send(Reply::InputClosed)?;
             run(Role::Capture)?;

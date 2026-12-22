@@ -239,6 +239,59 @@ the same surface without changing its identity. Check the result and
 never replay an unconfirmed action. The runtime limit is ten seconds
 per allowed cycle plus one second for the desktop.
 
+### Keeping disposable application identities
+
+By default each invocation makes fresh keys. The owner can instead keep
+separate local identities for X11 application sessions. Install
+[the enrollment tool](../tools/operator_enrollment.py) alongside the
+launcher as shown below. Choose a new private directory on persistent
+storage. For example, in Bash run
+
+```sh
+root="$HOME/.local/share/sophia-disposable-clients"
+owner=("$dir/operator_enrollment.py" --root "$root")
+trial="$dir/sophia-operator-trial"
+"${owner[@]}" enroll codex --trial "$trial"
+"${owner[@]}" enroll claude --trial "$trial"
+"${owner[@]}" list
+printf '%s\n' '{"op":"inspect"}' '{"op":"stop"}' |
+  "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" \
+    --session --x11 --application "$app" --allow inspect --allow click \
+    --enrollment-root "$root" --client codex
+```
+
+Use both enrollment arguments together. Choose them outside the JSON
+request. Setting up a client provisions three keys and an empty store.
+The default lifetime is 30 days. Use `--days 1` through `--days 90` at
+enrollment to select another lifetime. Each role needs a separate first
+approval when used. Every admission still requires a fresh proof, console
+decision, exact review and indicator. A missing capture permission leaves
+that signer disconnected. Restart preserves approved enrollment and
+attempt numbers. There is no live stream, grant or pending action to resume.
+The disposable console automates these decisions under the host's flags.
+
+Each name has its own policy, receipt and lock. Two different clients can
+run concurrently. Stop a client before revoking it. Run
+`"${owner[@]}" revoke codex --trial "$trial"` to retire its roles and
+remove their keys. A subsequent enrollment uses new keys and principals.
+Revocation records retirement, removes keys and moves the store under
+`.revoked`. Repeat the command after an interruption. Read any warning
+about a damaged store or a remaining key link. A clean refusal can commit
+the updated checkpoint while the request still fails. If the launcher
+dies after spending its receipt, revoke and enroll again. Do the same
+after expiry or a change to the approved service generations. Never
+replay an uncertain action.
+
+Use mode 0700 for the directory and 0600 for files. The trusted launcher
+starts a separate signer for each fixed profile. Its key directory is
+read-only there. An empty mount covers the launcher's custody directory
+in Session and Factotum. Each confined agent receives only the signer
+channel for its role, and the application receives none. The outer
+programs running under the same Unix account are trusted. They can
+read or change that user's files. Rolling back policy alone fails the
+receipt check. Restoring both together can go undetected. Keep this
+store separate from personal login and remote access.
+
 ### Reusing the disposable desktop
 
 Use `--session` without `--application` for WM command discovery and inspection on the same desktop. Both
@@ -285,11 +338,12 @@ status zero. An error after a commit cannot undo the action.
 
 A trusted launcher approves one bounded experiment on the simulated
 console. The isolated [client](../crates/sophia-session/examples/operator_agent.rs)
-creates a fresh Ed25519 key for each run. Session checks the supervised
+uses a fresh Ed25519 key for each run by default. Session checks the supervised
 launch's peer credentials and supplies its public key to the console.
 The console pins the SSH fingerprint across enrollment, admission and
 activation. Factotum verifies separate proofs for enrollment and
-admission. The key identifies this launch only. A vendor name or the
+admission. With [persistent enrollment](#keeping-disposable-application-identities)
+the launcher pins the role's public key before the review. A vendor name or the
 process writing JSON never serves as the principal.
 
 The [confined agent](../crates/sophia-session/examples/operator_agent/bridge.rs)
@@ -299,13 +353,13 @@ It carries only operation codes, catalog indices and bounded results.
 The approval channel stays quiet and monitored. The client verifies
 closure of both 9P streams at stop. Each caller uses a separate launch.
 
-For an X11 application the worker waits for the inspection client to
-exit before offering the launcher a private socket for one choice.
+For an X11 application the worker waits for the inspection stream to
+close before offering the launcher a private socket for one choice.
 The launcher validates the sequence against the host's permissions.
 Session checks every pending input record against that sequence. Each
 client has its own key, namespace, approval and indicator. The console
 checks the same Session, policy generation and expiry at each review
-and rejects reused keys or receipts.
+and rejects keys shared between roles or reused receipts.
 
 In single-request mode the worker buffers one bounded reply per grant. It stops the grant
 before transferring that reply to the console, outside the Session
@@ -345,7 +399,8 @@ cargo build --offline --locked -p sophia-session --features operator-trial \
   --example sophia-desktop-peer --example sophia-semantic-peer
 d="$CARGO_TARGET_DIR/debug"
 install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-trial} \
-  "$d"/examples/sophia-operator-{agent,native} tools/{check_operator_desktop,disposable_agent}.py "$dir/"
+  "$d"/examples/sophia-operator-{agent,native} \
+  tools/{check_operator_desktop,disposable_agent,operator_enrollment}.py "$dir/"
 install -m755 "$d"/examples/sophia-{desktop,semantic}-peer "$dir/"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_frame.c -lX11 -o "$dir/sophia-operator-frame"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"

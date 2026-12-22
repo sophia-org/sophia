@@ -96,11 +96,21 @@ impl AssistantKey {
         if binding != requested {
             return Err(denied());
         }
+        self.sign(intent.purpose, binding, nonce)
+    }
+
+    // Only for a binding this process computed from its own statement.
+    pub(super) fn sign(
+        &self,
+        purpose: Purpose,
+        binding: [u8; 32],
+        nonce: [u8; 32],
+    ) -> io::Result<Proof> {
         let armor = SshSig::sign(
             &self.0,
-            namespace(intent.purpose),
+            namespace(purpose),
             HashAlg::Sha512,
-            &message(intent.purpose, binding, nonce),
+            &message(purpose, binding, nonce),
         )
         .and_then(|s| s.to_pem(LineEnding::LF))
         .map_err(|_| denied())?;
@@ -318,7 +328,7 @@ impl AssistantSigner {
 }
 
 // TimedOut is reserved for a wait that consumed no part of a request.
-fn receive_record(
+pub(super) fn receive_record(
     wire: &UnixStream,
     mut bytes: &mut [u8],
     control: Option<&OwnedFd>,

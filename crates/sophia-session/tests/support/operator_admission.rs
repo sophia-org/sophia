@@ -3,6 +3,9 @@
 use super::lock_provider_factotum::Fixture;
 #[path = "operator_agent_io.rs"]
 mod agent_io;
+#[cfg(feature = "operator-trial")]
+#[path = "operator_enrollment.rs"]
+mod enrollment;
 #[path = "operator_owner.rs"]
 mod owner;
 #[path = "operator_presentation.rs"]
@@ -733,6 +736,7 @@ fn checkpoint_sandbox(test: &str, mounts: &[&str]) -> std::process::Command {
         || test.ends_with("::presenter_local::session_child")
         || test.ends_with("::presenter_local::restored_child")
         || test.ends_with("::registered::registered_session")
+        || test.contains("::enrollment::")
     {
         // The disposable launcher maps its own namespace UID 0 once more
         // for the writer or signers. Every layer that starts another needs SETFCAP.
