@@ -28,7 +28,10 @@ compatible host-selected application. Capture and each clipboard
 direction still require separate grants. The
 [X11 development checks](#x11-development-on-crunch-2026-12-21)
 cover pointer delivery to child windows and one screenshot of a
-host-selected application on a fresh desktop.
+host-selected application on a fresh desktop. The
+[same-window check](#checking-an-input-effect-on-crunch-2026-12-22)
+now captures the result of a preselected gesture under a second
+approval without restarting the application.
 
 The [two-agent restart](#two-agent-restart-on-crunch-2026-12-21)
 now removes Writer with a command pending. Both streams closed and
@@ -238,6 +241,83 @@ The console, display indicator and input remain simulated. Each
 invocation uses a fresh key and isolated temporary custody. There is
 no unattended extension of an expired lease or registration on the
 installed personal desktop.
+
+## Checking an input effect on crunch, 2026-12-22
+
+The [launcher](../../sophia-operator-security.md#checking-an-x11-build)
+accepts one bounded input sequence and an explicit request for a
+screenshot of the same disposable output. The console reviews the
+window. Session retires the input grant and waits for the agent to
+check closure and exit. A second confined launch has its own key and
+namespace and receives no input file. Enrollment and admission use
+attempts 3 and 4 with credential 3. The console pins the same
+Session, catalog and expiry and requires fresh receipts. Session
+retains the original surface and application admission across the
+handoff and checks seat focus through capture.
+
+On crunch use `~/.local/share/sophia-effect.Wj6za1vZ` with the
+[previous external WM](#disposable-control-on-crunch-2026-12-21).
+See `~/.local/state/t331/t364-effect.o9YRpfmA` for these checks.
+From the repository root, run `bash "$ev/reproduce.sh" "$dir" "$wm"`
+with that evidence directory, installation and WM executable to repeat
+the button and console tests. The rerun passed (`reproduce.log`).
+
+- `buffered.sha256` identifies the final installation. The only
+  difference from `installed.sha256` is the Python console reader.
+  The first review now leaves any bytes belonging to the next key
+  on the socket. Queuing both reviews together fails without that
+  fix (`no-buffer-control.log`). All 39 launcher and witness tests
+  passed (`unit-final.log`).
+- `x11-retest.log` covers 13 installed Sessions. After a click the
+  child case changed 5,400 pixels, the top-level case kept its
+  color and replacing the window returned no image.
+- `switch.c`, `exercise.py` and `exercise.log` cover six runs with
+  twelve distinct keys. The button drew 120 pixels wide but its
+  hit test covered only 60. The same click reached both builds.
+  The first kept all 7,200 pixels red. With the corrected hit test
+  all 7,200 turned green. A click just outside, a drag and two
+  typing cases produced the expected states. Images stayed in memory.
+- `refuse.py` withheld enrollment, admission or activation in turn
+  for each agent. All six runs returned only the error. The first
+  three delivered no clicks. The other three recorded exactly one
+  release and a clean input stop before capture was refused.
+- `closing/pending.log` repeated the two-agent restart.
+  `closing/results.txt` covered the six renewal cases including 40
+  focus changes across five grants. `closing/smoke.log` covered
+  both editors, inspection, invocation and both native clipboard
+  directions.
+
+Claude independently ran 44 cases against the final kit. See
+`~/.local/state/t331/t364-oneshot-b8oNBZ3l/final/run.txt`. Replacement
+including a new connection under the same PID, exit, additional
+presented windows and observed seat focus changes blocked capture.
+No returned frame contained the other window's marker. The first
+harness expected an undrawn popup to count as presented. It did
+not. Drawing the popup caused refusal. Clearing X keyboard focus
+alone left the Session surface focused. A requested resize did not
+change the WM allocation. Changes after capture can leave an earlier
+valid frame in the reply.
+
+In `foreign/run.txt`, 24 more cases with a second X connection
+met the expected results. A separate presented top-level or popup
+during the check blocked capture. In two additional cases the other
+connection drew a child **inside** the original top-level, in the
+same sandbox. Both captures included all 5,400 child pixels. The
+grant covers the whole disposable output. The surface identity
+check gives no per-client attribution of its contents. These cases
+did not use an application outside the sandbox.
+
+The implementation is `1e972ccdf`. Workspace Clippy with warnings
+denied and `cargo-slot sophia cargo xtask check` passed. See
+`preflight.log` and `full.log`. The GPU checks covered buffer age,
+GLX and EGL first-frame pixels, pixmap exports and native implicit
+modifiers. They establish no physical operator acceptance.
+
+All approvals and input were simulated. This check gives the caller
+one frame after delivery. It cannot guarantee the application has
+repainted or let a caller choose the next gesture from that frame.
+The separate inspection and command conversation, personal desktop
+and physical acceptance remain distinct.
 
 ## X11 development on crunch, 2026-12-21
 

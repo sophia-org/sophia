@@ -709,11 +709,13 @@ milestone. Retain the delivery constraints and exit below throughout.
 On crunch the [renewal trial](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#renewable-control-on-crunch-2026-12-21)
 passes on a simulated console. Both clients have
 [compared X11 builds](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#x11-development-on-crunch-2026-12-21)
-in separate launches. The next integration check is to inspect a
-running application, act on its approved window, close that grant and
-verify the result under a separate screenshot approval without
-restarting the application. Preserve refusal on focus loss or
-replacement between approvals.
+in separate launches. The [same-window check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#checking-an-input-effect-on-crunch-2026-12-22)
+now verifies a visible change after closing the input grant and
+approving one screenshot in the same disposable X11 application.
+The caller still chooses the gesture before launch. Next, let a
+client inspect a running application over 9P before choosing the
+gesture. Bind the approved action and subsequent screenshot to that
+same surface. End the run on observed focus loss or replacement.
 
 1. **Renewable control.** Keep the desktop and application state across
    bounded grants. Require a fresh proof, exact scope, approval and
