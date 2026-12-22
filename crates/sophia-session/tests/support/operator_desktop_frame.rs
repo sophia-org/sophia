@@ -139,6 +139,11 @@ impl Reader {
         change: Option<DisplayChange>,
     ) -> TrialResult {
         if self.state.interrupted {
+            if let Control::Remote(active) = &mut self.control
+                && active.expiring
+            {
+                return active.wait_for_expiry();
+            }
             self.stop();
             return Ok(());
         }
@@ -146,7 +151,7 @@ impl Reader {
             Control::Local(control) => self.state.turn(control, scene, Some(seat), interrupt),
             Control::Remote(active) => {
                 active.turn(|control| self.state.turn(control, scene, None, interrupt))?;
-                if self.state.interrupted {
+                if self.state.interrupted && !active.expiring {
                     if let Some(change) = change {
                         return active.replace_display(change);
                     }
@@ -168,6 +173,9 @@ impl Reader {
     }
 
     pub(super) fn finish(self, interrupt: bool, change: Option<DisplayChange>) -> TrialResult {
+        if let Control::Remote(active) = self.control {
+            require(!active.expiring, "peer ended before expiry")?;
+        }
         self.state.finish(interrupt, change)
     }
 }
@@ -314,6 +322,7 @@ impl State {
             let suffix = match change {
                 Some(DisplayChange::Rebind) => " interrupted=drag display=supplied-rebind",
                 Some(DisplayChange::Suspend) => " interrupted=drag display=supplied-suspend",
+                None if interrupt && locked::expiry_trial() => " interrupted=drag lease=expired",
                 None if interrupt => " interrupted=drag takeover=supplied-motion",
                 None => "",
             };

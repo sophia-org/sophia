@@ -277,6 +277,7 @@ impl OperatorHost for Trial {
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
             .env("EXPECT_REFUSAL", (!self.stop_during.is_empty()).to_string())
+            .env("EXPIRE_DRAG", locked::expiry_trial().to_string())
             .env("NATIVE_APPLICATION", self.native.to_string())
             .env("TRIAL_WINDOW_RIGHT", window::right_name(self.window_access))
             .env("TRIAL_EDIT", if self.edit { "1" } else { "" })
@@ -1068,6 +1069,15 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
                     .iter()
                     .all(|peer| !std::path::Path::new("/build").join(peer).exists()),
             "incompatible frame trial",
+        )?;
+    }
+    if locked::expiry_trial() {
+        require(
+            desktop == Some(DesktopAccess::InputAndFrames)
+                && std::path::Path::new("/build/ssh-relay").is_file()
+                && stop_during == "drag"
+                && display_change.is_none(),
+            "expiry requires a locked remote drag",
         )?;
     }
     let choose = std::env::var("BRIDGE_INSPECT").as_deref() == Ok("1");

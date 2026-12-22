@@ -969,7 +969,7 @@ Use the [transport above](#disposable-ssh-transport) with
 `REMOTE_DESKTOP=1` on both roles, first attempt 1, both purposes and
 no actions. Use human device 42, Operator, ask every time, input and
 frames, inspection generation zero, credential 1, lock epochs 0 and 1
-and lease lengths 0 and 10000 ms. Enroll with the ordinary desktop
+and lease lengths 0 and 10000 ms by default. Enroll with the ordinary desktop
 binding. For admission use the [remote binding](#remote-verification-while-locked).
 After Factotum verifies the second proof, Session sends byte `P` and
 that 32-byte binding to the relay. The client checks it against its own
@@ -997,6 +997,16 @@ next remote turn must fail. Window B must see only the cleanup release
 at the press point. The relay shuts down transport writes even when
 the test owner holds another descriptor. Both streams must end without
 a motion result.
+
+For an expiring grant use `--stop-during drag --expire` without
+disconnect or display loss. The local review, SSH operator and owner
+agree on 1500 ms for admission. This fits inside the pending motion's
+two-second result timeout. The owner leaves the acknowledged motion
+pending and continues taking turns. On the first turn at the deadline
+the relay must still be live, the holder must refuse service and the
+console must stay locked. Require both streams to close before the
+motion timeout, with no motion result and only the cleanup release in B.
+The relay can close immediately when the streams end.
 
 For loss of the locked display during the same drag, add
 `--display-loss rebind` or `--display-loss suspend`. The owner replaces

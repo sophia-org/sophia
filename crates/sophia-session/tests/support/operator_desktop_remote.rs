@@ -10,6 +10,13 @@ use sophia_factotum::{
     secret::SecretBytes,
 };
 
+// Shorter than the pending motion's two-second decision limit.
+const EXPIRY_MS: u64 = 1500;
+
+pub(super) fn expiry_trial() -> bool {
+    std::env::var("SOPHIA_TRIAL_EXPIRE").as_deref() == Ok("1")
+}
+
 enum Step {
     Waiting,
     Enrolling,
@@ -32,6 +39,7 @@ pub(super) struct Active {
     lock: SessionLockState,
     holder: remote::Offscreen<'static>,
     pub(super) disconnected: bool,
+    pub(super) expiring: bool,
     stopped: bool,
     pub(super) generation: u64,
 }
@@ -144,7 +152,7 @@ impl Entry {
                             &s,
                             None,
                             lock,
-                            10000,
+                            if expiry_trial() { EXPIRY_MS } else { 10000 },
                             "trial".into(),
                             || {
                                 self.pam
@@ -233,6 +241,7 @@ impl Entry {
                             lock: lock.clone(),
                             holder,
                             disconnected: false,
+                            expiring: expiry_trial(),
                             stopped: false,
                             generation: catalog.generation,
                         };
@@ -276,6 +285,31 @@ impl Active {
             self.disconnected = true;
             self.stop();
         }
+        Ok(())
+    }
+
+    /// Leave the acknowledged motion pending. No local input or explicit stop.
+    pub(super) fn wait_for_expiry(&mut self) -> TrialResult {
+        let deadline = self.holder.lease_deadline();
+        let cover = self.display.current_cover().ok_or("lost lock cover")?;
+        let before = Instant::now();
+        // The relay closes as soon as either stream ends. Sample it before the owner turn.
+        require(self.holder.relay_live(), "relay lost before expiry")?;
+        let service = self
+            .holder
+            .turn(&self.lock, Some(cover), self.generation, |_| Ok(()));
+        if service.is_ok() {
+            require(before < deadline, "remote service survived expiry")?;
+            return Ok(());
+        }
+        require(before >= deadline, "remote holder failed before expiry")?;
+        require(
+            Instant::now() < deadline + Duration::from_millis(2000 - EXPIRY_MS),
+            "remote closure could be a motion timeout",
+        )?;
+        require(self.lock.holds_input(), "expiry lost console lock")?;
+        self.expiring = false;
+        eprintln!("operator_trial remote=expired relay_live_at_deadline=true console=locked");
         Ok(())
     }
 

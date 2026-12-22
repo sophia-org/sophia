@@ -228,8 +228,12 @@ func operator(args []string) error {
 	if err := os.WriteFile(keyFile, pem.EncodeToMemory(block), 0o600); err != nil {
 		return err
 	}
+	lease := uint64(10000)
+	if desktop && os.Getenv("EXPIRE_DRAG") == "1" {
+		lease = 1500
+	}
 	for _, purpose := range strings.Split(args[1], ",") {
-		r := round{2, "sophia-operator-admit-v1", attempt, 10000}
+		r := round{2, "sophia-operator-admit-v1", attempt, lease}
 		name := "ADMIT_TRANSPORT"
 		if purpose == "enroll" {
 			r, name = round{1, "sophia-operator-enroll-v1", attempt, 0}, "ENROLL_TRANSPORT"

@@ -332,6 +332,17 @@ class OwnerDisplay(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn(b"--two-agents needs", result.stderr)
 
+    def test_expiry_requires_a_locked_drag_with_no_other_stop(self):
+        launcher = Path(__file__).resolve().parents[1] / "check_operator_desktop.py"
+        base = [sys.executable, launcher, "--installed", "/", "--wm", sys.executable,
+                "--layout", "test", "--expire", "--desktop-peer", sys.executable]
+        ssh = ["--ssh-relay", sys.executable]
+        drag = ["--stop-during", "drag"]
+        for args in (drag, ssh, ssh + drag + ["--disconnect"], ssh + drag + ["--display-loss", "rebind"]):
+            result = subprocess.run(base + args, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--expire requires", result.stderr)
+
     def test_cleanup_must_be_complete_and_belong_to_its_round(self):
         health = ("sophia_live_session_health schema=1 status=clean protocol_errors=0 pending_wm=0"
                   " pending_actions=0 pending_input=0 wm_degraded=false\n")
@@ -447,6 +458,11 @@ class OwnerDisplay(unittest.TestCase):
             "operator_trial desktop_peer=exited",
             "operator_trial desktop_input=pass applied=4 origin=synthetic grant=1 interrupted=drag takeover=supplied-motion",
             "operator_desktop_witness status=pass target=B interrupted=drag"])
+        expired = log(desktop_lines("expiry"))
+        self.assertIn("interrupted=drag lease=expired", expired)
+        self.assertTrue(desktop_passed(expired, 1, "expiry"))
+        self.assertFalse(desktop_passed(expired, 1, "drag"))
+        self.assertFalse(desktop_passed(log(desktop_lines("drag")), 1, "expiry"))
         replaced = log(desktop_lines("drag", display_loss="rebind"))
         self.assertTrue(desktop_passed(replaced, 1, "drag", display_loss="rebind"))
         self.assertFalse(desktop_passed(replaced, 1, "drag", display_loss="suspend"))

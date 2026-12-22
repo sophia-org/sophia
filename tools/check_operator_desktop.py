@@ -53,7 +53,7 @@ LAUNCH_NOTICE = (f"One confined launch | registered application {LAUNCH_APPLICAT
                  " no arguments | no input, frames, clipboard or commands")
 
 
-def remote_review(console, expires, disconnect):
+def remote_review(console, expires, disconnect, expire=False):
     """Confirm only the exact lines retired on the trial console, once."""
     host = f"SSH host SHA256 (hex)  |  {TRIAL_HOST.hex()}"
     key = f"Key fingerprint  |  {TRIAL_KEY}"
@@ -71,7 +71,7 @@ def remote_review(console, expires, disconnect):
     arm = [
         "Remote access on the next lock  |  Disposable  |  Human device 42",
         key, host, expiry,
-        "Fresh PAM verification for trial  |  Once, up to 10000 ms",
+        f"Fresh PAM verification for trial  |  Once, up to {1500 if expire else 10000} ms",
         "Human device permission ceiling", "Desktop input with account authority",
         "Desktop frames can be saved",
         "No clipboard, commands or inspection  |  Local console stays locked",
@@ -350,6 +350,8 @@ def toggle_passed(log, rounds, right, role="toggle"):
 def desktop_lines(stop=None, keys=False, display_loss=None):
     """The peer, host and witness verdicts. A stop lands while the fifth event, a motion, is pending."""
     cause = f" display=supplied-{display_loss}" if display_loss else " takeover=supplied-motion"
+    if stop == "expiry":
+        cause = " lease=expired"
     cut = " interrupted=drag" if stop else ""
     return ["operator_trial input_peer=exited" if keys else "operator_trial desktop_peer=exited",
             f"operator_trial desktop_input=pass applied={2 if keys else 4 if stop else 6} origin=synthetic grant=1{cut}"
@@ -542,6 +544,7 @@ session {{ application-catalog "probe"; }}
         "--setenv", "SOPHIA_TRIAL_TWO_AGENTS", "1" if args.two_agents else "0",
         "--setenv", "SOPHIA_TRIAL_DISCONNECT", "1" if args.disconnect else "0",
         "--setenv", "SOPHIA_TRIAL_STOP_DURING", args.stop_during or "",
+        "--setenv", "SOPHIA_TRIAL_EXPIRE", "1" if args.expire else "0",
         "--setenv", "SOPHIA_TRIAL_DISPLAY_LOSS", args.display_loss or "",
         "--setenv", "SOPHIA_TRIAL_TOGGLE", toggle or "",
         "--setenv", "SOPHIA_TRIAL_CLIPBOARD", clipboard or "",
@@ -595,7 +598,7 @@ exec /build/trial launch
                     bridge.run(owner)
                     stops = bridge.reviews
                 else:
-                    first = remote_review(owner, expires, args.disconnect) if remote else review(
+                    first = remote_review(owner, expires, args.disconnect, args.expire) if remote else review(
                         owner, actions, relay=bool(args.ssh_relay), role=role, disconnect=args.disconnect,
                         window=window, native=native, frames=frames, bridge=bridge, desktop=desktop,
                         launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
@@ -641,7 +644,9 @@ exec /build/trial launch
     if remote:
         required.extend(["operator_trial remote=active holder=human42 pam=fixture outputs=2 heads=4 console=locked",
                          "operator_trial remote=stopped console=locked"])
-        if args.stop_during:
+        if args.expire:
+            required.append("operator_trial remote=expired relay_live_at_deadline=true console=locked")
+        elif args.stop_during:
             required.append("operator_trial remote=interrupted console=locked")
     if args.command_peer:
         required.append("operator_trial command_peer=exited")
@@ -653,6 +658,7 @@ exec /build/trial launch
         required.extend(["operator_trial capture_peer=exited", "profile=operator access=Capture consent=once"])
     if frames and not desktop:
         required.append("operator_trial frame_peer=exited")
+    desktop_stop = "expiry" if args.expire else args.stop_during
     lost = log.count("operator_trial transport_lost=pass retained_streams=2")
     if args.two_agents:
         expected = list("ABABA") + list("ABA")
@@ -667,9 +673,9 @@ exec /build/trial launch
             or (args.window_peer and (not window_passed(log, rounds, args.stop_during, args.edit, args.display_loss)
                 or any(not window_passed(session, 1, args.stop_during, args.edit, args.display_loss)
                        for session in log.split("operator_trial checkpoint=committed")[:-1])))
-            or (desktop and not desktop_passed(log, rounds, args.stop_during, keys, args.display_loss))
+            or (desktop and not desktop_passed(log, rounds, desktop_stop, keys, args.display_loss))
             or ((frames or desktop or capture) and not frames_drained(
-                log, rounds, desktop, args.stop_during, keys=keys, display_loss=args.display_loss))
+                log, rounds, desktop, desktop_stop, keys=keys, display_loss=args.display_loss))
             or (launch and not frames_drained(log, rounds, False, launch=True))
             or any(log.count(check) != rounds for check in required)):
         print(log, file=sys.stderr)
@@ -766,6 +772,8 @@ def arguments():
     parser.add_argument("--stop-during", choices=("key", "drag"),
                         help="with --window-peer, stop the grant while a key or button is held."
                         " With --desktop-peer, drag only")
+    parser.add_argument("--expire", action="store_true",
+                        help="let the locked SSH lease expire with a drag motion pending")
     parser.add_argument("--display-loss", choices=("rebind", "suspend"),
                         help="simulate rebind or suspend and resume on the indicator display only"
                         " during a window or locked SSH desktop stop check")
@@ -780,6 +788,9 @@ if __name__ == "__main__":
                                or options.observe_peer or len(options.action) != 2
                                or len(set(options.action)) != 2):
         parser.error("--two-agents needs --restart and two distinct local focus actions")
+    if options.expire and not (options.desktop_peer and options.ssh_relay and options.stop_during == "drag"
+                               and not options.disconnect and not options.display_loss):
+        parser.error("--expire requires --desktop-peer --ssh-relay --stop-during drag without other interruptions")
     if options.display_loss and not (options.stop_during and (
             options.window_peer or (options.desktop_peer and options.ssh_relay))):
         parser.error("--display-loss needs --stop-during and either --window-peer or a locked SSH desktop")

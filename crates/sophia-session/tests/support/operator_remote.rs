@@ -147,6 +147,10 @@ fn remote_holder_never_unlocks_the_console() {
     lock.lock().unwrap();
     let epoch = lock.cover_epoch().unwrap();
     for case in [
+        // Let the confined peer finish before waiting out leases on the human seat.
+        "agent_wrong_key",
+        "agent_loss",
+        "agent_revoke",
         "replaced",
         "ordinary",
         "binding",
@@ -155,11 +159,11 @@ fn remote_holder_never_unlocks_the_console() {
         "loss",
         "head",
         "local",
+        "local_accept",
         "notice",
         "pause",
-        "agent_wrong_key",
-        "agent_loss",
-        "agent_revoke",
+        "expired_pending",
+        "expired_active",
     ] {
         let scratch = Scratch::new();
         let module = if case == "denied" {
@@ -172,13 +176,29 @@ fn remote_holder_never_unlocks_the_console() {
             format!("auth required {module}\naccount required pam_permit.so\n"),
         )
         .unwrap();
+        let mut helper: std::path::PathBuf =
+            std::env::var_os("SOPHIA_REMOTE_PAM_HELPER").unwrap().into();
+        let lease = Duration::from_millis(if case.starts_with("expired") {
+            2000
+        } else {
+            10000
+        });
+        if case == "expired_pending" {
+            // The real helper would accept, but only after the lease ends.
+            use std::os::unix::fs::PermissionsExt;
+            let slow = scratch.0.join("slow-helper");
+            std::os::unix::fs::symlink(&helper, scratch.0.join("slow-helper.real")).unwrap();
+            std::fs::write(&slow, "#!/bin/sh\nsleep 2.5\nexec \"$0.real\" \"$@\"\n").unwrap();
+            std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o700)).unwrap();
+            helper = slow;
+        }
         let config = AgentConfig {
             settings: Settings {
                 owner: "fixture".into(),
                 pam_service: "sophia-remote".into(),
             },
             helper: PamHelper {
-                path: std::env::var_os("SOPHIA_REMOTE_PAM_HELPER").unwrap().into(),
+                path: helper,
                 confdir: Some(scratch.0.clone()),
                 deadline: Duration::from_secs(3),
             },
@@ -189,7 +209,14 @@ fn remote_holder_never_unlocks_the_console() {
         let delegated = case.starts_with("agent_");
         let selected = delegated.then(|| (agent_record.policy.principal, worker.clone()));
         let mut review = seat
-            .review_remote(&s, selected, &unlocked, 10000, "fixture".into(), client)
+            .review_remote(
+                &s,
+                selected,
+                &unlocked,
+                lease.as_millis() as u64,
+                "fixture".into(),
+                client,
+            )
             .unwrap();
         let mut display = TrialDisplay::new();
         display.set_notice(Some(review.notice())).unwrap();
@@ -216,9 +243,12 @@ fn remote_holder_never_unlocks_the_console() {
         assert_eq!((cover.presented.outputs, cover.presented.heads), (2, 4));
         let mut lock = lock.clone();
         assert!(lock.observe_covered(Some(cover.presented.epoch), true));
+        // The deadline lies between these two instants plus the lease.
+        let earliest = Instant::now() + lease;
         let mut a = approval
             .begin(signer.peer(), &lock, cover, &catalog)
             .unwrap();
+        let latest = Instant::now() + lease;
         let Event::Challenge(ch) = next(&mut a, &lock, cover).unwrap() else {
             panic!()
         };
@@ -272,6 +302,14 @@ fn remote_holder_never_unlocks_the_console() {
                 "pending" => {
                     submitted.unwrap();
                     assert!(a.turn(&lock, None, 5, None).is_err());
+                }
+                "expired_pending" => {
+                    submitted.unwrap();
+                    assert!(
+                        next(&mut a, &lock, cover).is_err(),
+                        "PAM outlived the lease"
+                    );
+                    assert!(Instant::now() >= earliest, "refused before expiry");
                 }
                 _ => {
                     submitted.unwrap();
@@ -365,6 +403,14 @@ fn remote_holder_never_unlocks_the_console() {
                             remote.preempt(&mut held, &mut events);
                             assert!(held.is_empty() && events == [motion]);
                         }
+                        "expired_active" => {
+                            remote
+                                .turn(&lock, Some(cover), 5, DesktopControl::pump)
+                                .unwrap();
+                            // Idle past the deadline. Only time changes.
+                            std::thread::sleep(latest.saturating_duration_since(Instant::now()));
+                            assert!(remote.relay_live());
+                        }
                         "loss" => signer.disconnect(),
                         "agent_loss" | "agent_revoke" => {
                             // Drop custody after the owner check, before the next 9P pump.
@@ -386,6 +432,18 @@ fn remote_holder_never_unlocks_the_console() {
                         "local" => {
                             let attempt = local.begin_attempt().unwrap();
                             local.settle(attempt, SessionUnlockVerdict::Rejected);
+                        }
+                        "local_accept" => {
+                            let attempt = local.begin_attempt().unwrap();
+                            assert!(
+                                remote
+                                    .turn::<()>(&local, Some(cover), 5, |_| {
+                                        panic!("service during local authentication")
+                                    })
+                                    .is_err()
+                            );
+                            local.settle(attempt, SessionUnlockVerdict::Accepted);
+                            assert!(matches!(local.phase(), SessionLockPhase::Unlocking { .. }));
                         }
                         _ => unreachable!(),
                     }

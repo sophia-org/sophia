@@ -74,6 +74,9 @@ fn operator(wire: &mut UnixStream, scope: &[String]) -> (UnixStream, UnixStream,
     }
     if std::path::Path::new("/desktop-peer").is_file() {
         cmd.env("REMOTE_DESKTOP", "1");
+        if std::env::var("EXPIRE_DRAG").as_deref() == Ok("true") {
+            cmd.env("EXPIRE_DRAG", "1");
+        }
     }
     sophia_linux_peer::inherit_launch_fds_on_exec(&mut cmd, admit.into(), enroll.map(Into::into))
         .unwrap();

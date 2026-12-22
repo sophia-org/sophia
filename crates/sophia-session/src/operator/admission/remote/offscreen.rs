@@ -124,6 +124,11 @@ impl<'a> Attempt<'a> {
 }
 
 impl Offscreen<'_> {
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn lease_deadline(&self) -> Instant {
+        self.attempt.deadline
+    }
+
     pub(crate) fn relay_live(&self) -> bool {
         self.attempt.peer.live(&self.attempt.owner.seat.ingress)
     }
