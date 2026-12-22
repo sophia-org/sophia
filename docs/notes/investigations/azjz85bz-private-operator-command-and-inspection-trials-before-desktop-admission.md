@@ -14,7 +14,10 @@ is ready for disposable development. Its acceptance record separates
 the installed software checks from the remaining seat work.
 The owner has now confirmed an
 [attended desktop login](#attended-desktop-login-on-crunch-2026-12-22)
-through the protected manager.
+through the protected manager. A subsequent
+[Scroll Lock request](#scroll-lock-recovery-on-crunch-2026-12-22)
+gave no visible response. The recovery fix has passed isolated login
+checks. Personal control still needs an attended check.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -273,6 +276,82 @@ The SHA-256 of `login.sha256` is
 The startup observation leaves local approval, visible effects,
 withdrawal, physical recovery and the return to the stock greeter to
 be established separately.
+
+### Scroll Lock recovery on crunch, 2026-12-22
+
+The owner saw the review once and reported that further Scroll Lock
+requests gave no visible response. The desktop stayed active.
+At 22:11 UTC the protected supervisor had only the launcher as a
+child. The signer and the two approval threads were gone. Session
+and the confined focus client were still running. Process metadata
+cannot tell which event ended the review. No keyboard events or
+desktop contents were collected.
+
+In an isolated copy of the login path the launcher started its
+30-second clock before Session. An unanswered review could outlive
+the launcher's wait for the result and end approval for the whole
+login. Interrupting the review sooner could consume the selection
+before the owner confirmed it. A new hold failed in both cases.
+The tests used the real signer, launcher and confined focus program
+with a supplied keyboard, display and WM catalog.
+
+The [button path](../../sophia-operator-security.md#assistant-key)
+now keeps time for the result and returns a pending selection only
+after a definite decline. Each fresh hold starts another attempt.
+The requester receives a complete challenge with its intent. A hold
+after cancellation wakes the presenter even if the canceled attempt
+never reached the display. A failed connection stays closed. When
+Session detects a terminal failure it shows a three-second status
+message. Pointer motion leaves it readable and still cancels access.
+
+The replacement is a separate, inactive kit built from `63fdb43e4`.
+Evidence on crunch is under `~/.local/state/t331/t364-scroll.REXAdX2s`.
+The SHA-256 of `SHA256SUMS` is
+`2db22431c93d09f46e07c228ca82750cbd0b04b6288461f27d0ae8a2c9dd89be`.
+
+- `processes.log` and `seat-recheck.log` record the live failure.
+  `before-timeout.log` and `before-interrupt.log` reproduce the failed
+  retry. The initial 25-second test limit was shorter than the review.
+  `before-harness-timeout.log` is excluded.
+- `supervised.log` records 55 admission tests and six executable
+  checks. The focus test interrupted ten attempts across enrollment,
+  standing invocation and an invocation after Pause. It let two
+  reviews expire in real time. Each miss spent one attempt, kept
+  the previous credential state, and left no grant or command.
+  Later holds succeeded, including after a clean restart.
+- `source.sha256` identifies the tested changes. `final-quality.log`
+  covers formatting, all-feature admission tests, Clippy and the
+  Session documentation build. `pack.log` covers the inert installation.
+  The WM, login entry, scope and desktop configuration are unchanged.
+- `closing.log` records a passing `cargo xtask check` with a private
+  runtime directory. The first sandbox omitted that directory and
+  failed the lifecycle check. The final run verified six archived
+  scanout cases. It skipped 13 Python cases and had no device for
+  buffer-age or GLX/EGL pixel checks.
+- `preflight.sha256` pins the new launcher and package in
+  `~/.local/share/sophia-login-retry.04j2xB3W`. The launcher needs an
+  idle stock greeter and explicit administrator action. It archives
+  the previous installation intact, including any unfinished marker,
+  before provisioning a new registration. It never resumes a spent
+  receipt. `paired.log` covers both packages in a private namespace
+  with a fresh key, authority and empty store. `retire.log` covers
+  ten preservation checks. `handoff.log` covers seven runit cases
+  with stand-in login processes. The read-only seat check refused
+  the active desktop (`seat-guard.log`). At 22:54 UTC session 23
+  was still active with the original runit startup file in place.
+  The return to the stock greeter remains unobserved.
+
+The next attended check needs a fresh login. The old process cannot
+accept a replacement signer. On the test seat use two visible columns
+with the right one focused so `focus-column-prev` can move focus.
+Allow the first enrollment review to expire. Check that another
+Scroll Lock hold opens a new review on both heads. Confirm that
+review with a separate F12 hold. Enrollment alone must leave focus
+unchanged. Verify the indicator and the effect of a fresh invocation,
+then withdraw standing consent with Pause. The next invocation must
+require a fresh decision. Keep the rest of the
+[seat checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
+together. No hardware observation is inferred from the test display.
 
 ## Release candidate on crunch, 2026-12-22
 
