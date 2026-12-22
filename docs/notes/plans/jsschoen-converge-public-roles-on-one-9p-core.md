@@ -697,6 +697,69 @@ authority records. [t364](#t364) takes up the driver implementation.
 
 The [private trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md) records the current implementation and limits.
 
+### Critical path to agentic development and release
+
+Keep one critical-path task in [the ledger](../../../todo.md). The first
+milestone makes development possible in disposable desktops. The next
+two qualify personal and remote access. Each depends on the previous
+milestone. Retain the delivery constraints and exit below throughout.
+
+#### Disposable development
+
+1. **Renewable control.** Keep the desktop and application state across
+   bounded grants. Require a fresh proof, exact scope, approval and
+   visible indicator on renewal. Retire the old streams first. Stop,
+   loss, expiry or refusal ends control without replaying a write.
+2. **Application compatibility.** In parallel, qualify ordinary
+   host-selected X11 and native applications. Resolve a presented
+   target at commit and fail closed on replacement or lost focus.
+   Separate submission, delivery and evidence of application state.
+3. **Common client.** Use one development session for discovery,
+   inspection, approved launch and commands, window selection, typing,
+   clicks, drags, scrolling, capture and clipboard operations. Keep
+   input, frame streaming, screenshots and each clipboard direction
+   independently granted. Verify a change in the same application.
+4. **Independent enrollment.** Register two separately confined clients
+   for Codex and Claude under local keys and protected policies. Revoke
+   either independently. Persist approved enrollment across restart
+   while requiring fresh admission. Neither a vendor account nor a
+   shell session identifies a principal.
+5. **Development exercise.** Each client launches an application under
+   development, observes a defect, checks the intended effect after a
+   fix and leaves the session clean. Keep project edits and builds
+   outside the desktop grant. Record reproducible, redacted results
+   for both clients before using this path for routine development.
+
+#### Personal desktop
+
+6. **Login integration.** Qualify the opt-in post-PAM supervisor with
+   the existing desktop entry. Exercise startup, failure and rollback
+   before activating the route on an installed seat.
+7. **Standing consent.** While unlocked, allow only an individually
+   approved Assistant and its exact standing scope. Test fresh approval
+   for elevation, explicit withdrawal and restart after withdrawal.
+8. **Local control.** On the installed seat verify a readable indicator
+   on every head, immediate local takeover, Pause, lock, held-input
+   cleanup and cancellation of an already submitted action.
+9. **Output recovery.** Verify hotplug, mirrors, multi-output input,
+   suspend, resume and Session replacement without disclosure, stale
+   authorization or replay. Group human-only observations at release
+   acceptance. Exercise all available 9P checks independently first.
+
+#### Remote access and closure
+
+10. **Remote operation.** Use fresh human verification, locked physical
+    outputs and an offscreen application view. Test dependent agent
+    removal, connection loss, expiry, relock and local takeover.
+11. **Acceptance.** On the release candidate run the
+    [admission matrix](../../sophia-operator-security.md#acceptance-checks)
+    and automation exit with vendor services unreachable. Retain
+    independent C and Rust results and distinguish installed, simulated
+    and physical evidence. Repeat affected checks after fixes.
+12. **Release.** Document supported configurations, limitations,
+    rollback and evidence for the tested revision. Move t364 to the
+    monthly completion ledger only after all required observations pass.
+
 ### Delivery order
 
 1. Follow the [operator security design](../../sophia-operator-security.md)
