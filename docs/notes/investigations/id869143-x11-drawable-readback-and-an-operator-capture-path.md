@@ -157,6 +157,37 @@ build or test run. Capture acceptance still needs known-pixel checks on CPU and
 accelerated clients, the selected output/window identity, and the portal's
 denied, revoked and locked cases.
 
+## Window lifecycle
+
+[Initial background checks](azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22)
+on crunch exposed three distinct X11 issues. Use a small Xlib client
+and compare the app's readback with composed output. Keep the existing
+requirement that a client present its first frame.
+
+### t367
+
+Drawing after MapWindow but before policy placement left a 300 by 200
+capture despite a 638 by 718 configure event. Reconcile early drawing
+with placement. Verify the first presented geometry and background
+both with and without a subsequent repaint. A withdrawn map must never
+publish obsolete content.
+
+### t368
+
+A mapped child added after the parent's first frame had the correct
+backing but lacked its background on screen. Show the visible portion
+at map time with stacking and clipping intact. Verify an untouched
+child, then one with a partial draw, without requiring a parent redraw
+or overwriting a newer client presentation.
+
+### t369
+
+A WM resize from 1278 to 638 pixels wide sent no new exposure and a
+small draw erased earlier contents. Apply the window's bit gravity,
+background and exposure rules on engine configuration. Verify retained
+and exposed regions on shrink and growth. Preserve client presentation
+ownership during a resize.
+
 ## Connections
 
 - [Portal contract](../../namespaces-and-portals.md#portal-contract): scoped,

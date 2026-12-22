@@ -93,3 +93,9 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 2026-12-20 Add Session-authorized per-output gamma control, discover DRM/KMS lookup tables and report effective ramps through read-only RandR. +candidate +x11 +display @planning id:t365 order:365 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t365)
 
 2026-12-20 Investigate unreliable HDMI reconnects on crunch and verify physical GPU grants, native retirement and visible recovery across output removal and return. +deferred +lom +topology @physical id:t366 order:366 [details](docs/notes/investigations/6173hq54-hdmi-can-stay-dark-after-reconnecting-a-monitor-on-crunch.md#t366)
+
+2026-12-22 Reconcile early X11 drawing with the geometry assigned at placement. +deferred +x11 @development id:t367 order:367 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t367)
+
+2026-12-22 Publish the mapped background of a late X11 child without a parent redraw. +deferred +x11 @development id:t368 order:368 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t368)
+
+2026-12-22 Preserve X11 bit gravity, backgrounds and exposures across WM resizes. +deferred +x11 @development id:t369 order:369 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t369)

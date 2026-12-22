@@ -699,83 +699,60 @@ The [private trial evidence](../investigations/azjz85bz-private-operator-command
 
 ### Critical path to agentic development and release
 
-Keep one critical-path task in [the ledger](../../../todo.md). The first
-milestone makes development possible in disposable desktops. The next
-two qualify personal and remote access. Each depends on the previous
-milestone. Retain the delivery constraints and exit below throughout.
+Keep one critical-path task in [the ledger](../../../todo.md).
+Use these seven milestones to qualify the existing delivery and exit
+requirements below. The first four enable routine development in
+disposable desktops. Personal and remote access stay disabled until
+their own checks pass.
 
-#### Disposable development
+1. **Freeze disposable compatibility.** Use the working X11 and native
+   targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).
+   Track [early drawing, late children and WM resize](../investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#window-lifecycle)
+   separately. Reopen compatibility work here only when it blocks a
+   supported development task or compromises the target or grant.
+2. **Common client.** Keep one running application through repeated
+   inspection, choice of input and optional capture. Cover discovery,
+   approved launch and commands, window selection, typing, clicks,
+   drags, scrolling and clipboard operations. Keep each privilege
+   independent, including screenshots, frame streams and the two
+   clipboard directions. Close old streams before renewal, require a
+   fresh proof and approval of the exact scope with a visible indicator.
+   Check the target at commit. Stop on loss, replacement, expiry or
+   refusal without replaying a write. Distinguish submission, delivery
+   and the effect in the application.
+3. **Independent enrollment.** Confine Codex and Claude separately.
+   Retain their locally approved identities under protected custody.
+   Revoke either independently. Across Session restart retain enrollment
+   only and require fresh admission. A shell or vendor account grants
+   no authority.
+4. **Use the desktop for development.** Each client diagnoses a real
+   application defect, verifies the effect of a fix and leaves the
+   desktop clean. Build and edit outside the desktop grant. Record
+   reproducible redacted evidence. A deferred X11 case may supply
+   the workload without making general X11 coverage a condition.
+5. **Personal desktop.** Qualify the opt-in post-PAM supervisor with
+   the existing entry, startup failure and rollback. Require individual
+   standing consent while unlocked, approval for elevation, withdrawal
+   and a restart check. On the seat verify every indicator, takeover,
+   Pause, lock, cleanup of held input and cancellation of pending work.
+   Verify hotplug, mirrors, multi-output input, suspend, resume and
+   Session replacement without disclosure, stale authority or replay.
+6. **Remote operation.** Require fresh human verification, locked
+   physical outputs and an offscreen view. Check dependent agents,
+   disconnect, expiry, relock and local takeover.
+7. **Release acceptance.** Run the [admission matrix](../../sophia-operator-security.md#acceptance-checks)
+   and automation exit below on one release candidate with vendor
+   services unreachable. Keep independent C and Rust evidence. Run
+   available 9P checks first and group human-only observations on the
+   physical seat. Document supported configurations, limits, rollback
+   and evidence against the tested revision. Complete the ledger row
+   only when the required observations pass.
 
-On crunch the [renewal trial](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#renewable-control-on-crunch-2026-12-21)
-passes on a simulated console. Both clients have
-[compared X11 builds](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#x11-development-on-crunch-2026-12-21)
-in separate launches. The [same-window check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#checking-an-input-effect-on-crunch-2026-12-22)
-now verifies a visible change after closing the input grant and
-approving one screenshot in the same disposable X11 application.
-Both clients have also [chosen gestures from 9P inspection](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#choosing-an-action-on-crunch-2026-12-22)
-and checked application fixes against the resulting pixels. One
-inspection supports one gesture sequence and an optional screenshot.
-Keep focus and surface continuity across approvals. The
-[first X11 software frame](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22)
-now includes the mapped background for clients drawing after placement.
-Check pre-placement drawing against the assigned size, then qualify
-children mapped later and WM resizes before relying on those pixels.
-The common client still needs repeat decisions on one running app,
-native application support and independent persistent enrollment.
-
-1. **Renewable control.** Keep the desktop and application state across
-   bounded grants. Require a fresh proof, exact scope, approval and
-   visible indicator on renewal. Retire the old streams first. Stop,
-   loss, expiry or refusal ends control without replaying a write.
-2. **Application compatibility.** In parallel, qualify ordinary
-   host-selected X11 and native applications. Resolve a presented
-   target at commit and fail closed on replacement or lost focus.
-   Separate submission, delivery and evidence of application state.
-3. **Common client.** Use one development session for discovery,
-   inspection, approved launch and commands, window selection, typing,
-   clicks, drags, scrolling, capture and clipboard operations. Keep
-   input, frame streaming, screenshots and each clipboard direction
-   independently granted. Verify a change in the same application.
-4. **Independent enrollment.** Register two separately confined clients
-   for Codex and Claude under local keys and protected policies. Revoke
-   either independently. Persist approved enrollment across restart
-   while requiring fresh admission. Neither a vendor account nor a
-   shell session identifies a principal.
-5. **Development exercise.** Each client launches an application under
-   development, observes a defect, checks the intended effect after a
-   fix and leaves the session clean. Keep project edits and builds
-   outside the desktop grant. Record reproducible, redacted results
-   for both clients before using this path for routine development.
-
-#### Personal desktop
-
-6. **Login integration.** Qualify the opt-in post-PAM supervisor with
-   the existing desktop entry. Exercise startup, failure and rollback
-   before activating the route on an installed seat.
-7. **Standing consent.** While unlocked, allow only an individually
-   approved Assistant and its exact standing scope. Test fresh approval
-   for elevation, explicit withdrawal and restart after withdrawal.
-8. **Local control.** On the installed seat verify a readable indicator
-   on every head, immediate local takeover, Pause, lock, held-input
-   cleanup and cancellation of an already submitted action.
-9. **Output recovery.** Verify hotplug, mirrors, multi-output input,
-   suspend, resume and Session replacement without disclosure, stale
-   authorization or replay. Group human-only observations at release
-   acceptance. Exercise all available 9P checks independently first.
-
-#### Remote access and closure
-
-10. **Remote operation.** Use fresh human verification, locked physical
-    outputs and an offscreen application view. Test dependent agent
-    removal, connection loss, expiry, relock and local takeover.
-11. **Acceptance.** On the release candidate run the
-    [admission matrix](../../sophia-operator-security.md#acceptance-checks)
-    and automation exit with vendor services unreachable. Retain
-    independent C and Rust results and distinguish installed, simulated
-    and physical evidence. Repeat affected checks after fixes.
-12. **Release.** Document supported configurations, limitations,
-    rollback and evidence for the tested revision. Move t364 to the
-    monthly completion ledger only after all required observations pass.
+Use a focused regression for each defect and check the affected path
+after a fix. Run the repository gate at integration milestones. Reuse
+unaffected evidence and reserve full SDK matrices for protocol changes
+and release acceptance. Label installed, simulated and physical results
+separately.
 
 ### Delivery order
 
