@@ -238,6 +238,54 @@ fn fixture() -> (Fixture, AuthenticatedSeat, SessionLockState, ControlCatalog) {
     (f, seat, SessionLockState::new(), catalog)
 }
 
+#[cfg(feature = "operator-trial")]
+#[test]
+fn disposable_command_budget_stops_the_first_unapproved_request() {
+    use sophia_protocol::ControlOutcome;
+    for budget in [0, 1] {
+        let f = Fixture::new();
+        let mut seat = AuthenticatedSeat::new(Desktop::Disposable, &f.coordinator).unwrap();
+        seat.command_budget = Some(budget);
+        let lock = SessionLockState::new();
+        let catalog = restart::catalog();
+        let signer = Signer::new(42);
+        let streams = signer.isolated_grant(&mut seat, &lock, &catalog, catalog.clone(), None);
+        assert!(streams.inspection.is_none());
+        let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+        assert_eq!(client.commands().unwrap(), catalog);
+        let command = catalog.commands[0].clone();
+        let child = std::thread::spawn(move || {
+            if budget == 1 {
+                assert_eq!(
+                    client.invoke(command.clone()).unwrap().1,
+                    ControlOutcome::Committed
+                );
+            }
+            let extra = client.invoke(command);
+            assert!(extra.is_err() || extra.unwrap().1 == ControlOutcome::Denied);
+            assert!(client.commands().is_err());
+        });
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let mut submitted = 0;
+        while !child.is_finished() {
+            assert!(Instant::now() < deadline);
+            if let Some(ticket) = seat.try_request(&lock, catalog.generation) {
+                assert!(submitted < budget);
+                while !ticket.claim() {
+                    assert!(Instant::now() < deadline);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                assert!(ticket.commit_operator(catalog.generation, || ControlOutcome::Committed));
+                submitted += 1;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        child.join().unwrap();
+        assert_eq!(submitted, budget);
+        assert!(!seat.needs_notice());
+    }
+}
+
 #[test]
 fn disjoint_principals_fresh_proof_and_withdrawal_even_while_idle() {
     let (_f, mut seat, lock, c) = fixture();
