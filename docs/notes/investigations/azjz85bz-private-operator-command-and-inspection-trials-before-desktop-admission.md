@@ -20,8 +20,9 @@ The [installed trial](#installed-trial-on-crunch-2026-12-20) and the
 use disposable sessions. Ordinary login issues no grants. Keep the task open.
 
 The [existing desktop entry](#desktop-entry-on-crunch-2026-12-21)
-now has a separate opt-in build. It remains off. The candidate can
-request one WM command. No general agent client has been registered.
+has a separate opt-in build. The [confined focus client](#registered-focus-client-on-crunch-2026-12-21)
+now uses two independently scoped 9P streams in a disposable Session.
+The host route remains off. No general agent client has been registered.
 
 **Release gate on crunch, 2026-12-21.** Seat 0 was at the `_greeter`
 login on tty7. The installed `niltempus-22323d2dc94f5acfaffd` entry
@@ -188,6 +189,42 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Registered focus client on crunch, 2026-12-21
+
+The [private client entry](../../sophia-operator-security.md#confined-focus-agent)
+checks scope before answering a challenge. It handles command and
+inspection streams independently. The [focus client](../../../crates/sophia-session/examples/assistant_focus.rs)
+requests neither a shell nor an external control channel. It needs a
+reviewed focus command and inspection. The earlier single-action client
+still rejects inspection.
+
+Evidence in `~/.local/state/t331/t364-client.J3iV66u2`:
+
+- The first launch refused group-writable build artifacts. The same
+  executables passed with mode 0755. Use umask 022 for builds.
+- Four [manager checks](../../../crates/sophia-session/tests/support/operator_manager.rs)
+  passed with devices hidden and networking isolated (`test-final.log`).
+  After logout without enrollment and checkpoint resume, the supervised
+  focus client enrolled once and received two separate ten-second grants.
+  For each gesture it checked the advertised catalog, read a snapshot,
+  sent one `focus next` and read back focus on the other surface. The
+  [disposable owner](../../../crates/sophia-session/tests/support/operator_registered.rs)
+  supplied the trusted display, gestures, command commit and scene changes.
+  These were real 9P transports with simulated WM effects.
+- Strict all-feature Session Clippy passed for the library, tests,
+  action binary and focus example after sharing two duplicate test
+  modules (`lint2.log`). Formatting passed on changed Rust files.
+- The temporary desktop kit refused missing inspection, an extra
+  command and conflicting client registrations. Its isolated installation
+  pinned the bundled executable, validated the desktop arguments and
+  left system login alone (`pack.log`). Stripped focus executable SHA-256
+  was `7b52d025c4d0c2db87b7201a07293b9eb0da96bc077bd3b08ce29457b9a1c178`.
+  The temporary kit was removed.
+
+The focus client does not give the current shell, Codex or any other
+host process a grant. A different agent needs its own confined program
+and reviewed registration. No live login or interactive access was tested.
 
 ## Desktop entry on crunch, 2026-12-21
 

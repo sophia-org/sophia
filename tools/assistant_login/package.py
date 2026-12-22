@@ -21,15 +21,19 @@ def main():
     parser.add_argument("--greetd", type=Path, help="patched 0.10.3 binary for the ordinary VT")
     parser.add_argument("--desktop-entry", type=Path, help="existing command bound into the desktop greetd build")
     parser.add_argument("--core", type=Path, help="reviewed core configuration for the desktop")
-    parser.add_argument("--agent", type=Path, help="protected executable implementing the private Assistant protocol")
+    client = parser.add_mutually_exclusive_group()
+    client.add_argument("--focus-agent", action="store_true", help="bundle the focus agent for one command plus inspection")
+    client.add_argument("--agent", type=Path, help="protected executable implementing the private Assistant protocol")
     parser.add_argument("--while-unlocked", action="store_true", help="request standing consent during local enrollment")
     args = parser.parse_args()
     if args.desktop_entry:
         if not args.greetd or not args.core or not args.desktop_entry.is_absolute():
             parser.error("desktop integration requires a patched greetd, a core configuration and an absolute entry")
-    elif args.core or args.agent or args.while_unlocked:
+    elif args.core or args.agent or args.focus_agent or args.while_unlocked:
         parser.error("agent registration requires the desktop entry")
-    if args.inspection and not args.agent:
+    if args.focus_agent and not args.inspection:
+        parser.error("the focus agent requires explicit inspection approval")
+    if args.inspection and not (args.agent or args.focus_agent):
         parser.error("inspection requires a registered agent")
     if not args.command and not args.inspection:
         parser.error("select commands or inspection")
@@ -57,6 +61,8 @@ def main():
         if str(args.desktop_entry).encode() not in args.greetd.read_bytes():
             parser.error("greetd build does not contain the requested desktop entry")
         spec.update(entry=str(args.desktop_entry), standing=args.while_unlocked)
+        if args.focus_agent:
+            spec.update(focus=True, inspection=True)
         if args.agent:
             agent = args.agent.resolve(strict=True)
             if not os.access(agent, os.X_OK) or not agent.is_file() or agent.stat().st_mode & 0o6000:
@@ -82,6 +88,9 @@ def main():
                      "sophia-assistant-action", "sophia-assistant-signer"):
             subprocess.run(["strip", "-o", obj, debug / name], check=True)
             out.write(obj, name)
+        if args.focus_agent:
+            subprocess.run(["strip", "-o", obj, debug / "examples/sophia-assistant-focus"], check=True)
+            out.write(obj, "sophia-assistant-focus")
         if args.desktop_entry:
             out.write(args.core, "core.kdl")
         out.write(args.profile, "desktop.kdl")

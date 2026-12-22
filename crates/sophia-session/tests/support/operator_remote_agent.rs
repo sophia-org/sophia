@@ -4,8 +4,6 @@ use sophia_factotum::operator::{Purpose, message, namespace};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 
-#[path = "operator_agent_io.rs"]
-mod agent_io;
 use agent_io::{bounded, read, receive_stream};
 
 pub(super) fn policy(key: [u8; 32], expires_unix: u64) -> Policy {

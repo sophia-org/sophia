@@ -38,6 +38,9 @@ def install(kit, keyboard):
             or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in (wm, *wm.parents))
             or hashlib.sha256(wm.read_bytes()).hexdigest() != spec["wm_digest"]):
         raise SystemExit("Account or WM changed, or installer is not root")
+    if spec.get("focus") and (not desktop or "agent" in spec or len(spec["commands"]) != 1
+                              or spec.get("inspection") is not True):
+        raise SystemExit("Invalid focus agent scope")
     if desktop:
         if not greetd or not Path(spec["entry"]).is_absolute():
             raise SystemExit("Incomplete desktop registration")
@@ -89,6 +92,9 @@ def install(kit, keyboard):
                      namespace=2, commands=spec["commands"], inspection=spec.get("inspection", False),
                      consent="AlwaysAllowWhileUnlocked" if desktop and spec["standing"] else "AskEveryTime")
     program = Path(spec["agent"]) if desktop and "agent" in spec else base / "sophia-assistant-action"
+    if spec.get("focus"):
+        program = base / "sophia-assistant-focus"
+        write(program, kit.read(program.name), 0o755)
     env = dict(HOME=pw.pw_dir, PATH="/usr/bin:/bin", LANG="C.UTF-8",
                XDG_RUNTIME_DIR=f"/run/user/{pw.pw_uid}", SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")
     args = ["--assistant-scroll-lock", "--session-mode=normal", "--native-scanout",

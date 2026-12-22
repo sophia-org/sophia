@@ -24,14 +24,13 @@ fn run_launcher(launcher: &str) {
     let module = module_path!().split_once("::").unwrap().1;
     let mut sandbox = Command::new("/usr/bin/timeout");
     sandbox.args(["55s", "/usr/bin/bwrap"]);
-    let action = launcher == "manager::action_manager";
     if launcher.starts_with("manager::") {
         sandbox.args(["--cap-add", "CAP_SYS_ADMIN"]);
     }
-    let requester = if action {
-        "SOPHIA_ASSISTANT_ACTION_PEER"
-    } else {
-        "SOPHIA_ASSISTANT_REQUESTER_PEER"
+    let requester = match launcher {
+        "manager::action_manager" => "SOPHIA_ASSISTANT_ACTION_PEER",
+        "manager::focus_manager" => "SOPHIA_ASSISTANT_FOCUS_PEER",
+        _ => "SOPHIA_ASSISTANT_REQUESTER_PEER",
     };
     let result = sandbox
         .args([
@@ -258,6 +257,45 @@ fn registered_launcher() {
     }
 }
 
+fn publish_focus(service: &sophia_runtime::inspection::InspectionService, turn: usize) {
+    use sophia_protocol::inspection::*;
+    let geometry = InspectionRect {
+        x: 0,
+        y: 0,
+        width: 640,
+        height: 480,
+    };
+    let surfaces = [1, 2].map(|index| InspectionSurface {
+        id: InspectionSurfaceId {
+            index,
+            generation: 1,
+        },
+        output: Some(1),
+        state_generation: 1,
+        geometry,
+    });
+    let snapshot = InspectionSnapshot {
+        session_generation: 1,
+        wm_epoch: 9,
+        scene_generation: turn as u64 + 1,
+        selected_capabilities: 0,
+        wire: InspectionWire::Files,
+        state: InspectionState::Ready,
+        outputs: vec![InspectionOutput {
+            id: 1,
+            generation: 1,
+            geometry,
+            work_area: geometry,
+            focus: Some(surfaces[turn % 2].id),
+        }],
+        surfaces: surfaces.into(),
+    };
+    assert!(matches!(
+        service.publisher().publish(snapshot, None).unwrap(),
+        sophia_runtime::inspection::PublishOutcome::Published { .. }
+    ));
+}
+
 #[test]
 #[ignore = "private seat started by registered_launcher"]
 fn registered_session() {
@@ -301,6 +339,12 @@ fn registered_session() {
     } else {
         0x247
     };
+    let inspection = (std::env::var("TEST_FOCUS").as_deref() == Ok("1")).then(|| {
+        let mut service = sophia_runtime::inspection::InspectionService::private().unwrap();
+        service.fence(9, None).unwrap();
+        publish_focus(&service, 0);
+        service
+    });
     let mut committed = 0;
     if button {
         owner::review::local_key(&mut seat, request_key);
@@ -314,7 +358,10 @@ fn registered_session() {
             None
         };
         let prompt = shown.is_some();
-        agent.turn(&mut seat, &lock, &catalog, shown, None).unwrap();
+        let source = inspection.as_ref().and_then(|s| s.operator_source());
+        agent
+            .turn(&mut seat, &lock, &catalog, shown, source)
+            .unwrap();
         if button && !enrolled && gestures == 1 && !seat.admission_pending() {
             enrolled = true;
             owner::review::local_key(&mut seat, request_key);
@@ -338,6 +385,9 @@ fn registered_session() {
                 assert!(ticket.commit_operator(catalog.generation, || {
                     sophia_protocol::ControlOutcome::Committed
                 }));
+                if let Some(service) = &inspection {
+                    publish_focus(service, committed + 1);
+                }
                 while seat.needs_notice() {
                     assert!(Instant::now() < deadline);
                     assert!(seat.try_request(&lock, catalog.generation).is_none());

@@ -1763,8 +1763,9 @@ For an independently reviewed [registered Assistant](#registered-assistant-start
 supply `--agent` with a protected executable implementing the private
 protocol. Packaging and installation check the canonical path, ownership,
 permissions and digest. Session binds the launch to that program.
-Only this variant accepts multiple distinct `--command` values (up to
-15) or separate `--inspection` access. Neither grants arbitrary input.
+This variant accepts up to 15 distinct `--command` values and separate
+`--inspection` access. The [focus agent](#confined-focus-agent) instead
+requires exactly one command and inspection. Neither grants arbitrary input.
 
 Scroll Lock initiates review. F12 confirms the displayed enrollment.
 Each invocation needs a fresh Scroll Lock request, proof and visible
@@ -2057,6 +2058,46 @@ compares the full 9P command catalog with the signed selection before
 invoking. It closes the stream after one attempt. A lost reply leaves
 the effect unknown. It never retries or reports success to another
 process. Inspect the desktop independently to verify an effect.
+
+#### Confined focus agent
+
+An independently registered Rust client can use the private
+[`run_assistant_client` entry](../crates/sophia-session/src/operator/admission/checkpoint/action.rs)
+with the `assistant-login` feature. The first function checks the statement
+before each proof, including enrollment. Reject any scope outside the
+client's own policy. The grant function runs only after Session provides
+the expected streams. It receives a borrowed command client if approved
+and a separate inspection stream if approved. The helper checks the
+advertised command catalog against the signed selection. Check each
+snapshot against the statement's inspection generation. Never forward
+the descriptors, retain them for another invocation or retry a write.
+Closing either stream ends a combined grant. A client failure ends its
+participation. No caller in the owner's shell can supply instructions.
+
+Build the [focus agent](../crates/sophia-session/examples/assistant_focus.rs)
+in the same slot as the desktop kit. Use a restrictive build umask.
+
+```sh
+umask 022
+cargo-slot sophia cargo build --offline --locked -p sophia-session \
+  --features assistant-login --example sophia-assistant-focus
+```
+
+For the [desktop entry](#existing-desktop-entry-on-void-linux), add
+`--focus-agent --inspection` to the package arguments in place of
+`--agent`. Select one reviewed focus command. The WM defines its meaning.
+The agent cannot infer the effect of an arbitrary command from its name.
+Installation pins the bundled program's digest before launch.
+
+The agent reads the redacted snapshot. It skips the write if there are
+fewer than two surfaces or no current focus. Otherwise it sends the
+command once and requires a committed outcome. It then retries reads
+for up to one second looking for a later publication with a previously
+unfocused existing surface in focus. The Session, WM, observer and loss
+generations and output identities must match. Failure to confirm ends
+the agent. This observes a change in reported focus. Concurrent activity
+can also move focus. No pixels, input, clipboard or private scene data
+are sent to a host process.
 
 #### Proof exchange on the owner loop
 

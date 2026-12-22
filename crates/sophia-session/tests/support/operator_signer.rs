@@ -16,8 +16,6 @@ use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 
-#[path = "operator_agent_io.rs"]
-mod agent_io;
 #[path = "operator_exchange.rs"]
 mod exchange;
 #[path = "operator_presenter_local.rs"]

@@ -6,8 +6,7 @@ use sophia_protocol::{AuthorityRoutedInputOrigin, ClientAuthenticationMethod};
 use sophia_runtime::AdmissionLease;
 use sophia_x_authority::XWindowIngress;
 
-#[path = "operator_clipboard_policy.rs"]
-mod policy;
+use crate::live_session::operator_clipboard_policy as policy;
 
 pub(super) fn capabilities(right: &str, app: bool) -> NamespaceCapabilities {
     let cap = sophia_protocol::PortalTransferKind::Clipboard.capability();

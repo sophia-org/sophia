@@ -1,4 +1,4 @@
-//! One action per invocation. The requester has neither a signing key nor
+//! One handoff per invocation. The requester has neither a signing key nor
 //! a way to initiate review. A fresh instruction can follow a declined one.
 use super::*;
 use sophia_runtime::AdminClient;
@@ -32,9 +32,11 @@ fn request(wire: &mut UnixStream, op: u8) -> io::Result<Statement> {
     };
     if !record.is_empty()
         || policy.profile != OperatorProfile::Assistant
-        || policy.inspection.is_some()
-        || policy.commands.commands.len() != 1
-        || sophia_protocol::control_session_operation(&policy.commands.commands[0].name)
+        || policy
+            .commands
+            .commands
+            .iter()
+            .any(|c| sophia_protocol::control_session_operation(&c.name))
     {
         return Err(denied());
     }
@@ -45,7 +47,9 @@ fn request(wire: &mut UnixStream, op: u8) -> io::Result<Statement> {
     let launch = number(wire)?;
     let attempt = number(wire)?;
     let lock_epoch = number(wire)?;
-    if number(wire)? != policy.commands.generation || number(wire)? != 0 {
+    if number(wire)? != policy.commands.generation
+        || NonZeroU64::new(number(wire)?) != policy.inspection
+    {
         return Err(denied());
     }
     let (purpose, credential) = match (op, generation) {
@@ -87,6 +91,7 @@ fn continues(last: &Statement, next: &Statement) -> bool {
         && last.policy.principal == next.policy.principal
         && last.policy.expires_unix == next.policy.expires_unix
         && last.policy.commands.commands == next.policy.commands.commands
+        && last.policy.inspection.is_some() == next.policy.inspection.is_some()
         && (last.policy.consent == next.policy.consent
             || next.policy.consent == AssistantConsent::AskEveryTime)
 }
@@ -94,6 +99,25 @@ fn continues(last: &Statement, next: &Statement) -> bool {
 /// Private executable entry. The independently protected signer and
 /// presenter enforce the selected action, key, consent and lease.
 pub fn run_assistant_action() -> io::Result<()> {
+    run_assistant_client(
+        |s| s.policy.commands.commands.len() == 1 && s.policy.inspection.is_none(),
+        |s, commands, _| {
+            // Even a lost result spends the invocation.
+            let _ = commands
+                .ok_or_else(denied)?
+                .invoke(s.policy.commands.commands[0].clone());
+            Ok(())
+        },
+    )
+}
+
+/// Private entry for a registered, confined Assistant. Check the proposed
+/// scope before every proof. Only a grant delivers the selected 9P streams.
+/// Returning drops the streams. Never replay work after a transport error.
+pub fn run_assistant_client(
+    accepts: fn(&Statement) -> bool,
+    mut granted: impl FnMut(&Statement, Option<&mut AdminClient>, Option<UnixStream>) -> io::Result<()>,
+) -> io::Result<()> {
     let mut wire = UnixStream::connect("/run/sophia-assistant/owner")?;
     let timeout = Some(Duration::from_millis(CHALLENGE_MSEC));
     wire.set_read_timeout(timeout)?;
@@ -109,18 +133,43 @@ pub fn run_assistant_action() -> io::Result<()> {
             (0, _, 0) => return Ok(()),
             (1, op @ 1..=3, 0) => {
                 let s = request(&mut wire, op)?;
-                if last.as_ref().is_some_and(|prior| !continues(prior, &s)) {
+                if !accepts(&s) || last.as_ref().is_some_and(|prior| !continues(prior, &s)) {
                     return Err(denied());
                 }
                 wire.write_all(&s.binding()?)?;
                 pending = s.purpose == Purpose::Admit;
                 last = Some(s);
             }
-            (1, b'C', 1) if pending => {
+            (1, b'C' | b'V', 1) if pending => {
                 pending = false;
                 let s = last.as_ref().ok_or_else(denied)?;
-                let stream = UnixStream::from(reply.descriptors[0].take().ok_or_else(denied)?);
-                let Ok(mut client) = AdminClient::over(stream) else {
+                let commands = !s.policy.commands.commands.is_empty();
+                if (tag[0] == b'C') != commands {
+                    return Err(denied());
+                }
+                let first = UnixStream::from(reply.descriptors[0].take().ok_or_else(denied)?);
+                if !commands {
+                    granted(s, None, Some(first))?;
+                    continue;
+                }
+                // Consume the whole handoff before attaching to either stream.
+                let view = if s.policy.inspection.is_some() {
+                    control::wait(
+                        &wire,
+                        Some(Instant::now() + Duration::from_millis(s.lease_ms)),
+                        None,
+                    )?;
+                    let mut view = sophia_linux_peer::receive_rights(wire.as_fd(), &mut tag)?;
+                    if (view.bytes, tag[0], view.count) != (1, b'V', 1) {
+                        return Err(denied());
+                    }
+                    Some(UnixStream::from(
+                        view.descriptors[0].take().ok_or_else(denied)?,
+                    ))
+                } else {
+                    None
+                };
+                let Ok(mut client) = AdminClient::over(first) else {
                     continue;
                 };
                 let Ok(advertised) = client.commands() else {
@@ -129,9 +178,7 @@ pub fn run_assistant_action() -> io::Result<()> {
                 if advertised != s.policy.commands {
                     return Err(denied());
                 }
-                // Even a lost result spends this invocation. Close the grant
-                // immediately and wait for separate owner intent.
-                let _ = client.invoke(advertised.commands[0].clone());
+                granted(s, Some(&mut client), view)?;
             }
             _ => return Err(denied()),
         }

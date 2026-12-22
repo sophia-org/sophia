@@ -8,6 +8,9 @@ mod c_sdk_fixture_process;
 mod content_mapping_evidence;
 pub(crate) mod login;
 mod native_owner_retirement;
+#[cfg(any(test, feature = "operator-trial"))]
+#[path = "../tests/support/operator_clipboard_policy.rs"]
+mod operator_clipboard_policy;
 mod operator_launch;
 #[cfg(feature = "operator-trial")]
 pub(crate) use operator_launch::send_stream_with_flags;

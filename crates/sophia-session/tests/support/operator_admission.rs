@@ -1,6 +1,8 @@
 //! Real shared Factotum control and disposable test signers. The harness
 //! supplies relay observations. These tests make no SSH transport claim.
 use super::lock_provider_factotum::Fixture;
+#[path = "operator_agent_io.rs"]
+mod agent_io;
 #[path = "operator_owner.rs"]
 mod owner;
 #[path = "operator_presentation.rs"]

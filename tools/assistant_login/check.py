@@ -79,6 +79,10 @@ def check():
     if "agent" in spec:
         assert profile["program"] == spec["agent"]
         assert bytes(profile["sha256"]).hex() == spec["agent_digest"]
+    if spec.get("focus"):
+        assert selection["inspection"] and len(selection["commands"]) == 1
+        assert profile["program"] == str(root / "sophia-assistant-focus")
+        assert bytes(profile["sha256"]) == hashlib.sha256(kit.read("sophia-assistant-focus")).digest()
     assert profile["args"][0] == "--assistant-scroll-lock"
     if desktop:
         assert not any(a.startswith(("--max-runtime", "--session-start", "--session-app=", "--admit-xtest"))

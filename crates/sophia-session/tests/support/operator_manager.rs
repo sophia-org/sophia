@@ -22,6 +22,12 @@ fn action_executables() {
 }
 
 #[test]
+#[ignore = "requires the standalone Assistant signer and focus agent"]
+fn focus_executables() {
+    run_launcher("manager::focus_manager");
+}
+
+#[test]
 #[ignore = "child of the disposable manager"]
 fn login_parent() {
     if std::env::var_os("TEST_MASKED").is_some() {
@@ -50,6 +56,9 @@ fn login_parent() {
             "--setenv",
             "TEST_ACTION",
             &std::env::var("TEST_ACTION").unwrap(),
+            "--setenv",
+            "TEST_FOCUS",
+            &std::env::var("TEST_FOCUS").unwrap(),
         ],
     );
     AssistantLogin::with_test_seat(io::stdin().as_fd().try_clone_to_owned().unwrap(), seat)
@@ -65,22 +74,36 @@ fn expect(fd: &OwnedFd, status: u8) {
 #[test]
 #[ignore = "private manager in a disposable root"]
 fn login_manager() {
-    run_manager(false, false);
+    run_manager(false, Requester::Fixture);
 }
 
 #[test]
 #[ignore = "private manager in a disposable root"]
 fn button_manager() {
-    run_manager(true, false);
+    run_manager(true, Requester::Fixture);
 }
 
 #[test]
 #[ignore = "single-action requester in a disposable root"]
 fn action_manager() {
-    run_manager(true, true);
+    run_manager(true, Requester::Action);
 }
 
-fn run_manager(button: bool, action: bool) {
+#[test]
+#[ignore = "focus agent in a disposable root"]
+fn focus_manager() {
+    run_manager(true, Requester::Focus);
+}
+
+enum Requester {
+    Fixture,
+    Action,
+    Focus,
+}
+
+fn run_manager(button: bool, client: Requester) {
+    let focus = matches!(client, Requester::Focus);
+    let action = !matches!(client, Requester::Fixture);
     let _roots = presenter::roots();
     let public = isolated::provision();
     let mut hash = Sha256::new();
@@ -97,6 +120,7 @@ fn run_manager(button: bool, action: bool) {
     let _profile = selection::stored(&serde_json::to_vec(&profile).unwrap());
     std::fs::rename("selection", "profile").unwrap();
     let mut chosen = selection::selection(public);
+    chosen["inspection"] = serde_json::json!(focus);
     chosen["consent"] = serde_json::json!("AlwaysAllowWhileUnlocked");
     let _selection = selection::stored(&serde_json::to_vec(&chosen).unwrap());
     let keyboard = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
@@ -124,6 +148,7 @@ fn run_manager(button: bool, action: bool) {
         );
         parent.env("TEST_BUTTON", if button { "1" } else { "0" });
         parent.env("TEST_ACTION", if action { "1" } else { "0" });
+        parent.env("TEST_FOCUS", if focus { "1" } else { "0" });
         parent.env("TEST_MASKED", "1");
         let (stopped, signal) = UnixStream::pair().unwrap();
         parent.stderr(OwnedFd::from(signal));

@@ -6,8 +6,7 @@ use std::{
     sync::{Arc, mpsc},
 };
 
-#[path = "operator_clipboard_policy.rs"]
-mod policy;
+use crate::live_session::operator_clipboard_policy as policy;
 use policy::Direction;
 
 #[test]

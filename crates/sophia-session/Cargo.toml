@@ -27,6 +27,11 @@ path = "src/bin/operator_trial.rs"
 required-features = ["operator-trial"]
 
 [[example]]
+name = "sophia-assistant-focus"
+path = "examples/assistant_focus.rs"
+required-features = ["assistant-login"]
+
+[[example]]
 name = "sophia-assistant-requester"
 path = "examples/assistant_requester.rs"
 required-features = ["operator-trial"]
