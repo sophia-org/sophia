@@ -1,6 +1,6 @@
 # Sophia
 
-Sophia is a desktop inspired by Plan 9, with atomic display transactions, a namespace for every client and a native X11 server. It runs on Linux today and aims to run on other operating systems. Engine owns the input devices and the display. It commits each window's geometry and pixels together. The window manager and shell run in separate processes.
+Sophia is a display server inspired by Plan 9, with atomic display transactions, a namespace for every client and a native X11 server. It runs on Linux today and aims to run on other operating systems. Engine owns the input devices and the display. It commits each window's geometry and pixels together. The window manager and shell run in separate processes.
 
 Window managers and shells talk to Sophia through small file trees served by one shared 9P2000.L core. Each role keeps its own endpoint and its own permissions. You can write one in whatever language you like without touching the compositor.
 
@@ -11,7 +11,7 @@ uses sealed memfds. The older shell and lock byte-upload paths have been removed
 Sharing the backing avoids a separate resource copy in Sophia,
 but pixel preparation and rendering can still involve copies.
 
-X11 is a full frontend, not a compatibility layer. Sophia's X server is new code, written from scratch in Rust. It owns X11 resources and delivery rules, while Engine only ever sees surfaces, buffers and layout transactions.
+X11 is a full frontend, not a compatibility layer. Sophia's X server owns X11 resources and delivery rules, while Engine only ever sees surfaces, buffers and layout transactions.
 
 The project site is [sophia.gg](https://sophia.gg). If you want to write a window manager, a shell or a whole desktop, start with [Building on Sophia](docs/building-on-sophia.md).
 
@@ -59,7 +59,7 @@ The drawing below shows the target, including the planned 9P application fronten
         +-----------------------------------+    +-----------------------------------+
         | X11 APPLICATION AUTHORITY         |    | 9P APP AUTHORITY (planned)        |
         | X resources / protocol state      |    | Fids / app files / buffer intake  |
-        | Native Rust, built from scratch   |    | Translate client state            |
+        | Native X11 frontend               |    | Translate client state            |
         +-----------------------------------+    +-----------------------------------+
                           ^                                        ^
                           | X11                          9P2000.L  |
@@ -150,7 +150,9 @@ Screen capture works on both physical displays. Locking the screen or changing a
 
 Only a protected output process named in the profile can take the output role. Without one, the session applies the profile itself. [Read-only window-manager inspection](docs/sophia-wm-inspection.md) has its own permission and endpoint. The [delivery plan](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md) lists what each role must prove.
 
-Wayland is possible but off the roadmap. Someone could write a compatibility layer as a client of the planned 9P application frontend, carrying its clients as separate identities, once that frontend exists. Agents use the same interfaces as every other client; observer, operator and driver are independent sets of grants, not special agent privileges.
+Wayland is possible but off the roadmap. Someone could write a compatibility layer as a client of the planned 9P application frontend, carrying its clients as separate identities, once that frontend exists.
+
+Agent and remote control over 9P is in development. Agents and remote operators use the same interfaces as every other client, each with its own identity. Observer, operator and driver are independent sets of grants, not special agent privileges, and each grant can be revoked. Private trials work in disposable desktops, including one over SSH. An ordinary login issues no operator grants yet. The [operator security guide](docs/sophia-operator-security.md) covers the design and its limits.
 
 ## License
 
