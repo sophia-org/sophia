@@ -58,6 +58,39 @@ class X11Application(unittest.TestCase):
         seen = re.findall(r"x11_application (.*)", log.read_text(errors="replace"))
         return done.returncode, [line.strip() for line in seen]
 
+    def test_wheel_on_the_only_application(self):
+        log = self.work / "wheel.log"
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", RUN, log, KIT, "--installed", KIT, "--wm", WM, "--layout", LAYOUT,
+             "--x11", "--application", self.work / "case-1", "--allow", "desktop-input"],
+            input='{"op":"scroll","at":[640,360],"delta":[0,120]}', text=True, capture_output=True, timeout=30)
+        self.assertEqual(done.returncode, 0)
+        result = json.loads(done.stdout)
+        self.assertEqual((result["applied"], result["origin"], result["stopped"]), (1, "synthetic", True))
+        self.assertEqual(re.findall(r"^wheel (.+)$", log.read_text(), re.MULTILINE),
+                         ["press button=5 state=0", "release button=5 state=4096"])
+
+    def test_launch_and_frames_have_separate_grants(self):
+        def run(op):
+            done = subprocess.run(
+                [Path(KIT) / "disposable_agent.py", "--wm", WM, "--layout", LAYOUT, "--allow", op],
+                input=json.dumps(dict(op=op)), text=True, capture_output=True, timeout=30)
+            self.assertEqual(done.returncode, 0, op)
+            result = json.loads(done.stdout)
+            self.assertTrue(result["stopped"])
+            return result
+
+        launched = run("launch")
+        self.assertTrue(launched["started"] and launched["focused"])
+        self.assertNotIn("frames", launched)
+        frames = run("frames")
+        self.assertNotEqual(launched["key"], frames["key"])
+        first, second = frames["frames"]
+        self.assertLess(first["serial"], second["serial"])
+        for image in (first, second):
+            pixels = base64.b64decode(image["ppm_base64"], validate=True).split(b"\n255\n", 1)[1]
+            self.assertEqual(len(pixels), image["width"] * image["height"] * 3)
+
     def test_capture_of_static_application(self):
         client = Path(KIT) / "disposable_agent.py"
         for program in (self.work / "case-2", Path(KIT) / "sophia-operator-focus"):

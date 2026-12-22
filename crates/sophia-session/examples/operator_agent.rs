@@ -504,7 +504,13 @@ fn main() {
             _ => panic!("ambiguous window peer"),
         };
         let drive = window.is_some();
-        let mut desktop = (mode == "capture").then_some(DesktopAccess::Capture);
+        let mut desktop = match mode.as_str() {
+            "capture" => Some(DesktopAccess::Capture),
+            "frames" => Some(DesktopAccess::Frames),
+            "scroll" => Some(DesktopAccess::Input),
+            "launch" => Some(DesktopAccess::LaunchWitness),
+            _ => None,
+        };
         for (peer, access) in [
             ("launch-peer", DesktopAccess::LaunchWitness),
             ("frame-peer", DesktopAccess::Frames),

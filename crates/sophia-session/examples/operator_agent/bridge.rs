@@ -85,21 +85,77 @@ fn input(stream: UnixStream, intent: &[u8]) -> Option<Vec<u8>> {
     Some(b"applied".to_vec())
 }
 
-fn capture(stream: UnixStream) -> Option<Vec<u8>> {
-    let mut file = File::open(stream, &[b"capture-v1"], 0)?;
-    let header = file.read(0, 48)?;
-    let word = |offset: usize| u32::from_le_bytes(header[offset..offset + 4].try_into().unwrap());
-    if header.len() != 48
-        || header[..8] == [0; 8]
-        || header[8..16] == [0; 8]
-        || header[16..24] == [0; 8]
+fn scroll(stream: UnixStream, intent: &[u8]) -> Option<Vec<u8>> {
+    let intent: &[u8; 16] = intent.try_into().ok()?;
+    let [x, y, dx, dy]: [i32; 4] =
+        std::array::from_fn(|i| i32::from_le_bytes(intent[i * 4..i * 4 + 4].try_into().unwrap()));
+    if !(0..=4096).contains(&x)
+        || !(0..=4096).contains(&y)
+        || !matches!((dx, dy), (0, -120 | 120) | (-120 | 120, 0))
     {
+        return None;
+    }
+    let mut file = File::open(stream, &[b"input-v1"], 2)?;
+    let ids = file.read(16, 192)?;
+    if ids.len() != 192
+        || ids[..24].chunks_exact(8).any(|id| id == [0; 8])
+        || ids[24..].iter().any(|b| *b != 0)
+    {
+        return None;
+    }
+    // Use the one completed output once, even if it changes during delivery.
+    let mut request = 4u64.to_le_bytes().to_vec();
+    request.extend(&ids[..24]);
+    request.extend(intent);
+    file.write(&request)?;
+    let applied = [1u64.to_le_bytes(), 1u64.to_le_bytes()].concat();
+    (file.read(0, 16)? == applied).then(|| b"applied".to_vec())
+}
+
+fn pictures(stream: UnixStream, frames: bool) -> Option<Vec<u8>> {
+    let path: &[u8] = if frames { b"frames-v1" } else { b"capture-v1" };
+    let mut file = File::open(stream, &[path], 0)?;
+    let mut result = Vec::new();
+    let mut previous = 0;
+    let mut output = None;
+    while Instant::now() < file.end {
+        let header: [u8; 48] = file.read(0, 48)?.try_into().ok()?;
+        let serial = u32::from_le_bytes(header[24..28].try_into().unwrap());
+        let id = |i: usize| u64::from_le_bytes(header[i..i + 8].try_into().unwrap());
+        let identity = (id(0), id(16));
+        if serial == 0 || serial < previous || *output.get_or_insert(identity) != identity {
+            return None;
+        }
+        if serial == previous {
+            std::thread::sleep(Duration::from_millis(5));
+            continue;
+        }
+        let ppm = pixels(&mut file, &header)?;
+        if !frames {
+            return (serial == 1).then_some(ppm);
+        }
+        if result.len() + 8 + ppm.len() > 13_000_000 {
+            return None;
+        }
+        result.extend(serial.to_le_bytes());
+        result.extend((ppm.len() as u32).to_le_bytes());
+        result.extend(ppm);
+        if previous != 0 {
+            return Some(result);
+        }
+        previous = serial;
+    }
+    None
+}
+
+fn pixels(file: &mut File, header: &[u8; 48]) -> Option<Vec<u8>> {
+    let word = |offset: usize| u32::from_le_bytes(header[offset..offset + 4].try_into().unwrap());
+    if header[..8] == [0; 8] || header[8..16] == [0; 8] || header[16..24] == [0; 8] {
         return None;
     }
     let (serial, width, height) = (word(24), word(28), word(32));
     let pixels = width.checked_mul(height)?;
-    if serial == 0
-        || !(1..=4194304).contains(&pixels)
+    if !(1..=4194304).contains(&pixels)
         || word(36) != width * 4
         || &header[40..44] != b"XR24"
         || word(44) != 0
@@ -185,7 +241,14 @@ fn execute(
             Some(snapshot(&mut view, &root, generation)?.0)
         }
         "input" => input(stream, intent),
-        "capture" => capture(stream),
+        "capture" | "frames" => pictures(stream, mode == "frames"),
+        "scroll" => scroll(stream, intent),
+        "launch" => {
+            let mut file = File::open(stream, &[b"launch-v1"], 2)?;
+            file.write(&1u64.to_le_bytes())?;
+            let started = [1u64.to_le_bytes(), 1u64.to_le_bytes()].concat();
+            (file.read(0, 16)? == started).then(|| b"started".to_vec())
+        }
         "copy" => File::open(stream, &[b"receive-v1"], 0)?.read(0, 4096),
         "paste" => {
             if !(1..=4096).contains(&intent.len()) || std::str::from_utf8(intent).is_err() {
@@ -276,8 +339,9 @@ pub(super) fn run(
     let tag = match mode {
         "commands" | "invoke" => b'C',
         "inspect" => b'V',
-        "input" => b'I',
-        "capture" => b'F',
+        "input" | "scroll" => b'I',
+        "capture" | "frames" => b'F',
+        "launch" => b'L',
         "copy" | "paste" => b'P',
         _ => return Err(invalid()),
     };
@@ -291,7 +355,7 @@ pub(super) fn run(
         }
         intent.resize(usize::from(count) * 16, 0);
         wire.read_exact(&mut intent)?;
-    } else if !matches!(mode, "capture" | "inspect") {
+    } else if matches!(mode, "input" | "paste" | "scroll") {
         std::fs::File::open("/intent")?
             .take(4097)
             .read_to_end(&mut intent)?;

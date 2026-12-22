@@ -237,7 +237,7 @@ impl State {
                 require(
                     presented.semantic_target(sophia_protocol::SeatId::from_raw(1))
                         == Some(targets[0]),
-                    "capture target not focused and exposed",
+                    "application target not focused and exposed",
                 )?;
             }
             if let Some(frame) = frame {
@@ -300,7 +300,9 @@ impl State {
         require(self.interrupted == interrupt, "missing interruption")?;
         if let Some(n) = self.applied {
             require(
-                n == if !self.frames {
+                n == if self.single && !self.frames {
+                    1
+                } else if !self.frames {
                     2
                 } else if interrupt {
                     4

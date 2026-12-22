@@ -61,6 +61,8 @@ int main(void) {
             XMoveWindow(d, child, 14, 17);
             XSync(d, False);
         }
+        if ((e.type == ButtonPress || e.type == ButtonRelease) && e.xbutton.button == Button5)
+            fprintf(stderr, "wheel %s button=5 state=%u\n", names[e.type], e.xbutton.state);
         if (e.type == ButtonPress || e.type == ButtonRelease || e.type == MotionNotify)
             fprintf(stderr, "x11_application %s window=%s x=%d y=%d\n", names[e.type],
                     e.xany.window == top ? "top" : "child",

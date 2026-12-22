@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,39 @@ from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING
 
 
 class AgentRequest(unittest.TestCase):
+    def test_desktop_input_frames_and_launch_are_independent(self):
+        scroll = dict(op="scroll", at=[501, 191], delta=[0, 120])
+        cases = [(dict(op="launch"), "launch"), (scroll, "desktop-input"),
+                 (dict(op="frames"), "frames"), (dict(op="capture"), "capture")]
+        for action, permission in cases:
+            for _, other in cases:
+                if other != permission:
+                    with self.assertRaises(ValueError):
+                        Request(action, {other}, set())
+        wheel = Request(scroll, {"desktop-input"}, set())
+        self.assertEqual(wheel.intent, struct.pack("<iiii", 501, 191, 0, 120))
+        for bad in (dict(scroll, delta=[120, -120]), dict(scroll, delta=[0, 121]),
+                    dict(scroll, at=[-1, 0]), dict(scroll, at=[True, 0]), dict(scroll, capture=True),
+                    dict(op="desktop-input"), dict(op="input", events=[{"click": [0, 0]}])):
+            with self.assertRaises(ValueError):
+                Request(bad, {"desktop-input"}, set())
+        with self.assertRaises(ValueError):
+            Request(dict(op="launch", path="/tmp/other"), {"launch"}, set())
+        frame = Request(dict(op="frames"), {"frames"}, set())
+        frame.key = "f"
+        ppm = b"P6\n1 1\n255\nabc"
+        first, second = (struct.pack("<II", s, len(ppm)) + ppm for s in (2, 5))
+        frame.data = first + second
+        with self.assertRaises(ValueError):
+            frame.verified("", ["A", "B"])
+        active = "operator_trial status=active profile=operator access=Frames consent=once"
+        pair = frame.verified(active, ["A", "B"])["frames"]
+        self.assertEqual([entry["serial"] for entry in pair], [2, 5])
+        for data in (second, second + first, first + first, first + second[:-1], first + second + b"x"):
+            frame.data = data
+            with self.assertRaises(ValueError):
+                frame.verified(active, ["A", "B"])
+
     def test_application_choice_is_bounded_by_the_host(self):
         allowed = {"inspect", "click"}
         for rights in ({"click"}, {"inspect"}, allowed | {"invoke"}, allowed | {"paste"}):

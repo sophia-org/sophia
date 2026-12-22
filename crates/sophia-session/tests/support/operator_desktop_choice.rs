@@ -168,8 +168,8 @@ impl Trial {
         self.agent = Some(client.agent.clone());
         self.enrolled = client.enrolled;
         self.window_access = (role == Role::Driver).then_some(WindowAccess::Input);
-        self.single_capture = role == Role::Capture;
-        self.desktop = self.single_capture.then_some(DesktopAccess::Capture);
+        self.single_surface = role == Role::Capture;
+        self.desktop = self.single_surface.then_some(DesktopAccess::Capture);
         self.console.write_all(&client.agent.1)?;
         self.phase = Phase::Waiting;
         Ok(())
@@ -189,7 +189,7 @@ impl Trial {
             let next = self.followup.take().ok_or("missing capture agent")?;
             self.window_access = None;
             self.desktop = Some(DesktopAccess::Capture);
-            self.single_capture = true;
+            self.single_surface = true;
             self.console.write_all(&next.agent.1)?;
             self.agent = Some(next.agent);
             self.enrolled = false;

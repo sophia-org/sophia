@@ -127,7 +127,7 @@ struct Trial {
     handoff: Option<SessionHandoff>,
     bridge: String,
     renewals: u8,
-    single_capture: bool,
+    single_surface: bool,
     clients: Option<choice::Clients>,
     followup: Option<writer::Staged>,
     capture_target: Option<sophia_9p_authority::driver::Target>,
@@ -170,7 +170,7 @@ impl OperatorHost for Trial {
     }
 
     fn needs_disposable_capture(&self) -> bool {
-        self.single_capture
+        self.single_surface
             && self.phase == Phase::Active
             && self.reader.as_ref().is_some_and(frame::Reader::needs_frame)
     }
@@ -429,7 +429,7 @@ impl OperatorHost for Trial {
                     reader.turn(scene, seat, self.stop_during == "drag", self.display_change)
             {
                 self.failed(seat, e);
-            } else if self.single_capture
+            } else if self.single_surface
                 && self.phase == Phase::Active
                 && let Some(wake) = &self.wake
             {
@@ -626,7 +626,7 @@ impl Trial {
             self.stop_reader();
             return Ok(());
         }
-        let minimum = if self.single_capture || self.windows.as_ref().is_some_and(|w| w.single) {
+        let minimum = if self.single_surface || self.windows.as_ref().is_some_and(|w| w.single) {
             1
         } else {
             2
@@ -775,7 +775,7 @@ impl Trial {
                             streams,
                             access,
                             self.ingress.take(),
-                            self.single_capture,
+                            self.single_surface,
                         )?;
                         self.reader = Some(reader);
                         event
@@ -952,9 +952,15 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             .unwrap()
     };
     crate::install_session_output(crate::SessionOutput::new(record, record))?;
-    let launching = std::path::Path::new("/build/launch-peer").is_file();
     let bridge = std::env::var("SOPHIA_BRIDGE").unwrap_or_default();
-    let mut desktop = (bridge == "capture").then_some(DesktopAccess::Capture);
+    let launching = bridge == "launch" || std::path::Path::new("/build/launch-peer").is_file();
+    let mut desktop = match bridge.as_str() {
+        "capture" => Some(DesktopAccess::Capture),
+        "frames" => Some(DesktopAccess::Frames),
+        "scroll" => Some(DesktopAccess::Input),
+        "launch" => Some(DesktopAccess::LaunchWitness),
+        _ => None,
+    };
     for (peer, access) in [
         ("launch-peer", DesktopAccess::LaunchWitness),
         ("frame-peer", DesktopAccess::Frames),
@@ -1008,7 +1014,12 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
                     "commands" | "invoke" | "inspect" | "browse" | "control" => !driving && !frames,
                     "input" => window_access == Some(WindowAccess::Input),
                     "copy" | "paste" => native && clipboard == bridge,
-                    "capture" => !driving && desktop == Some(DesktopAccess::Capture),
+                    "capture" | "frames" | "launch" => !driving && frames,
+                    "scroll" => {
+                        !driving
+                            && desktop == Some(DesktopAccess::Input)
+                            && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1")
+                    }
                     _ => false,
                 },
             "invalid disposable agent scope",
@@ -1179,7 +1190,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         clients: choose.then(|| choice::Clients::new(state)),
         followup: None,
         capture_target: None,
-        single_capture: bridge == "capture"
+        single_surface: matches!(bridge.as_str(), "capture" | "frames" | "scroll")
             && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1"),
         bridge,
         renewals: grants - 1,

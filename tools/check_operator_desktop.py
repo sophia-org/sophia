@@ -371,17 +371,18 @@ LAUNCH_LINES = ["operator_trial launch_peer=exited",
                 "operator_launch_witness status=pass target=C"]
 
 
-def launch_passed(log, rounds):
+def launch_passed(log, rounds, *, peer=True):
     """Each launch verdict once per round, no other launch verdict and no desktop verdict."""
     lines = log.splitlines()
     prefixes = ("operator_trial launch_peer=", "operator_trial launch=", "operator_launch_witness ")
-    return (all([line for line in lines if line.startswith(prefix)] == [exact] * rounds
-                for prefix, exact in zip(prefixes, LAUNCH_LINES))
+    return (all([line for line in lines if line.startswith(prefix)] == ([exact] * rounds if i or peer else [])
+                for i, (prefix, exact) in enumerate(zip(prefixes, LAUNCH_LINES)))
             and not any(line.startswith(("operator_desktop_witness ", "operator_trial desktop_",
                                          "operator_trial capture_peer=", "operator_trial frame_peer=")) for line in lines))
 
 
-def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False, display_loss=None, single=False):
+def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False, display_loss=None,
+                   single=False, launch_peer=True):
     sessions = log.split("operator_trial checkpoint=committed")
     if len(sessions) != rounds + 1:
         return False
@@ -395,7 +396,7 @@ def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False, di
         if desktop and not desktop_passed(session, 1, stop, keys, display_loss):
             return False
         # The launched window joins the two startup windows in the same Session.
-        if launch and ("3" not in layouts or not launch_passed(session, 1)):
+        if launch and ("3" not in layouts or not launch_passed(session, 1, peer=launch_peer)):
             return False
     return True
 
@@ -417,15 +418,16 @@ def run(probe, args, bridge=None):
     preview = bool(bridge and bridge.preview)
     window = bool(args.window_peer or toggle or clipboard or preview or (bridge and bridge.mode == "input"))
     native = bool(args.native_peer)
-    keys = bool(args.input_peer)
+    mode = bridge.mode if bridge else None
+    keys = bool(args.input_peer or mode == "scroll")
     desktop = bool(args.desktop_peer) or keys
-    capture = bool(args.capture_peer or (bridge and bridge.mode == "capture"))
-    frames = bool(args.frame_peer or args.desktop_peer)
+    capture = bool(args.capture_peer or mode == "capture")
+    frames = bool(args.frame_peer or args.desktop_peer or mode == "frames")
     remote = bool(args.desktop_peer and args.ssh_relay)
     client = bridge.enrollment if preview else None
     expires = client.expires_unix if client else int(time.time()) + 300
     custody = client.binds if client else ["--tmpfs", "/custody"]
-    launch = bool(args.launch_peer)
+    launch = bool(args.launch_peer or mode == "launch")
     # The launch trial starts the frame witness as the frame trials do.
     confined = frames or desktop or launch or capture
     witness = "frame" if confined else "window" if window else "focus"
@@ -630,7 +632,8 @@ exec /build/trial launch
                 or log.splitlines().count("operator_trial stop=pass") != stops
                 or any(log.count(check) != 1 for check in required)
                 or (native and log.count("operator_trial native_peer=exited") != 1)
-                or ((capture or bridge.followup or (preview and bridge.captures)) and not frames_drained(log, 1, False, single=bridge.application))):
+                or ((confined or bridge.followup or (preview and bridge.captures))
+                    and not frames_drained(log, 1, False, single=bridge.application, launch=launch, launch_peer=False))):
             raise ValueError("incomplete agent session")
         return bridge.verified(log, focus)
     if args.ssh_relay:

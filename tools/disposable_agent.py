@@ -15,7 +15,8 @@ import sys
 import tempfile
 
 trial = runpy.run_path(str(Path(__file__).with_name("check_operator_desktop.py")))
-RIGHTS = ("commands", "invoke", "inspect", "type", "click", "drag", "capture", "copy", "paste")
+RIGHTS = ("commands", "invoke", "inspect", "type", "click", "drag", "capture", "copy", "paste",
+          "launch", "desktop-input", "frames")
 KEYS = {letter: code for start, row in ((2, "1234567890"), (16, "qwertyuiop"), (30, "asdfghjkl"),
                                         (44, "zxcvbnm"), (57, " ")) for code, letter in enumerate(row, start)}
 
@@ -88,6 +89,14 @@ def editor(events, allowed):
     return records, text.encode() + struct.pack("<IIii", clicks, drags, dx, dy)
 
 
+def image(data):
+    header = re.match(rb"P6\n([0-9]{1,7}) ([0-9]{1,7})\n255\n", data)
+    require(header)
+    w, h = map(int, header.groups())
+    require(0 < w*h <= 4194304 and len(data) == header.end() + w*h*3)
+    return dict(width=w, height=h, ppm_base64=base64.b64encode(data).decode())
+
+
 class Request:
     interactive = False
     preview = False
@@ -102,7 +111,13 @@ class Request:
         self.intent = b""
         self.expected = ""
         self.count = 0
-        require(op == "input" or (op in allowed and op not in ("type", "click", "drag")))
+        if op == "scroll":
+            require("desktop-input" in allowed and set(request) == {"op", "at", "delta"})
+            at, delta = point(request["at"]), point(request["delta"])
+            require(min(at) >= 0 and delta in ((0, 120), (0, -120), (120, 0), (-120, 0)))
+            self.intent = struct.pack("<iiii", *at, *delta)
+            return
+        require(op == "input" or (op in allowed and op not in ("type", "click", "drag", "desktop-input")))
         field = {"invoke": "command", "input": "events", "paste": "text"}.get(op)
         fields = {"op", field} if field else {"op"}
         if op == "input" and "capture" in request:
@@ -151,7 +166,7 @@ class Request:
     def receive(self, wire):
         header = read_exact(wire, 4)
         size = int.from_bytes(header, "little")
-        limit = {"capture": 13_000_000, "inspect": 1 << 20}.get(self.mode, 4096)
+        limit = {"capture": 13_000_000, "frames": 13_000_000, "inspect": 1 << 20}.get(self.mode, 4096)
         require(0 < size <= limit)
         self.data = read_exact(wire, size)
 
@@ -159,6 +174,10 @@ class Request:
         require((self.application or focus[:2] == ["A", "B"]) and "operator_trial status=failed" not in log)
         result = dict(op=self.mode, key=self.key, desktop="disposable", stopped=True)
         lines = log.splitlines()
+        access = {"frames": "Frames", "scroll": "Input", "launch": "LaunchWitness"}.get(self.mode)
+        if access:
+            require([line for line in lines if line.startswith("operator_trial status=active ")] ==
+                    [f"operator_trial status=active profile=operator access={access} consent=once"])
         if self.mode == "commands":
             require(json.loads(self.data) == self.actions)
             result.update(commands=self.actions)
@@ -168,11 +187,27 @@ class Request:
             require(self.data == b"committed")
             result.update(committed=True, focus_changed=focus[-1] != focus[1])
         elif self.mode == "capture":
-            header = re.match(rb"P6\n([0-9]{1,7}) ([0-9]{1,7})\n255\n", self.data)
-            require(header)
-            w, h = map(int, header.groups())
-            require(0 < w*h <= 4194304 and len(self.data) == header.end() + w*h*3)
-            result.update(width=w, height=h, ppm_base64=base64.b64encode(self.data).decode())
+            result.update(image(self.data))
+        elif self.mode == "frames":
+            frames, offset, last = [], 0, 0
+            for _ in range(2):
+                require(offset + 8 <= len(self.data))
+                serial, size = struct.unpack_from("<II", self.data, offset)
+                offset += 8
+                require(last < serial and offset + size <= len(self.data))
+                frames.append(dict(serial=serial, **image(self.data[offset:offset + size])))
+                last = serial
+                offset += size
+            require(offset == len(self.data))
+            result.update(frames=frames)
+        elif self.mode == "launch":
+            require(self.data == b"started" and focus == ["A", "B", "C"])
+            result.update(started=True, focused=True, application=trial["LAUNCH_APPLICATION"])
+        elif self.mode == "scroll":
+            require(self.data == b"applied" and self.application)
+            require([line for line in lines if line.startswith("operator_trial desktop_input=")] ==
+                    ["operator_trial desktop_input=pass applied=1 origin=synthetic grant=1"])
+            result.update(applied=1, origin="synthetic")
         elif self.mode == "input":
             require(self.data == b"applied"
                     and (self.application or lines.count("operator_window_driver status=pass") == 1)
@@ -417,8 +452,11 @@ def main():
     if request.followup:
         require(args.application and args.x11)
         request.followup.application = True
+    if request.mode == "scroll":
+        require(args.application and args.x11)
     if args.application:
-        require(request.preview or request.mode == "input" or (args.x11 and request.mode == "capture"))
+        require(request.preview or request.mode == "input"
+                or (args.x11 and request.mode in ("capture", "frames", "scroll")))
         request.application = True
         if args.x11:
             options.workload = args.application.resolve(strict=True)

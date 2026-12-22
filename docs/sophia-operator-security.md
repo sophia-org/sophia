@@ -61,9 +61,34 @@ Every request includes `op`. Unknown or duplicate fields fail. Repeat
 | `invoke` | `--allow invoke` and a `command` string matching a reviewed `--command` | One committed action and a separate `focus_changed` observation from X11. |
 | `inspect` | `--allow inspect` | One ready [inspection snapshot](sophia-wm-inspection.md) from the signed generation. |
 | `input` | `events` array, with `--allow type`, `--allow click` or `--allow drag` for each kind used. Optional `"capture":true` requires `--x11 --application PATH --allow capture`. | Applied record count, synthetic origin, editor verification flag and, if requested, a separately approved screenshot. |
+| `launch` | `--allow launch` | Start the registered `launchproof` once. Require a started process, a third surface and independent focus confirmation. |
+| `scroll` | `--allow desktop-input --x11 --application PATH`, `at` and `delta` | One applied synthetic wheel step on the disposable output. |
 | `capture` | `--allow capture` | One completed software frame, width, height and `ppm_base64` containing a binary P6 image. |
+| `frames` | `--allow frames` | Two completed images with increasing serials in `frames`. Each has `serial`, `width`, `height` and `ppm_base64`. |
 | `copy` | `--allow copy` | One UTF-8 `text` value from the native application. |
 | `paste` | `--allow paste` and a nonempty UTF-8 `text` of at most 4096 bytes | Delivery confirmed by the native application. |
+
+Launch, scroll and frames each use a fresh desktop and a separate
+approval. Launch accepts no program name, arguments or environment.
+The installed [launch witness](../tools/probes/operator_launch.c)
+is fixed in the host's application catalog. Frames use the
+[frame stream](sophia-desktop-files.md#frames) on one output and
+topology. The two images together must fit in the 13,000,000-byte
+binary reply including headers. With `--x11 --application PATH` a
+static application may never supply a second frame. The reader then
+times out without returning pixels. A larger serial need not mean that
+pixels changed.
+
+For example, send `{"op":"scroll","at":[640,360],"delta":[0,120]}`.
+The confined peer gets [desktop input](sophia-desktop-files.md#input)
+with account-level authority inside the disposable Session. This is
+broader than a window click. Only enable it with a trusted peer. The
+JSON operation sends one step to the sole focused application. Use
+nonnegative integer output coordinates up to 4096 and either horizontal
+or vertical ±120 with the other axis zero. The client uses the current
+output identifiers once. A successful result confirms delivery to the
+X connection. The application may ignore it. The input grant returns
+no pixels or inspection.
 
 The [native editor](../crates/sophia-session/examples/operator_native.rs)
 and the [X11 editor](../tools/probes/operator_window.c) selected with
@@ -403,6 +428,7 @@ install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-t
   tools/{check_operator_desktop,disposable_agent,operator_enrollment}.py "$dir/"
 install -m755 "$d"/examples/sophia-{desktop,semantic}-peer "$dir/"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_frame.c -lX11 -o "$dir/sophia-operator-frame"
+cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_launch.c -lX11 -o "$dir/sophia-operator-launch"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_window.c -lX11 -lcrypto -o "$dir/sophia-operator-window"
 sdk=vendor/c-desktop-sdk/source
