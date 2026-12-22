@@ -6,6 +6,8 @@
 extern "C" {
 #endif
 #define SOPHIA_AF_LINE_MAX_BYTES 512u
+/* Exact api snapshot with LF. File modes alone grant no command access. */
+#define SOPHIA_AF_API_V1 "v1 api admin read=api,info,commands,status write=ctl\n"
 struct sophia_af_info {
   uint64_t session_low, session_high, connection;
   uint32_t command_ms, frame_ms, idle_ms;

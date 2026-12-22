@@ -1,0 +1,291 @@
+# Desktop SDK coverage
+
+## Clipboard v2 trial, 2026-12-18
+
+All of these run in `make check`:
+
+- **`portal_clipboard_test`** runs the reader against a forked fake
+  host. It covers:
+  - 1 MiB and 65,537-byte reads, checking every byte;
+  - a 1,000-byte iounit;
+  - the absent node (ENOENT, no clunk);
+  - a wrong profile (reader clunked);
+  - ESTALE after one chunk, which clunks `transfer-v2` before
+    `clipboard-v2` and keeps no partial bytes;
+  - one byte past 1 MiB;
+  - idle past the init deadline, fetch at it, and a later fetch deadline
+    clamped to it.
+
+  The host fails any read over 16 KiB or over the iounit. These mutants
+  fail the test: a 16,385-byte read, no idle deadline, and a re-armed
+  fetch deadline.
+- **`portal_requester_session_test`** negotiates (2,2), checks the
+  Negotiate body and uploads 70,000 bytes. It also covers:
+  - a local refusal of a file-handoff request under revision 2;
+  - (1,2) answered with revision 1;
+  - Negotiated(2) with a 4,096-byte limit, which is a protocol error.
+
+  Removing either new check makes it fail.
+- **`portal_requester_records_test`** covers the revision-2 Negotiated
+  body: it is refused by the revision 1 decoder, and a revision 1 body
+  is refused by the revision 2 decoder. It also covers the 1 MiB
+  Begin/End bound through `sophia_pq_encode_candidate_for`, and
+  revisions 0 and 3.
+- **`portal_requester_upload_test`** checks 16 KiB writes at
+  msize 65536 and refuses a 65,537 maximum.
+
+These checks need Sophia's trial owner:
+
+- `build/requester_peer` adds `v2-` modes: `v2-completed`, `v2-denied`
+  (1,048,577 bytes), `v2-revoked`, `v2-cancel`, `v2-disconnect`,
+  `v2-lost-outcome` and `v2-cancel-partial`.
+- `build/portal_authenticated_peer` adds these modes:
+  - `sdk-clipboard-v2`, `sdk-clipboard-v2-65536` and
+    `sdk-clipboard-v2-65537`;
+  - `sdk-clipboard-v2-revoke`;
+  - `sdk-clipboard-v2-absent`.
+
+## Portal recipient opener, 2026-12-18
+
+`inspection_open_test` repeats the inspection scenarios below with
+`sophia_ns_portal_open`, checking the `api` walk. The provision peer
+authenticates each role independently and checks the recipient API
+prefix on the selected transport before revocation.
+
+## Automatic inspection snapshot opener, 2026-12-18
+
+`inspection_open_test` runs in `make check` on Linux against a forked
+fake host. It covers eight cases: a missing endpoint, a refused
+snapshot, a silent host held to the three-second bound, ENOENT and EACCES at
+discovery, a Prepare decline, a side channel served by another process,
+and room for only two fids. A missing endpoint and the two-fid case
+never send discovery, and the two-fid case never connects a side
+channel. Discovery always follows the snapshot round trips. The
+mismatch ends the stream before discovery. Every case returns the
+descriptor count to its starting value. Argument refusals check that
+nothing is sent. A socket-only build runs the first three cases. The
+full ring switch needs Sophia's inspection fixture: build
+`build/provision_peer`.
+
+## Local observer transport trial, 2026-12-16
+
+The discovery fixture finishes a split Walk reply with a four-byte
+budget, checks the exact Open prefix sent in that visit and verifies
+that completing Open output leaves Prepare queued until the next visit.
+
+On Linux with peer pidfds, the local transport test replaces the
+side socket after open. A valid Prepare must then fail before Offer.
+
+The namespace suite refuses substituted transport symlinks and detects
+an absent listener. The separate provision peer checks an authenticated
+snapshot read and grant revocation on both trial and socket hosts.
+
+`make check` exercises the fixed Ready vector, truncations, mutations,
+descriptor count and alias rejection. Build `build/local_peer` to run
+against the inspection fixture in Sophia. The peer needs an admitted
+stream, bound side channel and event offset. The trial adds no listener.
+The host drives both peers through the same failure and backpressure
+cases listed in [API parity](parity/api.md). The pressure and teardown fixtures reserve stderr for
+their synchronization socket. No production entry point uses that socket.
+
+The [ISB-only update](parity/api.md#isb-only-resource-apis-2026-10-18)
+supersedes historical shell/lock byte-upload coverage below. Current coverage
+includes local refusal without ticket spending, sealed-image adapters, native
+adoption, and independent C/Rust lock production-export presentation. Portal
+uploads are unchanged. Native/performance acceptance remains separate.
+
+Native launcher ISB adoption is available through `sophia_ns_adopt_image`,
+paired with Rust's `adopt_native_image`. The [API map](parity/api.md) records
+settled-offer custody, failure behavior and independent scripted coverage.
+Production client migration and export qualification remain separate gates.
+
+Mapped ISB construction is available through `sophia_ip_isb_create_bounded`
+and the hardened `sophia_ip_isb_create`, paired with Rust's `MappedIsb` /
+`create_mapped_isb`. The [mapped builder map](parity/api.md#mapped-isb-builder-2026-10-18)
+records bounds, seals, fork exclusion, ownership and `isb_mapped_test` coverage.
+No performance result is claimed.
+
+Shell r10 owned-ring producers (`sophia_owned_ring.h`, `sophia_ip_ring_*`,
+`sophia_ss_image_ring_*`) follow Sophia's signed `c2193fa4b` contract. The
+[owned-ring map](parity/api.md#shell-r10-owned-ring-2026-10-21) records custody,
+settlement, the shared corpus and scripted coverage. Production-export runs
+and client migration remain separate gates.
+
+The [launch operation map](parity/launch.md) compares C's caller-driven
+authentication with Rust, including partial I/O, deadlines and relay ownership.
+
+## Required boundary
+
+The C SDK and Rust SDK remain independent repositories, one per language.
+Each must cover the complete public WM, shell, output and admin/control surface
+previously served by IPC. Modules and library archives inside a repository do
+not create additional SDKs. Hagia's Nim bindings call the C SDK.
+
+All roles use ordinary 9P2000.L operations and error numbers. Sophia defines
+the admitted files and their typed contents, not a private 9P dialect. Role
+authorization, semantic acceptance and presentation remain with the server's
+owners. Sharing transport does not merge roles or grant authority across them.
+
+No product implements its own 9P pipeline, role envelopes or submission custody.
+Clients retain their own policy and UI logic. No missing file operation falls
+back to IPC. Former descriptor-based operations require a reviewed file or
+protected-grant contract, rather than a hidden ancillary-data channel.
+
+## Current development inventory, 2026-10-17
+
+The candidate remains 0.10.0-dev, unreleased. The operation maps below describe
+the current implementation; the older checkpoints that follow preserve their
+original scope. An old missing-client statement is not the current inventory.
+
+| Surface | Current implementation and evidence |
+| --- | --- |
+| Generic 9P and namespace discovery | [Transport map](parity/transport.md): bounded requests, metadata, discovery and secret cleanup. |
+| Launch authentication | [Launch map](parity/launch.md): caller-driven authentication, admitted-root handoff and relay reuse. |
+| Shell | [API map](parity/api.md) and [startup map](guides/shell-startup.md): all profiles, custody, content and native lifecycle; manual-control differences remain explicit. |
+| WM | [WM map](parity/wm.md): complete entry-point inventory, supplied-admission exchange and protected idle revocation. |
+| Output | [Output map](parity/output.md): topology and proposals, paired export and protected revocation evidence. |
+| Lock | [Lock map](parity/lock.md): experimental session and uploads, paired export and protected revocation evidence. Contract acceptance remains pending. |
+| Administration | [Administrative map](parity/admin.md): catalog, invocation, custody, status and explicit replacement; five paired production scenarios. |
+| Broker | [Broker map](parity/broker.md): discovery, retained requests, atomic responses, explicit retry and production export evidence. |
+| Portal | [Portal map](parity/portal.md): requester transfers and recipient capture/frame operations; refused-End live-cancellation limit remains explicit. |
+
+`compatibility.json` now declares administrative file support. Lock support
+remains false there because its contract is still draft, despite the implemented
+client and passing permanent export tests. Neither flag declares full t333
+release acceptance or physical desktop qualification.
+
+## Historical release 0.8.0 checkpoint
+
+The t318 discovery module independently parses the bounded v1 namespace file
+and pins Linux directory/socket identities. Literal and local-socket tests
+cover truncation, malformed paths, counts, long paths, replacement and symlink
+refusal. It neither authenticates a role nor grants authority; production
+Session publication and launch interoperability are separate gates.
+
+The t317 development profile copy includes Sophia's opt-in Tauth/afid seam.
+The generic C client implements Tauth and explicit attach-with-afid, including
+QTAUTH validation, refusal cleanup and flush-race custody. `sophia_launch_auth.h`
+provides the bounded launch-channel conversation over two caller-supplied
+clients. Lock, output, WM and shell clients can continue from an admitted root without
+another version or attach. Existing ordinary constructors remain unchanged;
+applications must explicitly select this path. The shell handoff has scripted
+coverage for bar, launcher, dock and descriptor profiles; successful production
+shell authentication and deployed-client migration remain separate gates.
+
+| Role | File contract | Client status |
+| --- | --- | --- |
+| Shell: bar, native launcher, catalog/dock, indicators, content | Pinned API 1, revisions 6–8 | Implemented; scope and evidence in README and tests |
+| Shell edge provider (t109 trial, `role=edge`, exact r10 0x8182) | Pinned from Sophia `0dc55487` | C and Rust scripted tests pass. Sophia's `shell_files_c_roles` host test passed the C edge peer with supplied authority. No installed Session has accepted an edge provider yet. |
+| Portal policy provider (t360 trial, `policy-v1`) | Pinned from Sophia `917c3ee6c` | C and Rust scripted tests pass. Joined runs against protected Session at `6ace2990e` passed for C `1066d2f` and Rust `28f72e0`. |
+| File and URI handoff (t362 trial, `handoff-v1` with a paired descriptor channel) | Pinned from Sophia `d209bb0d4` | C and Rust scripted tests pass. Protected joined runs passed all six issuer modes three times each for C `9147560` and Rust `a8138ff` against Sophia `16ccdd9a2`. |
+| Notifications (t363 trial, `notify-v1` sender and read-only `notices-v1` presenter) | Pinned from Sophia `6625ad734` | C scripted tests pass. Rust `3e6eb9e` passes seven scripted notification tests. Joined host runs are pending. |
+| Native text (t111 trial, `text-v1` editor and `compose-v1` method) | Pinned from Sophia, hash `9863d29e` | C codec and scripted owner tests pass. The C peer has not run against a host yet. |
+| WM: negotiation, profile handoff, configuration, snapshots, cycles, projections, session operations, presentation receipts | Sophia WM file API 1 (`b0721d0de`); `api` names the 9P2000.L output transport | Implemented: literal/scripted tests including exact `api` refusal of `current_ipc`, Sophia production WM export gate (`c4e17899e`) and Hagia thin bindings (`b3d8496`) |
+| WM chord lifecycle: `action_lifecycle` Configuration rows and ActionLifecycle cause; `chord_actions` ChordAction cause | Additive contracts (`86bf6504`, generated rows `3a1dce11`; ChordAction `b0a2b030`) | Codec and negotiation, with literal and scripted-peer tests only; Session's implementation, production export gate and Hagia use are pending |
+| WM held capture: `held_capture` (bit 22) keyboard output and bindings on an Overlay presentation | Additive contract (`ac04e1a7`) | Negotiation dependency with scripted-peer tests only; the codec is unchanged; Session's implementation and Hagia use are pending |
+| Output authority: negotiation, topology publication, validate/apply proposals, outcomes | Sophia output file API 1, revision 1 (`b0721d0de`) | Codec/session, literal and scripted-peer tests, independent C exchange against the production export, and Sophia's attended native acceptance (`ddd27bd6d`; one card, two heads, refresh-only change). The candidate admitted-root constructor has scripted lifecycle coverage; authentication through production output startup remains a separate integration gate. |
+| Lock provider: negotiation and chords, the lock object, uploads, frame demands and permits, candidates and outcomes, entry and chord events | Sophia lock file API 1, revision 1, experimental: the contract still marks itself draft (imported from `fd6ea7538`; byte-identical at the signed master merge `61d545c90`) | Record codec: literal round trips of Sophia's golden records and the contract's refusal rules. Client (`sophia_lock_client.h`): tested against a scripted 9P peer for bootstrap, negotiation and refusal, lock object fetches including a superseded announcement, uploads (admitted, rejected, refused, cancelled), demands, candidates, EAGAIN retry, custody held until acknowledged, and ESTALE. One scratch run against Sophia's production export (fd6ea7538): negotiation with a chord, lock fetches, a two-chunk upload, demand and permit, a presented candidate, entry and chord events, and the republish to unlocking. `lock_files` stays false until the contract is accepted and Sophia's permanent production export harness passes with this SDK vendored |
+| Admin/control: the public control operations and their results | Existing control schema does not establish a 9P file contract | File contract and SDK client gap |
+
+This table does not claim that a transport codec provides a session client, or
+that a unit test proves operation against a live Session. `compatibility.json`
+continues to describe implemented support until the relevant gates pass.
+
+## Parity gate
+
+[API parity](parity/api.md) maps the shell event-loop operations to the
+native Rust SDK, with tests and remaining differences. Rust `1f33550` supplies
+borrowed-descriptor/readiness access, caller time, whole-call byte/syscall
+budgets and the same 4–256 ms backoff as C. C already provides these controls;
+its library implementation is unchanged. `make check` passes, including the
+new `service_byte_budget_bounds_partial_requests` control and existing clock
+and retry tests. Full shell operation coverage, missing role clients and the
+documented clock-representation differences remain explicit under Sophia t333.
+
+Rust `85b37ed` adds prepared content reservations with infallible local commit
+and cancellation by Drop. C's `reservation` test now also checks successful
+cancellation without ticket issuance. `make check` passes. Rust still cannot
+service the connection through that prepared handle. The later Rust `a2c0e74`
+adds a separate `reserve_capacity` token that allows service and delayed record
+selection. Rust `5b72169` adds atomic batches of content records and whole
+candidates, with distinct transactions and custody tickets. Its batch controls
+map to C's existing `admission_atomicity` tests; the full C suite passes at
+`a90e235`. Non-content batch coverage and native lifecycle parity remain open.
+
+The C cross-session token regression failed before the owner/epoch fix and now
+passes with the full check suite. This is an unreleased 0.10.0-dev candidate:
+the public reservation struct changed and requires consumer/binding rebuilds.
+
+Descriptor support covers all seventeen native envelopes:
+three whole objects, eight events, two activation acknowledgements and four
+presentation candidates in `spec/sophia-shell-files-v1.kdl`. It validates envelopes, identities,
+bounded text, row counts and uniqueness, action/connection bindings, style and
+outcome relationships using literal vectors. Snapshots and larger candidate
+rows borrow caller-owned encoded storage; fixed candidate arrays remain bounded.
+The descriptor profile validates its explicit api role and exact
+selected capabilities, supports metadata-only and combined content readiness,
+and tracks fetch/ack holds for every disclosed feed. Scripted tests exercise
+partial reads, EOF, supersession, qid/generation matching and capability
+refusals. Existing content roles refuse descriptor disclosure before consumption.
+The low-level file client accepts caller-owned transaction scratch through
+`sophia_sf_client_init_buffers`; scripted tests send complete maximum tab and
+reference candidates, preserving custody and explicit same-id EAGAIN retry.
+The queued session accepts separate caller-owned transaction storage through
+`sophia_ss_open_fd_staging`. Scripted tests cover maximum tab/reference groups,
+fragmented writes, immutable hand-off, atomic refusal, reservations, paced
+same-id retry and disconnect custody. Existing initializers retain 8 KiB inline
+staging; per-kind codec limits and the total queue bound remain unchanged.
+Sophia's independent C peer exercises all seventeen families against the
+production export, all three descriptor host modes and the launcher host.
+Its protected CPU presentation test checks reservation changes only after
+matching presentation. These are deterministic gates, not physical GPU or
+installed-desktop acceptance.
+These descriptor records are part of the published API-1 contract.
+
+For each role, inventory every former IPC request, response, event, capability,
+resource grant and terminal outcome against a named file-contract operation.
+The inventory must include negative behavior: refusal, backpressure, stale
+epochs, revocation, disconnect, unknown custody and resource retirement.
+
+A role is complete only after its authoritative contract, server export, C and
+Rust client modules, literal codec tests and real-export conformance tests agree.
+Migration must not silently drop an operation or report socket tests as file
+coverage. Removed product IPC tests are retired with that wire; their required
+behavior is accounted for by the replacement file tests.
+
+## Product pins
+
+Products vendor or otherwise bind an exact SDK source revision and tree. Pins
+are per product: adding WM support for Hagia does not change Bemenu's existing
+SDK pin. Builds verify the vendor manifest and record its digest and revision.
+There is no ambient sibling SDK checkout in the build inputs.
+
+## SFT r13 passive codecs
+
+`sophia_shell_frames.h` covers the seven SFT records and explicit-r13
+submission receipts against the shared wire corpus and Rust implementation.
+See [API parity](parity/api.md#sft-passive-codec-parity-2026-11-04) for
+ownership, refusal coverage and the still-open owning-session/producer gates.
+
+## SFT typed transport
+
+Explicit r13 requests/events now pass through the owning file session's bounded
+queue and shared journal. Stream-credit ownership, embedded-image adapter
+reservation/settlement, real producers and production exports remain open;
+see [the paired checkpoint](parity/api.md#sft-typed-client-transport-2026-11-04).
+
+## SFT owning stream control
+
+`sophia_shell_frame_stream.h` adds a fixed-size one-credit owner with queue
+admission, exact terminal correlation and complete close draining. The image
+source ownership join and actual producers are still pending;
+[paired contract](parity/api.md#sft-owning-stream-credit-2026-11-04).
+
+SFT source join: `shell_image_test` includes `frame_image_session.h`, covering
+r13/D4 registration, whole-frame source/queue/credit admission, exact refusal,
+Prepared/status contradiction, two busy slots, slot release, wire refusal and
+unknown disconnect. Existing r9/r10 image and DMA tests remain in the same binary.
+No native or performance qualification is inferred.
+
+Independent observer provisioning is covered in [launch parity](parity/launch.md#independent-grants-december-16).
+The protected peer runs separately under Sophia.

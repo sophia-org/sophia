@@ -5,7 +5,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-enum sophia_as_file { SOPHIA_AS_INFO = 1, SOPHIA_AS_COMMANDS, SOPHIA_AS_STATUS };
+enum sophia_as_file { SOPHIA_AS_INFO = 1, SOPHIA_AS_COMMANDS, SOPHIA_AS_STATUS, SOPHIA_AS_API };
 enum sophia_as_error { SOPHIA_AS_INVALID = -1, SOPHIA_AS_BUSY = -2,
   SOPHIA_AS_DEADLINE = -3, SOPHIA_AS_CLOCK_REGRESSION = -4,
   SOPHIA_AS_CLOSED = -5, SOPHIA_AS_REMOTE = -6 };

@@ -18,14 +18,21 @@ static void open_file(struct sophia_as_fetch *s, uint32_t iounit) {
 }
 int main(void) {
   const char *records[] = {"v1 info 0 1 7 10000 2000 60000\n",
-    "v1 catalog 1 1\nv1 command policy 8:next tab\n", "v1 pending 7 9 12\n"};
+    "v1 catalog 1 1\nv1 command policy 8:next tab\n", "v1 pending 7 9 12\n",
+    "v1 api admin read=api,info,commands,status write=ctl\n"};
+  const char *bad_api[] = {
+    "v2 api admin read=api,info,commands,status write=ctl\n",
+    "v1 api admin read=api,info,commands,status write=api\n",
+    "v1 api admin read=api,info,commands,status write=ctl",
+    "v1 api admin read=api,info,commands,status write=ctl\nx"};
   unsigned char storage[SOPHIA_AF_CATALOG_MAX_BYTES], over[512];
   struct sophia_as_fetch fetch;
   struct sophia_as_operation op;
   struct sophia_9p_reply r = {0};
   const void *result;
   size_t length, i, offset;
-  for (i = 0; i < 3; ++i) {
+  assert(!strcmp(sophia_as_name(SOPHIA_AS_API), "api"));
+  for (i = 0; i < sizeof records / sizeof *records; ++i) {
     assert(!sophia_as_init(&fetch, (enum sophia_as_file)(i+1), storage, sizeof storage, 0, 100));
     open_file(&fetch, 3);
     for (offset = 0; offset < strlen(records[i]);) {
@@ -43,6 +50,13 @@ int main(void) {
     assert(sophia_as_result(&fetch, &result, &length) == 1);
     assert(result == storage && length == strlen(records[i]) && !memcmp(result, records[i], length));
     assert(sophia_as_operation(&fetch, 1000, 4096, &op) == 0);
+  }
+  for (i = 0; i < sizeof bad_api / sizeof *bad_api; ++i) {
+    assert(!sophia_as_init(&fetch, SOPHIA_AS_API, storage, sizeof storage, 0, 100));
+    open_file(&fetch, 0);
+    assert(!reply(&fetch, 117, bad_api[i], (uint32_t)strlen(bad_api[i]), 1));
+    assert(reply(&fetch, 117, NULL, 0, 1) == SOPHIA_AS_INVALID);
+    assert(!sophia_as_result(&fetch, &result, &length));
   }
   assert(!sophia_as_init(&fetch, SOPHIA_AS_STATUS, storage, sizeof storage, 0, 100));
   open_file(&fetch, 0);

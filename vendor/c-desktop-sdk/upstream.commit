@@ -1,16 +1,14 @@
-tree 1fecfe4e61249587cf7588a6623e5c1872b7560d
-parent be4c6d4a084d11f74b1d1fd86a5be59a537069cf
-author Mason Green <mason@greenm01.net> 1797740087 -0500
-committer Mason Green <mason@greenm01.net> 1797740087 -0500
+tree 95c60f7076c9aca0e72c5cd81480a1bfb2d316a9
+parent 0cc1a4edf02477f6325dd7df00ccc0b14bebc808
+author Mason Green <mason@greenm01.net> 1797982333 -0500
+committer Mason Green <mason@greenm01.net> 1797982333 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaydWNxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGIZKwD+NcF6sKb9gHP+5uZjEYTi
- 9+sCm8OwlywrZbvLjQ3cvEYA/Rw5tgsYJEIIBgA2jqfasU1GMyEeZ+62u2pLylYX
- 79kK
- =KjpK
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaysIfRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJm4wD+IBcli57VviglzG4VLv9k
+ +I1XjZX5jbmdpbCpeuRRRyoBAJLgsorNBAhFsa7TLe+zA/wju/2fln7QiN+7fEmJ
+ tVQA
+ =3pkE
  -----END PGP SIGNATURE-----
 
-Restore the caller's exact frame record after ring submission (t107)
-
-Use byte copies to preserve header and image padding on both busy and accepted submissions. Fill the unused image with a sentinel to catch changes. Disambiguate the intentional string join in the portal snapshot test for strict Clang builds.
+Read and verify the optional 9P admin API descriptor (t257)

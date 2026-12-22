@@ -4,11 +4,11 @@
 enum { WALK = 1, OPEN, READ, CLUNK, READY };
 const char *sophia_as_name(enum sophia_as_file file) {
   switch (file) { case SOPHIA_AS_INFO: return "info"; case SOPHIA_AS_COMMANDS: return "commands";
-    case SOPHIA_AS_STATUS: return "status"; default: return NULL; }
+    case SOPHIA_AS_STATUS: return "status"; case SOPHIA_AS_API: return "api"; default: return NULL; }
 }
 size_t sophia_as_maximum(enum sophia_as_file file) {
   if (file == SOPHIA_AS_COMMANDS) return SOPHIA_AF_CATALOG_MAX_BYTES;
-  return file == SOPHIA_AS_INFO || file == SOPHIA_AS_STATUS ? SOPHIA_AF_LINE_MAX_BYTES : 0;
+  return sophia_as_name(file) ? SOPHIA_AF_LINE_MAX_BYTES : 0;
 }
 int sophia_as_init(struct sophia_as_fetch *s, enum sophia_as_file file,
                     void *storage, size_t capacity, uint64_t now, uint64_t deadline) {
@@ -62,6 +62,8 @@ int sophia_as_issued(struct sophia_as_fetch *s, uint64_t now, uint32_t msize, ui
 }
 static int validate(struct sophia_as_fetch *s) {
   switch (s->file) {
+  case SOPHIA_AS_API:
+    return s->used != sizeof SOPHIA_AF_API_V1 - 1 || memcmp(s->bytes, SOPHIA_AF_API_V1, s->used);
   case SOPHIA_AS_INFO: { struct sophia_af_info v; return sophia_af_decode_info(s->bytes, s->used, &v); }
   case SOPHIA_AS_COMMANDS: { struct sophia_af_catalog v; return sophia_af_decode_catalog(s->bytes, s->used, &v); }
   case SOPHIA_AS_STATUS: { struct sophia_af_status v; return sophia_af_decode_status(s->bytes, s->used, &v); }

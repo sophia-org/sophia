@@ -244,7 +244,7 @@ uint64_t sophia_ss_image_ring_capacity(const struct sophia_ss_image *, uint32_t 
  * bytes; the worker calls no SDK function. Offer exactly the rendered geometry
  * after revalidating current grant/output/allocation. Never offer a saved result
  * across close/init. Join before image_close, reinit or destruction, even after
- * timeout/cancellation. See OWNED-RING-WORKER.md for caller-owned custody. */
+ * timeout/cancellation. See docs/guides/owned-ring-worker.md for caller-owned custody. */
 void *sophia_ss_image_ring_pixels(struct sophia_ss_image *, uint32_t slot);
 /* Offers a FREE slot. AGAIN: ring not READY (or the session is not), or a
  * control write is still active. REFUSED: a check failed locally (slot not

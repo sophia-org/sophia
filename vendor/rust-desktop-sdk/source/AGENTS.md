@@ -1,6 +1,6 @@
 # Sophia desktop SDK for Rust
 
-Read README.md and PROVENANCE.md before changing the library. Sophia owns the
+Read README.md and [the provenance record](docs/provenance.md) before changing the library. Sophia owns the
 contracts; use their pinned copies in `spec/`. Keep generic 9P transport separate
 from role semantics and keep tests outside production `src` files.
 

@@ -97,6 +97,7 @@ pub const CONTRACTS: &[(&str, &str)] = &[
     // the client implements.
     ("spec/sophia-wm-files.md", "docs/sophia-wm-files.md"),
     ("spec/sophia-9p-profile.md", "docs/sophia-9p-profile.md"),
+    ("spec/sophia-admin-files.md", "docs/sophia-admin-files.md"),
     (
         "spec/references/diod-9p2000L-protocol.md",
         "docs/references/diod-9p2000L-protocol.md",

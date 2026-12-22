@@ -32,6 +32,10 @@ fn fragmented_snapshots_hidden_until_eof_and_clunk_reuse_storage() {
             b"v1 catalog 1 1\nv1 command policy 8:next tab\n",
         ),
         (File::Status, b"v1 pending 7 9 12\n"),
+        (
+            File::Api,
+            b"v1 api admin read=api,info,commands,status write=ctl\n",
+        ),
     ] {
         let storage = Vec::with_capacity(file.maximum());
         let pointer = storage.as_ptr();
@@ -60,6 +64,26 @@ fn fragmented_snapshots_hidden_until_eof_and_clunk_reuse_storage() {
         assert_eq!(fetch.operation(1000, 4096), Ok(None));
         let returned = fetch.into_storage();
         assert_eq!(returned.as_ptr(), pointer);
+    }
+}
+
+#[test]
+fn reject_unrecognized_or_incomplete_api() {
+    assert_eq!(File::Api.name(), b"api");
+    for bytes in [
+        b"v2 api admin read=api,info,commands,status write=ctl\n".as_slice(),
+        b"v1 api admin read=api,info,commands,status write=api\n",
+        b"v1 api admin read=api,info,commands,status write=ctl",
+        b"v1 api admin read=api,info,commands,status write=ctl\nx",
+    ] {
+        let mut fetch = Fetch::new(File::Api, vec![], 0, 100).unwrap();
+        open(&mut fetch, 0);
+        reply(&mut fetch, Reply::Read(bytes.to_vec()), 1).unwrap();
+        assert_eq!(
+            reply(&mut fetch, Reply::Read(vec![]), 1),
+            Err(Error::Invalid)
+        );
+        assert!(fetch.result().is_none());
     }
 }
 

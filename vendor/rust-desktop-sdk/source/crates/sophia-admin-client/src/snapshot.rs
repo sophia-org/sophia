@@ -3,7 +3,8 @@
 use sophia_9p_client::pipeline::Reply;
 use sophia_9p_records::{Fid, QidKind};
 use sophia_admin_protocol::{
-    CATALOG_MAX_BYTES, LINE_MAX_BYTES, decode_catalog, decode_info, decode_status,
+    API_V1, CATALOG_MAX_BYTES, LINE_MAX_BYTES, RecordError, decode_catalog, decode_info,
+    decode_status,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -11,6 +12,7 @@ pub enum File {
     Info,
     Commands,
     Status,
+    Api,
 }
 impl File {
     pub const fn name(self) -> &'static [u8] {
@@ -18,6 +20,7 @@ impl File {
             Self::Info => b"info",
             Self::Commands => b"commands",
             Self::Status => b"status",
+            Self::Api => b"api",
         }
     }
     pub const fn maximum(self) -> usize {
@@ -202,6 +205,7 @@ impl Fetch {
                         File::Info => decode_info(&self.bytes).map(|_| ()),
                         File::Commands => decode_catalog(&self.bytes).map(|_| ()),
                         File::Status => decode_status(&self.bytes).map(|_| ()),
+                        File::Api => (self.bytes == API_V1).then_some(()).ok_or(RecordError),
                     }
                     .map_err(|_| Error::Invalid)?;
                     self.stage = Stage::Clunk;

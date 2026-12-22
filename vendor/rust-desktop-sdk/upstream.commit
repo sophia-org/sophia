@@ -1,14 +1,14 @@
-tree 8d3a85fb85cb096b31212a9459a9f41bb731f837
-parent 4c9f63774ddd3acbed83def5ebb75bdd76865d14
-author Mason Green <mason@greenm01.net> 1797711120 -0500
-committer Mason Green <mason@greenm01.net> 1797711120 -0500
+tree 4f97f5bcb4866ad53c7d6b749ee5bd2822505ac5
+parent 66b5fe4449409c3a3efc6e466b6ccff878828136
+author Mason Green <mason@greenm01.net> 1797982333 -0500
+committer Mason Green <mason@greenm01.net> 1797982333 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayblEBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLXVQD/VxyvUx2KLwRe2Kf62XCe
- 2ZqbfzWWs255u7yLSJ/S6EUA/jJo6dApd5PMltVkOScIMFLvr/c6TM01RRb3xcOl
- U64F
- =Ke8X
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaysIfRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGI2IgD9EhSXWZ64Pi2oIMoJEiPK
+ dpySe5O0on/amvqp5tF+v1UBAOuuAT+OJwDybdBXJ+dRNtGAH2iiO1yGuFQ9uRaQ
+ yMUL
+ =zklT
  -----END PGP SIGNATURE-----
 
-Retire displayed notices at the caller’s last observed time (t363)
+Read and verify the optional 9P admin API descriptor (t257)

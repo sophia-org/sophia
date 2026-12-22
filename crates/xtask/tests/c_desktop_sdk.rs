@@ -156,6 +156,7 @@ fn pinned_source_and_contract_are_both_required() {
         "docs/sophia-shell-descriptors.md".to_owned(),
         "protocol/sophia-shell-files-v1.kdl".to_owned(),
         "docs/sophia-9p-profile.md".to_owned(),
+        "docs/sophia-admin-files.md".to_owned(),
         "docs/sophia-shell-files.md".to_owned(),
         "docs/native-text-files.md".to_owned(),
         "docs/portal-policy-files.md".to_owned(),

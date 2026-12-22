@@ -2,6 +2,8 @@
 //! Parsing grants no authority and does not extend a command deadline.
 
 pub const LINE_MAX_BYTES: usize = 512;
+/// Exact api snapshot with LF. File modes alone grant no command access.
+pub const API_V1: &[u8] = b"v1 api admin read=api,info,commands,status write=ctl\n";
 
 mod invocation;
 pub use invocation::*;
