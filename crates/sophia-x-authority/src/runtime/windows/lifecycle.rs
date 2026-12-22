@@ -120,6 +120,7 @@ impl XAuthorityRuntime {
              generation,
          })?;
          self.pending_map_paint.remove(&window);
+         self.cpu_publications.remove(&window);
          // The ordinary way a focus window stops being viewable.
          self.revert_focus_if_unviewable(namespace);
          self.xdnd_retire_ineligible();

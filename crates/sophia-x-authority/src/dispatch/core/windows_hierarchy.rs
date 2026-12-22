@@ -219,6 +219,7 @@ fn dispatch_window_hierarchy_request(
                     ) {
                         Ok(surfaces) => {
                             response.surfaces = surfaces;
+                            runtime.publish_mapped_children(context.namespace, &mut response);
                             response
                                 .surfaces
                                 .iter()

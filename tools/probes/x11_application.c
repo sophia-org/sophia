@@ -4,7 +4,7 @@
 #include <X11/Xlib.h>
 #include <stdio.h>
 
-enum { TOP = 1, CHILD, PRESS_ONLY, GRAB, REARRANGE, REPLACE };
+enum { TOP = 1, CHILD, PRESS_ONLY, GRAB, REARRANGE, REPLACE, LATE_CHILD };
 
 int main(void) {
     const char *names[] = {[ButtonPress] = "press", [ButtonRelease] = "release", [MotionNotify] = "motion"};
@@ -16,6 +16,9 @@ int main(void) {
     Window top = XCreateSimpleWindow(d, RootWindow(d, s), 0, 0, 300, 200, 0, 0, WhitePixel(d, s));
     Window child = XCreateSimpleWindow(d, top, 10, 12, 100, 80, 3, 0, WhitePixel(d, s));
     Window sibling = XCreateSimpleWindow(d, top, 150, 100, 40, 20, 0, 0, BlackPixel(d, s));
+    int mapped = 0;
+    if (CASE == LATE_CHILD)
+        XSetWindowBackground(d, sibling, 0xbf348e);
     XSetForeground(d, DefaultGC(d, s), 0x257ab3);
     XSelectInput(d, top, ExposureMask | (CASE == TOP ? buttons : 0));
     XSelectInput(d, child, CASE == TOP ? 0 : CASE == PRESS_ONLY ? ButtonPressMask : buttons);
@@ -27,6 +30,16 @@ int main(void) {
     for (;;) {
         XEvent e;
         XNextEvent(d, &e);
+        if (e.type == ButtonRelease && CASE == LATE_CHILD) {
+            if (mapped) {
+                XSetForeground(d, DefaultGC(d, s), 0x489e57);
+                XFillRectangle(d, sibling, DefaultGC(d, s), 0, 0, 5, 5);
+            } else {
+                XMapWindow(d, sibling);
+                mapped = 1;
+            }
+            XSync(d, False);
+        }
         if (e.type == ButtonRelease && CASE == REPLACE) {
             XDestroyWindow(d, top);
             top = XCreateSimpleWindow(d, RootWindow(d, s), 0, 0, 300, 200, 0, 0, WhitePixel(d, s));

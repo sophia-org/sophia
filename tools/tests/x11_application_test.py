@@ -38,7 +38,7 @@ class X11Application(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         cls.addClassCleanup(work.cleanup)
         cls.work = Path(work.name)
-        for case in range(1, 7):
+        for case in range(1, 8):
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", f"-DCASE={case}", PROBE,
                             "-lX11", "-o", cls.work / f"case-{case}"], check=True)
         cases = [(1, CLICK), (1, DRAG), (2, CLICK), (2, DRAG), (3, CLICK), (4, CLICK), (5, CLICK), (5, DRAG)]
@@ -192,6 +192,22 @@ class X11Application(unittest.TestCase):
         self.assertTrue(final["stopped"] and final["capture"]["stopped"])
         subprocess.run([*manage, "revoke", "fixture", *trial], check=True)
         self.assertEqual(act(1), [refused])
+
+    def test_mapping_and_partially_drawing_a_late_child(self):
+        client = Path(KIT) / "disposable_agent.py"
+        command = [client, "--wm", WM, "--layout", LAYOUT, "--session", "--grants", "2",
+                   "--x11", "--application", self.work / "case-7", "--allow", "inspect",
+                   "--allow", "click", "--allow", "capture"]
+        click = json.dumps(dict(op="input", events=[CLICK], capture=True))
+        done = subprocess.run(command, input=('{"op":"inspect"}\n' + click + "\n") * 2,
+                              capture_output=True, text=True, timeout=35, check=True)
+        first, mapped, second, drawn = map(json.loads, done.stdout.splitlines())
+        self.assertEqual(first["key"], second["key"])
+        self.assertTrue(drawn["stopped"])
+        for result, ink in ((mapped, 0), (drawn, 25)):
+            pixels = base64.b64decode(result["capture"]["ppm_base64"], validate=True).split(b"\n255\n", 1)[1]
+            self.assertEqual(pixels.count(bytes.fromhex("bf348e")), 40 * 20 - ink)
+            self.assertEqual(pixels.count(bytes.fromhex("489e57")), ink)
 
     def test_top_level_still_receives(self):
         self.assertEqual(self.results[1, "click"], (0, ["press window=top x=20 y=20", "release window=top x=20 y=20"]))

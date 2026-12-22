@@ -290,3 +290,80 @@ fn deferred_map_paints_the_admitted_size_and_newly_viewable_children() {
         assert_eq!(f.on_screen(top, 0, 0), 0xabcdef);
     }
 }
+
+#[test]
+fn late_map_overlays_only_visible_pixels_on_the_latest_cpu_frame() {
+    let ns = NamespaceId::from_raw(0x5804);
+    let (top, child, above, inner, gc, pixmap) =
+        (0x700030, 0x700031, 0x700032, 0x700033, 0x700034, 0x700035);
+    let id = |raw: u32| XResourceId::new(u64::from(raw), 1);
+    for (all, dma) in [(false, false), (true, false), (false, true)] {
+        let mut f = InferiorsFixture::new();
+        let order = f.order;
+        f.send(ns, 1, create_window_request(order, top, 0, 0, 40, 30));
+        f.send(ns, 8, map_window_request(order, top));
+        f.gc(ns, gc, top, 0x123456, false);
+        f.fill(ns, top, gc, (0, 0, 40, 30));
+        assert_eq!(f.on_screen(top, 1, 1), 0x123456);
+        if dma {
+            f.runtime
+                .create_dri3_pixmap(ns, id(pixmap), 2, 40 * 30 * 4, 40, 30, 160, 24, 32)
+                .unwrap();
+        } else {
+            f.send(
+                ns,
+                53,
+                create_pixmap_request(order, 24, pixmap, top, 40, 30),
+            );
+            f.gc(ns, gc + 2, top, 0x654321, false);
+            f.fill(ns, pixmap, gc + 2, (0, 0, 40, 30));
+        }
+        let result = f.send(
+            ns,
+            X_PRESENT_MAJOR_OPCODE,
+            present_pixmap_request(order, id(top), id(pixmap), 77),
+        );
+        assert_eq!(result.response.unwrap().transactions.len(), 1);
+        if !dma {
+            assert_eq!(f.on_screen(top, 1, 1), 0x654321);
+        }
+        for (window, parent, x, color) in [
+            (child, top, 5, 0xabcdef),
+            (inner, child, 8, 0xff00),
+            (above, top, 2, 0xff0000),
+        ] {
+            f.send(
+                ns,
+                1,
+                create_window_request_with_parent(order, window, parent, x, 0, 10, 10),
+            );
+            f.runtime
+                .set_window_background(ns, id(window), XWindowBackground::Pixel(color))
+                .unwrap();
+        }
+        f.send(ns, 8, map_window_request(order, inner));
+        assert!(f.updates.is_empty());
+        if !all {
+            f.send(ns, 8, map_window_request(order, above));
+        }
+        let mut request = map_window_request(order, if all { top } else { child });
+        if all {
+            request[0] = 9;
+        }
+        let reply = f.send(ns, request[0], request).response.unwrap();
+        if dma {
+            assert!(reply.transactions.is_empty() && f.updates.is_empty());
+            continue;
+        }
+        assert_eq!(reply.transactions.len(), 1);
+        assert_eq!(f.on_screen(top, 6, 1), 0xff0000, "higher sibling");
+        assert_eq!(f.on_screen(top, 12, 1), 0xabcdef);
+        assert_eq!(f.on_screen(top, 13, 1), 0xff00);
+        assert_eq!(
+            f.on_screen(top, 15, 1),
+            0x654321,
+            "grandchild clipped at its parent"
+        );
+        assert_eq!(f.on_screen(top, 1, 1), 0x654321, "newer Present survives");
+    }
+}

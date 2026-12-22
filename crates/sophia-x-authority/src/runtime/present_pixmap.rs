@@ -135,12 +135,8 @@ impl XAuthorityRuntime {
                 (true, rects) => Some(rects),
                 (false, _) => None,
             };
-            let predecessor = self
-                .software_buffers
-                .presentation_snapshot(target_window)
-                .map(|snapshot| (target_generation, snapshot.handle, snapshot.generation));
-            let consecutive_cpu_present = predecessor.is_some()
-                && self.cpu_present_predecessors.get(&target_window).copied() == predecessor;
+            let consecutive_cpu_present = self.current_cpu_publication(target_window)
+                .is_some_and(|frame| frame.from_present);
             let Some(update) = self.software_buffers.present_window_damage(
                 target_window,
                 target_size,

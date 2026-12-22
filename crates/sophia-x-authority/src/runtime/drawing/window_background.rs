@@ -95,6 +95,114 @@ impl XAuthorityRuntime {
         background
     }
 
+    /// MapWindow and MapSubwindows each affect at most one existing
+    /// presentation. A top-level map still waits for the client's first draw.
+    pub(crate) fn publish_mapped_children(
+        &mut self,
+        namespace: NamespaceId,
+        response: &mut XAuthorityResponsePacket,
+    ) {
+        let Some(first) = response.surfaces.first() else {
+            return;
+        };
+        let window = crate::XResourceId {
+            local: first.local_id,
+        };
+        let Ok((top, _, _)) = self.windows.presentation_root_and_offset(window) else {
+            return;
+        };
+        if window == top
+            || self.pending_map_paint.contains_key(&top)
+            || self.current_cpu_publication(top).is_none()
+        {
+            return;
+        }
+        let record = self.windows.get(top).unwrap();
+        let generation = record.generation;
+        let size = Size {
+            width: record.geometry.width,
+            height: record.geometry.height,
+        };
+        if record.namespace != namespace
+            || record.map_state != crate::XMapState::Viewable
+            || self
+                .software_buffers
+                .presentation_snapshot(top)
+                .map(|s| s.size)
+                != Some(size)
+        {
+            return;
+        }
+        let mut mapped = BTreeSet::new();
+        for surface in &response.surfaces {
+            let id = crate::XResourceId {
+                local: surface.local_id,
+            };
+            if self.window_map_state(namespace, id) == Ok(crate::XMapState::Viewable) {
+                mapped.extend(self.viewable_subtree(id));
+            }
+        }
+        // Preserve even the pixels of a higher sibling whose drawable is older
+        // than the displayed frame. Background None contributes no new paint.
+        let whole = Rect {
+            x: 0,
+            y: 0,
+            width: size.width,
+            height: size.height,
+        };
+        let mut covered = Vec::new();
+        let mut layers = Vec::new();
+        for painted in self
+            .painted_subtree(namespace, top, whole)
+            .into_iter()
+            .rev()
+        {
+            let layer = painted.layer;
+            if self.window_is_input_only(layer.window) {
+                continue;
+            }
+            if mapped.contains(&layer.window)
+                && self.software_buffers.has_cpu_backing(layer.window)
+                && matches!(
+                    self.resolved_background(layer.window).0,
+                    crate::XWindowBackground::Pixel(_) | crate::XWindowBackground::Pixmap(_)
+                )
+            {
+                for clip in
+                    sophia_protocol::geometry::region_algebra::subtract(&[layer.clip], &covered)
+                {
+                    layers.push(crate::XPresentLayer { clip, ..layer });
+                }
+            }
+            covered.push(layer.clip);
+        }
+        let Some(damage) = bounding_rect(&layers.iter().map(|l| l.clip).collect::<Vec<_>>()) else {
+            return;
+        };
+        let (shaped, shape) = self.effective_shape(top, crate::X_SHAPE_KIND_BOUNDING);
+        let Some(patch) = self.software_buffers.overlay_mapped_children(
+            top,
+            &layers,
+            shaped.then_some(shape.as_slice()),
+        ) else {
+            return;
+        };
+        self.raster_store
+            .invalidate_unjournaled_presentation(top, size);
+        let update = XDrawingUpdate::core_draw(
+            response.transaction,
+            namespace,
+            top,
+            patch.handle(),
+            Region::single(damage),
+            generation,
+            250,
+        );
+        let published = self.publish_drawing(update, vec![patch]);
+        response.outcome = published.outcome;
+        response.transactions.extend(published.transactions);
+    }
+
     /// Paints a window with its background, as becoming viewable requires.
     ///
     /// "When the window or one of its inferiors becomes viewable and no

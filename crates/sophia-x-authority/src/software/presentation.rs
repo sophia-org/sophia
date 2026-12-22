@@ -169,6 +169,40 @@ impl XSoftwareBufferStore {
                 );
             }
         }
+        Self::finish_presentation(presentation_buffer, presentation_damage, replace, shape)
+    }
+
+    /// A map only changes the newly visible pixels. The parent drawable may
+    /// predate the current presentation, especially after PresentPixmap.
+    pub(crate) fn overlay_mapped_children(
+        &mut self,
+        top: XResourceId,
+        layers: &[XPresentLayer],
+        shape: Option<&[Rect]>,
+    ) -> Option<AuthorityCpuBufferUpdate> {
+        let presentation = self.presentations.get_mut(&top)?;
+        let mut damage = Vec::new();
+        for layer in layers {
+            let source = self.buffers.get(&layer.window)?;
+            if let Some(rect) = copy_buffer_region(
+                source,
+                presentation,
+                translate_rect(layer.clip, -layer.x, -layer.y),
+                layer.x,
+                layer.y,
+            ) {
+                damage.push(rect);
+            }
+        }
+        Self::finish_presentation(presentation, damage, false, shape)
+    }
+
+    fn finish_presentation(
+        presentation_buffer: &mut AuthorityCpuBufferSnapshot,
+        presentation_damage: Vec<Rect>,
+        replace: bool,
+        shape: Option<&[Rect]>,
+    ) -> Option<AuthorityCpuBufferUpdate> {
         // A shaped presentation carries alpha, an unshaped one does not.
         // Crossing between the two changes how every pixel in the buffer is
         // read, so the whole buffer has to ship rather than a patch that the

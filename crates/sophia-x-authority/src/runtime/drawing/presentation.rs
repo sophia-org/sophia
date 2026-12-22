@@ -3,7 +3,24 @@
 // replay, and answering density demand from that journal. Included by
 // runtime.rs beside the other drawing paths, so it shares their imports.
 
+#[derive(Clone, Copy, Debug)]
+struct CpuPublication {
+    window_generation: u64,
+    handle: u64,
+    buffer_generation: u64,
+    from_present: bool,
+}
+
 impl XAuthorityRuntime {
+    fn current_cpu_publication(&self, window: crate::XResourceId) -> Option<CpuPublication> {
+        let frame = *self.cpu_publications.get(&window)?;
+        let snapshot = self.software_buffers.presentation_snapshot(window)?;
+        (frame.window_generation == self.windows.get(window)?.generation
+            && frame.handle == snapshot.handle
+            && frame.buffer_generation == snapshot.generation)
+            .then_some(frame)
+    }
+
     /// A border change moves existing pixels without changing their drawable
     /// coordinates. Recompose the whole top-level so the old position is erased.
     pub(crate) fn republish_border_geometry(
@@ -231,10 +248,22 @@ impl XAuthorityRuntime {
                 );
             }
         }
+        self.publish_drawing(update, cpu_buffer_updates)
+    }
+
+    fn publish_drawing(
+        &mut self,
+        update: XDrawingUpdate,
+        cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
+    ) -> XAuthorityResponsePacket {
+        let transaction_id = update.transaction;
         let window = update.target_window;
         let previous_generation = update.previous_committed_generation;
         let cpu_present = update.kind == crate::XDrawingUpdateKind::PresentPixmap
-            && matches!(update.buffer, sophia_protocol::BufferSource::CpuBuffer { .. });
+            && matches!(
+                update.buffer,
+                sophia_protocol::BufferSource::CpuBuffer { .. }
+            );
         let precise_cpu_present = cpu_present && update.raster_damage.is_some();
         let mut transaction = match surface_transaction_from_drawing_update(&self.windows, update) {
             Ok(transaction) => transaction,
@@ -248,11 +277,12 @@ impl XAuthorityRuntime {
             (true, rects) => Some(Region { rects }),
             (false, _) => None,
         };
-        if let Err(error) = self.windows.advance_generation(window, previous_generation) {
-            return XAuthorityResponsePacket::rejected(transaction_id, error.into());
-        }
+        let window_generation = match self.windows.advance_generation(window, previous_generation) {
+            Ok(generation) => generation,
+            Err(error) => return XAuthorityResponsePacket::rejected(transaction_id, error.into()),
+        };
         self.pending_map_paint.remove(&window);
-        self.cpu_present_predecessors.remove(&window);
+        self.cpu_publications.remove(&window);
         // A retained CPU background is not the source of a later DRI3 Present.
         // Expand density variants only for the exact backing this draw chose;
         // changing the source here also changes Present's routing and fences.
@@ -267,16 +297,15 @@ impl XAuthorityRuntime {
             transaction.content = self
                 .raster_store
                 .content_set_with_canonical_damage(window, canonical, damage);
-            if cpu_present {
-                self.cpu_present_predecessors.insert(
-                    window,
-                    (
-                        self.windows.get(window).expect("accepted drawing window").generation,
-                        canonical.handle,
-                        canonical.generation,
-                    ),
-                );
-            }
+            self.cpu_publications.insert(
+                window,
+                CpuPublication {
+                    window_generation,
+                    handle: canonical.handle,
+                    buffer_generation: canonical.generation,
+                    from_present: cpu_present,
+                },
+            );
         }
         self.last_cpu_buffer_updates.extend(cpu_buffer_updates);
         let mut response = XAuthorityResponsePacket::accepted(transaction_id);
@@ -412,9 +441,20 @@ impl XAuthorityRuntime {
             timeout_msec: 250,
             previous_committed_generation: record.generation,
         };
-        self.windows
+        let window_generation = self
+            .windows
             .advance_generation(record.id, record.generation)
             .map_err(XAuthorityRuntimeError::from)?;
+        // A density update keeps the canonical CPU image but breaks consecutive Presents.
+        self.cpu_publications.insert(
+            record.id,
+            CpuPublication {
+                window_generation,
+                handle: canonical.handle,
+                buffer_generation: canonical.generation,
+                from_present: false,
+            },
+        );
         Ok(XSurfaceRasterOutcome::Satisfied(Box::new(
             crate::XAuthorityRasterRequirementResponse {
                 identity: sophia_protocol::SurfaceRasterResponseIdentity {
