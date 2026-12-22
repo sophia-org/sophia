@@ -94,7 +94,8 @@ impl Entry {
         let next = match (self.step.take().ok_or("entry ended")?, reply) {
             (Step::Waiting, Some(Reply::Relay(facts))) => {
                 let (peer, key) = *facts;
-                let mut p = policy(
+                let p = policy(
+                    Principal::HumanDevice(NonZeroU64::new(42).unwrap()),
                     Some(DesktopAccess::InputAndFrames),
                     None,
                     key,
@@ -105,7 +106,6 @@ impl Entry {
                     0,
                     expires,
                 );
-                p.principal = Principal::HumanDevice(NonZeroU64::new(42).unwrap());
                 self.seat
                     .as_mut()
                     .unwrap()

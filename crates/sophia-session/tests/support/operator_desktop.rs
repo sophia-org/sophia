@@ -11,6 +11,8 @@ mod native;
 mod ssh;
 #[path = "operator_desktop_window.rs"]
 mod window;
+#[path = "operator_desktop_writer.rs"]
+mod writer;
 use super::operator_process::{bounded, launch, read, read_proof, send_stream, wait_success};
 use super::operator_trial_display::{ChangeRequest, DisplayChange, TrialDisplay};
 use super::*;
@@ -43,14 +45,15 @@ fn require(ok: bool, reason: &'static str) -> std::io::Result<()> {
 
 const PRINCIPAL: Principal = Principal::ConfinedAgent(NonZeroU64::new(42).unwrap());
 
-fn request() -> Request {
+fn request(principal: Principal) -> Request {
     Request::Admit {
-        principal: PRINCIPAL,
+        principal,
         lease_ms: 10_000,
     }
 }
 
 fn policy(
+    principal: Principal,
     desktop: Option<DesktopAccess>,
     window_access: Option<WindowAccess>,
     key: [u8; 32],
@@ -59,7 +62,7 @@ fn policy(
     expires_unix: u64,
 ) -> Policy {
     Policy {
-        principal: PRINCIPAL,
+        principal,
         key,
         expires_unix,
         profile: if desktop.is_some() {
@@ -113,6 +116,7 @@ struct Trial {
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
     agent: Option<(WorkerAuthority, [u8; 32])>,
+    writer: Option<writer::Writer>,
     scope: Vec<String>,
     expires_unix: u64,
     events: SyncSender<Event>,
@@ -213,7 +217,9 @@ impl OperatorHost for Trial {
         if !self.bridge.is_empty() {
             domain = domain.path(ProtectionPath::read_only_at("/build/intent", "/intent"))?;
         }
+        let pair = std::env::var("SOPHIA_TRIAL_TWO_AGENTS").as_deref() == Ok("1");
         let spec = ProcessLaunchSpec::new("/build/operator-agent")
+            .env("TRIAL_AGENT", if pair { "reader" } else { "" })
             .env("BRIDGE", self.bridge.clone())
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
@@ -251,11 +257,19 @@ impl OperatorHost for Trial {
                 self.edit,
             )?);
         }
-        self.events.try_send(Event::Launched(
-            Box::new(supervisor),
-            wire,
-            registration.launch_generation(),
-        ))?;
+        let agent = Event::Launched(Box::new(supervisor), wire, registration.launch_generation());
+        if pair {
+            self.writer = Some(writer::Writer::launch(
+                launches,
+                registry,
+                bubblewrap,
+                self.enrolled,
+                agent,
+                &self.events,
+            )?);
+        } else {
+            self.events.try_send(agent)?;
+        }
         self.wake = Some(wake);
         if relay && self.desktop == Some(DesktopAccess::InputAndFrames) {
             self.locked = Some(Box::new(locked::Entry::new(launches)?));
@@ -437,7 +451,19 @@ impl Trial {
                         self.console.write_all(b"disconnected\n")?;
                         eprintln!("operator_trial status=disconnected");
                     } else {
-                        if let Some(windows) = &mut self.windows {
+                        if let Some(writer) = &mut self.writer {
+                            if let Some(next) = writer.next.take() {
+                                require(seat.stop_current(), "reader grant ended early")?;
+                                self.console.write_all(b"stopped\n")?;
+                                self.enrolled = false;
+                                self.switch_agent(next)?;
+                                return Ok(());
+                            }
+                            require(seat.needs_notice(), "writer stopped before removal")?;
+                            seat.remove(writer::PRINCIPAL);
+                            require(!seat.needs_notice(), "writer grant survived removal")?;
+                            eprintln!("operator_trial writer=removed");
+                        } else if let Some(windows) = &mut self.windows {
                             if !windows.revoked {
                                 require(seat.stop_current(), "stop did not retire grant")?;
                             }
@@ -525,7 +551,14 @@ impl Trial {
                 return Ok(());
             };
         if self.phase == Phase::Waiting {
-            let (peer, key) = match &self.agent {
+            let (principal, agent, scope) = match &self.writer {
+                Some(w) if w.next.is_some() && w.replacement.is_none() => {
+                    (PRINCIPAL, self.agent.as_ref(), &self.scope[..1])
+                }
+                Some(w) => (writer::PRINCIPAL, Some(&w.agent), &self.scope[..]),
+                None => (PRINCIPAL, self.agent.as_ref(), &self.scope[..]),
+            };
+            let (peer, key) = match agent {
                 Some((worker, key)) => (seat.protected_peer(worker.clone())?, *key),
                 None => match self.replies.try_recv() {
                     Ok(Reply::Relay(facts)) => *facts,
@@ -536,11 +569,28 @@ impl Trial {
             let mut permitted = catalog.clone();
             permitted
                 .commands
-                .retain(|c| c.owner == ControlOwner::Policy && self.scope.contains(&c.name));
+                .retain(|c| c.owner == ControlOwner::Policy && scope.contains(&c.name));
             require(
-                permitted.commands.len() == self.scope.len(),
+                permitted.commands.len() == scope.len(),
                 "unavailable inspection or ineligible action",
             )?;
+            let enrollment = || {
+                policy(
+                    principal,
+                    self.desktop,
+                    self.window_access,
+                    key,
+                    permitted,
+                    source.as_ref().map_or(0, |s| s.generation()),
+                    self.expires_unix,
+                )
+            };
+            if let Some(writer) = self.writer.take_if(|w| w.replacement.is_some()) {
+                writer.check_retired(seat, lock, catalog, enrollment())?;
+                self.scope.truncate(1);
+                self.switch_agent(writer.next.ok_or("missing reader")?)?;
+                return Ok(());
+            }
             let request = if self.enrolled {
                 match self.windows.as_ref().and_then(window::Windows::scope) {
                     Some(window) => Request::Drive {
@@ -548,17 +598,10 @@ impl Trial {
                         lease_ms: 10_000,
                         window,
                     },
-                    None => request(),
+                    None => request(principal),
                 }
             } else {
-                Request::Enroll(policy(
-                    self.desktop,
-                    self.window_access,
-                    key,
-                    permitted,
-                    source.as_ref().map_or(0, |s| s.generation()),
-                    self.expires_unix,
-                ))
+                Request::Enroll(enrollment())
             };
             seat.begin(request, peer, lock, catalog)?;
             self.phase = Phase::Proving;
@@ -884,10 +927,28 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             }),
         "invalid trial action list",
     )?;
+    let pair = std::env::var("SOPHIA_TRIAL_TWO_AGENTS").as_deref() == Ok("1");
     let mut scope = actions;
-    scope.sort();
-    scope.dedup();
-    let (events, rx) = sync_channel(1);
+    if pair {
+        require(
+            std::env::var("SOPHIA_TRIAL_RESTART")? == "1"
+                && bridge.is_empty()
+                && !driving
+                && !frames
+                && !native
+                && scope.len() == 2
+                && scope[0] != scope[1]
+                && ["ssh-relay", "command-peer", "observe-peer"]
+                    .iter()
+                    .all(|p| !std::path::Path::new("/build").join(p).exists()),
+            "expected two distinct actions and a local restart",
+        )?;
+    } else {
+        scope.sort();
+        scope.dedup();
+    }
+    // A handoff can queue the stop, second launch and first challenge together.
+    let (events, rx) = sync_channel(if pair { 3 } else { 1 });
     let (tx, replies) = sync_channel(1);
     let (completed, stopped) = sync_channel(1);
     let result_channel = (!bridge.is_empty())
@@ -903,6 +964,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         completed,
         replies,
         agent: None,
+        writer: None,
         scope,
         expires_unix: std::env::var("TRIAL_EXPIRES")?.parse()?,
         wake: None,
@@ -922,7 +984,12 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     };
     let worker = std::thread::Builder::new()
         .name("operator-trial".into())
-        .spawn(move || operate(rx, tx, resumed, result_channel).map_err(|e| e.to_string()))?;
+        .spawn(move || {
+            if pair {
+                operate(&rx, &tx, resumed, None, resumed).map_err(|e| e.to_string())?;
+            }
+            operate(&rx, &tx, resumed, result_channel, false).map_err(|e| e.to_string())
+        })?;
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
     let result = run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
         // Only the normal CLI handles the metadata broker entry.
@@ -953,24 +1020,33 @@ fn console_connected(console: &UnixStream) -> bool {
 }
 
 fn operate(
-    rx: Receiver<Event>,
-    replies: SyncSender<Reply>,
+    rx: &Receiver<Event>,
+    replies: &SyncSender<Reply>,
     resumed: bool,
     result_channel: Option<UnixStream>,
+    retired: bool,
 ) -> TrialResult {
     let next = || rx.recv_timeout(Duration::from_secs(8));
     let Event::Launched(supervisor, mut wire, launch) = next()? else {
         return Err("unexpected operator trial event".into());
     };
-    if std::path::Path::new("/build/ssh-relay").is_file() {
-        ssh::relay(&mut wire, resumed, &replies, next)?;
+    if retired {
+        require(matches!(next()?, Event::Stopped), "unexpected writer grant")?;
+        wire.write_all(b"R")?;
+        wait_success(*supervisor)?;
+        eprintln!(
+            "operator_trial writer=refused admission=denied reenroll=denied replacement=denied rename=denied"
+        );
+        return Ok(());
+    } else if std::path::Path::new("/build/ssh-relay").is_file() {
+        ssh::relay(&mut wire, resumed, replies, next)?;
     } else {
         let proofs = if resumed { 1 } else { 2 };
         for _ in 0..proofs {
             let Event::Challenge(ch) = next()? else {
                 return Err("unexpected operator trial event".into());
             };
-            answer(&mut wire, Some(launch), &ch, &replies)?;
+            answer(&mut wire, Some(launch), &ch, replies)?;
         }
         deliver(&wire, next()?)?;
         let mut result = vec![];

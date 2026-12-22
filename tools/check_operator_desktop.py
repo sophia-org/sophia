@@ -15,6 +15,7 @@ import time
 
 # Public SSH fingerprint of the disposable Signer::new(42) fixture.
 TRIAL_KEY = "SHA256:1Lt0B6m58n9i5yp9hABit7qhCJ/7aR7kRxt8QRziO8k"
+WRITER_KEY = "SHA256:mwxnPXQQeKEs0JMCoXhSaUtXTbBYj3qBiEWkN69zHh0"
 
 
 TRIAL_HOST = bytes.fromhex("cdbbff9d4ee265d3b47c1d036a5308ef474febfc850fcb1cb57bef5b8f8ea246")
@@ -95,7 +96,8 @@ def remote_review(console, expires, disconnect):
 
 
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
-           frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None, bridge=None):
+           frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None, bridge=None,
+           role=None, prior_grant=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
@@ -119,13 +121,21 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
     source = ({"ssh_host_sha256": list(TRIAL_HOST)} if relay else
               {"principal": 42, "namespace": 5 if launch else target["driver_namespace"] if scoped else 3,
                "audience": 42})
+    agent, credential, key = 42, 1, TRIAL_KEY
+    resumed_attempt = 5 if role == "reader" else 3
+    if role == "writer":
+        agent, credential, key = 43, 3, WRITER_KEY
+        source = {"principal": 43, "namespace": 4, "audience": 43}
     # A window, frame or launch grant carries no inspection generation.
     no_view = scoped or (bridge and bridge.mode in ("commands", "invoke"))
     numbers = ("session", "catalog", "expires") if no_view else ("session", "inspection", "catalog", "expires")
-    with console.makefile("rb") as replies:
-        key = bridge.launched(replies) if bridge else TRIAL_KEY
+    # The next agent's review can immediately follow the first stop.
+    with console.makefile("rb", buffering=0 if role else -1) as replies:
+        if bridge:
+            key = bridge.launched(replies)
         policy = None
-        receipts = set() if previous is None else previous[1].copy()
+        earlier = previous or prior_grant
+        receipts = earlier[1].copy() if earlier else set()
         stages = (("enroll", b"E"), ("admit", b"A"), ("active", b"V"))
         for stage, decision in stages if previous is None else stages[1:]:
             frame = json.loads(replies.readline(4096))
@@ -144,12 +154,14 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                 policy = {k: frame[k] for k in ("session", "inspection", "catalog", "expires")}
                 if previous is not None and policy != dict(previous[0], session=frame["session"]):
                     raise ValueError("restored policy changed")
+                if prior_grant and policy != prior_grant[0]:
+                    raise ValueError("agent grants belong to different sessions")
             expected = dict(policy, stage=stage, receipt=receipt, key=key,
-                            commands=commands, epoch=0, credential=1,
-                            principal={"agent": 42}, source=source,
+                            commands=commands, epoch=0, credential=credential,
+                            principal={"agent": agent}, source=source,
                             desktop="Disposable", profile="Operator" if operator else "Isolated",
                             consent="AskEveryTime",
-                            attempt=3 if previous is not None else (1 if stage == "enroll" else 2),
+                            attempt=resumed_attempt if previous else credential + int(stage != "enroll"),
                             lease=0 if stage == "enroll" else 10000)
             if capture:
                 expected["capture"] = "once"
@@ -166,7 +178,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             if json.dumps(frame, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("unapproved operator or scope")
             if stage == "enroll":
-                print("Disposable desktop | test agent 42 |", "operator" if operator else "isolated",
+                print(f"Disposable desktop | test agent {agent} |", "operator" if operator else "isolated",
                       "| one invocation")
                 print(f"Key {key} expires at Unix time {frame['expires']}")
                 if capture:
@@ -209,17 +221,34 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             elif stage == "admit":
                 print("Verified for up to 10 seconds | no typing, capture or clipboard", flush=True)
             else:
-                print("CONTROL ARMED | test agent 42 | Ctrl+C ends this disposable run", flush=True)
+                print(f"CONTROL ARMED | test agent {agent} | Ctrl+C ends this disposable run", flush=True)
             console.sendall(decision + bytes(receipt))
         if replies.readline(16) != b"active\n":
             raise ValueError("no grant confirmation")
-        print("CONTROL ACTIVE | test agent 42 | Ctrl+C ends this disposable run", flush=True)
+        print(f"CONTROL ACTIVE | test agent {agent} | Ctrl+C ends this disposable run", flush=True)
         if replies.readline(16) != (b"disconnected\n" if disconnect else b"stopped\n"):
             raise ValueError("no stop confirmation")
         if bridge:
             bridge.receive(replies)
         print("CONTROL STOPPED", flush=True)
         return policy, receipts
+
+
+def two_agents_passed(log):
+    """Keep each focus sequence and revocation verdict inside its own checkpoint."""
+    parts = re.split(r"^operator_trial checkpoint=committed round=[01]$", log, flags=re.MULTILINE)
+    if len(parts) != 3:
+        return False
+    stop = "operator_trial stop=pass"
+    removed = "operator_trial writer=removed"
+    refused = "operator_trial writer=refused admission=denied reenroll=denied replacement=denied rename=denied"
+    for session, focus, verdicts in zip(parts, ("ABABA", "ABA", ""), ([stop, removed, stop], [refused, stop], [])):
+        evidence = [line for line in session.splitlines()
+                    if line.startswith(("operator_trial writer=", "operator_trial stop="))]
+        if (re.findall(r"^operator_window (.)$", session, re.MULTILINE) != list(focus)
+                or evidence != verdicts):
+            return False
+    return True
 
 
 def clean_rounds(log, rounds, x11_window=False):
@@ -447,6 +476,7 @@ session {{ application-catalog "probe"; }}
         "--setenv", "SOPHIA_TRIAL_ACTIONS", json.dumps(args.action),
         "--setenv", "TRIAL_EXPIRES", str(expires),
         "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
+        "--setenv", "SOPHIA_TRIAL_TWO_AGENTS", "1" if args.two_agents else "0",
         "--setenv", "SOPHIA_TRIAL_DISCONNECT", "1" if args.disconnect else "0",
         "--setenv", "SOPHIA_TRIAL_STOP_DURING", args.stop_during or "",
         "--setenv", "SOPHIA_TRIAL_DISPLAY_LOSS", args.display_loss or "",
@@ -495,11 +525,16 @@ exec /build/trial launch
             child.close()
             owner.settimeout(12)
             try:
-                first = remote_review(owner, expires, args.disconnect) if remote else review(owner, args.action, relay=bool(args.ssh_relay),
+                role = "reader" if args.two_agents else None
+                actions = args.action[:1] if args.two_agents else args.action
+                first = remote_review(owner, expires, args.disconnect) if remote else review(owner, actions, relay=bool(args.ssh_relay),
+                               role=role,
                                disconnect=args.disconnect, window=window, native=native, frames=frames, bridge=bridge,
                                desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
+                if args.two_agents:
+                    first = review(owner, args.action, role="writer", prior_grant=first)
                 if args.restart:
-                    review(owner, args.action, first, relay=bool(args.ssh_relay), window=window, native=native,
+                    review(owner, actions, first, role=role, relay=bool(args.ssh_relay), window=window, native=native,
                            frames=frames, desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
@@ -513,10 +548,9 @@ exec /build/trial launch
     focus = re.findall(r"^operator_window (.)$", log, re.MULTILINE)
     rounds = 2 if args.restart else 1
     expected = (list("ABC") if launch else ["AB"[i % 2] for i in range(2 + len(args.action))]) * rounds
-    required = [
-        "operator_trial stop=pass",
-        "status=bounded_complete display=:95 ",
-    ]
+    required = ["status=bounded_complete display=:95 "]
+    if not args.two_agents:
+        required.append("operator_trial stop=pass")
     if bridge:
         if (process.returncode or not clean_rounds(log, 1)
                 or any(log.count(check) != 1 for check in required)
@@ -542,7 +576,10 @@ exec /build/trial launch
     if frames and not desktop:
         required.append("operator_trial frame_peer=exited")
     lost = log.count("operator_trial transport_lost=pass retained_streams=2")
-    if (process.returncode or focus != expected or lost != int(args.disconnect)
+    if args.two_agents:
+        expected = list("ABABA") + list("ABA")
+    witnessed = two_agents_passed(log) if args.two_agents else focus == expected
+    if (process.returncode or not witnessed or lost != int(args.disconnect)
             or not clean_rounds(log, rounds, x11_window=window and not native)
             or "operator_window_driver status=fail" in log
             or "operator_toggle_witness status=fail" in log
@@ -619,6 +656,8 @@ def arguments():
     parser.add_argument("--layout", required=True)
     parser.add_argument("--restart", action="store_true",
                         help="start a second Session and reapprove the restored policy")
+    parser.add_argument("--two-agents", action="store_true",
+                        help="with --restart and two focus actions, revoke the agent allowed both")
     parser.add_argument("--edit", action="store_true",
                         help="with --window-peer, verify application editing, click and drag effects")
     parser.add_argument("--disconnect", action="store_true",
@@ -659,6 +698,10 @@ def arguments():
 if __name__ == "__main__":
     parser = arguments()
     options = parser.parse_args()
+    if options.two_agents and (not options.restart or options.ssh_relay or options.command_peer
+                               or options.observe_peer or len(options.action) != 2
+                               or len(set(options.action)) != 2):
+        parser.error("--two-agents needs --restart and two distinct local focus actions")
     if options.display_loss and not (options.stop_during and (
             options.window_peer or (options.desktop_peer and options.ssh_relay))):
         parser.error("--display-loss needs --stop-during and either --window-peer or a locked SSH desktop")

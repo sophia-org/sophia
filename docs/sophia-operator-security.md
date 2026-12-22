@@ -218,6 +218,29 @@ test requires the same scope, generations and key expiry, a new receipt
 for each stage and attempt 3 after enrollment and the first admission.
 The temporary policy and receipt disappear when the launcher exits.
 
+For the two-agent restart check, choose two distinct actions that move
+focus in opposite directions. The first must move focus from B to A.
+
+```sh
+python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+  --wm "$wm" --layout "$layout" --restart --two-agents "$previous" "$next"
+```
+
+Session starts the same installed agent twice, with different fixture
+keys, launch identities and confined namespaces. Both can inspect the
+WM. Reader (42) can invoke only the first action. Writer (43) can
+invoke both. Reader runs the first action and stops. Writer runs the
+second action and then the first. The owner removes Writer during its
+grant, leaving Reader enrolled. Each agent checks that both of its
+streams have closed.
+
+The new Session must refuse Writer before issuing a challenge, including
+re-enrollment with either key and reuse of the retired key under a new
+principal. Reader proves possession again on attempt 5 with its original
+credential. Fresh approval and indicator retirement precede the new
+streams. The X11 witness must report A B A B A before the restart and
+A B A afterward. This check uses sequential grants and disposable storage.
+
 The launcher checks the fixture's pinned SSH fingerprint, launch principal,
 namespace, audience, expiry, exact command set,
 catalog and inspection generations and ten-second lease. It checks the

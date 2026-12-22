@@ -15,7 +15,7 @@ from disposable_agent import Request, unique
 from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING, LAUNCH_LINES, LAUNCH_NOTICE,
                                     NATIVE_WINDOW, TOGGLE_NOTICE, TRIAL_KEY, TRIAL_WINDOW, desktop_lines,
                                     desktop_passed, frames_drained, launch_passed, review, toggle_lines,
-                                    clean_rounds, toggle_passed, window_passed)
+                                    clean_rounds, toggle_passed, two_agents_passed, window_passed)
 
 
 class AgentRequest(unittest.TestCase):
@@ -48,6 +48,31 @@ class AgentRequest(unittest.TestCase):
 
 
 class OwnerDisplay(unittest.TestCase):
+    def test_writer_removal_and_refusal_belong_to_different_sessions(self):
+        stop = "operator_trial stop=pass\n"
+        removed = "operator_trial writer=removed\n"
+        refused = "operator_trial writer=refused admission=denied reenroll=denied replacement=denied rename=denied\n"
+        checkpoint = "operator_trial checkpoint=committed round=0\n"
+        focus = "".join(f"operator_window {letter}\n" for letter in "ABA")
+        good = (stop + removed + stop + focus + "operator_window B\noperator_window A\n" + checkpoint
+                + refused + stop + focus + "operator_trial checkpoint=committed round=1\n")
+        self.assertTrue(two_agents_passed(good))
+        for bad in (good.replace(checkpoint + refused, refused + checkpoint),
+                    good.replace(removed, ""), good.replace(stop, stop * 2, 1),
+                    good.replace("operator_window A\n" + checkpoint, checkpoint + "operator_window A\n"),
+                    good.replace("rename=denied", "rename=allowed"), good + stop):
+            self.assertFalse(two_agents_passed(bad))
+
+    def test_two_agents_requires_two_distinct_local_commands_and_restart(self):
+        launcher = Path(__file__).resolve().parents[1] / "check_operator_desktop.py"
+        base = [sys.executable, launcher, "--installed", "/", "--wm", sys.executable,
+                "--layout", "test", "--two-agents"]
+        for args in (["prev", "next"], ["--restart", "prev"], ["--restart", "prev", "prev"],
+                     ["--restart", "--ssh-relay", sys.executable, "prev", "next"]):
+            result = subprocess.run(base + args, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--two-agents needs", result.stderr)
+
     def test_cleanup_must_be_complete_and_belong_to_its_round(self):
         health = ("sophia_live_session_health schema=1 status=clean protocol_errors=0 pending_wm=0"
                   " pending_actions=0 pending_input=0 wm_degraded=false\n")

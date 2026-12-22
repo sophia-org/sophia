@@ -25,6 +25,13 @@ Command discovery and invocation, inspection, window input, capture
 and both clipboard directions passed separately. The caller has no
 grant on the personal desktop.
 
+The [two-agent restart](#two-agent-restart-on-crunch-2026-12-21)
+now checks revocation across installed Session processes. Reader
+needed a fresh proof and approval. Writer could not return. The next
+installed check should interrupt a pending command during the handoff
+and verify the application sees no late effect. Keep physical acceptance
+separate.
+
 The [existing desktop entry](#desktop-entry-on-crunch-2026-12-21)
 has a separate opt-in build. The [confined focus client](#registered-focus-client-on-crunch-2026-12-21)
 now uses two independently scoped 9P streams in a disposable Session.
@@ -195,6 +202,65 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Two-agent restart on crunch, 2026-12-21
+
+The [disposable launcher](../../sophia-operator-security.md#disposable-desktop-check)
+ran two copies of the same installed executable with separate keys,
+launch registrations and confined namespaces. The network and devices
+were hidden. The external WM and X11 application ran in each Session.
+
+```sh
+dir="$HOME/.local/share/sophia-restart.4Wl3721T"
+wm=/opt/sophia-niltempus-desktop/releases/niltempus-22323d2dc94f5acfaffd/target/release/hagia
+python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+  --wm "$wm" --layout scroller --restart --two-agents focus-column-prev focus-column-next
+```
+
+The evidence directory is `~/.local/state/t331/t364-budget.VgYnVUD6`.
+`installed.sha256` records the WM, scripts and installed programs,
+including the shared agent
+`882c43126d5325c4d77798baa4f96e5275d417566eaf1dd505cbdd05f8967184`
+and trial
+`3e3791453774b4efdb78fab067d99ff77c8759152833c3c36899eb4fbf62371f`.
+The installation links unchanged helpers from the
+[bridge installation](#disposable-agent-bridge-on-crunch-2026-12-21).
+
+The first experiment (`pair1.log`) removed Writer before enrolling
+Reader. It could not show that removal preserved an existing enrollment.
+The corrected run (`pair-verified.log`) checked the following sequence.
+
+1. Reader enrolled on attempt 1, proved possession on attempt 2 and
+   ran the previous-column command. Stop closed its command and
+   inspection streams while preserving its enrollment.
+2. Writer enrolled on attempt 3 and obtained a wider grant on attempt 4.
+   It ran next and previous. The owner removed Writer during its grant.
+   Both streams closed. The X11 witness reported A B A B A.
+3. A new Session opened the committed checkpoint with neither grant.
+   It refused Writer's admission, re-enrollment, a new key for Writer
+   and the old key under a new principal. Each returned
+   `PermissionDenied` before a challenge. Reader proved possession
+   again on attempt 5. After fresh review and indicator presentation,
+   its catalog contained only the original action. It ran that action
+   and observed focus change over 9P. X11 independently reported A B A.
+
+Both Sessions reported clean health and cleanup. The single-agent
+restart also passed (`single-verified.log`). The [command limit test](../../../crates/sophia-session/tests/support/operator_admission.rs)
+at `9ff53fb06` checked discovery and one invocation through 9P. The
+first excess request ended each grant before reaching the WM.
+
+The final installation also passed all seven bridge operations with
+distinct launch keys, including a 4096-byte UTF-8 paste
+(`bridge-verified.log`). The initial external check looked for surfaces
+outside the snapshot record. The corrected check reads the nested
+snapshot. Session formatting and strict Clippy on the affected targets
+passed. The admission tests passed 53 with 35 ignored, the operator
+integration tests passed five and the launcher tests passed 27.
+
+The grants were sequential. The checkpoint lived in a private tmpfs
+for the lifetime of the launcher. The console and heads were simulated.
+This leaves reboot persistence, personal login and physical takeover
+unproved. No host login settings changed.
 
 ## Disposable agent bridge on crunch, 2026-12-21
 

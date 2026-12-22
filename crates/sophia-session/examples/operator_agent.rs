@@ -20,9 +20,8 @@ use std::os::unix::net::UnixStream;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-const PRINCIPAL: Principal = Principal::ConfinedAgent(NonZeroU64::new(42).unwrap());
-
 fn policy(
+    principal: u64,
     desktop: Option<DesktopAccess>,
     window_access: Option<WindowAccess>,
     key: [u8; 32],
@@ -30,7 +29,7 @@ fn policy(
     inspection: u64,
 ) -> Policy {
     Policy {
-        principal: PRINCIPAL,
+        principal: Principal::ConfinedAgent(NonZeroU64::new(principal).unwrap()),
         key,
         expires_unix: std::env::var("TRIAL_EXPIRES").unwrap().parse().unwrap(),
         profile: if desktop.is_some() {
@@ -111,10 +110,13 @@ fn prove(
     window: Option<WindowAccess>,
     desktop: Option<DesktopAccess>,
     bridge: &str,
+    role: &str,
 ) -> (ControlCatalog, u64) {
     let drive = window.is_some();
     let frames = desktop.is_some();
-    let mut seed = [42; 32];
+    let writer = role == "writer";
+    let principal = if writer { 43 } else { 42 };
+    let mut seed = [principal as u8; 32];
     if !bridge.is_empty() {
         assert_eq!(
             rustix::rand::getrandom(&mut seed, rustix::rand::GetRandomFlags::empty()).unwrap(),
@@ -135,9 +137,16 @@ fn prove(
     // Reconstruct scope and operation from the protected launch, never from a digest.
     let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
     let mut original = None;
-    let attempts = if resumed { 3..=3 } else { 1..=2 };
+    // Attempts are seat-wide. Reader keeps its first credential across restart.
+    let credential = if writer { 3 } else { 1 };
+    let attempts = if resumed {
+        let attempt = if role == "reader" { 5 } else { 3 };
+        attempt..=attempt
+    } else {
+        credential..=credential + 1
+    };
     for attempt in attempts {
-        let purpose = if attempt == 1 {
+        let purpose = if attempt == credential {
             Purpose::Enroll
         } else {
             Purpose::Admit
@@ -159,10 +168,11 @@ fn prove(
             seat,
             session,
             attempt,
-            credential: 1,
+            credential,
             lock_epoch: 0,
             desktop: Desktop::Disposable,
             policy: policy(
+                principal,
                 desktop,
                 window,
                 key,
@@ -173,8 +183,10 @@ fn prove(
                 inspection,
             ),
             channel: Channel::Launch {
-                principal: 42,
-                namespace: if desktop == Some(DesktopAccess::LaunchWitness) {
+                principal,
+                namespace: if writer {
+                    4
+                } else if desktop == Some(DesktopAccess::LaunchWitness) {
                     5
                 } else if drive || frames {
                     expected_window().driver_namespace.raw()
@@ -182,7 +194,7 @@ fn prove(
                     3
                 },
                 launch,
-                audience: 42,
+                audience: principal,
             },
             lease_ms: if purpose == Purpose::Enroll {
                 0
@@ -344,7 +356,14 @@ fn desktop_peer(
 fn main() {
     assert!(std::env::var_os("DISPLAY").is_none());
     assert!(!std::path::Path::new("/tmp/.X11-unix").exists());
-    let actions: Vec<String> = serde_json::from_str(&std::env::var("ACTIONS").unwrap()).unwrap();
+    let mut actions: Vec<String> =
+        serde_json::from_str(&std::env::var("ACTIONS").unwrap()).unwrap();
+    let role = std::env::var("TRIAL_AGENT").unwrap_or_default();
+    if role == "reader" {
+        actions.truncate(1);
+    } else if role == "writer" {
+        actions.reverse();
+    }
     let mut scope = actions.clone();
     scope.sort();
     scope.dedup();
@@ -403,7 +422,15 @@ fn main() {
             drive || desktop.is_some() || mode == "inspect",
             scope.is_empty()
         );
-        let (catalog, inspection) = prove(&mut wire, &scope, window, desktop, &mode);
+        if role == "writer" && std::env::var("RESUMED").as_deref() == Ok("true") {
+            for seed in [43, 44] {
+                wire.write_all(&Ed25519Keypair::from_seed(&[seed; 32]).public.0)
+                    .unwrap();
+            }
+            assert_eq!(read::<1>(&mut wire), [b'R']);
+            return;
+        }
+        let (catalog, inspection) = prove(&mut wire, &scope, window, desktop, &mode, &role);
         if !mode.is_empty() {
             bridge::run(&mode, &mut wire, &catalog, inspection).expect("disposable request failed");
             return;
