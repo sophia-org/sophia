@@ -2155,7 +2155,25 @@ selection expires 24 hours after installation. Login cannot renew it.
 For an eligible login, the worker sets the X11 session type and runs
 the fixed desktop manager after PAM. Once selected, a manager failure
 ends that login. The manager uses `--create` once and `--resume-pending`
-thereafter. Session starts directly with the protected configuration,
+thereafter.
+
+After checking the terminal, account and authenticated UID, the desktop
+manager creates `state/unfinished` before checking login1 or starting
+the guard. It removes the marker only after the supervisor succeeds and
+the terminal is restored. An interruption between creation and cleanup,
+including stopping greetd during the login, can leave the marker in
+place. The current login fails. The next authenticated login uses the ordinary
+desktop without Assistant access if the marker exists or its absence
+cannot be confirmed. Failures before the marker is created can still
+repeat until expiry or administrative recovery.
+
+Keep the interrupted registration disabled. The checkpoint receipt may
+already be spent. Never clear the marker by itself, restore an earlier
+receipt or retry creation on the old store. To restore Assistant access,
+an administrator must retire the old installation with no active login
+and provision a new registration. The installer refuses replacement.
+
+Session starts directly with the protected configuration,
 display `:77`, native frame transactions and no trial applications or
 five-minute limit. Build the CLI with native session, experimental native
 frame transaction and readback support. Review both KDL files as public,

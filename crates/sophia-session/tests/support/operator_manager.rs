@@ -129,7 +129,13 @@ fn run_manager(button: bool, client: Requester) {
     } else {
         "--resume"
     };
-    for mode in ["--create", resume] {
+    // Action clients also restart with an enrolled, unchanged catalog.
+    let rounds: &[(&str, &str)] = if action {
+        &[("--create", "1"), (resume, "1"), (resume, "restart")]
+    } else {
+        &[("--create", "0"), (resume, "0")]
+    };
+    for &(mode, action_mode) in rounds {
         let module = module_path!().split_once("::").unwrap().1;
         let mut parent = Command::new("/test");
         parent.args([
@@ -147,11 +153,13 @@ fn run_manager(button: bool, client: Requester) {
             },
         );
         parent.env("TEST_BUTTON", if button { "1" } else { "0" });
-        parent.env("TEST_ACTION", if action { "1" } else { "0" });
+        parent.env("TEST_ACTION", action_mode);
         parent.env("TEST_FOCUS", if focus { "1" } else { "0" });
         parent.env("TEST_MASKED", "1");
         let (stopped, signal) = UnixStream::pair().unwrap();
-        parent.stderr(OwnedFd::from(signal));
+        if !button {
+            parent.stderr(OwnedFd::from(signal));
+        }
         let (receive, reply) = pair();
         let keyboard = keyboard.try_clone().unwrap();
         let supervisor = std::thread::spawn(move || {

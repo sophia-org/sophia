@@ -121,6 +121,30 @@ static pid_t guard(const char *user, uid_t uid, gid_t gid, const char *owner) {
     return -1;
 }
 
+#ifdef SOPHIA_DESKTOP
+// Exists from an authenticated start until a clean end. While it remains, the
+// patched greetd selects the ordinary desktop. Only an administrator clears it.
+#define MARKER STATE "/unfinished"
+
+static bool sync_state(void) {
+    int dir = open(STATE, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    bool ok = dir >= 0 && !fsync(dir);
+    if (dir >= 0) close(dir);
+    return ok;
+}
+
+static bool begin(void) {
+    int fd = open(MARKER, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    close(fd);
+    return sync_state();
+}
+
+static bool finish(void) {
+    return !unlink(MARKER) && sync_state();
+}
+#endif
+
 static bool supervise(int key, const char *user, uid_t uid, gid_t gid) {
     char parent[32];
     snprintf(parent, sizeof parent, "%d", getpid());
@@ -225,7 +249,12 @@ int main(int argc, char **argv) {
     // greetd owns PAM. Match its authenticated UID, the installation and login1.
     char expected[32];
     snprintf(expected, sizeof expected, "%u", uid);
-    if (argc != 2 || strcmp(argv[1], expected) || !same_login(uid, NULL)) return 1;
+    if (argc != 2 || strcmp(argv[1], expected)) return 1;
+#ifdef SOPHIA_DESKTOP
+    // Before login1, the guard and the supervisor. Their failure must not repeat.
+    if (!begin()) return 1;
+#endif
+    if (!same_login(uid, NULL)) return 1;
     int key = open("/sys/class/input", O_PATH | O_DIRECTORY | O_CLOEXEC);
 #else
     (void)argc;
@@ -249,6 +278,9 @@ int main(int argc, char **argv) {
     if (ioctl(0, KDSETMODE, display)) ok = false;
     if (ioctl(0, KDSKBMODE, mode)) ok = false;
     if (tcsetattr(0, TCSAFLUSH, &tty)) ok = false;
+#ifdef SOPHIA_DESKTOP
+    if (ok && !finish()) ok = false;
+#endif
     fprintf(stderr, "Sophia trial %s.\n", ok ? "ended" : "stopped");
     return ok ? 0 : 1;
 }

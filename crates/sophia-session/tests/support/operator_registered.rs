@@ -326,12 +326,19 @@ fn registered_session() {
     }
     let deadline = Instant::now() + Duration::from_secs(8);
     let mut gestures = 0;
-    let mut standing = !resumed || std::env::var("TEST_ACTION").as_deref() == Ok("1");
+    let action_mode = std::env::var("TEST_ACTION");
+    let restart = action_mode.as_deref() == Ok("restart");
+    let action = restart || action_mode.as_deref() == Ok("1");
+    let mut standing = !resumed || action;
     let mut confirmed = false;
     let button = std::env::var("TEST_BUTTON").as_deref() == Ok("1");
     owner::review::check_button_routing(&mut seat, button);
-    let mut enrolled = false;
-    let action = std::env::var("TEST_ACTION").as_deref() == Ok("1");
+    let mut enrolled = restart;
+    if restart {
+        assert!(resumed && button);
+        assert!(!seat.needs_notice() && !seat.admission_pending());
+        assert!(seat.try_request(&lock, catalog.generation).is_none());
+    }
     let request_key = if action {
         seat.use_scroll_lock().unwrap();
         owner::review::check_button_routing(&mut seat, false);
@@ -369,7 +376,13 @@ fn registered_session() {
         if !seat.reviewing_locally() {
             confirmed = false;
         }
-        if prompt && !confirmed && seat.reviewing_locally() && (!standing || gestures == 0) {
+        // A standing invocation still displays a review. Give it no new F12.
+        if !restart
+            && prompt
+            && !confirmed
+            && seat.reviewing_locally()
+            && (!standing || gestures == 0)
+        {
             owner::review::confirm(&mut seat);
             gestures += 1;
             confirmed = true;
@@ -377,7 +390,8 @@ fn registered_session() {
         if let Some(ticket) = seat.try_request(&lock, catalog.generation) {
             assert_eq!(ticket.command.name, "focus next");
             if action {
-                assert_eq!(gestures, 1);
+                assert_eq!(gestures, usize::from(!restart));
+                assert!(seat.needs_notice());
                 while !ticket.claim() {
                     assert!(Instant::now() < deadline);
                     f.tick();

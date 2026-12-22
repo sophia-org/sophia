@@ -1,6 +1,6 @@
 --- a/greetd/src/session/worker.rs
 +++ b/greetd/src/session/worker.rs
-@@ -97,2 +97,57 @@
+@@ -97,2 +97,87 @@
 
 +// Bind the ordinary entry at build time. Never resolve the greeter's command as root.
 +const DESKTOP: Option<&str> = option_env!("SOPHIA_DESKTOP_ENTRY");
@@ -22,11 +22,19 @@
 +    }
 +}
 +
-+fn registered(uid: u32) -> bool {
++const DESKTOP_STATE: &str = "/opt/sophia-assistant-desktop/state";
++
++// The manager leaves this marker unless its last login ended cleanly. Any
++// doubt selects the ordinary desktop, never the interrupted registration.
++fn finished(state: &std::path::Path) -> bool {
++    matches!(state.join("unfinished").symlink_metadata(),
++             Err(e) if e.kind() == std::io::ErrorKind::NotFound)
++}
++
++fn registered(state: &std::path::Path, uid: u32) -> bool {
 +    use std::time::{SystemTime, UNIX_EPOCH};
-+    let path = "/opt/sophia-assistant-desktop/state/selection";
 +    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else { return false };
-+    std::fs::read(path).ok()
++    finished(state) && std::fs::read(state.join("selection")).ok()
 +        .and_then(|b| serde_json::from_slice::<DesktopRegistration>(&b).ok())
 +        .is_some_and(|selection| selection.allows(uid, now.as_secs()))
 +}
@@ -57,22 +65,45 @@
 +    assert!(!sophia_entry(&["ordinary".to_string()], true).unwrap());
 +}
 +
++#[test]
++fn sophia_requires_a_finished_previous_login() {
++    let state = std::env::temp_dir().join(format!("sophia-greetd-{}", std::process::id()));
++    std::fs::create_dir(&state).unwrap();
++    let marker = state.join("unfinished");
++    assert!(!registered(&state, 42));
++    let selection = format!(r#"{{"owner":42,"expires_unix":{}}}"#, u64::MAX);
++    std::fs::write(state.join("selection"), selection).unwrap();
++    assert!(registered(&state, 42));
++    assert!(!registered(&state, 43));
++    std::fs::write(&marker, "").unwrap();
++    assert!(!registered(&state, 42));
++    std::fs::remove_file(&marker).unwrap();
++    std::os::unix::fs::symlink("missing", &marker).unwrap();
++    assert!(!registered(&state, 42));
++    std::fs::remove_file(&marker).unwrap();
++    assert!(registered(&state, 42));
++    // An error other than absence is not a clean end.
++    assert!(!finished(&state.join("selection")));
++    std::fs::remove_dir_all(&state).unwrap();
++}
++
  /// The entry point for the session worker process. The session worker is
-@@ -125,2 +180,6 @@
+@@ -125,2 +210,6 @@
 
 +    let local_user = authenticate
 +        && service == "greetd"
 +        && matches!(class, SessionClass::User)
 +        && matches!(&tty, TerminalMode::Terminal { path, vt: 7, .. } if path == "/dev/tty7");
      let conv = Box::pin(SessionConv::new(sock));
-@@ -152,2 +211,4 @@
+@@ -152,2 +241,4 @@
 
 +    // No greeter-supplied environment enters the protected PAM session.
 +    let selected = sophia_entry(&cmd, local_user)?;
      SessionChildToParent::Success.send(sock)?;
-@@ -165,2 +226,10 @@
+@@ -165,2 +256,11 @@
 
-+    let protected = selected && (DESKTOP.is_none() || registered(user.uid.as_raw()));
++    let state = std::path::Path::new(DESKTOP_STATE);
++    let protected = selected && (DESKTOP.is_none() || registered(state, user.uid.as_raw()));
 +    let env = if protected {
 +        let kind = if DESKTOP.is_some() { "x11" } else { "tty" };
 +        vec![format!("XDG_SESSION_TYPE={}", kind)]
@@ -81,7 +112,7 @@
 +    };
 +
      // Make this process a session leader.
-@@ -226,2 +295,10 @@
+@@ -226,2 +326,10 @@
 
 +    let manager = if protected && !user.uid.is_root() && pam.get_user()? == user.name {
 +        let path = CString::new(SOPHIA_MANAGER)?;
@@ -92,7 +123,7 @@
 +    };
 +
      // Prepare some strings in C format that we'll need.
-@@ -251,2 +328,17 @@
+@@ -251,2 +359,17 @@
 
 +            if let Some((path, uid, parent)) = manager {
 +                if prctl(PrctlOption::SET_PDEATHSIG(libc::SIGKILL)).is_ok()
