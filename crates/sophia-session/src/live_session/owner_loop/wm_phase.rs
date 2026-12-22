@@ -44,6 +44,10 @@
             })
         });
         host.window_turn(operator, scene);
+        #[cfg(feature = "operator-trial")]
+        if operator.is_disposable() && host.disposable_complete() {
+            logout_requested = true;
+        }
     }
     // Control's session operations raise the same requests as the bindings.
     let control_requests = scripting.take_session_requests();

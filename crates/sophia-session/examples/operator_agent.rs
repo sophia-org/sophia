@@ -104,14 +104,14 @@ fn expected_window() -> WindowInput {
     }
 }
 
-fn prove(
+fn authenticate(
     wire: &mut UnixStream,
     scope: &[String],
     window: Option<WindowAccess>,
     desktop: Option<DesktopAccess>,
     bridge: &str,
     role: &str,
-) -> (ControlCatalog, u64) {
+) {
     let drive = window.is_some();
     let frames = desktop.is_some();
     let writer = role == "writer";
@@ -139,7 +139,15 @@ fn prove(
     let mut original = None;
     // Attempts are seat-wide. Reader keeps its first credential across restart.
     let credential = if writer { 3 } else { 1 };
-    let attempts = if resumed {
+    let interactive = matches!(bridge, "control" | "browse");
+    let attempts = if interactive {
+        let grants = std::env::var("BRIDGE_GRANTS")
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert!((1..=5).contains(&grants));
+        1..=1 + grants
+    } else if resumed {
         let attempt = if role == "reader" { 5 } else { 3 };
         attempt..=attempt
     } else {
@@ -216,15 +224,20 @@ fn prove(
         .into_bytes();
         wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
         wire.write_all(&proof).unwrap();
+        if purpose == Purpose::Admit && !bridge.is_empty() {
+            let grant = &statement.policy.commands;
+            if !interactive {
+                bridge::run(bridge, wire, grant, inspection).expect("disposable request failed");
+                return;
+            }
+            if !bridge::session(wire, grant, inspection, bridge == "control")
+                .expect("disposable session failed")
+            {
+                return;
+            }
+        }
     }
-    let (_, _, _, generation, inspection) = original.unwrap();
-    (
-        ControlCatalog {
-            generation,
-            commands,
-        },
-        inspection,
-    )
+    assert!(!interactive, "renewal exceeded grant limit");
 }
 
 fn stop_barrier(wire: &mut UnixStream) {
@@ -430,9 +443,8 @@ fn main() {
             assert_eq!(read::<1>(&mut wire), [b'R']);
             return;
         }
-        let (catalog, inspection) = prove(&mut wire, &scope, window, desktop, &mode, &role);
+        authenticate(&mut wire, &scope, window, desktop, &mode, &role);
         if !mode.is_empty() {
-            bridge::run(&mode, &mut wire, &catalog, inspection).expect("disposable request failed");
             return;
         }
         if let Some(access) = desktop {

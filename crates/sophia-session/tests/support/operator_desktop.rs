@@ -96,6 +96,7 @@ enum Reply {
     Relay(Box<(Peer, [u8; 32])>),
     Proof(u64, Vec<u8>),
     Pam([u8; 32]),
+    Renew,
     Stop,
     Disconnected,
 }
@@ -112,6 +113,7 @@ enum Phase {
 struct Trial {
     handoff: Option<SessionHandoff>,
     bridge: String,
+    renewals: u8,
     enrolled: bool,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
@@ -148,6 +150,12 @@ impl OperatorHost for Trial {
                 seat.remove(writer::PRINCIPAL);
             }
         }
+    }
+
+    fn disposable_complete(&self) -> bool {
+        self.phase == Phase::Stopped
+            && matches!(self.bridge.as_str(), "browse" | "control")
+            && std::path::Path::new("/tmp/workload-done").is_file()
     }
 
     fn namespace_capabilities(&self) -> NamespaceCapabilities {
@@ -232,6 +240,7 @@ impl OperatorHost for Trial {
         let spec = ProcessLaunchSpec::new("/build/operator-agent")
             .env("TRIAL_AGENT", if pair { "reader" } else { "" })
             .env("BRIDGE", self.bridge.clone())
+            .env("BRIDGE_GRANTS", (self.renewals + 1).to_string())
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
             .env("EXPECT_REFUSAL", (!self.stop_during.is_empty()).to_string())
@@ -455,6 +464,19 @@ impl Trial {
                 return Ok(());
             }
             match self.replies.try_recv() {
+                Ok(Reply::Renew) if self.renewals > 0 => {
+                    require(
+                        seat.stop_current() && !seat.needs_notice(),
+                        "renewal lost grant",
+                    )?;
+                    self.indicator.take();
+                    self.renewals -= 1;
+                    seat.command_budget = Some(if self.bridge == "control" { 8 } else { 0 });
+                    self.console.write_all(b"stopped\n")?;
+                    self.events.try_send(Event::Stopped)?;
+                    self.phase = Phase::Waiting;
+                    eprintln!("operator_trial renewal=retired");
+                }
                 Ok(end @ (Reply::Stop | Reply::Disconnected)) => {
                     if matches!(end, Reply::Disconnected) {
                         if let Some(reader) = &self.reader {
@@ -899,6 +921,14 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         )?;
     }
     let interactive = matches!(bridge.as_str(), "browse" | "control");
+    let grants = if interactive {
+        let count = std::env::var("BRIDGE_GRANTS")?.parse::<u8>()?;
+        require((1..=5).contains(&count), "invalid grant limit")?;
+        count
+    } else {
+        1
+    };
+    let runtime = format!("--max-runtime-ms={}000", 10 * grants + 1);
     let mut args = vec![
         "--no-input",
         "--session-mode=normal",
@@ -918,7 +948,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "--session-app=browser=/usr/bin/true",
         "--session-action-app=browser=browser",
         if interactive {
-            "--max-runtime-ms=11000"
+            &runtime
         } else {
             "--max-runtime-ms=6000"
         },
@@ -980,7 +1010,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         scope.dedup();
     }
     // A handoff can queue the stop, second launch and first challenge together.
-    let (events, rx) = sync_channel(if pair { 3 } else { 1 });
+    let (events, rx) = sync_channel(if pair || interactive { 3 } else { 1 });
     let (tx, replies) = sync_channel(1);
     let (completed, stopped) = sync_channel(1);
     let result_channel = (!bridge.is_empty())
@@ -988,6 +1018,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         .transpose()?;
     let trial = Trial {
         bridge,
+        renewals: grants - 1,
         console: handoff.console.try_clone()?,
         handoff: Some(handoff),
         enrolled: resumed,
@@ -1020,8 +1051,11 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             if pair {
                 operate(&rx, &tx, resumed, None, resumed, false).map_err(|e| e.to_string())?;
             }
-            operate(&rx, &tx, resumed, result_channel, false, interactive)
-                .map_err(|e| e.to_string())
+            let result = operate(&rx, &tx, resumed, result_channel, false, interactive);
+            if interactive {
+                std::fs::write("/tmp/end-focus", []).map_err(|e| e.to_string())?;
+            }
+            result.map_err(|e| e.to_string())
         })?;
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
     let result = run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
@@ -1075,24 +1109,42 @@ fn operate(
     } else if std::path::Path::new("/build/ssh-relay").is_file() {
         ssh::relay(&mut wire, resumed, replies, next)?;
     } else {
-        let proofs = if resumed { 1 } else { 2 };
-        for _ in 0..proofs {
+        let prove = |wire: &mut UnixStream| -> TrialResult {
             let Event::Challenge(ch) = next()? else {
                 return Err("unexpected operator trial event".into());
             };
-            answer(&mut wire, Some(launch), &ch, replies)?;
+            answer(wire, Some(launch), &ch, replies)
+        };
+        if !resumed {
+            prove(&mut wire)?;
         }
-        deliver(&wire, next()?)?;
-        if interactive {
+        loop {
+            prove(&mut wire)?;
+            deliver(&wire, next()?)?;
+            if !interactive {
+                break;
+            }
             // Traffic on the approval socket revokes the indicator. Give the approved
             // agent a separate private stream, never the console itself.
             let (caller, agent) = UnixStream::pair()?;
             send_stream(
-                &result_channel.take().ok_or("missing console")?,
+                result_channel.as_ref().ok_or("missing console")?,
                 b'Q',
                 caller,
             )?;
             send_stream(&wire, b'Q', agent)?;
+            match read::<1>(&mut wire)? {
+                [1] => {
+                    result_channel.take();
+                    break;
+                }
+                [3] => {
+                    replies.send(Reply::Renew)?;
+                    require(matches!(next()?, Event::Stopped), "missing renewal stop")?;
+                    wire.write_all(&[2])?;
+                }
+                _ => return Err("unexpected grant completion".into()),
+            }
         }
         let mut result = vec![];
         if result_channel.is_some() {
@@ -1104,7 +1156,9 @@ fn operate(
             result.resize(size, 0);
             wire.read_exact(&mut result)?;
         }
-        require(read::<1>(&mut wire)? == [1], "missing agent completion")?;
+        if !interactive {
+            require(read::<1>(&mut wire)? == [1], "missing agent completion")?;
+        }
         replies.send(Reply::Stop)?;
         require(
             matches!(next()?, Event::Stopped),

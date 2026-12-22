@@ -132,7 +132,10 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
     # The next agent's review can immediately follow the first stop.
     interactive = bridge and bridge.interactive
     with console.makefile("rb", buffering=0 if role or interactive else -1) as replies:
-        if bridge:
+        if interactive and previous:
+            key = bridge.key
+            resumed_attempt = bridge.grant + 1
+        elif bridge:
             key = bridge.launched(replies)
         policy = None
         earlier = previous or prior_grant
@@ -153,8 +156,10 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             receipts.add(bytes(receipt))
             if policy is None:
                 policy = {k: frame[k] for k in ("session", "inspection", "catalog", "expires")}
-                if previous is not None and policy != dict(previous[0], session=frame["session"]):
-                    raise ValueError("restored policy changed")
+                if previous is not None:
+                    pinned = previous[0] if interactive else dict(previous[0], session=frame["session"])
+                    if policy != pinned:
+                        raise ValueError("restored policy changed")
                 if prior_grant and policy != prior_grant[0]:
                     raise ValueError("agent grants belong to different sessions")
             expected = dict(policy, stage=stage, receipt=receipt, key=key,
@@ -450,11 +455,20 @@ session { application-catalog "probe" launch-policy="trusted-host" { application
 """)
     if not window and not confined:
         # Let the WM settle the removals before Session's bounded shutdown.
-        seconds = 9 if bridge and bridge.interactive else 4
-        (probe / "focus").write_text(f"""#!/bin/sh
-timeout -k 1s {seconds}s /windows 2>/tmp/witness
+        focus = """#!/bin/sh
+timeout -k 1s 4s /windows 2>/tmp/witness
 case $? in 0|124) touch /tmp/workload-done ;; esac
-""")
+"""
+        if bridge and bridge.interactive:
+            focus = f"""#!/bin/sh
+timeout -k 1s {10 * bridge.grants - 1}s /windows 2>/tmp/witness &
+pid=$!
+while [ ! -f /tmp/end-focus ]; do sleep 0.05; done
+kill -TERM "$pid" || exit 1
+wait "$pid"
+if [ $? = 143 ]; then touch /tmp/workload-done; fi
+"""
+        (probe / "focus").write_text(focus)
         (probe / "focus").chmod(0o700)
     (probe / "desktop.kdl").write_text(f"""schema 1
 policy {{ layout "{args.layout}"; }}
@@ -466,8 +480,9 @@ session {{ application-catalog "probe"; }}
         path.chmod(0o600)
     # Only the private user namespace owns uid 0. Nested role sandboxes
     # need SETFCAP to map that uid. No host devices, home, PAM or network.
+    limit = max(25, 10 * bridge.grants + 10) if bridge else 25
     cmd = [
-        "timeout", "-k", "3s", "25s", "bwrap", "--die-with-parent", "--new-session",
+        "timeout", "-k", "3s", f"{limit}s", "bwrap", "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-all",
         "--uid", "0", "--gid", "0", "--cap-add", "CAP_SETFCAP",
         "--ro-bind", "/usr", "/usr", "--ro-bind-try", "/nix/store", "/nix/store",
@@ -545,6 +560,10 @@ exec /build/trial launch
                                role=role,
                                disconnect=args.disconnect, window=window, native=native, frames=frames, bridge=bridge,
                                desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
+                if bridge and bridge.interactive:
+                    while bridge.renewing:
+                        bridge.grant += 1
+                        first = review(owner, actions, first, bridge=bridge)
                 if args.two_agents:
                     first = review(owner, args.action, role="writer", prior_grant=first)
                 if args.restart:

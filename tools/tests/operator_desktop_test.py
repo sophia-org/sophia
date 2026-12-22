@@ -76,6 +76,38 @@ class AgentRequest(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.verified("operator_trial status=failed", list("ABA"))
 
+    def test_renewal_requires_another_grant_and_a_new_channel(self):
+        allowed = {"commands", "inspect"}
+        for cap in (0, 6):
+            with self.assertRaises(ValueError):
+                Session(allowed, {"move"}, cap)
+        session = Session(allowed, {"move"}, 2)
+        session.key = "test"
+        session.output = io.StringIO()
+        request = b'{"op":"inspect"}\n'
+        renew = b'{"op":"renew"}\n'
+        reply = b'\x02\0\0\0{}'
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(request * 8 + renew + request))):
+            for grant, ops in ((1, [2] * 8 + [11]), (2, [2, 0])):
+                session.grant = grant
+                caller, peer = socket.socketpair()
+                with caller, peer:
+                    session.interact(caller, io.BytesIO(reply * 8))
+                    self.assertEqual(peer.recv(16), bytes(ops))
+                    self.assertEqual(session.renewing, grant == 1)
+        answers = list(map(json.loads, session.output.getvalue().splitlines()))
+        self.assertEqual(answers[8], dict(op="renew", grant=2, desktop="disposable", key="test", stopped=False))
+        marker = "operator_trial renewal=retired\n"
+        self.assertEqual(session.verified(marker, list("AB"))["requests"], 9)
+        for log in ("", marker * 2):
+            with self.assertRaises(ValueError):
+                session.verified(log, list("AB"))
+        for data in (renew, request + renew, request + b'{"op":"renew","grant":3}'):
+            caller, peer = socket.socketpair()
+            with caller, peer, patch("sys.stdin", io.TextIOWrapper(io.BytesIO(data))):
+                with self.assertRaises(ValueError):
+                    session.interact(caller, io.BytesIO(reply))
+
     def test_request_cannot_expand_policy(self):
         for raw, policy in [
             (dict(op="invoke", command="move"), {"commands"}),
@@ -333,7 +365,13 @@ class OwnerDisplay(unittest.TestCase):
                 self.assertFalse(window_passed(text, 1, "key"))
         self.assertFalse(window_passed(log("drag", "drag").replace("applied=3", "applied=5"), 1, "drag"))
 
-    def exchange(self, changes=None, restart=False, relay=False, disconnect=False,
+    def test_renewal_pins_the_original_session_and_all_receipts(self):
+        for change in (dict(session=9), dict(receipt=[3] * 16), dict(attempt=2),
+                       dict(commands=["other"]), dict(key="other"), dict(inspection=3)):
+            with self.subTest(change=change):
+                self.exchange(change, restart=True, renew=True)
+
+    def exchange(self, changes=None, restart=False, relay=False, disconnect=False, renew=False,
                  window=False, native=False, at=None, frames=False, desktop=False, launch=False,
                  toggle=None, clipboard=None):
         target = NATIVE_WINDOW if native else TRIAL_WINDOW
@@ -345,7 +383,7 @@ class OwnerDisplay(unittest.TestCase):
             previous = None
             if restart:
                 previous = (dict(expires=expires, catalog=1, inspection=None if not actions else 2,
-                                 session=7),
+                                 session=8 if renew else 7),
                             {bytes([n]) * 16 for n in (3, 4, 5)})
             for i, stage in enumerate(("enroll", "admit", "active")):
                 if restart and not i:
@@ -381,8 +419,12 @@ class OwnerDisplay(unittest.TestCase):
                 peer.sendall(json.dumps(frame).encode() + b"\n")
             peer.sendall(b"active\nstopped\n")
             if changes:
+                bridge = None
+                if renew:
+                    bridge = Session({"commands", "inspect"}, {"focus"}, 2)
+                    bridge.key, bridge.grant = TRIAL_KEY, 2
                 with self.assertRaises(ValueError):
-                    review(owner, actions, previous, relay=relay, window=window, native=native,
+                    review(owner, actions, previous, relay=relay, window=window, native=native, bridge=bridge,
                            frames=frames, desktop=desktop, launch=launch, toggle=toggle, clipboard=clipboard)
                 self.assertNotIn("CONTROL ACTIVE", display.getvalue())
             else:

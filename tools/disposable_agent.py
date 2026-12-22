@@ -80,6 +80,7 @@ def editor(events, allowed):
 
 class Request:
     interactive = False
+    grants = 1
     application = False
 
     def __init__(self, request, allowed, commands):
@@ -115,6 +116,7 @@ class Request:
         cmd[pos:pos] = ["--ro-bind", path, "/build/intent"]
         pos = cmd.index("/bin/bash")
         cmd[pos:pos] = ["--setenv", "SOPHIA_BRIDGE", self.mode,
+                        "--setenv", "BRIDGE_GRANTS", str(self.grants),
                         "--setenv", "BRIDGE_COUNT", str(self.count) if self.count else "",
                         "--setenv", "BRIDGE_EXPECT", "" if self.application else self.expected,
                         "--setenv", "BRIDGE_APPLICATION", "1" if self.application else ""]
@@ -175,7 +177,10 @@ class Session(Request):
     """One scoped pair of streams. Only catalog indices cross the request barrier."""
     interactive = True
 
-    def __init__(self, allowed, commands):
+    def __init__(self, allowed, commands, grants=1):
+        require(1 <= grants <= 5)
+        self.grants = grants
+        self.grant = 1
         require({"commands", "inspect"} <= allowed <= {"commands", "inspect", "invoke"})
         super().__init__({"op": "commands"}, allowed, commands)
         self.mode = "control" if "invoke" in allowed else "browse"
@@ -189,14 +194,18 @@ class Session(Request):
         previous = signal.signal(signal.SIGALRM, expired)
         signal.alarm(7)
         try:
+            if self.grant > 1:
+                print(json.dumps(dict(op="renew", grant=self.grant, desktop="disposable",
+                                      key=self.key, stopped=False)), file=self.output, flush=True)
             for i in range(9):
                 line = sys.stdin.buffer.readline(4097)
                 require(len(line) <= 4096)
                 raw = json.loads(line.decode(), object_pairs_hook=unique) if line else {"op": "stop"}
-                if raw == {"op": "stop"}:
-                    require(i > 0)
-                    console.sendall(b"\0")
-                    self.count = i
+                self.renewing = raw == {"op": "renew"}
+                if self.renewing or raw == {"op": "stop"}:
+                    require(i > 0 and (not self.renewing or self.grant < self.grants))
+                    console.sendall(b"\x0b" if self.renewing else b"\0")
+                    self.count += i
                     return
                 require(i < 8)
                 request = Request(raw, self.allowed, self.actions)
@@ -222,6 +231,7 @@ class Session(Request):
 
     def verified(self, log, focus):
         require(focus[:2] == ["A", "B"] and "operator_trial status=failed" not in log)
+        require(log.splitlines().count("operator_trial renewal=retired") == self.grant - 1)
         require(all(letter in ("A", "B") for letter in focus))
         return dict(op="stop", key=self.key, desktop="disposable", stopped=True,
                     requests=self.count, focus=focus)
@@ -237,15 +247,17 @@ def main():
     parser.add_argument("--application", type=Path,
                         help="trusted input target, a native surface-v1 client or one X11 window with --x11")
     parser.add_argument("--session", action="store_true",
-                        help="up to eight JSON lines for commands, inspect and optional invoke, then stop or EOF")
+                        help="up to eight requests per grant, then renew, stop or EOF")
+    parser.add_argument("--grants", type=int, default=1, help="maximum session grants (1 to 5)")
     parser.add_argument("--allow", choices=RIGHTS, action="append", default=[])
     parser.add_argument("--command", action="append", default=[], help="permitted WM command, repeat up to eight times")
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.layout))
     require(len(args.command) <= 8 and all(re.fullmatch(r"[A-Za-z0-9._-]{1,128}", a) for a in args.command))
     if args.session:
-        request = Session(set(args.allow), set(args.command))
+        request = Session(set(args.allow), set(args.command), args.grants)
     else:
+        require(args.grants == 1)
         raw = sys.stdin.buffer.read(32769)
         require(len(raw) <= 32768)
         request = Request(json.loads(raw.decode(), object_pairs_hook=unique), set(args.allow), set(args.command))

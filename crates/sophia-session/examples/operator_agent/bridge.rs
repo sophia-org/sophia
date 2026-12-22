@@ -206,12 +206,13 @@ fn respond(wire: &mut UnixStream, result: Option<Vec<u8>>) -> io::Result<()> {
     wire.write_all(&result)
 }
 
-fn session(
+// A new proof is allowed only after both previous streams have closed.
+pub(super) fn session(
     wire: &mut UnixStream,
     grant: &ControlCatalog,
     generation: u64,
     invoke: bool,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let commands = receive_stream(wire, b'C');
     let inspection = receive_stream(wire, b'V');
     let mut requests = bounded(receive_stream(wire, b'Q'));
@@ -222,11 +223,12 @@ fn session(
     let mut observe = || snapshot(&mut view, &root, generation).ok_or_else(invalid);
     for i in 0..=8 {
         let result = match read::<1>(&mut requests)[0] {
-            0 => {
-                stop_barrier(wire);
+            op @ (0 | 11) if i > 0 => {
+                wire.write_all(&[if op == 11 { 3 } else { 1 }])?;
+                assert_eq!(read::<1>(wire), [2]);
                 require_closed(&commands);
                 require_closed(&inspection);
-                return Ok(());
+                return Ok(op == 11);
             }
             _ if i == 8 => return Err(invalid()),
             1 => command(&mut client, grant, None),
@@ -261,7 +263,6 @@ pub(super) fn run(
     generation: u64,
 ) -> io::Result<()> {
     let tag = match mode {
-        "browse" | "control" => return session(wire, grant, generation, mode == "control"),
         "commands" | "invoke" => b'C',
         "inspect" => b'V',
         "input" => b'I',

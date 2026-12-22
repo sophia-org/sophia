@@ -103,16 +103,28 @@ focus actions from the [desktop check](#disposable-desktop-check), run
 
 ```sh
 printf '%s\n' '{"op":"commands"}' '{"op":"inspect"}' \
-  "{\"op\":\"invoke\",\"command\":\"$previous\"}" '{"op":"inspect"}' '{"op":"stop"}' |
-  "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" --session \
+  "{\"op\":\"invoke\",\"command\":\"$previous\"}" '{"op":"inspect"}' \
+  '{"op":"renew"}' '{"op":"inspect"}' '{"op":"stop"}' |
+  "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" --session --grants 2 \
     --allow commands --allow inspect --allow invoke --command "$previous" --command "$next"
 ```
 
 Send one UTF-8 JSON object per line, up to 4096 bytes including the
 newline. A caller can read a reply before choosing its next request.
-Finish one to eight requests within seven seconds of activation and
-send `{"op":"stop"}` or EOF. The workload runs for nine seconds and
-Session for eleven, so allow additional time for shutdown.
+Within seven seconds of each activation, send one to eight requests
+followed by `{"op":"stop"}`, EOF or an explicit `{"op":"renew"}`.
+The host sets `--grants` from one (default) to five. Renewal retires
+both streams. The same supervised client verifies closure before
+signing a fresh challenge. The simulated console checks the same
+Session, key and scope, approves the admission and confirms a fresh
+indicator. Only then does the client report `op=renew` and the new
+grant number. A read-only grant remains read-only. Renewal and stop
+do not count as requests. A refusal, timeout or disconnect ends the
+run. Never retry an unconfirmed write automatically.
+
+The disposable Session shuts down after the agent and focus witness
+finish. Its hard limit is ten seconds per configured grant plus one
+second. This limit does not extend any individual lease.
 
 Every intermediate reply has the same fresh key and `stopped=false`.
 The client uses a new snapshot file for every inspection. Compare the
