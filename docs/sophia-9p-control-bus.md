@@ -194,12 +194,15 @@ or the cost of a second dialect.
 Descriptor passing, if a role needs it, stays an optional out-of-band
 capability on the socket, not a protocol extension. Portability beyond Linux
 is deferred (t256).
+
 Graphics and input use bounded binary records at frame rate. For t257,
 the [administrative root](sophia-admin-files.md#discovery-records) exposes
 `api` alongside the connection's `info` and `status`. It follows the
 [WM inspection](sophia-wm-inspection.md) model of read-only snapshots
-under the role's existing admission checks. Other roles still need
-review against their own disclosure rules.
+under the role's existing admission checks. The
+[C and Rust checks](notes/investigations/t75i0gx8-define-bounded-administrative-file-records-before-migrating-control.md#admin-discovery-2026-12-22)
+cover this root. Other roles still need review against their own
+disclosure rules.
 
 Classic 9P2000 is a later audited target, not current support. Supporting `.L`
 does not make existing Plan 9 or plan9port applications work unchanged. Graphics,

@@ -18,8 +18,10 @@ through the protected manager. A subsequent
 [Scroll Lock request](#scroll-lock-recovery-on-crunch-2026-12-22)
 gave no visible response. The recovery fix passed isolated checks.
 The [replacement login](#replacement-login-on-crunch-2026-12-22)
-started but the owner still saw no review. Use disposable sessions
-for development. Keep personal approval open for release acceptance.
+started but the owner still saw no review. For disposable development
+on crunch, use the [shared command](#shared-development-command)
+`~/.local/bin/sophia-agent`. Keep personal approval open for release
+acceptance.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and

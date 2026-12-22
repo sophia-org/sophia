@@ -14,6 +14,59 @@ core without introducing new command authority or execution owners?
 
 ## Current resumption
 
+The [current transport](../../sophia-admin-files.md#selecting-the-transport)
+uses 9P2000.L. The October rollback instructions below predate removal
+of the legacy selector. With the host admin grant enabled, use
+`sophia msg api` for the [file contract](#admin-discovery-2026-12-22)
+and `sophia msg commands` for the admitted catalog. A delegated client
+can use `sophia operator api` on a dedicated command stream. The CLI
+closes that stream on exit.
+
+This covers the administrative root for
+[t257](../../sophia-9p-control-bus.md#dialect-transport-and-api-identity).
+For another role, first check which fields its existing admission lets
+the caller see. The [output root](../../sophia-output-files.md#file-lifecycle),
+for example, already has an exact version line and binary limits.
+Preserve that line for existing clients. Check that a new text view
+cannot disclose another connection's activity or change the journal.
+
+## Admin discovery, 2026-12-22
+
+For t257, Sophia `0ee247aa5` adds a read-only
+[`api` snapshot](../../sophia-admin-files.md#discovery-records) to the
+host and delegated command roots. The existing `info` and `status`
+records already report connection identity, limits and command state.
+The new line names the file revision and supported file operations.
+Reading it leaves the connection's catalog generation unchanged.
+A command still needs a grant, a current catalog and the owner's decision.
+
+On crunch, the independent Go reader listed the root and read the
+line in seven-byte chunks. Runtime and CLI checks covered a change
+of catalog, revocation with an open fid, malformed replies and
+discovery over a supplied stream. All 19 focused tests passed.
+
+Sophia `b52fc494b` pins signed C `b154e0b` and Rust `90266cb`.
+Both SDK suites passed. Two small clients read `api`, `info` and
+`status` in five-byte chunks from one private service. Each received
+its own ready record. Neither opened the catalog or command writer.
+Both ordinary SDK peers separately passed settlement, stale catalog
+refresh and revocation with the fixture supplying command outcomes.
+
+Evidence on crunch is under `~/.local/state/t331/t257-disposable.o1STplBl`.
+The SHA-256 of `SHA256SUMS` is
+`8ae8e609eb942763d88e20261b40b660661629b7c54e285899bdf92c57584fea`.
+`targeted.log`, `c-check.log` and `rust-check.log` cover the suites.
+`discover.c`, `discover.rs`, `both.py` and `both.log` cover the reads.
+`existing-c.log` and `existing-rs.log` cover the command peers.
+The first repository check caught the old count of 33 Rust SDK
+contracts. After adding the admin contract to the expected count,
+the drift check rejected changes to all 34 pairs. The full
+`cargo xtask check` passed with devices and display sockets hidden
+(`closing.log`). It verified six scanout archives and skipped both
+hardware pixel checks. Other roles remain open.
+
+## October 2026 migration
+
 Signed candidate `ed0caa4f2` now runs in installed release
 `niltempus-b7f017d6e4cdb2056faa`, with Session and `sophia msg` using 9P2000.L
 by default. On October 15, discovery succeeded, `focus-next` committed and
