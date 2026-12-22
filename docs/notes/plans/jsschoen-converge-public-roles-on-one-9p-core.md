@@ -706,6 +706,15 @@ milestone. Retain the delivery constraints and exit below throughout.
 
 #### Disposable development
 
+On crunch the [renewal trial](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#renewable-control-on-crunch-2026-12-21)
+passes on a simulated console. Both clients have
+[compared X11 builds](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#x11-development-on-crunch-2026-12-21)
+in separate launches. The next integration check is to inspect a
+running application, act on its approved window, close that grant and
+verify the result under a separate screenshot approval without
+restarting the application. Preserve refusal on focus loss or
+replacement between approvals.
+
 1. **Renewable control.** Keep the desktop and application state across
    bounded grants. Require a fresh proof, exact scope, approval and
    visible indicator on renewal. Retire the old streams first. Stop,

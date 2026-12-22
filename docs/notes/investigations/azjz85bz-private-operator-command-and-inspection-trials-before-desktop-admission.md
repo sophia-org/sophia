@@ -19,12 +19,16 @@ The [installed trial](#installed-trial-on-crunch-2026-12-20) and the
 [registered Assistant check](#registered-assistant-startup-on-crunch-2026-12-21)
 use disposable sessions. Ordinary login issues no grants. Keep the task open.
 
-The [installed bridge](#disposable-control-on-crunch-2026-12-21)
-now supports up to eight discovery, inspection and approved command
-requests on one disposable desktop. Codex and Claude each exercised a
+The [installed bridge](#renewable-control-on-crunch-2026-12-21)
+now supports up to five explicitly requested grants on one disposable
+desktop, each with up to eight discovery, inspection and approved
+command requests. Codex and Claude each exercised a
 separately authenticated launch. Input works with either editor or a
 compatible host-selected application. Capture and each clipboard
-direction still require separate grants.
+direction still require separate grants. The
+[X11 development checks](#x11-development-on-crunch-2026-12-21)
+cover pointer delivery to child windows and one screenshot of a
+host-selected application on a fresh desktop.
 
 The [two-agent restart](#two-agent-restart-on-crunch-2026-12-21)
 now removes Writer with a command pending. Both streams closed and
@@ -202,6 +206,158 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Renewable control on crunch, 2026-12-21
+
+The [renewal check](../../sophia-operator-security.md#reusing-the-disposable-desktop)
+in `109ab1bef` keeps the application and supervised key alive. It
+closes both 9P streams before the client signs again. A fresh console
+review checks the same Session, credential, key, generations, expiry
+and exact commands, with new attempt and receipt values. Stop, loss,
+refusal and timeout end the run. A read-only grant has no command
+submissions even after renewal.
+
+The installed trial used `~/.local/share/sophia-renew.ojqfBMfA` and
+the same external WM as the [previous installation](#disposable-control-on-crunch-2026-12-21).
+See `~/.local/state/t331/t364-renew.4lLalYpy` on crunch.
+
+- `fast.log` records inspection before and after renewal, the same
+  focus across that boundary and a second command returning focus.
+  X11 observed A B A B.
+- `matrix.py` and `fast/results.txt` cover five grants with 40
+  confirmed focus switches, a single grant, read-only renewal, denial
+  of invocation after read-only renewal and both the default and
+  configured renewal limits. The five-grant case took 5.1 seconds
+  after adding shutdown when the agent and witness finish. The first
+  build waited for its entire runtime limit of 51 seconds.
+- `delayed.py` and `delayed.log` cover three grants over 13 seconds
+  on one desktop and rejection after an idle interval over seven
+  seconds. `pending.log` repeats the two-agent restart check.
+
+The console, display indicator and input remain simulated. Each
+invocation uses a fresh key and isolated temporary custody. There is
+no unattended extension of an expired lease or registration on the
+installed personal desktop.
+
+## X11 development on crunch, 2026-12-21
+
+The [installed X11 checks](../../sophia-operator-security.md#checking-an-x11-build)
+use the renewable kit above. Run the tests with the external WM and
+layout from the previous installation. All inputs are synthetic.
+
+In `c2acadb04` the original application and connection remain the
+boundary for pointer events. Each child has a creation number. A
+press follows the selection chain from the deepest mapped child to
+the approved top-level. Motion and release follow the instance that
+took the press. Local coordinates follow movement of that child.
+Replacing it, even with the same XID, cannot redirect the release.
+The first design used the whole tree revision and lost the release
+on an unrelated change. The installed probe now moves the child and
+maps a sibling while the button is down.
+
+Claude's independent results in
+`~/.local/state/t331/t364-xapps-Vuw1zXMB` include the earlier failing
+kit, three runs of eight disposable Sessions, the routing tests and
+eight deliberate changes caught by those tests. Core events on one
+connection are the limit. XI2-only and other-connection children
+remain outside that coverage. Passive grabs still prevent delivery.
+The calculator trial reached a child button but its missing symbol
+font produced two protocol errors. The launcher still requires zero.
+
+The screenshot grant in `07aefcad1` covers one ordinary output. A single-window
+application can stay static after startup. The headless trial requests
+a fresh CPU composition after approval, checks the target, focus and
+projection before publishing, and services the private 9P reads even
+without further damage. The client can have four immutable reads of
+the pinned image outstanding. A second window fails the trial. This
+adds no input or streaming permission.
+
+See `~/.local/state/t331/t364-renew.4lLalYpy` for the following checks.
+
+- `capture.log` records the original static failures. With a fresh
+  frame and owner wake, `retest.log` shows 7,200 marker pixels in
+  each expected color. A paint application still timed out with
+  serial reads. In `pipeline.log` both the paint application and
+  viewer returned a frame, as did the original two-window fixture
+  under its own policy. A substituted two-window program was refused.
+- `final/results.txt` and `final/delayed.log` repeat the renewal
+  matrix and expiry check. `final/smoke.log` covers inspection, a
+  focus command, both input editors and both clipboard directions.
+
+During a second development exercise a bar with zero progress
+triggered `BadWindow` on an existing backing. Xvfb left the existing
+pixels unchanged. Sophia's authority discarded the empty region and
+then treated the missing paint result as a missing resource. The
+[regression test](../../../crates/sophia-x-authority/tests/pixmap_core_drawing.rs)
+failed before `342cfe14a`. Empty fills now succeed after drawable, GC
+and depth validation. The installed X11 probe separates an empty
+fill from a real draw with `XSync`. The old kit failed this case.
+The new kit passed all five installed checks, including exact color
+coverage and refusal of an extra window. See `empty/old-backed.log`,
+`empty/rebuilt.log`, `empty/x11.log` and `empty/installed.sha256`.
+
+In `progress/`, the initial unconfirmed capture during the build
+also failed after the load dropped. The diagnostic run isolated the
+empty draw. Skipping that draw in the test application exposed the
+actual calculation defect. The four widths were 210, 150, 30 and
+0 pixels, each the complement of the requested width. The diagnosis
+in `diagnosis.txt` preceded reading the selected implementation.
+After correcting the calculation the widths were 30, 90, 210 and
+240. With the fixed X authority, `original-rebuilt.log` and
+`fixed-rebuilt.log` reproduce both outcomes without skipping the
+empty draw. Counts went from 11,880 incorrect pixels to zero.
+Each run reported a different key and confirmed stop. Only counts
+and the test sources were retained for the image comparison.
+
+The empty-fill kit also repeated the renewal, idle, one-shot and two-agent
+checks in `empty/`. In `long.log` the client kept one key over 31
+seconds with four explicit renewals and ten read-only requests. In
+`results.txt` it made 40 focus changes in 4.9 seconds on a different
+launch. Both approval limits and read-only invocation refusal passed.
+
+Claude ran the installed restart matrix against a hash-checked copy
+of that kit. All 46 cases exited successfully with two stops and two
+committed checkpoints each. The private C and Rust SDKs at `b225327`
+and `2e5655c` covered 14 X11 cases, 28 native cases and four command
+or observation cases. Display loss was simulated. These are regression
+checks. The separate application probe exercises empty fills. See
+`~/.local/state/t331/t364-sdk-empty-IQS0uCXk/results.txt` and its
+sibling logs for the individual results.
+
+After the owner-loop lint fix in `f3bee564c`, `closing/installed.sha256`
+records the rebuilt kit. The installed X11 suite, both progress
+builds, renewal and idle trials, one-shot operations and two-agent
+restart passed again. See `closing/` for the results. The five-grant
+read-only run lasted 31 seconds. Claude repeated the SDK matrix
+against those exact executable hashes. All 46 cases passed again,
+including all 24 simulated display changes. See
+`~/.local/state/t331/t364-sdk-closing-JpAtlKHn/results.txt`.
+
+The first full gate caught a source layout limit. We separated
+the disposable driver turn. A later run timed out in the runtime
+lock cancellation test. It passed three isolated repeats and the
+next workspace run without a change to that test or its timeout.
+Clippy then caught an unnecessary outer block in the extracted turn.
+The final standalone workspace lint check passed with warnings denied.
+The complete `cargo-slot sophia cargo xtask check` passed at
+`f3bee564c` with umask 022, eight build jobs and eight test threads.
+See `full.log`. The gate verified all six scanout archives and proved
+buffer-age equivalence, GLX/EGL first frames and pixmap export on this
+host. Those checks do not establish physical operator acceptance.
+
+Claude also ran a separate build and review in
+`~/.local/state/t331/t364-exercise-Mu3oHEX5`. The recorded diagnosis
+identified swapped colors in the first two bars before revealing the
+selected defect. After correcting the color lookup, the count of
+incorrect pixels fell from 4,800 to zero. Each image used a fresh
+launch. A missing capture permission was refused. A separate
+two-grant command run kept its key and focus across renewal.
+
+These exercises compare application builds across isolated launches.
+The common client still needs separately reviewed operations on the
+same running application, including scrolling. Client registration
+under independently retained policies and the personal and remote
+release gates remain open on the [critical path](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364).
 
 ## Disposable control on crunch, 2026-12-21
 
