@@ -96,6 +96,6 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 
 2026-12-22 Reconcile early X11 drawing with the geometry assigned at placement. +deferred +x11 @development id:t367 order:367 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t367)
 
-2026-12-22 Publish the mapped background of a late X11 child without a parent redraw. +deferred +x11 @development id:t368 order:368 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t368)
+(B) 2026-12-22 Publish the mapped background of a late X11 child without a parent redraw. +parallel +x11 @development id:t368 order:368 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t368)
 
 2026-12-22 Preserve X11 bit gravity, backgrounds and exposures across WM resizes. +deferred +x11 @development id:t369 order:369 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t369)

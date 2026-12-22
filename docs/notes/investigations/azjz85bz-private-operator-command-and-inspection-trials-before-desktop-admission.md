@@ -36,6 +36,9 @@ approval without restarting the application. A
 now lets the caller choose the gesture after seeing the running
 window's geometry. The [latest kit](#initial-x11-backgrounds-on-crunch-2026-12-22)
 also includes the mapped background in the first software frame.
+[Repeated operation and independent enrollment](#repeated-operation-and-enrollment-on-crunch-2026-12-22)
+keep one running application for up to five cycles. Each disposable
+client can retain approved identities across launches.
 
 The [two-agent restart](#two-agent-restart-on-crunch-2026-12-21)
 now removes Writer with a command pending. Both streams closed and
@@ -245,6 +248,57 @@ The console, display indicator and input remain simulated. Each
 invocation uses a fresh key and isolated temporary custody. There is
 no unattended extension of an expired lease or registration on the
 installed personal desktop.
+
+## Repeated operation and enrollment on crunch, 2026-12-22
+
+[The client](../../sophia-operator-security.md#inspecting-an-x11-application-before-acting)
+in `5c4391356` can run up to five inspection, input and optional
+capture cycles on one X11 application. Each role keeps its own
+supervised peer. Before another proof that peer checks EOF on the
+previous grant. The console pins the key per role, the service
+generations and every decision receipt. Session checks the original
+admission, surface and approved input records through delivery.
+
+Evidence lives under `~/.local/state/t331/` on crunch. With the scroller
+layout, `t364-cycles.B8WXjvbm/loop.log` covers two captures, five
+cycles with intermittent capture and an early stop. The last permitted
+input ends the conversation. The preceding kit refused the new mode.
+The eight installed application cases and 39 Python tests passed. That
+build included concurrent work on the enrollment library.
+
+[Independent disposable enrollment](../../sophia-operator-security.md#keeping-disposable-application-identities)
+in `604509fbb` stores role credentials for each name under a separate
+custodian. Session receives one signer channel per role and hands each
+used channel to its confined peer. The launcher covers custody with an
+empty mount in Session. The outer same-user programs are trusted.
+Restoring policy and receipt together can defeat rollback detection.
+
+- Claude's `t364-enroll-overlap-QOC3zi/run1.txt` records 33 checks on
+  the initial kit in `t364-enrolled.kPtXW1QU/first.sha256`. The two
+  desktops overlapped, with six different keys, two clicks each and no
+  cross-client pixels in returned pictures. Simultaneous use or revocation
+  of a busy name failed. Independent store decoding after restart showed
+  credentials 1, 3 and 5 unchanged and attempts advancing from 9 to 15.
+  Claude deferred capture until the next launch. Revoking Codex left all
+  seven Claude files unchanged. Claude restarted, and re-enrolling Codex
+  issued new keys and principals.
+- A refused screenshot initially disabled the store. The corrected host
+  distinguishes a failed request from an unclean Session shutdown.
+  `t364-enrolled.kPtXW1QU/installed.sha256` identifies the corrected
+  kit. `x11.log` covers nine installed checks including refusal, reuse,
+  adding capture and revocation. `crash.log` covers terminating the
+  dedicated supervisor after inspection, refusal on restart and recovery
+  under a new identity. The Rust admission suite passed 54 tests,
+  including the nested signer and client processes. The two Python suites
+  passed 50 tests. The final reader changes for malformed JSON and
+  isolated Python startup came after the kit run. The 11 enrollment
+  tests passed again. These are private launcher changes. No public
+  protocol or SDK pin changed.
+
+All approvals here use the scripted owner on network-isolated
+disposable Sessions. This demonstrates fresh approval checks and
+synthetic delivery. Physical acceptance and post-PAM custody remain
+separate.
 
 ## Initial X11 backgrounds on crunch, 2026-12-22
 
