@@ -425,6 +425,38 @@ on stop. The native application also checks that no input arrived.
 The trial tests a reported state change. It does not verify rendered
 widget pixels or supply a general accessibility tree.
 
+#### Replacement and reconnect
+
+The [driver socket test](../crates/sophia-9p-authority/tests/support/driver_socket.rs)
+runs [C](../tools/probes/driver_contract_peer.c) and
+[Rust](../crates/sophia-9p/examples/driver_contract_peer.rs) peers against
+the same [driver contract](sophia-driver-files.md). It uses the pinned
+SDKs' general 9P clients. The Rust peer supplies the one directory
+request missing from its write-capable pipeline. Run the following from
+the checkout inside `cargo-slot sophia bash`.
+
+```sh
+set -eu
+sdk=vendor/c-desktop-sdk/source
+objects=$(mktemp -d)
+trap 'rm -r "$objects"' EXIT
+make -C "$sdk" BUILD="$objects" "$objects/libsophia-9p.a"
+cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/driver_contract_peer.c \
+  "$objects/libsophia-9p.a" -o "$objects/driver_contract_peer"
+cargo build --locked --offline -p sophia-9p --example driver_contract_peer
+for peer in "$objects/driver_contract_peer" "$CARGO_TARGET_DIR/debug/examples/driver_contract_peer"; do
+  SOPHIA_DRIVER_CONTRACT_PEER="$peer" cargo test --locked --offline -p sophia-9p-authority \
+    --test served_root independent_peer -- --ignored --nocapture
+done
+```
+
+Both peers require the foreign window to stay unlisted and unreachable.
+The fixture retires a window during a pending release under a namespace
+grant. The old open must return `ESTALE` and the replacement gets a fresh
+name. After disconnect with a release pending, the service must deliver
+only the cleanup release. A new grant on a new stream starts with no
+result and sequence one. The host checks the six terminal decisions.
+
 #### Single-window input
 
 Use a trusted C or Rust SDK `window_driver_peer` in place of the actions.

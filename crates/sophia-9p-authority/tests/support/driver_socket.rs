@@ -277,3 +277,113 @@ fn inactivity_refuses_without_a_sequence_and_focus_return_cannot_restore_a_write
         ]
     );
 }
+
+/// The peer drives the SDK's own window driver. The first run gets a hidden
+/// window's name; the reconnect also gets the retired one.
+#[test]
+#[ignore = "requires SOPHIA_DRIVER_CONTRACT_PEER naming a separately built SDK peer"]
+fn independent_peer_cannot_reach_foreign_or_replaced_windows_or_replay() {
+    use std::os::fd::OwnedFd;
+    use std::process::{Child, Command, ExitStatus, Stdio};
+    let path = std::env::var_os("SOPHIA_DRIVER_CONTRACT_PEER").unwrap();
+    let spawn = |stream: UnixStream, args: &[String]| {
+        Command::new(&path)
+            .env_clear()
+            .args(args)
+            .stdin(Stdio::from(OwnedFd::from(stream)))
+            .spawn()
+            .unwrap()
+    };
+    fn drive(
+        s: &mut DriverService,
+        mut child: Child,
+        mut pending: impl FnMut(&mut DriverService),
+    ) -> ExitStatus {
+        let end = Instant::now() + Duration::from_secs(8);
+        loop {
+            s.turn().unwrap();
+            if s.pending() {
+                pending(s);
+            }
+            if let Some(status) = child.try_wait().unwrap() {
+                s.turn().unwrap();
+                return status;
+            }
+            if Instant::now() >= end {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("peer deadline");
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let pressed = |s: &mut DriverService, w| match s.next_event(w)?.kind {
+        InputEventKind::Key { pressed, .. } => Some(pressed),
+        _ => panic!("unexpected event"),
+    };
+
+    let (mut s, first, old, hidden, stream) = setup();
+    let mut replacement = None;
+    let child = spawn(stream, &[hidden.name()]);
+    let status = drive(&mut s, child, |s| {
+        let decided = s.journal().1.count();
+        match decided {
+            // The release is accepted, then its window is replaced at the same target.
+            1 => {
+                s.retire(old);
+                replacement = Some(s.register(target()).unwrap());
+            }
+            // The peer leaves without this release's result.
+            3 => {}
+            _ => assert_eq!(s.commit_next(&Scene), Some(Outcome::Applied)),
+        }
+    });
+    assert!(status.success());
+    let new = replacement.unwrap();
+    assert_ne!(new, old);
+    assert!(!s.pending() && s.commit_next(&Scene).is_none());
+    // Only the cleanup release follows the applied press.
+    assert_eq!(
+        [(); 3].map(|()| pressed(&mut s, new)),
+        [Some(true), Some(false), None]
+    );
+
+    let (stream, server) = UnixStream::pair().unwrap();
+    let mut driver = admission(3);
+    driver.namespace.id = NamespaceId::from_raw(5);
+    let end = Instant::now() + Duration::from_secs(10);
+    let second = s
+        .admit(driver, target().application.namespace.id, end, server)
+        .unwrap();
+    assert_ne!(first, second);
+    let child = spawn(stream, &[hidden.name(), old.name()]);
+    let status = drive(&mut s, child, |s| {
+        assert_eq!(s.commit_next(&Scene), Some(Outcome::Applied));
+    });
+    assert!(status.success());
+    assert_eq!(
+        [(); 3].map(|()| pressed(&mut s, new)),
+        [Some(true), Some(false), None]
+    );
+    assert!(s.next_event(old).is_none() && s.next_event(hidden).is_none());
+    let finished = |grant, window, sequence, outcome| {
+        (grant, window, Decision::Finished { sequence, outcome })
+    };
+    let entries: Vec<_> = s
+        .journal()
+        .1
+        .filter(|j| !matches!(j.decision, Decision::Refused(_)))
+        .map(|j| (j.grant, j.window, j.decision))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            finished(first, old, 1, Outcome::Applied),
+            finished(first, old, 2, Outcome::TargetRetired),
+            finished(first, new, 3, Outcome::Applied),
+            finished(first, new, 4, Outcome::GrantEnded),
+            finished(second, new, 1, Outcome::Applied),
+            finished(second, new, 2, Outcome::Applied),
+        ]
+    );
+}
