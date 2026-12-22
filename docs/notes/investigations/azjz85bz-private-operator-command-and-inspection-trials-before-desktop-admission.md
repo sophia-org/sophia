@@ -404,6 +404,22 @@ The client stays bound to that focused surface. A screenshot covers
 the whole disposable output. A correct delivery journal alone cannot
 prove what the application drew.
 
+### Shared development command
+
+On crunch, `~/.local/bin/sophia-agent` selects this kit and the absolute
+WM release path. Each caller supplies the permissions. The
+[launcher recipe](../../sophia-operator-security.md#disposable-agent-bridge)
+shows how to replace it. In `t257-disposable.o1STplBl`, `kit.check` and
+`agent.sha256` identify the 19 checked files, launcher and WM.
+`disposable.txt` records inspection, refusal without permissions, a
+focus change with sequence 10 to 11 and a separate application launch.
+
+Claude used the same launcher on a two-panel X11 application. Inspection
+gave a 640 by 720 surface. Clicking (480, 360) turned the right panel
+green while the left panel stayed blue. Repeating the request without
+capture permission returned exit 1 and no picture. This was synthetic
+input. The temporary fixture and image were discarded.
+
 ### Installed trials
 
 All 83 cases passed. The 71 restart cases each committed two rounds.

@@ -51,6 +51,37 @@ printf '%s\n' '{"op":"inspect"}' |
   "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" --allow inspect
 ```
 
+To give local development tools the same command, set `dir` and `wm`
+to the absolute paths of the verified kit and WM release. Set `layout`
+to the reviewed layout name. In Bash, install a private launcher once.
+
+```bash
+(
+  set -euC
+  umask 077
+  agent="$HOME/.local/bin/sophia-agent"
+  mkdir -p "$HOME/.local/bin"
+  test -x "$dir/disposable_agent.py" && test -x "$wm" || exit 1
+  printf '#!/bin/bash\nexec %q --wm %q --layout %q "$@"\n' \
+    "$dir/disposable_agent.py" "$wm" "$layout" >"$agent"
+  chmod 700 "$agent"
+)
+```
+
+This refuses to overwrite an existing launcher. Keep the selected releases
+installed until you replace it. The launcher stores no keys or permissions.
+Use the same JSON and flags for both agents. For example, to check a build
+with [one inspection and click](#inspecting-an-x11-application-before-acting),
+send two lines to the same process. A client can read the first reply and
+choose its click before sending the second line.
+
+```sh
+printf '%s\n' '{"op":"inspect"}' \
+  '{"op":"input","events":[{"click":[20,20]}],"capture":true}' |
+  "$HOME/.local/bin/sophia-agent" --session --x11 --application "$app" \
+    --allow inspect --allow click --allow capture
+```
+
 By default send one UTF-8 JSON object, at most 32 KiB, then close input.
 Every request includes `op`. Unknown or duplicate fields fail. Repeat
 `--allow` for individual permissions. The default allows nothing.
