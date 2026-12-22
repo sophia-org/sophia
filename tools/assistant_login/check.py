@@ -1,0 +1,77 @@
+#!/usr/bin/python3 -IS
+"""Exercise installation inside a new device-hidden user and mount namespace."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import zipfile
+
+
+def check():
+    os.umask(0o022)
+    kit = zipfile.ZipFile("/kit")
+    spec = json.loads(kit.read("spec"))
+    wm = Path(spec["wm"])
+    wm.parent.mkdir(parents=True)
+    shutil.copy("/policy", wm)
+    key = Path("/dev/input/by-id/test-event-kbd")
+    key.parent.mkdir(parents=True)
+    key.symlink_to("/dev/null")
+    import runpy
+    installer = runpy.run_path("/install.py")
+    install = installer["install"]
+    root, service = installer["BASE"], installer["SERVICE"]
+    try:
+        install(kit, Path("/dev/null"))
+        raise AssertionError("accepted a path outside the keyboard directory")
+    except SystemExit as error:
+        assert "keyboard" in str(error)
+    assert not root.exists()
+    install(kit, key)
+    assert (installer["LINK"].resolve() == service and (service / "down").is_file())
+    subprocess.run(["/bin/sh", "-n", service / "run"], check=True)
+    state = root / "state"
+    for name in ("", "assistant", "policies", "receipts"):
+        assert (state / name).stat().st_mode & 0o777 == 0o700
+    assert (state / "assistant/identity").stat().st_mode & 0o777 == 0o600
+    assert not (state / "started").exists()
+    assert subprocess.run([root / "manager"], stdin=subprocess.DEVNULL).returncode == 1
+    selection = json.loads((state / "selection").read_bytes())
+    assert selection["commands"] == [spec["command"]] and not selection["inspection"]
+    assert selection["consent"] == "AskEveryTime"
+    profile = json.loads((state / "profile").read_bytes())
+    assert profile["sha256"] == list(hashlib.sha256(Path(profile["program"]).read_bytes()).digest())
+    assert profile["args"][0] == "--assistant-scroll-lock"
+    env = dict(profile["environment"])
+    env["USER"] = env["LOGNAME"] = profile["user"]
+    subprocess.run([profile["session"], "session", "run", *profile["args"][1:], "--validate-session-args"],
+                   env=env, check=True)
+    try:
+        install(kit, key)
+        raise AssertionError("replaced installation")
+    except SystemExit as error:
+        assert "replace" in str(error)
+    print("Verified stopped service, protected provisioning, profile, refusal outside tty8 and no replacement")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 1 and __file__ == "/check.py":
+        check()
+    else:
+        package = Path(sys.argv[1]).resolve(strict=True)
+        with zipfile.ZipFile(package) as kit:
+            wm = json.loads(kit.read("spec"))["wm"]
+            assert kit.read("install.py") == Path(__file__).with_name("install.py").read_bytes()
+        os.umask(0o022)
+        subprocess.run(["/usr/bin/bwrap", "--die-with-parent", "--unshare-all", "--uid", "0", "--gid", "0",
+                        "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
+                        "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
+                        "--ro-bind", "/etc/passwd", "/etc/passwd", "--ro-bind", "/etc/group", "/etc/group",
+                        "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--dir", "/opt",
+                        "--dir", "/etc/sv", "--dir", "/var/service", "--ro-bind", wm, "/policy",
+                        "--ro-bind", package, "/kit", "--ro-bind", __file__, "/check.py",
+                        "--ro-bind", Path(__file__).with_name("install.py"), "/install.py", "--clearenv",
+                        "/usr/bin/python3", "-IS", "/check.py"], check=True)

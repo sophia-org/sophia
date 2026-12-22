@@ -1,9 +1,10 @@
-//! Only a registered personal Assistant may reserve KEY_ASSISTANT. A
+//! Only a registered personal Assistant may reserve a request key. A
 //! release requests review or invocation. It never confirms that review.
 use super::*;
 
 pub(in crate::operator::admission) struct Button {
     principal: Principal,
+    scroll_lock: bool,
     state: State,
 }
 
@@ -18,8 +19,20 @@ impl AuthenticatedSeat {
     pub(in crate::operator::admission) fn enable_button(&mut self, principal: Principal) {
         self.button = Some(Button {
             principal,
+            scroll_lock: false,
             state: State::Idle,
         });
+    }
+
+    pub(crate) fn use_scroll_lock(&mut self) -> io::Result<()> {
+        self.button.as_mut().ok_or_else(denied)?.scroll_lock = true;
+        Ok(())
+    }
+
+    pub(crate) fn uses_scroll_lock(&self) -> bool {
+        self.button
+            .as_ref()
+            .is_some_and(|button| button.scroll_lock)
     }
 
     pub(crate) fn owns_button(&self, seat: SeatId, device: DeviceId) -> bool {

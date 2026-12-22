@@ -894,6 +894,12 @@ chooses the keyboard, registration, permission limits and lease. Use it
 only where the owner controls that keyboard and it has a dedicated key.
 Other keyboards and profiles without this option retain normal routing.
 
+A protected manager may put `--assistant-scroll-lock` first in its private
+Session argument array to substitute Scroll Lock (Linux 70) for Assistant.
+Require button mode and reserve the key on the selected keyboard only.
+The original Assistant key then passes through normally. The substitution
+does not change F12 confirmation or the priority of Pause.
+
 While unlocked and idle, hold Assistant for one to five seconds and
 release it on the selected keyboard. Session consumes both events and
 accepts each only within 500 ms. A short tap, repeat, lock, removal or
@@ -1685,6 +1691,66 @@ the login again before consuming a receipt. Never retry a failure with
 The installed greeter on crunch switches to the user before running
 the desktop entry. That entry cannot perform this handoff. Keep this
 mode out of user scripts and ordinary login until release acceptance.
+
+#### Attended tty8 login on Void Linux
+
+The optional [login manager](../tools/assistant_login/login.c) uses
+a separate, normally stopped runit service. Reserve tty8 for this trial.
+Keep the ordinary greeter and recovery entry on tty7. Use a trusted
+host with an owner-controlled keyboard. Other processes with raw input
+access may observe or inject events. A by-id name alone cannot prove
+exclusive custody. Never use this trial to qualify an untrusted host.
+
+Build as the intended nonroot account. Supply a protected external WM,
+one command from its catalog and a reviewed display profile. Exclude
+host administration, optional user programs and user-selected helpers.
+Use one Cargo slot for the following commands.
+
+```sh
+cargo-slot sophia bash
+cargo build --offline --locked -p sophia-session --features assistant-login,assistant-signer \
+  --bin sophia-assistant-login --bin sophia-assistant-signer --bin sophia-assistant-action
+cargo build --offline --locked -p sophia-cli --features sophia-cli/native-session \
+  -p sophia-factotum -p sophia-factotum-pam
+python3 -IS tools/assistant_login/package.py "$kit" --wm "$wm" \
+  --profile "$profile" --command "$action"
+python3 -IS tools/assistant_login/check.py "$kit/login.zip"
+```
+
+The [package builder](../tools/assistant_login/package.py) needs a new
+directory, a C compiler, Linux-PAM, pam_misc, elogind and strip.
+The [check](../tools/assistant_login/check.py) installs inside a private
+filesystem with a placeholder keyboard. It never opens a host login.
+
+Verify the launcher and archive hashes from a trusted source. Run
+`"$kit/install" "$keyboard"` with a single absolute keyboard path under
+`/dev/input/by-id` ending in `-event-kbd`. The [launcher](../tools/assistant_login/install)
+uses local sudo authentication. The [installer](../tools/assistant_login/install.py)
+checks the account and WM, refuses existing destinations, provisions
+a new identity under `/opt/sophia-assistant-trial/state` and registers
+`/etc/sv/sophia-assistant-trial` with a `down` file. The trial grants
+no inspection. The selection expires 24 hours from installation.
+Every action requires approval. The lease is ten seconds.
+
+For attended acceptance only, verify that no other login owns tty8
+before `sudo sv once /var/service/sophia-assistant-trial`. This starts
+agetty without changing the active VT. The manager waits for tty8,
+uses the local `login` PAM policy and checks the registered user, VT and
+active session. It keeps PAM open through logout. The independent input
+guard must arm before the supervisor starts. The guard runs as the
+login account and retains the input group only for an existing member.
+Creation is spent on the first launch attempt. Later starts use resume
+only. An incomplete checkpoint requires administrator recovery.
+
+The five-minute Session starts two ordinary X11 applications. Hold
+Scroll Lock for one to five seconds to request review. Confirm with
+F12 only after checking the displayed identity and scope. Enrollment
+and invocation each require their own request and confirmation.
+Pause stops access. The normal emergency chord is Ctrl+Alt+Backspace.
+The manager attempts terminal restoration and PAM cleanup on exit.
+To withdraw the entry after logout, verify the service is down and
+remove only the `/var/service/sophia-assistant-trial` symlink.
+Keep the protected directories intact pending explicit retirement.
 
 #### Registered Assistant startup
 

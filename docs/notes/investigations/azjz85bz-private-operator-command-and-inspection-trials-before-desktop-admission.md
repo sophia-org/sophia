@@ -23,9 +23,9 @@ use disposable sessions. Ordinary login issues no grants. Keep the task open.
 login on tty7. The installed `niltempus-22323d2dc94f5acfaffd` entry
 runs the ordinary desktop script after the account switch. Neither
 a shell nor a 9P client can provide the [post-PAM handoff](../../sophia-operator-security.md#executing-the-supervisor-after-pam).
-A separate protected test login must start that supervisor before
-dropping privileges, with an independently selected keyboard, signer
-and policy stores. Keep the normal entry available for recovery.
+A [separate test login](#attended-login-kit-on-crunch-2026-12-21)
+is staged for this handoff. It still requires administrator installation,
+a keyboard chosen by the owner and physical acceptance. Keep the normal entry available for recovery.
 The Assistant route permits reviewed commands and inspection only.
 The test relay and test PAM configuration cannot be installed as
 remote access. Qualify the actual locked display, local stop and
@@ -178,6 +178,32 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Attended login kit on crunch, 2026-12-21
+
+The [tty8 entry](../../sophia-operator-security.md#attended-tty8-login-on-void-linux)
+is staged at `~/.local/share/sophia-tty8.YD8BQivS/tty8`. The launcher
+SHA-256 is `e2651da7a3ca462d95bda59d5667ab2e273ed46da0cecdddab301fad3d96d6d3`.
+The archive SHA-256 is `536cea91a3cec9f0d9fd7bf2f491ad163c98c0738589d015bb3787ce71bac3e7`.
+These are local installation artifacts. The archive contains no signer
+identity or authentication secret.
+
+The trial retains the installed WM, policy and monitor layout, omits
+host administration and limits the selection to `focus-column-prev`.
+The only configured shortcuts are logout and lock. The private profile
+substitutes Scroll Lock because the primary keyboard interfaces on
+crunch do not advertise the dedicated Assistant key. Multiple keyboards
+are connected. No keyboard was selected automatically.
+
+`~/.local/state/t331/t364-tty8.VDKVXFy2/build.log` records the focused
+build, strict Session Clippy and two invocations with supplied Scroll Lock
+gestures and a supplied commit result. The requester test checked ordinary
+routing of the previous key after substitution. `final.log` records
+the device-hidden installation, provisioning, profile validation and
+refusals. The installed service was stopped inside the test filesystem.
+The host still had the greeter on tty7. Noninteractive sudo required
+authentication. No real login, tty8 takeover, physical input, hardware
+recovery or host installation was exercised.
 
 ## Locked display replacement on crunch, 2026-12-21
 

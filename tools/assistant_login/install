@@ -1,0 +1,32 @@
+#!/usr/bin/python3 -IS
+"""Authenticate locally with sudo. Only the verified archive goes to the installer."""
+import hashlib
+from pathlib import Path
+import subprocess
+import sys
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: install /dev/input/by-id/KEYBOARD-event-kbd")
+    package = Path(__file__).with_name("login.zip")
+    digest = "KIT_SHA256"
+    data = package.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise SystemExit("The prepared kit changed")
+    loader = """
+import hashlib, io, sys, zipfile
+from pathlib import Path
+data = sys.stdin.buffer.read(134217729)
+if len(data) > 134217728 or hashlib.sha256(data).hexdigest() != sys.argv[1]:
+    raise SystemExit("Invalid kit")
+with zipfile.ZipFile(io.BytesIO(data)) as kit:
+    exec(compile(kit.read("install.py"), "install.py", "exec"))
+    install(kit, Path(sys.argv[2]))
+"""
+    raise SystemExit(subprocess.run(["/usr/bin/sudo", "--", "/usr/bin/python3", "-IS", "-c",
+                                     loader, digest, sys.argv[1]], input=data).returncode)
+
+
+if __name__ == "__main__":
+    main()

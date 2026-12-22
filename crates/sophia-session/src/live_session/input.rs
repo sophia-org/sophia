@@ -509,6 +509,7 @@ pub(crate) fn preempt_operator(
     const KEY_PAUSE: u32 = 119;
     const KEY_F12: u32 = 88;
     const KEY_ASSISTANT: u32 = 0x247;
+    const KEY_SCROLLLOCK: u32 = 70;
     if events.is_empty() || (operator.is_none() && held.is_empty()) {
         return;
     }
@@ -516,9 +517,12 @@ pub(crate) fn preempt_operator(
     // pending attempt intact. Pause still wins anywhere in this batch.
     let mut interrupted = false;
     events.retain(|event| match event.kind {
-        InputEventKind::Key { keycode: KEY_ASSISTANT, pressed } => {
-            let key = (event.device, KEY_ASSISTANT);
-            let selected = operator.as_ref().is_some_and(|seat| seat.owns_button(event.seat, event.device));
+        InputEventKind::Key { keycode: keycode @ (KEY_ASSISTANT | KEY_SCROLLLOCK), pressed } => {
+            let key = (event.device, keycode);
+            let selected = operator.as_ref().is_some_and(|seat| {
+                seat.owns_button(event.seat, event.device)
+                    && seat.uses_scroll_lock() == (keycode == KEY_SCROLLLOCK)
+            });
             if pressed && selected {
                 interrupted |= !held.is_empty();
                 interrupted |= !held.insert(key);
@@ -566,6 +570,7 @@ pub(crate) fn preempt_operator(
             held.remove(&(event.device, KEY_PAUSE));
             held.remove(&(event.device, KEY_F12));
             held.remove(&(event.device, KEY_ASSISTANT));
+            held.remove(&(event.device, KEY_SCROLLLOCK));
             if let Some(seat) = operator.as_mut() {
                 seat.owner_device_removed(event.device);
             }

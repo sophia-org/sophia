@@ -289,9 +289,16 @@ fn registered_session() {
     owner::review::check_button_routing(&mut seat, button);
     let mut enrolled = false;
     let action = std::env::var("TEST_ACTION").as_deref() == Ok("1");
+    let request_key = if action {
+        seat.use_scroll_lock().unwrap();
+        owner::review::check_button_routing(&mut seat, false);
+        70
+    } else {
+        0x247
+    };
     let mut committed = 0;
     if button {
-        owner::review::local_key(&mut seat, 0x247);
+        owner::review::local_key(&mut seat, request_key);
     }
     loop {
         assert!(Instant::now() < deadline);
@@ -305,7 +312,7 @@ fn registered_session() {
         agent.turn(&mut seat, &lock, &catalog, shown, None).unwrap();
         if button && !enrolled && gestures == 1 && !seat.admission_pending() {
             enrolled = true;
-            owner::review::local_key(&mut seat, 0x247);
+            owner::review::local_key(&mut seat, request_key);
         }
         if !seat.reviewing_locally() {
             confirmed = false;
@@ -338,7 +345,7 @@ fn registered_session() {
                     seat.finish_session().unwrap();
                     return;
                 }
-                owner::review::local_key(&mut seat, 0x247);
+                owner::review::local_key(&mut seat, request_key);
                 continue;
             }
             if standing {
@@ -346,7 +353,7 @@ fn registered_session() {
                 if button {
                     seat.interrupt();
                     owner::review::local_key(&mut seat, 119);
-                    owner::review::local_key(&mut seat, 0x247);
+                    owner::review::local_key(&mut seat, request_key);
                 } else {
                     assert!(seat.stop_current());
                     io::stderr().write_all(b"!").unwrap();

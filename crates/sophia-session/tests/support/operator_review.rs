@@ -137,7 +137,7 @@ pub(in crate::live_session::tests::operator_admission) fn local_key(
 ) {
     let mut held = Default::default();
     for pressed in [true, false] {
-        if !pressed && keycode == 0x247 {
+        if !pressed && matches!(keycode, 0x247 | 70) {
             std::thread::sleep(Duration::from_millis(1050));
         }
         let mut event = key(pressed);
@@ -147,7 +147,7 @@ pub(in crate::live_session::tests::operator_admission) fn local_key(
         assert!(events.is_empty());
     }
     assert!(held.is_empty());
-    assert_eq!(seat.button_pending(), keycode == 0x247);
+    assert_eq!(seat.button_pending(), matches!(keycode, 0x247 | 70));
 }
 
 pub(in crate::live_session::tests::operator_admission) fn confirm(seat: &mut AuthenticatedSeat) {

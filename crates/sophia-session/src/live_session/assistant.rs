@@ -20,7 +20,12 @@ type ResultBox<T> = Result<T, Box<dyn std::error::Error>>;
 /// No host listener, operator command or environment switch can enter here.
 pub fn run_assistant_session(args: &[String], handoff: SessionHandoff) -> ResultBox<()> {
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
+    let scroll_lock = args
+        .first()
+        .is_some_and(|arg| arg == "--assistant-scroll-lock");
+    let args = &args[usize::from(scroll_lock)..];
     let host = PersonalHost {
+        scroll_lock,
         handoff: Some(handoff),
         agent: None,
     };
@@ -33,6 +38,7 @@ pub fn run_assistant_session(args: &[String], handoff: SessionHandoff) -> Result
 }
 
 struct PersonalHost {
+    scroll_lock: bool,
     handoff: Option<SessionHandoff>,
     agent: Option<Agent>,
 }
@@ -59,13 +65,16 @@ impl OperatorHost for PersonalHost {
         wake: sophia_wake::Notifier,
         bubblewrap: &std::path::Path,
     ) -> ResultBox<AuthenticatedSeat> {
-        let (seat, agent) = Agent::connect(
+        let (mut seat, agent) = Agent::connect(
             self.handoff.take().ok_or("missing private handoff")?,
             launches,
             namespace.raw(),
             wake,
             bubblewrap,
         )?;
+        if self.scroll_lock {
+            seat.use_scroll_lock()?;
+        }
         self.agent = Some(agent);
         Ok(seat)
     }
