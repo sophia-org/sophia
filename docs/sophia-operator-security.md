@@ -24,6 +24,79 @@ The [desktop approval](#desktop-approval) reaches the disposable
 installation for [frame reads](#reading-a-disposable-desktop-frame)
 and [input with or without frames](#acting-on-a-disposable-desktop).
 
+## Disposable agent bridge
+
+The [launcher](../tools/disposable_agent.py) accepts one local request on
+standard input. It creates a **new isolated desktop per request**. No
+listener, existing login, host clipboard, physical device, credentials
+or vendor account is required. Only the test applications and the
+external WM installed for the trial participate. Keep interactive and
+personal grants disabled. A caller cannot use a window from one run in
+another.
+
+Use the [installation below](#disposable-desktop-check). The host
+operator selects the trusted installation, WM, layout, allowed operations
+and exact policy command names. Give a requesting tool only the JSON
+input and result. When embedding this command, construct its argument
+vector independently of the request. A process that can change the
+launcher, installation or arguments can choose its own **disposable**
+experiment. This mechanism makes no security claim against the host
+account. Do not install it setuid.
+
+For example, to read the disposable WM's redacted snapshot:
+
+```sh
+printf '%s\n' '{"op":"inspect"}' |
+  "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" --allow inspect
+```
+
+Send exactly one UTF-8 JSON object, at most 32 KiB, then close input.
+Every request includes `op`. Unknown or duplicate fields fail. Repeat
+`--allow` for individual permissions. The default allows nothing.
+
+| Operation | Required permission and additional fields | Result |
+| --- | --- | --- |
+| `commands` | `--allow commands` and one to eight reviewed `--command` names | Names verified against the 9P catalog. Session permits zero command submissions to the WM. |
+| `invoke` | `--allow invoke` and a `command` string matching a reviewed `--command` | One committed action and a separate `focus_changed` observation from X11. |
+| `inspect` | `--allow inspect` | One ready [inspection snapshot](sophia-wm-inspection.md) from the signed generation. |
+| `input` | `events` array, with `--allow type`, `--allow click` or `--allow drag` for each kind used | Applied record count, synthetic origin and independent editor verification. |
+| `capture` | `--allow capture` | One completed software frame, width, height and `ppm_base64` containing a binary P6 image. |
+| `copy` | `--allow copy` | One UTF-8 `text` value from the native application. |
+| `paste` | `--allow paste` and a nonempty UTF-8 `text` of at most 4096 bytes | Delivery confirmed by the native application. |
+
+The [native editor](../crates/sophia-session/examples/operator_native.rs)
+accepts 1–8 gestures totaling at most 16 transitions. Each gesture has
+one field. For example,
+`{"op":"input","events":[{"type":"abc"},{"click":[5,10]},{"drag":[[12,34],[21,9]]}]}`.
+Typing uses unmodified lowercase US letters, digits and spaces. Points
+use signed local coordinates from −4096 to 4096. The ordinary target
+and presentation checks still apply. A drag needs distinct endpoints.
+Each press includes a release. Session checks each pending record
+against the approved sequence, grant and window before committing it.
+The application independently checks its text, click and drag counts
+and marker displacement against the expected state.
+
+### Launch, proof and return channel
+
+A trusted launcher approves one bounded experiment on the simulated
+console. The isolated [client](../crates/sophia-session/examples/operator_agent.rs)
+creates a fresh Ed25519 key for each run. Session checks the supervised
+launch's peer credentials and supplies its public key to the console.
+The console pins the SSH fingerprint across enrollment, admission and
+activation. Factotum verifies separate proofs for enrollment and
+admission. The key identifies this launch only. A vendor name or the
+process writing JSON never serves as the principal.
+
+The [confined agent](../crates/sophia-session/examples/operator_agent/bridge.rs)
+gets only the selected stream and has no connection to the host shell.
+The private trial worker buffers one bounded reply. It stops the grant
+before transferring that reply to the console, outside the Session
+owner loop. The launcher requires clean shutdown, the checkpoint and
+the relevant application evidence before writing one JSON result.
+Treat the result as private. Never log images, clipboard data or
+input. Failure returns a nonzero status. A missing or invalid reply
+leaves an effect uncertain. Never replay a write automatically.
+
 ## Disposable desktop check
 
 Use [the operator check](../tools/check_operator_desktop.py) to run a focus
@@ -53,7 +126,7 @@ cargo build --offline --locked -p sophia-session --features operator-trial \
   --example sophia-desktop-peer --example sophia-semantic-peer
 d="$CARGO_TARGET_DIR/debug"
 install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-trial} \
-  "$d"/examples/sophia-operator-{agent,native} tools/check_operator_desktop.py "$dir/"
+  "$d"/examples/sophia-operator-{agent,native} tools/{check_operator_desktop,disposable_agent}.py "$dir/"
 install -m755 "$d"/examples/sophia-{desktop,semantic}-peer "$dir/"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_frame.c -lX11 -o "$dir/sophia-operator-frame"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"

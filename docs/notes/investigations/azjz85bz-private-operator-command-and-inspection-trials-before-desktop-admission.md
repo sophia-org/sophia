@@ -19,6 +19,12 @@ The [installed trial](#installed-trial-on-crunch-2026-12-20) and the
 [registered Assistant check](#registered-assistant-startup-on-crunch-2026-12-21)
 use disposable sessions. Ordinary login issues no grants. Keep the task open.
 
+The [installed agent bridge](#disposable-agent-bridge-on-crunch-2026-12-21)
+accepts one local JSON request per fresh disposable login environment.
+Command discovery and invocation, inspection, window input, capture
+and both clipboard directions passed separately. The caller has no
+grant on the personal desktop.
+
 The [existing desktop entry](#desktop-entry-on-crunch-2026-12-21)
 has a separate opt-in build. The [confined focus client](#registered-focus-client-on-crunch-2026-12-21)
 now uses two independently scoped 9P streams in a disposable Session.
@@ -189,6 +195,57 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Disposable agent bridge on crunch, 2026-12-21
+
+The [agent interface](../../sophia-operator-security.md#disposable-agent-bridge)
+is installed in `~/.local/share/sophia-disposable.EKNJelSC`. It uses
+the installed external WM from `niltempus-22323d2dc94f5acfaffd` with
+layout `scroller`. The following run takes no devices and needs no
+desktop login. The host chooses the installation and the permissions.
+
+```sh
+dir="$HOME/.local/share/sophia-disposable.EKNJelSC"
+wm=/opt/sophia-niltempus-desktop/releases/niltempus-22323d2dc94f5acfaffd/target/release/hagia
+printf '%s\n' '{"op":"invoke","command":"focus-column-prev"}' |
+  "$dir/disposable_agent.py" --wm "$wm" --layout scroller \
+    --allow invoke --command focus-column-prev
+```
+
+Evidence in `~/.local/state/t331/t364-bridge.J5fVFitd` includes
+`installed.sha256` for all installed tools and the WM. The installed
+agent digest is `5e84fa28a96a6e7dee8dc3c2ea3f286a8f6bb31265301d7b89d523ac11caca75`.
+The Session trial digest is
+`9986e1496814a71fd7076a1cd71b08303693a1d0c2f93baa822ed306fa33cc09`.
+
+Seven requests used seven distinct public fingerprints and grants with
+the vendor network unreachable. Each ended with confirmed stop, clean
+Session shutdown and a committed disposable checkpoint (`installed.log`).
+
+| Request | Independent observation |
+| --- | --- |
+| Command discovery | Two permitted focus commands from the WM catalog, no inspection grant. |
+| Invoke | The WM committed the previous-column command and the X11 focus witness received the change. |
+| Inspect | A ready redacted snapshot contained two surfaces, without a command stream. |
+| Input | The native editor received 13 applied synthetic transitions. It confirmed the resulting four characters, click count, drag count and displacement. |
+| Capture | The 1280 × 720 software composition contained the known X11 fill. The caller decoded the P6 data and discarded it. |
+| Copy | The caller received the expected native application value. |
+| Paste | The native recipient verified a different UTF-8 value, independently of the write acknowledgement. |
+
+The first large reply hit backpressure on the nonblocking console.
+The worker now completes partial writes within a bounded wait after
+stop. It never repeats an operation. The original combined command
+and inspection check also passed with X11 focus A, B, A (`original.log`).
+The installed launcher rejected seven unauthorized or ambiguous
+requests. All 25 Python checks passed (`guardrails.log`). The focused
+driver test passed (`build4.log`), as did strict Clippy on the affected
+targets and formatting (`clippy-final.log`, `guardrails.log`).
+
+These runs used the local executable interface. The console and
+display were simulated. No persistent agent was enrolled, no host
+clipboard was shared and no greeter was changed. A launch key proves
+only that disposable invocation. Live admission and physical evidence
+remain separate.
 
 ## Registered focus client on crunch, 2026-12-21
 

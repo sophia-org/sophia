@@ -95,7 +95,7 @@ def remote_review(console, expires, disconnect):
 
 
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
-           frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None):
+           frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None, bridge=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
@@ -120,8 +120,10 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
               {"principal": 42, "namespace": 5 if launch else target["driver_namespace"] if scoped else 3,
                "audience": 42})
     # A window, frame or launch grant carries no inspection generation.
-    numbers = ("session", "catalog", "expires") if scoped else ("session", "inspection", "catalog", "expires")
+    no_view = scoped or (bridge and bridge.mode in ("commands", "invoke"))
+    numbers = ("session", "catalog", "expires") if no_view else ("session", "inspection", "catalog", "expires")
     with console.makefile("rb") as replies:
+        key = bridge.launched(replies) if bridge else TRIAL_KEY
         policy = None
         receipts = set() if previous is None else previous[1].copy()
         stages = (("enroll", b"E"), ("admit", b"A"), ("active", b"V"))
@@ -134,7 +136,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                     or not all(type(b) is int and 0 <= b < 256 for b in receipt)
                     or bytes(receipt) in receipts
                     or not all(type(frame.get(k)) is int and 0 < frame[k] < 2**64 for k in numbers)
-                    or (scoped and frame.get("inspection", 0) is not None)
+                    or (no_view and frame.get("inspection", 0) is not None)
                     or not time.time() < frame["expires"] <= time.time() + 3600):
                 raise ValueError("unapproved operator or scope")
             receipts.add(bytes(receipt))
@@ -142,7 +144,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                 policy = {k: frame[k] for k in ("session", "inspection", "catalog", "expires")}
                 if previous is not None and policy != dict(previous[0], session=frame["session"]):
                     raise ValueError("restored policy changed")
-            expected = dict(policy, stage=stage, receipt=receipt, key=TRIAL_KEY,
+            expected = dict(policy, stage=stage, receipt=receipt, key=key,
                             commands=commands, epoch=0, credential=1,
                             principal={"agent": 42}, source=source,
                             desktop="Disposable", profile="Operator" if operator else "Isolated",
@@ -166,7 +168,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             if stage == "enroll":
                 print("Disposable desktop | test agent 42 |", "operator" if operator else "isolated",
                       "| one invocation")
-                print(f"Key {TRIAL_KEY} expires at Unix time {frame['expires']}")
+                print(f"Key {key} expires at Unix time {frame['expires']}")
                 if capture:
                     print(f"Policy {frame['catalog']} | no WM inspection | no actions")
                     print(screenshot, flush=True)
@@ -214,6 +216,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
         print("CONTROL ACTIVE | test agent 42 | Ctrl+C ends this disposable run", flush=True)
         if replies.readline(16) != (b"disconnected\n" if disconnect else b"stopped\n"):
             raise ValueError("no stop confirmation")
+        if bridge:
+            bridge.receive(replies)
         print("CONTROL STOPPED", flush=True)
         return policy, receipts
 
@@ -332,15 +336,15 @@ def build_session():
                         "--features", "operator-trial", kind, target], check=True)
 
 
-def run(probe, args):
+def run(probe, args, bridge=None):
     # The toggle trial reuses the native window trial. Only the right and the peer differ.
     toggle = args.toggle if args.semantic_peer else None
     clipboard = args.clipboard
-    window = bool(args.window_peer or toggle or clipboard)
+    window = bool(args.window_peer or toggle or clipboard or (bridge and bridge.mode == "input"))
     native = bool(args.native_peer)
     keys = bool(args.input_peer)
     desktop = bool(args.desktop_peer) or keys
-    capture = bool(args.capture_peer)
+    capture = bool(args.capture_peer or (bridge and bridge.mode == "capture"))
     frames = bool(args.frame_peer or args.desktop_peer)
     remote = bool(args.desktop_peer and args.ssh_relay)
     expires = int(time.time()) + 300
@@ -458,6 +462,8 @@ printf 'auth required pam_deny.so\naccount required pam_deny.so\n' >/etc/pam.d/s
 exec /build/trial launch
 """,
     ]
+    if bridge:
+        bridge.configure(cmd, probe)
     if args.ssh_relay:
         if remote:
             print("Disposable SSH desktop with simulated lock and PAM verdict |", DESKTOP_WARNING, flush=True)
@@ -490,7 +496,7 @@ exec /build/trial launch
             owner.settimeout(12)
             try:
                 first = remote_review(owner, expires, args.disconnect) if remote else review(owner, args.action, relay=bool(args.ssh_relay),
-                               disconnect=args.disconnect, window=window, native=native, frames=frames,
+                               disconnect=args.disconnect, window=window, native=native, frames=frames, bridge=bridge,
                                desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
                 if args.restart:
                     review(owner, args.action, first, relay=bool(args.ssh_relay), window=window, native=native,
@@ -499,7 +505,8 @@ exec /build/trial launch
                 owner.close()
                 process.wait()
                 output.seek(0)
-                print(output.read().decode(errors="replace"), file=sys.stderr)
+                if not bridge:
+                    print(output.read().decode(errors="replace"), file=sys.stderr)
                 raise SystemExit(f"desktop check failed during review ({error})") from error
         output.seek(0)
         log = output.read().decode()
@@ -510,6 +517,13 @@ exec /build/trial launch
         "operator_trial stop=pass",
         "status=bounded_complete display=:95 ",
     ]
+    if bridge:
+        if (process.returncode or not clean_rounds(log, 1)
+                or any(log.count(check) != 1 for check in required)
+                or (native and log.count("operator_trial native_peer=exited") != 1)
+                or (capture and not frames_drained(log, 1, False))):
+            raise ValueError("incomplete agent session")
+        return bridge.verified(log, focus)
     if args.ssh_relay:
         required.append("operator_trial ssh_relay=pass")
     if remote:
@@ -583,7 +597,7 @@ exec /build/trial launch
         print("Frame peer exited | frames grant only | no input or command grant")
 
 
-if __name__ == "__main__":
+def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     def executable(value):
         path = Path(value).resolve()
@@ -639,6 +653,11 @@ if __name__ == "__main__":
                         help="simulate rebind or suspend and resume on the indicator display only"
                         " during a window or locked SSH desktop stop check")
     parser.add_argument("action", nargs="*", help="one to eight policy actions, each must switch focus")
+    return parser
+
+
+if __name__ == "__main__":
+    parser = arguments()
     options = parser.parse_args()
     if options.display_loss and not (options.stop_during and (
             options.window_peer or (options.desktop_peer and options.ssh_relay))):

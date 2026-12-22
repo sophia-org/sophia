@@ -11,10 +11,40 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from disposable_agent import Request, unique
 from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING, LAUNCH_LINES, LAUNCH_NOTICE,
                                     NATIVE_WINDOW, TOGGLE_NOTICE, TRIAL_KEY, TRIAL_WINDOW, desktop_lines,
                                     desktop_passed, frames_drained, launch_passed, review, toggle_lines,
                                     clean_rounds, toggle_passed, window_passed)
+
+
+class AgentRequest(unittest.TestCase):
+    def test_request_cannot_expand_policy(self):
+        for raw, policy in [
+            (dict(op="invoke", command="move"), {"commands"}),
+            (dict(op="invoke", command="other"), {"invoke"}),
+            (dict(op="inspect"), {"capture"}),
+            (dict(op="paste", text="abc"), {"copy"}),
+            (dict(op="paste", text="é" * 2049), {"paste"}),
+            (dict(op="copy"), {"paste"}),
+            (dict(op="capture", allow=True), {"capture"}),
+            (dict(op="input", events=[dict(type="a"), dict(click=[1, 2])]), {"type"}),
+            (dict(op="input", events=[dict(click=[True, 0])]), {"click"}),
+            (dict(op="input", events=[dict(type="123456789")]), {"type"}),
+        ]:
+            with self.assertRaises(ValueError):
+                Request(raw, policy, {"move"})
+        with self.assertRaises(ValueError):
+            json.loads('{"op":"commands","op":"invoke"}', object_pairs_hook=unique)
+
+    def test_grants_and_result_bounds(self):
+        request = Request(dict(op="input", events=[dict(type="x 7"), dict(drag=[[0, 1], [-2, 4]])]),
+                          {"type", "drag"}, set())
+        self.assertEqual(request.count, 9)
+        self.assertEqual(request.actions, [])
+        for data in (b"", b"\\x05\\0\\0\\0abcd", (4097).to_bytes(4, "little") + bytes(4097)):
+            with self.assertRaises(ValueError):
+                request.receive(io.BytesIO(data))
 
 
 class OwnerDisplay(unittest.TestCase):

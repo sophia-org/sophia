@@ -637,6 +637,29 @@ impl DriverService {
             .min()
     }
 
+    /// Compare an owner-approved record with the queue front without disclosing
+    /// the waiting event. Normal target, grant and presentation checks still
+    /// apply at commit. The owner must not service the queue between the two.
+    pub fn pending_matches(&self, grant: Grant, window: Window, bytes: &[u8]) -> bool {
+        let files = self.0.export();
+        let (Some(pending), Some(expected)) = (files.pending.front(), Transition::decode(bytes))
+        else {
+            return false;
+        };
+        let request = &pending.route.request;
+        pending.window == window
+            && files
+                .peers
+                .get(&pending.connection)
+                .is_some_and(|peer| peer.grant == grant)
+            && request.kind == expected.kind
+            && request.local_position
+                == Point {
+                    x: expected.x.into(),
+                    y: expected.y.into(),
+                }
+    }
+
     /// Keep the owner runnable while any delivery still needs a decision.
     pub fn pending(&self) -> bool {
         let f = self.0.export();

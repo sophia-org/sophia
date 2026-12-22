@@ -108,6 +108,7 @@ enum Phase {
 
 struct Trial {
     handoff: Option<SessionHandoff>,
+    bridge: String,
     enrolled: bool,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
@@ -209,7 +210,11 @@ impl OperatorHost for Trial {
                 ))?
                 .path(ProtectionPath::read_only_at("/probe/passwd", "/etc/passwd"))?;
         }
+        if !self.bridge.is_empty() {
+            domain = domain.path(ProtectionPath::read_only_at("/build/intent", "/intent"))?;
+        }
         let spec = ProcessLaunchSpec::new("/build/operator-agent")
+            .env("BRIDGE", self.bridge.clone())
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
             .env("EXPECT_REFUSAL", (!self.stop_during.is_empty()).to_string())
@@ -226,9 +231,15 @@ impl OperatorHost for Trial {
         let (registration, supervisor, worker, mut wire, _) =
             launch(launches, policy, domain, spec, false)?;
         if !relay {
-            self.agent = Some((worker, read(&mut wire)?));
+            let key = read(&mut wire)?;
+            if !self.bridge.is_empty() {
+                // The private launch checked the supervised PID. Pin its fresh
+                // public key on the independent console before any review.
+                self.console.write_all(&key)?;
+            }
+            self.agent = Some((worker, key));
         }
-        if self.scope.is_empty() && self.desktop.is_none() {
+        if self.window_access.is_some() {
             require(!relay, "window trial needs a confined agent")?;
             self.windows = Some(window::Windows::new(
                 registry,
@@ -249,11 +260,15 @@ impl OperatorHost for Trial {
         if relay && self.desktop == Some(DesktopAccess::InputAndFrames) {
             self.locked = Some(Box::new(locked::Entry::new(launches)?));
         }
-        Ok(self
+        let mut seat = self
             .handoff
             .take()
             .ok_or("missing operator handoff")?
-            .open(Desktop::Disposable, launches)?)
+            .open(Desktop::Disposable, launches)?;
+        if !self.bridge.is_empty() {
+            seat.command_budget = Some(u8::from(self.bridge == "invoke"));
+        }
+        Ok(seat)
     }
 
     fn attach_x(&mut self, ingress: sophia_x_authority::XWindowIngress) {
@@ -491,23 +506,24 @@ impl Trial {
             }
             return Ok(());
         }
-        let source = if self.desktop.is_some() {
-            None
-        } else if let Some(windows) = &self.windows {
-            if windows.scope().is_none() {
+        let source =
+            if self.desktop.is_some() || matches!(self.bridge.as_str(), "commands" | "invoke") {
+                None
+            } else if let Some(windows) = &self.windows {
+                if windows.scope().is_none() {
+                    return Ok(());
+                }
+                None
+            } else if let Some(source) = public
+                .inspection
+                .as_ref()
+                .and_then(|i| i.service.operator_source())
+            {
+                require(source.generation() != 0, "unavailable inspection")?;
+                Some(source)
+            } else {
                 return Ok(());
-            }
-            None
-        } else if let Some(source) = public
-            .inspection
-            .as_ref()
-            .and_then(|i| i.service.operator_source())
-        {
-            require(source.generation() != 0, "unavailable inspection")?;
-            Some(source)
-        } else {
-            return Ok(());
-        };
+            };
         if self.phase == Phase::Waiting {
             let (peer, key) = match &self.agent {
                 Some((worker, key)) => (seat.protected_peer(worker.clone())?, *key),
@@ -714,7 +730,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     };
     crate::install_session_output(crate::SessionOutput::new(record, record))?;
     let launching = std::path::Path::new("/build/launch-peer").is_file();
-    let mut desktop = None;
+    let bridge = std::env::var("SOPHIA_BRIDGE").unwrap_or_default();
+    let mut desktop = (bridge == "capture").then_some(DesktopAccess::Capture);
     for (peer, access) in [
         ("launch-peer", DesktopAccess::LaunchWitness),
         ("frame-peer", DesktopAccess::Frames),
@@ -732,9 +749,10 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     let stop_during = std::env::var("SOPHIA_TRIAL_STOP_DURING").unwrap_or_default();
     let clipboard = std::env::var("SOPHIA_TRIAL_CLIPBOARD").unwrap_or_default();
     let window_access = match (
-        std::path::Path::new("/build/window-peer").is_file(),
+        bridge == "input" || std::path::Path::new("/build/window-peer").is_file(),
         std::path::Path::new("/build/semantic-peer").is_file(),
-        std::path::Path::new("/build/clipboard-peer").is_file(),
+        matches!(bridge.as_str(), "paste" | "copy")
+            || std::path::Path::new("/build/clipboard-peer").is_file(),
         clipboard.as_str(),
         std::env::var("SOPHIA_TRIAL_TOGGLE")
             .unwrap_or_default()
@@ -757,6 +775,22 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         _ => return Err("invalid window trial".into()),
     };
     let driving = window_access.is_some();
+
+    if !bridge.is_empty() {
+        require(
+            !resumed
+                && stop_during.is_empty()
+                && !std::path::Path::new("/build/ssh-relay").exists()
+                && match bridge.as_str() {
+                    "commands" | "invoke" | "inspect" => !driving && !frames,
+                    "input" => native && window_access == Some(WindowAccess::Input),
+                    "copy" | "paste" => native && clipboard == bridge,
+                    "capture" => !driving && desktop == Some(DesktopAccess::Capture),
+                    _ => false,
+                },
+            "invalid disposable agent scope",
+        )?;
+    }
     let display_change = match std::env::var("SOPHIA_TRIAL_DISPLAY_LOSS")
         .unwrap_or_default()
         .as_str()
@@ -841,7 +875,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     }
     let actions: Vec<String> = serde_json::from_str(&std::env::var("SOPHIA_TRIAL_ACTIONS")?)?;
     require(
-        actions.is_empty() == (driving || frames)
+        actions.is_empty() == (driving || frames || bridge == "inspect")
             && actions.len() <= 8
             && actions.iter().all(|a| {
                 (1..=128).contains(&a.len())
@@ -856,7 +890,11 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     let (events, rx) = sync_channel(1);
     let (tx, replies) = sync_channel(1);
     let (completed, stopped) = sync_channel(1);
+    let result_channel = (!bridge.is_empty())
+        .then(|| handoff.console.try_clone())
+        .transpose()?;
     let trial = Trial {
+        bridge,
         console: handoff.console.try_clone()?,
         handoff: Some(handoff),
         enrolled: resumed,
@@ -884,7 +922,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     };
     let worker = std::thread::Builder::new()
         .name("operator-trial".into())
-        .spawn(move || operate(rx, tx, resumed).map_err(|e| e.to_string()))?;
+        .spawn(move || operate(rx, tx, resumed, result_channel).map_err(|e| e.to_string()))?;
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
     let result = run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
         // Only the normal CLI handles the metadata broker entry.
@@ -914,7 +952,12 @@ fn console_connected(console: &UnixStream) -> bool {
     matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
 }
 
-fn operate(rx: Receiver<Event>, replies: SyncSender<Reply>, resumed: bool) -> TrialResult {
+fn operate(
+    rx: Receiver<Event>,
+    replies: SyncSender<Reply>,
+    resumed: bool,
+    result_channel: Option<UnixStream>,
+) -> TrialResult {
     let next = || rx.recv_timeout(Duration::from_secs(8));
     let Event::Launched(supervisor, mut wire, launch) = next()? else {
         return Err("unexpected operator trial event".into());
@@ -930,6 +973,16 @@ fn operate(rx: Receiver<Event>, replies: SyncSender<Reply>, resumed: bool) -> Tr
             answer(&mut wire, Some(launch), &ch, &replies)?;
         }
         deliver(&wire, next()?)?;
+        let mut result = vec![];
+        if result_channel.is_some() {
+            let size = u32::from_le_bytes(read(&mut wire)?) as usize;
+            require(
+                (1..=13_000_000).contains(&size),
+                "invalid agent result size",
+            )?;
+            result.resize(size, 0);
+            wire.read_exact(&mut result)?;
+        }
         require(read::<1>(&mut wire)? == [1], "missing agent completion")?;
         replies.send(Reply::Stop)?;
         require(
@@ -937,6 +990,22 @@ fn operate(rx: Receiver<Event>, replies: SyncSender<Reply>, resumed: bool) -> Tr
             "missing stop confirmation",
         )?;
         wire.write_all(&[2])?;
+        // Large responses never block the owner loop or prolong a grant.
+        if let Some(mut channel) = result_channel {
+            channel.write_all(&(result.len() as u32).to_le_bytes())?;
+            let end = Instant::now() + Duration::from_secs(3);
+            let mut remaining = result.as_slice();
+            while !remaining.is_empty() {
+                match channel.write(remaining) {
+                    Ok(0) => return Err("console closed".into()),
+                    Ok(n) => remaining = &remaining[n..],
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        super::operator_launch::check_time(end)?;
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
     }
     wait_success(*supervisor)?;
     eprintln!("operator_trial stop=pass");
@@ -991,15 +1060,15 @@ fn deliver(target: &UnixStream, event: Event) -> TrialResult {
     let Event::Granted(streams) = event else {
         return Err("unexpected operator trial event".into());
     };
-    send_stream(
-        target,
-        b'C',
-        streams.commands.ok_or("missing command stream")?,
+    require(
+        streams.commands.is_some() || streams.inspection.is_some(),
+        "empty operator grant",
     )?;
-    send_stream(
-        target,
-        b'V',
-        streams.inspection.ok_or("missing inspection stream")?,
-    )?;
+    if let Some(commands) = streams.commands {
+        send_stream(target, b'C', commands)?;
+    }
+    if let Some(inspection) = streams.inspection {
+        send_stream(target, b'V', inspection)?;
+    }
     Ok(())
 }

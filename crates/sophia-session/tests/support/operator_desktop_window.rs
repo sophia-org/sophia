@@ -42,6 +42,7 @@ pub(super) struct Windows {
     first: Option<Target>,
     stop_after: Option<usize>,
     edit: bool,
+    approved: Option<Vec<u8>>,
     pub(super) revoked: bool,
     pub(super) native: Option<native::Application>,
 }
@@ -74,7 +75,21 @@ impl Windows {
             1,
             Duration::from_secs(2),
         )?;
+        let approved = if std::env::var("SOPHIA_BRIDGE").as_deref() == Ok("input") {
+            let mut input = Vec::new();
+            std::fs::File::open("/build/intent")?
+                .take(257)
+                .read_to_end(&mut input)?;
+            require(
+                (16..=256).contains(&input.len()) && input.len().is_multiple_of(16),
+                "invalid approved input",
+            )?;
+            Some(input)
+        } else {
+            None
+        };
         Ok(Self {
+            approved,
             driver,
             service,
             ingress: None,
@@ -247,6 +262,18 @@ impl Windows {
                         )?;
                         self.revoked = true;
                     }
+                    if let Some(approved) = &self.approved {
+                        let offset = self.service.journal().1.count() * 16;
+                        let record = approved.get(offset..offset + 16).ok_or("extra input")?;
+                        require(
+                            self.service.pending_matches(
+                                self.grant.ok_or("missing grant")?,
+                                self.scope().ok_or("no target")?.window,
+                                record,
+                            ),
+                            "unexpected input",
+                        )?;
+                    }
                     let outcome = match self.native.as_mut() {
                         Some(app) => app.commit(&mut self.service, &scene)?,
                         None => self.service.commit_next(&scene),
@@ -386,7 +413,11 @@ impl Windows {
             )?;
             return Ok(());
         }
-        let applied = self.stop_after.unwrap_or(if self.edit { 11 } else { 5 }) as u64;
+        let applied = if let Some(approved) = &self.approved {
+            (approved.len() / 16) as u64
+        } else {
+            self.stop_after.unwrap_or(if self.edit { 11 } else { 5 }) as u64
+        };
         for sequence in 1..=applied + u64::from(self.revoked) {
             let entry = entries.next().ok_or("missing delivery")?;
             require(

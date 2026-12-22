@@ -101,6 +101,10 @@ fn bounded_ingress_and_commit_time_eligibility() {
     let (b, _b) = grant(&mut s, 11);
     write(&mut s, a, &KEY).unwrap();
     assert_eq!(write(&mut s, b, &KEY), Err(Errno::EAGAIN));
+    assert!(s.pending_matches(a, window(&s), &KEY));
+    assert!(!s.pending_matches(b, window(&s), &KEY));
+    assert!(!s.pending_matches(a, window(&s), &BUTTON));
+    assert!(!s.pending_matches(a, window(&s), &KEY[..15]));
     let r = &s.0.export().pending[0].route;
     assert_eq!(r.origin, AuthorityRoutedInputOrigin::Synthetic);
     assert_eq!(r.request.device, DEVICE);

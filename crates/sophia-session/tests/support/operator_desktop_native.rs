@@ -60,6 +60,14 @@ impl Application {
             ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?,
             ProcessLaunchSpec::new("/build/native-peer")
                 .env("TRIAL_STOP", stop)
+                .env(
+                    "BRIDGE_COUNT",
+                    std::env::var("BRIDGE_COUNT").unwrap_or_default(),
+                )
+                .env(
+                    "BRIDGE_EXPECT",
+                    std::env::var("BRIDGE_EXPECT").unwrap_or_default(),
+                )
                 .env("TRIAL_EDIT", if edit { "1" } else { "" })
                 .env("TRIAL_WINDOW_RIGHT", right),
             !right.is_empty(),

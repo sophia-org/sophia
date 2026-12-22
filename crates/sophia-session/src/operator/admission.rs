@@ -204,6 +204,8 @@ pub struct AuthenticatedSeat {
     console: Option<owner::Console>,
     started: bool,
     grants: OperatorSeat,
+    #[cfg(feature = "operator-trial")]
+    pub(crate) command_budget: Option<u8>,
     seat: [u8; 32],
     session: u64,
     ingress: Ingress,
@@ -251,6 +253,8 @@ impl AuthenticatedSeat {
             console: None,
             started: false,
             grants: OperatorSeat::new(desktop),
+            #[cfg(feature = "operator-trial")]
+            command_budget: None,
             seat,
             session,
             ingress,
@@ -878,7 +882,17 @@ impl AuthenticatedSeat {
         generation: u64,
     ) -> Option<ControlTicket> {
         self.observe(lock, generation);
-        self.grants.try_request(lock, generation)
+        let ticket = self.grants.try_request(lock, generation)?;
+        #[cfg(feature = "operator-trial")]
+        if let Some(left) = &mut self.command_budget {
+            // A discovery-only client must never submit an effect to the WM.
+            let Some(next) = left.checked_sub(1) else {
+                self.interrupt();
+                return None;
+            };
+            *left = next;
+        }
+        Some(ticket)
     }
 
     pub fn set_owner_wake(&self, notifier: sophia_wake::Notifier) {

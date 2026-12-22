@@ -29,11 +29,11 @@ const COLOR_B: u32 = 0xFF15_65C0;
 /// Fixed US layout, no modifier held. Only the rows this trial can name.
 fn us_unmodified(code: u32) -> Option<char> {
     match code {
-        30 => Some('a'),
-        31 => Some('s'),
-        32 => Some('d'),
-        16 => Some('q'),
-        44 => Some('z'),
+        2..=11 => Some(b"1234567890"[(code - 2) as usize] as char),
+        16..=25 => Some(b"qwertyuiop"[(code - 16) as usize] as char),
+        30..=38 => Some(b"asdfghjkl"[(code - 30) as usize] as char),
+        44..=50 => Some(b"zxcvbnm"[(code - 44) as usize] as char),
+        57 => Some(' '),
         _ => None,
     }
 }
@@ -259,11 +259,49 @@ fn copy_text(peer: &mut offers::Peer) -> Result<(), &'static str> {
     }
 }
 
+fn matches_request(bytes: &[u8]) -> bool {
+    use sha2::{Digest, Sha256};
+    let expected = std::env::var("BRIDGE_EXPECT").unwrap_or_default();
+    !expected.is_empty() && format!("{:x}", Sha256::digest(bytes)) == expected
+}
+
+fn requested_input(witness: &mut Witness, count: usize) -> Result<Editor, &'static str> {
+    if !(1..=16).contains(&count) {
+        return Err("count");
+    }
+    let mut editor = Editor::default();
+    for _ in 0..count {
+        let (kind, press, code, at) = fields(&witness.event(INPUT, B)?).ok_or("length")?;
+        editor.apply(kind, press, code, at)?;
+        witness.ack(B)?;
+    }
+    // Verify the effect from application state without writing text or positions to the log.
+    let mut state = editor.text.as_bytes().to_vec();
+    state.extend(editor.clicks.to_le_bytes());
+    state.extend(editor.drags.to_le_bytes());
+    state.extend(editor.marker.0.to_le_bytes());
+    state.extend(editor.marker.1.to_le_bytes());
+    if editor.key.is_some() || editor.button.is_some() || !matches_request(&state) {
+        return Err("editor_state");
+    }
+    Ok(editor)
+}
+
 fn paste_text(peer: &mut offers::Peer) -> Result<(), &'static str> {
     loop {
         let tag = peer.wire.read(peer.file, 0, 4096).map_err(transport)?;
         match peer.wire.wait(tag, peer.limit()).map_err(transport)? {
-            Reply::Read(text) if text == b"paste" => return Ok(()),
+            Reply::Read(text) => {
+                let expected = if std::env::var("BRIDGE_EXPECT")
+                    .unwrap_or_default()
+                    .is_empty()
+                {
+                    text == b"paste"
+                } else {
+                    matches_request(&text)
+                };
+                return expected.then_some(()).ok_or("paste");
+            }
             Reply::Error(e) if e.0 == 11 => peer.pause()?,
             _ => return Err("paste"),
         }
@@ -353,7 +391,12 @@ fn run(stop: &str, right: &str, edit_mode: &str) -> Result<Option<Editor>, &'sta
         }
         None
     } else {
-        let app = exercise(&mut witness, stop, editing)?;
+        let count = std::env::var("BRIDGE_COUNT").unwrap_or_default();
+        let app = if count.is_empty() {
+            exercise(&mut witness, stop, editing)?
+        } else {
+            requested_input(&mut witness, count.parse().map_err(|_| "count")?)?
+        };
         editing.then_some(app)
     };
     // Anything but End here is an extra event and fails on its kind.

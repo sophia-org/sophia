@@ -1,6 +1,8 @@
 //! Unprivileged conformance peer. The fixture seed has no personal authority.
 #[path = "../tests/support/operator_agent_io.rs"]
 mod agent_io;
+#[path = "operator_agent/bridge.rs"]
+mod bridge;
 use agent_io::{bounded, read, receive_stream};
 use sophia_9p_client::client::{Client, ClientLimits};
 use sophia_factotum::operator::Purpose;
@@ -108,10 +110,18 @@ fn prove(
     scope: &[String],
     window: Option<WindowAccess>,
     desktop: Option<DesktopAccess>,
-) {
+    bridge: &str,
+) -> (ControlCatalog, u64) {
     let drive = window.is_some();
     let frames = desktop.is_some();
-    let pair = Ed25519Keypair::from_seed(&[42; 32]);
+    let mut seed = [42; 32];
+    if !bridge.is_empty() {
+        assert_eq!(
+            rustix::rand::getrandom(&mut seed, rustix::rand::GetRandomFlags::empty()).unwrap(),
+            32
+        );
+    }
+    let pair = Ed25519Keypair::from_seed(&seed);
     let commands: Vec<_> = scope
         .iter()
         .map(|name| sophia_protocol::ControlCommand {
@@ -137,7 +147,10 @@ fn prove(
         let launch = u64::from_le_bytes(read(wire));
         let generation = u64::from_le_bytes(read(wire));
         let inspection = u64::from_le_bytes(read(wire));
-        assert_eq!(inspection == 0, drive || frames);
+        assert_eq!(
+            inspection == 0,
+            drive || frames || matches!(bridge, "commands" | "invoke")
+        );
         let facts = (seat, session, launch, generation, inspection);
         assert_eq!(*original.get_or_insert(facts), facts);
         let statement = Statement {
@@ -192,6 +205,14 @@ fn prove(
         wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
         wire.write_all(&proof).unwrap();
     }
+    let (_, _, _, generation, inspection) = original.unwrap();
+    (
+        ControlCatalog {
+            generation,
+            commands,
+        },
+        inspection,
+    )
 }
 
 fn stop_barrier(wire: &mut UnixStream) {
@@ -346,11 +367,13 @@ fn main() {
         }
         assert!(client.wait().unwrap().success());
     } else {
+        let mode = std::env::var("BRIDGE").unwrap_or_default();
         let right = std::env::var("TRIAL_WINDOW_RIGHT").unwrap_or_default();
         let window = match (
-            std::path::Path::new("/window-peer").is_file(),
+            mode == "input" || std::path::Path::new("/window-peer").is_file(),
             std::path::Path::new("/semantic-peer").is_file(),
-            std::path::Path::new("/clipboard-peer").is_file(),
+            matches!(mode.as_str(), "paste" | "copy")
+                || std::path::Path::new("/clipboard-peer").is_file(),
             right.as_str(),
         ) {
             (false, false, false, "") => None,
@@ -362,7 +385,7 @@ fn main() {
             _ => panic!("ambiguous window peer"),
         };
         let drive = window.is_some();
-        let mut desktop = None;
+        let mut desktop = (mode == "capture").then_some(DesktopAccess::Capture);
         for (peer, access) in [
             ("launch-peer", DesktopAccess::LaunchWitness),
             ("frame-peer", DesktopAccess::Frames),
@@ -375,8 +398,16 @@ fn main() {
             }
         }
         assert!(!(drive && desktop.is_some()));
-        assert_eq!(drive || desktop.is_some(), scope.is_empty());
-        prove(&mut wire, &scope, window, desktop);
+
+        assert_eq!(
+            drive || desktop.is_some() || mode == "inspect",
+            scope.is_empty()
+        );
+        let (catalog, inspection) = prove(&mut wire, &scope, window, desktop, &mode);
+        if !mode.is_empty() {
+            bridge::run(&mode, &mut wire, &catalog, inspection).expect("disposable request failed");
+            return;
+        }
         if let Some(access) = desktop {
             let (peer, mode, tag) = match access {
                 DesktopAccess::LaunchWitness => ("launch", "launch", b'L'),
