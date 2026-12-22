@@ -131,6 +131,10 @@ impl Windows {
         self.bound.map(|(scope, _)| scope)
     }
 
+    pub(super) fn target(&self) -> Option<Target> {
+        self.bound.map(|(_, target)| target)
+    }
+
     pub(super) fn composed(&mut self, heads: &[LivePresentedInputProjection]) {
         self.frame = match heads {
             [head] => Some(head.clone()),

@@ -97,7 +97,7 @@ def remote_review(console, expires, disconnect):
 
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
            frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None, bridge=None,
-           role=None, prior_grant=None):
+           role=None, prior_grant=None, prior_key=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
@@ -123,6 +123,11 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                "audience": 42})
     agent, credential, key = 42, 1, TRIAL_KEY
     resumed_attempt = 5 if role == "reader" else 3
+    if role == "capture":
+        if not (capture and bridge and prior_grant and prior_key):
+            raise ValueError("missing input grant")
+        agent, credential = 43, 3
+        source = {"principal": 43, "namespace": 5, "audience": 43}
     if role == "writer":
         agent, credential, key = 43, 3, WRITER_KEY
         source = {"principal": 43, "namespace": 4, "audience": 43}
@@ -131,12 +136,15 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
     numbers = ("session", "catalog", "expires") if no_view else ("session", "inspection", "catalog", "expires")
     # The next agent's review can immediately follow the first stop.
     interactive = bridge and bridge.interactive
-    with console.makefile("rb", buffering=0 if role or interactive else -1) as replies:
+    more = role in ("reader", "writer") or interactive or (bridge and bridge.followup)
+    with console.makefile("rb", buffering=0 if more else -1) as replies:
         if interactive and previous:
             key = bridge.key
             resumed_attempt = bridge.grant + 1
         elif bridge:
             key = bridge.launched(replies)
+            if key == prior_key:
+                raise ValueError("reused input key")
         policy = None
         earlier = previous or prior_grant
         receipts = earlier[1].copy() if earlier else set()
@@ -564,6 +572,9 @@ exec /build/trial launch
                                role=role,
                                disconnect=args.disconnect, window=window, native=native, frames=frames, bridge=bridge,
                                desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
+                if bridge and bridge.followup:
+                    review(owner, [], capture=True, role="capture", bridge=bridge.followup,
+                           prior_grant=first, prior_key=bridge.key)
                 if bridge and bridge.interactive:
                     while bridge.renewing:
                         bridge.grant += 1
@@ -586,13 +597,14 @@ exec /build/trial launch
     rounds = 2 if args.restart else 1
     expected = (list("ABC") if launch else ["AB"[i % 2] for i in range(2 + len(args.action))]) * rounds
     required = ["status=bounded_complete display=:95 "]
-    if not args.two_agents:
+    if not args.two_agents and not bridge:
         required.append("operator_trial stop=pass")
     if bridge:
         if (process.returncode or not clean_rounds(log, 1, x11_window=window and not native and not bridge.application)
+                or log.splitlines().count("operator_trial stop=pass") != (2 if bridge.followup else 1)
                 or any(log.count(check) != 1 for check in required)
                 or (native and log.count("operator_trial native_peer=exited") != 1)
-                or (capture and not frames_drained(log, 1, False, single=bridge.application))):
+                or ((capture or bridge.followup) and not frames_drained(log, 1, False, single=bridge.application))):
             raise ValueError("incomplete agent session")
         return bridge.verified(log, focus)
     if args.ssh_relay:

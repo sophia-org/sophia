@@ -60,7 +60,7 @@ Every request includes `op`. Unknown or duplicate fields fail. Repeat
 | `commands` | `--allow commands` and one to eight reviewed `--command` names | Names verified against the 9P catalog. Session permits zero command submissions to the WM. |
 | `invoke` | `--allow invoke` and a `command` string matching a reviewed `--command` | One committed action and a separate `focus_changed` observation from X11. |
 | `inspect` | `--allow inspect` | One ready [inspection snapshot](sophia-wm-inspection.md) from the signed generation. |
-| `input` | `events` array, with `--allow type`, `--allow click` or `--allow drag` for each kind used | Applied record count, synthetic origin and independent editor verification. |
+| `input` | `events` array, with `--allow type`, `--allow click` or `--allow drag` for each kind used. Optional `"capture":true` requires `--x11 --application PATH --allow capture`. | Applied record count, synthetic origin, editor verification flag and, if requested, a separately approved screenshot. |
 | `capture` | `--allow capture` | One completed software frame, width, height and `ppm_base64` containing a binary P6 image. |
 | `copy` | `--allow copy` | One UTF-8 `text` value from the native application. |
 | `paste` | `--allow paste` and a nonempty UTF-8 `text` of at most 4096 bytes | Delivery confirmed by the native application. |
@@ -116,9 +116,39 @@ Expect one ordinary, fully exposed and focused window. The response
 contains the whole disposable output in `ppm_base64`. Check the pixel
 content as well as `stopped=true` and exit status zero. A static build
 can be recomposed after approval without another application redraw.
-Each invocation starts a fresh desktop. This can compare two builds at
-startup. It cannot photograph the effect of a previous invocation's
-click. Capture, input and the two clipboard directions remain separate.
+Use separate invocations to compare two builds at startup.
+
+To check the result of a click in the **same running X11 application**,
+authorize both operations and request the screenshot explicitly.
+
+```sh
+printf '%s\n' '{"op":"input","events":[{"click":[20,20]}],"capture":true}' |
+  "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" \
+    --x11 --application "$app" --allow click --allow capture
+```
+
+The simulated console reviews the focused window for input. After
+delivery, Session ends that grant and waits for the input client to
+verify closure and exit. A second confined client uses a fresh key
+and a separate approval for one screenshot. Session checks the
+original surface, application admission and focus across the handoff.
+Session rejects a change in the focused surface or an additional
+presented window during the handoff or capture. Its focus check uses
+the Session seat. An application can clear its own X keyboard focus
+without changing the seat's focused surface. Neither client gets the
+other stream.
+
+The image covers the **whole disposable output**. The check binds the
+top-level surface and its admission. A child drawn by another X client
+inside the same confined application can contribute pixels to that
+surface. Use the screenshot to check visible state. It cannot establish
+which client drew each pixel.
+
+Require exit status zero, `stopped=true` on both the input result and
+its nested `capture` object, and distinct `key` values. Check the
+expected change in `capture.ppm_base64`. The frame can be unchanged
+if the app ignored the click or has yet to repaint. A failed capture
+can follow successful input. Never repeat the click automatically.
 
 To run the [installed X11 tests](../tools/tests/x11_application_test.py)
 from the checkout, set the installation, external WM and layout explicitly.
@@ -188,7 +218,7 @@ It carries only operation codes, catalog indices and bounded results.
 The approval channel stays quiet and monitored. The client verifies
 closure of both 9P streams at stop. Each caller uses a separate launch.
 
-In single-request mode the worker buffers one bounded reply. It stops the grant
+In single-request mode the worker buffers one bounded reply per grant. It stops the grant
 before transferring that reply to the console, outside the Session
 owner loop. The launcher requires clean shutdown, the checkpoint and
 the relevant application evidence before writing one JSON result.

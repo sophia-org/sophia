@@ -10,14 +10,17 @@ pub(super) struct Writer {
     pub(super) queued: u8,
 }
 
-impl Writer {
+pub(super) struct Second {
+    pub(super) agent: (WorkerAuthority, [u8; 32]),
+    pub(super) event: Event,
+}
+
+impl Second {
     pub(super) fn launch(
         launches: &mut LaunchCoordinator,
         registry: &Arc<Mutex<NamespaceRegistry>>,
         bubblewrap: &std::path::Path,
-        resumed: bool,
-        reader: Event,
-        events: &SyncSender<Event>,
+        spec: ProcessLaunchSpec,
     ) -> TrialResult<Self> {
         let namespace = registry
             .lock()
@@ -32,21 +35,43 @@ impl Writer {
         };
         let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?
             .bubblewrap_path(bubblewrap);
+        let (registration, supervisor, worker, mut wire, _) =
+            launch(launches, policy, domain, spec, false)?;
+        let key = read(&mut wire)?;
+        Ok(Self {
+            agent: (worker, key),
+            event: Event::Launched(Box::new(supervisor), wire, registration.launch_generation()),
+        })
+    }
+}
+
+impl Writer {
+    pub(super) fn launch(
+        launches: &mut LaunchCoordinator,
+        registry: &Arc<Mutex<NamespaceRegistry>>,
+        bubblewrap: &std::path::Path,
+        resumed: bool,
+        reader: Event,
+        events: &SyncSender<Event>,
+    ) -> TrialResult<Self> {
         let spec = ProcessLaunchSpec::new("/build/operator-agent")
             .env("TRIAL_AGENT", "writer")
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
             .env("RESUMED", resumed.to_string());
-        let (registration, supervisor, worker, mut wire, _) =
-            launch(launches, policy, domain, spec, false)?;
-        let key = read(&mut wire)?;
+        let Second {
+            agent,
+            event: mut writer,
+        } = Second::launch(launches, registry, bubblewrap, spec)?;
         require(
-            sophia_factotum::operator::fingerprint(key)
+            sophia_factotum::operator::fingerprint(agent.1)
                 == "SHA256:mwxnPXQQeKEs0JMCoXhSaUtXTbBYj3qBiEWkN69zHh0",
             "unexpected writer key",
         )?;
-        let replacement = resumed.then(|| read(&mut wire)).transpose()?;
-        let writer = Event::Launched(Box::new(supervisor), wire, registration.launch_generation());
+        let Event::Launched(_, wire, _) = &mut writer else {
+            unreachable!()
+        };
+        let replacement = resumed.then(|| read(wire)).transpose()?;
         let (first, next) = if resumed {
             (writer, reader)
         } else {
@@ -54,7 +79,7 @@ impl Writer {
         };
         events.try_send(first)?;
         Ok(Self {
-            agent: (worker, key),
+            agent,
             replacement,
             next: Some(next),
             queued: 0,

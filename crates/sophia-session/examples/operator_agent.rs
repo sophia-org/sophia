@@ -114,8 +114,8 @@ fn authenticate(
 ) {
     let drive = window.is_some();
     let frames = desktop.is_some();
-    let writer = role == "writer";
-    let principal = if writer { 43 } else { 42 };
+    let second = matches!(role, "writer" | "capture");
+    let principal = if second { 43 } else { 42 };
     let mut seed = [principal as u8; 32];
     if !bridge.is_empty() {
         assert_eq!(
@@ -138,7 +138,7 @@ fn authenticate(
     let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
     let mut original = None;
     // Attempts are seat-wide. Reader keeps its first credential across restart.
-    let credential = if writer { 3 } else { 1 };
+    let credential = if second { 3 } else { 1 };
     let interactive = matches!(bridge, "control" | "browse");
     let attempts = if interactive {
         let grants = std::env::var("BRIDGE_GRANTS")
@@ -192,9 +192,9 @@ fn authenticate(
             ),
             channel: Channel::Launch {
                 principal,
-                namespace: if writer {
+                namespace: if role == "writer" {
                     4
-                } else if desktop == Some(DesktopAccess::LaunchWitness) {
+                } else if role == "capture" || desktop == Some(DesktopAccess::LaunchWitness) {
                     5
                 } else if drive || frames {
                     expected_window().driver_namespace.raw()

@@ -97,6 +97,7 @@ enum Reply {
     Proof(u64, Vec<u8>),
     Pam([u8; 32]),
     Renew,
+    InputClosed,
     Stop,
     Disconnected,
 }
@@ -104,6 +105,7 @@ enum Reply {
 #[derive(PartialEq)]
 enum Phase {
     Waiting,
+    Switching,
     Proving,
     Active,
     Draining,
@@ -115,6 +117,8 @@ struct Trial {
     bridge: String,
     renewals: u8,
     single_capture: bool,
+    followup: Option<writer::Second>,
+    capture_target: Option<sophia_9p_authority::driver::Target>,
     enrolled: bool,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
@@ -295,6 +299,21 @@ impl OperatorHost for Trial {
                 &self.events,
             )?);
         } else {
+            if self.bridge == "input" && std::env::var("BRIDGE_CAPTURE").as_deref() == Ok("1") {
+                require(
+                    self.windows.as_ref().is_some_and(|w| w.single),
+                    "expected one X11 application",
+                )?;
+                let spec = ProcessLaunchSpec::new("/build/operator-agent")
+                    .env("TRIAL_AGENT", "capture")
+                    .env("BRIDGE", "capture")
+                    .env("ACTIONS", "[]")
+                    .env("TRIAL_EXPIRES", self.expires_unix.to_string())
+                    .env("RESUMED", "false");
+                self.followup = Some(writer::Second::launch(
+                    launches, registry, bubblewrap, spec,
+                )?);
+            }
             self.events.try_send(agent)?;
         }
         self.wake = Some(wake);
@@ -380,6 +399,20 @@ impl OperatorHost for Trial {
     }
 
     fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
+        // Preserve the original admission and surface across the gap between grants.
+        if self.phase != Phase::Stopped
+            && let Some(target) = self.capture_target
+            && !scene.as_ref().is_some_and(|s| {
+                matches!(s.committed, [only] if only.surface == target.surface)
+                    && s.focused
+                        .focused_surface(SeatId::from_raw(SESSION_SEAT_RAW))
+                        == Some(target.surface)
+                    && s.routes.admission_for_surface(target.surface) == Some(target.application)
+            })
+        {
+            self.failed(seat, "capture target changed".into());
+            return;
+        }
         if let Some(reader) = &mut self.reader {
             if self.phase == Phase::Active
                 && let Err(e) =
@@ -448,6 +481,27 @@ impl Trial {
         public: &LivePublicPolicyState,
         shown: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
     ) -> TrialResult {
+        if self.phase == Phase::Switching {
+            match self.replies.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(()),
+                Ok(Reply::InputClosed) => (),
+                _ => return Err("input agent did not retire".into()),
+            }
+            let next = self.followup.take().ok_or("missing capture agent")?;
+            require(
+                !seat.needs_notice() && console_connected(&self.console),
+                "unsafe handoff",
+            )?;
+            self.console.write_all(&next.agent.1)?;
+            self.agent = Some(next.agent);
+            self.enrolled = false;
+            self.window_access = None;
+            self.desktop = Some(DesktopAccess::Capture);
+            self.single_capture = true;
+            self.phase = Phase::Waiting;
+            self.events.try_send(next.event)?;
+            return Ok(());
+        }
         if self.phase == Phase::Draining {
             if let Some(reader) = &mut self.reader {
                 if !reader.stop() {
@@ -537,7 +591,13 @@ impl Trial {
                         self.console.write_all(b"stopped\n")?;
                         eprintln!("operator_trial status=stopped");
                     }
-                    if self.native || self.reader.is_some() {
+                    if self.followup.is_some() {
+                        let windows = self.windows.take().ok_or("missing input grant")?;
+                        self.capture_target = Some(windows.target().ok_or("missing input target")?);
+                        self.indicator.take();
+                        self.phase = Phase::Switching;
+                        self.events.try_send(Event::Stopped)?;
+                    } else if self.native || self.reader.is_some() {
                         self.phase = Phase::Draining;
                     } else {
                         self.windows.take();
@@ -610,6 +670,9 @@ impl Trial {
                     (PRINCIPAL, self.agent.as_ref(), &self.scope[..1])
                 }
                 Some(w) => (writer::PRINCIPAL, Some(&w.agent), &self.scope[..]),
+                None if self.capture_target.is_some() => {
+                    (writer::PRINCIPAL, self.agent.as_ref(), &self.scope[..])
+                }
                 None => (PRINCIPAL, self.agent.as_ref(), &self.scope[..]),
             };
             let (peer, key) = match agent {
@@ -1033,7 +1096,18 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     let result_channel = (!bridge.is_empty())
         .then(|| handoff.console.try_clone())
         .transpose()?;
+    let followup = std::env::var("BRIDGE_CAPTURE").as_deref() == Ok("1");
+    require(
+        !followup
+            || (bridge == "input"
+                && !native
+                && !frames
+                && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1")),
+        "invalid capture followup",
+    )?;
     let trial = Trial {
+        followup: None,
+        capture_target: None,
         single_capture: bridge == "capture"
             && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1"),
         bridge,
@@ -1069,6 +1143,15 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         .spawn(move || {
             if pair {
                 operate(&rx, &tx, resumed, None, resumed, false).map_err(|e| e.to_string())?;
+            }
+            if followup {
+                let console = result_channel
+                    .as_ref()
+                    .ok_or("no console")?
+                    .try_clone()
+                    .map_err(|e| e.to_string())?;
+                operate(&rx, &tx, false, Some(console), false, false).map_err(|e| e.to_string())?;
+                tx.send(Reply::InputClosed).map_err(|e| e.to_string())?;
             }
             let result = operate(&rx, &tx, resumed, result_channel, false, interactive);
             if interactive {

@@ -4,7 +4,7 @@
 #include <X11/Xlib.h>
 #include <stdio.h>
 
-enum { TOP = 1, CHILD, PRESS_ONLY, GRAB, REARRANGE };
+enum { TOP = 1, CHILD, PRESS_ONLY, GRAB, REARRANGE, REPLACE };
 
 int main(void) {
     const char *names[] = {[ButtonPress] = "press", [ButtonRelease] = "release", [MotionNotify] = "motion"};
@@ -27,7 +27,15 @@ int main(void) {
     for (;;) {
         XEvent e;
         XNextEvent(d, &e);
-        if (e.type == Expose) {
+        if (e.type == ButtonRelease && CASE == REPLACE) {
+            XDestroyWindow(d, top);
+            top = XCreateSimpleWindow(d, RootWindow(d, s), 0, 0, 300, 200, 0, 0, WhitePixel(d, s));
+            XSelectInput(d, top, ExposureMask);
+            XMapWindow(d, top);
+        }
+        if (e.type == Expose || (e.type == ButtonRelease && CASE == CHILD)) {
+            if (e.type == ButtonRelease)
+                XSetForeground(d, DefaultGC(d, s), 0x489e57);
             XFillRectangle(d, top, DefaultGC(d, s), 120, 5, 90, 60);
             /* Send an empty fill separately on the existing backing. */
             XSync(d, False);

@@ -282,11 +282,13 @@ pub(super) fn run(
         _ => return Err(invalid()),
     };
     let mut intent = vec![];
-    std::fs::File::open("/intent")?
-        .take(4097)
-        .read_to_end(&mut intent)?;
-    if intent.len() > 4096 {
-        return Err(invalid());
+    if mode != "capture" {
+        std::fs::File::open("/intent")?
+            .take(4097)
+            .read_to_end(&mut intent)?;
+        if intent.len() > 4096 {
+            return Err(invalid());
+        }
     }
     let stream = receive_stream(wire, tag);
     respond(

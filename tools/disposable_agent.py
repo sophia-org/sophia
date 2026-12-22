@@ -82,6 +82,7 @@ class Request:
     interactive = False
     grants = 1
     application = False
+    followup = None
 
     def __init__(self, request, allowed, commands):
         require(type(request) is dict and type(request.get("op")) is str)
@@ -92,7 +93,12 @@ class Request:
         self.count = 0
         require(op == "input" or (op in allowed and op not in ("type", "click", "drag")))
         field = {"invoke": "command", "input": "events", "paste": "text"}.get(op)
-        require(set(request) == ({"op", field} if field else {"op"}))
+        fields = {"op", field} if field else {"op"}
+        if op == "input" and "capture" in request:
+            require(request["capture"] is True)
+            fields.add("capture")
+            self.followup = Request({"op": "capture"}, allowed, commands)
+        require(set(request) == fields)
         if op == "commands":
             require(commands)
             self.actions = sorted(commands)
@@ -119,6 +125,7 @@ class Request:
                         "--setenv", "BRIDGE_GRANTS", str(self.grants),
                         "--setenv", "BRIDGE_COUNT", str(self.count) if self.count else "",
                         "--setenv", "BRIDGE_EXPECT", "" if self.application else self.expected,
+                        "--setenv", "BRIDGE_CAPTURE", "1" if self.followup else "",
                         "--setenv", "BRIDGE_APPLICATION", "1" if self.application else ""]
 
     def launched(self, wire):
@@ -162,6 +169,8 @@ class Request:
                     and lines.count(f"operator_trial window_input=pass applied={self.count} "
                                     "origin=synthetic grant=1 target=0000000000000001") == 1)
             result.update(applied=self.count, origin="synthetic", editor_verified=not self.application)
+            if self.followup:
+                result["capture"] = self.followup.verified(log, focus)
         else:
             witness, _, host = trial["toggle_lines"](self.mode, "clipboard")
             require(lines.count(witness) == lines.count(host) == 1)
@@ -263,6 +272,9 @@ def main():
         request = Request(json.loads(raw.decode(), object_pairs_hook=unique), set(args.allow), set(args.command))
     options = trial["arguments"]().parse_args(["--installed", str(args.installed), "--wm", args.wm,
                                               "--layout", args.layout, "--", *request.actions])
+    if request.followup:
+        require(args.application and args.x11)
+        request.followup.application = True
     if args.application:
         require(request.mode == "input" or (args.x11 and request.mode == "capture"))
         request.application = True

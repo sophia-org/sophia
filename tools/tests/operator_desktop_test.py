@@ -20,6 +20,66 @@ from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING
 
 
 class AgentRequest(unittest.TestCase):
+    def test_input_needs_explicit_capture_and_both_permissions(self):
+        raw = dict(op="input", events=[dict(click=[1, 2])])
+        allowed = {"click", "capture"}
+        self.assertIsNone(Request(raw, allowed, set()).followup)
+        self.assertEqual(Request(dict(raw, capture=True), allowed, set()).followup.mode, "capture")
+        for rights, value in [({"click"}, True), ({"capture"}, True), (allowed, 1),
+                              (allowed, False), (allowed, None), (allowed, "true")]:
+            with self.assertRaises(ValueError):
+                Request(dict(raw, capture=value), rights, set())
+
+    def test_capture_cannot_reuse_the_input_key(self):
+        request = Request({"op": "capture"}, {"capture"}, set())
+        key = request.launched(io.BytesIO(b"k" * 32))
+        owner, peer = socket.socketpair()
+        with owner, peer:
+            peer.sendall(b"k" * 32)
+            peer.shutdown(socket.SHUT_WR)
+            with self.assertRaisesRegex(ValueError, "reused input key"):
+                review(owner, [], capture=True, bridge=request, role="capture",
+                       prior_grant=({}, set()), prior_key=key)
+
+    def test_input_and_capture_reviews_share_only_one_session(self):
+        policy = dict(expires=int(time.time()) + 60, catalog=1, inspection=None, session=8,
+                      commands=[], desktop="Disposable", consent="AskEveryTime", epoch=0)
+        for change in ({}, dict(session=9), dict(receipt=[2] * 16), dict(catalog=2),
+                       dict(credential=1), dict(capture="stream"), dict(window_input=TRIAL_WINDOW)):
+            request = Request(dict(op="input", events=[dict(click=[1, 2])], capture=True),
+                              {"click", "capture"}, set())
+            owner, peer = socket.socketpair()
+            with self.subTest(change=change), owner, peer, contextlib.redirect_stdout(io.StringIO()):
+                # Queue both reviews together so a buffered read can steal the next key.
+                for i, client in enumerate((request, request.followup)):
+                    key = bytes([42 + i]) * 32
+                    peer.sendall(key)
+                    for n, stage in enumerate(("enroll", "admit", "active")):
+                        frame = dict(policy, key=client.launched(io.BytesIO(key)), stage=stage,
+                                     lease=10000 if n else 0, receipt=[3 * i + n] * 16,
+                                     credential=1 + 2 * i, attempt=1 + 2 * i + int(n > 0),
+                                     principal={"agent": 42 + i}, profile="Operator" if i else "Isolated",
+                                     source=dict(principal=42 + i, audience=42 + i, namespace=4 + i))
+                        if i:
+                            frame.update(capture="once")
+                            if not n:
+                                frame.update(change)
+                        else:
+                            frame.update(window_input=TRIAL_WINDOW if n else "ask-every-time")
+                        peer.sendall(json.dumps(frame).encode() + b"\n")
+                    data = b"image" if i else b"applied"
+                    peer.sendall(b"active\nstopped\n" + len(data).to_bytes(4, "little") + data)
+                peer.shutdown(socket.SHUT_WR)
+                first = review(owner, [], window=True, bridge=request)
+                args = dict(capture=True, role="capture", bridge=request.followup,
+                            prior_grant=first, prior_key=request.key)
+                if change:
+                    with self.assertRaises(ValueError):
+                        review(owner, [], **args)
+                else:
+                    review(owner, [], **args)
+                    self.assertEqual(request.followup.data, b"image")
+
     def test_only_the_host_selects_a_substitute_application(self):
         raw = dict(op="input", events=[dict(type="a")])
         with self.assertRaises(ValueError):

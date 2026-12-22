@@ -38,6 +38,9 @@ class X11Application(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         cls.addClassCleanup(work.cleanup)
         cls.work = Path(work.name)
+        for case in range(1, 7):
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", f"-DCASE={case}", PROBE,
+                            "-lX11", "-o", cls.work / f"case-{case}"], check=True)
         cases = [(1, CLICK), (1, DRAG), (2, CLICK), (2, DRAG), (3, CLICK), (4, CLICK), (5, CLICK), (5, DRAG)]
         with ThreadPoolExecutor(3) as pool:
             cls.results = dict(zip([(case, *event) for case, event in cases],
@@ -46,10 +49,8 @@ class X11Application(unittest.TestCase):
     @classmethod
     def run_case(cls, case, event):
         kind = next(iter(event))
-        program = cls.work / f"case-{case}-{kind}"
-        log = program.with_suffix(".log")
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", f"-DCASE={case}", PROBE,
-                        "-lX11", "-o", program], check=True)
+        program = cls.work / f"case-{case}"
+        log = cls.work / f"case-{case}-{kind}.log"
         done = subprocess.run(
             [sys.executable, "-B", "-c", RUN, log, KIT, "--installed", KIT, "--wm", WM, "--layout", LAYOUT,
              "--x11", "--application", program, "--allow", kind],
@@ -59,7 +60,7 @@ class X11Application(unittest.TestCase):
 
     def test_capture_of_static_application(self):
         client = Path(KIT) / "disposable_agent.py"
-        for program in (self.work / "case-2-click", Path(KIT) / "sophia-operator-focus"):
+        for program in (self.work / "case-2", Path(KIT) / "sophia-operator-focus"):
             done = subprocess.run(
                 [client, "--wm", WM, "--layout", LAYOUT, "--x11", "--application", program, "--allow", "capture"],
                 input=b'{"op":"capture"}', capture_output=True, timeout=30)
@@ -72,6 +73,28 @@ class X11Application(unittest.TestCase):
             else:
                 self.assertEqual(done.returncode, 1)
                 self.assertEqual(result, {"error": "refused_or_unconfirmed"})
+
+    def test_separately_approved_capture_after_click(self):
+        for case, colour in ((1, "257ab3"), (2, "489e57"), (6, None)):
+            program = self.work / f"case-{case}"
+            done = subprocess.run(
+                [Path(KIT) / "disposable_agent.py", "--wm", WM, "--layout", LAYOUT, "--x11",
+                 "--application", program, "--allow", "click", "--allow", "capture"],
+                input=json.dumps(dict(op="input", events=[CLICK], capture=True)), text=True,
+                capture_output=True, timeout=30)
+            result = json.loads(done.stdout)
+            if colour is None:
+                self.assertEqual(done.returncode, 1)
+                self.assertEqual(result, {"error": "refused_or_unconfirmed"})
+                continue
+            self.assertEqual(done.returncode, 0)
+            capture = result["capture"]
+            self.assertTrue(result["stopped"] and capture["stopped"])
+            self.assertNotEqual(result["key"], capture["key"])
+            self.assertFalse(result["editor_verified"])
+            self.assertEqual(result["applied"], 2)
+            pixels = base64.b64decode(capture["ppm_base64"], validate=True).split(b"\n255\n", 1)[1]
+            self.assertEqual(pixels.count(bytes.fromhex(colour)), 90 * 60)
 
     def test_top_level_still_receives(self):
         self.assertEqual(self.results[1, "click"], (0, ["press window=top x=20 y=20", "release window=top x=20 y=20"]))
