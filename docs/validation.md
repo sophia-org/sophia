@@ -556,6 +556,26 @@ the C locale, so the driver asks for UTF8_STRING and falls back to STRING as
 a pasting client does. Rebuild the image after any change to the session or the driver;
 the harness runs whatever image is there.
 
+## XTEST menu, dialog and drag
+
+```sh
+cargo xtask check xtest-menu
+cargo xtask check xtest-menu --self-test
+```
+
+The [driver](../crates/sophia-session/examples/xtest_menu_driver.rs) runs a
+small X11 application and drives it from a second connection. It opens two
+menus and their submenus, dismisses them under a pointer grab, reopens the
+same dialog and drags past the window edge. It checks window pixels, pointer
+queries and event delivery. The self-test must reject a missing grab, an
+unpainted menu, a misplaced menu and a session without XTEST admission.
+Logs go to `.artifacts/xtest-menu/`.
+
+This headless check uses core X11 events without a WM. It reads the X
+drawables. It cannot verify composed pixels, GTK behavior, 9P input or a
+physical pointer. See [t060](notes/plans/queue-11-parallel-production-readiness.md#t060)
+for the limit on coordinates during dismissal.
+
 ## Session lock in QEMU
 
 The `session-lock` scenario exercises the native lock input path with
