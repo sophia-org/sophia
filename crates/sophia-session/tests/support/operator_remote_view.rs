@@ -241,12 +241,38 @@ fn an_unclear_scene_ends_the_holder() {
 }
 
 #[test]
-fn only_layout_and_focus_may_change_after_the_first_turn() {
+fn repaints_keep_the_route_epoch_and_layout_changes_need_a_new_one() {
     // Whether the turn brings an image, on which topology, and if it holds.
     type Change = fn(&mut Desktop);
-    let cases: [(&str, Change, bool, u64, bool); 12] = [
+    let cases: [(&str, Change, bool, u64, bool); 14] = [
         ("cached", |_| (), false, 1, true),
-        ("repaint", |_| (), true, 1, true),
+        (
+            "application repainted after a press",
+            |d| {
+                let layer = &mut d.head.layers[0];
+                layer.generation += 1;
+                layer.damage = sophia_protocol::Region::single(layer.geometry);
+                layer.source = sophia_protocol::BufferSource::CpuBuffer { handle: 3 };
+                d.committed[0] = CommittedSurfaceState::from_layer_snapshot(layer);
+            },
+            true,
+            1,
+            true,
+        ),
+        (
+            "repaint without an image",
+            |d| d.head.layers[0].generation += 1,
+            false,
+            1,
+            false,
+        ),
+        (
+            "changed input region on old epoch",
+            |d| d.head.layers[0].input_region = Some(Default::default()),
+            true,
+            1,
+            false,
+        ),
         (
             "restacked on old epoch",
             |d| d.head.layers.swap(0, 1),

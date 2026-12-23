@@ -4,7 +4,7 @@
 use super::*;
 use sophia_9p_authority::driver::{Outcome, Target};
 use sophia_backend_live::LivePresentedInputProjection;
-use sophia_protocol::{NamespaceProfile, OutputId, Transform};
+use sophia_protocol::{BufferSource, NamespaceProfile, OutputId, Transform};
 use sophia_renderer_live::LiveCpuComposedFrame;
 use sophia_x_authority::XWindowIngress;
 
@@ -58,12 +58,25 @@ impl View {
             return Err(denied());
         }
         if let Some(image) = fresh_image {
-            if self
-                .published
-                .as_ref()
-                .is_some_and(|p| head.epoch < p.epoch || (head.epoch == p.epoch && head != p))
-            {
-                return Err(denied());
+            if let Some(mut old) = self.published.take() {
+                if head.epoch < old.epoch {
+                    return Err(denied());
+                }
+                if head.epoch == old.epoch {
+                    // Only a fresh frame may replace pixels without changing input routes.
+                    for (before, now) in old.layers.iter_mut().zip(&head.layers) {
+                        before.generation = now.generation;
+                        before.damage.clone_from(&now.damage);
+                        if matches!(before.source, BufferSource::CpuBuffer { .. })
+                            && matches!(now.source, BufferSource::CpuBuffer { .. })
+                        {
+                            before.source = now.source;
+                        }
+                    }
+                    if head != &old {
+                        return Err(denied());
+                    }
+                }
             }
             control.publish(topology.get(), head, image)?;
             self.published = Some(head.clone());
