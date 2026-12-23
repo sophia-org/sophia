@@ -20,8 +20,9 @@ import (
 
 const (
 	Admission          = "operator-admission@sophia.test"
-	Preamble           = 32 + 8 + 8 + 8 + 32 // seat, Session, catalog, inspection, nonce
-	RegisteredPreamble = 9 + 32 + 4*8 + 32   // tag, seat, Session, catalog, attempt, lock, nonce
+	Preamble           = 32 + 8 + 8 + 8 + 32    // seat, Session, catalog, inspection, nonce
+	RegisteredPreamble = 9 + 32 + 4*8 + 32      // tag, seat, Session, catalog, attempt, lock, nonce
+	DelegatedPreamble  = RegisteredPreamble + 8 // the live launch generation
 	MaxArmor           = 512
 )
 
@@ -197,7 +198,7 @@ func ack(want byte) error {
 	return nil
 }
 
-func Serve(control *net.UnixConn, host ssh.Signer, device ed25519.PublicKey, admit, desktop, registered bool) error {
+func Serve(control *net.UnixConn, host ssh.Signer, device ed25519.PublicKey, admit, desktop, registered, delegated bool) error {
 	kinds, tags := Streams(desktop)
 	pin, err := ssh.NewPublicKey(device)
 	if err != nil {
@@ -247,6 +248,9 @@ func Serve(control *net.UnixConn, host ssh.Signer, device ed25519.PublicKey, adm
 	if registered {
 		size = RegisteredPreamble
 	}
+	if delegated {
+		size = DelegatedPreamble
+	}
 	if err := proof(ch, desktop && admit, size); err != nil {
 		return err
 	}
@@ -275,6 +279,15 @@ func Serve(control *net.UnixConn, host ssh.Signer, device ed25519.PublicKey, adm
 	if !admit {
 		go Reject(channels)
 		return ack(1)
+	}
+	if delegated {
+		// Session hands the streams to the local agent. This connection only
+		// proves that the human is still present.
+		go Reject(channels)
+		if err := ack(1); err != nil {
+			return err
+		}
+		return server.Wait()
 	}
 	var local [2]*net.UnixConn
 	for i, tag := range tags {
