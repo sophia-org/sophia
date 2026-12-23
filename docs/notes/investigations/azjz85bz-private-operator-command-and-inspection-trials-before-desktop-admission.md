@@ -20,8 +20,9 @@ gave no visible response. The recovery fix passed isolated checks.
 The [replacement login](#replacement-login-on-crunch-2026-12-22)
 started but the owner still saw no review. For disposable development
 on crunch, use the [shared command](#shared-development-command)
-`~/.local/bin/sophia-agent`. The [attended preflight](#attended-preflight-on-crunch-2026-12-23)
-passed in isolation. Personal approval still needs an observed login.
+`~/.local/bin/sophia-agent`. The [attended check](#attended-result-on-crunch-2026-12-23)
+stopped before review. The stock greeter returned. Keep personal
+approval open for release acceptance.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -366,9 +367,10 @@ This left no way to distinguish a missing request from a display failure.
 
 Revision `1020a35ca` adds [private stage reporting](../../sophia-operator-security.md#attended-focus-check)
 for the [one-login check](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check).
-The owner runs `~/.local/share/sophia-login-check.XOy7aXGt/start` from
-an interactive SSH terminal. The kit limits Session to five minutes and
-starts two colored columns with focus-follows-mouse disabled. The observer
+The owner ran `~/.local/share/sophia-login-check.XOy7aXGt/start` from
+an interactive SSH terminal. That launcher is spent. The kit limits
+Session to five minutes and starts two colored columns with
+focus-follows-mouse disabled. The observer
 checks the order of requests, decisions, coverage of both heads, a single
 grant, withdrawal and expiry. It never supplies input. Stop at the first
 mismatch or a missing prompt after five seconds. Confirm the normal
@@ -397,9 +399,31 @@ stock startup files. `source.sha256` identifies the implementation.
   or a grant after withdrawal (`guide-final.log`).
 
 The stock greeter was idle on tty7 in session 29. Both heads were
-connected. The Smurve80 advertised the three keys. Activation must
-recheck the protected installation. Physical key delivery, displayed
-notices, focus and the return to the greeter remain unverified.
+connected. The Smurve80 advertised the three keys. These preflight
+checks supplied no evidence of physical key delivery or approval.
+
+### Attended result on crunch, 2026-12-23
+
+**Stopped before the first review.** The owner completed one test login
+with the [preflight kit](#attended-preflight-on-crunch-2026-12-23)
+from `1020a35ca`. Session recorded exactly `Ready`, `RequestRejected`,
+`End`. No enrollment, grant or Assistant focus action occurred.
+
+In that build the owner could send an instruction only after
+`Requested`. Its absence puts this rejection in
+[`cancel_button`](../../../crates/sophia-session/src/operator/admission/owner/button.rs)
+with a press accepted from a selected keyboard. The complete hold
+never reached the owner. A rejected release, other input, an interrupted
+seat or shutdown with an unfinished hold all fit the record. It cannot
+distinguish them. We stopped after one login.
+
+At 00:29 UTC the stock greeter returned on tty7 as session 33. The
+startup file had its original inode and digest. No trial processes or
+pending startup swap remained. Eight readable installation files
+matched. Five root-only files were checked by metadata alone. The
+previous registration archive was present and accessible only to root.
+See `~/.local/state/t331/t364-attended-result.NbCSTkSO/check.log`
+on crunch.
 
 ## Release candidate on crunch, 2026-12-22
 
