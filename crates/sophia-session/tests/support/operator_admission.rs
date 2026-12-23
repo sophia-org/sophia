@@ -846,7 +846,7 @@ fn checkpoint_sandbox(test: &str, mounts: &[&str]) -> std::process::Command {
     sandbox
 }
 
-fn checkpoint_process(test: &str, input: std::process::Stdio) {
+pub(crate) fn checkpoint_process(test: &str, input: std::process::Stdio) {
     let result = checkpoint_command(test).stdin(input).output().unwrap();
     assert!(
         result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),

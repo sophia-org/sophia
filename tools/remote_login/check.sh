@@ -22,6 +22,8 @@ unset SOPHIA_QEMU_CPU_PGO SOPHIA_QEMU_KERNEL SOPHIA_QEMU_KERNEL_VERSION
 cargo build --offline --locked -p sophia-cli -p sophia-session --features remote-login \
     --bin sophia --bin sophia-remote-login
 cargo build --offline --locked -p sophia-factotum -p sophia-factotum-pam
+cargo build --offline --locked -p sophia-session --features assistant-signer,remote-login --bin sophia-assistant-signer
+cargo build --offline --locked -p sophia-session --features remote-login --example sophia-remote-agent
 mkdir "$vm/stage"
 install -s -m755 "$CARGO_TARGET_DIR"/debug/{sophia,sophia-factotum,sophia-factotum-pam} "$vm/stage"
 sha256sum "$vm"/stage/* | tee "$SOPHIA_QEMU_PINNED_MANIFEST"
@@ -35,7 +37,8 @@ mkdir -p "$login" "$q/root"
 for link in lib lib64; do ln -s usr/lib "$q/$link"; done
 for link in bin sbin; do ln -s usr/bin "$q/$link"; done
 dracut_install=/usr/lib/dracut/dracut-install
-"$dracut_install" -D "$q" -l -a /usr/bin/{ssh-keygen,unix_chkpwd,chvt,python3,dbus-uuidgen,chown} \
+"$dracut_install" -D "$q" -l -a /usr/bin/{ssh-keygen,unix_chkpwd,chvt,python3,dbus-uuidgen,chown,bwrap} \
+    /etc/ld.so.cache \
     /usr/libexec/elogind/elogind /usr/lib/security/{pam_elogind,pam_unix}.so \
     /usr/lib/{libseat.so.1,libpam_misc.so.0} /usr/share/dbus-1/system{.d/org.freedesktop.login1.conf,.conf}
 py=$(/usr/bin/python3 -IS -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')
@@ -45,7 +48,9 @@ cp -r "$py"/*.py "$py"/{encodings,json,re,collections,importlib} "$q$py"
 if [[ -d "$py/pathlib" ]]; then cp -r "$py/pathlib" "$q$py"; fi
 find "$q$py" -name __pycache__ -prune -exec rm -rf {} +
 install -m755 "$vm/stage/sophia" "$login"
-install -s -m755 "$CARGO_TARGET_DIR/debug/sophia-remote-login" "$login"
+install -s -m755 "$CARGO_TARGET_DIR/debug/sophia-remote-login" \
+    "$CARGO_TARGET_DIR/debug/sophia-assistant-signer" \
+    "$CARGO_TARGET_DIR/debug/examples/sophia-remote-agent" "$login"
 install -m644 tools/remote_login/desktop.kdl "$login"
 install -m755 tools/remote_login/init.sh "$q/usr/bin/remote-init"
 install -m600 tools/remote_login/guest.py "$q/root/guest.py"
@@ -65,4 +70,6 @@ cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/desktop_peer.c \
  find . -print0 | cpio --quiet -0 -o -H newc -R 0:0 | zstd -T2 -1 -q -c >"$vm/overlay")
 cat "$vm/base.img" "$vm/overlay" >"$vm/guest.img"
 sha256sum "/boot/vmlinuz-$(uname -r)" "$vm/guest.img"
-timeout -k 5s 110s /usr/bin/python3 -ISBu tools/remote_login/exercise.py "$vm/guest.img"
+for mode in human pair; do
+    timeout -k 5s 130s /usr/bin/python3 -ISBu tools/remote_login/exercise.py "$vm/guest.img" "$mode"
+done

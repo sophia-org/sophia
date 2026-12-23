@@ -28,6 +28,8 @@ mod live_control_tests;
 
 #[path = "operator_admission.rs"]
 mod operator_admission;
+#[cfg(feature = "remote-login")]
+pub(crate) use operator_admission::checkpoint_process;
 
 #[path = "policy_file_recovery.rs"]
 mod policy_file_recovery;

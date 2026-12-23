@@ -18,6 +18,8 @@ use std::{
 };
 
 mod admission;
+mod agent;
+use agent::Agent;
 mod exchange;
 #[cfg(all(test, feature = "operator-trial"))]
 #[path = "../../tests/support/operator_remote_login.rs"]
@@ -79,6 +81,7 @@ struct Admission {
     keyboard: Option<Confirmation>,
     exchange: Exchange,
     selection: Selection,
+    agent: Option<Agent>,
     user: String,
     identity: Option<(NonZeroU64, NonZeroU64, u64)>,
     installed: bool,
@@ -89,8 +92,8 @@ enum Step {
     Waiting(Registration, Option<Box<SessionClient>>),
     Enroll(Registration, Instant),
     Signing(Registration, Instant, Option<u64>),
-    Confirm(Registration),
-    Acknowledging(Instant),
+    Confirm(Registration, crate::operator::Principal),
+    Acknowledging(Registration, Instant),
     Review(Box<remote::Review<'static>>),
     Armed(Box<remote::Approval<'static>>, BTreeSet<(DeviceId, u32)>),
     Connecting(Box<remote::Approval<'static>>, Cover),
@@ -124,9 +127,11 @@ pub(super) struct Turn<'a> {
 impl Owner {
     pub(super) fn new(
         startup: RemoteStartup,
-        launches: &crate::launch_authentication::LaunchCoordinator,
+        launches: &mut crate::launch_authentication::LaunchCoordinator,
         lock_service: &SessionFactotum,
         wake: sophia_wake::Notifier,
+        namespace: Option<u64>,
+        bubblewrap: &std::path::Path,
     ) -> ResultBox<Box<Self>> {
         let (verifier, pam, purpose) = if startup.resume() {
             let mut service = lock_service.clone();
@@ -139,6 +144,18 @@ impl Owner {
         };
         let user = startup.user.clone();
         let selection = startup.selection;
+        let agent = match (selection.agent, namespace) {
+            (Some(pins), Some(id)) if pins.namespace.get() == id => {
+                Some(Agent::launch(launches, pins, bubblewrap)?)
+            }
+            (None, None) => None,
+            _ => return Err(denied().into()),
+        };
+        let intent = remote::pair::Intent {
+            selection,
+            resume: startup.resume(),
+        };
+        let client = agent.as_ref().map(|a| a.wire.try_clone()).transpose()?;
         let (seat, node, channel) = startup.open(launches)?;
         seat.set_owner_wake(wake.clone());
         let (registration, checkpoint) = Registration::new(seat)?;
@@ -146,7 +163,8 @@ impl Owner {
             admission: Admission {
                 step: Step::Waiting(registration, pam),
                 keyboard: None,
-                exchange: Exchange::new(channel, purpose, wake)?,
+                exchange: Exchange::new(channel, purpose, wake, intent, client)?,
+                agent,
                 selection,
                 user,
                 identity: None,
@@ -200,6 +218,9 @@ impl Owner {
     pub(super) fn stop(&mut self) {
         self.admission.step = Step::Ended;
         self.admission.exchange.cancel();
+        if let Some(agent) = &self.admission.agent {
+            agent.disconnect();
+        }
         self.drain();
     }
 
@@ -265,6 +286,9 @@ impl Owner {
         display: &mut NativeOperatorDisplay<'_>,
         ctx: Turn<'_>,
     ) -> io::Result<()> {
+        if let Some(agent) = &mut self.admission.agent {
+            agent.check()?;
+        }
         let generation = ctx.catalog.generation;
         if self.waiting() && display.runtime.locked_offscreen_output().is_none() {
             return Err(denied());
@@ -294,21 +318,24 @@ impl Owner {
             .begin_locked_offscreen(display.native, &notice, ctx.owner.get(), cover.presented)
             .ok_or_else(denied)?;
         let receipt = display.presented().ok_or_else(denied)?;
+        let recipient = self.admission.agent.as_ref().map(|a| &a.wire);
         let (mut holder, streams) = attempt.open(
             ctx.lock,
             cover,
             generation,
             receipt,
             (ctx.seat, DeviceId::from_raw(99)),
-            None,
+            recipient,
         )?;
-        let view = holder.view(Some((
-            self.windows.take().ok_or_else(denied)?,
-            ctx.applied_epoch,
-        )))?;
-        self.admission
-            .exchange
-            .finish(Some(streams.ok_or_else(denied)?))?;
+        let view = match (&streams, recipient) {
+            (None, Some(_)) => holder.view(None)?,
+            (Some(_), None) => holder.view(Some((
+                self.windows.take().ok_or_else(denied)?,
+                ctx.applied_epoch,
+            )))?,
+            _ => return Err(denied()),
+        };
+        self.admission.exchange.finish(streams)?;
         self.active = Some(Active {
             holder,
             view,

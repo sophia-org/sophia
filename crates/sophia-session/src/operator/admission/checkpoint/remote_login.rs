@@ -1,9 +1,14 @@
 //! Private post-PAM entry. One inherited connection and one operation.
 //! The launcher, never the desktop, retains the host key and the receipt.
-use super::super::remote::registered::Selection;
+use super::super::remote::{
+    pair::{Fresh, Intent},
+    registered::{Agent, Selection},
+};
 use super::*;
 mod manager;
+mod proof;
 pub use manager::run_remote_manager;
+pub use proof::run_remote_agent;
 #[cfg(all(test, feature = "operator-trial"))]
 #[path = "../../../../tests/support/operator_remote_manager.rs"]
 mod tests;
@@ -28,6 +33,7 @@ struct Profile {
     device: NonZeroU64,
     expires_unix: u64,
     lease_ms: NonZeroU64,
+    agent: Option<Agent>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -79,16 +85,27 @@ fn launch(
     let end = Instant::now() + Duration::from_millis(CHALLENGE_MSEC);
     let ([profile, policies, receipts, keyboard], mode) =
         control::packet(&manager, &guard, end, b"SOPHRM01")?;
-    let ([relay, host, transport], intent) = control::packet(&manager, &guard, end, b"SOPHRT01")?;
+    let p: Profile = protected_object(profile.into(), 65536)?;
+    let ([relay, host, transport], signer, intent) = match (p.version, p.agent) {
+        (1, None) => {
+            let (files, intent) = control::packet(&manager, &guard, end, b"SOPHRT01")?;
+            (files, None, intent)
+        }
+        (2, Some(agent)) => {
+            let ([relay, host, transport, signer], intent) =
+                control::packet(&manager, &guard, end, b"SOPHRT02")?;
+            agent.executable()?;
+            ([relay, host, transport], Some(signer), intent)
+        }
+        _ => return Err(denied()),
+    };
     let purpose = match mode {
         b'E' => Purpose::Enroll,
         b'A' => Purpose::Admit,
         _ => return Err(denied()),
     };
-    let p: Profile = protected_object(profile.into(), 65536)?;
     if mode != intent
         || !owner::quiet(&manager)
-        || p.version != 1
         || matches!(p.gid, 0 | u32::MAX)
         || p.user.is_empty()
         || p.user.len() > 64
@@ -114,7 +131,7 @@ fn launch(
         return Err(denied());
     }
     let settings = Settings {
-        version: 1,
+        version: p.version,
         uid: p.uid,
         user: p.user.clone(),
         resume: purpose == Purpose::Admit,
@@ -124,13 +141,24 @@ fn launch(
             host_key_sha256: service.host_key_sha256,
             expires_unix: p.expires_unix,
             lease_ms: p.lease_ms,
+            agent: p.agent,
         },
     };
     settings.selection.validate()?;
+    if let Some(signer) = &signer {
+        proof::register(
+            signer,
+            Intent {
+                selection: settings.selection,
+                resume: settings.resume,
+            },
+            end,
+        )?;
+    }
     let command = command(&p)?;
     let (mut control, child) = UnixStream::pair()?;
     let packet = serde_json::to_vec(&settings)?;
-    if packet.len() > 1024 || control.write(&packet)? != packet.len() {
+    if packet.len() > owner::MAX_FRAME || control.write(&packet)? != packet.len() {
         return Err(denied());
     }
     OperatorCommands::check_peer(&guard)?;
@@ -162,9 +190,16 @@ fn launch(
             {
                 return Err(denied());
             }
+            let protocol = relay::Protocol::login(purpose, signer.is_some());
             let (_relay, fd) =
-                RelayProcess::launch(service, host, p.uid, purpose, transport, true)?;
-            send_files(&control, &[mode], &[fd.as_fd()])?;
+                RelayProcess::launch(service, host, p.uid, purpose, transport, protocol)?;
+            let mut files = vec![fd.as_fd()];
+            if let Some(s) = &signer {
+                control::send(s, &[mode])?;
+                files.push(s.as_fd());
+            }
+            send_files(&control, &[mode], &files)?;
+            drop(signer);
             drop(fd);
             wait_for_child(&control, &manager, &guard)
         });
@@ -188,7 +223,8 @@ impl RelayProcess {
         channel: &UnixStream,
         purpose: Purpose,
         end: Instant,
-    ) -> io::Result<(Peer, UnixStream, UnixStream)> {
+        agent: bool,
+    ) -> io::Result<(Peer, UnixStream, UnixStream, Option<OwnedFd>)> {
         control::wait(channel, Some(end), None)?;
         let mut packet = [0; 2];
         let mut rights = sophia_linux_peer::receive_rights(channel.as_fd(), &mut packet)?;
@@ -197,15 +233,20 @@ impl RelayProcess {
         } else {
             b'A'
         };
-        if rights.bytes != 1 || packet[0] != mode || rights.count != 1 || !owner::quiet(channel) {
+        if rights.bytes != 1
+            || packet[0] != mode
+            || rights.count != 1 + usize::from(agent)
+            || !owner::quiet(channel)
+        {
             return Err(denied());
         }
-        Self::receive_for(
+        let (peer, wire, service) = Self::receive_for(
             rights.descriptors[0].take().ok_or_else(denied)?,
             purpose,
             end,
-            true,
-        )
+            relay::Protocol::login(purpose, agent),
+        )?;
+        Ok((peer, wire, service, rights.descriptors[1].take()))
     }
 }
 
@@ -221,6 +262,14 @@ fn wait_for_child(control: &UnixStream, manager: &OwnedFd, guard: &OwnedFd) -> i
             Ok(1) if fds[0].revents() == PollFlags::IN => return Ok(()),
             _ => return Err(denied()),
         }
+    }
+}
+
+impl Agent {
+    pub(crate) fn executable(self) -> io::Result<std::path::PathBuf> {
+        let path = std::env::current_exe()?.with_file_name("sophia-remote-agent");
+        program::check_digest(&path, self.sha256)?;
+        Ok(path)
     }
 }
 
@@ -252,19 +301,19 @@ impl RemoteStartup {
         check(&channel)?;
         let handoff = SessionHandoff::receive(channel)?;
         check(&handoff.console)?;
-        let mut packet = [0; 1025];
+        let mut packet = [0; owner::MAX_FRAME + 1];
         let n = sophia_linux_peer::recv_plain(handoff.console.as_fd(), &mut packet, false)?;
         if handoff.keyboard.is_none()
             || handoff.instructions.is_some()
             || !handoff.signers.is_empty()
             || packet[0] != b'{'
-            || n > 1024
+            || n > owner::MAX_FRAME
             || !owner::quiet(&handoff.console)
         {
             return Err(denied());
         }
         let settings: Settings = serde_json::from_slice(&packet[..n])?;
-        if settings.version != 1
+        if settings.version != 1 + u8::from(settings.selection.agent.is_some())
             || settings.resume != handoff.resumed()
             || settings.uid != uid.as_raw()
             || process::getppid() != Some(parent)

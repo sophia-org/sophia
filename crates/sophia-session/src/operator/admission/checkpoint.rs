@@ -31,7 +31,9 @@ pub use relay::RelayRegistration;
 #[cfg(feature = "remote-login")]
 pub(crate) use remote_login::RemoteStartup;
 #[cfg(feature = "remote-login")]
-pub use remote_login::{run_remote_login, run_remote_manager};
+pub use remote_login::{run_remote_agent, run_remote_login, run_remote_manager};
+#[cfg(any(feature = "assistant-login", feature = "remote-login"))]
+mod sandbox;
 mod selection;
 #[cfg(any(test, feature = "assistant-signer"))]
 mod signer;

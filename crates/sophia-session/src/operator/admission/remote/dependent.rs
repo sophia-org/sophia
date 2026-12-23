@@ -26,7 +26,7 @@ impl Dependent {
         let access = policy.desktop_access.ok_or_else(denied)?;
         let ceiling = human.policy.desktop_access.ok_or_else(denied)?;
         if channel.source() != record.source
-            || !policy.eligible(Desktop::Disposable)
+            || !policy.eligible(seat.grants.desktop)
             || policy.commands.generation != human.policy.commands.generation
             || (!access.frames() && !access.input())
             || (access.input() && !ceiling.input())

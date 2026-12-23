@@ -32,6 +32,11 @@ path = "src/bin/operator_trial.rs"
 required-features = ["operator-trial"]
 
 [[example]]
+name = "sophia-remote-agent"
+path = "examples/remote_agent.rs"
+required-features = ["remote-login"]
+
+[[example]]
 name = "sophia-assistant-focus"
 path = "examples/assistant_focus.rs"
 required-features = ["assistant-login"]

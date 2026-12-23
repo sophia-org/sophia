@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import struct
 import subprocess
@@ -17,7 +18,9 @@ KEY = "/home/device/key"
 DEVICE = dict(user=1001, group=1001, extra_groups=[], cwd="/home/device",
               env={"PATH": "/usr/bin", "HOME": "/home/device"})
 LEASE = 20000
+PAIR_LEASE = 6000
 WITNESS = "/usr/bin/remote-witness"
+AGENT = BASE / "sophia-remote-agent"
 
 
 def key(path, **user):
@@ -26,7 +29,7 @@ def key(path, **user):
     return base64.b64decode(Path(str(path) + ".pub").read_text().split()[1])
 
 
-def provision():
+def provision(pair):
     os.umask(0o077)
     STATE.mkdir()
     os.chdir(STATE)
@@ -37,11 +40,12 @@ def provision():
                  if "AT Translated" in (entry / "device/name").read_text()]
     os.symlink("/dev/input/" + keyboard, "keyboard")
     pin = hashlib.sha256(key(STATE / "host")).digest()
+    device = key(KEY, **DEVICE)[-32:]
     relay = Path("/usr/bin/sophia-relay")
     Path("relay").write_text(json.dumps(dict(
         version=1, uid=1002, gid=1002, program=str(relay),
         sha256=list(hashlib.sha256(relay.read_bytes()).digest()),
-        device_key=list(key(KEY, **DEVICE)[-32:]), host_key_sha256=list(pin))))
+        device_key=list(device), host_key_sha256=list(pin))))
     env = dict(HOME="/home/fixture", PATH="/usr/bin:/bin", LANG="C",
                XDG_RUNTIME_DIR="/run/user/1000", SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")
     args = [
@@ -54,10 +58,26 @@ def provision():
         "--max-runtime-ms=14000",
     ]
     expiry = int(time.time()) + 1800
-    Path("profile").write_text(json.dumps(dict(
-        version=1, user="fixture", uid=1000, gid=1000, owner=1000, authority=9, args=args,
-        environment=list(env.items()), device=71, expires_unix=expiry, lease_ms=LEASE)))
-    return pin.hex(), str(expiry)
+    profile = dict(version=1, user="fixture", uid=1000, gid=1000, owner=1000, authority=9,
+                   args=args, environment=list(env.items()), device=71,
+                   expires_unix=expiry, lease_ms=PAIR_LEASE if pair else LEASE)
+    agent_args = []
+    if pair:
+        os.mkdir("agent")
+        public = subprocess.check_output([BASE / "sophia-assistant-signer", "--provision"],
+                                         cwd="agent", timeout=3)
+        agent = base64.b64decode(public.split()[1])[-32:]
+        profile.update(version=2, agent=dict(
+            id=19, app=77, namespace=2, audience=9, key=list(agent),
+            sha256=list(hashlib.sha256(AGENT.read_bytes()).digest())))
+        # Give the guest reader its own public pins in the read-only /usr.
+        pins = Path("/usr/share/sophia-guest-agent.json")
+        pins.write_text(json.dumps(dict(device=list(device), host=list(pin),
+                                        agent=list(agent), expires=expiry)))
+        pins.chmod(0o444)
+        agent_args = ["19", agent.hex(), "77", "2", "9"]
+    Path("profile").write_text(json.dumps(profile))
+    return pin.hex(), str(expiry), agent_args
 
 
 def start():
@@ -81,18 +101,69 @@ def start():
         os.close(fd)
 
 
-def witness():
-    """Read the step from the one process that runs the fixture's witness."""
+def fixture(binary):
+    """Find the one process executing this fixture in the desktop account."""
     names = []
     for process in Path("/proc").glob("[0-9]*"):
         try:
-            if os.path.samefile(process / "exe", WITNESS):
+            if os.path.samefile(process / "exe", binary):
                 assert "\nUid:\t1000\t1000\t1000\t1000\n" in (process / "status").read_text()
-                names.append((process / "comm").read_text().strip())
+                names.append(process)
         except (FileNotFoundError, ProcessLookupError):
             pass  # A kernel thread or a process that has just exited.
-    name, = names
-    return name
+    process, = names
+    return process
+
+
+def witness():
+    return (fixture(WITNESS) / "comm").read_text().strip()
+
+
+def until(process, step):
+    end = time.monotonic() + 2
+    while (process / "comm").read_text().strip() != step:
+        assert time.monotonic() < end, step
+        time.sleep(.01)
+
+
+def delegate(cmd, wire, agent_args, case):
+    verifier, ui = socket.socketpair()
+    with ui, wire:
+        device = subprocess.Popen(cmd + [str(PAIR_LEASE), str(ui.fileno()), *agent_args],
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  pass_fds=(wire.fileno(), ui.fileno()), **DEVICE)
+    with verifier:
+        verifier.settimeout(13)
+        prompt = verifier.recv(33, socket.MSG_WAITALL)
+        assert len(prompt) == 33 and prompt[:1] == b"P" and any(prompt[1:])
+        agent = fixture(AGENT)
+        window = fixture(WITNESS)
+        assert witness() == "witness-0" and device.poll() is None
+        print("remote_test=prompt")
+        answer = b"sophialock"
+        verifier.sendall(prompt[1:] + struct.pack("<H", len(answer)) + answer)
+    # The agent can observe the order only from newer frames on its F stream.
+    colors = sorted(range(1, 5), key=lambda _: os.urandom(8))
+    for index, color in enumerate([0, *colors, 0]):
+        if index:
+            os.kill(int(window.name), signal.SIGRTMIN + color)
+        until(agent, "frame-" + str(color))
+        assert witness() == "witness-" + str(color) and device.poll() is None
+        print("remote_test=paint", index)
+        time.sleep(.2)
+    print("remote_test=watching")
+    if case in ("agent-loss", "human-loss"):
+        time.sleep(.6)
+    if case == "agent-loss":
+        os.kill(int(agent.name), signal.SIGKILL)
+    elif case == "human-loss":
+        device.kill()
+    assert device.wait(timeout=8 if case == "expiry" else 3) == (-signal.SIGKILL if case == "human-loss" else 1)
+    if case != "agent-loss":
+        until(agent, "frame-closed")
+    print("remote_test=closed")
+    assert witness() == "witness-0"
+    print("remote_test=withdrawn")
 
 
 def admission(cmd, wire, cancel):
@@ -138,7 +209,7 @@ def admission(cmd, wire, cancel):
     print("remote_test=withdrawn")
 
 
-def login(case, pin, expiry):
+def login(case, pin, expiry, agent_args):
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind("transport")
         listener.listen(1)
@@ -148,12 +219,14 @@ def login(case, pin, expiry):
         wire = listener.accept()[0]
     os.unlink("transport")
     print("remote_test=accepted", case)
-    mode = "enroll" if case == "enroll" else "admit"
+    mode = "enroll" if case == "enroll" else "delegate" if agent_args else "admit"
     cmd = ["/usr/bin/sophia-device", mode, KEY, pin, "71", expiry, str(wire.fileno())]
     if case == "enroll":
         with wire:
             subprocess.run(cmd, pass_fds=(wire.fileno(),), timeout=12, check=True, **DEVICE)
         print("remote_test=enrolled")
+    elif agent_args:
+        delegate(cmd, wire, agent_args, case)
     else:
         admission(cmd, wire, case == "cancel")
     # The bounded desktop exits through its own shutdown and PAM teardown.
@@ -164,7 +237,9 @@ def login(case, pin, expiry):
 
 if __name__ == "__main__":
     assert os.getppid() == 1 and "rdinit=/usr/bin/remote-init" in Path("/proc/cmdline").read_text()
-    registration = provision()
-    for operation in ("enroll", "cancel", "admit"):
+    pair = "sophia.pair=1" in Path("/proc/cmdline").read_text().split()
+    registration = provision(pair)
+    operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit")
+    for operation in operations:
         login(operation, *registration)
     print("remote_test=complete")

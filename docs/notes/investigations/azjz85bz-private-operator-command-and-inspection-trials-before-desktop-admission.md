@@ -38,24 +38,58 @@ logout. The record ended without `Withdrawn`. Keep the spent
 registration offline. The [quiet-window repair](#quiet-window-focus-on-crunch-2026-12-23)
 addresses delayed composition in software.
 
-**Remote access.** The [relay handoff](#relay-handoff-on-crunch-2026-12-23)
-binds the report to the expected SSH relay process and the requested
-operation in the disposable trial. Both the C and Rust clients lost
-access as expected. The [installed verifier](#separate-remote-verifier-on-crunch-2026-12-23)
-now runs outside Session and has its own PAM service and client. The
-simulated lock and supplied PAM verdict establish no physical privacy
-or human verification. Keep the public fixture keys and test PAM policy
-out of login. The [protected relay](#protected-relay-on-crunch-2026-12-23)
-ran as a separate user with throwaway keys. The [registered relay](#registered-relay-on-crunch-2026-12-23)
-uses a separate owner tied to the native lock. Its tests substitute the
-login and cover. A production entry still needs a protected manager,
-an approved account and a real verification policy.
+**Remote access.** Keep it disabled. The [registered relay](#registered-relay-on-crunch-2026-12-23)
+now has a [private tty manager and two guest profiles](#locked-login-on-virtual-kms-2026-12-23).
+The first gives a verified human input and frames. The second requires
+that human to stay connected while a separately enrolled agent gets
+frames alone. Neither profile is part of the ordinary desktop login.
 
 [Software release checks](#software-release-checks-on-crunch-2026-12-23)
 passed on `475ace968`. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for the [seat observations](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
-and a protected remote entry with real human verification. No ordinary
-desktop login enables remote access.
+and an approved remote entry with real human verification.
+
+## Locked login on virtual KMS, 2026-12-23
+
+The [private login check](../../validation.md#private-remote-login-in-qemu)
+starts the tty manager, the installed Session and the protected relay
+in a diskless guest. The local and remote PAM services check a guest
+account. The device and the human prompt run on private connections.
+Keep the [profile and custody rules](../../sophia-operator-security.md#private-remote-login)
+separate from the personal Assistant and its enrollment.
+
+Development records on crunch are under
+`~/.local/state/t331/t364-complete.SCDKn2yZ`.
+
+- `merged-holds.log` exercised a pending command, held key and drag
+  against Pause, motion, removal and lock entry on `9ee4ddfba`.
+  All 12 supplied-input cases passed. The lock cases stop at entry.
+- `guest-join2.log` reached clean logout seven times over two boots.
+  The human path covered enrollment, interruption at the verifier and
+  takeover during a held key. The witness confirmed release before the
+  rest of the local password. The paired path required both enrollment
+  reviews, then observed fresh 9P frames and loss on local input, human
+  disconnect and agent exit. The confined reader got no input stream.
+- `qp07.log` covered five paired logins including the added
+  expiry case. Closure occurred in the expected six-second lease
+  window. This times the observation. The holder tests distinguish
+  expiry from a refusal for another reason.
+- `relay-review.log` covers the protected relay and seven paired tests,
+  including the independent signer, the stream handoff, review deadlines,
+  the device receipt and refusal of a mismatched registration.
+
+The first agent exited before Session could hand it a descriptor.
+Waiting for readability before the nonblocking receive fixed that
+failure. The guest also had to wait for launch before identifying the
+reader. During enrollment the human transport must survive both reviews
+and the final echo. Abandoning the exchange discards the provisional
+records. On a later login the human and agent proofs share the original
+lease, even when verification takes time.
+
+The guest uses virtual keys, one output, a known X11 application and
+throwaway credentials. Screen samples can miss a transient disclosure.
+They cannot establish physical privacy, hardware takeover or suitability
+of the PAM policy for a real account.
 
 ## Disposable development update on crunch, 2026-12-23
 

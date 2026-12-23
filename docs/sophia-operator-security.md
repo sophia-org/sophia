@@ -3089,7 +3089,7 @@ and retain the guard. Either the thread exiting or the guard dropping
 terminates the relay. A 330-second backstop limits a stranded worker.
 Session enforces the shorter review and lease deadlines.
 
-The parent sends `SOPHRP01`, the purpose byte, the device key and
+In the trial the parent sends `SOPHRP01`, the purpose byte, the device key and
 the independent host digest. The relay alone receives the read-only
 host descriptor under tag `K` before `T` and `H`. It verifies the caller,
 its credentials, the key type and the digest before SSH. The parent
@@ -3161,8 +3161,9 @@ records with the same purpose byte, `E` for enrollment or `A` for admission.
 
 | Record | Attached descriptors in order |
 | --- | --- |
-| `SOPHRM01` | Version 1 login profile, policy directory, receipt directory, selected keyboard directory |
-| `SOPHRT01` | Protected relay profile, host key file, connected Unix stream |
+| `SOPHRM01` | Login profile, policy directory, receipt directory, selected keyboard directory |
+| `SOPHRT01` | Profile version 1, human only. Protected relay profile, host key file, connected Unix stream |
+| `SOPHRT02` | Profile version 2, human and agent. The same three descriptors followed by the dedicated signer channel |
 
 The manager supplies the login account, device, expiry and lease.
 The launcher checks the login binding, retains the receipt and starts
@@ -3173,7 +3174,8 @@ key out of Session, the application and the device. Use a dedicated
 can be used here. An interrupted checkpoint stays unavailable.
 
 Build the [device](../tools/probes/operator_ssh/cmd/sophia-device)
-and relay together. The launcher selects `SOPHRP02` for this entry.
+and relay together. The launcher selects `SOPHRP02` for enrollment and
+human admission, and `SOPHRP03A` for delegated admission.
 The older `SOPHRP01` exchange belongs to the isolated trials. The
 registered client takes one preconnected Unix stream from its trusted
 caller. Start it when the carrier is accepted. Its 420-second limit
@@ -3186,11 +3188,12 @@ and the independent OpenSSH signature. Never copy it to the desktop.
 ```text
 sophia-device enroll KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD
 sophia-device admit  KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD LEASE_MS VERIFIER_FD
+sophia-device delegate KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD LEASE_MS VERIFIER_FD AGENT AGENT_KEY APP NAMESPACE AUDIENCE
 ```
 
 The pin is the hex SHA-256 of the host public key's SSH wire bytes.
 Expiry is in Unix seconds. Each named descriptor is a distinct connected
-Unix stream above 2. For admission, descriptors 0 and 1 carry the frame
+Unix stream above 2. For `admit`, descriptors 0 and 1 carry the frame
 and input connections respectively. Provide a dedicated trusted prompt
 service on the verifier descriptor. It receives `P` and the 32-byte
 binding only after the device checks the requested proof. It returns
@@ -3201,7 +3204,7 @@ Do not pass a response through arguments, the environment or a file.
 Both endpoints and the protected relay handle the response in memory.
 Clearing staging buffers cannot remove every copy in SSH or Go.
 
-The challenge carries `SOPHRC02`, the operation, a 32-byte seat,
+For `enroll` and `admit` the challenge carries `SOPHRC02`, the operation, a 32-byte seat,
 four little-endian 64-bit values (Session, catalog, attempt and lock
 epoch) and a 32-byte nonce. The device reconstructs the binding
 using its own SSH session identifier and its own requested scope.
@@ -3223,8 +3226,53 @@ clean logout.
 3. **Verify behind the cover.** Require a fresh device proof and a
    separate Factotum process for `sophia-remote`. The local
    `sophia-lock` service alone can unlock. The activity line must be
-   visible before input and frame streams open. The native entry
-   supports one human with both streams and no delegated agent.
+   visible before any stream opens. A human-only registration gets both
+   streams. A paired registration gives the agent only frames. The human
+   must stay connected and gets neither stream.
+
+**Pairing one local agent.** Use a fresh version 2 installation. Do
+not upgrade a human-only store or reuse the personal Assistant's key.
+The protected profile adds an `agent` object with numeric `id`, `app`,
+`namespace` (2) and `audience`, plus two 32-byte arrays, `key` for the
+agent's Ed25519 public key and `sha256` for the protected sibling
+`sophia-remote-agent`. The application principal and agent ID have
+different roles. The agent uses the human registration's expiry.
+
+Build `sophia-assistant-signer` with `assistant-signer,remote-login`.
+Provision its own root-only `state/agent/identity` using `--provision`
+in that separate directory. The manager launches it in a separate
+sandbox with `--remote` and hides the store before launching Session.
+The [signer](../crates/sophia-session/src/operator/admission/checkpoint/remote_login/proof.rs)
+gets its fixed selections from the launcher. Session gets a socket for
+one proof when the launcher starts the relay. The confined agent gets
+neither key material nor the verification prompt.
+
+During creation confirm the human first, then inspect the agent's
+separate review and hold F12 again. Each requires its own fresh gesture
+and has its own deadline. Keep the device connected through both reviews.
+Until Session receives the device's final echo, all new records are
+provisional. On cancellation they are removed. A missed receipt, a
+partial enrollment or an interrupted logout requires checking the
+installation before use. Never infer persistence from a client exit code.
+A paired login will not fall back to human-only access.
+
+On a later login use `delegate` with the agent's public key in hex.
+The device requires credential 1 for the human and 2 for the agent.
+The 113-byte `SOPHRC03A` challenge appends the little-endian 64-bit
+launch generation to the v2 admission fields. The device observes its
+own SSH session ID and relies on Session for the launch generation.
+The agent signer relies on Session for the SSH ID. Both reconstruct
+the [paired statements](#dependent-agent). The agent's callback must
+check the offer against its independent selections. Its reply can veto
+a signature but cannot choose what the protected signer signs.
+
+Only after human proof, fresh PAM verification, agent proof and visible
+activity does Session send the supervised agent one `F` descriptor.
+The relay refuses desktop channels. Keep the device connected for the
+entire lease. Its delegated mode returns 1 on disconnect, including
+ordinary lease end. Determine admission from Session and observable
+effects. Loss of either participant ends the grant and leaves the
+local lock in force.
 
 The [native owner](../crates/sophia-session/src/live_session/remote_login.rs)
 requires a WM, native scanout, a physical keyboard, the built-in cover
@@ -3249,8 +3297,8 @@ physical privacy or hardware takeover.
 
 The [private login guest](validation.md#private-remote-login-in-qemu)
 also runs the actual tty manager, Session and non-root PAM helpers.
-It compares the offscreen client's observations with the virtual monitor
-and checks withdrawal during verification and during a held key.
+It compares offscreen observations with the virtual monitor and checks
+withdrawal during verification, a held key and delegated viewing.
 
 ### Why use SSH keys
 

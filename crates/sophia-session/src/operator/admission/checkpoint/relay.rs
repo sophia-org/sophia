@@ -11,6 +11,27 @@ mod service;
 #[cfg(any(feature = "assistant-login", feature = "remote-login"))]
 pub use service::RelayProcess;
 
+#[cfg(any(feature = "assistant-login", feature = "remote-login"))]
+#[derive(Clone, Copy)]
+pub(super) enum Protocol {
+    Trial,
+    #[cfg(feature = "remote-login")]
+    Login,
+    #[cfg(feature = "remote-login")]
+    Delegate,
+}
+
+#[cfg(feature = "remote-login")]
+impl Protocol {
+    pub fn login(purpose: Purpose, agent: bool) -> Self {
+        if agent && purpose == Purpose::Admit {
+            Self::Delegate
+        } else {
+            Self::Login
+        }
+    }
+}
+
 /// The trusted launcher supplies both pins and keeps its child unreaped
 /// until handoff finishes. None of these values come from an SSH request.
 #[derive(Clone, Copy, Debug)]

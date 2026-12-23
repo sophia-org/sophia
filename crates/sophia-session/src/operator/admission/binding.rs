@@ -96,10 +96,13 @@ impl Policy {
                 Desktop::Disposable => true,
                 Desktop::Personal => false,
                 #[cfg(feature = "remote-login")]
-                Desktop::RemoteOnly => {
-                    self.desktop_access == Some(DesktopAccess::InputAndFrames)
-                        && matches!(self.principal, Principal::HumanDevice(_))
-                }
+                Desktop::RemoteOnly => matches!(
+                    (self.principal, self.desktop_access),
+                    (
+                        Principal::HumanDevice(_),
+                        Some(DesktopAccess::InputAndFrames)
+                    ) | (Principal::ConfinedAgent(_), Some(DesktopAccess::Frames))
+                ),
             };
             return allowed
                 && self.profile == OperatorProfile::Operator

@@ -170,8 +170,12 @@ fn run_session(
     };
     // Keep the enrolled Assistant immediately after primary X. Optional
     // roles must not change its launch registration across logins.
-    let assistant_namespace = (matches!(entry, SessionEntry::Local(Some(_))) && config.native_scanout)
-        .then(private_namespace).transpose()?;
+    let registered = match &entry {
+        SessionEntry::Local(host) => host.is_some(),
+        #[cfg(feature = "remote-login")]
+        SessionEntry::Remote(startup) => startup.selection.agent.is_some(),
+    };
+    let assistant_namespace = (registered && config.native_scanout).then(private_namespace).transpose()?;
     let mut group_listeners = Vec::new();
     let group_layout = socket_directories::SocketDirectoryLayout::prepare(display_number)?;
     let group_sockets = prepare_confined_group_sockets(&group_layout, &config.x_groups.confined)?;
@@ -220,8 +224,8 @@ fn run_session(
         #[cfg(feature = "remote-login")]
         SessionEntry::Remote(startup) => {
             scripting.remote = Some(remote_login::Owner::new(
-                *startup, &authenticated_launches, config.factotum.as_ref().ok_or("missing lock service")?,
-                owner_wake.notifier(),
+                *startup, &mut authenticated_launches, config.factotum.as_ref().ok_or("missing lock service")?,
+                owner_wake.notifier(), assistant_namespace.map(|id| id.raw()), &config.bubblewrap,
             )?);
         }
     }

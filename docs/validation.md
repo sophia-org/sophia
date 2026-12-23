@@ -602,19 +602,45 @@ builds a private image in temporary storage. It uses one virtual output,
 no disk, no network and no host input or display devices. All accounts,
 PAM files and keys are created inside the guest and disappear on shutdown.
 
-The guest must enroll through tty8 and log out cleanly. On a later login,
-local input must close the remote prompt without any grant. In a fresh
-login the C peer must receive both streams, operate the X11 witness and
-observe its repaints through 9P. While a key is down the virtual monitor
-must show the activity line over the lock, with none of the witness colors.
-The first character of the local unlock must close both streams, leave
-the cover in place and reach the locker. Only the remainder of the local
-password follows. Require the witness's final color after one release
-and a quiet interval, a clean return from each manager and `guest complete`.
+The check boots the same diskless image twice. Each boot must reach
+`guest complete` after clean tty8 logins and logouts.
 
-These are samples of virtual scanout. They cannot establish uninterrupted
-privacy between samples, physical takeover or the suitability of a real
-account's PAM policy.
+- **Human device.** Enroll, then interrupt one verification before a
+  grant. In the next login the C peer operates the X11 witness and
+  reads each repaint over 9P. It holds X while the owner starts typing
+  the local password, which contains no X. The witness must report the
+  release before the host sends the rest of the password. Check the
+  final color twice after unlock. Any other application key except
+  Super-L and Escape, the lock shortcut, makes the witness fail.
+- **Human and confined agent.** Require two different visible enrollment
+  reviews and two F12 holds. On each of four later logins the human
+  verifies, a supervised reader gets only the frames stream, and the
+  device has null standard input and output. The guest changes the X11
+  window through a random order of four colors and returns to the start.
+  Require the reader to report each color from a newer frame on the
+  same scene and output. Guest root checks the executable, UID and
+  process name of both reader and witness. No image leaves the reader.
+  End one grant by local input, one by terminating the human device
+  and one by terminating the reader. In the fourth, send no input.
+  Check that closure falls in the six-second lease window bounded by
+  lock entry and the remote prompt, allowing half a second for teardown.
+  This is a timing observation. The separate holder tests check the actual
+  expiry reason. Require closure, continued cover and successful
+  independent local unlock each time.
+
+For keyboard takeover, require a quiet 300 ms before the key, closure
+within one second and delivery of the first character to the locker.
+Sample virtual scanout during each repaint. Below the top 40 rows every
+pixel must be black. In the top rows require the activity line while
+active and reject witness colors and stripes. Check the bare black
+cover after withdrawal. At the held key, the C peer also checks that
+the exact notice color is absent from those rows in the offscreen view.
+
+These are samples of a single virtual output. A loss just after the
+quiet period could coincide with the key. The check cannot establish
+continuous privacy between samples, physical takeover, an outstanding
+request at the instant of takeover or the suitability of a real
+account's PAM policy. Supplied-input tests cover pending work separately.
 
 ## Session lock in QEMU
 

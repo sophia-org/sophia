@@ -45,6 +45,10 @@ timeout 30s bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --
   --setenv SOPHIA_TEST_EXECUTABLE "$cli" --setenv SOPHIA_TEST_BUBBLEWRAP /usr/bin/bwrap \
   -- "$unit" --ignored --test-threads=1 protected_live_broker_routes_and_retires_native_metadata | tee "$tmp/broker"
 grep -Fq '1 passed; 0 failed' "$tmp/broker"
+# The paired reader and protected signer have no endpoints on the host.
+timeout 40s bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /run --clearenv \
+  -- "$unit" --test-threads=1 remote_pair | tee "$tmp/pair"
+grep -Fq '7 passed; 0 failed' "$tmp/pair"
 # Only this private process tree needs to mask the state directory.
 cc -O2 -Wall -Wextra -Werror -DSOPHIA_REMOTE tools/assistant_login/login.c -lpam_misc -lpam -lelogind -o "$tmp/manager"
 timeout 15s bwrap --unshare-all --die-with-parent --uid 0 --gid 0 --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 \

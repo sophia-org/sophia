@@ -81,11 +81,32 @@ pub(super) fn transfer(
         ],
     )?;
     header[5] = b'T';
-    send_files(
-        &manager,
-        &header,
-        &[relay.as_fd(), host.as_fd(), transport.as_fd()],
-    )?;
+    // The launcher checks this packet against its independent profile.
+    // A leftover agent directory cannot silently fall back to human-only.
+    let signer = match open("agent", OFlags::DIRECTORY) {
+        Ok(store) => {
+            protected_pair(&store, &policies)?;
+            protected_pair(&store, &receipts)?;
+            let path = std::env::current_exe()?.with_file_name("sophia-assistant-signer");
+            program::protected_executable(&path)?;
+            program::protected_executable(std::path::Path::new("/usr/bin/bwrap"))?;
+            Some(sandbox::SignerProcess::spawn(
+                &path,
+                &store,
+                Some("--remote"),
+            )?)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let (_guard, signer) = signer.unzip();
+    let mut files = vec![relay.as_fd(), host.as_fd(), transport.as_fd()];
+    if let Some(channel) = &signer {
+        header[7] = b'2';
+        files.push(channel.as_fd());
+    }
+    send_files(&manager, &header, &files)?;
+    drop(signer);
     drop(transport);
 
     // Even the launcher cannot reopen a key or a receipt by path.

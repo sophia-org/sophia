@@ -16,6 +16,8 @@ use std::fmt::Write;
 mod dependent;
 use dependent::Dependent;
 mod offscreen;
+#[cfg(feature = "remote-login")]
+pub(crate) mod pair;
 pub use offscreen::Offscreen;
 mod view;
 pub use view::View;
@@ -181,7 +183,10 @@ impl<'a> Seat<'a> {
         let label = match self.grants.desktop {
             Desktop::Disposable => "Disposable",
             #[cfg(feature = "remote-login")]
-            Desktop::RemoteOnly if matches!(self, Self::Registered(_)) && agent.is_none() => {
+            Desktop::RemoteOnly
+                if matches!(self, Self::Registered(_))
+                    && self.records.len() == 1 + usize::from(agent.is_some()) =>
+            {
                 "Remote only"
             }
             _ => return Err(denied()),

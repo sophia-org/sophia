@@ -11,10 +11,10 @@ impl Admission {
         held: &mut BTreeSet<(DeviceId, u32)>,
         events: &mut Vec<InputEventPacket>,
     ) -> bool {
-        let reviewing = matches!(self.step, Step::Confirm(_) | Step::Review(_));
+        let reviewing = matches!(self.step, Step::Confirm(..) | Step::Review(_));
         let ordinary = matches!(
             self.step,
-            Step::Waiting(..) | Step::Armed(..) | Step::Acknowledging(_)
+            Step::Waiting(..) | Step::Armed(..) | Step::Acknowledging(..)
         ) && self.input_epoch.is_none();
         let mut keep = true;
         events.retain(|event| match event.kind {
@@ -98,6 +98,7 @@ impl Admission {
                 _ => return Err(denied()),
             },
             Step::Signing(mut registration, end, mut attempt) if now < end => {
+                registration.check_device()?;
                 match self.exchange.next()? {
                     None => (),
                     Some(Response::Answer(remote::Reply::Signature(proof))) => registration
@@ -106,31 +107,57 @@ impl Admission {
                 }
                 match registration.poll(lock, catalog)? {
                     Some(Progress::Challenge(ch)) => {
-                        self.exchange.challenge(&ch.statement, &ch.nonce, end)?;
+                        match ch.statement.policy.principal {
+                            crate::operator::Principal::HumanDevice(_) => {
+                                self.exchange
+                                    .challenge(&ch.statement, None, &ch.nonce, end)?
+                            }
+                            crate::operator::Principal::ConfinedAgent(_) => {
+                                self.exchange.agent(None, &ch.statement, ch.nonce, end)?
+                            }
+                        }
                         Step::Signing(registration, end, Some(ch.statement.attempt))
                     }
-                    Some(Progress::Verified(_)) => Step::Confirm(registration),
+                    Some(Progress::Verified(s)) => Step::Confirm(registration, s.policy.principal),
                     None => Step::Signing(registration, end, attempt),
                 }
             }
-            Step::Confirm(mut registration) => {
+            Step::Confirm(mut registration, principal) => {
+                registration.check_device()?;
                 registration.observe(lock, catalog.generation);
                 self.installed = true;
                 match registration.present_on(display)? {
                     Some(shown) if self.confirmed()? => {
                         registration.confirm_enrollment(shown, lock, catalog)?;
-                        self.exchange.finish(None)?;
                         display.set_notice(None)?;
                         self.installed = false;
-                        Step::Acknowledging(now + Duration::from_secs(1))
+                        if let Some(agent) = &self.agent
+                            && matches!(principal, crate::operator::Principal::HumanDevice(_))
+                        {
+                            self.keyboard.as_mut().ok_or_else(denied)?.reset();
+                            registration.enroll_agent(
+                                self.selection,
+                                agent.worker.clone(),
+                                lock,
+                                catalog,
+                            )?;
+                            Step::Signing(registration, now + Duration::from_secs(30), None)
+                        } else {
+                            self.exchange.finish(None)?;
+                            Step::Acknowledging(registration, now + Duration::from_secs(1))
+                        }
                     }
-                    _ => Step::Confirm(registration),
+                    _ => Step::Confirm(registration, principal),
                 }
             }
-            Step::Acknowledging(end) if now < end => match self.exchange.next()? {
-                None => Step::Acknowledging(end),
+            Step::Acknowledging(registration, end) if now < end => match self.exchange.next()? {
+                None => Step::Acknowledging(registration, end),
                 Some(Response::Enrolled) => {
+                    registration.acknowledge(self.selection)?;
                     self.exchange.cancel();
+                    if let Some(agent) = &self.agent {
+                        agent.disconnect();
+                    }
                     Step::Ended
                 }
                 _ => return Err(denied()),
@@ -142,6 +169,7 @@ impl Admission {
                     catalog.generation,
                     std::mem::take(&mut self.user),
                     *verifier,
+                    self.agent.as_ref().map(|a| a.worker.clone()),
                 )?;
                 self.installed = true;
                 display.set_notice(Some(review.notice()))?;
@@ -194,11 +222,20 @@ impl Admission {
                 };
                 match attempt.turn(lock, cover, catalog.generation, answer)? {
                     Some(remote::Event::Challenge(ch)) => {
-                        if ch.agent.is_some() || ch.signer != remote::Signer::Human {
-                            return Err(denied());
+                        match ch.signer {
+                            remote::Signer::Human => self.exchange.challenge(
+                                &ch.statement,
+                                ch.agent.as_ref(),
+                                &ch.nonce,
+                                attempt.expires(),
+                            )?,
+                            remote::Signer::Agent => self.exchange.agent(
+                                Some(&ch.statement),
+                                ch.agent.as_ref().ok_or_else(denied)?,
+                                ch.nonce,
+                                attempt.expires(),
+                            )?,
                         }
-                        self.exchange
-                            .challenge(&ch.statement, &ch.nonce, attempt.expires())?;
                         Step::Verify(attempt)
                     }
                     Some(remote::Event::Prompt(binding)) => {

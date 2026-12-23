@@ -84,7 +84,7 @@ def painted(stages):
         print("guest", following, "after", inside, "locked samples", flush=True)
 
 
-def screen(want):
+def screen(want, previous=None):
     """Check the virtual scanout independently of the 9P peer's pixels."""
     deadline = time.monotonic() + 5
     while True:
@@ -95,12 +95,12 @@ def screen(want):
             if want in ("active", "covered"):
                 ready = locked(pixels) == (want == "active")
             elif want == "review":
-                ready = red > 100000
+                ready = red > 100000 and pixels != previous
             else:
                 ready = red == 0 and window[4 if want == "released" else 0] > 100000
             if ready:
                 print("scanout", want, flush=True)
-                return
+                return pixels
         assert time.monotonic() < deadline, want
         time.sleep(.1)
 
@@ -110,15 +110,25 @@ def login(case):
     for k in [*FIXTURE, "ret"]:
         press(k)
     expect("accepted " + case)
-    screen("review")
+    first = screen("review")
     press("f12", duration=1.45)
     if case == "enroll":
+        if pair:
+            screen("review", previous=first)
+            # The first hold cannot confirm the second principal.
+            assert event(.25) is None
+            press("f12", duration=1.45)
         expect("enrolled")
     screen("ready")
     if case != "enroll":
+        locking = time.monotonic()
         press("meta_l", "esc")
         expect("prompt")
-        if case == "admit":
+        prompted = time.monotonic()
+        if pair:
+            painted(["prompt", *("paint %d" % n for n in range(6)), "watching"])
+            screen("active")
+        elif case == "admit":
             painted(["prompt", *("color %d" % n for n in range(4)), "held"])
             screen("active")
         else:
@@ -127,13 +137,21 @@ def login(case):
         found = event(.3)
         assert not found, found
         # The same first key must end access and reach the local locker.
-        pressed = time.monotonic()
-        press(FIXTURE[0])
-        expect("closed", 1)
-        print("closed within", round((time.monotonic() - pressed) * 1000), "ms", flush=True)
+        takeover = case in ("admit", "cancel", "delegate")
+        if takeover:
+            pressed = time.monotonic()
+            press(FIXTURE[0])
+        expect("closed", 7 if case == "expiry" else 1)
+        closed = time.monotonic()
+        if case == "expiry":
+            # The six-second lease starts after the lock and before PAM.
+            assert locking + 6 <= closed < prompted + 6.5, "outside lease window"
+            print("closed in lease window", flush=True)
+        if takeover:
+            print("closed within", round((closed - pressed) * 1000), "ms", flush=True)
         expect("withdrawn")
         screen("covered")
-        for k in [*FIXTURE[1:], "ret"]:
+        for k in [*FIXTURE[1 if takeover else 0:], "ret"]:
             press(k)
         screen("released" if case == "admit" else "ready")
         time.sleep(.4)
@@ -142,6 +160,8 @@ def login(case):
 
 
 if __name__ == "__main__":
+    assert sys.argv[2] in ("human", "pair")
+    pair = sys.argv[2] == "pair"
     with tempfile.TemporaryDirectory() as directory:
         qmp = directory + "/monitor"
         cmd = [
@@ -152,12 +172,13 @@ if __name__ == "__main__":
             "-device", "virtio-vga,max_outputs=1,xres=1280,yres=720",
             "-device", "virtio-mouse-pci", "-kernel", "/boot/vmlinuz-" + os.uname().release,
             "-initrd", sys.argv[1], "-append",
-            "console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1",
+            f"console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1 sophia.pair={int(pair)}",
         ]
         process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
         try:
-            for operation in ("enroll", "cancel", "admit"):
+            operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit")
+            for operation in operations:
                 login(operation)
             expect("complete")
             assert process.wait(timeout=6) == 0

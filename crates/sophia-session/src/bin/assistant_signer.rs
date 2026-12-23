@@ -16,12 +16,12 @@ fn run() -> io::Result<()> {
     }
     let dir = File::open(".")?;
     let mut args = std::env::args_os().skip(1);
-    if let Some(mode) = args.next() {
-        if mode != "--provision"
-            || args.next().is_some()
-            || !rustix::process::getuid().is_root()
-            || !rustix::process::geteuid().is_root()
-        {
+    let mode = args.next();
+    if args.next().is_some() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--provision")) {
+        if !rustix::process::getuid().is_root() || !rustix::process::geteuid().is_root() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         use std::io::Write;
@@ -34,7 +34,14 @@ fn run() -> io::Result<()> {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let control = io::stdin().as_fd().try_clone_to_owned()?;
-    AssistantKey::load(&dir)?.serve(control, Instant::now() + Duration::from_secs(30))
+    let key = AssistantKey::load(&dir)?;
+    let end = Instant::now() + Duration::from_secs(30);
+    match mode {
+        None => key.serve(control, end),
+        #[cfg(feature = "remote-login")]
+        Some(mode) if mode == "--remote" => key.serve_remote(control, end),
+        _ => Err(io::ErrorKind::PermissionDenied.into()),
+    }
 }
 
 fn main() -> ExitCode {

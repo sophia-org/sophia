@@ -50,7 +50,7 @@ pub use checkpoint::{
     run_assistant_login,
 };
 #[cfg(feature = "remote-login")]
-pub use checkpoint::{run_remote_login, run_remote_manager};
+pub use checkpoint::{run_remote_agent, run_remote_login, run_remote_manager};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};

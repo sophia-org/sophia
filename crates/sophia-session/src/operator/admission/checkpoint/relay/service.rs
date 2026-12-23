@@ -1,7 +1,7 @@
 //! One inherited transport. Only the login parent can start the protected
 //! relay. The Session child receives the public pins and private channels.
 use super::super::{control, denied, owner, program, protected, protected_object, send_files};
-use super::{Peer, Purpose, RelayRegistration};
+use super::{Peer, Protocol, Purpose, RelayRegistration};
 use rustix::{
     fs::{OFlags, fcntl_getfl},
     net::{AddressFamily, SocketFlags, SocketType, socketpair},
@@ -31,16 +31,19 @@ pub(in crate::operator::admission::checkpoint) struct Profile {
     pub(in crate::operator::admission::checkpoint) host_key_sha256: [u8; 32],
 }
 
-fn header(purpose: Purpose, registered: bool) -> [u8; 9] {
-    let mut record = if registered {
-        *b"SOPHRP02E"
-    } else {
-        *b"SOPHRP01E"
-    };
-    if purpose == Purpose::Admit {
-        record[8] = b'A';
-    }
-    record
+fn header(purpose: Purpose, protocol: Protocol) -> io::Result<[u8; 9]> {
+    Ok(match (protocol, purpose) {
+        (Protocol::Trial, Purpose::Enroll) => *b"SOPHRP01E",
+        (Protocol::Trial, Purpose::Admit) => *b"SOPHRP01A",
+        #[cfg(feature = "remote-login")]
+        (Protocol::Login, Purpose::Enroll) => *b"SOPHRP02E",
+        #[cfg(feature = "remote-login")]
+        (Protocol::Login, Purpose::Admit) => *b"SOPHRP02A",
+        #[cfg(feature = "remote-login")]
+        (Protocol::Delegate, Purpose::Admit) => *b"SOPHRP03A",
+        #[cfg(feature = "remote-login")]
+        (Protocol::Delegate, Purpose::Enroll) => return Err(denied()),
+    })
 }
 
 /// Held outside Session. Dropping the guard ends the connection even when
@@ -70,7 +73,7 @@ impl RelayProcess {
         transport: UnixStream,
     ) -> io::Result<(Self, OwnedFd)> {
         let p = Self::check_registration(profile, &host, desktop_uid, &transport)?;
-        Self::launch(p, host, desktop_uid, purpose, transport, false)
+        Self::launch(p, host, desktop_uid, purpose, transport, Protocol::Trial)
     }
 
     pub(in crate::operator::admission::checkpoint) fn check_registration(
@@ -108,7 +111,7 @@ impl RelayProcess {
         desktop_uid: u32,
         purpose: Purpose,
         transport: UnixStream,
-        registered: bool,
+        protocol: Protocol,
     ) -> io::Result<(Self, OwnedFd)> {
         program::check_digest(&p.program, p.sha256)?;
         let packet = || {
@@ -140,7 +143,7 @@ impl RelayProcess {
         };
         drop(cmd);
         let pins = [
-            header(purpose, registered).as_slice(),
+            header(purpose, protocol)?.as_slice(),
             &p.device_key,
             &p.host_key_sha256,
         ]
@@ -171,14 +174,14 @@ impl RelayProcess {
         purpose: Purpose,
         end: Instant,
     ) -> io::Result<(Peer, UnixStream, UnixStream)> {
-        Self::receive_for(socket, purpose, end, false)
+        Self::receive_for(socket, purpose, end, Protocol::Trial)
     }
 
     pub(in crate::operator::admission::checkpoint) fn receive_for(
         socket: OwnedFd,
         purpose: Purpose,
         end: Instant,
-        registered: bool,
+        protocol: Protocol,
     ) -> io::Result<(Peer, UnixStream, UnixStream)> {
         control::check_parent(&socket)?;
         control::wait(&socket, Some(end), None)?;
@@ -187,7 +190,7 @@ impl RelayProcess {
         let uid = process::geteuid();
         if rights.count != 3
             || rights.bytes != record.len()
-            || record[..9] != header(purpose, registered)
+            || record[..9] != header(purpose, protocol)?
             || uid.is_root()
             || process::getuid() != uid
             || record[81..] != uid.as_raw().to_le_bytes()

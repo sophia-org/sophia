@@ -3,8 +3,12 @@
  * The process name carries the step while the lock hides the window. The
  * held key is not in the local password, so any leaked key is an error. */
 #include <X11/Xlib.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <sys/prctl.h>
+#include <sys/signalfd.h>
+#include <unistd.h>
 
 int main(void) {
     Display *d = XOpenDisplay(NULL);
@@ -14,10 +18,27 @@ int main(void) {
                  ButtonPressMask | ButtonReleaseMask | PointerMotionMask);
     XMapWindow(d, w);
     const unsigned long colors[] = {0x6f12ce, 0x2360de, 0x179954, 0x9136c3, 0xe2a13f, 0xe01218};
+    /* The diskless guest can change the picture with no desktop input. */
+    sigset_t signals;
+    sigemptyset(&signals);
+    for (int i = 0; i < 5; i++) sigaddset(&signals, SIGRTMIN + i);
+    if (sigprocmask(SIG_BLOCK, &signals, NULL)) return 1;
+    int fd = signalfd(-1, &signals, SFD_CLOEXEC);
+    if (fd < 0) return 1;
     int step = 0;
     for (;;) {
-        XEvent e;
-        XNextEvent(d, &e);
+        XEvent e = {0};
+        if (!XPending(d)) {
+            struct pollfd fds[] = {{ConnectionNumber(d), POLLIN, 0}, {fd, POLLIN, 0}};
+            if (poll(fds, 2, -1) <= 0) return 1;
+            if (fds[1].revents & POLLIN) {
+                struct signalfd_siginfo signal;
+                if (read(fd, &signal, sizeof signal) != sizeof signal) return 1;
+                if (step != 5) step = (int)signal.ssi_signo - SIGRTMIN;
+                e.type = Expose;
+            }
+        }
+        if (!e.type) XNextEvent(d, &e);
         if (e.type == KeyPress || e.type == KeyRelease) {
             KeySym key = XLookupKeysym(&e.xkey, 0);
             /* The lock chord starts on the unlocked desktop. */

@@ -2,11 +2,7 @@
 //! the launcher without changing the signer or the manager mount view.
 use super::*;
 use net::{AddressFamily, SocketFlags, SocketType, socketpair};
-use std::{
-    os::fd::AsRawFd,
-    path::Path,
-    process::{Child, Stdio},
-};
+use std::{path::Path, process::Stdio};
 
 pub enum AssistantStartup {
     Create(File),
@@ -16,7 +12,7 @@ pub enum AssistantStartup {
 }
 
 pub struct AssistantSupervisor {
-    signer: Child,
+    signer: sandbox::SignerProcess,
     store: File,
     control: Option<OwnedFd>,
     manager_return: Option<OwnedFd>,
@@ -115,53 +111,10 @@ impl AssistantSupervisor {
     }
 
     fn spawn(signer: &Path, store: File) -> io::Result<Self> {
-        if !process::getuid().is_root() || !process::geteuid().is_root() {
-            return Err(denied());
-        }
-        protected_directory(&store)?;
-        let (control, input) = pair()?;
-        let signer_store = store.try_clone()?;
-        let mut sandbox = Command::new("/usr/bin/bwrap");
-        sandbox
-            .env_clear()
-            .current_dir("/")
-            .stdin(input)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .args([
-                "--die-with-parent",
-                "--new-session",
-                "--unshare-all",
-                "--unshare-user",
-                "--uid",
-                "0",
-                "--gid",
-                "0",
-                "--cap-drop",
-                "ALL",
-                "--clearenv",
-                "--ro-bind",
-                "/usr/lib",
-                "/usr/lib",
-                "--symlink",
-                "usr/lib",
-                "/lib",
-                "--symlink",
-                "usr/lib",
-                "/lib64",
-                "--ro-bind",
-                "/etc/ld.so.cache",
-                "/etc/ld.so.cache",
-                "--ro-bind",
-            ])
-            .arg(signer)
-            .args(["/signer", "--ro-bind-fd"])
-            .arg(signer_store.as_raw_fd().to_string())
-            .args(["/key", "--chdir", "/key", "/signer"]);
-        sophia_linux_peer::inherit_one_fd_on_exec(&mut sandbox, signer_store.into())?;
+        let (signer, control) = sandbox::SignerProcess::spawn(signer, &store, None)?;
         let deadline = Instant::now() + Duration::from_millis(CHALLENGE_MSEC);
         Ok(Self {
-            signer: sandbox.spawn()?,
+            signer,
             store,
             control: Some(control),
             manager_return: None,
@@ -263,7 +216,7 @@ impl AssistantSupervisor {
         }
         // The external manager must hold the only copy so its close revokes access.
         let button_guard = config.button_lease_ms.map(|_| manager);
-        let status = self.signer.wait();
+        let status = self.signer.0.wait();
         drop(button_guard);
         let result = launcher.wait()?;
         ready?;
@@ -271,15 +224,6 @@ impl AssistantSupervisor {
             return Err(denied());
         }
         Ok(())
-    }
-}
-
-impl Drop for AssistantSupervisor {
-    fn drop(&mut self) {
-        if !matches!(self.signer.try_wait(), Ok(Some(_))) {
-            let _ = self.signer.kill();
-            let _ = self.signer.wait();
-        }
     }
 }
 

@@ -83,7 +83,17 @@ fn remote_as_desktop() {
         sleep(Duration::from_millis(1));
     }
     let mut scripting = LiveControlState::with_service(None);
-    scripting.remote = Some(Owner::new(startup, &launches, &local, wake.notifier()).unwrap());
+    scripting.remote = Some(
+        Owner::new(
+            startup,
+            &mut launches,
+            &local,
+            wake.notifier(),
+            None,
+            std::path::Path::new("/usr/bin/bwrap"),
+        )
+        .unwrap(),
+    );
     // Native output activation advances the epoch before the first review.
     scripting.interrupt_operator(crate::diagnostics::assistant::Stage::SeatChanged);
     let mut owner = scripting.remote.take().unwrap();
