@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "linux")]
 #[test]
 fn only_the_relay_forces_no_new_privileges() {
     let flag = |prepare: fn(&mut Command)| {
@@ -43,7 +44,7 @@ impl Marker {
         Self(path)
     }
     fn command(&self) -> Command {
-        let mut command = Command::new("/usr/bin/sh");
+        let mut command = Command::new("/bin/sh");
         command
             .args(["-c", "printf executed > \"$1\"", "exec-gate"])
             .arg(&self.0);
@@ -83,7 +84,9 @@ fn execution_waits_for_recorded_fork_identity_and_the_gate_is_single_use() {
     let pid = ready(&mut gate);
     assert!(!marker.0.exists(), "an unreleased child must not execute");
     assert!(matches!(receive.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    #[cfg(target_os = "linux")]
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    #[cfg(target_os = "linux")]
     assert!(
         stat.rsplit_once(')')
             .unwrap()

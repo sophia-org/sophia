@@ -99,3 +99,5 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 2026-12-23 Accept, remove or give an end date to each experimental Session build feature. +candidate +cleanup @planning id:t374 order:374 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t374)
 
 2026-12-23 Decide whether operator security and display-output planning should move out of the Session crate. +candidate +cleanup @planning id:t375 order:375 depends:t364 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t375)
+
+(B) 2026-12-23 Port sophia-9p and sophia-linux-peer to FreeBSD, refusing every operation FreeBSD cannot guarantee equally. +parallel +portability @development id:t376 order:376 [details](docs/notes/investigations/q7vb2xfp-port-the-socket-peer-and-9p-adapters-to-freebsd.md#t376)

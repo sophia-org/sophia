@@ -144,6 +144,8 @@ fn a_refilled_write_window_keeps_the_read_budget_and_neighbor_service() {
     let mut clients = Vec::new();
     for server in [&mut upload, &mut neighbor] {
         let (mut client, socket) = UnixStream::pair().unwrap();
+        // The unread writes below exceed FreeBSD's default 64 KiB buffer.
+        rustix::net::sockopt::set_socket_recv_buffer_size(&socket, 4 * MSIZE).unwrap();
         client
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
