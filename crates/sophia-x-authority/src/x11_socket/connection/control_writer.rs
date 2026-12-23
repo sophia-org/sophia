@@ -373,6 +373,7 @@ fn spawn_x11_control_writer(
                         geometry,
                         true,
                         Some(&map_transition),
+                        &[],
                         true,
                         &selections,
                         protocol_routing.as_ref(),
@@ -415,12 +416,12 @@ fn spawn_x11_control_writer(
                     let mut runtime =
                         lock_x11_control_runtime(&runtime, &control_runtime_pending)?;
                     let previous_geometry = runtime.window_geometry(namespace, window).ok();
-                    let geometry = match runtime.configure_window_from_engine(
+                    let (geometry, exposed) = match runtime.configure_window_from_engine(
                         namespace,
                         window,
                         geometry,
                     ) {
-                        Ok(geometry) => geometry,
+                        Ok(configured) => configured,
                         Err(error) => {
                             channels.send_ack_for(
                                 client,
@@ -493,6 +494,7 @@ fn spawn_x11_control_writer(
                             geometry,
                             false,
                             None,
+                            &exposed,
                             true,
                             &selections,
                             protocol_routing.as_ref(),

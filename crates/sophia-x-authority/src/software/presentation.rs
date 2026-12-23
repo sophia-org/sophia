@@ -82,7 +82,8 @@ impl XSoftwareBufferStore {
         let replace = self
             .presentations
             .get(&presentation)
-            .is_none_or(|buffer| buffer.size != desired_size);
+            .is_none_or(|buffer| buffer.size != desired_size)
+            || stacking.previous_offset != (0, 0);
         if replace {
             let previous = self.presentations.get(&presentation).cloned();
             let width = usize::try_from(desired_size.width).ok()?;
@@ -121,8 +122,8 @@ impl XSoftwareBufferStore {
                         width: previous.size.width,
                         height: previous.size.height,
                     },
-                    0,
-                    0,
+                    stacking.previous_offset.0,
+                    stacking.previous_offset.1,
                 );
             }
         }
@@ -352,6 +353,8 @@ pub struct XPresentStacking {
     pub source_clip: Option<Rect>,
     /// The viewable windows over the source, bottom to top.
     pub above: Vec<XPresentLayer>,
+    /// Where the previous frame's pixels go in this one, after a resize.
+    pub previous_offset: (i32, i32),
 }
 
 /// One window composed over the source.

@@ -16,6 +16,7 @@ fn x11_surface_geometry_records(
     geometry: Rect,
     admit: bool,
     map_transition: Option<&XCoreMapTransition>,
+    exposed: &[Rect],
     present_configure: bool,
     selections: &XCoreEventSelectionState,
     protocol_routing: Option<&XServerFrontendRouteRegistry>,
@@ -38,7 +39,7 @@ fn x11_surface_geometry_records(
                     transition.promoted_descendants.len().saturating_mul(2)
                 })
             } else {
-                1
+                1 + exposed.len()
             },
     );
     records.extend(
@@ -101,6 +102,19 @@ fn x11_surface_geometry_records(
                 width: crate::dispatch::clamp_u16(candidate_geometry.width),
                 height: crate::dispatch::clamp_u16(candidate_geometry.height),
                 count: 0,
+            });
+        }
+    }
+    if protocol_routing.is_some() || selections.selects(window, EXPOSURE_MASK) {
+        for (index, rect) in exposed.iter().enumerate() {
+            core_events.push(XClientEvent::Expose {
+                sequence: event_sequence,
+                window,
+                x: crate::dispatch::clamp_u16(rect.x),
+                y: crate::dispatch::clamp_u16(rect.y),
+                width: crate::dispatch::clamp_u16(rect.width),
+                height: crate::dispatch::clamp_u16(rect.height),
+                count: u16::try_from(exposed.len() - 1 - index).unwrap_or(u16::MAX),
             });
         }
     }

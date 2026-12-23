@@ -498,7 +498,8 @@ fn engine_geometry_control_updates_authority_geometry_without_consuming_client_g
                     height: 70,
                 },
             )
-            .unwrap(),
+            .unwrap()
+            .0,
         Rect {
             x: 19,
             y: 23,
