@@ -732,8 +732,9 @@ local takeover on one virtual output. The
 [managed VT switch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#remote-access-and-vt-return-2026-12-23)
 returned to the lock. Forced removal closed access and interrupted
 the login. Keep recovery open. The
-[ordinary desktop](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#normal-desktop-candidate-on-crunch-2026-12-23)
-excludes the private entry. Keep remote access disabled.
+[ordinary desktop](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#ordinary-login-on-crunch-2026-12-23)
+started on both heads on crunch. It excludes the private entry.
+Keep remote access disabled.
 It still needs an approved account and verification policy, physical
 privacy checks and recovery on the release hardware.
 

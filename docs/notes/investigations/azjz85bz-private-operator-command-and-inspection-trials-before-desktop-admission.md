@@ -27,9 +27,9 @@ was in that package. Keep the spent registration offline. The
 [supervised withdrawal check](#supervised-withdrawal-on-crunch-2026-12-23)
 covers the separate restart requirement.
 
-**Ordinary login.** The [normal package for crunch](#normal-desktop-candidate-on-crunch-2026-12-23)
-needs no operator enrollment, review keys or withdrawal exercise. Use
-the ordinary greeter entry. Leave the one-use entry spent.
+**Ordinary login.** The [installed desktop on crunch](#ordinary-login-on-crunch-2026-12-23)
+passed both installation and live checks on `5ad5884a3`. Use the
+ordinary greeter entry. Leave the one-use entry spent.
 
 **Remote access.** Keep it disabled. The [registered relay](#registered-relay-on-crunch-2026-12-23)
 now has a [private tty manager and two guest profiles](#locked-login-on-virtual-kms-2026-12-23).
@@ -134,9 +134,34 @@ came 50 ms after bounded completion. Cleanup and exit succeeded.
 The signature, package, host libraries, launch arguments and activation
 base passed the pre-install check. On crunch see
 `~/.local/state/t331/normal-t364-Y6Gj66il/RESUME.md`, manifest
-`27e881c0` and `trials/RESULTS.sha256` (`38495617`). Verify activation
-and the next live login separately. These guests cannot qualify the
-physical displays, direct GPU operation, power use or privacy.
+`27e881c0` and `trials/RESULTS.sha256` (`38495617`). These guests cannot
+qualify the physical displays, direct GPU operation, power use or privacy.
+
+### Ordinary login on crunch, 2026-12-23
+
+After activation, `verify-installed` verified the current release
+`niltempus-2262cad91e7bbfa6aaf1` and the previous release for rollback.
+Two `verify-live` reads of the same login matched the expected Session
+digest and running Sophia, Hagia, Lom and Bemenu executables. Startup
+committed both outputs with zero adjustments. The native heads were
+ready and independent. DP-2 and HDMI-A-2 were connected and enabled.
+The shell mapped 2560×1440 and 1920×1080. The bar negotiated direct
+GPU access. The bar and launcher each connected once. The unlock
+authenticator reported ready.
+
+Retired frames recorded after launcher startup increased from 348 to
+2,251. The later health sample showed zero discards and storage errors.
+The recorder suppressed 3,349 records under its per-event budget for
+`sophia_x_present_delivery`. These counts do not measure refresh rate.
+
+The pinned disposable agent separately returned a ready two-window
+snapshot, listed the requested command and stopped. The checking shell
+received neither live socket. The profile opts into host administration
+and leaves WM inspection disabled. No live action, screenshot or input
+was requested. This confirms ordinary startup only. Physical takeover,
+visible coverage and lock recovery still need separate evidence.
+See `~/.local/state/t331/t364-normal-live.fLJKY81g` on crunch
+(`SHA256SUMS` digest `fef1f1b9`).
 
 ### Separate render node checks
 
