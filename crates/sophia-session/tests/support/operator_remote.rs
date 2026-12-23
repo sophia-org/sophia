@@ -475,16 +475,18 @@ fn remote_holder_never_unlocks_the_console() {
                         }
                         _ => unreachable!(),
                     }
-                    assert!(
-                        remote
-                            .turn::<()>(&local, Some(changed), 5, |_| panic!("service after loss"))
-                            .is_err()
+                    let end = remote
+                        .turn::<()>(&local, Some(changed), 5, |_| panic!("service after loss"))
+                        .unwrap_err();
+                    assert_eq!(
+                        end.kind() == std::io::ErrorKind::TimedOut,
+                        case == "expired_active",
+                        "{case}: {end}"
                     );
-                    assert!(
-                        remote
-                            .turn(&lock, Some(cover), 5, DesktopControl::pump)
-                            .is_err()
-                    );
+                    let ended = remote
+                        .turn::<()>(&lock, Some(cover), 5, |_| panic!("service after stop"))
+                        .unwrap_err();
+                    assert_eq!(ended.kind(), std::io::ErrorKind::PermissionDenied);
                     if delegated {
                         assert_eq!(read::<1>(&mut wire).unwrap(), *b"X");
                     }

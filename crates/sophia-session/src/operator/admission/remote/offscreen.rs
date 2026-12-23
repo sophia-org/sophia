@@ -184,9 +184,7 @@ impl Offscreen<'_> {
             .attempt
             .turn(lock, cover, generation, None)
             .and_then(|_| {
-                if self.attempt.owner.seat.grants.controller().is_none() {
-                    return Err(denied());
-                }
+                self.attempt.owner.seat.grants.check_controller()?;
                 service(&mut self.control)
             });
         if result.is_err() {

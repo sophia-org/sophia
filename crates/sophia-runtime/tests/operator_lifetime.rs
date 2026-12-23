@@ -3,7 +3,8 @@
 #[path = "support/admin_files.rs"]
 mod support;
 use sophia_runtime::{
-    OperatorCommands, OperatorIdentity, OperatorPrincipal, OperatorProfile, inspection::*,
+    OperatorCommands, OperatorCustody, OperatorIdentity, OperatorInput, OperatorPrincipal,
+    OperatorProfile, inspection::*,
 };
 use std::os::fd::OwnedFd;
 use std::process::{Child, Command, Stdio};
@@ -61,6 +62,33 @@ fn inspection() -> InspectionService {
     let mut source = InspectionService::private().unwrap();
     source.fence(9, None).unwrap();
     source
+}
+
+#[test]
+fn only_a_live_input_lease_ends_by_expiry() {
+    use std::io::ErrorKind::{PermissionDenied, TimedOut};
+
+    let (process, pidfd) = child();
+    let expires = Instant::now() + Duration::from_millis(300);
+    let grant = || {
+        let (watch, peer) = UnixStream::pair().unwrap();
+        let custody = Arc::new(OperatorCustody::Relay(watch));
+        let input =
+            OperatorInput::bound(identity(), expires, pidfd.try_clone().unwrap(), custody).unwrap();
+        input.check_active().unwrap();
+        (input, peer)
+    };
+    let (live, _peer) = grant();
+    let (revoked, _peer2) = grant();
+    let (lost, relay) = grant();
+    revoked.revoke();
+    drop(relay);
+    std::thread::sleep(expires.saturating_duration_since(Instant::now()));
+    assert_eq!(live.check_active().unwrap_err().kind(), TimedOut);
+    assert_eq!(revoked.check_active().unwrap_err().kind(), PermissionDenied);
+    assert_eq!(lost.check_active().unwrap_err().kind(), PermissionDenied);
+    assert!(!live.active());
+    end(process);
 }
 
 #[test]

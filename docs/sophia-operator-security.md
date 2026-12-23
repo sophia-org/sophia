@@ -1069,10 +1069,13 @@ For an expiring grant use `--stop-during drag --expire` without
 disconnect or display loss. The local review, SSH operator and owner
 agree on 1500 ms for admission. This fits inside the pending motion's
 two-second result timeout. The owner leaves the acknowledged motion
-pending and continues taking turns. On the first turn at the deadline
-the relay must still be live, the holder must refuse service and the
-console must stay locked. Require both streams to close before the
-motion timeout, with no motion result and only the cleanup release in B.
+pending and continues taking turns. The relay must still be live
+going into the expiring turn. The owner can cross the deadline inside
+the holder check or the input lease check. Require an explicit timeout
+from that check while the service callback does no work. A generic
+refusal gives no evidence of expiry. Keep the console locked and
+require both streams to close before the motion timeout, with no
+motion result and only the cleanup release in B.
 The relay can close immediately when the streams end.
 
 For loss of the locked display during the same drag, add
@@ -2426,12 +2429,28 @@ and provision a new registration. The installer refuses replacement.
 Follow [desktop retirement](#desktop-retirement) even after an
 interrupted install that created both directories.
 
-Session starts directly with the protected configuration,
-display `:77`, native frame transactions and no trial applications or
-five-minute limit. Build the CLI with native session, experimental native
-frame transaction and readback support. Review both KDL files as public,
-root-owned snapshots. Disable host admin in the profile. Changes to user
-startup scripts or settings do not update those snapshots.
+Session starts directly with the protected configuration and display
+`:77`. The desktop installer selects native frame transactions. The
+crunch profile's direct GPU bar also needs native frame readback.
+For that profile build the CLI and helpers in the same Cargo slot
+used to package the desktop (for example, in `cargo-slot sophia bash`).
+
+```sh
+cargo build --offline --locked -p sophia-cli -p sophia-factotum -p sophia-factotum-pam \
+  --features sophia-cli/native-session,sophia-cli/experimental-native-frame-transaction,sophia-cli/experimental-native-frame-readback
+```
+
+Leave `operator-trial` disabled. Run
+[`check.py`](../tools/assistant_login/check.py) on the resulting
+`login.zip` before staging. The check validates the actual arguments
+with the packaged CLI inside a private filesystem. Run the packager
+as the intended account where the protected WM and its ancestors
+appear as owned by root.
+
+The ordinary desktop entry adds no trial applications or five-minute
+limit. Review both KDL files as public, root-owned snapshots. Disable
+host admin in the profile. Changes to user startup scripts or settings
+do not update those snapshots.
 
 By default the built-in requester performs one named WM command.
 For an independently reviewed [registered Assistant](#registered-assistant-startup),

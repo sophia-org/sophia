@@ -133,7 +133,14 @@ impl Lease {
 
     /// Process exit and display loss latch like an explicit revocation.
     pub fn live(&self) -> Option<MutexGuard<'_, bool>> {
-        let mut active = self.active.lock().ok()?;
+        self.check().ok()
+    }
+
+    fn check(&self) -> io::Result<MutexGuard<'_, bool>> {
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| io::ErrorKind::PermissionDenied)?;
         if *active
             && (self.child.as_ref().is_some_and(signalled)
                 || self
@@ -145,7 +152,13 @@ impl Lease {
         {
             *active = false;
         }
-        (*active && Instant::now() < self.deadline).then_some(active)
+        if !*active {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if Instant::now() >= self.deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(active)
     }
 
     pub fn end(&self) {
@@ -193,7 +206,12 @@ impl OperatorInput {
     }
 
     pub fn active(&self) -> bool {
-        self.0.live().is_some()
+        self.check_active().is_ok()
+    }
+
+    /// Report expiry only when the holder, display and custody are still live.
+    pub fn check_active(&self) -> io::Result<()> {
+        self.0.check().map(drop)
     }
 
     pub fn with_live(&self, action: &mut dyn FnMut()) {

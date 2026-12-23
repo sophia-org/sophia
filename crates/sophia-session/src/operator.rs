@@ -72,13 +72,16 @@ struct Active {
 }
 
 impl Active {
-    fn live(&self) -> bool {
-        self.input.as_ref().is_none_or(|input| input.active())
-            && self.commands.as_ref().is_none_or(OperatorCommands::active)
-            && self
-                .inspection
-                .as_ref()
-                .is_none_or(OperatorInspection::active)
+    fn check(&self) -> io::Result<()> {
+        if let Some(input) = &self.input {
+            input.check_active()?;
+        }
+        if self.commands.as_ref().is_some_and(|c| !c.active())
+            || self.inspection.as_ref().is_some_and(|i| !i.active())
+        {
+            return Err(denied());
+        }
+        Ok(())
     }
 }
 
@@ -294,11 +297,9 @@ impl OperatorSeat {
     /// The owner calls this on every security or catalog transition,
     /// before processing any further desktop work.
     pub fn observe(&mut self, lock: &SessionLockState, generation: u64) {
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|a| lock.holds_input() || a.catalog_generation != generation || !a.live())
-        {
+        if self.active.as_ref().is_some_and(|a| {
+            lock.holds_input() || a.catalog_generation != generation || a.check().is_err()
+        }) {
             self.interrupt();
         }
     }
@@ -319,8 +320,13 @@ impl OperatorSeat {
     }
 
     pub fn controller(&self) -> Option<OperatorIdentity> {
-        let active = self.active.as_ref()?;
-        active.live().then_some(active.identity)
+        self.check_controller().ok()
+    }
+
+    fn check_controller(&self) -> io::Result<OperatorIdentity> {
+        let active = self.active.as_ref().ok_or_else(denied)?;
+        active.check()?;
+        Ok(active.identity)
     }
 
     /// An explicit stop also withdraws standing consent for this controller.

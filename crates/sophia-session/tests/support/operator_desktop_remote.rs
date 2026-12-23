@@ -643,13 +643,19 @@ impl Active {
             let result = self
                 .holder
                 .turn(ctx.lock, Some(cover), generation, |_| Ok(()));
-            if result.is_ok() {
+            let after = Instant::now();
+            let Err(error) = result else {
                 require(before < deadline, "remote service survived expiry")?;
                 return Ok(());
-            }
-            require(before >= deadline, "remote holder failed before expiry")?;
+            };
+            // The turn can cross the deadline at either the holder or the input
+            // lease. An unrelated refusal is never evidence of expiry.
             require(
-                Instant::now() < deadline + Duration::from_millis(2000 - EXPIRY_MS),
+                error.kind() == std::io::ErrorKind::TimedOut && after >= deadline,
+                "remote holder ended without lease expiry",
+            )?;
+            require(
+                after < deadline + Duration::from_millis(2000 - EXPIRY_MS),
                 "remote closure could be a motion timeout",
             )?;
             self.expired = true;

@@ -452,7 +452,6 @@ impl Attempt<'_> {
         if *lock != self.lock
             || cover != Some(self.cover)
             || generation != owner.enrollment.policy.commands.generation
-            || now >= self.deadline
             || !owner.seat.ingress.is_open()
             || !self.peer.live(&owner.seat.ingress)
             || owner
@@ -462,6 +461,14 @@ impl Attempt<'_> {
             || remaining(owner.enrollment.policy.expires_unix).is_err()
         {
             return Err(denied());
+        }
+        if now >= self.deadline {
+            // Only the owner of an authenticated holder needs the expiry reason.
+            return Err(if matches!(self.phase, Phase::Holder(_)) {
+                io::ErrorKind::TimedOut.into()
+            } else {
+                denied()
+            });
         }
         owner.pam.poll(now).map_err(|_| denied())?;
         if let Some(reply) = reply {

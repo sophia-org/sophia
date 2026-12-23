@@ -1040,6 +1040,35 @@ presentation and local lock input with no remote peer, provider or
 grant. The separate disposable trial covers withdrawal of actual
 remote authority on simulated heads. Physical takeover remains open.
 
+## Expiry at a turn boundary on crunch, 2026-12-23
+
+The first release pass at `406b9d040` passed 25 installed rights cases,
+46 SDK cases, 33 enrollment assertions and 11 of 12 locked cases.
+The Rust drag on expiry reported an early refusal. Window B received
+the cleanup release and Session shut down cleanly. The log cannot
+identify which check denied that turn. Preserve the first result in
+`t364-step7-matrix-YZoHdd/locked/rs-expire.log` under
+`~/.local/state/t331/`. The enrollment record is
+`t364-step7-enroll-Eo0Vi0/run.txt`.
+
+The checker sampled the clock before the relay and holder checks.
+A private source overlay delayed that turn across the deadline.
+It reproduced the failure with the original check. The decision
+now carries the timeout from the [authenticated holder](../../../crates/sophia-session/src/operator/admission/remote.rs)
+or [input lease](../../../crates/sophia-runtime/src/control/operator.rs).
+The idle trial callback cannot supply its own timeout. A successful
+turn must still begin before expiry. A refused one must end within
+500 ms after the lease deadline and before the pending motion can
+time out. No deadline changed.
+
+Separate delayed builds crossed the deadline at each check. Both
+passed with only the reserved release at B. The lifetime test also
+confirmed that earlier revocation and relay loss remain refusals at
+the deadline. See `before-crossing.log`, `after-crossing.log`,
+`input-crossing.log` and `expiry-check.log` under
+`~/.local/state/t331/t364-integration.UJTHTF86/`. Use unmodified
+builds for the release results.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)
