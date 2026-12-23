@@ -478,30 +478,28 @@ cargo-slot sophia python3 tools/check_operator_desktop.py \
   --wm "$wm" --layout "$layout" "$previous" "$next"
 ```
 
-Building needs the offline Rust dependencies, a C compiler and Xlib.
-The X11 editor also uses OpenSSL libcrypto to check its final state.
-To run outside the checkout, install the following programs together
-in a private directory. Use a single Cargo slot for the builds and
-installation. From the checkout, run `cargo-slot sophia bash` and then
+The checkout builds the [disposable agent kit](agent-context.md#comparing-an-installation-with-the-checkout)
+in a private directory and removes it after the check. Building needs
+the offline Rust dependencies, GNU install, a C compiler, Xlib and
+OpenSSL libcrypto. Keep a kit for several runs with the following command.
+Use a new directory in a trusted location.
+
+```sh
+dir=$(mktemp -d)/kit
+cargo-slot sophia cargo xtask agent-kit --build "$dir"
+```
+
+That kit has the ordinary CLI and Factotum programs, the trial host,
+agent, native editor, X11 witnesses and Python launchers. Only the
+separate SDK checks need the additional peer programs below. Use
+`cargo-slot sophia bash` in the checkout with `dir` exported for these steps.
 
 ```sh
 set -eu
-dir=$(mktemp -d)
-cargo build --offline --locked --features sophia-cli/native-session \
-  -p sophia-cli -p sophia-factotum -p sophia-factotum-pam
-cargo build --offline --locked -p sophia-session --features operator-trial --bin sophia-operator-trial
 cargo build --offline --locked -p sophia-session --features operator-trial \
-  --example sophia-operator-agent --example sophia-operator-native \
   --example sophia-desktop-peer --example sophia-semantic-peer
 d="$CARGO_TARGET_DIR/debug"
-install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-trial} \
-  "$d"/examples/sophia-operator-{agent,native} \
-  tools/{check_operator_desktop,disposable_agent,operator_enrollment}.py "$dir/"
 install -m755 "$d"/examples/sophia-{desktop,semantic}-peer "$dir/"
-cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_frame.c -lX11 -o "$dir/sophia-operator-frame"
-cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_launch.c -lX11 -o "$dir/sophia-operator-launch"
-cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"
-cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_window.c -lX11 -lcrypto -o "$dir/sophia-operator-window"
 sdk=vendor/c-desktop-sdk/source
 objects=$(mktemp -d)
 make -C "$sdk" BUILD="$objects" "$objects/libsophia-9p.a"

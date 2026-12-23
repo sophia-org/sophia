@@ -41,7 +41,7 @@ or continue with checkout tests. Keep host control and personal grants off.
 
 | What changed | How to check it |
 | --- | --- |
-| Sophia itself | Run a focused test from this checkout. For a focus change, run the [desktop check](sophia-operator-security.md#disposable-desktop-check) without `--installed` to build from source. For other requests, follow its private kit recipe and run that kit's `disposable_agent.py`. Keep the shared launcher intact. |
+| Sophia itself | Run a focused test from this checkout. Use [agent-kit](#comparing-an-installation-with-the-checkout) to run one probe on both builds. Keep the shared launcher intact. |
 | WM behavior | Use [one WM session](sophia-operator-security.md#reusing-the-disposable-desktop). List the approved commands, inspect, invoke once if permitted, wait for a change and stop. Compare focus and the independent X11 focus history. |
 | An X11 app | Build outside the desktop. Use [one trusted app](sophia-operator-security.md#inspecting-an-x11-application-before-acting) with synthetic data. Inspect its geometry, choose a local point, act and check the resulting pixels. Capture covers the whole disposable output. |
 | 9P scripts | Run `cargo-slot sophia cargo test --offline -p sophia-runtime --test scripting_clients` with private test services. The [Python and Go clients](../examples/scripting/README.md) use host sockets for event watches. The agent returns snapshots over JSON and keeps its granted streams private. |
@@ -59,13 +59,39 @@ Require both replies and a final `stopped=true` with exit 0. Checkout builds
 support `{"op":"wait"}` after `inspect` in a WM session. Check `--help`
 first. Older kits including `475ace968` need another `inspect` instead.
 Use the new snapshot on `changed` or `gap`. A `timeout` leaves the same
-cursor in place. An interrupted
-action may already have taken effect. Never replay it automatically.
+cursor in place. An interrupted action may already have taken effect.
+Never replay it automatically.
 Record the build, grants, observation and exit status. Keep images and raw
 input out of evidence. After an edit, rebuild the changed component and
 repeat the same steps with the same layout and test data on a fresh desktop.
 Synthetic input and software frames cannot establish physical behavior.
 Record any remaining human observation for release acceptance.
+
+### Comparing an installation with the checkout
+
+On crunch, read the short launcher with `cat "$agent"`. Take `kit` from
+the directory containing its `disposable_agent.py`, and `wm` and `layout`
+from its arguments. Verify the installation as above. In Bash, run
+
+```sh
+export SOPHIA_OPERATOR_WM="$wm" SOPHIA_OPERATOR_LAYOUT="$layout"
+cargo-slot sophia cargo xtask agent-kit --compare "$kit" -- sh -ec '
+  echo "{\"op\":\"inspect\"}" |
+    "$SOPHIA_OPERATOR_KIT/disposable_agent.py" --allow inspect \
+      --wm "$SOPHIA_OPERATOR_WM" --layout "$SOPHIA_OPERATOR_LAYOUT"
+'
+```
+
+The same check runs once per build on fresh desktops, installed first.
+Omit `--compare "$kit"` for the checkout alone. To use your own probe,
+replace everything after `--` with its program and arguments. The probe
+runs on the host, with no stdin. It must be trusted. It selects the
+launcher from `SOPHIA_OPERATOR_KIT` and can label its observations with
+`SOPHIA_OPERATOR_BUILD` (`installed` or `checkout`). Keep grants, input
+and test data identical. The command reports each exit and fails if
+either probe fails. Each probe has 180 seconds. The temporary kit is
+removed afterwards. To keep a [private kit](sophia-operator-security.md#disposable-desktop-check)
+for several experiments, use `agent-kit --build NEW_DIR`.
 
 ## Retrieve only the needed section
 

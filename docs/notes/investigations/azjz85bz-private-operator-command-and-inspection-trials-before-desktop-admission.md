@@ -17,6 +17,8 @@ with scripted consent. Keep build and edit outside the desktop.
 Use synthetic data. The outer programs trust the same Unix account.
 The checkout adds [bounded waits](#waiting-for-a-wm-change-on-crunch-2026-12-23)
 on the granted inspection stream. The installed build still needs repeated inspection.
+Use [agent-kit](../../agent-context.md#comparing-an-installation-with-the-checkout)
+to run one probe against both versions.
 
 **Personal access.** The protected [desktop login](#attended-desktop-login-on-crunch-2026-12-22)
 reached the seat. After [Scroll Lock](#scroll-lock-recovery-on-crunch-2026-12-22)
@@ -52,6 +54,26 @@ passed on `475ace968`. Keep [t364](../plans/jsschoen-converge-public-roles-on-on
 open for the [seat observations](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and a protected remote entry with real human verification. No ordinary
 desktop login enables remote access.
+
+## Comparing disposable builds on crunch, 2026-12-23
+
+The installed `475ace968` kit and a checkout build at `6ea0f5088`
+with the kit changes each ran the same probe. The WM hash began
+`f353547a` and the layout was `scroller`. Each run listed one allowed
+command, inspected, moved focus once, inspected again and stopped.
+Both recorded sequence 10 then 11 and X11 focus A, B, A. The checkout
+also passed the wait and renewal check below. The ordinary desktop
+checker built a private kit and verified focus A, B, A, B. Neither run
+touched a personal session.
+
+Under `~/.local/state/t331/t370-forward.iLIcQMpu`, see `pair.py` and
+`agent-kit1.log` for the probes and build hashes. The documented
+read-only comparison found two ready scenes. An existing directory
+survived a refused build and the temporary kit was removed after a
+failed probe. The first layout check flagged printing and test placement
+in xtask. After moving the output to the CLI and the test attribute
+to the test file, layout, Clippy and formatting passed. See
+`agent-doc-test.log` and `agent-doc-recheck.log`.
 
 ## Waiting for a WM change on crunch, 2026-12-23
 

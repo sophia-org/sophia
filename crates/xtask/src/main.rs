@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 mod admin_file_performance;
+mod agent_kit;
 mod broker_socket_bytes;
 mod c_desktop_sdk;
 mod capture_grant_probe;
@@ -46,6 +47,9 @@ fn main() -> std::process::ExitCode {
 
 fn run(arguments: &[String]) -> Result<(), String> {
     match arguments.first().map(String::as_str) {
+        Some("agent-kit") => agent_kit::run(&workspace_root()?, &arguments[1..], |line| {
+            eprintln!("{line}")
+        }),
         Some("output-status-probe") => {
             capture_grant_probe::observe_output(&arguments[1..], |event| eprintln!("{event}"))
                 .map_err(|error| error.to_string())
@@ -277,6 +281,11 @@ fn print_lines(lines: Vec<String>) {
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
+
+  agent-kit [--compare INSTALLED] -- PROGRAM [ARG ...]
+      Run one disposable probe against a private checkout build, optionally after an installed baseline.
+  agent-kit --build NEW_DIR
+      Keep a private kit for several disposable probes.
 
   output-status-probe SECONDS
       Observe bounded output availability for 1..=180 seconds through an admitted recipe.

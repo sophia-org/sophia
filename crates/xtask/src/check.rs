@@ -500,7 +500,7 @@ fn clippy(repo: &Path) -> Result<(), String> {
     }
 }
 
-fn command(repo: &Path, program: &str, arguments: &[&str]) -> Result<(), String> {
+pub(crate) fn command(repo: &Path, program: &str, arguments: &[&str]) -> Result<(), String> {
     let status = Command::new(program)
         .current_dir(repo)
         .args(arguments)

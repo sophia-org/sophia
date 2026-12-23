@@ -423,16 +423,6 @@ def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False, di
     return True
 
 
-def build_session():
-    subprocess.run(
-        ["cargo", "build", "--offline", "--locked", "--features", "sophia-cli/native-session",
-         "-p", "sophia-cli", "-p", "sophia-factotum", "-p", "sophia-factotum-pam"], check=True,
-    )
-    for kind, target in (("--bin", "sophia-operator-trial"), ("--example", "sophia-operator-agent")):
-        subprocess.run(["cargo", "build", "--offline", "--locked", "-p", "sophia-session",
-                        "--features", "operator-trial", kind, target], check=True)
-
-
 def remote_policy(probe):
     service = probe / "sophia-remote"
     service.write_text("auth required pam_permit.so\naccount required pam_permit.so\n")
@@ -460,25 +450,14 @@ def run(probe, args, bridge=None):
     # The launch trial starts the frame witness as the frame trials do.
     confined = frames or desktop or launch or capture
     witness = "frame" if confined else "window" if window else "focus"
-    if args.installed:
-        build = args.installed.resolve()
-        agent = build / "sophia-operator-agent"
-        workload = args.native_peer or args.workload or build / f"sophia-operator-{witness}"
-        proof = build / "sophia-operator-launch"
-    else:
-        build_session()
-        build = Path(os.environ["CARGO_TARGET_DIR"]) / "debug"
-        agent = build / "examples/sophia-operator-agent"
-        workload = args.native_peer or args.workload or probe / "windows"
-        proof = probe / "launch-proof"
+    build = args.installed.resolve() if args.installed else probe / "kit"
+    if not args.installed:
+        subprocess.run(["cargo", "xtask", "agent-kit", "--build", build],
+                       env=dict(os.environ, CARGO_NET_OFFLINE="true"), check=True)
+    agent = build / "sophia-operator-agent"
+    workload = args.native_peer or args.workload or build / f"sophia-operator-{witness}"
+    proof = build / "sophia-operator-launch"
     host = build / "sophia-operator-trial"
-    if not args.workload and not args.installed and not native:
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        f"tools/probes/operator_{witness}.c", "-lX11",
-                        *(["-lcrypto"] if witness == "window" else []), "-o", workload], check=True)
-    if launch and not args.installed:
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        "tools/probes/operator_launch.c", "-lX11", "-o", proof], check=True)
     for path in (host, agent, workload, build / "sophia", build / "sophia-factotum",
                  build / "sophia-factotum-pam") + ((proof,) if launch else ()):
         if not path.is_file() or not os.access(path, os.X_OK):
