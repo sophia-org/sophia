@@ -1426,10 +1426,18 @@ leaves the new request queued for its own instruction.
 
 For the [one-login check](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check),
 add `--attended-check` to the desktop kit with `--focus-agent`,
-`--inspection`, one command and `--while-unlocked`. The installer sets a
-five-minute Session runtime limit and passes `--assistant-status` after
-`--assistant-scroll-lock` in the private startup arguments. Ordinary
-login and other kits leave this off.
+`--inspection`, one command and `--while-unlocked`. The installer limits
+Session to five minutes and starts the private argument list with
+`--assistant-f9` and `--assistant-status`. Only this kit reserves plain
+F9 (Linux 67) on the selected keyboard. Scroll Lock passes through.
+F12 still confirms and Pause still stops the Assistant.
+
+Check that the selected keyboard advertises F9, F12 and Pause before
+the login. A tap of plain F9 is consumed even if it is too short.
+Shift, Control, Alt or Super on any keyboard on the seat leaves F9
+available for shortcuts, including Ctrl+Alt+F9 for terminal 9. Session
+also leaves F9 alone if modifier state is unknown or a modifier changed
+earlier in the input batch. A release follows the route of its press.
 
 The unprivileged Session creates a new mode 0600 file at
 `/run/user/UID/sophia-assistant-PID.status`. Use only the current

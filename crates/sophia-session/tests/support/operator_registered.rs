@@ -326,7 +326,7 @@ fn missed_reviews(
         let mut display = TrialDisplay::new();
         if matches!(case, BeforeProof) && credential.is_none() {
             // The owner keeps servicing the seat between separate input batches.
-            owner::review::hold_key(seat, 70, |seat| {
+            owner::review::hold_key(seat, 67, |seat| {
                 let until = Instant::now() + Duration::from_secs(2);
                 while Instant::now() < until {
                     seat.observe(lock, catalog.generation);
@@ -339,7 +339,7 @@ fn missed_reviews(
                 }
             });
         } else {
-            owner::review::local_key(seat, 70);
+            owner::review::local_key(seat, 67);
         }
         let deadline = Instant::now() + Duration::from_secs(3);
         while !seat.reviewing_locally() {
@@ -479,14 +479,20 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
         assert!(!seat.needs_notice() && !seat.admission_pending());
         assert!(seat.try_request(&lock, catalog.generation).is_none());
     }
+    let focus = std::env::var("TEST_FOCUS").as_deref() == Ok("1");
     let request_key = if action {
-        seat.use_scroll_lock().unwrap();
+        let key = if focus {
+            RequestKey::F9
+        } else {
+            RequestKey::ScrollLock
+        };
+        seat.set_request_key(key).unwrap();
         owner::review::check_button_routing(&mut seat, false);
-        70
+        key as u32
     } else {
         0x247
     };
-    let inspection = (std::env::var("TEST_FOCUS").as_deref() == Ok("1")).then(|| {
+    let inspection = focus.then(|| {
         let mut service = sophia_runtime::inspection::InspectionService::private().unwrap();
         service.fence(9, None).unwrap();
         publish_focus(&service, 0);

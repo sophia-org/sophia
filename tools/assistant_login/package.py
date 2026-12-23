@@ -26,7 +26,7 @@ def main():
     client.add_argument("--agent", type=Path, help="protected executable implementing the private Assistant protocol")
     parser.add_argument("--while-unlocked", action="store_true", help="request standing consent during local enrollment")
     parser.add_argument("--attended-check", action="store_true",
-                        help="limit the focus trial to five minutes and record private approval stages")
+                        help="use plain F9 for the five-minute focus trial and record private approval stages")
     args = parser.parse_args()
     if args.attended_check and not (args.focus_agent and args.while_unlocked):
         parser.error("the attended check requires the focus agent and standing consent")

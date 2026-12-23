@@ -378,10 +378,11 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     context: PhysicalInputRoutingContext<'_>,
 ) -> Result<PhysicalInputRouteReport, Box<dyn std::error::Error>> {
     let mut events = poller.poll_ready()?;
-    preempt_operator(
+    preempt_operator_batch(
         context.control.operator.as_mut(),
         &mut context.control.operator_keys,
         &mut events,
+        context.shortcuts.as_deref().filter(|_| context.session_lock.is_none()),
     );
     if context.session_lock.is_some() && let Some(operator) = context.control.operator.as_mut() {
         operator.cancel_button(crate::diagnostics::assistant::Stage::SeatChanged);
@@ -498,33 +499,57 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     )
 }
 
-/// Only the local poller enters here. Stop wins over motion in the same
-/// batch. Match releases by device even after the owner has gone away.
+#[cfg(any(test, feature = "operator-trial"))]
 pub(crate) fn preempt_operator(
-    mut operator: Option<&mut crate::operator::AuthenticatedSeat>,
+    operator: Option<&mut crate::operator::AuthenticatedSeat>,
     held: &mut std::collections::BTreeSet<(DeviceId, u32)>,
     events: &mut Vec<sophia_protocol::InputEventPacket>,
 ) {
+    preempt_operator_batch(operator, held, events, None);
+}
+
+/// Only the local poller enters here. Stop wins over motion in the same
+/// batch. Match releases by device even after the owner has gone away.
+fn preempt_operator_batch(
+    mut operator: Option<&mut crate::operator::AuthenticatedSeat>,
+    held: &mut std::collections::BTreeSet<(DeviceId, u32)>,
+    events: &mut Vec<sophia_protocol::InputEventPacket>,
+    shortcuts: Option<&WmShortcutRouter>,
+) {
+    use crate::operator::RequestKey;
     use sophia_protocol::InputEventKind;
     const KEY_PAUSE: u32 = 119;
     const KEY_F12: u32 = 88;
-    const KEY_ASSISTANT: u32 = 0x247;
-    const KEY_SCROLLLOCK: u32 = 70;
+    const KEY_ASSISTANT: u32 = RequestKey::Assistant as u32;
+    const KEY_SCROLLLOCK: u32 = RequestKey::ScrollLock as u32;
+    const KEY_F9: u32 = RequestKey::F9 as u32;
     if events.is_empty() || (operator.is_none() && held.is_empty()) {
         return;
     }
     // Only a trusted keyboard's complete review gesture can leave a
     // pending attempt intact. Pause still wins anywhere in this batch.
     let mut interrupted = false;
+    let mut modifier_seen = false;
     let mut reason = crate::diagnostics::assistant::Stage::InputInterrupted;
     events.retain(|event| match event.kind {
-        InputEventKind::Key { keycode: keycode @ (KEY_ASSISTANT | KEY_SCROLLLOCK), pressed } => {
+        InputEventKind::Key { keycode, .. } if sophia_engine::is_modifier_keycode(keycode) => {
+            // The router has only seen earlier batches. Leave possible chords, including VT switches, alone.
+            modifier_seen = true;
+            true
+        }
+        InputEventKind::Key { keycode: keycode @ (KEY_ASSISTANT | KEY_SCROLLLOCK | KEY_F9), pressed } => {
             let key = (event.device, keycode);
-            let selected = operator.as_ref().is_some_and(|seat| {
-                seat.owns_button(event.seat, event.device)
-                    && seat.uses_scroll_lock() == (keycode == KEY_SCROLLLOCK)
-            });
+            let selected = operator.as_ref()
+                .and_then(|seat| seat.request_key(event.seat, event.device))
+                .is_some_and(|request| request as u32 == keycode);
             if pressed && selected {
+                if keycode == KEY_F9 && !held.contains(&key)
+                    && (modifier_seen || shortcuts.is_none_or(|router| {
+                        router.seat_uncertain(event.seat) || router.modifier_mask(event.seat).bits != 0
+                    }))
+                {
+                    return true;
+                }
                 interrupted |= !held.is_empty();
                 interrupted |= !held.insert(key);
             } else if !held.remove(&key) {
@@ -573,10 +598,7 @@ pub(crate) fn preempt_operator(
             true
         }
         InputEventKind::DeviceRemoved => {
-            held.remove(&(event.device, KEY_PAUSE));
-            held.remove(&(event.device, KEY_F12));
-            held.remove(&(event.device, KEY_ASSISTANT));
-            held.remove(&(event.device, KEY_SCROLLLOCK));
+            held.retain(|(device, _)| *device != event.device);
             if let Some(seat) = operator.as_mut() {
                 seat.owner_device_removed(event.device);
             }

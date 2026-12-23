@@ -4,7 +4,7 @@ use super::*;
 use crate::diagnostics::assistant::Recorder;
 
 pub(in crate::operator::admission) struct Button {
-    scroll_lock: bool,
+    key: RequestKey,
     state: State,
     status: Option<Recorder>,
 }
@@ -20,7 +20,7 @@ enum State {
 impl AuthenticatedSeat {
     pub(in crate::operator::admission) fn enable_button(&mut self) {
         self.button = Some(Button {
-            scroll_lock: false,
+            key: RequestKey::Assistant,
             state: State::Idle,
             status: None,
         });
@@ -37,19 +37,14 @@ impl AuthenticatedSeat {
         }
     }
 
-    pub(crate) fn use_scroll_lock(&mut self) -> io::Result<()> {
-        self.button.as_mut().ok_or_else(denied)?.scroll_lock = true;
+    pub(crate) fn set_request_key(&mut self, key: RequestKey) -> io::Result<()> {
+        self.button.as_mut().ok_or_else(denied)?.key = key;
         Ok(())
     }
 
-    pub(crate) fn uses_scroll_lock(&self) -> bool {
-        self.button
-            .as_ref()
-            .is_some_and(|button| button.scroll_lock)
-    }
-
-    pub(crate) fn owns_button(&self, seat: SeatId, device: DeviceId) -> bool {
-        self.button.is_some() && self.owner_keyboard(seat, device)
+    pub(crate) fn request_key(&self, seat: SeatId, device: DeviceId) -> Option<RequestKey> {
+        let key = self.button.as_ref()?.key;
+        self.owner_keyboard(seat, device).then_some(key)
     }
 
     pub(crate) fn assistant_key(

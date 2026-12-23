@@ -59,6 +59,14 @@ const MAX_ENROLLED: usize = 16;
 const MAX_RETIRED: usize = 256;
 const MAX_TRANSPORTS: usize = 4096;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum RequestKey {
+    Assistant = 0x247,
+    ScrollLock = 70,
+    F9 = 67,
+}
+
 enum Origin {
     /// Live registration selected by Session, never by the child.
     Protected(WorkerAuthority),

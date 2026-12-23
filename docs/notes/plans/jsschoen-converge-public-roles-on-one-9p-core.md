@@ -776,8 +776,10 @@ Skip the login unless agents can verify request receipt, review outcome,
 coverage of both displays and grant status independently of the visible
 prompt. Record no keystrokes or desktop content.
 
-Start with two columns and focus on the right. Each request is a
-two-second Scroll Lock hold and release. Avoid other input during review.
+Verify the selected keyboard advertises F9, F12 and Pause. Start with
+two columns and focus on the right. For each request hold plain F9
+for two seconds and release it. Keep the pointer still and avoid
+other input from the start of the hold through review.
 
 1. Require the enrollment review on both screens within five seconds
    of release. Let it expire once (about 30 seconds). Focus must stay put.

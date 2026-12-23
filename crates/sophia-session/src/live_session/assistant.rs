@@ -4,7 +4,7 @@ use crate::diagnostics::assistant::{Recorder, record_login};
 use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, WorkerAuthority};
 use crate::operator::{
     AssistantProgram, AuthenticatedSeat, Desktop, EnrollmentSource, Indicator, OwnerEvent,
-    SessionHandoff,
+    RequestKey, SessionHandoff,
 };
 use crate::session_lock::SessionLockState;
 use sophia_backend_live::PresentedSessionNotice;
@@ -20,14 +20,19 @@ type ResultBox<T> = Result<T, Box<dyn std::error::Error>>;
 /// Only a trusted startup process may supply the handoff and launch arguments.
 /// No host listener, operator command or environment switch can enter here.
 pub fn run_assistant_session(args: &[String], handoff: SessionHandoff) -> ResultBox<()> {
-    let scroll_lock = args
-        .first()
-        .is_some_and(|arg| arg == "--assistant-scroll-lock");
-    let args = &args[usize::from(scroll_lock)..];
+    let (request_key, args) = match args {
+        [key, rest @ ..] if key == "--assistant-scroll-lock" => {
+            (Some(RequestKey::ScrollLock), rest)
+        }
+        [key, status, ..] if key == "--assistant-f9" && status == "--assistant-status" => {
+            (Some(RequestKey::F9), &args[1..])
+        }
+        _ => (None, args),
+    };
     let run = |args: &[String], status| {
         let mut stage = crate::diagnostics::SessionRunStage::Startup;
         let host = PersonalHost {
-            scroll_lock,
+            request_key,
             status,
             handoff: Some(handoff),
             agent: None,
@@ -52,7 +57,7 @@ pub fn run_assistant_session(args: &[String], handoff: SessionHandoff) -> Result
 }
 
 struct PersonalHost {
-    scroll_lock: bool,
+    request_key: Option<RequestKey>,
     status: Option<Recorder>,
     handoff: Option<SessionHandoff>,
     agent: Option<Agent>,
@@ -87,8 +92,8 @@ impl OperatorHost for PersonalHost {
             wake,
             bubblewrap,
         )?;
-        if self.scroll_lock {
-            seat.use_scroll_lock()?;
+        if let Some(key) = self.request_key {
+            seat.set_request_key(key)?;
         }
         if let Some(status) = self.status.take() {
             seat.record_assistant(status)?;

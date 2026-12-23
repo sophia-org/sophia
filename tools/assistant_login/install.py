@@ -99,7 +99,8 @@ def install(kit, keyboard):
         write(program, kit.read(program.name), 0o755)
     env = dict(HOME=pw.pw_dir, PATH="/usr/bin:/bin", LANG="C.UTF-8",
                XDG_RUNTIME_DIR=f"/run/user/{pw.pw_uid}", SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")
-    args = ["--assistant-scroll-lock", "--session-mode=normal", "--native-scanout",
+    request_key = "--assistant-f9" if spec.get("attended") else "--assistant-scroll-lock"
+    args = [request_key, "--session-mode=normal", "--native-scanout",
             "--input-seat=seat0", f"--desktop-profile={base}/desktop.kdl",
             "--wm-interface=sophia_wm_v1", "--wm-transport=9p2000.L", f"--wm-process={wm}",
             f"--factotum-agent={base}/sophia-factotum", f"--factotum-pam-helper={base}/sophia-factotum-pam"]

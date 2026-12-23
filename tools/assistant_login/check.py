@@ -83,7 +83,7 @@ def check():
         assert selection["inspection"] and len(selection["commands"]) == 1
         assert profile["program"] == str(root / "sophia-assistant-focus")
         assert bytes(profile["sha256"]) == hashlib.sha256(kit.read("sophia-assistant-focus")).digest()
-    assert profile["args"][0] == "--assistant-scroll-lock"
+    assert profile["args"][0] == ("--assistant-f9" if spec.get("attended") else "--assistant-scroll-lock")
     session_args = profile["args"][1:]
     if spec.get("attended"):
         assert desktop and spec["focus"] and spec["standing"]

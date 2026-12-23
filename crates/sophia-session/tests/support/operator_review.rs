@@ -1,8 +1,9 @@
 //! Feed modeled batches at the native routing boundary. This tests Session
 //! state and routing only. It supplies no physical-device evidence.
 use super::*;
-use crate::live_session::preempt_operator;
+use crate::live_session::{preempt_operator, preempt_operator_batch};
 use sophia_backend_live::{NativeDeviceCapabilities, NativeLibinputDeviceRecord};
+use sophia_engine::{WmShortcutRegistry, WmShortcutRouter};
 use sophia_protocol::{DeviceId, InputEventKind, InputEventPacket, SeatId};
 
 const SEAT: SeatId = SeatId::from_raw(1);
@@ -109,6 +110,111 @@ fn key(pressed: bool) -> InputEventPacket {
     }
 }
 
+fn shortcuts() -> WmShortcutRouter {
+    WmShortcutRouter::new(
+        WmShortcutRegistry::new(
+            &[],
+            sophia_protocol::WmCapabilities::all_supported(),
+            1,
+            sophia_protocol::WmChromePolicy::default(),
+        )
+        .unwrap(),
+    )
+}
+
+fn button(keycode: u32, pressed: bool) -> InputEventPacket {
+    InputEventPacket {
+        kind: InputEventKind::Key { keycode, pressed },
+        ..key(pressed)
+    }
+}
+
+#[test]
+fn only_plain_f9_from_the_selected_keyboard_requests_the_attended_review() {
+    let stages = status::recorded(|recorder| {
+        let (_f, mut seat, _, _) = fixture();
+        let _owner = console(&mut seat);
+        seat.test_button();
+        seat.record_assistant(recorder).unwrap();
+        let mut held = Default::default();
+        let mut router = shortcuts();
+        let pair = [button(67, true), button(67, false)];
+        let mut events = pair.to_vec();
+        preempt_operator_batch(Some(&mut seat), &mut held, &mut events, Some(&router));
+        assert_eq!(events, pair);
+        seat.set_request_key(RequestKey::F9).unwrap();
+        preempt_operator(Some(&mut seat), &mut held, &mut events);
+        assert_eq!(events, pair, "no shortcut state");
+        let other = DeviceId::from_raw(257);
+        for event in &mut events {
+            event.device = other;
+        }
+        preempt_operator_batch(Some(&mut seat), &mut held, &mut events, Some(&router));
+        assert_eq!(events.len(), 2);
+        for modifier in [42, 54, 29, 97, 56, 100, 125, 126] {
+            let _ = router.key_event(SEAT, other, modifier, true, 0).decline();
+            let mut events = pair.to_vec();
+            preempt_operator_batch(Some(&mut seat), &mut held, &mut events, Some(&router));
+            assert_eq!(events, pair);
+            let _ = router.key_event(SEAT, other, modifier, false, 1).decline();
+        }
+        let mut events = vec![button(67, true), button(42, true)];
+        preempt_operator_batch(Some(&mut seat), &mut held, &mut events, Some(&router));
+        assert!(matches!(events.as_slice(), [e] if e.kind == button(42, true).kind));
+        let mut release = vec![button(67, false)];
+        preempt_operator_batch(Some(&mut seat), &mut held, &mut release, Some(&router));
+        assert!(release.is_empty());
+        assert!(held.is_empty() && !seat.button_pending());
+        local_key(&mut seat, 67);
+    });
+    assert_eq!(stages, "InputInterrupted\nRequested\nEnd\n");
+}
+
+#[test]
+fn ctrl_alt_f9_reaches_vt9_across_poll_boundaries() {
+    use crate::session_keyboard::{VirtualTerminalChordAction, VirtualTerminalChordState};
+    let (_f, mut seat, _, _) = fixture();
+    let _owner = console(&mut seat);
+    seat.test_button();
+    seat.set_request_key(RequestKey::F9).unwrap();
+    for width in 1..=3 {
+        let mut held = Default::default();
+        let mut router = shortcuts();
+        let mut vt = VirtualTerminalChordState::default();
+        let mut activations = Vec::new();
+        // Release the modifiers first. F9 up must still reach the VT handler.
+        let chord = [
+            button(29, true),
+            button(56, true),
+            button(67, true),
+            button(29, false),
+            button(56, false),
+            button(67, false),
+        ];
+        for batch in chord.chunks(width) {
+            let mut events = batch.to_vec();
+            preempt_operator_batch(Some(&mut seat), &mut held, &mut events, Some(&router));
+            assert_eq!(events, batch);
+            for event in events {
+                let InputEventKind::Key { keycode, pressed } = event.kind else {
+                    unreachable!()
+                };
+                match vt.observe_at_device(KEYBOARD, keycode, pressed, event.time_msec) {
+                    VirtualTerminalChordAction::Activate(n) => activations.push(n),
+                    VirtualTerminalChordAction::Pass => {
+                        let _ = router
+                            .key_event(SEAT, KEYBOARD, keycode, pressed, event.time_msec)
+                            .decline();
+                    }
+                    VirtualTerminalChordAction::Consume => {}
+                }
+            }
+        }
+        assert_eq!(activations, [9]);
+        assert!(held.is_empty() && !seat.button_pending());
+    }
+}
+
 pub(in crate::live_session::tests::operator_admission) fn check_button_routing(
     seat: &mut AuthenticatedSeat,
     enabled: bool,
@@ -137,7 +243,7 @@ pub(in crate::live_session::tests::operator_admission) fn local_key(
     keycode: u32,
 ) {
     hold_key(seat, keycode, |_| {
-        if matches!(keycode, 0x247 | 70) {
+        if matches!(keycode, 0x247 | 70 | 67) {
             std::thread::sleep(Duration::from_millis(1050));
         }
     });
@@ -149,18 +255,17 @@ pub(in crate::live_session::tests::operator_admission) fn hold_key(
     mut while_down: impl FnMut(&mut AuthenticatedSeat),
 ) {
     let mut held = Default::default();
+    let router = shortcuts();
     for pressed in [true, false] {
         if !pressed {
             while_down(seat);
         }
-        let mut event = key(pressed);
-        event.kind = InputEventKind::Key { keycode, pressed };
-        let mut events = vec![event];
-        preempt_operator(Some(seat), &mut held, &mut events);
+        let mut events = vec![button(keycode, pressed)];
+        preempt_operator_batch(Some(seat), &mut held, &mut events, Some(&router));
         assert!(events.is_empty());
     }
     assert!(held.is_empty());
-    assert_eq!(seat.button_pending(), matches!(keycode, 0x247 | 70));
+    assert_eq!(seat.button_pending(), matches!(keycode, 0x247 | 70 | 67));
 }
 
 #[test]
@@ -170,7 +275,7 @@ fn a_rejected_hold_reports_its_cause_once_and_never_requests_access() {
         let (f, mut seat, lock, catalog) = fixture();
         let _owner = console(&mut seat);
         seat.test_button();
-        seat.use_scroll_lock().unwrap();
+        seat.set_request_key(RequestKey::ScrollLock).unwrap();
         seat.record_assistant(recorder).unwrap();
         let mut held = Default::default();
         let scroll = |pressed| InputEventPacket {
@@ -240,7 +345,7 @@ fn late_release_differs_from_an_unfinished_hold_at_the_next_input() {
             let (_f, mut seat, _, _) = fixture();
             let _owner = console(&mut seat);
             seat.test_button();
-            seat.use_scroll_lock().unwrap();
+            seat.set_request_key(RequestKey::ScrollLock).unwrap();
             seat.record_assistant(recorder).unwrap();
             let mut held = Default::default();
             for pressed in [true, false] {
