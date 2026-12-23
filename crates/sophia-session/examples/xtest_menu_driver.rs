@@ -335,20 +335,21 @@ impl Driver {
         })
     }
 
-    /// Press, and require it at this window and, where given, this local point.
+    /// Press, and require it at this window and local point.
     fn press(
         &mut self,
         window: Window,
         at: (i16, i16),
-        local: Option<(i16, i16)>,
+        local: (i16, i16),
         what: &'static str,
     ) -> Result<()> {
         self.app.seen.clear();
         self.fake(PRESS, 1, at)?;
         self.until(what, |d| {
-            Ok(d.app.seen.iter().any(|s| {
-                s.kind == PRESS && s.window == window && local.is_none_or(|local| s.at == local)
-            }))
+            Ok(d.app
+                .seen
+                .iter()
+                .any(|s| s.kind == PRESS && s.window == window && s.at == local))
         })
     }
 
@@ -360,7 +361,7 @@ impl Driver {
         local: (i16, i16),
         what: &'static str,
     ) -> Result<()> {
-        self.press(window, at, Some(local), what)?;
+        self.press(window, at, local, what)?;
         self.fake(RELEASE, 1, at)?;
         self.until("release_lost", |d| {
             Ok(d.app.seen.iter().any(|s| s.kind == RELEASE))
@@ -487,13 +488,11 @@ fn run(options: Options) -> Result<()> {
         d.click(sub, at, (30, 60), "submenu_click_misrouted")?;
         // Beside the menu, owner_events delivers to the window under the
         // pointer. Over another client's window only the grab brings the
-        // press to this application. Its coordinates are not checked there:
-        // they arrive relative to the other window, a known mismatch
-        // recorded under t060.
+        // press to this application, relative to the grab window.
         if foreign {
             let at = (60, 60);
             d.aim(other, at, "outside_not_reached")?;
-            d.press(top, at, None, "dismiss_press_misrouted")?;
+            d.press(top, at, (at.0 - o.0, at.1 - o.1), "dismiss_press_misrouted")?;
             // The application dropped its grab on that press, so the release
             // belongs to the window under the pointer.
             d.fake(RELEASE, 1, at)?;

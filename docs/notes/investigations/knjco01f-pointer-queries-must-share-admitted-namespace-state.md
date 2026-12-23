@@ -112,17 +112,55 @@ The self-test caught a missing grab, an unpainted menu, a misplaced menu
 and absent XTEST admission. See `focused.log` and the five Session logs in
 `~/.local/state/t331/t060-menu.GL3q2T6B`.
 
-One event coordinate remains unexplained. During dismissal with a grab,
+One event coordinate was wrong in that run. During dismissal with a grab,
 a press over another client's window at root `(60, 60)` reached the grab
-window. The reported point `(40, 40)` was relative to the other window.
-The grab window began at `(400, 200)`, so its local point would be
-`(-340, -140)`. For this press the check requires the correct recipient,
-dismissal and release to the other client after ungrab. It leaves that
-press's coordinates unchecked. All other presses require a local match.
+window with the point `(40, 40)`, which was relative to the other window.
+The grab window began at `(400, 200)`, so its local point is
+`(-340, -140)`. The check then left that press's coordinates unverified. The
+[repair](#grabbed-events-over-another-clients-window-2026-12-23) removed the
+exception.
 
 XTEST supplied core events on a private headless display without a WM.
 The driver read X drawables. This leaves composed pixels, physical input
 and 9P delivery during grabs unverified.
+
+## Grabbed events over another client's window, 2026-12-23
+
+The route registry sends a grabbed event to the grab's client and names the
+grab window as its target. The event's local coordinates remain inside the
+surface under the pointer. When that surface belongs to another client, the
+input writer read those coordinates as if they were inside the grab window.
+
+With `owner_events` on, the error could change the recipient as well as the
+numbers. In the socket test, a press inside a peer's window at `(15, 15)`
+reached a child of the grab window at `(5, 5)`. It should reach the grab
+window at `(-45, 15)`. An XI2 grab whose window had not also selected the
+events received nothing.
+
+The writer now makes the coordinates relative to the grab window and looks
+for none of the client's own windows under the pointer. A core grab gets one
+core event and an XI2 grab gets one XI2 event, subject to the grab's mask.
+Routing, admission and namespace boundaries did not change.
+
+Two tests in `pointer_grab_delivery_socket.rs` cover motion, press and
+release for core grabs, with `owner_events` on and off, and press and release
+for an XI2 grab. Each uses a point inside and a point outside the grab
+window's extent. Both tests failed before the repair. The XTEST menu check
+now requires the dismissal press's local point. It failed with
+`dismiss_press_misrouted` on the old writer and passes on the new one.
+
+The checks use synthetic input. The XI2 test does not cover wheel events or
+a toolkit. The conversion uses X window geometry, so it inherits any
+difference between that geometry and where Session places a window.
+
+Two related paths still report a point relative to the surface rather than
+the event window. A throwaway socket probe showed both at root `(75, 15)`,
+with a top-level window at `(60, 0)`:
+
+- A client that selects presses on another client's child window at
+  `(70, 10)` receives `(15, 15)` instead of `(5, 5)`.
+- A client whose passive root grab activates over another client's window
+  receives `(15, 15)` instead of `(75, 15)`.
 
 ## Connections
 

@@ -201,6 +201,32 @@ fn spawn_x11_input_event_writer(
                     "sophia_x11_key_delivery schema=1 target_matches_focus=false explicit_target=true",
                 );
             }
+            // Over another client's surface a grab's client has no window
+            // under the pointer. The event's coordinates are inside that
+            // surface, so make them relative to the grab window, which is
+            // the base everything below reads them against (t060).
+            let foreign_grab = match (event, grab_target) {
+                (XAuthorityInputEvent::Pointer(pointer), Some(target)) => (target_window
+                    == Some(target.window)
+                    && !surface_windows
+                        .lock()
+                        .map_err(|_| X11SetupSocketError::new("X11 surface/window map lock poisoned"))?
+                        .contains_key(&pointer.surface))
+                .then_some(target),
+                _ => None,
+            };
+            let event = match (event, foreign_grab) {
+                (XAuthorityInputEvent::Pointer(mut pointer), Some(target)) => {
+                    (pointer.event_x, pointer.event_y) = core_event_selections
+                        .lock()
+                        .map_err(|_| {
+                            X11SetupSocketError::new("X11 core event selection lock poisoned")
+                        })?
+                        .coordinates_relative_to(target.window, pointer.root_x, pointer.root_y);
+                    XAuthorityInputEvent::Pointer(pointer)
+                }
+                _ => event,
+            };
             let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
             let (delivered_window, pointer_surface_window, pointer_event_ancestry, grab_delivered) = match event {
                 // The route says which surface a key belongs to; which window
@@ -248,7 +274,7 @@ fn spawn_x11_input_event_writer(
                     // as far as this table can see: what it left is told by
                     // the crossing events, and nothing under the surface
                     // hears the motion.
-                    let event_window = if selections.surface_contains(surface_window, pointer.event_x, pointer.event_y) {
+                    let event_window = if foreign_grab.is_none() && selections.surface_contains(surface_window, pointer.event_x, pointer.event_y) {
                         selections.pointer_event_target(surface_window, pointer.event_x, pointer.event_y)
                     } else {
                         XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1)
@@ -267,7 +293,10 @@ fn spawn_x11_input_event_writer(
                             pointer.event_x,
                             pointer.event_y,
                         )
-                        .filter(|target| within_propagation_stop(&event_ancestry, propagation_stop, *target));
+                        .filter(|target| {
+                            foreign_grab.is_none()
+                                && within_propagation_stop(&event_ancestry, propagation_stop, *target)
+                        });
                     // Under a grab of this client's the grab window takes
                     // the event, relative to itself wherever the pointer is,
                     // when owner events are off or none of the client's own
@@ -332,7 +361,17 @@ fn spawn_x11_input_event_writer(
                     ),
                     XAuthorityInputEvent::Key(_) => (None, None),
                 };
-                xi_event_window = selected_type.and_then(|event_type| {
+                // The grab decides over a foreign surface. The registry has
+                // already named its window for an XI2 grab; a core grab
+                // that takes the event sends the core event alone.
+                let foreign_xi_window = |routed: Option<XResourceId>| {
+                    foreign_grab.zip(routed).and_then(|(target, window)| {
+                        (window == target.window
+                            && target.event_mask & pointer_grab_mask(event) == 0)
+                            .then_some(window)
+                    })
+                };
+                let xi_window = |event_type| {
                     x11_selected_xi_event_window(
                         &authority,
                         namespace,
@@ -341,19 +380,18 @@ fn spawn_x11_input_event_writer(
                         2,
                         event_type,
                     )
-                });
+                };
+                xi_event_window = if foreign_grab.is_some() {
+                    foreign_xi_window(xi_event_window)
+                } else {
+                    selected_type.and_then(xi_window)
+                };
                 xi_event_type = xi_event_window.and(selected_type);
-                xi_emulated_button_window =
-                    emulated_button_selected_type.and_then(|event_type| {
-                        x11_selected_xi_event_window(
-                            &authority,
-                            namespace,
-                            client.raw(),
-                            event_ancestry,
-                            2,
-                            event_type,
-                        )
-                    });
+                xi_emulated_button_window = if foreign_grab.is_some() {
+                    foreign_xi_window(xi_emulated_button_window)
+                } else {
+                    emulated_button_selected_type.and_then(xi_window)
+                };
                 xi_emulated_button_type =
                     xi_emulated_button_window.and(emulated_button_selected_type);
             }
@@ -589,19 +627,8 @@ fn spawn_x11_input_event_writer(
                 // selections have had their moment to arrive, is no event:
                 // the protocol generates none for it (XTS Xlib11 KeyPress 3).
                 (XAuthorityInputEvent::Key(_), _) => keyboard_selected || xi_event_type.is_some(),
-                (XAuthorityInputEvent::Pointer(pointer), _) => {
-                    // An explicit grab's mask follows the same rule as a
-                    // window's: motion with a button down answers to
-                    // ButtonMotion and the held button's own mask too.
-                    let selected_mask = match pointer.kind {
-                        XAuthorityPointerEventKind::Motion => {
-                            XCoreEventSelectionState::motion_selection_mask(pointer.state) as u16
-                        }
-                        XAuthorityPointerEventKind::Button { pressed: true, .. }
-                        | XAuthorityPointerEventKind::Axis { pressed: true, .. } => 1_u16 << 2,
-                        XAuthorityPointerEventKind::Button { pressed: false, .. }
-                        | XAuthorityPointerEventKind::Axis { pressed: false, .. } => 1_u16 << 3,
-                    };
+                (XAuthorityInputEvent::Pointer(_), _) => {
+                    let selected_mask = pointer_grab_mask(event);
                     match grab_target {
                         Some(target) if grab_delivered => target.event_mask & selected_mask != 0,
                         _ => own_pointer_grab.is_none_or(|grab| grab.event_mask & selected_mask != 0),
