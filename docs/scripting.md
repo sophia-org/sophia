@@ -30,7 +30,7 @@ define the independent-client surface.
 | WM restart | Scripted restart completes after the intended replacement commits a usable policy | Profile reload remains unadvertised pending transactional repair |
 | Shell behavior | Negotiated descriptor, candidate, presentation, and activation exchanges | A generic shell command catalog needs a separate protocol extension |
 | Parameterized commands | The WM action path has no arbitrary argument payload | Specify a bounded argument contract before adding setters |
-| State queries and event subscriptions | Role snapshots serve their admitted recipients | A scripting disclosure and subscription contract is future work |
+| State queries and event subscriptions | [WM inspection](sophia-wm-inspection.md#files-and-records) serves admitted readers a snapshot and a retained event stream | [t370](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t370) covers scripting across roles and languages |
 | Public control endpoint | Explicit host-admin opt-in, bounded worker, typed owner settlement | Delegated callers need a separate authorization contract |
 
 The existence of a session operation or role message does not make it a public

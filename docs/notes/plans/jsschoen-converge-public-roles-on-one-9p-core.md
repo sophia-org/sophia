@@ -1182,6 +1182,25 @@ in `default5.log` total 6,735 passed, zero failed and 117 ignored,
 including child test summaries. The protected SDK and CLI runs above
 are separate. No live-session or remote authentication claim follows.
 
+## t370
+
+Let scripts in separate processes use the public 9P files from any
+language. Keep the interpreter and script lifecycle outside Sophia.
+The [scripting contract](../../scripting.md) defines who owns each
+operation. A script receives only its client's grants.
+
+Start with a script that watches [inspection events](../../sophia-wm-inspection.md#files-and-records)
+from a snapshot cursor and resynchronizes after a gap. Document the
+state queries that an admitted reader can already make. Use the
+[admin catalog](../../sophia-admin-files.md) for actions. Specify bounded
+arguments and validation before exposing parameterized commands.
+
+For acceptance, drive the same workflow from two languages in separate
+processes. Discover a permitted action, invoke it once, correlate the
+result with a fresh observation and handle revocation without replay.
+Show that a read-only client cannot invoke it and that disconnecting a
+script leaves Session responsive.
+
 ## Connections
 
 - [Serve every public role from one 9P core](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)

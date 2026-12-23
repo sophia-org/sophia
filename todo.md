@@ -97,3 +97,5 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 2026-12-22 Reconcile early X11 drawing with the geometry assigned at placement. +deferred +x11 @development id:t367 order:367 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t367)
 
 2026-12-22 Preserve X11 bit gravity, backgrounds and exposures across WM resizes. +deferred +x11 @development id:t369 order:369 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t369)
+
+2026-12-23 Make Sophia's control protocol the scripting API, so people can script it from any language in a separate process. +candidate +9p @planning id:t370 order:370 [details](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t370)
