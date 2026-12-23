@@ -157,6 +157,21 @@ fn remote_as_desktop() {
             break;
         }
         if !approved && display.presented().is_some() {
+            if std::env::var("CASE").unwrap() == "revoke-review" {
+                assert!(resume && matches!(owner.admission.step, Step::Review(_)));
+                File::create_new("/session-tmp/review").unwrap();
+                let until = Instant::now() + Duration::from_secs(2);
+                while owner
+                    .admission
+                    .advance(&mut display, &lock, &catalog, cover)
+                    .is_ok()
+                {
+                    assert!(Instant::now() < until, "review survived revocation");
+                    sleep(Duration::from_millis(5));
+                }
+                owner.finish().unwrap();
+                return;
+            }
             if std::env::var("CASE").unwrap() == "interrupt" {
                 assert!(resume && matches!(owner.admission.step, Step::Review(_)));
                 scripting.remote = Some(owner);

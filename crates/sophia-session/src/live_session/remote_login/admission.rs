@@ -79,7 +79,7 @@ impl Admission {
         catalog: &ControlCatalog,
         cover: Option<Cover>,
     ) -> io::Result<Option<Opening>> {
-        if self.input_epoch.is_some() != lock.holds_input() {
+        if self.input_epoch.is_some() != lock.holds_input() || !self.exchange.launcher_live() {
             return Err(denied());
         }
         let now = Instant::now();

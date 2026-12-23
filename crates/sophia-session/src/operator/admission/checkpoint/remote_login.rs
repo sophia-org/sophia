@@ -7,6 +7,7 @@ use super::super::remote::{
 use super::*;
 mod manager;
 mod proof;
+mod revocation;
 pub use manager::run_remote_manager;
 pub use proof::run_remote_agent;
 #[cfg(all(test, feature = "operator-trial"))]
@@ -34,6 +35,19 @@ struct Profile {
     expires_unix: u64,
     lease_ms: NonZeroU64,
     agent: Option<Agent>,
+}
+
+impl Profile {
+    fn selection(&self, service: &relay::ServiceProfile) -> Selection {
+        Selection {
+            device: self.device,
+            device_key: service.device_key,
+            host_key_sha256: service.host_key_sha256,
+            expires_unix: self.expires_unix,
+            lease_ms: self.lease_ms,
+            agent: self.agent,
+        }
+    }
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -135,16 +149,10 @@ fn launch(
         uid: p.uid,
         user: p.user.clone(),
         resume: purpose == Purpose::Admit,
-        selection: Selection {
-            device: p.device,
-            device_key: service.device_key,
-            host_key_sha256: service.host_key_sha256,
-            expires_unix: p.expires_unix,
-            lease_ms: p.lease_ms,
-            agent: p.agent,
-        },
+        selection: p.selection(&service),
     };
-    settings.selection.validate()?;
+    let receipts = File::from(receipts);
+    let revoked = revocation::watch(&receipts, &settings.selection)?;
     if let Some(signer) = &signer {
         proof::register(
             signer,
@@ -170,7 +178,7 @@ fn launch(
         authority: p.authority,
         desktop: Desktop::RemoteOnly,
     };
-    let (policies, receipts) = (File::from(policies), File::from(receipts));
+    let policies = File::from(policies);
     let (custody, file) = if settings.resume {
         scope.resume(&policies, &receipts)?
     } else {
@@ -182,7 +190,7 @@ fn launch(
         // A lost manager, child or transport ends only the remote operation.
         let relay = threads.spawn(|| -> io::Result<()> {
             let _manager = EndConnection(&control);
-            wait_for_child(&control, &manager, &guard)?;
+            wait_for_child(&control, &manager, &guard, &revoked)?;
             let mut byte = [0; 2];
             if sophia_linux_peer::recv_plain(control.as_fd(), &mut byte, false)? != 1
                 || byte[0] != mode
@@ -201,7 +209,7 @@ fn launch(
             send_files(&control, &[mode], &files)?;
             drop(signer);
             drop(fd);
-            wait_for_child(&control, &manager, &guard)
+            wait_for_child(&control, &manager, &guard, &revoked)
         });
         let result = custody.run_session(file, &child, command);
         let _ = control.shutdown(Shutdown::Both);
@@ -250,11 +258,17 @@ impl RelayProcess {
     }
 }
 
-fn wait_for_child(control: &UnixStream, manager: &OwnedFd, guard: &OwnedFd) -> io::Result<()> {
+fn wait_for_child(
+    control: &UnixStream,
+    manager: &OwnedFd,
+    guard: &OwnedFd,
+    revoked: &OwnedFd,
+) -> io::Result<()> {
     let mut fds = [
         PollFd::new(control, PollFlags::IN | PollFlags::RDHUP),
         PollFd::new(manager, PollFlags::IN | PollFlags::RDHUP),
         PollFd::new(guard, PollFlags::IN),
+        PollFd::new(revoked, PollFlags::IN),
     ];
     loop {
         match poll(&mut fds, None) {

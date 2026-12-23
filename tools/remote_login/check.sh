@@ -39,7 +39,7 @@ mkdir -p "$login" "$q/root"
 for link in lib lib64; do ln -s usr/lib "$q/$link"; done
 for link in bin sbin; do ln -s usr/bin "$q/$link"; done
 dracut_install=/usr/lib/dracut/dracut-install
-modes=(human pair)
+modes=(attach human pair credential)
 if [[ ${2:-} == --vt ]]; then
     modes=(vt)
     "$dracut_install" -D "$q" -l -a /usr/lib/polkit-1/polkitd \
@@ -83,5 +83,7 @@ install -s -m755 "$CARGO_TARGET_DIR/debug/examples/sophia-desktop-peer" "$q/usr/
 cat "$vm/base.img" "$vm/overlay" >"$vm/guest.img"
 sha256sum "/boot/vmlinuz-$(uname -r)" "$vm/guest.img"
 for mode in "${modes[@]}"; do
-    timeout -k 5s 130s /usr/bin/python3 -ISBu tools/remote_login/exercise.py "$vm/guest.img" "$mode"
+    runner=()
+    if [[ $mode == attach ]]; then runner=(dbus-run-session --); fi
+    timeout -k 5s 130s "${runner[@]}" /usr/bin/python3 -ISBu tools/remote_login/exercise.py "$vm/guest.img" "$mode"
 done

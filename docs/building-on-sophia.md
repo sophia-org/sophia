@@ -503,12 +503,17 @@ before issuing another gesture.
 The optional [private remote login](sophia-operator-security.md#private-remote-login)
 uses the existing desktop streams. It has no public connection endpoint.
 It defaults to off. Only the administrator's separate `remote.kdl` can
-enable the private login attempt.
+enable the private login attempt. The protected registration also needs
+the root-only `state/receipts/revoked` directory. Use the local
+[revocation commands](sophia-operator-security.md#private-remote-login)
+to retire a device or agent key. Changing the switch alone leaves an
+active grant running.
 In a paired registration the supervised agent receives a single 9P
 frames stream. Its human sponsor stays connected for the grant.
 Use the disposable desktop for development. The isolated relay check
 exercises both client languages. The [diskless guest](validation.md#private-remote-login-in-qemu)
-exercises the native login, agent reader and takeover without a live seat.
+exercises the native login, both stream clients, agent reader, takeover
+and key retirement without a live seat.
 
 See [Validation](validation.md) for the test catalog.
 

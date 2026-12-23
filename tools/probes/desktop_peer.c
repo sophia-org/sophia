@@ -398,9 +398,9 @@ static void open_stream(int link, int fd, const char *name, uint32_t flags) {
 }
 
 /* The single-window virtual KMS guest owns its topology number. Require
- * an actual client repaint across the press, release and held key. Pause at
+ * a client repaint at every step of the held key or drag. Pause at
  * each color so that the host can sample its scanout during the exchange. */
-static void locked_login(void) {
+static void locked_login(int drag) {
     static const uint8_t colors[][4] = {
         {0xce, 0x12, 0x6f, 0xff}, {0xde, 0x60, 0x23, 0xff},
         {0x54, 0x99, 0x17, 0xff}, {0xc3, 0x36, 0x91, 0xff},
@@ -409,6 +409,7 @@ static void locked_login(void) {
     static const uint8_t notice[4] = {0x25, 0x19, 0x7e, 0xff};
     struct header f, again, first = {0};
     uint32_t serial = 0, x = 0, y = 0;
+    int32_t px = 0, py = 0;
     end_ms = now_ms() + 12000;
     open_stream(0, 0, "frames-v1", 0);
     open_stream(1, 1, "input-v1", 2);
@@ -430,8 +431,14 @@ static void locked_login(void) {
         for (uint64_t until = now_ms() + 300; now_ms() < until;)
             pause_briefly();
         use(1);
-        if (stage < 2)
-            apply(BUTTON, !stage, 272, f.scene, f.output, (int32_t)x - 10, (int32_t)y + 5, 0);
+        if (!stage) {
+            px = (int32_t)x - 10;
+            py = (int32_t)y + 5;
+            apply(BUTTON, 1, 272, f.scene, f.output, px, py, 0);
+        } else if (drag && stage < 3)
+            apply(MOTION, 0, 0, f.scene, f.output, px + stage * 4, py + stage, 0);
+        else if (stage == 1)
+            apply(BUTTON, 0, 272, f.scene, f.output, px, py, 0);
         else if (stage == 2)
             apply(KEY, 1, 45, f.scene, f.output, 0, 0, 0);
     }
@@ -491,8 +498,8 @@ int main(int argc, char **argv) {
         start = !strcmp(mode, "launch");
     if (argc != 2)
         die("arguments");
-    if (!strcmp(mode, "locked-login")) {
-        locked_login();
+    if (!strcmp(mode, "locked-login") || !strcmp(mode, "locked-drag")) {
+        locked_login(!strcmp(mode, "locked-drag"));
         return 0;
     }
     if (!sender && !reader && !input && !watch && !both && !start && strcmp(mode, "frames"))

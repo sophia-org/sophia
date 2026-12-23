@@ -3170,6 +3170,38 @@ Neither a user's desktop profile nor a 9P command can enable the entry.
 Enabling it leaves every enrollment, local review, lock and verification
 requirement in place.
 
+**Local revocation.** Provision `state/receipts/revoked` as a separate
+root-owned directory with mode `0700` on a local filesystem. Keep it for
+the lifetime of the installation, outside the rotating checkpoint. A
+missing or unsafe directory blocks the login. Before the local PAM prompt
+and again at handoff, the manager checks the credential expiry and both
+registered keys against this directory. The launcher watches it before
+its own check. If it cannot establish the watch, it refuses the operation.
+
+As the local administrator, revoke **before** replacing the protected
+profiles. From `/opt/sophia-remote-login/state`, run
+`../sophia-remote-login --revoke-device` for the key in `relay`, or
+`../sophia-remote-login --revoke-agent` for the agent key in `profile`.
+Either works with the entry disabled. Each command writes a root-only
+record named by the lowercase SHA-256 digest of the raw public key.
+The same key is barred in either role, including during new enrollment.
+The commands accept no caller-supplied key, account or path.
+
+A successful command confirms durable recording. Check withdrawal
+separately. This entry serves one registration. A change in its
+revocation directory ends the pending review or drops the relay for
+the whole operation. Revoking either member ends the pair. Switching
+to a human-only profile cannot reuse the paired registration. A locked
+console stays locked. On failure, stop access locally with Pause or
+other input, disable the entry and retry the command. Retrying completes
+an interrupted sync. A failed write alone may leave the grant active.
+
+For recovery, verify and retain the complete revocation directory before
+any replacement. A newly created empty directory cannot reveal a lost
+record. Never restore an earlier copy over it. Replace the retired key
+and perform fresh local enrollment. Changing the enable switch or
+restoring the old profile cannot override a retained record.
+
 The [tty manager](../tools/assistant_login/login.c) built with
 `-DSOPHIA_REMOTE` uses local PAM login on tty8. It checks the account,
 active VT and login1 session, starts the independent emergency guard
@@ -3544,6 +3576,8 @@ access rejects an agent socket.
 Invalidate the affected grants and pending attempts before accepting more
 work. Close their streams, cancel pending effects and release synthetic
 holds. Revocation cannot undo a commit or recall data already delivered.
+For the [private remote login](#private-remote-login), revoke the old
+key before changing its profile and verify that the live operation ended.
 
 | Event | What a later admission requires |
 | --- | --- |

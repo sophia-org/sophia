@@ -25,7 +25,7 @@ int main(void) {
     if (sigprocmask(SIG_BLOCK, &signals, NULL)) return 1;
     int fd = signalfd(-1, &signals, SFD_CLOEXEC);
     if (fd < 0) return 1;
-    int step = 0;
+    int step = 0, drag = 0, x = 0, y = 0;
     for (;;) {
         XEvent e = {0};
         if (!XPending(d)) {
@@ -43,11 +43,24 @@ int main(void) {
             KeySym key = XLookupKeysym(&e.xkey, 0);
             /* The lock chord starts on the unlocked desktop. */
             if (key == XStringToKeysym("Super_L") || key == XStringToKeysym("Escape")) continue;
-            step = key == XStringToKeysym("x") && step == (e.type == KeyPress ? 2 : 3)
+            step = !drag && key == XStringToKeysym("x") && step == (e.type == KeyPress ? 2 : 3)
                 ? step + 1 : 5;
-        } else if (e.type == ButtonPress || e.type == ButtonRelease) {
-            step = e.xbutton.button == Button1 && step == (e.type == ButtonPress ? 0 : 1)
-                ? step + 1 : 5;
+        } else if (e.type == ButtonPress && step == 0 && e.xbutton.button == Button1) {
+            x = e.xbutton.x;
+            y = e.xbutton.y;
+            step = 1;
+        } else if (e.type == MotionNotify && (e.xmotion.state & Button1Mask)) {
+            step = (step == 1 || (drag && step == 2)) &&
+                   e.xmotion.x == x + 4 * step && e.xmotion.y == y + step ? step + 1 : 5;
+            drag = 1;
+        } else if (e.type == ButtonRelease && e.xbutton.button == Button1) {
+            if (drag)
+                step = step == 3 && e.xbutton.x == x + 8 && e.xbutton.y == y + 2 ? 4 : 5;
+            else
+                step = step == 1 ? 2 : 5;
+        } else if (e.type == ButtonPress || e.type == ButtonRelease ||
+                   (e.type == MotionNotify && drag && step < 4)) {
+            step = 5;
         } else if (e.type != Expose) {
             continue;
         }
@@ -58,7 +71,7 @@ int main(void) {
         for (int i = 10; i < 260; i += 24) XFillRectangle(d, w, gc, 10, i, 140 + i, 4);
         XFlush(d);
         char name[16];
-        snprintf(name, sizeof name, "witness-%d", step);
+        snprintf(name, sizeof name, "%s-%d", drag ? "drag" : "witness", step);
         prctl(PR_SET_NAME, name);
     }
 }

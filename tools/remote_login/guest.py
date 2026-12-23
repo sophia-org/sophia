@@ -29,11 +29,11 @@ def key(path, **user):
     return base64.b64decode(Path(str(path) + ".pub").read_text().split()[1])
 
 
-def provision(pair):
+def provision(pair, lifetime):
     os.umask(0o077)
     STATE.mkdir()
     os.chdir(STATE)
-    for name in ("policies", "receipts"):
+    for name in ("policies", "receipts", "receipts/revoked"):
         os.mkdir(name)
     Path("account").write_text("fixture\n")
     keyboard, = [entry.name for entry in Path("/sys/class/input").glob("event*")
@@ -57,7 +57,7 @@ def provision(pair):
         "--session-app=witness=" + WITNESS, "--session-start=witness",
         "--max-runtime-ms=14000",
     ]
-    expiry = int(time.time()) + 1800
+    expiry = int(time.time()) + lifetime
     profile = dict(version=1, user="fixture", uid=1000, gid=1000, owner=1000, authority=9,
                    args=args, environment=list(env.items()), device=71,
                    expires_unix=expiry, lease_ms=LEASE)
@@ -125,6 +125,18 @@ def witness():
     return (fixture(WITNESS) / "comm").read_text().strip()
 
 
+def revoke(role):
+    """Retire the active public key while keeping the policy and device live."""
+    if role == "device":
+        key = json.loads(Path("relay").read_text())["device_key"]
+    else:
+        key = json.loads(Path("profile").read_text())["agent"]["key"]
+    subprocess.run([BASE / "sophia-remote-login", "--revoke-" + role], check=True, timeout=2)
+    marker, = Path("receipts/revoked").iterdir()
+    assert marker.name == hashlib.sha256(bytes(key)).hexdigest()
+    assert marker.is_file() and marker.stat().st_uid == 0 and marker.stat().st_mode & 0o777 == 0o600
+
+
 def until(process, step):
     end = time.monotonic() + 2
     while (process / "comm").read_text().strip() != step:
@@ -158,18 +170,27 @@ def delegate(cmd, wire, agent_args, case, lease):
         print("remote_test=paint", index)
         time.sleep(.2)
     print("remote_test=watching")
-    if case in ("agent-loss", "human-loss"):
+    if case in ("agent-loss", "human-loss", "revoke"):
         time.sleep(.6)
     if case == "agent-loss":
         os.kill(int(agent.name), signal.SIGKILL)
     elif case == "human-loss":
         device.kill()
+    elif case == "revoke":
+        assert device.poll() is None and (agent / "comm").read_text().strip() == "frame-0"
+        revoke("agent")
     assert device.wait(timeout=8 if case == "expiry" else 3) == (-signal.SIGKILL if case == "human-loss" else 1)
     if case != "agent-loss":
         until(agent, "frame-closed")
     print("remote_test=closed")
     assert witness() == "witness-0"
     print("remote_test=withdrawn")
+
+
+def active_outputs():
+    return sum((p / "status").read_text().strip() == "connected" and
+               (p / "enabled").read_text().strip() == "enabled"
+               for p in Path("/sys/class/drm").glob("card*-*") if (p / "status").is_file())
 
 
 def admission(cmd, wire, case, lease):
@@ -197,27 +218,41 @@ def admission(cmd, wire, case, lease):
             answer = b"sophialock"
             verifier.sendall(prompt[1:] + struct.pack("<H", len(answer)) + answer)
             peer = "/usr/bin/remote-probe-rust" if case == "expiry" else "/usr/bin/remote-probe"
-            probe = subprocess.Popen([peer, "locked-login"], stdin=frames,
+            kind = "drag" if case == "drag" else "witness"
+            mode = "locked-drag" if case == "drag" else "locked-login"
+            probe = subprocess.Popen([peer, mode], stdin=frames,
                                      stdout=events, stderr=subprocess.PIPE, text=True, **DEVICE)
             with probe:
                 for line in probe.stderr:
                     if line == "remote_test=held\n":
-                        assert witness() == "witness-3" and device.poll() is None
+                        assert witness() == kind + "-3" and device.poll() is None
+                        if case == "attach":
+                            assert active_outputs() == 1
                     print(line, end="")
-                    if line == "remote_test=held\n" and case == "human-loss":
-                        # This also ends the peer's sockets. Only the witness and
-                        # the scanout show that Session withdrew the access.
+                    if line == "remote_test=held\n" and case in ("human-loss", "revoke"):
                         time.sleep(.6)
-                        device.kill()
+                        assert witness() == "witness-3" and device.poll() is None
+                        if case == "revoke":
+                            revoke("device")
+                        else:
+                            # The kill also ends the peer's sockets. Only the
+                            # witness and scanout show Session's withdrawal.
+                            device.kill()
             assert probe.returncode == 0
             print("remote_test=closed")
             # The owed release must arrive before the host sends the rest of
             # the password, since unlocking also resets application input.
             deadline = time.monotonic() + .5
-            while witness() == "witness-3" and time.monotonic() < deadline:
+            while witness() == kind + "-3" and time.monotonic() < deadline:
                 time.sleep(.01)
-            assert witness() == "witness-4"
+            assert witness() == kind + "-4"
             assert device.wait(timeout=2) == (-signal.SIGKILL if case == "human-loss" else 0)
+            if case == "attach":
+                deadline = time.monotonic() + 3
+                while active_outputs() != 2:
+                    assert time.monotonic() < deadline, "second head did not appear"
+                    time.sleep(.025)
+                print("remote_test=two-enabled")
             if case == "vt":
                 active = Path("/sys/class/tty/tty0/active")
                 deadline = time.monotonic() + 3
@@ -269,19 +304,41 @@ def login(case, pin, expiry, agent_args):
 
 if __name__ == "__main__":
     assert os.getppid() == 1 and "rdinit=/usr/bin/remote-init" in Path("/proc/cmdline").read_text()
-    pair = "sophia.pair=1" in Path("/proc/cmdline").read_text().split()
-    registration = provision(pair)
+    flags = Path("/proc/cmdline").read_text().split()
+    pair = "sophia.pair=1" in flags
+    expire = "sophia.credential=1" in flags
+    registration = provision(pair, 45 if expire else 1800)
     policy = Path("remote.kdl")
     start(enabled=False)
     assert not Path("started").exists()
-    operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit", "expiry", "human-loss")
-    if "sophia.vt=1" in Path("/proc/cmdline").read_text().split():
+    if expire:
+        operations = ("enroll",)
+    elif "sophia.vt=1" in flags:
         operations = ("enroll", "vt")
+    elif "sophia.attach=1" in flags:
+        operations = ("enroll", "drag", "attach")
+    elif pair:
+        operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry", "revoke")
+    else:
+        operations = ("enroll", "cancel", "admit", "expiry", "human-loss", "revoke")
     policy.write_text("schema 1\nremote-access enabled=#true\n")
     for operation in operations:
         login(operation, *registration)
-        if operation == "enroll":
+        if operation in ("enroll", "revoke"):
             policy.write_text("schema 1\nremote-access enabled=#false\n")
             start(enabled=False)
             policy.write_text("schema 1\nremote-access enabled=#true\n")
+        if operation == "revoke":
+            start(enabled=False)
+            print("remote_test=retired")
+    if expire:
+        # Same enrolled profile, policy and clock. Only time changes.
+        expiry = int(registration[1])
+        subprocess.run([BASE / "sophia-remote-login", "--check-enabled", str(os.getpid())],
+                       check=True, timeout=2)
+        assert time.time() < expiry
+        while time.time() < expiry:
+            time.sleep(.05)
+        start(enabled=False)
+        print("remote_test=credential-expired")
     print("remote_test=complete")

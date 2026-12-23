@@ -79,6 +79,13 @@ impl Exchange {
         })
     }
 
+    pub(super) fn launcher_live(&self) -> bool {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        // Only the worker reads replies. Loss also cancels a review before SSH starts.
+        let mut fds = [PollFd::new(&self.channel, PollFlags::RDHUP)];
+        matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+    }
+
     fn send(&self, req: Request) -> io::Result<()> {
         self.requests
             .as_ref()

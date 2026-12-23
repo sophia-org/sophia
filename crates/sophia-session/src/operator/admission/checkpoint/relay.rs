@@ -8,6 +8,8 @@ use std::time::Instant;
 
 #[cfg(any(feature = "assistant-login", feature = "remote-login"))]
 mod service;
+#[cfg(feature = "remote-login")]
+pub(super) use service::Profile as ServiceProfile;
 #[cfg(any(feature = "assistant-login", feature = "remote-login"))]
 pub use service::RelayProcess;
 

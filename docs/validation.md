@@ -596,49 +596,69 @@ for the limit on coordinates during dismissal.
 
 Run `cargo-slot sophia tools/remote_login/check.sh` on a Linux development
 host with KVM, the [Session guest](#session-lock-in-qemu) build dependencies,
-elogind, bubblewrap, Python, OpenSSH, Go and the offline dependencies for
-the [relay](sophia-operator-security.md#private-remote-login). The check
-builds a private image in temporary storage. It uses one virtual output,
-no disk, no network and no host input or display devices. All accounts,
-PAM files and keys are created inside the guest and disappear on shutdown.
+elogind, bubblewrap, Python, OpenSSH, Go and offline dependencies for
+the [relay](sophia-operator-security.md#private-remote-login). The output
+attachment case uses `dbus-run-session`, `busctl` and QEMU's D-Bus display.
+The image runs without a disk, network, host input or host display.
+The guest creates its accounts, keys and PAM files in memory.
 
-The check boots the same diskless image twice. Each boot must reach
-`guest complete` after clean tty8 logins and logouts. Before enrollment
-the guest checks that a missing `remote.kdl` refuses entry without
-input or spending creation. After enrollment it disables the entry,
-checks for refusal and re-enables it inside the guest. In both refusal
-cases the manager must exit within three seconds with no pending login.
+The default check boots the same image four times. Require four
+`guest complete` records and 16 clean tty8 logins and logouts. Before
+enrollment a missing `remote.kdl` must refuse entry without input or
+spending creation. After enrollment disable and re-enable the entry.
+Each refused start must exit within three seconds with no pending login.
 
-- **Human device.** Enroll, then interrupt one verification before a
-  grant. In the next login the C peer operates the X11 witness and
-  reads each repaint over 9P. It holds X while the owner starts typing
-  the local password, which contains no X. The witness must report the
-  release before the host sends the rest of the password. Check the
-  final color twice after unlock. Any other application key except
-  Super-L and Escape, the lock shortcut, makes the witness fail.
-- **Human and confined agent.** Require two different visible enrollment
-  reviews and two F12 holds. On each of four later logins the human
-  verifies, a supervised reader gets only the frames stream, and the
-  device has null standard input and output. The guest changes the X11
-  window through a random order of four colors and returns to the start.
-  Require the reader to report each color from a newer frame on the
-  same scene and output. Guest root checks the executable, UID and
-  process name of both reader and witness. No image leaves the reader.
-  End one grant by local input, one by terminating the human device
-  and one by terminating the reader. In the fourth, send no input.
-  Check that closure falls in the six-second lease window bounded by
-  lock entry and the remote prompt, allowing half a second for teardown.
-  This is a timing observation. The separate holder tests check the actual
-  expiry reason. Require closure, continued cover and successful
-  independent local unlock each time.
+- **Drag and output attachment** runs enrollment and two human logins.
+  Interrupt a C peer's held drag with local pointer motion. Require a
+  press, two exact motions, then one release at the final point before
+  unlock. Check the released color twice after unlock. In the next
+  login, while the C peer holds X, connect a second virtual monitor
+  over the private display bus. Require closure before the lease expires,
+  two enabled heads, the owed release and 20 all-black samples of each
+  head before unlock.
+- **Human device** runs enrollment, interrupted verification, keyboard
+  takeover, lease expiry, device loss and device revocation. The Rust peer
+  exercises expiry. The other stream cases use the C peer. Each operates
+  an X11 witness and reads its repaints over 9P. At the cut the peer holds
+  X, which does not occur in the local password. Require exactly one
+  release before completing local unlock and the released color twice
+  afterwards. Any other application key except Super-L and Escape, the
+  lock shortcut, makes the witness fail. Killing the device closes its
+  own sockets. The witness and withdrawal of the notice are independent
+  checks of Session's response.
+- **Human and confined agent** requires two different enrollment reviews
+  and two F12 holds. For each later login the human verifies and stays
+  connected with null standard input and output. The supervised reader
+  receives only frames. Repaint the witness in random order and return
+  to its initial color. Require the reader to identify each new color
+  in a newer frame on the same scene and output. Guest root checks the
+  executable, UID and process name of both reader and witness. No image
+  leaves the reader. End grants by keyboard takeover, device loss, agent
+  loss, expiry and agent revocation.
+- **Credential expiry** enrolls a short-lived key. Check the installed
+  profile passes the manager's preflight while valid. Let its wall-clock
+  expiry pass with the profile unchanged. The next login must be refused
+  before local PAM. This case has no active grant.
 
-For keyboard takeover, require a quiet 300 ms before the key, closure
-within one second and delivery of the first character to the locker.
-Sample virtual scanout during each repaint. Below the top 40 rows every
-pixel must be black. In the top rows require the activity line while
-active and reject witness colors and stripes. Check the bare black
-cover after withdrawal. At the held key, the C peer also checks that
-the exact notice color is absent from those rows in the offscreen view.
+For both registrations, withdraw the last grant with the local revoke
+command while the device is alive. Verify the protected record names
+the expected key. Disable and restore the policy, then require another
+start to fail. The isolated `tools/check_operator_relay.sh` also exercises
+withdrawal during review, refusal on create and resume, and cross-role
+key reuse.
+
+For lease expiry, check closure in the six-second window bounded by lock
+entry and the remote prompt, allowing half a second for teardown. This
+is a timing observation. Only the separate disposable holder check sees
+the expiry reason directly. For takeover require a quiet 300 ms before
+the key, closure within one second and delivery of the first password
+character to the locker. Require successful independent local unlock.
+
+Sample scanout during each repaint. Below the top 40 rows every pixel
+must be black. In the top rows require the activity line while active
+and reject witness colors and stripes. Check the bare black cover after
+withdrawal. At the held key, both peers check that the exact notice color
+is absent from those rows in the offscreen view.
 
 Run `cargo-slot sophia tools/remote_login/check.sh --vt` separately to
 exercise a managed terminal switch. This guest adds polkitd and the
@@ -651,7 +671,7 @@ password. Require the release color twice after unlock and clean logout.
 Forcing a switch away from Sophia with an external `chvt` bypasses the
 managed handoff. This check makes no recovery claim for forced removal.
 
-These are samples of a single virtual output. A loss just after the
+These are samples of virtual outputs. A loss just after the
 quiet period could coincide with the key. The check cannot establish
 continuous privacy between samples, physical takeover, an outstanding
 request at the instant of takeover or the suitability of a real

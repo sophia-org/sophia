@@ -4,32 +4,54 @@ use super::*;
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
 use std::{os::unix::fs::FileTypeExt, process::Stdio};
 
-fn require_enabled(root: &File) -> io::Result<()> {
+fn open(root: &File, name: &str, kind: OFlags) -> io::Result<File> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    let file = openat(root, "remote.kdl", flags, Mode::empty())?;
-    let bytes = protected_bytes(file.into(), 4096)?;
+    Ok(openat(root, name, flags | kind, Mode::empty())?.into())
+}
+
+fn enabled_registration(root: &File) -> io::Result<(File, File, File)> {
+    let bytes = protected_bytes(open(root, "remote.kdl", OFlags::empty())?, 4096)?;
     if sophia_config::parse_remote_login_enabled(&bytes) != Ok(true) {
         return Err(denied());
     }
-    Ok(())
+    let profile = open(root, "profile", OFlags::empty())?;
+    let relay = open(root, "relay", OFlags::empty())?;
+    let receipts = open(root, "receipts", OFlags::DIRECTORY)?;
+    let p: Profile = protected_object(profile.try_clone()?, 65536)?;
+    let service = protected_object(relay.try_clone()?, 8192)?;
+    revocation::preflight(&receipts, &p.selection(&service))?;
+    Ok((profile, relay, receipts))
 }
 
 /// The VT manager checks policy before PAM. Only an authenticated start
 /// supplies a keyboard directory on stdin and can request a handoff.
+/// Local retirement needs neither a live carrier nor an enabled entry.
 pub fn run_remote_manager(mode: &str, keyboard: File) -> io::Result<()> {
     if !process::getuid().is_root() || !process::geteuid().is_root() {
         return Err(denied());
     }
     process::set_dumpable_behavior(process::DumpableBehavior::NotDumpable)?;
+    let root = installed_state()?;
     let mode = match mode {
-        "--check-enabled" => return require_enabled(&installed_state()?),
+        "--check-enabled" => return enabled_registration(&root).map(drop),
+        "--revoke-device" | "--revoke-agent" => {
+            let key = if mode == "--revoke-device" {
+                let relay: relay::ServiceProfile =
+                    protected_object(open(&root, "relay", OFlags::empty())?, 8192)?;
+                relay.device_key
+            } else {
+                let profile: Profile =
+                    protected_object(open(&root, "profile", OFlags::empty())?, 65536)?;
+                profile.agent.ok_or_else(denied)?.key
+            };
+            return revocation::retire(&open(&root, "receipts", OFlags::DIRECTORY)?, key);
+        }
         "--create" => b'E',
         "--resume" => b'A',
         _ => return Err(denied()),
     };
     let launcher = std::env::current_exe()?;
     program::protected_executable(&launcher)?;
-    let root = installed_state()?;
     let mut command = Command::new(launcher);
     command
         .env_clear()
@@ -47,19 +69,10 @@ pub(super) fn transfer(
 ) -> io::Result<()> {
     keyboard_directory(&keyboard)?;
     // The administrator may have disabled the entry during the PAM conversation.
-    require_enabled(root)?;
-    let open = |name: &str, kind: OFlags| -> io::Result<File> {
-        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
-        Ok(openat(root, name, flags | kind, Mode::empty())?.into())
-    };
-    let profile = open("profile", OFlags::empty())?;
-    let relay = open("relay", OFlags::empty())?;
-    let host = open("host", OFlags::empty())?;
-    for file in [&profile, &relay, &host] {
-        protected(file)?;
-    }
-    let policies = open("policies", OFlags::DIRECTORY)?;
-    let receipts = open("receipts", OFlags::DIRECTORY)?;
+    let (profile, relay, receipts) = enabled_registration(root)?;
+    let host = open(root, "host", OFlags::empty())?;
+    protected(&host)?;
+    let policies = open(root, "policies", OFlags::DIRECTORY)?;
     protected_pair(&policies, &receipts)?;
     let path = std::fs::symlink_metadata("transport")?;
     if !path.file_type().is_socket() || path.uid() != 0 || path.mode() & 0o077 != 0 {
@@ -96,7 +109,7 @@ pub(super) fn transfer(
     header[5] = b'T';
     // The launcher checks this packet against its independent profile.
     // A leftover agent directory cannot silently fall back to human-only.
-    let signer = match open("agent", OFlags::DIRECTORY) {
+    let signer = match open(root, "agent", OFlags::DIRECTORY) {
         Ok(store) => {
             protected_pair(&store, &policies)?;
             protected_pair(&store, &receipts)?;

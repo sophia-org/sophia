@@ -29,6 +29,21 @@ fn write(name: &str, data: &[u8]) {
         .unwrap();
 }
 
+fn login_profile(expires: u64) -> serde_json::Value {
+    serde_json::json!({
+        "version":1, "uid":12, "gid":12, "user":"fixture", "owner":7, "authority":12,
+        "args":[], "environment":[], "device":71, "expires_unix":expires, "lease_ms":10000,
+    })
+}
+
+fn relay_profile(device: [u8; 32], host: &[u8], program: &[u8]) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "version": 1, "uid": 11, "gid": 11, "program": "/relay", "sha256": program,
+        "device_key": device, "host_key_sha256": host,
+    }))
+    .unwrap()
+}
+
 #[test]
 #[ignore = "private manager receiver, the registration directory must be masked"]
 fn masked_child() {
@@ -43,10 +58,18 @@ fn masked_child() {
     assert_eq!(mode, intent);
     assert_eq!([mode], std::env::var("MODE").unwrap().as_bytes());
     assert!(owner::quiet(&socket));
-    for (fd, name) in [(profile, "profile"), (relay, "relay"), (host, "host")] {
-        let mut s = String::new();
-        File::from(fd).read_to_string(&mut s).unwrap();
-        assert_eq!(s, name);
+    for (fd, name, expected) in [
+        (
+            profile,
+            "profile",
+            login_profile(4_102_444_800).to_string().into_bytes(),
+        ),
+        (relay, "relay", relay_profile([1; 32], &[2; 32], &[3; 32])),
+        (host, "host", b"host".to_vec()),
+    ] {
+        let mut data = Vec::new();
+        File::from(fd).read_to_end(&mut data).unwrap();
+        assert_eq!(data, expected);
         assert!(File::open(format!("/installed/{name}")).is_err());
     }
     protected_pair(&policies.into(), &receipts.into()).unwrap();
@@ -66,9 +89,10 @@ fn installed_manager() {
     for name in ["policies", "receipts"] {
         fs::DirBuilder::new().mode(0o700).create(name).unwrap();
     }
-    for name in ["host", "profile", "relay"] {
-        write(name, name.as_bytes());
-    }
+    write("host", b"host");
+    let login = login_profile(4_102_444_800).to_string();
+    write("profile", login.as_bytes());
+    write("relay", &relay_profile([1; 32], &[2; 32], &[3; 32]));
     let run = |mode| {
         let key = open(
             "/tmp",
@@ -93,6 +117,22 @@ fn installed_manager() {
     let policy = "remote.kdl";
     let enabled = b"schema 1\nremote-access enabled=#true\n";
     write(policy, enabled);
+    let admin = |mode| run_remote_manager(mode, File::open(".").unwrap());
+    assert!(
+        admin("--check-enabled").is_err(),
+        "missing revocation directory"
+    );
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create("receipts/revoked")
+        .unwrap();
+    fs::write("profile", login_profile(1).to_string()).unwrap();
+    assert!(
+        admin("--check-enabled").is_err(),
+        "expired before local PAM"
+    );
+    fs::write("profile", &login).unwrap();
+    admin("--check-enabled").unwrap();
     assert!(run(b'E').is_err(), "accepted a missing carrier");
     let listener = UnixListener::bind("transport").unwrap();
     fs::set_permissions("transport", fs::Permissions::from_mode(0o666)).unwrap();
@@ -132,6 +172,40 @@ fn installed_manager() {
     fs::rename("host", "moved").unwrap();
     std::os::unix::fs::symlink("moved", "host").unwrap();
     assert!(run(b'A').is_err(), "followed an indirect key");
+    fs::remove_file("host").unwrap();
+    fs::rename("moved", "host").unwrap();
+    admin("--check-enabled").unwrap();
+    assert!(admin("--revoke-agent").is_err());
+    fs::write(policy, b"schema 1\nremote-access enabled=#false\n").unwrap();
+    admin("--revoke-device").unwrap();
+    admin("--revoke-device").unwrap();
+    assert_eq!(fs::read_dir("receipts/revoked").unwrap().count(), 1);
+    let record = format!("receipts/revoked/{:x}", Sha256::digest([1; 32]));
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(admin("--revoke-device").is_err(), "unprotected record");
+    fs::write(policy, enabled).unwrap();
+    assert!(admin("--check-enabled").is_err());
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(run(b'A').is_err(), "restoring policy revived a revoked key");
+    assert!(run(b'E').is_err(), "could re-enroll a revoked key");
+    fs::write("relay", relay_profile([4; 32], &[2; 32], &[3; 32])).unwrap();
+    admin("--check-enabled").unwrap();
+    let mut pair = login_profile(4_102_444_800);
+    pair["version"] = 2.into();
+    pair["agent"] = serde_json::json!({
+        "id": 19, "key": vec![1; 32], "app": 77, "namespace": 2, "audience": 9, "sha256": vec![8; 32]
+    });
+    fs::write("profile", pair.to_string()).unwrap();
+    assert!(
+        admin("--check-enabled").is_err(),
+        "revoked device became agent"
+    );
+    pair["agent"]["key"] = serde_json::json!(vec![5; 32]);
+    fs::write("profile", pair.to_string()).unwrap();
+    admin("--check-enabled").unwrap();
+    admin("--revoke-agent").unwrap();
+    assert!(admin("--check-enabled").is_err());
+    assert_eq!(fs::read_dir("receipts/revoked").unwrap().count(), 2);
     eprintln!("protected relay manager passed");
 }
 
@@ -197,7 +271,10 @@ fn launcher(mode: u8, transport: UnixStream, invalid: &str) -> (OwnedFd, Child) 
 #[ignore = "private registration launcher child"]
 fn launch_child() {
     let case = std::env::var("REFUSE").unwrap();
-    let reject = !matches!(case.as_str(), "" | "interrupt" | "disconnect");
+    let reject = !matches!(
+        case.as_str(),
+        "" | "interrupt" | "disconnect" | "revoke-review"
+    );
     let result = launch(io::stdin().as_fd().try_clone_to_owned().unwrap(), |p| {
         assert!(
             !reject,
@@ -244,7 +321,7 @@ fn registered_logins() {
         b"auth required pam_deny.so\n"
     );
     fs::write("pam/sophia-remote", "auth required pam_permit.so\n").unwrap();
-    for name in ["policy", "receipts"] {
+    for name in ["policy", "receipts", "receipts/revoked"] {
         fs::DirBuilder::new().mode(0o700).create(name).unwrap();
     }
     // Only the separate device UID has its fresh private key.
@@ -281,19 +358,16 @@ fn registered_logins() {
         "test-host",
         host.to_openssh(LineEnding::LF).unwrap().as_bytes(),
     );
-    write("relay-profile", &serde_json::to_vec(&serde_json::json!({
-        "version": 1, "uid": 11, "gid": 11, "program": "/relay", "sha256": program_hash.as_slice(),
-        "device_key": device_key, "host_key_sha256": host_hash.as_slice(),
-    })).unwrap());
+    write(
+        "relay-profile",
+        &relay_profile(device_key, &host_hash, &program_hash),
+    );
     let expires = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs()
         + 600;
-    let mut profile = serde_json::json!({
-        "version":1, "uid":12, "gid":12, "user":"fixture", "owner":7, "authority":12,
-        "args":[], "environment":[], "device":71, "expires_unix":expires, "lease_ms":10000,
-    });
+    let mut profile = login_profile(expires);
     write("login", &serde_json::to_vec(&profile).unwrap());
     profile["unchecked"] = true.into();
     write("bad", &serde_json::to_vec(&profile).unwrap());
@@ -393,5 +467,24 @@ fn registered_logins() {
         fs::metadata("receipts/remote-7-12/receipt").unwrap().len(),
         32
     );
+    // Withdraw before approval. The carrier must close without starting SSH.
+    let (wire, mut device) = UnixStream::pair().unwrap();
+    let (_manager, mut review) = launcher(b'A', wire, "revoke-review");
+    let end = Instant::now() + Duration::from_secs(3);
+    while !std::path::Path::new("/session-tmp/review").exists() {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    revocation::retire(&File::open("receipts").unwrap(), device_key).unwrap();
+    device
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    assert_eq!(device.read(&mut [0]).unwrap(), 0);
+    assert!(review.wait().unwrap().success());
+    for mode in b"EA" {
+        let (wire, _peer) = UnixStream::pair().unwrap();
+        let (_manager, mut blocked) = launcher(*mode, wire, "retired");
+        assert!(blocked.wait().unwrap().success());
+    }
     eprintln!("protected relay registered passed");
 }

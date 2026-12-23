@@ -43,10 +43,23 @@ def expect(stage, timeout=20):
     print("guest", stage, flush=True)
 
 
-def capture():
+def connect_head(head):
+    """Advertise a virtual monitor on the guest-only QEMU display bus."""
+    bus = ["busctl", "--address=" + os.environ["DBUS_SESSION_BUS_ADDRESS"]]
+    deadline = time.monotonic() + 5
+    while subprocess.call([*bus, "status", "org.qemu"], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, timeout=2):
+        assert time.monotonic() < deadline, "missing QEMU display"
+        time.sleep(.05)
+    subprocess.run([*bus, "call", "org.qemu", f"/org/qemu/Display1/Console_{head}",
+                    "org.qemu.Display1.Console", "SetUIInfo", "qqiiuu", "0", "0", "0", "0",
+                    "1280", "720"], check=True, timeout=2)
+
+
+def capture(head=0):
     path = Path(qmp).with_suffix(".ppm")
     with QmpClient(qmp) as client:
-        client.execute("screendump", {"filename": str(path)})
+        client.execute("screendump", {"filename": str(path), "device": "guestgpu", "head": head})
     with path.open("rb") as data:
         path.unlink()
         header = data.readline(), data.readline(), data.readline()
@@ -98,7 +111,7 @@ def ending(timeout):
             break
         assert time.monotonic() < deadline, "access did not end"
     assert found == "closed", found
-    print("guest closed after", samples, "locked samples", flush=True)
+    print("guest closed, locked samples", samples, flush=True)
 
 
 def screen(want, previous=None):
@@ -182,6 +195,13 @@ def login(case):
             press(FIXTURE[0])
         elif case == "vt":
             press("ctrl", "alt", "f1", duration=.12)
+        elif case == "attach":
+            connect_head(1)
+        elif case == "drag":
+            with QmpClient(qmp) as client:
+                client.execute("input-send-event", {"events": [
+                    {"type": "rel", "data": {"axis": "x", "value": 6}}
+                ]})
         if takeover or case == "vt":
             expect("closed", 1)
         else:
@@ -191,15 +211,28 @@ def login(case):
             # The six-second lease starts after the lock and before PAM.
             assert locking + 6 <= closed < prompted + 6.5, "outside lease window"
             print("closed in lease window", flush=True)
-        elif case == "human-loss":
+        elif case in ("human-loss", "revoke", "attach", "drag"):
             assert closed < locking + (6 if pair else 20), "the lease could have ended"
         if takeover:
             print("closed within", round((closed - pressed) * 1000), "ms", flush=True)
         if case == "vt":
             check_vt_return()
         else:
+            if case == "attach":
+                expect("two-enabled", 4)
             expect("withdrawn")
             screen("covered")
+        if case == "attach":
+            deadline = time.monotonic() + 2
+            while capture(1) is None:
+                assert time.monotonic() < deadline, "secondary mode"
+                time.sleep(.02)
+            for _ in range(20):
+                for head in (0, 1):
+                    pixels = capture(head)
+                    assert pixels and pixels == bytes(len(pixels)), ("uncovered", head)
+                time.sleep(.015)
+            print("both heads black across 20 samples each", flush=True)
         for k in [*FIXTURE[1 if takeover else 0:], "ret"]:
             press(k)
         expected = "ready" if pair or case == "cancel" else "released"
@@ -210,29 +243,46 @@ def login(case):
 
 
 if __name__ == "__main__":
-    assert sys.argv[2] in ("human", "pair", "vt")
+    assert sys.argv[2] in ("human", "pair", "vt", "credential", "attach")
     pair = sys.argv[2] == "pair"
     vt = sys.argv[2] == "vt"
+    expire = sys.argv[2] == "credential"
+    attach = sys.argv[2] == "attach"
     with tempfile.TemporaryDirectory() as directory:
         qmp = directory + "/monitor"
         cmd = [
             "/usr/bin/qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host",
             "-smp", "4", "-m", "4096", "-nodefaults", "-no-reboot", "-nic", "none",
-            "-display", "none", "-monitor", "none", "-serial", "stdio",
+            *(["-S", "-display", "dbus,gl=off"] if attach else ["-display", "none"]),
+            "-monitor", "none", "-serial", "stdio",
             "-qmp", "unix:" + qmp + ",server=on,wait=off",
-            "-device", "virtio-vga,max_outputs=1,xres=1280,yres=720",
+            "-device", f"virtio-vga,id=guestgpu,max_outputs={2 if attach else 1},xres=1280,yres=720",
             "-device", "virtio-mouse-pci", "-kernel", "/boot/vmlinuz-" + os.uname().release,
             "-initrd", sys.argv[1], "-append",
-            f"console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1 sophia.pair={int(pair)} sophia.vt={int(vt)}",
+            f"console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1 "
+            f"sophia.pair={int(pair)} sophia.vt={int(vt)} sophia.credential={int(expire)} sophia.attach={int(attach)}",
         ]
         process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
         try:
-            operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit", "expiry", "human-loss")
-            if vt:
-                operations = ("enroll", "vt")
-            for operation in operations:
-                login(operation)
+            if attach:
+                connect_head(0)
+                with QmpClient(qmp) as monitor:
+                    monitor.execute("cont")
+            login("enroll")
+            if expire:
+                expect("credential-expired", 50)
+            elif vt:
+                login("vt")
+            elif attach:
+                login("drag")
+                login("attach")
+            else:
+                for case in (("delegate", "human-loss", "agent-loss", "expiry") if pair
+                             else ("cancel", "admit", "expiry", "human-loss")):
+                    login(case)
+                login("revoke")
+                expect("retired")
             expect("complete")
             assert process.wait(timeout=6) == 0
         finally:
