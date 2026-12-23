@@ -783,7 +783,7 @@ impl LiveProductionPresentScheduler {
         }
     }
 
-    pub fn in_flight_surface(&self) -> Option<SurfaceId> {
+    pub(crate) fn in_flight_surface(&self) -> Option<SurfaceId> {
         match self.in_flight.as_ref()? {
             LiveProductionInFlightPresent::Rendering(present)
             | LiveProductionInFlightPresent::Submitted(present) => Some(present.surface),

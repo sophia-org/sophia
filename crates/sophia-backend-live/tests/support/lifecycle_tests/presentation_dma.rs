@@ -2,6 +2,9 @@
 //! and device completion. The driver creates the submitted candidate itself.
 use super::*;
 
+#[path = "in_flight_place.rs"]
+mod in_flight_place;
+
 #[test]
 fn native_dma_driver_retires_the_exact_candidate_after_image_promotion() {
     retire_candidate(false, false, false);

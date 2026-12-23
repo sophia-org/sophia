@@ -328,6 +328,7 @@ impl LiveProductionVisualRuntime {
                 "failed to release rejected Present content owner"
             ),
         }
+        self.settle_in_flight_place();
         rejected
     }
 

@@ -86,12 +86,19 @@ impl LiveProductionVisualRuntime {
         order_changed || routing_changed || translation_changed || moved
     }
 
-    /// Gives a retired Present's surface the place its layout chose meanwhile.
-    pub(super) fn settle_in_flight_place(&mut self, retired: SurfaceId) {
-        let Some((surface, place)) = self.in_flight_place.take() else {
+    /// Gives a surface the place its layout chose while its Present was in
+    /// flight. Every way out of flight calls this, committed or not, so the
+    /// place never outlives that Present. While it is still in flight, this
+    /// does nothing.
+    pub(super) fn settle_in_flight_place(&mut self) {
+        let in_flight = self.present_scheduler.in_flight_surface();
+        let Some((surface, place)) = self
+            .in_flight_place
+            .take_if(|(surface, _)| in_flight != Some(*surface))
+        else {
             return;
         };
-        if surface != retired || !self.production.move_committed_surface(surface, place) {
+        if !self.production.move_committed_surface(surface, place) {
             return;
         }
         if let Some(displayed) = self.displayed_surfaces.get_mut(&surface) {
