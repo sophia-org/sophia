@@ -3109,12 +3109,27 @@ The optional `remote-login` feature builds a [launcher](../crates/sophia-session
 and a matching `sophia` executable. The launcher runs the protected
 sibling as Session so the metadata broker and GPU helpers can use the
 same executable. Neither the default build nor `assistant-login` selects
-this feature. There is no installed manager, login choice or network
-listener for this entry. Leave it disabled. The disposable desktop and
+this feature. The private tty entry is built separately. No package
+installs it, adds a login choice or starts a network listener. Leave
+it disabled. The disposable desktop and
 the personal Assistant do not acquire remote authority.
 
-A protected manager must supply an authenticated login, one connection
-and an operation on an inherited Unix packet socket. It sends two
+The [tty manager](../tools/assistant_login/login.c) built with
+`-DSOPHIA_REMOTE` uses local PAM login on tty8. It checks the account,
+active VT and login1 session, starts the independent emergency guard
+and marks the start unfinished. Only clean Session exit, PAM teardown
+and tty restoration clear the marker. Creation is spent before the
+first launch. An interrupted installation requires retirement.
+
+Under `/opt/sophia-remote-login`, the
+[manager child](../crates/sophia-session/src/operator/admission/checkpoint/remote_login/manager.rs)
+opens the root-only `state` directory's profiles (`profile`, `relay`),
+host key (`host`) and separate `policies` and `receipts` directories.
+The manager takes the local account from `account` and the keyboard
+from the event device selected by `keyboard`. A protected carrier must
+already be waiting on the root-only Unix socket `state/transport`.
+The manager connects once and masks the directory for the launcher
+and its children. It sends two
 records with the same purpose byte, `E` for enrollment or `A` for admission.
 
 | Record | Attached descriptors in order |

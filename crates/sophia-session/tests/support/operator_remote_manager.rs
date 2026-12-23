@@ -29,6 +29,85 @@ fn write(name: &str, data: &[u8]) {
         .unwrap();
 }
 
+#[test]
+#[ignore = "private manager receiver, the registration directory must be masked"]
+fn masked_child() {
+    let socket = io::stdin().as_fd().try_clone_to_owned().unwrap();
+    control::check_parent(&socket).unwrap();
+    let guard = sophia_linux_peer::socket_peer_pidfd(socket.as_fd()).unwrap();
+    let end = Instant::now() + Duration::from_secs(3);
+    let ([profile, policies, receipts, keyboard], mode) =
+        control::packet(&socket, &guard, end, b"SOPHRM01").unwrap();
+    let ([relay, host, carrier], intent) =
+        control::packet(&socket, &guard, end, b"SOPHRT01").unwrap();
+    assert_eq!(mode, intent);
+    assert_eq!([mode], std::env::var("MODE").unwrap().as_bytes());
+    assert!(owner::quiet(&socket));
+    for (fd, name) in [(profile, "profile"), (relay, "relay"), (host, "host")] {
+        let mut s = String::new();
+        File::from(fd).read_to_string(&mut s).unwrap();
+        assert_eq!(s, name);
+        assert!(File::open(format!("/installed/{name}")).is_err());
+    }
+    protected_pair(&policies.into(), &receipts.into()).unwrap();
+    keyboard_directory(&keyboard.into()).unwrap();
+    UnixStream::from(carrier).write_all(&[mode]).unwrap();
+}
+
+#[test]
+#[ignore = "tools/check_operator_relay.sh supplies an empty private root"]
+fn installed_manager() {
+    use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+    assert_eq!(
+        std::env::current_dir().unwrap(),
+        std::path::Path::new("/installed")
+    );
+    let root = installed_state().unwrap();
+    for name in ["policies", "receipts"] {
+        fs::DirBuilder::new().mode(0o700).create(name).unwrap();
+    }
+    for name in ["host", "profile", "relay"] {
+        write(name, name.as_bytes());
+    }
+    let run = |mode| {
+        let key = open(
+            "/tmp",
+            OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .unwrap();
+        let path = module_path!().split_once("::").unwrap().1;
+        let mut child = Command::new("/session");
+        child
+            .current_dir("/")
+            .env_clear()
+            .env("MODE", char::from(mode).to_string())
+            .args([
+                "--exact",
+                "--ignored",
+                "--nocapture",
+                &format!("{path}::masked_child"),
+            ]);
+        manager::transfer(&root, mode, key.into(), child)
+    };
+    assert!(run(b'E').is_err(), "accepted a missing carrier");
+    let listener = UnixListener::bind("transport").unwrap();
+    fs::set_permissions("transport", fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(run(b'E').is_err(), "accepted a shared carrier");
+    fs::set_permissions("transport", fs::Permissions::from_mode(0o600)).unwrap();
+    for mode in b"EA" {
+        run(*mode).unwrap();
+        let mut wire = listener.accept().unwrap().0;
+        let mut data = vec![];
+        wire.read_to_end(&mut data).unwrap();
+        assert_eq!(data, [*mode]);
+    }
+    fs::rename("host", "moved").unwrap();
+    std::os::unix::fs::symlink("moved", "host").unwrap();
+    assert!(run(b'A').is_err(), "followed an indirect key");
+    eprintln!("protected relay manager passed");
+}
+
 fn launcher(mode: u8, transport: UnixStream, invalid: &str) -> (OwnedFd, Child) {
     let (parent, child) = socketpair(
         AddressFamily::UNIX,

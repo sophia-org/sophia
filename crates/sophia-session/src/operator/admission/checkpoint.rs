@@ -31,7 +31,7 @@ pub use relay::RelayRegistration;
 #[cfg(feature = "remote-login")]
 pub(crate) use remote_login::RemoteStartup;
 #[cfg(feature = "remote-login")]
-pub use remote_login::run_remote_login;
+pub use remote_login::{run_remote_login, run_remote_manager};
 mod selection;
 #[cfg(any(test, feature = "assistant-signer"))]
 mod signer;
@@ -143,6 +143,20 @@ fn protected_directory(dir: &File) -> io::Result<std::fs::Metadata> {
         return Err(denied());
     }
     Ok(m)
+}
+
+/// The PAM manager enters its private state directory before exec.
+#[cfg(any(feature = "assistant-login", feature = "remote-login"))]
+fn installed_state() -> io::Result<File> {
+    let root = File::open(".")?;
+    protected_directory(&root)?;
+    for parent in std::env::current_dir()?.ancestors().skip(1) {
+        let m = parent.metadata()?;
+        if m.uid() != 0 || m.mode() & 0o022 != 0 {
+            return Err(denied());
+        }
+    }
+    Ok(root)
 }
 
 fn protected_pair(policy: &File, receipts: &File) -> io::Result<()> {

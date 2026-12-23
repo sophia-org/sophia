@@ -23,6 +23,17 @@
 #include <termios.h>
 #include <unistd.h>
 
+#ifdef SOPHIA_REMOTE
+#if defined(SOPHIA_GREETD) || defined(SOPHIA_DESKTOP)
+#error "The remote trial uses the independent tty login only"
+#endif
+#define BASE "/opt/sophia-remote-login"
+#define LOGIN_VT 8
+#define LAUNCHER "sophia-remote-login"
+#define TRIAL_NAME "Sophia remote trial"
+#else
+#define LAUNCHER "sophia-assistant-login"
+#define TRIAL_NAME "Sophia Assistant trial"
 #ifdef SOPHIA_GREETD
 #ifdef SOPHIA_DESKTOP
 #define BASE "/opt/sophia-assistant-desktop"
@@ -34,6 +45,7 @@
 #else
 #define BASE "/opt/sophia-assistant-trial"
 #define LOGIN_VT 8
+#endif
 #endif
 #ifndef RESUME
 #define RESUME "--resume"
@@ -121,9 +133,9 @@ static pid_t guard(const char *user, uid_t uid, gid_t gid, const char *owner) {
     return -1;
 }
 
-#ifdef SOPHIA_DESKTOP
+#if defined(SOPHIA_DESKTOP) || defined(SOPHIA_REMOTE)
 // Exists from an authenticated start until a clean end. While it remains, the
-// patched greetd selects the ordinary desktop. Only an administrator clears it.
+// entry refuses another start. Only an administrator clears it.
 #define MARKER STATE "/unfinished"
 
 static bool sync_state(void) {
@@ -173,9 +185,9 @@ static bool supervise(int key, const char *user, uid_t uid, gid_t gid) {
     if (!child) {
         if (sigprocmask(SIG_SETMASK, &saved, NULL) || setpgid(0, 0) || dup2(key, 0) < 0 ||
             close_range(3, ~0U, 0)) _exit(1);
-        char *args[] = {"sophia-assistant-login", first >= 0 ? "--create" : RESUME, parent, NULL};
+        char *args[] = {LAUNCHER, first >= 0 ? "--create" : RESUME, parent, NULL};
         char *env[] = {NULL};
-        execve(BASE "/sophia-assistant-login", args, env);
+        execve(BASE "/" LAUNCHER, args, env);
         _exit(1);
     }
     bool ok = false;
@@ -219,8 +231,12 @@ static bool login_owner(const char *user, uid_t uid, gid_t gid, int key) {
     session = true;
     const char *id = pam_getenv(pam, "XDG_SESSION_ID");
     CHECK(pam_get_item(pam, PAM_USER, &name));
-    if (name && !strcmp(name, user) && id && same_login(uid, id))
+    if (name && !strcmp(name, user) && id && same_login(uid, id)) {
+#ifdef SOPHIA_REMOTE
+        if (!begin()) goto cleanup;
+#endif
         ok = supervise(key, user, uid, gid);
+    }
 cleanup:
     if (session && pam_close_session(pam, 0) != PAM_SUCCESS) ok = false;
     if (credentials && pam_setcred(pam, PAM_DELETE_CRED) != PAM_SUCCESS) ok = false;
@@ -270,7 +286,7 @@ int main(int argc, char **argv) {
 #ifdef SOPHIA_GREETD
     bool ok = supervise(key, user, uid, gid);
 #else
-    fprintf(stderr, "Sophia Assistant trial on tty8 for %s\n", user);
+    fprintf(stderr, "%s on tty8 for %s\n", TRIAL_NAME, user);
     pam_misc_conv_die_time = time(NULL) + 90;
     bool ok = login_owner(user, uid, gid, key);
 #endif
@@ -278,7 +294,7 @@ int main(int argc, char **argv) {
     if (ioctl(0, KDSETMODE, display)) ok = false;
     if (ioctl(0, KDSKBMODE, mode)) ok = false;
     if (tcsetattr(0, TCSAFLUSH, &tty)) ok = false;
-#ifdef SOPHIA_DESKTOP
+#if defined(SOPHIA_DESKTOP) || defined(SOPHIA_REMOTE)
     if (ok && !finish()) ok = false;
 #endif
     fprintf(stderr, "Sophia trial %s.\n", ok ? "ended" : "stopped");

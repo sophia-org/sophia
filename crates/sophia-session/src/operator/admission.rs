@@ -37,7 +37,7 @@ pub(crate) use checkpoint::RemoteStartup;
 #[cfg(feature = "operator-trial")]
 pub use checkpoint::enrollment;
 #[cfg(feature = "remote-login")]
-pub use checkpoint::run_remote_login;
+pub use checkpoint::{run_remote_login, run_remote_manager};
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};

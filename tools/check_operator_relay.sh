@@ -44,6 +44,12 @@ timeout 30s bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --
   --setenv SOPHIA_TEST_EXECUTABLE "$cli" --setenv SOPHIA_TEST_BUBBLEWRAP /usr/bin/bwrap \
   -- "$unit" --ignored --test-threads=1 protected_live_broker_routes_and_retires_native_metadata | tee "$tmp/broker"
 grep -Fq '1 passed; 0 failed' "$tmp/broker"
+# Only this private process tree needs to mask the state directory.
+cc -O2 -Wall -Wextra -Werror -DSOPHIA_REMOTE tools/assistant_login/login.c -lpam_misc -lpam -lelogind -o "$tmp/manager"
+timeout 15s bwrap --unshare-all --die-with-parent --uid 0 --gid 0 --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 \
+  --proc /proc --dev /dev --tmpfs /tmp --perms 0700 --tmpfs /installed --chdir /installed --clearenv --cap-add CAP_SYS_ADMIN \
+  --ro-bind "$unit" /session -- /session --ignored --nocapture --test-threads=1 ::remote_login::tests::installed_manager 2>&1 | tee "$tmp/installed"
+grep -Fxq "protected relay manager passed" "$tmp/installed"
 timeout 45s unshare --user --map-auto --map-root-user --net --pid --fork --mount-proc -- \
   /usr/bin/bwrap --die-with-parent --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin \
   --perms 755 --dir /etc --ro-bind /etc/ld.so.cache /etc/ld.so.cache --proc /proc --dev /dev --clearenv --tmpfs /tmp --perms 1777 --tmpfs /device-tmp --chdir /tmp --cap-add CAP_SETUID --cap-add CAP_SETGID \

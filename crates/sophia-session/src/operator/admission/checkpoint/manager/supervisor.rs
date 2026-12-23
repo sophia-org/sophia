@@ -35,14 +35,7 @@ struct Installation {
 
 impl Installation {
     fn open(mode: &str) -> io::Result<Self> {
-        let root = File::open(".")?;
-        protected_directory(&root)?;
-        for parent in std::env::current_dir()?.ancestors().skip(1) {
-            let m = parent.metadata()?;
-            if m.uid() != 0 || m.mode() & 0o022 != 0 {
-                return Err(denied());
-            }
-        }
+        let root = installed_state()?;
         let open = |name: &str, kind: OFlags| -> io::Result<File> {
             let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
             Ok(openat(&root, name, flags | kind, Mode::empty())?.into())

@@ -2,6 +2,8 @@
 //! The launcher, never the desktop, retains the host key and the receipt.
 use super::super::remote::registered::Selection;
 use super::*;
+mod manager;
+pub use manager::run_remote_manager;
 #[cfg(all(test, feature = "operator-trial"))]
 #[path = "../../../../tests/support/operator_remote_manager.rs"]
 mod tests;
