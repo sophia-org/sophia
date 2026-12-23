@@ -1006,6 +1006,52 @@ note and the private 47-file `h006-live-9p-20260926` bundle, whose verified
 `SHA256SUMS` digest is
 `f32b1f39850b672c8bf5512ca335fd158706807d8297308307878c6c8917cc7e`.
 
+## WM writer status
+
+On 2026-12-23, Sophia `a212e57cc` added the optional
+[`status` file](../../sophia-wm-files.md#status) for
+[t257](../../sophia-9p-control-bus.md#dialect-transport-and-api-identity).
+Each open freezes one line. An open before negotiation keeps
+`selected=none` even after a successful negotiation. A new open then
+shows the selected mask, which can be zero. Acknowledging journal
+records changes the next reading. After revocation, reads on an
+already open file return `ESTALE`.
+The existing `api` line, binary layouts and admission rules are unchanged.
+
+Sophia `8de28908d` pins signed C `3ae556b` and Rust `fb4b237`.
+Each client can request status on its existing WM connection after
+negotiation. The read uses the client's snapshot slot and leaves the
+current Cycle available. Only `ENOENT` on walk means unsupported. Mismatched
+negotiation fields or impossible counts end the client session.
+
+On crunch, 62 focused Session tests passed and six were ignored.
+The C SDK check and Rust workspace tests passed, including short reads,
+missing files and malformed replies. Each SDK then authenticated and
+read status on the same connection used to negotiate. Both also passed
+the separate profile and snapshot exchange with supplied admission.
+
+The disposable `sophia-agent` run exercised the command and inspection
+grants. Read-only discovery worked and invocation was refused. With
+permission to invoke, the client chose `focus-column-prev` from the
+catalog. Focus changed once, the inspection sequence rose from 10 to
+11, and the independent trace was A, B, A. The launcher has no WM
+writer grant. The authenticated SDK checks above cover the new file.
+
+Three X11 tests checked a static frame, a click chosen after inspection
+and repeated actions on the same application. After the click, the
+capture showed all 5,400 expected green pixels. The first script's final
+revision check failed after a concurrent documentation commit. Only the
+ledger and an investigation changed. A fresh run verified all 19 kit
+hashes and passed. No personal desktop or physical input was involved.
+
+Evidence is in `~/.local/state/t331/t257-wm.FZAfrMeH`. See `server.log`,
+`c-check-final.log`, `rust-check.log`, `pinned-peers.log`,
+`agent-pinned.log`, `agent-revisions.log` and `agent-verified.log`.
+The full `cargo xtask check` passed with devices hidden. It verified
+six scanout archives and skipped both hardware pixel checks
+(`closing.log`). The SHA-256 of `SHA256SUMS` is
+`640debefe436eb43aad4f952998e69029f0388eb7db29576cee9518c9caa491b`.
+
 ## Connections
 
 The accepted [9P interface decision](../decisions/1uoozfl8-adopt-9p2000-l-as-the-target-public-interface-while-preserving-authority-boundaries.md)
