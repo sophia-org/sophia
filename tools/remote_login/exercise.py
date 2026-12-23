@@ -1,4 +1,5 @@
 """Bounded QMP check on one software output. Retain no screen dumps."""
+from collections import Counter
 import os
 from pathlib import Path
 import select
@@ -12,6 +13,9 @@ from qemu_qmp_type import QmpClient, key_event
 
 # Public QEMU test account only. All keyboard input comes from QMP.
 FIXTURE = "sophialock"
+NOTICE = bytes.fromhex("7e1925")
+WINDOW = [bytes.fromhex(c) for c in ("6f12ce", "2360de", "179954", "9136c3", "e2a13f", "e01218")]
+STRIPE = bytes.fromhex("e3e3e3")
 
 
 def press(*codes, duration=.045):
@@ -21,38 +25,75 @@ def press(*codes, duration=.045):
             time.sleep(duration if down else .055)
 
 
-def expect(stage):
-    while select.select([process.stdout], [], [], 20)[0]:
+def event(timeout):
+    """The next guest stage, or None after a quiet interval."""
+    deadline = time.monotonic() + timeout
+    while select.select([process.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
         line = process.stdout.readline()
         if not line:
-            break
+            raise RuntimeError("guest ended")
         if line.startswith(b"remote_test="):
-            assert line.strip() == ("remote_test=" + stage).encode(), stage
-            print("guest", stage, flush=True)
-            return
-    raise RuntimeError("missing stage " + stage)
+            return line.strip().decode().removeprefix("remote_test=")
+    return None
+
+
+def expect(stage, timeout=20):
+    found = event(timeout)
+    assert found == stage, (stage, found)
+    print("guest", stage, flush=True)
+
+
+def capture():
+    path = Path(qmp).with_suffix(".ppm")
+    with QmpClient(qmp) as client:
+        client.execute("screendump", {"filename": str(path)})
+    with path.open("rb") as data:
+        path.unlink()
+        header = data.readline(), data.readline(), data.readline()
+        pixels = data.read()
+    if header != (b"P6\n", b"1280 720\n", b"255\n"):
+        return None
+    assert len(pixels) == 1280 * 720 * 3
+    return pixels
+
+
+def locked(pixels):
+    """Require the bare lock. Return whether it carries the activity line."""
+    line = 40 * 1280 * 3  # One row of text and its padding.
+    assert pixels[line:] == bytes(len(pixels) - line), "not the bare lock"
+    colors = Counter(pixels[i:i + 3] for i in range(0, line, 3))
+    if set(colors) == {bytes(3)}:
+        return False
+    assert colors[NOTICE] > 20000 and not any(colors[c] for c in (*WINDOW, STRIPE)), "not the notice"
+    return True
+
+
+def painted(stages):
+    """Sample until each stage ends. One whole sample must fit inside each."""
+    for stage, following in zip(stages, stages[1:]):
+        inside = 0
+        while True:
+            pixels = capture()
+            assert pixels and (locked(pixels) or stage == "prompt"), "no activity line"
+            found = event(0)
+            if found:
+                break
+            inside += 1
+        assert found == following, (following, found)
+        assert inside or stage == "prompt", "no sample at " + stage
+        print("guest", following, "after", inside, "locked samples", flush=True)
 
 
 def screen(want):
     """Check the virtual scanout independently of the 9P peer's pixels."""
-    path = Path(qmp).with_suffix(".ppm")
     deadline = time.monotonic() + 5
     while True:
-        with QmpClient(qmp) as client:
-            client.execute("screendump", {"filename": str(path)})
-        with path.open("rb") as data:
-            path.unlink()
-            header = data.readline(), data.readline(), data.readline()
-            pixels = data.read()
-        if header == (b"P6\n", b"1280 720\n", b"255\n"):
-            assert len(pixels) == 1280 * 720 * 3
-            red = pixels.count(bytes.fromhex("7e1925"))
-            window = [pixels.count(bytes.fromhex(c)) for c in
-                      ("6f12ce", "2360de", "179954", "9136c3", "e2a13f", "e01218")]
+        pixels = capture()
+        if pixels:
+            red = pixels.count(NOTICE)
+            window = [pixels.count(c) for c in WINDOW]
             if want in ("active", "covered"):
-                assert not any(window), "application on the locked output"
-                assert pixels.count(bytes(3)) > 800000, "missing lock fill"
-                ready = red > 20000 if want == "active" else red == 0
+                ready = locked(pixels) == (want == "active")
             elif want == "review":
                 ready = red > 100000
             else:
@@ -78,12 +119,18 @@ def login(case):
         press("meta_l", "esc")
         expect("prompt")
         if case == "admit":
-            expect("held")
+            painted(["prompt", *("color %d" % n for n in range(4)), "held"])
             screen("active")
         else:
             screen("covered")
+        # An access that ends by itself must not pass as a local takeover.
+        found = event(.3)
+        assert not found, found
         # The same first key must end access and reach the local locker.
+        pressed = time.monotonic()
         press(FIXTURE[0])
+        expect("closed", 1)
+        print("closed within", round((time.monotonic() - pressed) * 1000), "ms", flush=True)
         expect("withdrawn")
         screen("covered")
         for k in [*FIXTURE[1:], "ret"]:
