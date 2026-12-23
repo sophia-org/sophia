@@ -84,6 +84,23 @@ def painted(stages):
         print("guest", following, "after", inside, "locked samples", flush=True)
 
 
+def ending(timeout):
+    """Sample the bare lock until access ends. The activity line may go first."""
+    deadline = time.monotonic() + timeout
+    samples = 0
+    while True:
+        pixels = capture()
+        assert pixels
+        locked(pixels)
+        samples += 1
+        found = event(0)
+        if found:
+            break
+        assert time.monotonic() < deadline, "access did not end"
+    assert found == "closed", found
+    print("guest closed after", samples, "locked samples", flush=True)
+
+
 def screen(want, previous=None):
     """Check the virtual scanout independently of the 9P peer's pixels."""
     deadline = time.monotonic() + 5
@@ -150,7 +167,7 @@ def login(case):
         if pair:
             painted(["prompt", *("paint %d" % n for n in range(6)), "watching"])
             screen("active")
-        elif case in ("admit", "vt"):
+        elif case != "cancel":
             painted(["prompt", *("color %d" % n for n in range(4)), "held"])
             screen("active")
         else:
@@ -165,12 +182,17 @@ def login(case):
             press(FIXTURE[0])
         elif case == "vt":
             press("ctrl", "alt", "f1", duration=.12)
-        expect("closed", 7 if case == "expiry" else 1)
+        if takeover or case == "vt":
+            expect("closed", 1)
+        else:
+            ending(7 if case == "expiry" else 1)
         closed = time.monotonic()
         if case == "expiry":
             # The six-second lease starts after the lock and before PAM.
             assert locking + 6 <= closed < prompted + 6.5, "outside lease window"
             print("closed in lease window", flush=True)
+        elif case == "human-loss":
+            assert closed < locking + (6 if pair else 20), "the lease could have ended"
         if takeover:
             print("closed within", round((closed - pressed) * 1000), "ms", flush=True)
         if case == "vt":
@@ -180,7 +202,7 @@ def login(case):
             screen("covered")
         for k in [*FIXTURE[1 if takeover else 0:], "ret"]:
             press(k)
-        expected = "released" if case in ("admit", "vt") else "ready"
+        expected = "ready" if pair or case == "cancel" else "released"
         screen(expected)
         time.sleep(.4)
         screen(expected)
@@ -206,7 +228,7 @@ if __name__ == "__main__":
         process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
         try:
-            operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit")
+            operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit", "expiry", "human-loss")
             if vt:
                 operations = ("enroll", "vt")
             for operation in operations:

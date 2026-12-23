@@ -25,6 +25,7 @@ cargo build --offline --locked -p sophia-cli -p sophia-session --features remote
 cargo build --offline --locked -p sophia-factotum -p sophia-factotum-pam
 cargo build --offline --locked -p sophia-session --features assistant-signer,remote-login --bin sophia-assistant-signer
 cargo build --offline --locked -p sophia-session --features remote-login --example sophia-remote-agent
+cargo build --offline --locked -p sophia-session --features operator-trial --example sophia-desktop-peer
 mkdir "$vm/stage"
 install -s -m755 "$CARGO_TARGET_DIR"/debug/{sophia,sophia-factotum,sophia-factotum-pam} "$vm/stage"
 sha256sum "$vm"/stage/* | tee "$SOPHIA_QEMU_PINNED_MANIFEST"
@@ -71,6 +72,7 @@ sdk=vendor/c-desktop-sdk/source
 make -s -C "$sdk" BUILD="$vm/libs" "$vm/libs/libsophia-9p.a"
 cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/desktop_peer.c \
     "$vm/libs/libsophia-9p.a" -o "$q/usr/bin/remote-probe"
+install -s -m755 "$CARGO_TARGET_DIR/debug/examples/sophia-desktop-peer" "$q/usr/bin/remote-probe-rust"
 (cd tools/probes/operator_ssh
  for role in device relay; do
     go build -mod=readonly -buildvcs=false -o "$q/usr/bin/sophia-$role" "./cmd/sophia-$role"

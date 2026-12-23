@@ -18,7 +18,7 @@ KEY = "/home/device/key"
 DEVICE = dict(user=1001, group=1001, extra_groups=[], cwd="/home/device",
               env={"PATH": "/usr/bin", "HOME": "/home/device"})
 LEASE = 20000
-PAIR_LEASE = 6000
+SHORT_LEASE = 6000
 WITNESS = "/usr/bin/remote-witness"
 AGENT = BASE / "sophia-remote-agent"
 
@@ -60,7 +60,7 @@ def provision(pair):
     expiry = int(time.time()) + 1800
     profile = dict(version=1, user="fixture", uid=1000, gid=1000, owner=1000, authority=9,
                    args=args, environment=list(env.items()), device=71,
-                   expires_unix=expiry, lease_ms=PAIR_LEASE if pair else LEASE)
+                   expires_unix=expiry, lease_ms=LEASE)
     agent_args = []
     if pair:
         os.mkdir("agent")
@@ -132,10 +132,10 @@ def until(process, step):
         time.sleep(.01)
 
 
-def delegate(cmd, wire, agent_args, case):
+def delegate(cmd, wire, agent_args, case, lease):
     verifier, ui = socket.socketpair()
     with ui, wire:
-        device = subprocess.Popen(cmd + [str(PAIR_LEASE), str(ui.fileno()), *agent_args],
+        device = subprocess.Popen(cmd + [str(lease), str(ui.fileno()), *agent_args],
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   pass_fds=(wire.fileno(), ui.fileno()), **DEVICE)
     with verifier:
@@ -172,12 +172,12 @@ def delegate(cmd, wire, agent_args, case):
     print("remote_test=withdrawn")
 
 
-def admission(cmd, wire, case):
+def admission(cmd, wire, case, lease):
     verifier, ui = socket.socketpair()
     frames, out = socket.socketpair()
     events, inp = socket.socketpair()
     with ui, out, inp, wire:
-        device = subprocess.Popen(cmd + [str(LEASE), str(ui.fileno())],
+        device = subprocess.Popen(cmd + [str(lease), str(ui.fileno())],
                                   stdin=out, stdout=inp, pass_fds=(wire.fileno(), ui.fileno()),
                                   **DEVICE)
     with verifier, frames, events:
@@ -196,13 +196,19 @@ def admission(cmd, wire, case):
             # The same public test account as the local lock fixture.
             answer = b"sophialock"
             verifier.sendall(prompt[1:] + struct.pack("<H", len(answer)) + answer)
-            probe = subprocess.Popen(["/usr/bin/remote-probe", "locked-login"], stdin=frames,
+            peer = "/usr/bin/remote-probe-rust" if case == "expiry" else "/usr/bin/remote-probe"
+            probe = subprocess.Popen([peer, "locked-login"], stdin=frames,
                                      stdout=events, stderr=subprocess.PIPE, text=True, **DEVICE)
             with probe:
                 for line in probe.stderr:
                     if line == "remote_test=held\n":
                         assert witness() == "witness-3" and device.poll() is None
                     print(line, end="")
+                    if line == "remote_test=held\n" and case == "human-loss":
+                        # This also ends the peer's sockets. Only the witness and
+                        # the scanout show that Session withdrew the access.
+                        time.sleep(.6)
+                        device.kill()
             assert probe.returncode == 0
             print("remote_test=closed")
             # The owed release must arrive before the host sends the rest of
@@ -211,7 +217,7 @@ def admission(cmd, wire, case):
             while witness() == "witness-3" and time.monotonic() < deadline:
                 time.sleep(.01)
             assert witness() == "witness-4"
-            assert device.wait(timeout=2) == 0
+            assert device.wait(timeout=2) == (-signal.SIGKILL if case == "human-loss" else 0)
             if case == "vt":
                 active = Path("/sys/class/tty/tty0/active")
                 deadline = time.monotonic() + 3
@@ -232,6 +238,10 @@ def admission(cmd, wire, case):
 
 
 def login(case, pin, expiry, agent_args):
+    # Each login approves its own lease. The enrollment holds none.
+    lease = SHORT_LEASE if agent_args or case == "expiry" else LEASE
+    profile = json.loads(Path("profile").read_text())
+    Path("profile").write_text(json.dumps(profile | dict(lease_ms=lease)))
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind("transport")
         listener.listen(1)
@@ -248,9 +258,9 @@ def login(case, pin, expiry, agent_args):
             subprocess.run(cmd, pass_fds=(wire.fileno(),), timeout=12, check=True, **DEVICE)
         print("remote_test=enrolled")
     elif agent_args:
-        delegate(cmd, wire, agent_args, case)
+        delegate(cmd, wire, agent_args, case, lease)
     else:
-        admission(cmd, wire, case)
+        admission(cmd, wire, case, lease)
     # The bounded desktop exits through its own shutdown and PAM teardown.
     status = os.waitpid(pid, 0)[1]
     assert os.waitstatus_to_exitcode(status) == 0 and not Path("unfinished").exists()
@@ -264,7 +274,7 @@ if __name__ == "__main__":
     policy = Path("remote.kdl")
     start(enabled=False)
     assert not Path("started").exists()
-    operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit")
+    operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit", "expiry", "human-loss")
     if "sophia.vt=1" in Path("/proc/cmdline").read_text().split():
         operations = ("enroll", "vt")
     policy.write_text("schema 1\nremote-access enabled=#true\n")

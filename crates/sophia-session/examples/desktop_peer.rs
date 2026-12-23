@@ -40,6 +40,8 @@ struct Peer {
     file: Fid,
     end: Instant,
     sequence: u64,
+    /// The topology its frames must name, or zero to accept any.
+    topology: u64,
 }
 
 fn transport(error: PipelineError) -> &'static str {
@@ -159,7 +161,7 @@ impl Peer {
         Ok(())
     }
 
-    /// Pin the latest installed frame: topology 1, packed XR24 without row
+    /// Pin the latest installed frame: packed XR24 without row
     /// padding, at most 32 MiB. None while there is no frame.
     fn pin(&mut self) -> Result<Option<Header>, &'static str> {
         let h = match self.read(0, 48)? {
@@ -176,7 +178,8 @@ impl Peer {
             height: u32_at(&h, 32),
         };
         let pixels = u64::from(f.width) * u64::from(f.height);
-        if f.topology != 1
+        if f.topology == 0
+            || (self.topology != 0 && f.topology != self.topology)
             || f.scene == 0
             || f.output == 0
             || f.serial == 0
@@ -451,6 +454,64 @@ fn act(frames: &mut Peer, input: &mut Peer) -> Result<(), &'static str> {
     }
 }
 
+/// The locked login paints one color per accepted step. Hold the last key until
+/// the owner ends both streams. The virtual guest owns its topology number.
+fn locked_login(frames: &mut Peer, input: &mut Peer) -> Result<(), &'static str> {
+    const COLORS: [[u8; 4]; 4] = [
+        [0xce, 0x12, 0x6f, 0xff],
+        [0xde, 0x60, 0x23, 0xff],
+        [0x54, 0x99, 0x17, 0xff],
+        [0xc3, 0x36, 0x91, 0xff],
+    ];
+    // The activity line belongs only to the local lock, on its top rows.
+    const NOTICE: [u8; 4] = [0x25, 0x19, 0x7e, 0xff];
+    frames.topology = 0;
+    let mut last: Option<Header> = None;
+    for (stage, color) in COLORS.into_iter().enumerate() {
+        let (f, (x, y)) = loop {
+            if let Some(f) = frames.pin()?
+                && last.is_none_or(|l| f.serial > l.serial)
+                && let Some(hit) = frames.scan(f, 0..8, color)?
+            {
+                break (f, hit);
+            }
+            frames.pause()?;
+        };
+        frames.topology = f.topology;
+        if (f.width, f.height) != (1280, 720)
+            || last.is_some_and(|l| (l.scene, l.output) != (f.scene, f.output))
+        {
+            return Err("changed_route");
+        }
+        last = Some(f);
+        eprintln!("remote_test=color {stage}");
+        // The host samples its scanout at each color.
+        std::thread::sleep(Duration::from_millis(300));
+        let place = (f.scene, f.output);
+        let mut step = match stage {
+            0 | 1 => {
+                let at = (x as i32 - 10, y as i32 + 5);
+                event(BUTTON, u8::from(stage == 0), 272, place, at, 0)
+            }
+            2 => event(KEY, 1, 45, place, (0, 0), 0),
+            _ => break,
+        };
+        step[8..16].copy_from_slice(&f.topology.to_le_bytes());
+        input.apply(step)?;
+    }
+    let f = last.ok_or("no_frame")?;
+    if frames.scan(f, 0..40, NOTICE)?.is_some() {
+        return Err("notice");
+    }
+    // A withdrawn image would have ended that scan early.
+    if frames.pin()? != Some(f) {
+        return Err("changed_image");
+    }
+    eprintln!("remote_test=held");
+    input.closed(None)?;
+    frames.closed(None)
+}
+
 /// Version, attach, walk and open one preassigned stream.
 fn open(fd: BorrowedFd<'_>, name: &[u8], flags: u32, end: Instant) -> Result<Peer, &'static str> {
     let owned = fd.try_clone_to_owned().map_err(|_| "stream")?;
@@ -482,6 +543,7 @@ fn open(fd: BorrowedFd<'_>, name: &[u8], flags: u32, end: Instant) -> Result<Pee
         file,
         end,
         sequence: 0,
+        topology: 1,
     })
 }
 
@@ -522,6 +584,12 @@ fn run() -> Result<(), &'static str> {
         "capture" | "observe" | "act" | "interrupt" | "launch" | "keys"
     );
     let end = Instant::now() + if quick { OBSERVE } else { TRIAL };
+    if mode == "locked-login" {
+        let end = Instant::now() + Duration::from_secs(12);
+        let mut frames = open(std::io::stdin().as_fd(), b"frames-v1", 0, end)?;
+        let mut input = open(std::io::stdout().as_fd(), b"input-v1", 2, end)?;
+        return locked_login(&mut frames, &mut input);
+    }
     if matches!(mode.as_str(), "act" | "interrupt") {
         // Standard output is the input stream here. Never print to it.
         let mut frames = open(std::io::stdin().as_fd(), b"frames-v1", 0, end)?;
