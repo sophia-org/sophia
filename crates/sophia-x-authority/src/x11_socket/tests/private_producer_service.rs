@@ -414,7 +414,7 @@ fn control_target_window(
     if kind != AuthorityControlKind::AdmitSurface {
         return selecting_window(client, transactions, window, 0).0;
     }
-    state.set_policy_map_deferred(true).unwrap();
+    state.set_map_admission(crate::XMapAdmission::Placement).unwrap();
     create_selecting_window(client, window, 0);
     map_window(client, window);
     let deadline = Instant::now() + Duration::from_secs(5);

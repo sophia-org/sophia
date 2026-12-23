@@ -385,7 +385,7 @@ impl XAuthorityRuntime {
                  .presentation_role();
              let event = if role
                  == sophia_protocol::SurfacePresentationRole::ClientPositioned
-                 || !self.defer_policy_maps
+                 || self.map_admission == crate::XMapAdmission::Immediate
              {
                  XWindowLifecycleEvent::Mapped {
                      id: window,

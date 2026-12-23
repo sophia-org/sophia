@@ -24,6 +24,24 @@ pub trait XServerFrontendDragTargets: Send + Sync {
     fn presented_surface_at(&self, root_x: i16, root_y: i16) -> Option<sophia_protocol::SurfaceId>;
 }
 
+/// What lets the owner admit a policy-managed toplevel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum XMapAdmission {
+    Immediate,
+    Placement,
+    FirstCommit,
+}
+
+impl XMapAdmission {
+    pub(crate) fn from_deferred(deferred: bool) -> Self {
+        if deferred {
+            Self::Placement
+        } else {
+            Self::Immediate
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct XServerFrontendConfig {
     pub(crate) clipboard_portal: Option<crate::XClipboardPortal>,
@@ -51,7 +69,7 @@ pub struct XServerFrontendConfig {
     max_concurrent_clients: NonZeroUsize,
     output_topology: sophia_protocol::OutputTopologySnapshot,
     xkb_config: crate::XkbRmlvoConfig,
-    defer_policy_maps: bool,
+    pub(crate) map_admission: XMapAdmission,
     /// Whether a client places its own mapped toplevels (t189). A session
     /// with a policy -- the native window manager, or an external one taking
     /// deferred maps -- leaves this off, and a mapped toplevel's own move or
@@ -93,7 +111,7 @@ impl core::fmt::Debug for XServerFrontendConfig {
             .field("max_concurrent_clients", &self.max_concurrent_clients)
             .field("output_topology", &self.output_topology)
             .field("xkb_config", &self.xkb_config)
-            .field("defer_policy_maps", &self.defer_policy_maps)
+            .field("map_admission", &self.map_admission)
             .field("client_toplevel_placement", &self.client_toplevel_placement)
             .field("font_path", &self.font_path)
             .finish()
@@ -151,7 +169,7 @@ impl XServerFrontendConfig {
             max_concurrent_clients: DEFAULT_MAX_CONCURRENT_CLIENTS,
             output_topology: sophia_protocol::OutputTopologySnapshot::deterministic(),
             xkb_config: crate::XkbRmlvoConfig::default(),
-            defer_policy_maps: false,
+            map_admission: XMapAdmission::Immediate,
             client_toplevel_placement: false,
             // No directories by default. A frontend serves text from the
             // built-in element until a session configures a path, which keeps
@@ -334,7 +352,14 @@ impl XServerFrontendConfig {
     }
 
     pub fn with_policy_map_deferred(mut self, deferred: bool) -> Self {
-        self.defer_policy_maps = deferred;
+        self.map_admission = XMapAdmission::from_deferred(deferred);
+        self
+    }
+
+    /// Defer mapping, but forward the first draw to an owner that needs a
+    /// committed surface to issue AdmitSurface.
+    pub fn with_commit_driven_maps(mut self) -> Self {
+        self.map_admission = XMapAdmission::FirstCommit;
         self
     }
 
@@ -362,7 +387,7 @@ impl XServerFrontendConfig {
     }
 
     pub const fn policy_map_deferred(&self) -> bool {
-        self.defer_policy_maps
+        !matches!(self.map_admission, XMapAdmission::Immediate)
     }
 
     pub fn socket_path(&self) -> &Path {

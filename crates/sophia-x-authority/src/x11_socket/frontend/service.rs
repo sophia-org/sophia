@@ -75,7 +75,7 @@ impl XServerFrontend {
         .with_optional_render_device_provider(config.render_device_provider())
         .with_optional_pixmap_allocator(config.pixmap_allocator());
         state.install_configured_device_bundle(&mut config)?;
-        state.set_policy_map_deferred(config.policy_map_deferred())?;
+        state.set_map_admission(config.map_admission)?;
         state.set_client_toplevel_placement(config.client_toplevel_placement())?;
         state.configure_clipboard(config.clipboard_incr_threshold, config.clipboard_streaming)?;
         state.configure_xdnd(&config)?;

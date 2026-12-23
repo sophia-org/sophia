@@ -194,7 +194,9 @@ impl XAuthorityRuntime {
                 );
             };
             // An early raster would pin admission to the client's provisional size.
-            if presentation_record.policy_map_pending {
+            if presentation_record.policy_map_pending
+                && self.map_admission == crate::XMapAdmission::Placement
+            {
                 if let Err(error) = surface_transaction_from_drawing_update(&self.windows, update) {
                     return XAuthorityResponsePacket::rejected(transaction_id, error.into());
                 }

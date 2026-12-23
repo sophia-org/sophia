@@ -360,14 +360,9 @@ impl PrivateInputRuntime {
                     cookie: cookie.cookie,
                 },
             )
-            // SESSION DECIDES WHEN A WINDOW IS ADMITTED, SO THE FRONTEND MUST
-            // WAIT FOR IT. Without this MapWindow maps the window immediately,
-            // and the AdmitSurface the bridge then raises from the commit is
-            // refused: admit_window_from_engine requires a pending policy map
-            // on an unmapped window and will not admit one that is already
-            // mapped. The two halves would be deciding the same thing
-            // independently, and the frontend would always get there first.
-            .with_policy_map_deferred(true)
+            // The bridge needs the first draw to commit a surface. The
+            // window stays unmapped until the resulting AdmitSurface.
+            .with_commit_driven_maps()
             .with_admission_policy(policy);
         // ONE DECISION, NOT TWO. Discovery and every XTEST request share
         // the admission this answers with, so a connection Session would

@@ -224,11 +224,11 @@ impl X11CoreSocketServerState {
         Ok(())
     }
 
-    fn set_policy_map_deferred(&self, deferred: bool) -> Result<(), X11SetupSocketError> {
+    fn set_map_admission(&self, admission: crate::XMapAdmission) -> Result<(), X11SetupSocketError> {
         self.runtime
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
-            .set_policy_map_deferred(deferred);
+            .set_map_admission(admission);
         Ok(())
     }
 

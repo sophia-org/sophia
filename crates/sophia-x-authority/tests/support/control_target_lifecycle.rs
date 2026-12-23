@@ -98,6 +98,28 @@ fn a_real_writer_refuses_withdrawn_admission_without_mapping_the_window() {
 }
 
 #[test]
+fn commit_driven_admission_gets_the_draw_while_the_window_is_still_unmapped() {
+    let state = writer_runtime(SurfaceId::new(252, 1));
+    let mut runtime = state.runtime.lock().unwrap();
+    let namespace = NamespaceId::from_raw(252);
+    let window = XResourceId::new(0x200252, 1);
+    runtime.set_map_admission(crate::XMapAdmission::FirstCommit);
+    runtime.apply(crate::XAuthorityRequestPacket {
+        transaction: TransactionId::from_raw(1), namespace,
+        kind: crate::XAuthorityRequestKind::MapWindow { window, generation: 1 },
+    });
+    let draw = runtime.apply_clear_with_pixel(TransactionId::from_raw(2), namespace, window,
+        sophia_protocol::Region::single(Rect { x: 2, y: 3, width: 2, height: 1 }), 0x123456);
+    assert_eq!(draw.transactions.len(), 1);
+    assert_eq!(runtime.take_cpu_buffer_updates().len(), 1);
+    assert_eq!(runtime.window_map_state(namespace, window), Ok(crate::XMapState::Unmapped));
+    assert_eq!(runtime.window_policy_map_pending(namespace, window), Ok(true));
+    runtime.admit_window_from_engine(namespace, window, draw.transactions[0].target_geometry).unwrap();
+    assert_eq!(runtime.window_map_state(namespace, window), Ok(crate::XMapState::Viewable));
+    assert!(!runtime.has_placed_draw(), "the committed draw must not be published twice");
+}
+
+#[test]
 fn early_map_draw_cannot_survive_withdrawal_or_a_newer_frame() {
     let surface = SurfaceId::new(252, 1);
     let state = writer_runtime(surface);

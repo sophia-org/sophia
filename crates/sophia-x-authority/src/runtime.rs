@@ -356,7 +356,7 @@ pub struct XAuthorityRuntime {
     active_window_changes: Vec<(NamespaceId, u32)>,
     #[cfg(unix)]
     private_focus_source: Option<crate::x11_socket::XPrivateFocusRuntimeSource>,
-    defer_policy_maps: bool,
+    map_admission: crate::XMapAdmission,
     /// A client places its own mapped toplevels (t189): a host with no
     /// window manager, the conformance host among them. Off wherever a
     /// policy owns placement.
@@ -469,7 +469,7 @@ impl Default for XAuthorityRuntime {
             active_window_changes: Vec::new(),
             #[cfg(unix)]
             private_focus_source: None,
-            defer_policy_maps: false,
+            map_admission: crate::XMapAdmission::Immediate,
             client_places_toplevels: false,
             pixmap_textures_supported: false,
             dma_buf_import_formats: None,
@@ -519,7 +519,11 @@ impl XAuthorityRuntime {
     }
 
     pub fn set_policy_map_deferred(&mut self, deferred: bool) {
-        self.defer_policy_maps = deferred;
+        self.set_map_admission(crate::XMapAdmission::from_deferred(deferred));
+    }
+
+    pub(crate) fn set_map_admission(&mut self, admission: crate::XMapAdmission) {
+        self.map_admission = admission;
     }
 
     pub fn set_client_toplevel_placement(&mut self, client_places: bool) {
@@ -697,7 +701,7 @@ impl XAuthorityRuntime {
                     .ok_or(XAuthorityRuntimeError::UnknownResource)?
                     .presentation_role();
                 let event = if role == sophia_protocol::SurfacePresentationRole::ClientPositioned
-                    || !self.defer_policy_maps
+                    || self.map_admission == crate::XMapAdmission::Immediate
                 {
                     XWindowLifecycleEvent::Mapped {
                         id: *window,
