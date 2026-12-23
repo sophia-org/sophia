@@ -964,6 +964,27 @@ failed during setup. See `~/.local/state/t331/t364-focus-ring.V1Xn6Xry`,
 These are internal composition records. They do not prove physical
 presentation, indicator order or a Pause press.
 
+On signed `73f03a838`, the [attended package](../../sophia-operator-security.md#attended-focus-check)
+passed its inert installation check and the guide passed 13 tests.
+The packaged Sophia (`92fe10bb`) ran with the same WM and two held
+terminals on one software output. The private profile disabled the
+shell and physical input and enabled admin and inspection for the
+[Python client](../../../examples/scripting/sophia_script.py).
+One `focus-column-prev` changed inspection from x=636 to x=8.
+The runtime recorded the focused border on the left and both frame
+positions at x=9 and x=645 without a client draw. They stayed there
+for another 2.6 seconds. The temporary package was removed.
+
+The installed `9uzZ8jXd` kit and the checkout separately passed the
+same disposable 9P check. Both listed the requested command, invoked
+it once, observed focus move from x=640 to x=0 and returned a timeout
+on the next wait. The X witness reported A, B, A. Both desktops
+stopped and the 13 installed hashes still matched. The supervised
+focus and withdrawal tests passed with the real signer and client,
+including a restart requiring fresh approval after supplied Pause.
+See `package.log`, `compare.log` and `rehearse.log` in the
+[integrated check](#registered-relay-on-crunch-2026-12-23).
+
 ## Registered relay on crunch, 2026-12-23
 
 The opt-in [private login](../../sophia-operator-security.md#private-remote-login)
@@ -987,6 +1008,30 @@ The test supplies keyboard events and a display, and drives admission
 directly after startup. It exercises neither a real login manager nor
 the complete native owner loop. No account, endpoint, PAM policy or
 release profile was installed.
+
+The signed `73f03a838` checkout passed all 15 relay cases and the
+protected metadata broker test. The ordinary CLI and Assistant
+launcher omitted the remote entry. The workspace check exited zero.
+Its 890 result lines include child processes and report 10,335 passes,
+zero failures and 276 ignored. A WM helper printed `ConnectionReset`
+in the failed-replacement exercise. The parent checked refusal and
+cleanup and passed. The isolated rerun produced the same reset and
+passed. The separate holder test kept the console locked. The six
+view tests passed with only the remote feature selected.
+
+The ordinary native build (`44a74266` in the guest) passed both
+QEMU exercises. The local lock showed and withdrew the activity
+line on two virtual outputs before unlocking. The independent
+emergency recovery exercise passed. Neither guest ran a remote
+holder. Physical privacy, local takeover of a real remote grant and
+the dependent-agent release check remain open.
+
+See `~/.local/state/t331/t364-remote-native.fb7c57uo` on crunch.
+`source.commit`, `workspace.log`, `relay-signed.log`,
+`final-local.log`, `guest.log`, `guest/` and `SHA256SUMS`
+identify the build and checks. All 107 files matched the manifest
+(`1538add590e4`). The earlier `relay-before-*` logs preserve refusals
+on the way to the fix.
 
 ## One-command login on crunch, 2026-12-23
 
