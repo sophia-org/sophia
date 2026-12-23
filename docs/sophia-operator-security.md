@@ -3121,6 +3121,12 @@ and marks the start unfinished. Only clean Session exit, PAM teardown
 and tty restoration clear the marker. Creation is spent before the
 first launch. An interrupted installation requires retirement.
 
+The launcher and Session die with their parent. Start the entry
+with `NoNewPrivs` clear so the system account helper can work as the
+desktop user. Both the local and remote service files must be
+root-controlled and readable by the verifier. The relay runs with
+`NoNewPrivs` set before exec.
+
 Under `/opt/sophia-remote-login`, the
 [manager child](../crates/sophia-session/src/operator/admission/checkpoint/remote_login/manager.rs)
 opens the root-only `state` directory's profiles (`profile`, `relay`),

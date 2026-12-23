@@ -9,6 +9,27 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[test]
+fn only_the_relay_forces_no_new_privileges() {
+    let flag = |prepare: fn(&mut Command)| {
+        let mut child = Command::new("/usr/bin/cat");
+        child.arg("/proc/self/status");
+        prepare(&mut child);
+        let status = child.output().unwrap();
+        assert!(status.status.success());
+        String::from_utf8(status.stdout)
+            .unwrap()
+            .lines()
+            .find_map(|l| l.strip_prefix("NoNewPrivs:"))
+            .unwrap()
+            .trim()
+            .parse::<u8>()
+            .unwrap()
+    };
+    assert_eq!(flag(sophia_linux_peer::bind_login_on_exec), flag(|_| {}));
+    assert_eq!(flag(sophia_linux_peer::bind_service_on_exec), 1);
+}
+
 struct Marker(PathBuf);
 impl Marker {
     fn new() -> Self {

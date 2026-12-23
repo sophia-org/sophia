@@ -36,8 +36,6 @@ pub use checkpoint::RelayProcess;
 pub(crate) use checkpoint::RemoteStartup;
 #[cfg(feature = "operator-trial")]
 pub use checkpoint::enrollment;
-#[cfg(feature = "remote-login")]
-pub use checkpoint::{run_remote_login, run_remote_manager};
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};
@@ -51,6 +49,8 @@ pub use checkpoint::{
     AssistantStartup, AssistantSupervisor, run_assistant_action, run_assistant_client,
     run_assistant_login,
 };
+#[cfg(feature = "remote-login")]
+pub use checkpoint::{run_remote_login, run_remote_manager};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};

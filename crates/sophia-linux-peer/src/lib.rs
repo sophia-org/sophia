@@ -257,12 +257,23 @@ pub fn mask_directories_on_exec(
 /// Restrict this child before exec and before a language runtime can start
 /// threads. The launching thread must live as long as its child.
 pub fn bind_service_on_exec(command: &mut std::process::Command) {
+    bind_child_on_exec(command, true);
+}
+
+/// Tie a protected login to its parent without changing the privilege
+/// policy inherited by the system PAM stack and its account helpers.
+pub fn bind_login_on_exec(command: &mut std::process::Command) {
+    bind_child_on_exec(command, false);
+}
+
+fn bind_child_on_exec(command: &mut std::process::Command, service: bool) {
     use std::os::unix::process::CommandExt as _;
     let parent = std::process::id();
     // SAFETY: only raw syscalls with scalar arguments and errno after fork.
     unsafe {
         command.pre_exec(move || {
-            if libc::syscall(libc::SYS_prctl, libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0
+            if (service
+                && libc::syscall(libc::SYS_prctl, libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0)
                 || libc::syscall(
                     libc::SYS_prctl,
                     libc::PR_SET_PDEATHSIG,

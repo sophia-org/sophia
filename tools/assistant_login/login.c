@@ -233,7 +233,10 @@ static bool login_owner(const char *user, uid_t uid, gid_t gid, int key) {
     CHECK(pam_get_item(pam, PAM_USER, &name));
     if (name && !strcmp(name, user) && id && same_login(uid, id)) {
 #ifdef SOPHIA_REMOTE
-        if (!begin()) goto cleanup;
+        // Do not spend creation on a missing carrier. The launcher rechecks it.
+        struct stat carrier;
+        if (lstat("transport", &carrier) || !S_ISSOCK(carrier.st_mode) ||
+            carrier.st_uid || (carrier.st_mode & 077) || !begin()) goto cleanup;
 #endif
         ok = supervise(key, user, uid, gid);
     }
@@ -253,6 +256,10 @@ int main(int argc, char **argv) {
         setrlimit(RLIMIT_CORE, &(struct rlimit){0, 0}) ||
         prctl(PR_SET_DUMPABLE, 0) || close_range(3, ~0U, 0)) return 1;
     umask(077);
+#ifdef SOPHIA_REMOTE
+    // The lock verifier may need the system PAM account helper.
+    if (prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 0) return 1;
+#endif
     for (int i = 0; i < 3; i++)
         if (fstat(i, &st) || !S_ISCHR(st.st_mode) || st.st_rdev != makedev(4, LOGIN_VT)) return 1;
     FILE *file = fopen("account", "re");

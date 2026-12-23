@@ -45,7 +45,7 @@ pub fn run_remote_login(manager: OwnedFd) -> io::Result<()> {
     launch(manager, |p| {
         let mut child = session_command(p)?;
         crate::live_session::login::bind_child(&mut child, p.uid, &p.user).map_err(|_| denied())?;
-        sophia_linux_peer::bind_service_on_exec(&mut child);
+        sophia_linux_peer::bind_login_on_exec(&mut child);
         Ok(child)
     })
 }

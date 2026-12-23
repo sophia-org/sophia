@@ -194,7 +194,7 @@ fn launch_child() {
                 "--nocapture",
                 "live_session::remote_login::tests::remote_as_desktop",
             ]);
-        sophia_linux_peer::bind_service_on_exec(&mut child);
+        sophia_linux_peer::bind_login_on_exec(&mut child);
         Ok(child)
     });
     if reject {

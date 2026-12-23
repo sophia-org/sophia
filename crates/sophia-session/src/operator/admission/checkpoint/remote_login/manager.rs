@@ -91,7 +91,7 @@ pub(super) fn transfer(
     // Even the launcher cannot reopen a key or a receipt by path.
     sophia_linux_peer::mask_directories_on_exec(&mut command, &[root])?;
     sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut command);
-    sophia_linux_peer::bind_service_on_exec(&mut command);
+    sophia_linux_peer::bind_login_on_exec(&mut command);
     let mut launcher = command.stdin(input).spawn()?;
     drop(command);
     if !launcher.wait()?.success() {
