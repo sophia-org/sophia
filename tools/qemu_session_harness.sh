@@ -554,6 +554,9 @@ if [[ "$SCENARIO" == session-lock ]]; then
     "$ROOT_DIR/tools/qemu_qmp_type.py" "$QMP_SOCKET" wrongpass
     echo "sophia_qemu_lock_input schema=1 status=sent source=qmp secret=wrong" | tee -a "$EVIDENCE_FILE"
     wait_for_evidence '^sophia_live_session_lock schema=1 status=failed epoch=1 attempt=1 ' failed_verdict_timeout
+    # The first input after the activity line appears must still reach PAM.
+    wait_for_evidence '^sophia_lock_activity_proof schema=1 status=presented epoch=1 outputs=2 heads=2$' notice_timeout
+    echo "sophia_qemu_lock_input schema=1 status=starting source=qmp attempt=2" | tee -a "$EVIDENCE_FILE"
     "$ROOT_DIR/tools/qemu_qmp_type.py" "$QMP_SOCKET" sophialock
     echo "sophia_qemu_lock_input schema=1 status=sent source=qmp secret=right" | tee -a "$EVIDENCE_FILE"
     wait_for_evidence '^sophia_live_session_lock schema=1 status=unlocked epoch=1$' unlock_timeout

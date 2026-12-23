@@ -416,6 +416,20 @@ macro_rules! service_session_lock {
             (Some(runtime), Some(native), Some(_)) => runtime.session_lock_coverage(native),
             _ => None,
         };
+        if let Some(mut proof) = scripting.lock_activity_proof.take()
+            && let (Some(runtime), Some(native)) = (runtime.as_mut(), native_scanout.as_mut())
+        {
+            let mut display = NativeOperatorDisplay { runtime, native, scene };
+            match proof.turn(&mut display, coverage, &outputs) {
+                Ok(false) => scripting.lock_activity_proof = Some(proof),
+                Ok(true) => {}
+                Err(_) => {
+                    // A failed observation must never terminate a locked Session.
+                    let _ = crate::operator::OperatorDisplay::set_notice(&mut display, None);
+                    crate::session_eprintln!("sophia_lock_activity_proof schema=1 status=failed");
+                }
+            }
+        }
         if let Some(record) = lock_coverage_publication.update(
             locked_epoch,
             topology_epoch,
@@ -517,6 +531,19 @@ macro_rules! service_session_lock {
                         attempt.epoch.raw(),
                         attempt.serial,
                     );
+                    // Only the injected, fill-only proof exercises the indicator.
+                    // The next attempt must still receive the entire input batch.
+                    if session_lock_proof_requested && config.lock_provider.is_none()
+                        && attempt.serial.get() == 1
+                        && verdict == crate::session_lock::SessionUnlockVerdict::Rejected
+                        && let (Some(runtime), Some(native), Some(cover)) =
+                            (runtime.as_mut(), native_scanout.as_mut(), coverage)
+                        && cover.epoch == attempt.epoch
+                    {
+                        scripting.lock_activity_proof = lock_activity_proof::Proof::start(
+                            &mut NativeOperatorDisplay { runtime, native, scene }, cover,
+                        );
+                    }
                 }
                 crate::session_lock::SessionVerdictOutcome::Stale => {
                     crate::session_println!(

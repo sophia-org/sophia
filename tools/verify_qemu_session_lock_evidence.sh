@@ -27,6 +27,14 @@ locked="$(only_line "$lock status=locked epoch=1" 'covered lock')"
 wrong_sent="$(only_line 'sophia_qemu_lock_input schema=1 status=sent source=qmp secret=wrong' 'wrong password delivery')"
 checking_wrong="$(only_line "$lock status=checking epoch=1 attempt=1" 'first attempt')"
 failed="$(only_line "$lock status=failed epoch=1 attempt=1 verdict=Rejected" 'rejected first attempt')"
+activity='sophia_lock_activity_proof schema=1'
+presented="$(only_line "$activity status=presented epoch=1 outputs=2 heads=2" 'activity on both outputs')"
+typing="$(only_line 'sophia_qemu_lock_input schema=1 status=starting source=qmp attempt=2' 'start of second input')"
+revoked="$(only_line "$activity status=revoked" 'closed activity watch')"
+cleared="$(only_line "$activity status=cleared epoch=1 outputs=2 heads=2" 'plain lock on both outputs')"
+if grep -q "^$activity status=failed" "$EVIDENCE_FILE"; then
+    fail "activity observation failed"
+fi
 right_sent="$(only_line 'sophia_qemu_lock_input schema=1 status=sent source=qmp secret=right' 'right password delivery')"
 checking_right="$(only_line "$lock status=checking epoch=1 attempt=2" 'second attempt')"
 unlocking="$(only_line "$lock status=unlocking epoch=1 input_epoch=[0-9]+ revoked_leases=[0-9]+" 'accepted verdict')"
@@ -38,7 +46,7 @@ input_ready="$(only_line 'sophia_live_session_input schema=1 status=ready source
 # acted on them, so a marker bounds only what preceded the typing.
 previous=0
 for step in "$input_ready" "$locking" "$locked" "$checking_wrong" "$failed" \
-    "$checking_right" "$unlocking" "$unlocked"; do
+    "$presented" "$typing" "$revoked" "$cleared" "$checking_right" "$unlocking" "$unlocked"; do
     (( step > previous )) || fail "lock steps are out of order"
     previous="$step"
 done

@@ -1016,6 +1016,30 @@ The local decision and display are simulated. The test uses a public
 fixture response, a generated frame and a private X connection.
 It proves no fresh human decision or privacy on native displays.
 
+## Native lock activity on crunch, 2026-12-23
+
+The [QEMU session lock](../../validation.md#session-lock-in-qemu)
+showed a local-only line after the first rejected PAM attempt. The
+host waited for Session to confirm the same owner, cover and notice
+on both virtual outputs. The next virtio input closed the notice
+watch. Each head then retired a plain fill under the original lock
+epoch before PAM checked the second attempt. The correct password
+worked and zenity saw only the post-unlock text. The emergency
+recovery guest also passed.
+
+Evidence under `~/.local/state/t331/t364-integration.UJTHTF86/`
+includes `notice/session-lock.log`, `notice/emergency-recovery.log`,
+`notice-lint.log` and `notice-controls.log`. The verifier refused
+a missing watch closure, a single head, missing or duplicate clearance,
+reversed withdrawal and clearance, and the previous guest log. The
+guest logs an authenticator channel closing after bounded completion.
+The same teardown diagnostic appeared before this change.
+
+The two outputs each have one virtual head. This exercises native
+presentation and local lock input with no remote peer, provider or
+grant. The separate disposable trial covers withdrawal of actual
+remote authority on simulated heads. Physical takeover remains open.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)

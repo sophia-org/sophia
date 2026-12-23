@@ -87,6 +87,7 @@ trait OperatorHost {
 }
 
 struct LiveControlState {
+    lock_activity_proof: Option<Box<lock_activity_proof::Proof>>,
     #[cfg(feature = "operator-trial")]
     locked: Option<Box<operator_trial::Locked>>,
     notice_installed: bool,
@@ -161,6 +162,7 @@ impl LiveControlState {
         Self {
             #[cfg(feature = "operator-trial")]
             locked: None,
+            lock_activity_proof: None,
             notice_installed: false,
             operator_keys: Default::default(),
             operator_host: None,

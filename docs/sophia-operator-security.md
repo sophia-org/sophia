@@ -3062,6 +3062,12 @@ the PAM account and a fresh private connection to a separate Factotum.
 The relay cannot choose the account, PAM service, permissions or lease.
 No listener or login path starts this trial.
 
+The separate [QEMU lock check](validation.md#session-lock-in-qemu)
+uses the native display path on two virtual outputs. It verifies
+presentation and removal of a neutral line on local input while the
+lock stays covered. It cannot establish takeover from a remote holder
+or privacy on physical displays.
+
 1. While unlocked, review one existing human device enrollment separately
    for the next lock. Show the SSH host hash, key fingerprint, credential
    generation and expiry, account, duration and exact input and frame
