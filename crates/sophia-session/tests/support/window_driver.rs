@@ -661,8 +661,11 @@ fn semantic_rights_never_open_an_input_stream_or_survive_presentation_loss() {
                 assert!(!toggle.turn(&windows, Some(&desktop.scene())).unwrap());
                 desktop.head.frame_completed = true;
                 assert!(!toggle.turn(&windows, Some(&desktop.scene())).unwrap());
+                // A concurrently forked child can retain the other end until exec.
                 for socket in [&mut client, &mut peer] {
-                    socket.set_nonblocking(true).unwrap();
+                    socket
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
                     assert_eq!(socket.read(&mut [0]).unwrap(), 0);
                 }
             }
