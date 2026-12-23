@@ -640,6 +640,17 @@ active and reject witness colors and stripes. Check the bare black
 cover after withdrawal. At the held key, the C peer also checks that
 the exact notice color is absent from those rows in the offscreen view.
 
+Run `cargo-slot sophia tools/remote_login/check.sh --vt` separately to
+exercise a managed terminal switch. This guest adds polkitd and the
+host's stock login1 actions. It enrolls the device and switches from
+tty8 to tty1 with Ctrl+Alt+F1 while the peer holds X. Require closure
+within one second and confirm that the witness has received the release
+while tty1 is active. The guest blanks tty1 so every sample across the return to
+tty8 must be black. Take 40 more black samples, then type the full local
+password. Require the release color twice after unlock and clean logout.
+Forcing a switch away from Sophia with an external `chvt` bypasses the
+managed handoff. This check makes no recovery claim for forced removal.
+
 These are samples of a single virtual output. A loss just after the
 quiet period could coincide with the key. The check cannot establish
 continuous privacy between samples, physical takeover, an outstanding

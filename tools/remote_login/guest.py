@@ -172,7 +172,7 @@ def delegate(cmd, wire, agent_args, case):
     print("remote_test=withdrawn")
 
 
-def admission(cmd, wire, cancel):
+def admission(cmd, wire, case):
     verifier, ui = socket.socketpair()
     frames, out = socket.socketpair()
     events, inp = socket.socketpair()
@@ -186,7 +186,7 @@ def admission(cmd, wire, cancel):
         assert len(prompt) == 33 and prompt[:1] == b"P" and any(prompt[1:])
         assert witness() == "witness-0" and device.poll() is None
         print("remote_test=prompt")
-        if cancel:
+        if case == "cancel":
             verifier.settimeout(3)
             assert not verifier.recv(1) and device.wait(timeout=2) == 1
             assert not frames.recv(1) and not events.recv(1)
@@ -212,6 +212,22 @@ def admission(cmd, wire, cancel):
                 time.sleep(.01)
             assert witness() == "witness-4"
             assert device.wait(timeout=2) == 0
+            if case == "vt":
+                active = Path("/sys/class/tty/tty0/active")
+                deadline = time.monotonic() + 3
+                while active.read_text().strip() != "tty1":
+                    assert time.monotonic() < deadline, "no VT switch"
+                    time.sleep(.01)
+                # A blank destination console makes exposed pixels visible on return.
+                with open("/dev/tty1", "wb", buffering=0) as console:
+                    console.write(b"\x1b[?25l\x1b[2J\x1b[H")
+                assert witness() == "witness-4"
+                print("remote_test=released-away")
+                time.sleep(.65)
+                assert witness() == "witness-4"
+                subprocess.run(["/usr/bin/chvt", "8"], timeout=3, check=True)
+                assert active.read_text().strip() == "tty8" and witness() == "witness-4"
+                print("remote_test=back")
     print("remote_test=withdrawn")
 
 
@@ -234,7 +250,7 @@ def login(case, pin, expiry, agent_args):
     elif agent_args:
         delegate(cmd, wire, agent_args, case)
     else:
-        admission(cmd, wire, case == "cancel")
+        admission(cmd, wire, case)
     # The bounded desktop exits through its own shutdown and PAM teardown.
     status = os.waitpid(pid, 0)[1]
     assert os.waitstatus_to_exitcode(status) == 0 and not Path("unfinished").exists()
@@ -249,6 +265,8 @@ if __name__ == "__main__":
     start(enabled=False)
     assert not Path("started").exists()
     operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit")
+    if "sophia.vt=1" in Path("/proc/cmdline").read_text().split():
+        operations = ("enroll", "vt")
     policy.write_text("schema 1\nremote-access enabled=#true\n")
     for operation in operations:
         login(operation, *registration)

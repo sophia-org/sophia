@@ -53,7 +53,13 @@ mkdir -p /sys/fs/cgroup/elogind
 mount -t cgroup -o none,name=elogind cgroup /sys/fs/cgroup/elogind
 mount -t tmpfs -o nosuid,nodev,noexec,mode=0755 none /run/user
 mount -t tmpfs -o nosuid,nodev,noexec,mode=0755 none /run/systemd
+# The system bus resolves policy users when it starts.
+if [ -x /usr/lib/polkit-1/polkitd ]; then
+    echo 'polkitd:x:995:995:polkitd:/var/empty:/sbin/nologin' >>/etc/passwd
+    echo 'polkitd:x:995:' >>/etc/group
+fi
 dbus-daemon --config-file=/usr/share/dbus-1/system.conf
+if [ -x /usr/lib/polkit-1/polkitd ]; then /usr/lib/polkit-1/polkitd --no-debug & fi
 udevd --daemon
 udevadm control --log-priority=err
 modprobe virtio_pci
@@ -64,5 +70,6 @@ udevadm trigger --action=add
 udevadm settle --timeout=5
 SYSTEMD_LOG_TARGET=console /usr/libexec/elogind/elogind >/dev/null 2>&1 &
 sleep .5
+if [ -x /usr/lib/polkit-1/polkitd ]; then chvt 1; fi
 chvt 8
 /usr/bin/python3 -ISBu /root/guest.py

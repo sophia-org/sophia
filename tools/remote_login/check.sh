@@ -5,14 +5,15 @@ umask 022
 cd "$(dirname "$0")/../.."
 : "${CARGO_TARGET_DIR:?run with cargo-slot sophia}"
 test "$(id -u)" -ne 0
-if [[ $# == 0 ]]; then
+if [[ $# == 0 || ( $# == 1 && $1 == --vt ) ]]; then
     unset DISPLAY WAYLAND_DISPLAY SSH_AUTH_SOCK XAUTHORITY DBUS_SESSION_BUS_ADDRESS
     exec timeout -k 5s 900s bwrap --die-with-parent --unshare-all --ro-bind / / \
         --proc /proc --dev /dev --dev-bind /dev/kvm /dev/kvm --tmpfs /tmp --tmpfs /run \
         --bind "$CARGO_TARGET_DIR" "$CARGO_TARGET_DIR" --chdir "$PWD" \
-        -- bash tools/remote_login/check.sh --private
+        -- bash tools/remote_login/check.sh --private "$@"
 fi
-[[ $# == 1 && $1 == --private && -c /dev/kvm && ! -e /dev/dri && ! -e /dev/input ]]
+[[ $1 == --private && ( $# == 1 || ( $# == 2 && $2 == --vt ) ) ]]
+[[ -c /dev/kvm && ! -e /dev/dri && ! -e /dev/input ]]
 vm=$(mktemp -d /tmp/remote-login.XXXXXXXX)
 trap 'rm -rf "$vm"' EXIT
 export GOPROXY=off GOWORK=off GOTOOLCHAIN=local GOCACHE="$vm/go-cache" CGO_ENABLED=0
@@ -37,6 +38,15 @@ mkdir -p "$login" "$q/root"
 for link in lib lib64; do ln -s usr/lib "$q/$link"; done
 for link in bin sbin; do ln -s usr/bin "$q/$link"; done
 dracut_install=/usr/lib/dracut/dracut-install
+modes=(human pair)
+if [[ ${2:-} == --vt ]]; then
+    modes=(vt)
+    "$dracut_install" -D "$q" -l -a /usr/lib/polkit-1/polkitd \
+        /usr/share/dbus-1/system.d/org.freedesktop.PolicyKit1.conf \
+        /usr/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service \
+        /usr/share/polkit-1/actions/org.freedesktop.login1.policy
+    mkdir -p "$q"/{etc,usr/share,usr/local/share}/polkit-1/rules.d
+fi
 "$dracut_install" -D "$q" -l -a /usr/bin/{ssh-keygen,unix_chkpwd,chvt,python3,dbus-uuidgen,chown,bwrap} \
     /etc/ld.so.cache \
     /usr/libexec/elogind/elogind /usr/lib/security/{pam_elogind,pam_unix}.so \
@@ -70,6 +80,6 @@ cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/desktop_peer.c \
  find . -print0 | cpio --quiet -0 -o -H newc -R 0:0 | zstd -T2 -1 -q -c >"$vm/overlay")
 cat "$vm/base.img" "$vm/overlay" >"$vm/guest.img"
 sha256sum "/boot/vmlinuz-$(uname -r)" "$vm/guest.img"
-for mode in human pair; do
+for mode in "${modes[@]}"; do
     timeout -k 5s 130s /usr/bin/python3 -ISBu tools/remote_login/exercise.py "$vm/guest.img" "$mode"
 done

@@ -105,6 +105,28 @@ def screen(want, previous=None):
         time.sleep(.1)
 
 
+def check_vt_return():
+    expect("released-away", 3)
+    screen("covered")
+    deadline = time.monotonic() + 3
+    before = 0
+    while True:
+        pixels = capture()
+        assert pixels and pixels == bytes(len(pixels)), "visible pixels during VT return"
+        stage = event(.005)
+        if stage:
+            break
+        assert time.monotonic() < deadline, "VT did not return"
+        before += 1
+    assert stage == "back" and before, (stage, before)
+    expect("withdrawn")
+    for _ in range(40):
+        pixels = capture()
+        assert pixels and pixels == bytes(len(pixels)), "visible pixels after VT return"
+        time.sleep(.015)
+    print("black samples before and after VT return", before, 40, flush=True)
+
+
 def login(case):
     expect("account " + case)
     for k in [*FIXTURE, "ret"]:
@@ -128,7 +150,7 @@ def login(case):
         if pair:
             painted(["prompt", *("paint %d" % n for n in range(6)), "watching"])
             screen("active")
-        elif case == "admit":
+        elif case in ("admit", "vt"):
             painted(["prompt", *("color %d" % n for n in range(4)), "held"])
             screen("active")
         else:
@@ -141,6 +163,8 @@ def login(case):
         if takeover:
             pressed = time.monotonic()
             press(FIXTURE[0])
+        elif case == "vt":
+            press("ctrl", "alt", "f1", duration=.12)
         expect("closed", 7 if case == "expiry" else 1)
         closed = time.monotonic()
         if case == "expiry":
@@ -149,19 +173,24 @@ def login(case):
             print("closed in lease window", flush=True)
         if takeover:
             print("closed within", round((closed - pressed) * 1000), "ms", flush=True)
-        expect("withdrawn")
-        screen("covered")
+        if case == "vt":
+            check_vt_return()
+        else:
+            expect("withdrawn")
+            screen("covered")
         for k in [*FIXTURE[1 if takeover else 0:], "ret"]:
             press(k)
-        screen("released" if case == "admit" else "ready")
+        expected = "released" if case in ("admit", "vt") else "ready"
+        screen(expected)
         time.sleep(.4)
-        screen("released" if case == "admit" else "ready")
+        screen(expected)
     expect("logout " + case)
 
 
 if __name__ == "__main__":
-    assert sys.argv[2] in ("human", "pair")
+    assert sys.argv[2] in ("human", "pair", "vt")
     pair = sys.argv[2] == "pair"
+    vt = sys.argv[2] == "vt"
     with tempfile.TemporaryDirectory() as directory:
         qmp = directory + "/monitor"
         cmd = [
@@ -172,12 +201,14 @@ if __name__ == "__main__":
             "-device", "virtio-vga,max_outputs=1,xres=1280,yres=720",
             "-device", "virtio-mouse-pci", "-kernel", "/boot/vmlinuz-" + os.uname().release,
             "-initrd", sys.argv[1], "-append",
-            f"console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1 sophia.pair={int(pair)}",
+            f"console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1 sophia.pair={int(pair)} sophia.vt={int(vt)}",
         ]
         process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
         try:
             operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit")
+            if vt:
+                operations = ("enroll", "vt")
             for operation in operations:
                 login(operation)
             expect("complete")
