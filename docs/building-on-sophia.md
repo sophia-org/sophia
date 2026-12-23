@@ -502,6 +502,8 @@ before issuing another gesture.
 
 The optional [private remote login](sophia-operator-security.md#private-remote-login)
 uses the existing desktop streams. It has no public connection endpoint.
+It defaults to off. Only the administrator's separate `remote.kdl` can
+enable the private login attempt.
 In a paired registration the supervised agent receives a single 9P
 frames stream. Its human sponsor stays connected for the grant.
 Use the disposable desktop for development. The isolated relay check

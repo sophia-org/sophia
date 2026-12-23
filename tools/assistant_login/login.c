@@ -31,6 +31,24 @@
 #define LOGIN_VT 8
 #define LAUNCHER "sophia-remote-login"
 #define TRIAL_NAME "Sophia remote trial"
+
+// Ask the same protected policy reader before prompting or spending a login.
+static bool remote_enabled(void) {
+    char parent[32];
+    snprintf(parent, sizeof parent, "%d", getpid());
+    pid_t pid = fork();
+    if (pid < 0) return false;
+    if (!pid) {
+        char *args[] = {LAUNCHER, "--check-enabled", parent, NULL};
+        char *env[] = {NULL};
+        if (!close_range(3, ~0U, 0)) execve(BASE "/" LAUNCHER, args, env);
+        _exit(1);
+    }
+    int status;
+    pid_t done;
+    do { done = waitpid(pid, &status, 0); } while (done < 0 && errno == EINTR);
+    return done == pid && WIFEXITED(status) && !WEXITSTATUS(status);
+}
 #else
 #define LAUNCHER "sophia-assistant-login"
 #define TRIAL_NAME "Sophia Assistant trial"
@@ -233,9 +251,9 @@ static bool login_owner(const char *user, uid_t uid, gid_t gid, int key) {
     CHECK(pam_get_item(pam, PAM_USER, &name));
     if (name && !strcmp(name, user) && id && same_login(uid, id)) {
 #ifdef SOPHIA_REMOTE
-        // Do not spend creation on a missing carrier. The launcher rechecks it.
+        // Policy may have changed during PAM. Check before spending creation.
         struct stat carrier;
-        if (lstat("transport", &carrier) || !S_ISSOCK(carrier.st_mode) ||
+        if (!remote_enabled() || lstat("transport", &carrier) || !S_ISSOCK(carrier.st_mode) ||
             carrier.st_uid || (carrier.st_mode & 077) || !begin()) goto cleanup;
 #endif
         ok = supervise(key, user, uid, gid);
@@ -258,7 +276,7 @@ int main(int argc, char **argv) {
     umask(077);
 #ifdef SOPHIA_REMOTE
     // The lock verifier may need the system PAM account helper.
-    if (prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 0) return 1;
+    if (prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 0 || !remote_enabled()) return 1;
 #endif
     for (int i = 0; i < 3; i++)
         if (fstat(i, &st) || !S_ISCHR(st.st_mode) || st.st_rdev != makedev(4, LOGIN_VT)) return 1;

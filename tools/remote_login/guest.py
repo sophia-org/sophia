@@ -80,7 +80,7 @@ def provision(pair):
     return pin.hex(), str(expiry), agent_args
 
 
-def start():
+def start(*, enabled=True):
     pid = os.fork()
     if pid == 0:
         os.setsid()
@@ -93,8 +93,13 @@ def start():
     try:
         for _ in range(300):
             if not termios.tcgetattr(fd)[3] & termios.ECHO:
+                assert enabled, "disabled login reached a password prompt"
                 return pid
-            assert not os.waitpid(pid, os.WNOHANG)[0]
+            done, status = os.waitpid(pid, os.WNOHANG)
+            if done:
+                assert not enabled and os.waitstatus_to_exitcode(status) == 1
+                assert not Path("unfinished").exists()
+                return
             time.sleep(.01)
         raise RuntimeError("no login prompt")
     finally:
@@ -239,7 +244,15 @@ if __name__ == "__main__":
     assert os.getppid() == 1 and "rdinit=/usr/bin/remote-init" in Path("/proc/cmdline").read_text()
     pair = "sophia.pair=1" in Path("/proc/cmdline").read_text().split()
     registration = provision(pair)
+    policy = Path("remote.kdl")
+    start(enabled=False)
+    assert not Path("started").exists()
     operations = ("enroll", "delegate", "human-loss", "agent-loss", "expiry") if pair else ("enroll", "cancel", "admit")
+    policy.write_text("schema 1\nremote-access enabled=#true\n")
     for operation in operations:
         login(operation, *registration)
+        if operation == "enroll":
+            policy.write_text("schema 1\nremote-access enabled=#false\n")
+            start(enabled=False)
+            policy.write_text("schema 1\nremote-access enabled=#true\n")
     print("remote_test=complete")

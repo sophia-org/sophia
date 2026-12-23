@@ -4,14 +4,25 @@ use super::*;
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
 use std::{os::unix::fs::FileTypeExt, process::Stdio};
 
-/// Called only by the authenticated foreground VT manager. Its stdin is the
-/// selected keyboard directory. Recheck login1 in the launcher before use.
+fn require_enabled(root: &File) -> io::Result<()> {
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let file = openat(root, "remote.kdl", flags, Mode::empty())?;
+    let bytes = protected_bytes(file.into(), 4096)?;
+    if sophia_config::parse_remote_login_enabled(&bytes) != Ok(true) {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+/// The VT manager checks policy before PAM. Only an authenticated start
+/// supplies a keyboard directory on stdin and can request a handoff.
 pub fn run_remote_manager(mode: &str, keyboard: File) -> io::Result<()> {
     if !process::getuid().is_root() || !process::geteuid().is_root() {
         return Err(denied());
     }
     process::set_dumpable_behavior(process::DumpableBehavior::NotDumpable)?;
     let mode = match mode {
+        "--check-enabled" => return require_enabled(&installed_state()?),
         "--create" => b'E',
         "--resume" => b'A',
         _ => return Err(denied()),
@@ -35,6 +46,8 @@ pub(super) fn transfer(
     mut command: Command,
 ) -> io::Result<()> {
     keyboard_directory(&keyboard)?;
+    // The administrator may have disabled the entry during the PAM conversation.
+    require_enabled(root)?;
     let open = |name: &str, kind: OFlags| -> io::Result<File> {
         let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
         Ok(openat(root, name, flags | kind, Mode::empty())?.into())

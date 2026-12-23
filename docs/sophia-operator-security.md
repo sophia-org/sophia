@@ -3132,8 +3132,26 @@ sibling as Session so the metadata broker and GPU helpers can use the
 same executable. Neither the default build nor `assistant-login` selects
 this feature. The private tty entry is built separately. No package
 installs it, adds a login choice or starts a network listener. Leave
-it disabled. The disposable desktop and
-the personal Assistant do not acquire remote authority.
+it disabled. The disposable desktop and the personal Assistant do not
+acquire remote authority.
+
+The private entry defaults to off. Its only switch is
+`/opt/sophia-remote-login/state/remote.kdl`, a root-owned regular file
+with mode `0600` in the protected state directory. Its KDL v2 form is
+
+```kdl
+schema 1
+remote-access enabled=#false
+```
+
+Only an explicit `#true` permits a login attempt. A missing, malformed,
+oversized (over 4096 bytes) or unprotected file refuses the entry.
+The manager checks before the PAM prompt and again before spending
+creation. The launcher checks before connecting the carrier. Edits
+affect subsequent checks. They do not revoke an active grant.
+Neither a user's desktop profile nor a 9P command can enable the entry.
+Enabling it leaves every enrollment, local review, lock and verification
+requirement in place.
 
 The [tty manager](../tools/assistant_login/login.c) built with
 `-DSOPHIA_REMOTE` uses local PAM login on tty8. It checks the account,

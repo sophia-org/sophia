@@ -603,7 +603,10 @@ no disk, no network and no host input or display devices. All accounts,
 PAM files and keys are created inside the guest and disappear on shutdown.
 
 The check boots the same diskless image twice. Each boot must reach
-`guest complete` after clean tty8 logins and logouts.
+`guest complete` after clean tty8 logins and logouts. Before enrollment
+the guest checks that a missing `remote.kdl` refuses entry without
+prompting or spending creation. After enrollment it disables the entry,
+checks for refusal before the prompt and re-enables it inside the guest.
 
 - **Human device.** Enroll, then interrupt one verification before a
   grant. In the next login the C peer operates the X11 witness and

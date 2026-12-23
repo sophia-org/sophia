@@ -49,6 +49,26 @@ impl fmt::Display for ConfigParseError {
 
 impl std::error::Error for ConfigParseError {}
 
+/// Parse the administrator's separate login policy. Desktop profiles cannot enable it.
+pub fn parse_remote_login_enabled(bytes: &[u8]) -> Result<bool, ConfigParseError> {
+    let source = std::str::from_utf8(bytes).map_err(|_| ConfigParseError::NotUtf8)?;
+    let document = KdlDocument::parse_v2(source)
+        .map_err(|error| ConfigParseError::Syntax(error.to_string()))?;
+    let names = ["schema", "remote-access"];
+    validate_root_names(&document, &names)?;
+    require_singletons(&document, &names)?;
+    let schema = document
+        .get("schema")
+        .ok_or_else(|| ConfigParseError::Schema("missing schema node".to_owned()))?;
+    exact_shape(schema, 1, &[], false)?;
+    integer_argument_u32(schema, 0, 1, 1)?;
+    let Some(remote) = document.get("remote-access") else {
+        return Ok(false);
+    };
+    exact_shape(remote, 0, &["enabled"], false)?;
+    optional_bool_property(remote, "enabled", false)
+}
+
 pub fn parse_core_config(
     bytes: &[u8],
     generation: ConfigGeneration,

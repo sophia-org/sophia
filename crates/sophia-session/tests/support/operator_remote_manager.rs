@@ -90,11 +90,38 @@ fn installed_manager() {
             ]);
         manager::transfer(&root, mode, key.into(), child)
     };
+    let policy = "remote.kdl";
+    let enabled = b"schema 1\nremote-access enabled=#true\n";
+    write(policy, enabled);
     assert!(run(b'E').is_err(), "accepted a missing carrier");
     let listener = UnixListener::bind("transport").unwrap();
     fs::set_permissions("transport", fs::Permissions::from_mode(0o666)).unwrap();
     assert!(run(b'E').is_err(), "accepted a shared carrier");
     fs::set_permissions("transport", fs::Permissions::from_mode(0o600)).unwrap();
+    fs::remove_file(policy).unwrap();
+    for mode in b"EA" {
+        assert!(run(*mode).is_err(), "missing remote policy");
+    }
+    write(policy, b"schema 1\nremote-access enabled=#false\n");
+    assert!(run(b'E').is_err(), "disabled enrollment");
+    assert!(run(b'A').is_err(), "disabled admission");
+    fs::write(policy, [enabled.as_slice(), &[b' '; 4096]].concat()).unwrap();
+    assert!(run(b'A').is_err(), "oversized policy");
+    fs::write(policy, enabled).unwrap();
+    fs::set_permissions(policy, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(run(b'A').is_err(), "unprotected policy");
+    fs::set_permissions(policy, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::rename(policy, "moved-policy").unwrap();
+    std::os::unix::fs::symlink("moved-policy", policy).unwrap();
+    assert!(run(b'A').is_err(), "indirect policy");
+    fs::remove_file(policy).unwrap();
+    fs::rename("moved-policy", policy).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    listener.set_nonblocking(false).unwrap();
     for mode in b"EA" {
         run(*mode).unwrap();
         let mut wire = listener.accept().unwrap().0;

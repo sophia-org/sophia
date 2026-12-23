@@ -84,7 +84,7 @@ fn send_files(
     Ok(())
 }
 
-fn protected_object<T: serde::de::DeserializeOwned>(file: File, limit: u64) -> io::Result<T> {
+fn protected_bytes(file: File, limit: u64) -> io::Result<Vec<u8>> {
     protected(&file)?;
     let flags = rustix::fs::fcntl_getfl(&file)?;
     let size = file.metadata()?.len();
@@ -93,8 +93,16 @@ fn protected_object<T: serde::de::DeserializeOwned>(file: File, limit: u64) -> i
     }
     let mut bytes = vec![0; size as usize];
     file.read_exact_at(&mut bytes, 0)?;
+    if file.metadata()?.len() != size {
+        return Err(denied());
+    }
+    Ok(bytes)
+}
+
+fn protected_object<T: serde::de::DeserializeOwned>(file: File, limit: u64) -> io::Result<T> {
+    let bytes = protected_bytes(file, limit)?;
     // Serde also accepts positional arrays for structs.
-    if !bytes.trim_ascii_start().starts_with(b"{") || file.metadata()?.len() != size {
+    if !bytes.trim_ascii_start().starts_with(b"{") {
         return Err(denied());
     }
     serde_json::from_slice(&bytes).map_err(|_| denied())
