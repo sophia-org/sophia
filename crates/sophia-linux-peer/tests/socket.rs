@@ -5,17 +5,22 @@ use std::os::unix::net::UnixStream;
 // fixture from opening/closing descriptors during that measurement.
 static SOCKET_FIXTURES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+mod support;
+
 #[test]
 fn pidfd_is_cloexec_and_rejected_rights_do_not_leak_on_peek_or_truncation() {
     let _guard = SOCKET_FIXTURES.lock().unwrap();
     let (sender, receiver) = UnixStream::pair().unwrap();
-    let pidfd = sophia_linux_peer::socket_peer_pidfd(receiver.as_fd()).unwrap();
+    #[cfg(target_os = "linux")]
+    let sent = sophia_linux_peer::socket_peer_pidfd(receiver.as_fd()).unwrap();
+    #[cfg(not(target_os = "linux"))]
+    let sent = std::fs::File::open("/dev/null").unwrap();
     // SAFETY: F_GETFD inspects an owned descriptor and takes no output pointer.
     assert_ne!(
-        unsafe { libc::fcntl(pidfd.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
+        unsafe { libc::fcntl(sent.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
         0
     );
-    let count = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let count = support::open_descriptors;
     let baseline = count();
     for rights in [1, 128] {
         let mut bytes = [b'x'];
@@ -32,16 +37,15 @@ fn pidfd_is_cloexec_and_rejected_rights_do_not_leak_on_peek_or_truncation() {
         // SAFETY: control storage is aligned and larger than the computed cmsg size.
         unsafe {
             header.msg_controllen =
-                libc::CMSG_SPACE((rights * std::mem::size_of::<i32>()) as u32) as usize;
+                libc::CMSG_SPACE((rights * std::mem::size_of::<i32>()) as u32) as _;
             let item = libc::CMSG_FIRSTHDR(&header);
             (*item).cmsg_level = libc::SOL_SOCKET;
             (*item).cmsg_type = libc::SCM_RIGHTS;
-            (*item).cmsg_len =
-                libc::CMSG_LEN((rights * std::mem::size_of::<i32>()) as u32) as usize;
+            (*item).cmsg_len = libc::CMSG_LEN((rights * std::mem::size_of::<i32>()) as u32) as _;
             for index in 0..rights {
                 std::ptr::write_unaligned(
                     libc::CMSG_DATA(item).cast::<i32>().add(index),
-                    pidfd.as_raw_fd(),
+                    sent.as_raw_fd(),
                 );
             }
             assert_eq!(libc::sendmsg(sender.as_raw_fd(), &header, 0), 1);
@@ -62,6 +66,7 @@ fn pidfd_is_cloexec_and_rejected_rights_do_not_leak_on_peek_or_truncation() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn start_time_is_bound_to_the_socket_connector() {
     let _guard = SOCKET_FIXTURES.lock().unwrap();

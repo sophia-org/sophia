@@ -1687,6 +1687,7 @@ dependencies = [
  "rustix",
  "sophia-9p-client",
  "sophia-9p-records",
+ "sophia-linux-peer",
  "sophia-ring-transport",
  "stats_alloc",
 ]

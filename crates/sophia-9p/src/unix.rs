@@ -132,6 +132,22 @@ impl Subscription {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn peer_credentials(stream: &UnixStream) -> Option<PeerCredentials> {
+    let credentials = rustix::net::sockopt::socket_peercred(stream).ok()?;
+    Some(PeerCredentials {
+        pid: rustix::process::Pid::as_raw(Some(credentials.pid)),
+        uid: credentials.uid.as_raw(),
+        gid: credentials.gid.as_raw(),
+    })
+}
+
+#[cfg(target_os = "freebsd")]
+fn peer_credentials(stream: &UnixStream) -> Option<PeerCredentials> {
+    let (pid, uid, gid) = sophia_linux_peer::socket_peer_credentials(stream.as_fd()).ok()?;
+    Some(PeerCredentials { pid, uid, gid })
+}
+
 pub struct Server<E: Export> {
     limits: Limits,
     listener: Option<UnixListener>,
@@ -230,13 +246,7 @@ impl<E: Export> Server<E> {
         if let Err(error) = stream.set_nonblocking(true) {
             return Err(Refused { stream, error });
         }
-        let peer = rustix::net::sockopt::socket_peercred(&stream)
-            .ok()
-            .map(|credentials| PeerCredentials {
-                pid: rustix::process::Pid::as_raw(Some(credentials.pid)),
-                uid: credentials.uid.as_raw(),
-                gid: credentials.gid.as_raw(),
-            });
+        let peer = peer_credentials(&stream);
         let id = ConnectionId(self.next_id);
         self.next_id += 1;
         self.slots.push(Slot {

@@ -231,6 +231,13 @@ fn output_the_peer_cannot_take_waits_for_its_room() {
         drained += read;
     }
     turn(&mut server);
+    // FreeBSD reports room for a few bytes, so a turn there may write only
+    // part of a queued reply. Linux must progress in the turn above.
+    while cfg!(target_os = "freebsd") && server.export().state().reads - before == stalled {
+        assert!(drained < 64 * 60_011, "draining every reply did no work");
+        drained += ours.read(&mut chunk).unwrap();
+        turn(&mut server);
+    }
     assert!(
         server.export().state().reads - before > stalled,
         "the turn that consumed the room did no more work"

@@ -2,6 +2,8 @@ use sophia_linux_peer::SealedMapping;
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
+mod support;
+
 fn source(seals: libc::c_int) -> OwnedFd {
     // SAFETY: the name is NUL-terminated; success transfers a new descriptor.
     let fd = unsafe {
@@ -23,7 +25,7 @@ fn source(seals: libc::c_int) -> OwnedFd {
 
 #[test]
 fn sealed_mapping_survives_producer_close_and_refuses_mutability_and_wrong_sizes() {
-    let count = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let count = support::open_descriptors;
     let baseline = count();
     let required = libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL;
     {

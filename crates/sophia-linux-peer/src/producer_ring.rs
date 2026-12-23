@@ -1,6 +1,8 @@
 //! One private writable mapping for an owned-ring producer.
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+#[cfg(target_os = "linux")]
+use std::os::fd::FromRawFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::ptr::NonNull;
 
 /// A bounded producer mapping with no externally writable descriptor alias.
@@ -19,6 +21,13 @@ pub struct ProducerRing {
 }
 
 impl ProducerRing {
+    /// FreeBSD has no FUTURE_WRITE seal, so a reader could map the ring writable.
+    #[cfg(not(target_os = "linux"))]
+    pub fn create(_bytes: usize) -> io::Result<Self> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    #[cfg(target_os = "linux")]
     pub fn create(bytes: usize) -> io::Result<Self> {
         // This is an allocation bound, not the protocol's slot geometry.
         if bytes == 0 || bytes > 32 * 1024 * 1024 {
@@ -94,6 +103,7 @@ impl ProducerRing {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn add_seals(file: &OwnedFd, seals: libc::c_int) -> io::Result<()> {
     // SAFETY: this operates on a live descriptor with valid seal bits.
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_ADD_SEALS, seals) } != 0 {

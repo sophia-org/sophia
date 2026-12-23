@@ -8,6 +8,55 @@ pub struct ReceivedRights {
     pub count: usize,
 }
 
+/// `cmsg_len` is a `size_t` on Linux and a `socklen_t` on FreeBSD.
+#[allow(clippy::unnecessary_cast)]
+pub(crate) fn cmsg_len(header: &libc::cmsghdr) -> usize {
+    header.cmsg_len as usize
+}
+
+/// Linux SEQPACKET always keeps message boundaries and reports truncation.
+#[cfg(not(target_os = "freebsd"))]
+pub(crate) fn whole_record(
+    _socket: BorrowedFd<'_>,
+    _bytes: usize,
+    _flags: libc::c_int,
+) -> io::Result<bool> {
+    Ok(true)
+}
+
+/// FreeBSD SEQPACKET merges messages sent without MSG_EOR and splits long ones
+/// silently. Only a read that ends on the marker holds a whole record, so
+/// senders must set MSG_EOR. Unlike Linux, the rest of a long message stays
+/// queued and would read as the next record, so a refusal ends the connection.
+#[cfg(target_os = "freebsd")]
+pub(crate) fn whole_record(
+    socket: BorrowedFd<'_>,
+    bytes: usize,
+    flags: libc::c_int,
+) -> io::Result<bool> {
+    let mut kind: libc::c_int = 0;
+    let mut length = std::mem::size_of_val(&kind) as libc::socklen_t;
+    // SAFETY: both output pointers describe live, correctly sized stack objects.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_TYPE,
+            (&raw mut kind).cast(),
+            &mut length,
+        )
+    };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let whole = bytes == 0 || kind != libc::SOCK_SEQPACKET || flags & libc::MSG_EOR != 0;
+    // SAFETY: shutdown takes only a borrowed live descriptor and a constant.
+    if !whole && unsafe { libc::shutdown(socket.as_raw_fd(), libc::SHUT_RDWR) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(whole)
+}
+
 /// Nonblocking recvmsg with CLOEXEC. Only SCM_RIGHTS is accepted. All installed
 /// rights (including an unexpected Linux SCM_PIDFD) are owned before returning
 /// an error. The fixed control buffer bounds parsing even for hostile peers.
@@ -29,7 +78,7 @@ pub fn receive_rights(socket: BorrowedFd<'_>, bytes: &mut [u8]) -> io::Result<Re
     msg.msg_iov = &mut iov;
     msg.msg_iovlen = 1;
     msg.msg_control = control.as_mut_ptr().cast();
-    msg.msg_controllen = std::mem::size_of_val(&control);
+    msg.msg_controllen = std::mem::size_of_val(&control) as _;
     // SAFETY: all buffers above remain live; the socket is borrowed.
     let received = unsafe {
         libc::recvmsg(
@@ -49,17 +98,20 @@ pub fn receive_rights(socket: BorrowedFd<'_>, bytes: &mut [u8]) -> io::Result<Re
         while !header.is_null() {
             let h = &*header;
             let base = libc::CMSG_LEN(0) as usize;
-            if h.cmsg_len < base {
+            if cmsg_len(h) < base {
                 // The kernel supplies these headers, not the sender's raw
                 // bytes; a short header cannot precede installed rights.
                 invalid = true;
                 break;
             }
-            let length = h.cmsg_len - base;
+            let length = cmsg_len(h) - base;
             let rights = h.cmsg_level == libc::SOL_SOCKET && h.cmsg_type == libc::SCM_RIGHTS;
             // Linux uapi SCM_PIDFD = 0x04; libc exposes SO_PASSPIDFD but not
             // this message constant. Its payload is one installed descriptor.
-            let pidfd = h.cmsg_level == libc::SOL_SOCKET && h.cmsg_type == 0x04;
+            // The same number is a plain timestamp (SCM_BINTIME) on FreeBSD.
+            let pidfd = cfg!(target_os = "linux")
+                && h.cmsg_level == libc::SOL_SOCKET
+                && h.cmsg_type == 0x04;
             if !rights {
                 invalid = true;
             }
@@ -85,7 +137,10 @@ pub fn receive_rights(socket: BorrowedFd<'_>, bytes: &mut [u8]) -> io::Result<Re
             header = libc::CMSG_NXTHDR(&msg, header);
         }
     }
-    if invalid {
+    // Judge the record even when it is already invalid: on FreeBSD this also
+    // ends a connection whose remaining bytes would read as the next record.
+    let whole = whole_record(socket, received as usize, msg.msg_flags)?;
+    if invalid || !whole {
         return Err(io::Error::from_raw_os_error(libc::EPROTO));
     }
     result.bytes = received as usize;
