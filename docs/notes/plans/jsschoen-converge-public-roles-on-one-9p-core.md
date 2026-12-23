@@ -724,8 +724,17 @@ now carries [both 9P streams](../investigations/azjz85bz-private-operator-comman
 in a private namespace. The [locked application runtime](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#locked-application-runtime-on-crunch-2026-12-23)
 serves an offscreen view on two simulated heads. The
 [guest check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#shared-lock-entry-and-guest-recovery-on-crunch-2026-12-23)
-covers local lock and recovery on virtual KMS. Protected login
-integration, fresh human verification and physical privacy remain open.
+covers local lock and recovery on virtual KMS.
+
+The [software release checks](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#software-release-checks-on-crunch-2026-12-23)
+at `475ace968` include the installed client matrix, supervised
+withdrawal and restart, protected relay, and withdrawal of a
+[lock notice on two virtual outputs](../../validation.md#session-lock-in-qemu).
+Reuse these results for unchanged paths. The next seat check for
+step 5 is [one attended login](#one-attended-assistant-check).
+Step 6 still needs a protected login entry, a real verification
+policy and a remote owner in the native lock loop. Keep remote access
+off. Step 7 still requires physical observations for both entries.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).

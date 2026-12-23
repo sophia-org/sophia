@@ -46,11 +46,12 @@ ran as a separate user with throwaway keys. A production entry needs
 the relay and verifier connected to an approved account, real
 verification policy and a separate owner tied to the native lock.
 
-Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364) open.
-Steps 1–4 qualify disposable work. Steps 5–7 still require the
-[grouped seat checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance),
-a protected remote entry and release evidence on a single candidate.
-No ordinary desktop login enables remote access.
+[Software release checks](#software-release-checks-on-crunch-2026-12-23)
+passed on `475ace968`. The shared development command remains on
+the earlier disposable kit. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
+open for the [seat observations](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
+and a protected remote entry with real human verification. No ordinary
+desktop login enables remote access.
 
 ## Earlier trials by component
 
@@ -1068,6 +1069,115 @@ the deadline. See `before-crossing.log`, `after-crossing.log`,
 `input-crossing.log` and `expiry-check.log` under
 `~/.local/state/t331/t364-integration.UJTHTF86/`. Use unmodified
 builds for the release results.
+
+## Software release checks on crunch, 2026-12-23
+
+Signed candidate `475ace968` passed the software checks after the
+[expiry correction](#expiry-at-a-turn-boundary-on-crunch-2026-12-23).
+Claude's independent run passed 90 of 91 checks on `406b9d040`.
+On this revision all 91 passed once without retries. These are the
+last three rows below. The first run's log cannot identify the
+cause of its one failure.
+
+The shared development command remains on `5b8dbf2bc`. No seat, host
+service, login configuration or registered desktop changed.
+
+### Installed matrix
+
+The installed checks ran with vendor services unreachable. The two
+runners verified all 19 files against the same manifest. The Hagia
+digest starts with `f353547a`. The private SDK binaries are unchanged
+from [the earlier release](#release-candidate-on-crunch-2026-12-22).
+
+| Check | Result on this revision |
+| --- | --- |
+| Separate permissions and two-agent restart | 25/25. Writer's pending stream closed before checkpoint. After restart the retired identity and key were refused. Reader needed a new proof. |
+| C `b225327` and Rust `2e5655c` SDK peers | 46/46. X11, both native applications, commands and inspection. Includes 24 rebind and suspend cases. |
+| Locked SSH with the in-tree C and Rust desktop peers | 12/12. Stop, disconnect, takeover, expiry, rebind and suspend in both languages. Each case reported ordinary synthetic input disabled and the console locked on one output with two simulated heads. |
+| Enrolled clients in overlapping disposable desktops | 33/33 assertions. Pinned keys, late capture enrollment, restart, revocation of one client with the other unchanged, then fresh enrollment. |
+
+The first three rows account for 83 cases, 154 committed rounds with
+clean health and cleanup, and 155 stops. The extra stop belongs to
+the two-agent case. In both expiry cases the relay was live at the
+start of the turn that ended the lease. Window B received the cleanup
+release without the pending motion. The tests used controlled SSH
+transports, a fixture PAM policy and synthetic input. They used no
+real user credentials.
+
+The disposable client discovered both focus commands and observed
+two committed focus changes across renewal. A renewed read-only
+client was refused `focus-column-prev`. Both editors confirmed 15 synthetic
+transitions for typing, click and drag. Copy and paste required their
+own permissions. The four verifier checks included refusal before
+review, refusal after proof and cleanup through a busy release.
+
+### Login and lock
+
+The attended package used the same KDL snapshots, desktop entry
+and approved command as the last focus check. Nine patched greetd
+tests passed in each build configuration. The package passed private
+installation, profile and argument validation, off-VT refusal and
+refusal to replace the registration. Earlier build attempts lacked
+root ownership visibility or a required native frame feature. See the
+[desktop build](../../sophia-operator-security.md#existing-desktop-entry-on-void-linux).
+Cargo reported no `operator-trial` feature for either packaged Session
+or the supervisor. The remote proof domain appeared in the trial
+positive control and was absent in both packaged programs.
+
+Seven supervised cases and 25 guide, manager and retirement tests
+passed. The F9 case required one command, a closed grant and Pause
+withdrawal. The first request on restart expired without F12.
+The test supplied the keyboard and display. Physical withdrawal
+remains open.
+
+The [guest proof](#native-lock-activity-on-crunch-2026-12-23)
+and emergency chord passed on two virtual outputs. The first image
+build exceeded its five-minute limit. Repackaging the same hashed
+binaries completed. The tests used their original deadlines. After
+bounded completion the guest again logged `authenticator_failed`
+with `error=Closed` before clean shutdown.
+
+### Controls and evidence
+
+The focused checks passed 69 admission cases, 12 window cases,
+three remote cases, 30 served-root cases and 18 t320 controls.
+The independent C and Rust drivers passed over both the mailbox
+and the X socket. Both in-tree peers
+passed replacement, namespace and reconnect checks using the vendored
+general 9P clients. XTEST admission and its negative controls passed.
+The [protected relay](#protected-relay-streams-on-crunch-2026-12-23)
+passed all 14 modes, including both desktop streams, with a private
+PAM service. No network listener was involved.
+
+Formatting, Session Clippy with warnings denied, rustdoc and
+`cargo xtask check` passed. All six direct scanout archives verified.
+The isolated build hid the GPU and input devices. Buffer age, GLX/EGL
+first-frame and pixmap export pixel checks still need hardware.
+
+The evidence is under `~/.local/state/t331/` on crunch.
+
+- `t364-integration.UJTHTF86/qualified/` for the signed revision,
+  installed manifest, desktop feature check, rights logs, independent
+  controls and round counts. See `rc-*.log` and `rc-vm/` in its parent
+  for the gates and the two guest records.
+- `t364-qualified-matrix-tFkAbD/` and `t364-qualified-enroll-DDWVRW/`
+  for the independent run. The [earlier result](#expiry-at-a-turn-boundary-on-crunch-2026-12-23)
+  remains separate.
+
+These SHA-256 digests pin the five evidence manifests for both runs.
+
+```text
+0ad3dce167a42b5d830a2ce630bfdf2841eaa39e901aeef69e06acf3513ada71  t364-step7-matrix-YZoHdd/SHA256SUMS
+3d8cc2f1a690bfa3509ccfc2b348b5b51007254de2f81cc1c7b069e1060c6586  t364-step7-enroll-Eo0Vi0/SHA256SUMS
+a7b6cf223006be3da4a6049facaabf314ea01b107fedddbb33d1f8066ebd41c6  t364-qualified-matrix-tFkAbD/SHA256SUMS
+088893bb8b82dafd914eb105b3cb19435ee7dd26c7d94e4b1120802ece969b23  t364-qualified-enroll-DDWVRW/SHA256SUMS
+643fa22a2d557ba34406f9c9326db9a441de1a8fa1eddc5938eca9f2b2a7e39f  t364-integration.UJTHTF86/SHA256SUMS
+```
+
+The temporary kits and guest images were removed. Keep the spent
+desktop registration disabled. Follow [desktop retirement](../../sophia-operator-security.md#desktop-retirement)
+before a fresh registration. The [seat checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
+and production remote entry remain open.
 
 ## Release candidate on crunch, 2026-12-22
 
