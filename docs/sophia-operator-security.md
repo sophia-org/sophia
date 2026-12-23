@@ -154,8 +154,11 @@ even outside its bounds. The driver recomputes local coordinates and
 checks the window instance and its ancestry at commit and cleanup.
 Reusing an XID cannot redirect a release. Key delivery still requires
 selection on the top-level window. Passive grabs still prevent input.
-Use applications that select both press and release. A refused release
-cannot undo a press already delivered.
+Use applications that select both press and release. For a left-button
+drag the receiving window must also select motion. In Xlib use
+`Button1MotionMask`, `ButtonMotionMask` or `PointerMotionMask`. An
+application that handles drags on release alone can accept a click
+and still refuse a drag. A refusal cannot undo a delivered press.
 
 ### Checking an X11 build
 

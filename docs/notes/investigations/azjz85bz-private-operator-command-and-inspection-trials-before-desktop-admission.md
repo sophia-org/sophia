@@ -11,11 +11,10 @@ tags: [investigation]
 
 Use the [shared command](#shared-development-command) on crunch,
 `~/.local/bin/sophia-agent`, for disposable development. The
-[release candidate](#release-candidate-on-crunch-2026-12-22) is
-`5b8dbf2bc`. Codex and Claude [exercised separate enrollments](#enrolled-development-on-crunch-2026-12-22)
+[current installation](#disposable-promotion-on-crunch-2026-12-23) matches
+`475ace968`. Codex and Claude [exercised separate enrollments](#enrolled-development-on-crunch-2026-12-22)
 with scripted consent. Keep build and edit outside the desktop.
 Use synthetic data. The outer programs trust the same Unix account.
-The later trials below leave this kit unchanged.
 
 **Personal access.** The protected [desktop login](#attended-desktop-login-on-crunch-2026-12-22)
 reached the seat. After [Scroll Lock](#scroll-lock-recovery-on-crunch-2026-12-22)
@@ -47,8 +46,7 @@ the relay and verifier connected to an approved account, real
 verification policy and a separate owner tied to the native lock.
 
 [Software release checks](#software-release-checks-on-crunch-2026-12-23)
-passed on `475ace968`. The shared development command remains on
-the earlier disposable kit. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
+passed on `475ace968`. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for the [seat observations](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and a protected remote entry with real human verification. No ordinary
 desktop login enables remote access.
@@ -1213,7 +1211,7 @@ prove what the application drew.
 
 ### Shared development command
 
-On crunch, `~/.local/bin/sophia-agent` selects this kit and the absolute
+On crunch, `~/.local/bin/sophia-agent` originally selected this kit and the absolute
 WM release path. Each caller supplies the permissions. The
 [launcher recipe](../../sophia-operator-security.md#disposable-agent-bridge)
 shows how to replace it. In `t257-disposable.o1STplBl`, `kit.check` and
@@ -1232,6 +1230,55 @@ from x13 to crunch. The reply reported a ready disposable desktop using
 `wire=files`, sequence 10, two 640 by 720 columns on a 1280 by 720 output,
 focus on the right and `stopped=true`. This confirms remote access to the
 disposable launcher only.
+
+#### Disposable promotion on crunch, 2026-12-23
+
+The shared command now selects `~/.local/share/sophia-release.E2LVHuji`.
+All 19 rebuilt files match the [qualified manifest](#software-release-checks-on-crunch-2026-12-23).
+Hagia and the scroller layout stayed the same. The staged command
+discovered both focus actions and refused inspection without a grant.
+After atomic replacement, inspection saw two disposable surfaces with
+focus and the desktop stopped cleanly.
+
+The old kit remains at `~/.local/share/sophia-release.57xhNVY1`.
+To roll back this promotion, verify the launcher and old kit, then
+stage the saved copy beside the command for an atomic rename.
+
+```bash
+(
+  set -eu
+  state="$HOME/.local/state/t331"
+  sha256sum -c "$state/t364-promote.9ABDWvRX/launcher.sha256"
+  (cd "$HOME/.local/share/sophia-release.57xhNVY1" &&
+    sha256sum -c "$state/t364-release.SIT7M3gd/installed.sha256")
+  agent="$HOME/.local/bin/sophia-agent"
+  tmp=$(mktemp "$agent.XXXXXXXX")
+  trap 'rm -f -- "$tmp"' EXIT
+  install -m700 "$HOME/.local/share/sophia-agent-rollback.5b8dbf2bc" "$tmp"
+  mv -T -- "$tmp" "$agent"
+)
+```
+
+Claude used the promoted command to develop an Xlib timing chart.
+Adding a [motion selection](../../sophia-operator-security.md#disposable-agent-bridge)
+made drag work. The measured views exposed a wrong median for an
+even sample count and a lost selection when the drag left the plot.
+Five gestures and captures then completed in one Session.
+
+Codex used a separate disposable Session to check the chart. Clicking
+the first pixel of the second bar highlighted its neighbour. Matching
+hit testing to the rounded drawing boundaries made both the edge and
+centre select columns 22–33. Guarding a zero scale also let an all-zero
+range and a mostly zero series display and zoom. All three corrected
+runs stopped cleanly. These were private development builds with
+synthetic data and input. The application sources, changes, counts
+and hashes are in `t364-dev-spans-Hmgj1w/` and `t364-promote.9ABDWvRX/spans/`
+under `~/.local/state/t331/`. No frames are in those directories.
+
+The same command reproduced [early drawing](id869143-x11-drawable-readback-and-an-operator-capture-path.md#t367)
+in `t364-promote.9ABDWvRX/early/qualified.log`. Drawing immediately
+after mapping yielded a 302 by 202 surface. Waiting for exposure gave
+640 by 720. The issue stays with t367.
 
 ### Installed trials
 
