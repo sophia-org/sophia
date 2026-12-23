@@ -327,6 +327,28 @@ drain before it answers another request, as after an injection.
 EnterNotify 1 and LeaveNotify 1 pass and the scenario reads 118. Red
 before the fix: `unmapping_the_window_under_the_pointer_crosses_to_the_one_beneath`.
 
+### What the hierarchy replay covers
+
+Source review at `50bb776f4`, 2026-12-23, for [t211](#t211-history-moved-from-the-task-queue-2026-10-13).
+The replay above needs a surface under the point. In the X connection
+dispatcher, `client_placed_toplevel_at` returns none when no client
+toplevel is hit or when Engine owns placement. The XTS host lets
+clients place toplevels. Its passing crossings between windows leave
+the transition to empty space untested.
+
+In Session, `application_cursor_phase.rs` checks the stationary pointer
+against presented layers. A new `PointerCursorContext` reaches the X
+registry, which updates cursor state and returns before input delivery.
+Hierarchy changes can also invalidate that cursor inside the authority.
+Neither action delivers a crossing. A child can disappear under the
+pointer without changing Session's target surface.
+
+Keep the no-toplevel case open. This review found no client trace or
+live reproduction of a missed crossing with Engine placement. Check
+that case separately if a client needs it. A useful control unmaps the
+child under a stationary pointer and checks for unmap, leave and enter
+in order without a motion event. Keep cursor queries free of input effects.
+
 ## The flags byte, the peer's leave and the remapped subtree
 
 EnterNotify 12 and LeaveNotify 14 read "Focus set to 1, expected 0" after
