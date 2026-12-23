@@ -230,6 +230,15 @@ replacement's first commit. These tests use temporary sockets and supervised
 test processes, not a graphical session. Installed input/render fairness is a
 short optional operator smoke. Scripted reload remains deferred.
 
+Run `cargo test --offline -p sophia-runtime --test scripting_clients` to
+check the [Python and Go examples](../examples/scripting/README.md) with
+private inspection and admin sockets. The Go dependency must already be
+cached. A test owner publishes snapshots and settles requests. The test
+checks recovery after lost events, revocation without replay, read-only
+access and progress with a paused or disconnected client. It also rejects
+clients that send a command twice or hide a gap. Session and WM
+responsiveness require a separate run.
+
 The Rust WM and shell socket codecs are retired. Protocol tests require their
 former message numbers (WM 32–55; shell 96–122 and 160–202) to fail as unknown
 kinds. WM row values retain their golden corpus through `policy_record_corpus`;

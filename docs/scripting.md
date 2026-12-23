@@ -122,7 +122,8 @@ turn a shell into a placement authority or authorize it to select an arbitrary
 application by identity. Targeted activation retains its existing broker,
 recipient, generation, and presentation requirements.
 
-Invocation, state queries, and event subscriptions are separate permissions.
+The host control and WM inspection permissions are independent. An admitted
+WM inspection reader can query snapshots and watch events.
 Permission to change a workspace does not imply permission to enumerate
 window titles, read clipboard contents, capture pixels, or subscribe to
 application activity. General process execution and synthetic input are also
@@ -136,7 +137,7 @@ published files. Neither needs a Sophia SDK. The session must grant
 `inspection "host-admin"` to look and `control "host-admin"` to act. The two
 permissions are independent and off by default.
 
-An admitted reader can already ask:
+Each service answers questions through its own files.
 
 | Question | File |
 | --- | --- |
@@ -151,7 +152,7 @@ An admitted reader can already ask:
 No file here answers with a title, application, process, workspace name or
 pixels. [Disclosure](sophia-wm-inspection.md#disclosure) lists what is left out.
 
-A script that acts follows this order:
+The example `run` command uses both services.
 
 1. Open a snapshot.
 2. Read the catalog and check that it offers the command.
@@ -168,10 +169,11 @@ An outcome and an inspection event share no identity. A later snapshot shows
 what differs afterwards. It does not prove that the command caused it. Another
 command, a person or an application can change the same scene.
 
-A watch follows events from its snapshot's cursor. `ESTALE` means that history
-was lost. Report the gap, open a new snapshot on the same connection and watch
-from there. Skipping to the newest event would hide the loss. A closed
-connection can mean revocation or a replaced WM, so stop there too.
+A watch follows events from its snapshot's cursor. On `ESTALE` or a change
+in the loss generation, report the gap and open a fresh snapshot and watch
+on the same attachment. Skipping to the newest event would hide the loss.
+Stop if the connection closes or the inspection generation changes. Either
+can indicate revocation or a replaced WM.
 
 `crates/sophia-runtime/tests/scripting_clients.rs` runs both scripts against the
 real admin and inspection services. The test stands in for Session. It checks

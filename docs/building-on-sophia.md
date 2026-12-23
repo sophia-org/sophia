@@ -191,8 +191,9 @@ succeeds after the replacement's first usable commit.
 
 To script Sophia from another language, start with the
 [Python and Go examples](../examples/scripting/README.md). They need no SDK.
-`sophia_script.py watch` follows WM inspection events, and
-`sophia_script.py run 'NAME'` runs one permitted command once.
+`sophia_script.py watch` needs inspection to follow events. With control
+as well, `sophia_script.py run 'NAME'` invokes one listed command once
+and compares snapshots before and after it.
 [Scripts in other languages](scripting.md#scripts-in-other-languages) explains
 what a reader can ask and why a later snapshot does not prove cause.
 

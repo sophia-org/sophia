@@ -1,13 +1,25 @@
 # Scripting Sophia
 
-`sophia_script.py` and `go/` are the same small client in two languages. They
-watch Sophia and run one permitted command. The Python script needs only the
-standard library. [Scripting Sophia](../../docs/scripting.md#scripts-in-other-languages)
+The Python and Go examples watch Sophia and run one permitted command.
+Python uses only the standard library. Go uses the same pinned 9P client as
+Sophia's protocol tests. [Scripting Sophia](../../docs/scripting.md#scripts-in-other-languages)
 explains the order of operations and its limits.
+
+For a disposable WM test, [`sophia-agent --session`](../../docs/sophia-operator-security.md#reusing-the-disposable-desktop)
+can list allowed commands, inspect focus, invoke once and inspect again.
+The agent keeps its 9P streams private and returns snapshots over JSON.
+For a continuous event watch, the examples below use host sockets.
 
 ## Permission
 
-Add what you need to the desktop profile, then log in again:
+Both services are off by default. Select the permissions you need in the
+desktop profile before starting the session.
+
+| Command | Required setting |
+| --- | --- |
+| `watch` | `inspection` |
+| `list` | `control` |
+| `run` | Both, because the examples compare snapshots before and after the action |
 
 ```kdl
 session {
@@ -16,13 +28,15 @@ session {
 }
 ```
 
-Both are off by default. Each trusts **every** process running as you on the
-host, not only these scripts. With `control`, any of them can run the listed
-commands, including `logout` when the session offers it. Grant `inspection`
-alone if you only want to look.
+Each setting applies to the whole
+[trusted host domain](../../docs/sophia-wm-inspection.md#permission-and-ownership).
+With `control`, any admitted host process can run the listed commands,
+including `logout` when the session offers it. For observation alone, omit
+the `control` line.
 
-Applications started by that session receive `SOPHIA_WM_INSPECT_SOCKET` and
-`SOPHIA_CONTROL_SOCKET`. Run the scripts from a terminal inside it.
+Session passes `SOPHIA_WM_INSPECT_SOCKET` and `SOPHIA_CONTROL_SOCKET` to host
+applications for the services it enabled. Run the examples from a terminal
+launched by that session. A socket path alone grants no access.
 
 ## Use
 
@@ -33,30 +47,35 @@ Applications started by that session receive `SOPHIA_WM_INSPECT_SOCKET` and
 ./sophia_script.py run 'NAME'        # run one of them, once
 ```
 
-For Go, build once and use the same words with `-events` and `-owner`. Put the
-options before the command name:
+Go accepts the same commands. Put `-events` after `watch` and `-owner`
+between `run` and the command name.
 
 ```sh
-cd go && go build -o /tmp/sophia-script . && /tmp/sophia-script list
+cd go
+go build -o ./sophia-script .
+./sophia-script watch -events 0
+./sophia-script list
 ```
 
-Each line of output is one JSON record:
+Each line of output is one JSON record.
 
 | Type | Meaning |
 | --- | --- |
 | `snapshot`, `event` | The [inspection records](../../docs/sophia-wm-inspection.md#files-and-records) |
-| `gap` | Events were lost. A new snapshot follows. |
+| `gap` | History was lost. The client tries to open a fresh snapshot on the same connection. |
 | `command` | One permitted command |
 | `outcome` | The owner's answer to the request |
 | `observation` | What differs in a later snapshot. It does not prove cause. |
 | `observation_unavailable` | The outcome stands, but the later look failed. |
 | `refused` | Sophia does not offer the command or did not accept it. |
 | `uncertain` | The request may have run. It is never sent again. |
-| `failed` | A local, transport or protocol failure before any request |
+| `failed` | Discovery, an inspection read or setup for an action failed. |
 
-The exit status is 0 when the request settled, 1 when Sophia refused it, and 2
-for anything local or uncertain. A `watch` that loses its connection ends with
-2. It does not reconnect, because the session may have withdrawn access.
+Exit status 0 means success, 1 means refusal and 2 means failure or uncertainty.
+An `observation_unavailable` record leaves a confirmed action successful.
+Do not replay an action after an `uncertain` record or an `indeterminate`
+outcome. A watch that loses its connection exits 2 because the session may
+have withdrawn access.
 
 These examples do not type, click, capture the screen or send commands with
 values.

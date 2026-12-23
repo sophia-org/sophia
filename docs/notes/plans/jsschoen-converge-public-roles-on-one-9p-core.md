@@ -1206,20 +1206,44 @@ script leaves Session responsive.
 [Python and Go scripts](../../../examples/scripting/README.md) watch inspection
 events and run one permitted command. The
 [scripting guide](../../scripting.md#scripts-in-other-languages) lists the
-queries a reader can make. `crates/sophia-runtime/tests/scripting_clients.rs`
-runs both scripts against the real admin and inspection services. It covers
-one settled request, a session without the control grant, an unlisted command,
-a success word that its owner may not use, revocation without replay, lost
-history, and a paused or killed script. Two altered scripts must fail: one
-repeats its request, and one resumes after a gap without printing the `gap`
-record.
+queries a reader can make. Both clients at `53e5544fa` passed
+`cargo test --offline -p sophia-runtime --test scripting_clients`. A test
+owner stood in for Session and the WM using real admin and inspection
+services. The checks covered one invocation and a later observation,
+read-only access, an unlisted command, rejection, a success reply invalid
+for its owner, revocation without replay, lost history and progress with a
+paused or disconnected client. Two altered clients per language failed as
+expected. One repeated the action. The other resumed without reporting
+the gap. The separate `inspection_service` test checks that seeking a
+stale watch to the tail still fails.
 
-The test is a stand-in for Session and the WM. Still open:
+### Headless startup attempts, 2026-12-23
 
-- Run both scripts in one real headless Session with a WM. Show that it stays
-  responsive while a script is stuck or disconnects.
-- An outcome and an inspection event share no identity, so a script can report
-  what differs afterwards but not its cause. Decide whether to add one.
+Both attempts used scripts from `53e5544fa`, the earlier
+`sophia-release.E2LVHuji` kit (`475ace968`, Sophia SHA-256 prefix
+`6b4f4e2a`) and Hagia (`f353547a`). Both exited 1 before the WM, helper
+or scripts ran. Neither sent an action.
+
+1. The first launch omitted the Session authenticator required for a public WM.
+2. The second reached `authenticator_ready`, then failed to execute
+   `/build/wm`. The sandbox mounted the WM binary but omitted `/nix/store`,
+   where its ELF interpreter resides. That fits the missing-file error.
+   No further run confirmed the cause.
+
+The launch records are in
+`~/.local/state/sophia/development-evidence/t370-session-53e5544f/`.
+The `SHA256SUMS` prefixes are `ac88496b5a67` for `1-refused` and
+`cb9c2c7ec981` for `2-final`.
+
+### Remaining t370 checks
+
+- Verify the authenticator and WM loader inside the sandbox first. Confirm
+  that a Session-launched host application discovers both sockets. Run one
+  action per language with a fresh observation and check that another client
+  and the WM progress while a watcher is paused and after it disconnects.
+- Outcomes and inspection events have no shared identifier. A script can
+  report a later change without knowing what caused it. Decide whether
+  the protocol needs such an identifier.
 - Specify bounded arguments before exposing commands with values.
 
 ## Connections
