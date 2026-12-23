@@ -1483,6 +1483,28 @@ After `Requested`, `RequestRejected` can mean the owner's instruction
 arrived after the request ended or no longer matched it. Earlier builds
 also used that label for every interrupted hold.
 
+During a live grant, `InputInterrupted` before `GrantEnded` means
+Session handled other input while the grant was outstanding.
+`GrantEnded` alone says nothing about the outcome of a command.
+Stop the check if the supervised client exits or the Assistant becomes
+`Unavailable`. The [focus agent](#confined-focus-agent) can report
+one of three failures through its exit status.
+
+| Stage | What the bundled client reports |
+| --- | --- |
+| `ClientCommandUnconfirmed` | The invocation failed or returned an outcome other than committed. |
+| `ClientInspectionFailed` | The client could not obtain a valid, ready snapshot for the approved generation. |
+| `ClientFocusUnconfirmed` | The client received a commit but did not observe a qualifying focus change before the deadline. |
+| `ClientExited` | Session observed an exit without a recognized failure report. |
+
+Only interpret the first three labels with the pinned focus agent.
+Another program can exit with the same codes. `Unavailable` without a
+client label means Session did not record a supervised exit. It can
+also lose the instruction channel. None of these labels establishes
+that an action occurred or that retrying it is safe. Session records no
+raw exit value or client text. Never repeat a command to recover a
+missing result.
+
 ### Local owner console
 
 The [private console](../crates/sophia-session/src/operator/admission/owner.rs)

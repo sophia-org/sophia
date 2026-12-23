@@ -1,6 +1,6 @@
 //! Startup entry for a protected launcher. Ordinary login never calls this.
 use super::*;
-use crate::diagnostics::assistant::{Recorder, record_login};
+use crate::diagnostics::assistant::{Recorder, Stage, record_login};
 use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, WorkerAuthority};
 use crate::operator::{
     AssistantProgram, AuthenticatedSeat, Desktop, EnrollmentSource, Indicator, OwnerEvent,
@@ -220,6 +220,7 @@ impl Agent {
             return Ok(());
         }
         if self.supervisor.poll().map_err(io::Error::other)?.is_some() {
+            seat.report_assistant(Stage::client_exit(self.supervisor.exit_status()));
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         if !seat.needs_notice() {

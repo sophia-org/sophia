@@ -40,7 +40,26 @@ pub(crate) enum Stage {
     Cancelled,
     InputInterrupted,
     DisplayUnavailable,
+    ClientCommandUnconfirmed,
+    ClientInspectionFailed,
+    ClientFocusUnconfirmed,
+    ClientExited,
     Unavailable,
+}
+
+impl Stage {
+    pub(crate) fn client_exit(status: Option<std::process::ExitStatus>) -> Self {
+        use crate::operator::assistant_exit;
+        match status
+            .and_then(|s| s.code())
+            .and_then(|n| u8::try_from(n).ok())
+        {
+            Some(assistant_exit::COMMAND) => Self::ClientCommandUnconfirmed,
+            Some(assistant_exit::INSPECTION) => Self::ClientInspectionFailed,
+            Some(assistant_exit::FOCUS) => Self::ClientFocusUnconfirmed,
+            _ => Self::ClientExited,
+        }
+    }
 }
 
 const LIMIT: usize = 128;

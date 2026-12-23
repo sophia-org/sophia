@@ -884,7 +884,7 @@ impl AuthenticatedSeat {
     }
 
     pub(crate) fn interrupt_for_input(&mut self, reason: AssistantStage) {
-        if self.pending.is_some() || self.button_pending() {
+        if self.pending.is_some() || self.button_pending() || self.holder.is_some() {
             self.report_assistant(AssistantStage::InputInterrupted);
         }
         // Keep the status readable while the user moves the pointer.

@@ -27,6 +27,15 @@ pub enum Desktop {
 
 pub use sophia_runtime::OperatorPrincipal as Principal;
 
+/// Private focus client exit conventions. These are failure reports only.
+#[cfg(feature = "native-session")]
+#[doc(hidden)]
+pub mod assistant_exit {
+    pub const COMMAND: u8 = 40;
+    pub const INSPECTION: u8 = 41;
+    pub const FOCUS: u8 = 42;
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum AssistantConsent {
     #[default]

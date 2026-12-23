@@ -27,7 +27,9 @@ review on both displays. The first review expired and the next hold
 exceeded the limit. The [attended focus check](#attended-focus-result-on-crunch-2026-12-23)
 then confirmed recovery after expiry, enrollment and one visible focus
 change. The Assistant became unavailable before withdrawal was verified.
-Keep personal approval open for release acceptance.
+The [offline checks](#focus-confirmation-after-the-grant-on-crunch-2026-12-23)
+distinguish several failures for a future run. Keep personal approval
+open for release acceptance.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -562,6 +564,55 @@ checks. Evidence on crunch is in
 `~/.local/state/t331/t364-cue-seat.ekrebCO8` (`revision.txt`,
 `scope.log`, `check.log`, `observation.txt`, `final.log` and `SHA256SUMS`).
 The entry was single-use.
+
+### Focus confirmation after the grant on crunch, 2026-12-23
+
+The [physical result](#attended-focus-result-on-crunch-2026-12-23)
+establishes one visible change. The old status file cannot explain
+`Unavailable`. A successful client also closes both streams. Session
+can record `GrantEnded` before it notices that a client has exited.
+
+The [attended status file](../../sophia-operator-security.md#attended-focus-check)
+now distinguishes an unconfirmed invocation, a failed inspection and
+a client that saw a commit but could not confirm the change. Any other
+supervised exit gives `ClientExited`. Session also reports input while
+it still holds the grant. This establishes ordering only. No new label
+allows a grant, retries a command or keeps a failed client running.
+
+Offline evidence is in `~/.local/state/t331/t364-aftergrant.3TtAt9aj`
+on crunch. The display, key gestures, catalog and publication were
+supplied in the supervised checks. No live desktop was used.
+
+- The previous kit's isolated software Session committed one 9P command
+  and changed focus from right to left. Its inspection records met the
+  client's continuity and focus checks (`columns.log`). This path used
+  temporary host administration and one software output.
+- A private command and inspection pair exercised the client's focus
+  routine with the approved fields supplied by the fixture. The previous
+  and updated routines both confirmed publication delays from zero to
+  720 ms. A revoked stream and an unchanged view both failed
+  (`delayed.log`, `results.log`). No case issued a second command.
+- The unmodified supervised test suite passed all six cases, including
+  the restart and withdrawal path. Session Clippy, formatting and 64
+  admission tests passed (`grant-check.log`).
+- A separate harness mounted two modified test fixtures inside the
+  sandbox. With the real signer and supervised focus executable, it
+  denied the command, interrupted a grant after commit or left focus
+  unchanged after commit. Each case produced the expected client label,
+  one command and one grant end (`supervised.sh`, `supervised.log`).
+  The shortened fixture omitted
+  the missed-review cases and emitted two unused-code warnings.
+- The guide replay accepted the complete success sequence. It stopped on
+  the four client labels, input interruption and unrecognized text before
+  or after `GrantEnded` (`guide-replay.py`, `guide-replay.log`). Add the
+  four labels to the next guide's allowlist. The spent entry stays retired.
+- `cargo xtask check` passed without compiler or Clippy warnings
+  (`workspace.log`). It skipped twelve installed X11 cases and one
+  private Bubblewrap check. All six existing scanout archives verified.
+  The gate ran without hardware access.
+
+Keep withdrawal and fresh approval in grouped release acceptance.
+There was no new physical login or deployment for these diagnostics.
 
 ## Release candidate on crunch, 2026-12-22
 
