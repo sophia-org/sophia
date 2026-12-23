@@ -2403,6 +2403,8 @@ already be spent. Never clear the marker by itself, restore an earlier
 receipt or retry creation on the old store. To restore Assistant access,
 an administrator must retire the old installation with no active login
 and provision a new registration. The installer refuses replacement.
+Follow [desktop retirement](#desktop-retirement) even after an
+interrupted install that created both directories.
 
 Session starts directly with the protected configuration,
 display `:77`, native frame transactions and no trial applications or
@@ -2561,6 +2563,45 @@ The manager attempts terminal restoration and PAM cleanup on exit.
 To withdraw the entry after logout, verify the service is down and
 remove only the `/var/service/sophia-assistant-trial` symlink.
 Keep the protected directories intact pending explicit retirement.
+
+#### Desktop retirement
+
+On crunch the [desktop installer](../tools/assistant_login/install.py)
+prints the device and inode of the installation and its state directory
+before provisioning. Keep both pairs with the installation record. Use
+a reviewed, root-protected copy of [retire.py](../tools/assistant_login/retire.py)
+and the pairs recorded for that installation. Do not infer them from
+an unidentified tree. This procedure applies to
+`/opt/sophia-assistant-desktop` only.
+
+1. Restore the ordinary greetd startup and wait for the stock daemon
+   and its single idle tty7 greeter. Keep the seat idle. Do not start
+   another activation during retirement.
+2. As administrator, run the check with the two recorded arguments.
+   It makes no changes. It checks the pinned run file, daemon, seat,
+   display, directory identities and permissions, mounts and remaining
+   process references. Investigate a refusal before doing anything else.
+
+   ```sh
+   python3 -IS retire.py --installation "$installation" --state "$state"
+   ```
+
+3. To retire this registration explicitly, repeat the same command
+   with `--move`. It checks again, moves the entire installation into
+   a new mode 0700 archive under `/opt`, syncs both directories and
+   verifies the identities. The move preserves all state, including
+   any old key or interrupted receipt. It never opens state files.
+   Missing or changed program files do not prevent this move.
+4. If the move is unconfirmed, leave the stock greeter running and
+   locate the recorded directories before proceeding. Keep the archive
+   protected. Never restore the tree. A new installation provisions a
+   new identity and empty store. Review its fingerprint and scope
+   before any separate activation.
+
+These checks assume no competing administrator. They inspect processes
+and their open descriptors, not all memory mappings or every possible
+alias of a nested state file. An updated distribution run file needs
+review before changing its pin.
 
 #### Registered Assistant startup
 

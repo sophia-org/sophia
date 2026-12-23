@@ -73,6 +73,11 @@ def install(kit, keyboard):
     base.mkdir()
     state = base / "state"
     state.mkdir()
+    if desktop:
+        # Keep both identities even if provisioning later fails.
+        for name, path in (("installation", base), ("state", state)):
+            info = path.stat()
+            print(f"--{name} {info.st_dev}:{info.st_ino}", flush=True)
     for directory in ("assistant", "policies", "receipts"):
         (state / directory).mkdir()
     for name in ("manager", "sophia-assistant-login", "sophia-assistant-signer"):

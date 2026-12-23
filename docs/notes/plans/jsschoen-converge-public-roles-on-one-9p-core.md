@@ -807,6 +807,8 @@ in the supervised tests. Keep the physical observations for release.
 Stop at the first mismatch, any missing prompt after five seconds or
 the five-minute limit. End the test login and verify the stock greeter
 on every exit. Record the build, last confirmed stage and verdict.
+Before another installation follow [desktop retirement](../../sophia-operator-security.md#desktop-retirement)
+with the original installation and state identities.
 No extra attempts, keyboard swaps or live debugging. Investigate offline
 and repeat only after a targeted fix or a new way to isolate the failure.
 The remaining checks stay grouped for release.

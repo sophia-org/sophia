@@ -30,7 +30,9 @@ The [one-command limit](#one-command-in-the-attended-profile-on-crunch-2026-12-2
 in `a303da8b1` passed offline. The [supervised withdrawal](#supervised-withdrawal-on-crunch-2026-12-23)
 also restored the need for approval after restart. At grouped acceptance, end the check
 after Pause and look for `Withdrawn` in the log. A refused second
-command proves only the limit. Leave the spent registration retired.
+command proves only the limit. Leave the spent registration disabled.
+The [retirement check](#desktop-retirement-on-crunch-2026-12-23)
+ran against stand-ins only.
 
 **Remote access.** The [relay handoff](#relay-handoff-on-crunch-2026-12-23)
 binds the report to the expected SSH relay process and the requested
@@ -807,6 +809,26 @@ and the independent control in
 The personal entry exposes no host 9P file for consent. These checks
 cannot establish a hardware Pause, a visible indicator or a clean
 physical logout. They required no new login or activation.
+
+## Desktop retirement on crunch, 2026-12-23
+
+The [installer](../../../tools/assistant_login/install.py) records the
+two directory identities before provisioning. A private copy of the
+prior attended archive with this installer passed the inert installation
+check. The original archive stayed unchanged. The stock run file hash
+and greeter fields matched the read-only local observations.
+
+The [retirement tests](../../../tools/tests/assistant_login_retire_test.py)
+ran in private namespaces with a stand-in greeter and supplied seat.
+They covered checking without a move, intact and partial installations,
+processes still using files, changes during the checks and refusal of
+incorrect identities. Three controls detected reads of state files, an
+omitted process check and a missing parent directory sync. The recovery
+run passed eight manager, four retirement and 13 guide tests. See
+`~/.local/state/t331/t364-integration.UJTHTF86/{retire,recovery}.log`.
+
+No installed tree moved. These checks leave real power loss, emergency
+stop, terminal restoration and recovery on the physical seat open.
 
 ## Release candidate on crunch, 2026-12-22
 

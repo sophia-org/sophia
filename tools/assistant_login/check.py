@@ -1,6 +1,8 @@
 #!/usr/bin/python3 -IS
 """Exercise installation inside a new device-hidden user and mount namespace."""
+import contextlib
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -39,8 +41,14 @@ def check():
         assert ("seat" if greetd else "keyboard") in str(error)
     assert not root.exists()
     selection_key = None if greetd else key
-    install(kit, selection_key)
+    with contextlib.redirect_stdout(io.StringIO()) as output:
+        install(kit, selection_key)
+    print(output.getvalue(), end="")
     state = root / "state"
+    if desktop:
+        for name, path in (("installation", root), ("state", state)):
+            info = path.stat()
+            assert f"--{name} {info.st_dev}:{info.st_ino}" in output.getvalue().splitlines()
     if greetd:
         assert not service.exists() and not installer["LINK"].is_symlink()
         assert not (state / "keyboard").is_symlink()
