@@ -128,6 +128,57 @@ window titles, read clipboard contents, capture pixels, or subscribe to
 application activity. General process execution and synthetic input are also
 outside the first command scope.
 
+## Scripts In Other Languages
+
+[`examples/scripting`](../examples/scripting/README.md) holds the same small
+client in Python and in Go. Each runs as an ordinary process and uses only the
+published files. Neither needs a Sophia SDK. The session must grant
+`inspection "host-admin"` to look and `control "host-admin"` to act. The two
+permissions are independent and off by default.
+
+An admitted reader can already ask:
+
+| Question | File |
+| --- | --- |
+| Is the WM connected, and what history is still held? | inspection `status` |
+| Which outputs exist, with their geometry and work areas? | inspection `snapshot` |
+| Which opaque surfaces exist, where, and which has focus on each output? | inspection `snapshot` |
+| What kind of change did an owner report since that snapshot? | inspection `events` |
+| Is the output owner available or recovering? | inspection `output-status` |
+| Which commands may this connection run? | admin `commands` |
+| What became of this connection's last request? | admin `status` |
+
+No file here answers with a title, application, process, workspace name or
+pixels. [Disclosure](sophia-wm-inspection.md#disclosure) lists what is left out.
+
+A script that acts follows this order:
+
+1. Open a snapshot.
+2. Read the catalog and check that it offers the command.
+3. Submit one invocation, then read `status` until its outcome. Accept only
+   `committed` from policy and `completed` from session, or `unchanged` for
+   `reload-profile`.
+4. Open a new snapshot and compare.
+
+Submit an invocation once. If the connection ends or the deadline passes
+before an outcome, the result is uncertain. Report that and stop. Do not
+reconnect to try again.
+
+An outcome and an inspection event share no identity. A later snapshot shows
+what differs afterwards. It does not prove that the command caused it. Another
+command, a person or an application can change the same scene.
+
+A watch follows events from its snapshot's cursor. `ESTALE` means that history
+was lost. Report the gap, open a new snapshot on the same connection and watch
+from there. Skipping to the newest event would hide the loss. A closed
+connection can mean revocation or a replaced WM, so stop there too.
+
+`crates/sophia-runtime/tests/scripting_clients.rs` runs both scripts against the
+real admin and inspection services. The test stands in for Session. It checks
+one settled request, a session without the control grant, an unlisted command,
+revocation, lost history, and a paused or killed script. It does not establish
+that a running Session and WM stay responsive.
+
 ## Namespace And Caller Security
 
 Three boundaries apply independently:

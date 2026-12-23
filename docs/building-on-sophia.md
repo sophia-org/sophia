@@ -189,6 +189,13 @@ session operations this caller can invoke, including whether `reload-profile`
 and `logout` are available. Policy success follows Engine commit. A WM restart
 succeeds after the replacement's first usable commit.
 
+To script Sophia from another language, start with the
+[Python and Go examples](../examples/scripting/README.md). They need no SDK.
+`sophia_script.py watch` follows WM inspection events, and
+`sophia_script.py run 'NAME'` runs one permitted command once.
+[Scripts in other languages](scripting.md#scripts-in-other-languages) explains
+what a reader can ask and why a later snapshot does not prove cause.
+
 `session { control "host-admin"; }` explicitly enables the startup-only listener;
 the default is disabled. The [administrative files](sophia-admin-files.md) support
 independent clients with one pending invocation per connection (up to eight
