@@ -12,14 +12,16 @@ tags: [plan, architecture, 9p, applications, t379]
 t379 is on the critical path after t364. This note inventories what the
 native trials already provide and proposes answers to the five questions the
 [frontend design](../../sophia-9p-authority.md#contract-and-acceptance-work)
-leaves open. The choices below still need approval.
+leaves open. The shared pixel path and performance goals are agreed.
+The mechanism and version 1 scope still need approval.
 
 The exit is the design's own. A real independent client creates content,
 responds to routed input, resizes, disconnects and reconnects through the
 production owners. Negative controls establish namespace exclusion,
 stale-identity refusal and resource retirement.
 
-Read at `b0e3b7078`. No code was built or run for this note.
+The trial inventory is from `b0e3b7078`. The later design review used
+source at `fa5fd6ed5`. The comparisons below are planned measurements.
 
 ## What exists
 
@@ -31,7 +33,7 @@ Read at `b0e3b7078`. No code was built or run for this note.
 | [Driver trial](../../sophia-driver-files.md) | Key, button and motion records in window-local logical pixels; opaque 16-digit window names that are never reused | Synthetic input into a disposable target |
 | [Semantics trial](../../native-semantics-files.md) | One application-supplied toggle with separate read and activate rights | One toggle |
 | [Desktop trial](../../sophia-desktop-files.md) | One approved text transfer of at most 4096 bytes in one direction | Text only, one value |
-| [Image channel](../../sophia-image-channel.md) and [owned ring](../../sophia-owned-ring.md) | Client pixels without copying through 9P. Shell revision 10 uses owned rings as its only CPU upload; lock revision 2 uses sealed buffers | Admitted for shell and lock roles only |
+| [Image channel](../../sophia-image-channel.md) and [pixel ring](../../sophia-owned-ring.md) | Client pixels without copying through 9P. Shell revision 10 uses pixel rings for CPU uploads. Lock revision 2 uses sealed buffers | Admitted for shell and lock roles only |
 | `sophia_protocol::authority` | CPU buffer snapshots and patches, DMA-BUF and fence registrations, routed input with delivery receipts, cursor images, pointer grabs, metadata candidates | Records only; each authority brings its own protocol |
 
 The shared core refuses `Tmkdir`, `Tlcreate` and `Tunlinkat`
@@ -58,6 +60,39 @@ The needs are those of PureDarwin's display interface, recorded in the
 | Selection and drag by MIME type | Missing; must cross a portal |
 | Menus, status items, recent items | Missing; belong with a shell role |
 
+## One pixel path for native 9P clients
+
+The goal is one implementation for receiving, validating, taking custody
+of and releasing pixels from applications, the shell and the lock provider.
+Each role keeps its own grant, identities, limits and memory charges.
+Keep [lock capacity](../../sophia-image-channel.md#budget-fairness-and-failure-invariants)
+reserved. Coverage and unlock must progress even when a window stalls,
+floods the queue or exhausts its budget. Keep the lock provider's sealed
+source requirement until a replacement proves the same guarantees.
+
+Apply the [shell invariants](4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#contracts-that-every-candidate-must-retain).
+Recheck authority at admission and service. Limit work per turn and
+preserve deadlines across wakes. Test cancellation, starvation, lost
+wakes and idle polling. A faster path must keep these checks.
+
+Start with applications. Keep placement separate. The WM places a window,
+while Session places a panel or a lock image on an output. Application
+updates must still cross the [authority boundary](../../sophia-9p-authority.md#the-authority-contract)
+as `sophia_protocol::authority` records. Compare an owned CPU update
+against a record carrying a reference to an accepted buffer and its
+damage. Specify identity, lifetime and release for the reference.
+A window must present its own application grant.
+
+Before changing shared code, automate the existing shell workload and
+check pixel correctness, settlement, idle cost and CPU per frame. Add
+a busy window and a stalled window beside a panel. Measure input latency
+and panel delivery under both loads. Migrate the shell and lock provider
+separately once their own checks pass.
+
+A **pixel ring** carries image slots. A [control ring](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)
+carries local 9P traffic on qualified hosts. This terminology leaves wire
+values and saved measurement formats intact.
+
 ## Proposed answers
 
 ### 1. First content format
@@ -66,8 +101,8 @@ The needs are those of PureDarwin's display interface, recorded in the
 | --- | --- | --- |
 | Pixel bytes written to a 9P file | No new channel | The October 18 decision made byte-only image producers unsupported |
 | Sealed buffers on the image channel | Accepted contract, in both SDKs | A fresh buffer per frame; shell revision 10 retired it for shells |
-| Owned ring on the image channel | The shell's current path; Session copies at acceptance | Each host needs a reader the producer cannot shrink (t377, t378) |
-| DMA-BUF | No CPU copy | Waits on t339 and t304 |
+| Pixel ring on the image channel | The shell copies pixels at acceptance | Each host must prevent the application from changing or shrinking the source during reads (t377, t378) |
+| DMA-BUF | May avoid a CPU copy | Requires synchronization and custody checks. Coordinate with t339 and t304 |
 | Drawing commands | Small frames | The draw class is not approved |
 
 Keep the format open. Performance, CPU per frame and security take
@@ -79,15 +114,16 @@ paths that preserve custody through use and release.
 
 Compare these options at 1920 × 1080 and 3840 × 2160.
 
-- An [owned ring](../../sophia-owned-ring.md) with a copy at acceptance.
-  The shell ring stays mutable during ingestion. An application variant
-  would need to exclude producer writes and shrinking before Session
+- A [pixel ring](../../sophia-owned-ring.md) with a copy at acceptance.
+  The shell pixel ring stays mutable during ingestion. An application
+  variant must exclude producer writes and shrinking before Session
   reads the source. Generation checks alone cannot do that.
 - A sealed buffer that Session maps without a copy. Include allocation,
   sealing, transfer, validation and retirement in the cost.
 - DMA-BUF for GPU clients, subject to the same custody requirement
   and the [renderer import boundary](../../renderer-import-boundary.md).
-  Include synchronization and release costs.
+  Include synchronization and release costs. A GPU completion fence
+  alone cannot exclude later writes.
 
 A shell slot is limited to 4 MiB. The current offer requires the full
 tightly packed BGRA image to fit. That takes 8,294,400 bytes at 1080p
@@ -96,12 +132,85 @@ limit. The [earlier comparison](4rifczhw-reduce-continuous-frame-cpu-without-wea
 used a 1920 × 512 strip and changed the producer path. It cannot
 predict Session copy cost for either size.
 
-At matched presentation rates report producer and Session CPU separately
-and together per presented frame, plus latency, missed frames, bytes
-copied and peak memory. Compare full updates with small changes and
-measure whether copying only damage helps. Require matching pixels
-and a valid retained image for every partial update, including after
-resize or a missed frame.
+#### When the producer outruns the display
+
+When the queue fills, test replacing the oldest **unread** offer before
+copying it. Supersede only within the same live window, grant, size and
+configuration. Never skip a resize acknowledgement or reclaim a slot
+a reader has taken.
+If the new offer is invalid, keep the last valid image.
+
+For example, if one frame changes the left edge and the next changes
+the right, the displayed result must include both changes. Accumulate
+damage from the last accepted baseline. Copy the union only if the
+new source contains all those pixels. Otherwise process the intervening
+patches in order or require a complete image. Test this with disjoint
+patches, a resize between offers and a refused replacement.
+
+For each admitted offer, record one final outcome, including supersession,
+before the matching `SlotReleased`. Reuse a source only after its last
+reader finishes. Keep the accepted image charged until its last consumer
+releases it. Session keeps one private record of outstanding loans per
+window and generation. Use it on resize, close, disconnect and revocation.
+Reject stale, duplicate and wrong-window returns. A reused name or slot
+must never let a late completion release a replacement.
+
+Bound queued and reader-held slots independently per window and charge
+them against the role budget. Size the source pool for queued slots,
+reader-held slots, slots being drawn and any retained source history.
+With one of each of the first three and no history, three 4K BGRA slots
+cost 99,532,800 bytes before Session's copies. Derive the count at
+admission. Test that one blocked reader cannot consume another window's
+reservation.
+
+These are design experiments drawn from iceoryx2 at
+`013dc1447`. See its `safely_overflowing_index_queue.rs`, the sender
+and receiver in `iceoryx2-cal/src/zero_copy_connection/common.rs` and
+`required_amount_of_samples_per_data_segment` in `publish_subscribe.rs`.
+Keep custody checks and the loan record inside Session. Use these
+ideas without importing the library or trusting client bookkeeping.
+
+#### Performance gates
+
+On Linux, compare every eligible path with a native Wayland toplevel on
+**niri** at both sizes. Repeat on crunch and a slower machine. Match
+the fill, damage, buffer count and lifetime, output mode, scale and
+delivered rate within each comparison. Keep CPU and GPU producers in
+separate rows. Report an unmatched run as inconclusive. Freeze the method,
+minimum frame count, uncertainty rule and any numerical limits with
+niltempus before scoring. No performance limit has been chosen.
+
+- Test idle, bursts, steady redraw and overproduction with full images
+  and small changes. Compare full and damage-only copies. Under overload
+  switch supersession on and off at the same offered rate. Count offers,
+  replacements, copies, bytes, presented frames and missed refreshes.
+  Check pixels against ordered playback.
+- Measure application and server CPU separately and together per
+  presented frame. On Linux use process totals from `/proc/PID/stat`
+  for both stacks. Record every included PID and start time, exclusions
+  and sampling interval. Reject unexplained process changes. Report idle
+  CPU per second, peak memory, wakeups and service turns per frame.
+  Count control traffic, validation, copies, release and retirement.
+- Report achieved frame intervals and latency from fill start to
+  presentation, with submission to presentation separately. Name the
+  completion signal on each stack and keep the distributions separate.
+  Use comparable builds. Confirm any CPU saving with the expected change
+  in work and repeatable accounting bounds.
+
+Reuse the [shell measurement rules](mvbubiv9-reduce-shell-9p-allocation-overhead-against-the-paired-ipc-baseline.md),
+[matched CPU workloads](../investigations/iq4zf50w-how-do-we-compare-sophia-xlibre-and-niri-with-matched-pixel-producers.md)
+and [GPU comparison criteria](../investigations/nb3mgbwc-what-must-match-before-comparing-gpu-buffers-across-sophia-niri-and-xlibre.md).
+`wmbench/external-bar` at `51488da` supplies fill and Wayland feedback
+code. Its panel client needs a toplevel workload. Earlier panel ratios
+cannot qualify an application or the current default build.
+
+**Portability.** Qualify Linux first. For each port require parity with
+Linux Sophia on the same hardware, booting each OS natively and running
+the same workload with equivalent CPU accounting. Report the host's
+own compositor separately as context. Measure every extra copy,
+allocation or round trip from a [host substitution](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md)
+and state what would remove it. A VM can establish correctness. A port
+remains unqualified for performance until measured on hardware.
 
 ### 2. Required 9P operations
 
@@ -137,9 +246,13 @@ a retired window's fids are stale.
 
 Measure the CPU per frame and input latency of one acknowledgement
 per event under both normal load and a stalled reader.
-Consider coalescing only consecutive unread motions for the same
-target. Preserve button and key transitions in order. Specify a bounded
-queue and what happens to held input if the reader stops acknowledging.
+[Engine's `RoutedInputCoalescer`](../../../crates/sophia-engine/src/input/routed.rs)
+already buffers routed motions by target surface. Check whether the
+frontend can use it before delivery. Coalesce only consecutive unread
+motions for one target and lease. Never overwrite an outstanding event.
+Test a stalled acknowledgement, a target change, a focus change and
+button and key transitions. Bound the queue and specify how to release
+held input if the reader stalls.
 
 ### 5. Scope of version 1
 
@@ -156,26 +269,30 @@ sized for the acceptance client, not for a toolkit port.
 
 ## Steps after the decision
 
-1. Write the file contract and link its record tables in the
+1. Draft the file contract and link its record tables in the
    [frontend design](../../sophia-9p-authority.md).
-2. Build the export in `crates/sophia-9p-authority` beside the trials, with
+2. Establish the shell checks, prototype replacement and measure the
+   content formats before choosing one. Record the workload, cost and
+   custody result for each candidate.
+3. Build the export in `crates/sophia-9p-authority` beside the trials, with
    device-free tests in the crate's `tests/`.
-3. Write the independent client in C and in Rust against the SDKs.
-4. Agree on Session integration after t364.
-5. Run the acceptance and its negative controls on an installed build.
+4. Write the independent client in C and in Rust against the SDKs.
+5. Agree on Session integration after t364.
+6. Run the acceptance and its negative controls on an installed build.
 
 ## Decisions for niltempus
 
 1. Which content paths meet the custody requirement and perform best
    at both application sizes? Defer selection until measured.
-2. May the image channel be admitted to an application role?
+2. How should the image channel authenticate the application grant?
+   Should the authority carry owned bytes or an accepted buffer reference?
 3. Allocation by request record with Session-assigned names?
 4. Input: the text and driver record shapes, with motion coalescing?
 5. Is the version 1 scope right, in particular leaving popups out?
 
 ## Not examined
 
-The frame records of the desktop trial, the owned ring's cost per frame for
+The frame records of the desktop trial, the pixel ring's cost per frame for
 application-sized windows, and how the X authority reports presentation
-outcomes to its clients. Portability of the ring is tracked by t377 and
-t378.
+outcomes to its clients. Portability of the pixel ring is tracked by
+t377 and t378.
