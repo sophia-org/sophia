@@ -1,5 +1,5 @@
-//! Real shared Factotum control and disposable test signers. The harness
-//! supplies relay observations. These tests make no SSH transport claim.
+//! Real shared Factotum control and disposable test signers. Most relay
+//! observations are supplied. The SSH and protected relay tests use transports.
 use super::lock_provider_factotum::Fixture;
 #[path = "operator_agent_io.rs"]
 mod agent_io;

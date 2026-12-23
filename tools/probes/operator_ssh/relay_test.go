@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,5 +100,24 @@ func TestRelayDevice(t *testing.T) {
 	}
 	if _, err := ch.Read(challenge[:]); err == nil {
 		t.Fatal("unexpected channel data")
+	}
+}
+
+// The ordinary operator client, with its own view of both transports. It
+// receives no stream because the Session test never opens one.
+func TestRelayOperator(t *testing.T) {
+	const closed = "admit: operator: operator-frames@sophia.test:"
+	want, ok := map[string]string{
+		"signed":  closed,
+		"permit":  closed,
+		"deny":    closed,
+		"altered": "admit: wrong prompt binding",
+	}[os.Getenv("SOPHIA_RELAY_OPERATOR")]
+	if !ok {
+		t.Skip("needs the supervised Session test")
+	}
+	err := operator([]string{"1", "enroll,admit", os.Getenv("SOPHIA_RELAY_EXPIRES")})
+	if err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("expected %q, got %v", want, err)
 	}
 }

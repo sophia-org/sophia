@@ -3003,8 +3003,20 @@ and fresh human verification.
 Run `cargo-slot sophia tools/check_operator_relay.sh` as an ordinary
 user with subordinate UID and GID mappings. The [check](../tools/check_operator_relay.sh)
 uses separate identities, disposable keys and a synthetic response in
-a disconnected namespace. It checks the process boundary. The separate
-installed trial exercises the signed desktop proof and PAM fixture.
+a disconnected namespace. The [paired test](../crates/sophia-session/tests/support/operator_relay_service.rs)
+starts one protected worker for enrollment and another for admission.
+The device signs its own view of each SSH session. Session starts
+separate Factotum processes for local authentication and remote
+verification. The test supplies its own login account and PAM
+directory. The local policy always denies.
+
+In the granted case the C peer reads the offscreen frame and the
+Rust peer sends a key press and release to a private X application.
+Both use the device ends of the SSH channels. Dropping the admission
+worker closes both streams and leaves the simulated console locked.
+The [results](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#protected-relay-streams-on-crunch-2026-12-23)
+cover process separation, proof, refusal and stream handling. The
+production account, human decision and physical lock remain open.
 
 ### Why use SSH keys
 

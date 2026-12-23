@@ -979,6 +979,43 @@ attempts, `session-lock.log` and `emergency-recovery.log`. The guest
 used virtual KMS, QMP input and a disposable account. It ran no remote
 holder. No host display, seat input, login policy or greeter changed.
 
+## Protected relay streams on crunch, 2026-12-23
+
+[Run the check](../../sophia-operator-security.md#protected-relay-process)
+with `cargo-slot sophia tools/check_operator_relay.sh`. In a private
+user and network namespace, the launcher, protected worker, Session
+and SSH device run under four identities. The launcher supplies the
+public test credentials and starts a worker for each transport.
+Session runs two Factotum processes. The local one verifies signed
+statements. The remote one uses the PAM helper on a synthetic account.
+Only the remote policy changes between refusal and permission.
+Local unlock remains configured to deny.
+
+All 14 cases passed. In the five paired cases the device enrolled,
+then signed a fresh admission on a different SSH connection. An
+altered challenge produced no prompt. Loss after the response
+ended the attempt before PAM. With the transport still present,
+denial ended it and permission reached the activity notice under
+the cover. The device could open no frame channel in those cases.
+
+In the last case the [C and Rust peers](../../../crates/sophia-session/tests/support/window_driver.rs)
+ran as children of the test Session. They held only the device ends
+of the two stream pairs. C checked the independent CPU frame. Rust
+sent a key down and up. The private X connection observed both
+events and the owner committed exactly two results. Ending the
+admission worker gave EOF on the exchange and both device channels.
+The next turn refused service with the lock and cover intact.
+
+See `~/.local/state/t331/t364-integration.UJTHTF86/protected-processes.log`
+for the binaries, Go checks, case results and Session Clippy run.
+Factotum reported locking current pages only. The first stream run
+in `protected-joined.log` used in-process verification. The final
+run used the supervised local agent, standalone remote agent and
+PAM helper with the private service directory and no test-mode flag.
+The local decision and display are simulated. The test uses a public
+fixture response, a generated frame and a private X connection.
+It proves no fresh human decision or privacy on native displays.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)

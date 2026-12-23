@@ -720,10 +720,12 @@ sessions for agentic development. Keep steps 5–7 open for the
 remote integration. The [relay handoff](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#relay-handoff-on-crunch-2026-12-23)
 and [separate verifier](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#separate-remote-verifier-on-crunch-2026-12-23)
 passed in the disposable trial. The [separate relay process](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#protected-relay-on-crunch-2026-12-23)
-passed in a private namespace. A [locked application runtime](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#locked-application-runtime-on-crunch-2026-12-23)
-now serves the offscreen view while the same Session stays locked
-on two simulated heads. The protected entry, human verification
-and native lock checks remain open.
+now carries [both 9P streams](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#protected-relay-streams-on-crunch-2026-12-23)
+in a private namespace. The [locked application runtime](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#locked-application-runtime-on-crunch-2026-12-23)
+serves an offscreen view on two simulated heads. The
+[guest check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#shared-lock-entry-and-guest-recovery-on-crunch-2026-12-23)
+covers local lock and recovery on virtual KMS. Protected login
+integration, fresh human verification and physical privacy remain open.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).
