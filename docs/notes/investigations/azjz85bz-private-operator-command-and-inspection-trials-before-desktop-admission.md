@@ -22,8 +22,9 @@ started but the owner still saw no review. For disposable development
 on crunch, use the [shared command](#shared-development-command)
 `~/.local/bin/sophia-agent`. The [attended check](#attended-result-on-crunch-2026-12-23)
 stopped before review. The stock greeter returned. The
-[plain F9 kit](#attended-f9-preflight-on-crunch-2026-12-23) passed
-isolated checks. Keep personal approval open for release acceptance.
+[plain F9 login](#attended-f9-result-on-crunch-2026-12-23) reached
+review on both displays. The first review expired and the next hold
+exceeded the limit. Keep personal approval open for release acceptance.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -447,8 +448,9 @@ based on this trace.
 
 Revision `2c924ff93` reserves **plain F9** for the
 [attended focus check](../../sophia-operator-security.md#attended-focus-check).
-Reserve `~/.local/share/sophia-login-f9.m6Zofp1V/start` on crunch for
+The owner used `~/.local/share/sophia-login-f9.m6Zofp1V/start` on crunch for
 [one login at release acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check).
+The launcher is spent.
 The five-minute limit, two columns, approval scope, F12 confirmation
 and Pause withdrawal are unchanged. The cause of the earlier rejection
 remains unknown. Other input still cancels the hold.
@@ -486,6 +488,28 @@ before it can replace the old registration.
 The stock greeter stayed idle on tty7 in session 33. Both displays
 were connected. Two Smurve80 interfaces advertised F9, F12 and Pause.
 No host activation, physical key delivery or review took place.
+
+### Attended F9 result on crunch, 2026-12-23
+
+The [F9 kit](#attended-f9-preflight-on-crunch-2026-12-23) reached
+the enrollment review. Session recorded `Ready`, `Requested`,
+`WaitingForOwner`, `ProofStarted`, `ReviewQueued`,
+`ReviewPresented heads=2` and `Expired`. The owner confirmed seeing
+the red review on both displays and let it expire.
+
+The owner held F9 again and saw no response. Session recorded
+`HoldTooLong` and `End`. It received the release but judged it past
+the five-second limit. The record gives neither an exact duration nor
+a cause. There was no second request, enrollment, grant or command.
+The owner ended the check. F12 approval, the indicator, one focus
+change and idle withdrawal remain open.
+
+The stock greeter returned on tty7 as session 37 with the original
+startup inode and digest. No trial process or pending swap remained.
+The previous registration archive was root-only. Eight readable files
+matched the kit and five allowed only metadata checks. Evidence on
+crunch is in `~/.local/state/t331/t364-f9-seat.6p7EWJMV`
+(`check.log`, `observation.txt` and `SHA256SUMS`).
 
 ## Release candidate on crunch, 2026-12-22
 
