@@ -61,7 +61,6 @@ profile in t018 and the Lom/Bemenu profile in t081.
 | t045 | Open, save and cancel in the selector. Verify Kitty and Firefox grants and recovery. |
 | [t056](queue-21-other-deferred-work.md#t056) | With VRR enabled on the Dell S3222DGM, verify that display refresh intervals follow the content. The current packaged profile requests VRR off. |
 | t060 | Check where one menu opens and complete one drag. |
-| t061 | Check Thunar's sidebar, a submenu and a reopened dialog for complete pixels. |
 | t062 | Identify Brave and use it normally after clicking. Check the grab records for repeated rejections. |
 | t081 | Run the attended Lom matrix and soak with the candidate and budgets specified for that task. |
 

@@ -115,7 +115,8 @@ The counts, reader and file hashes are in
 ## Connections
 
 - [Interaction diagnostics](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md)
-  made these rejections visible; t061 still owns Thunar's menu pixels.
+  made these rejections visible. The separate Thunar report closed on
+  ordinary use.
 - [Brave watchdogs](h0vxis10-brave-gpu-watchdog-repeats-during-live-use.md)
   remain separate evidence rather than an assumed consequence of these grabs.
 - [Target-resolved input](../../target-resolved-input.md) owns the Engine and

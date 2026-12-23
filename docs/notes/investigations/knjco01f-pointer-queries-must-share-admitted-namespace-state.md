@@ -95,9 +95,10 @@ neither physical acceptance nor evidence that the repair failed.
 
 After pointer activity, another fresh connection returned root and window
 coordinates `(604, 760)`, mask zero, and a nonzero child. The namespace-shared
-observation is now demonstrated in the installed session. The user reports
-[blank or black Thunar menu portions](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md);
-menu rendering and the unreported drag check still prevent physical acceptance.
+observation is now demonstrated in the installed session. The user also
+reported [blank or black Thunar menu portions](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md).
+That separate report closed on December 23. Menu placement and the drag
+still need physical acceptance.
 
 ## Headless menu and drag check, 2026-12-23
 

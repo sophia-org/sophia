@@ -2,16 +2,35 @@
 id: ce2b55uy
 date: 2026-09-06
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, x11, rendering, validation]
 ---
 # Blank Thunar menus and frozen Brave need separate pixel and delivery evidence
 
+The [Thunar report](#t061-closed-in-ordinary-use-2026-12-23) closed on
+ordinary use. The [Brave grab investigation](744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md)
+stays open separately.
+
+## t061 closed in ordinary use, 2026-12-23
+
+Niltempus has not seen blank Thunar menus recently and considers the
+problem fixed. The symptom is no longer reproducible in ordinary use.
+No release was named and there was no deliberate check of the sidebar,
+a submenu and a reopened dialog together. The original installed acceptance
+check remains unverified. No cause or repairing commit has been identified
+for the reported blank pixels.
+
 The [disposable run](#sidebar-pixels-in-a-disposable-desktop-2026-12-23)
-showed a complete sidebar. A [headless Thunar probe](#thunar-frontend-pixels-2026-12-23)
-found text-like pixels in all six menus after painting settled. The
-installed check still needs a look at the sidebar, submenu and reopened
-dialog together in Thunar.
+showed a complete sidebar. The [Thunar probe](#thunar-frontend-pixels-2026-12-23)
+found text-like pixels after painting settled in six menus, one submenu
+and a reopened dialog. It measured the X frontend with the default GTK
+theme. It did not cover the user's theme, a WM, composition, GPU rendering
+or scanout. Session exited 1 because the harness mapped a blank control
+first. The ordinary-use report is the basis for closure.
+
+If the blank or black areas return, reopen t061 and preserve that session's
+records, release and profile. Record the affected popup while mapped and
+compare its frontend pixels with the composed frame before proposing a fix.
 
 ## Question
 
@@ -573,12 +592,5 @@ The driver, run script, counts and pins are in
 (`SHA256SUMS` starts with `83b60800faff`). No images or raw Session log
 were retained.
 
-### Acceptance
-
-- **Software.** The [headless menu check](knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
-  exercises painting and clicks in a core X11 client. The Thunar probe
-  adds GTK readback. Comparing a faulty popup's frontend pixels with its
-  composed frame would help locate the first missing pixels.
-- **Physical.** Check Thunar's sidebar, a submenu and a reopened dialog for
-  complete pixels on the installed release during the
-  [release visit](../plans/queue-16-portals-and-confined-applications.md#one-release-visit).
+The separate [headless menu check](knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
+exercises painting and clicks in a core X11 client.
