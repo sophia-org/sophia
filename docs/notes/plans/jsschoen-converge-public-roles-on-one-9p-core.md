@@ -720,9 +720,11 @@ The [signed candidate](../investigations/azjz85bz-private-operator-command-and-i
 at `b0e3b7078` passed the 116 software checks for independent rights,
 clients, locked sessions and enrollment. The
 [attended login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-withdrawal-on-the-signed-candidate-2026-12-23)
-on that build recorded one command, withdrawal and return to the
-ordinary greeter. The owner saw the selection move. The order of the
-indicator and move on both screens still needs confirmation.
+on that build confirmed idle Pause. In the
+[active check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#active-withdrawal-on-crunch-2026-12-23)
+on `500409634` the owner saw the indicator on both displays before
+focus moved from right to left. Withdrawal preceded grant end. Both
+logins returned to the ordinary greeter. Leave both entries spent.
 
 Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
 The [private login](../../sophia-operator-security.md#private-remote-login)
@@ -872,19 +874,20 @@ first. Run disruptive checks on a disposable login. Keep one record
 of the release revision, identity, scope, target and observed effect
 without recording typed text, credentials or screenshots.
 
-| Check | Software evidence | Remaining seat observation |
+| Check | Software evidence | Physical result or remaining observation |
 | --- | --- | --- |
-| Enrollment, standing consent and one focus command | Session must wait for indicator coverage on every head. Standing consent excludes broader access. | The owner saw selection move in session 55. Check the indicator was visible on both screens before one leftward move. |
+| Enrollment, standing consent and one focus command | Session must wait for indicator coverage on every head. Standing consent excludes broader access. | Passed in session 61. The owner saw the indicator on both screens before focus moved from right to left. |
 | Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Confirmed in session 55. The owner pressed Pause after focus moved and before logout. Session recorded withdrawal after the grant ended. |
-| Local interruption, Pause during a grant and lock | Supplied input, lost coverage and interrupted commands, keys and drags exercise cancellation and cleanup. The takeover client keeps both streams open for Pause. | Observe withdrawal before grant end in the active takeover check. Verify local interruption and lock separately with no held input, pending action or replay. |
-| Emergency chord, terminal restoration and restart | The emergency guard stopped the virtual KMS session cleanly. Seven isolated startup cases restored the original greeter file. | Clean logout returned to the stock greeter. The normal login armed its guard. Still check physical emergency exit, terminal restoration and fallback after an interrupted start. |
-| Scanout, mirrors, input across outputs and hotplug | Virtual displays returned after losing one or both heads. A replacement virtual keyboard reached the client. | Verify physical routing and coverage on each head. Attach and detach a display during active work. |
-| Suspend, resume and Session replacement | Rebind, revocation and restart cases exercise loss. | Check loss during work and fresh admission after recovery on the release hardware. |
+| Active Pause | The short client fails the held-grant check. | Passed in session 61. One command, then withdrawal before grant end, logout and stock greeter recovery. |
+| Local interruption and lock | Guest motion and lock each ended the grant. Supplied commands, keys and drags exercise cancellation, release and replay checks. | Verify local interruption and lock with no held input, pending action or replay. |
+| Emergency chord, terminal restoration and restart | Guest emergency exit restored tty7. Interrupted startup restored the terminal and blocked reuse. Seven isolated startup cases restored the original greeter file. | Normal logout returned to the stock greeter. Verify emergency exit, terminal restoration and fallback after interrupted startup on hardware. |
+| Scanout, mirrors, input across outputs and hotplug | The guest showed coverage on both mirrors. Removing a head ended the grant. Both heads returned. A replacement virtual keyboard reached the client. | Verify routing and mirrored coverage on physical outputs. Attach and detach a display during active work. |
+| Suspend, resume and Session replacement | Both guest sleep modes ended the grant. Neither recovered the desktop picture. A separate restarted login expired without fresh approval. | Verify interruption, visible recovery and fresh admission on release hardware. |
 
-The short login covers the first row and either idle or active Pause.
-Its one-use menu cannot exercise fallback for a persistent registration. Keep the
-[seat and guest results](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#takeover-and-recovery-on-crunch-2026-12-23)
-separate. Group the other seat checks at release. Require coverage before
+The two short logins completed the first three rows. Their one-use menu
+cannot exercise fallback for a persistent registration. Keep the
+[seat and guest results](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#active-withdrawal-on-crunch-2026-12-23)
+separate. Group the remaining seat checks at release. Require coverage before
 disclosure and fresh admission after loss. Keep each result tied to the
 path and build it exercised.
 

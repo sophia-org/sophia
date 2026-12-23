@@ -20,11 +20,12 @@ on the granted inspection stream after the first snapshot.
 Use [agent-kit](../../agent-context.md#comparing-an-installation-with-the-checkout)
 to run one probe against both versions.
 
-**Personal access.** The [latest one-use login](#attended-withdrawal-on-the-signed-candidate-2026-12-23)
-recorded one command, withdrawal and logout. The owner confirmed
-pressing Pause after focus moved. The original greeter returned.
-The [quiet-window fix](#quiet-window-focus-on-crunch-2026-12-23)
-was in that package. Keep the spent registration offline. The
+**Personal access.** In [session 61](#active-withdrawal-on-crunch-2026-12-23)
+the owner saw the indicator on both screens before focus moved from
+right to left. Session recorded withdrawal while the grant was active.
+[Session 55](#attended-withdrawal-on-the-signed-candidate-2026-12-23)
+covered idle withdrawal. Both returned to the original greeter.
+Leave both one-use entries spent. The
 [supervised withdrawal check](#supervised-withdrawal-on-crunch-2026-12-23)
 covers the separate restart requirement.
 
@@ -45,6 +46,77 @@ The [signed candidate](#signed-candidate-on-crunch-2026-12-23) passed
 the independent matrix. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## Active withdrawal on crunch, 2026-12-23
+
+**Physical seat.** Session 61 was one local post-PAM login on tty7
+with both DP-2 and HDMI-A-2 enabled. The fresh one-use package
+(`login.zip` SHA-256 prefix `1be00b9b98ff`) used signed `500409634`
+and Hagia `f353547a`. Agent 1 could inspect and invoke only
+`focus-column-prev` while unlocked. The
+[takeover client](../../sophia-operator-security.md#attended-focus-check)
+held its two 9P streams open after the single command. The lease
+remained ten seconds.
+
+The owner saw the Assistant indicator on both screens before focus
+moved from the right pane to the left. The account-writable status file
+recorded two reviews on two heads, enrollment, approval and then
+`IndicatorPresented heads=2`, `Granted`, one `CommandReceived`,
+`Withdrawn`, `GrantEnded` and `End`, in that order. This meets the
+active Pause check. The observer first saw the command at 22:25:10 UTC,
+withdrawal and grant end in one poll at 22:25:14 and logout at 22:25:22.
+The record orders the stages. Polls cannot time a key press or a frame.
+No typed content or screen image was collected.
+
+The stock startup file returned with its original digest and inode.
+Greeter 63 was back on tty7 at 22:25:24. The prior registration was
+archived under root ownership. The new installation matched all eight
+readable files. No trial process or pending switch remained.
+The ordinary installation and rollback both passed verification again.
+Use the normal login. Neither attended check needs repeating.
+
+**Software checks on this revision.** The full repository check passed
+with 10,344 Rust passes, zero failures and 282 ignored across 892
+summaries including child processes. Three supervised client cases
+and 27 Python tests passed. The short client failed the active test
+because its grant ended before Pause. The evidence checker rejected
+five altered status sequences including the idle order.
+
+**Isolated guests.** Nine checks passed using the packaged Assistant
+programs, a guest PAM adapter, synthetic input, CPU shell images and two
+virtual heads. The test layout used two inert windows. Counts of test
+colors checked the notice and the focused border. Only the guest used
+these samples.
+
+- Pause, motion, lock and a managed VT round trip ended the grant.
+  Focus stayed left after control returned, including after local unlock.
+  The mirrored pair showed the same focus and indicator on both heads.
+  Removing one head ended the grant. The desktop returned on both
+  without the indicator.
+- The emergency chord ended the grant and exited cleanly. Reopening
+  tty7 showed the initial video mode, keyboard mode and terminal settings.
+  A second login after withdrawal required a fresh review and expired
+  without a grant. A separate forced startup failure kept its unfinished
+  marker and refused a second login after the missing launcher returned.
+
+**Suspend remains open.** In separate deep sleep and suspend-to-idle
+guests, Session reported `InputInterrupted` and `GrantEnded`. Local
+logout restored tty7. The tests cannot distinguish the effect of sleep
+from the wake input. Neither restored the desktop picture. Deep sleep
+also exceeded the VM shutdown deadline. A Linux text console without
+Sophia reproduced the same nearly black primary display after deep
+sleep. Alternate display drivers could not supply an X11 render device
+in the diagnostic sessions. These results leave the cause unresolved.
+Require a visible return and fresh admission on release hardware.
+
+Evidence on crunch is in `~/.local/state/t331/t364-active.iSOohGVl`.
+See `README`, `checks.log`, `seat-acceptance.txt`, `seat/` and `guest/`
+for the retained observations, controls and unsuccessful attempts.
+The SHA-256 prefixes are `3a3ccfa366ff` for `SHA256SUMS`,
+`d9bb003a2c25` for `seat/SHA256SUMS` and `c5166edd2dc0` for the
+status record. Keep the
+[remaining physical checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
+separate from these guest results.
 
 ## Remote access and VT return, 2026-12-23
 
@@ -257,10 +329,10 @@ physical key history nor the time at which pixels became visible.
 
 The owner saw the window selection move and confirmed pressing Pause
 after the move and before logout. This covers idle withdrawal. The
-grant had already ended when Session recorded withdrawal. Stopping
-an active grant remains separate. The owner has yet to confirm whether
-both screens showed the indicator before a single leftward move.
-Do not repeat this one-use login.
+grant had already ended when Session recorded withdrawal. The order
+of the indicator and move was unconfirmed for this login. The separate
+[active check](#active-withdrawal-on-crunch-2026-12-23) established that
+order in session 61.
 
 After logout the original startup file matched both digest and inode.
 The stock greeter was idle on tty7 in session 57. No trial process or
