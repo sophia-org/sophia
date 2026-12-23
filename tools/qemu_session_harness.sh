@@ -630,7 +630,7 @@ if [[ "$SCENARIO" == gtk-* || "$SCENARIO" == session-lock || "$SCENARIO" == sess
         exit 1
     fi
 
-    if [[ "$SCENARIO" == session-lock-provider ]]; then
+    if [[ "$SCENARIO" == session-lock* ]]; then
         # Session decides whether the pointer proof still holds Return back
         # once per input batch, before the batch is routed, so a Return in
         # the select click's batch is suppressed for good. Send it only
@@ -640,7 +640,7 @@ if [[ "$SCENARIO" == gtk-* || "$SCENARIO" == session-lock || "$SCENARIO" == sess
     fi
     "$ROOT_DIR/tools/qemu_qmp_pointer.py" "$QMP_SOCKET" 0 0 1
     echo "sophia_qemu_gtk_pointer schema=1 status=sent phase=focused_select source=qmp clicks=1" | tee -a "$EVIDENCE_FILE"
-    if [[ "$SCENARIO" == session-lock-provider ]]; then
+    if [[ "$SCENARIO" == session-lock* ]]; then
         wait_for_after_line "$select_anchor" \
             '^sophia_live_session_pointer schema=2 status=button_routed count=[1-9][0-9]*$' \
             select_route_timeout

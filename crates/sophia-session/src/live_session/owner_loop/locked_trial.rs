@@ -11,14 +11,11 @@
         {
             return Err("remote trial needs an unused disposable seat".into());
         }
-        portal_fence.block();
-        let Ok(crate::session_lock::SessionLockStart::Started(_)) = session_lock.lock() else {
+        let Some((epoch, _)) = take_seat_for_lock!("remote_trial", trial_display) else {
             return Err("remote trial could not lock".into());
         };
-        input_sender.set_synthetic_admitted(false);
-        advance_application_epoch!()?;
-        session_lock_input_epoch = application_route_leases.control_epoch();
-        scripting.locked = Some(armed.cover(&session_lock, session_lock_input_epoch, *one,
+        let cover = sophia_engine::SessionLockCover::fill(epoch, SESSION_LOCK_FILL);
+        scripting.locked = Some(armed.cover(cover, session_lock_input_epoch, *one,
             runtime.as_mut().ok_or("missing trial runtime")?, scene)?);
     }
     if let Some(owner) = &mut scripting.locked {

@@ -947,6 +947,38 @@ real input devices and a lock provider. It supplies head completions.
 The protected worker, native entry, physical privacy and local
 recovery still need separate qualification.
 
+## Shared lock entry and guest recovery on crunch, 2026-12-23
+
+The [native owner and disposable trial](../../../crates/sophia-session/src/live_session/owner_loop/session_lock_phase.rs)
+now use the same seat transition. Both require an authenticator and
+locked input memory. Both stop ordinary injection, advance the input
+epoch, revoke captures and pending shell actions, and clear client
+keys before installing the fill. The headless trial still requires
+an isolated seat and simulated display. The installed C client
+completed a remote stop with that transition.
+
+With the [QEMU harness](../../../tools/qemu_session_harness.sh), the
+same source ran the native path on two virtual outputs. The guest
+locked before accepting either PAM attempt, rejected the first and
+accepted the second. The first run then stalled after GTK submission.
+The host now waits for the routed selection before sending Return,
+as in the provider test. Both subsequent runs returned the expected
+application text, cleared the session and powered down. These runs
+show the ordering works. They do not identify the original stall.
+
+In a separate guest the Session and its independent guard both
+detected the emergency chord. Cleanup left no native work pending.
+The old verifier rejected the extra numeric `open_usec` field on the
+two readiness records. The corrected verifier accepted the original
+record and a fresh run. The verifier fixtures reject malformed times.
+
+See `~/.local/state/t331/t364-integration.UJTHTF86` on crunch.
+`common-lock-1.log` records the installed trial, `timed-recovery.log`
+the verifier checks, and `guest/` the image and source hashes, first
+attempts, `session-lock.log` and `emergency-recovery.log`. The guest
+used virtual KMS, QMP input and a disposable account. It ran no remote
+holder. No host display, seat input, login policy or greeter changed.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)

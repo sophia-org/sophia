@@ -3089,6 +3089,12 @@ No listener or login path starts this trial.
 
 ### Remote activity under lock
 
+The disposable rehearsal uses the [same seat transition](../crates/sophia-session/src/live_session/owner_loop/session_lock_phase.rs)
+as native lock entry. It supplies the head completions. A separate
+[guest check](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#shared-lock-entry-and-guest-recovery-on-crunch-2026-12-23)
+exercises native lock, local PAM and emergency recovery on virtual
+devices without remote access.
+
 Authentication returns a request for one Session-owned activity line.
 It grants no access by itself. The [offscreen owner](../crates/sophia-session/src/operator/admission/remote/offscreen.rs)
 requires a receipt for that exact installation on the scanout owner

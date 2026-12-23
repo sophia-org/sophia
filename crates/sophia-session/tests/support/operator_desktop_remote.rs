@@ -218,29 +218,19 @@ impl Armed {
 
     pub(in crate::live_session) fn cover(
         self,
-        lock: &SessionLockState,
+        cover: sophia_engine::SessionLockCover,
         input_epoch: u64,
         output: HeadlessOutput,
         runtime: &mut LiveProductionVisualRuntime,
         scene: &LiveProductionCpuScene,
     ) -> TrialResult<Box<Locked>> {
-        let epoch = lock.cover_epoch().ok_or("missing lock epoch")?;
         let mut screen = Screen {
             target: SessionPolicyPresentationFixture::new(&[output]),
             output,
             topology: NonZeroU64::MIN,
         };
-        let fill = sophia_engine::CompositorRgb8 {
-            red: 16,
-            green: 32,
-            blue: 48,
-        };
         require(
-            screen.target.lock(
-                runtime,
-                scene,
-                Some(sophia_engine::SessionLockCover::fill(epoch, fill)),
-            )?,
+            screen.target.lock(runtime, scene, Some(cover))?,
             "cover refused",
         )?;
         screen.flip(runtime)?;

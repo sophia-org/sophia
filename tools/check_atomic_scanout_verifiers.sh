@@ -160,6 +160,17 @@ expect_fail_reason tools/verify_qemu_session_evidence.sh \
     "unknown or missing field"
 expect_pass tools/verify_qemu_emergency_recovery_evidence.sh qemu_emergency_recovery_pass.log
 expect_fail tools/verify_qemu_emergency_recovery_evidence.sh qemu_emergency_recovery_missing_guard_trigger.log
+recovery="$ROOT_DIR/tools/verify_qemu_emergency_recovery_evidence.sh"
+sed -E '/^(sophia_session_input_guard schema=2 status=ready|sophia_live_session_input_pipeline schema=4 status=poller_ready) /s/$/ open_usec=2470/' \
+    "$FIXTURE_DIR/qemu_emergency_recovery_pass.log" > "$TEMP_DIR/timed-recovery.log"
+"$recovery" "$TEMP_DIR/timed-recovery.log" >/dev/null
+for record in sophia_session_input_guard sophia_live_session_input_pipeline; do
+    sed "/^$record /s/open_usec=2470/open_usec=bad/" "$TEMP_DIR/timed-recovery.log" > "$TEMP_DIR/bad-time.log"
+    if "$recovery" "$TEMP_DIR/bad-time.log" >/dev/null 2>&1; then
+        echo "recovery verifier accepted a malformed open time for $record" >&2
+        exit 1
+    fi
+done
 
 # Both taken from real guest runs on 2026-09-23: the pass, and the blank-row
 # drag the scenario's red half makes (SOPHIA_QEMU_XTEST_ROW=5), which xterm

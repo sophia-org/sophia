@@ -42,8 +42,9 @@ require_exactly_one \
 
 # Schema 4 names the seat it opened and splits the device count by kind. The
 # keyboard count carries the same weight as the guard's: this scenario proves a
-# key chord, and a poller holding pointers alone could not see one.
-if ! grep -Eq '^sophia_live_session_input_pipeline schema=4 status=poller_ready source=[a-z_]+ seat=[a-z_]+ devices=[1-9][0-9]* active=[1-9][0-9]* keyboards=[1-9][0-9]* pointers=[0-9]+ touch=[0-9]+ tap_capable=[0-9]+ tap_enabled=[0-9]+ pointer_configured=[0-9]+ settings_unsupported=[0-9]+$' "$EVIDENCE_FILE"; then
+# key chord, and a poller holding pointers alone could not see one. Earlier
+# logs predate the trailing open time on both readiness records.
+if ! grep -Eq '^sophia_live_session_input_pipeline schema=4 status=poller_ready source=[a-z_]+ seat=[a-z_]+ devices=[1-9][0-9]* active=[1-9][0-9]* keyboards=[1-9][0-9]* pointers=[0-9]+ touch=[0-9]+ tap_capable=[0-9]+ tap_enabled=[0-9]+ pointer_configured=[0-9]+ settings_unsupported=[0-9]+( open_usec=[0-9]+)?$' "$EVIDENCE_FILE"; then
     echo "QEMU emergency recovery evidence is missing physical input readiness" >&2
     exit 1
 fi
@@ -51,7 +52,7 @@ fi
 # devices, and how many of them are keyboards. The count that matters here is
 # the keyboards -- the chord this scenario fires is a key combination, and a
 # guard holding six devices and no keyboard could not observe it.
-if ! grep -Eq '^sophia_session_input_guard schema=2 status=ready source=[a-z_]+ seat=[a-z_]+ devices=[1-9][0-9]* keyboards=[1-9][0-9]*$' "$EVIDENCE_FILE"; then
+if ! grep -Eq '^sophia_session_input_guard schema=2 status=ready source=[a-z_]+ seat=[a-z_]+ devices=[1-9][0-9]* keyboards=[1-9][0-9]*( open_usec=[0-9]+)?$' "$EVIDENCE_FILE"; then
     echo "QEMU emergency recovery evidence is missing independent input guard readiness" >&2
     exit 1
 fi

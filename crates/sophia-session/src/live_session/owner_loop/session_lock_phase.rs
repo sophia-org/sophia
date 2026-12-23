@@ -6,8 +6,11 @@
 const SESSION_LOCK_FILL: sophia_engine::CompositorRgb8 =
     sophia_engine::CompositorRgb8 { red: 0, green: 0, blue: 0 };
 
-macro_rules! begin_session_lock {
-    ($reason:literal) => {{
+// Both native scanout and the isolated mirror trial take the seat before
+// queuing a cover. Only the selected target can then prove retirement.
+macro_rules! take_seat_for_lock {
+    ($reason:literal, $target:ident) => {{
+        let mut started = None;
         let k = &config.xkb_config;
         // Built before anything changes, so a keymap that cannot load or a
         // secret page that cannot be locked refuses the lock instead of
@@ -37,9 +40,8 @@ macro_rules! begin_session_lock {
                 "sophia_live_session_lock schema=1 status=refused reason=no_authenticator source={}",
                 $reason,
             );
-        } else if runtime.is_none() || native_scanout.is_none() {
-            // Coverage is proven from what the heads retired; without native
-            // scanout nothing could prove it.
+        } else if runtime.is_none() || $target.is_none() {
+            // A detached target cannot prove coverage.
             crate::session_eprintln!(
                 "sophia_live_session_lock schema=1 status=refused reason=no_native_presentation source={}",
                 $reason,
@@ -92,26 +94,7 @@ macro_rules! begin_session_lock {
                     let mut input = input;
                     input.set_chords(lock_chords.clone());
                     session_lock_input = Some(input);
-                    // The cover is runtime state that every list consults; a
-                    // repaint that cannot be queued now still draws it next.
-                    if let Some(runtime) = runtime.as_mut()
-                        && let Err(error) = runtime.set_session_lock(
-                            Some(sophia_engine::SessionLockCover::fill(epoch, SESSION_LOCK_FILL)),
-                            &scene,
-                            native_scanout.as_mut(),
-                        )
-                    {
-                        crate::session_eprintln!(
-                            "sophia_live_session_lock schema=1 status=repaint_deferred epoch={} error={error}",
-                            epoch.raw(),
-                        );
-                    }
-                    crate::session_println!(
-                        "sophia_live_session_lock schema=1 status=locking source={} epoch={} input_epoch={} revoked_leases={revoked}",
-                        $reason,
-                        epoch.raw(),
-                        session_lock_input_epoch,
-                    );
+                    started = Some((epoch, revoked));
                 }
                 Ok(crate::session_lock::SessionLockStart::AlreadyLocked(epoch)) => {
                     crate::session_println!(
@@ -127,6 +110,34 @@ macro_rules! begin_session_lock {
                     );
                 }
             }
+        }
+        started
+    }};
+}
+
+macro_rules! begin_session_lock {
+    ($reason:literal) => {{
+        if let Some((epoch, revoked)) = take_seat_for_lock!($reason, native_scanout) {
+            // The cover is runtime state that every list consults; a
+            // repaint that cannot be queued now still draws it next.
+            if let Some(runtime) = runtime.as_mut()
+                && let Err(error) = runtime.set_session_lock(
+                    Some(sophia_engine::SessionLockCover::fill(epoch, SESSION_LOCK_FILL)),
+                    &scene,
+                    native_scanout.as_mut(),
+                )
+            {
+                crate::session_eprintln!(
+                    "sophia_live_session_lock schema=1 status=repaint_deferred epoch={} error={error}",
+                    epoch.raw(),
+                );
+            }
+            crate::session_println!(
+                "sophia_live_session_lock schema=1 status=locking source={} epoch={} input_epoch={} revoked_leases={revoked}",
+                $reason,
+                epoch.raw(),
+                session_lock_input_epoch,
+            );
         }
     }};
 }
