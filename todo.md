@@ -106,3 +106,5 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 2026-12-23 Carry the descriptor side channels on FreeBSD: MSG_EOR on every sender and a rights-limited producer ring. +candidate +portability @development id:t377 order:377 depends:t376 [details](docs/notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t377)
 
 2026-12-23 Find a shared-memory source policy and a peer-identity answer for PureDarwin and Redox, and decide whether side channels may use stream sockets. +candidate +portability @planning id:t378 order:378 [details](docs/notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378)
+
+2026-12-23 Stop logging authenticator_failed when a Session closes its own unlock supervisor at a normal exit. +candidate +cleanup @development id:t380 order:380 [details](docs/notes/investigations/k4wq8tnz-a-normal-session-exit-logs-an-authenticator-failure.md#t380)
