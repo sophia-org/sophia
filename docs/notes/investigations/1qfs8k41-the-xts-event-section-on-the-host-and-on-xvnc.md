@@ -643,6 +643,10 @@ Deliver core device events as the protocol routes them: every client that select
 
 ## t228 history moved from the task queue (2026-10-13)
 
+On 2026-12-23 [t194](mtv31w4v-intermittent-full-suite-lifecycle-failures-retained-from-t194.md#t194)
+absorbed the remaining obligation if the original hang recurs. The blocked
+test remains unidentified.
+
 Retained verbatim from the task description; dates and remaining-work claims
 below describe that record, not a new validation run. Task state stays in
 [the queue](../../../todo.md).

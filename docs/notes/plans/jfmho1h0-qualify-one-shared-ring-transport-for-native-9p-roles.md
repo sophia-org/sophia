@@ -130,9 +130,13 @@ provisioned observer and physical qualification remain separate.
 
 ## t351
 
-**Qualify the automatic local default.** Depends on t324 and t350.
-Use a real provisioned observer for the non-image path. A transport
-upgrade cannot issue, renew or widen its grant.
+**Retired without panel CPU qualification, 2026-12-23.** In the
+[December 16 idle comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#idle-physical-results-december-16)
+combined CPU and both latency bounds cleared. The separate compositor
+and producer CPU bounds were inconclusive. In the
+[December 17 run](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#idle-physical-results-december-17)
+the producer bound remained inconclusive. Keep the runs separate.
+Any future panel change owns its measurements.
 
 On December 18 niltempus [authorized the inspection default](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md#december-18-rollout-decision)
 despite the CPU results below. He chose this direction so Sophia can
@@ -144,6 +148,10 @@ no performance pass and waives no identity, revocation, fallback or
 rollback check.
 
 ### Original comparison and rollout criteria
+
+The original task depended on t324 and t350. It used a provisioned
+observer for the non-image path. A transport upgrade cannot issue, renew
+or widen its grant.
 
 The [authenticated observer trial](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#authenticated-observer-december-16)
 at `c8db396da` exercises the protected grant, crossed channels and

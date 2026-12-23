@@ -36,6 +36,13 @@ GPU proof fixture also declares its own standard descriptors, so a socket
 inherited from a terminal or agent launcher cannot change the test's result.
 The production proof still refuses inherited sockets.
 
+### When to run older proofs
+
+Run physical `glxgears`, pc105 keyboard, exhaustive X11 reservation,
+Chromium fixture and human-visible QEMU/RFB checks only when they cover a
+promoted product change. Name the behavior each check will verify before
+scheduling it. Keep guest observations separate from physical results.
+
 ### Profile-guided Session builds
 
 Use one writable worktree, toolchain, Cargo lockfile and release configuration

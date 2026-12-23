@@ -945,8 +945,8 @@ no-change decision; this plan does not pre-approve six production changes.
 - t284 cross-head preview custody
   ([investigation](../investigations/qrmqf4gy-alt-tab-exposes-missing-cross-head-retained-image-custody.md)),
   for part 5.
-- t050 measured rendering follow-ups, which absorb any residual scaled-variant
-  work from part 4.
+- If measurements from part 4 justify further scaled-variant work, open a
+  separate task under the [rendering plan](queue-17-compositor-graphics-and-effects.md#t050).
 
 ## Implementation and qualification decisions (2026-10-02)
 

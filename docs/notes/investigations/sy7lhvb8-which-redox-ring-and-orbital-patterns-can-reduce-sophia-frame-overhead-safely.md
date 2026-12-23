@@ -12,10 +12,11 @@ tags: [investigation, architecture, performance, sft, ipc]
 The [December 18 decision](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md#december-18-rollout-decision)
 supersedes the socket hold for independently granted inspection
 snapshots. See the [selection and rollback checks](#automatic-inspection-selection-december-18).
-Keep panel v1 and existing socket clients compatible. Revisit the
-[physical comparison](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
-only for a concrete change to the candidate. Preserve the registered
-margins and keep the two boots separate.
+Keep panel v1 and existing socket clients compatible. The
+[panel CPU comparison](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+retired without qualification on December 23. Preserve the registered
+margins and keep the two boots separate. A future panel change needs
+its own measurements.
 
 ## Automatic inspection selection, December 18
 

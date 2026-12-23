@@ -111,6 +111,11 @@ line with an unused stable ID, its admitted lane, ordering key, and Markdown lin
 The CLI prepends the creation date on new tasks. Imported tasks omit creation
 dates because cutover does not establish when the work was first proposed.
 
+When a task retires, becomes a standing rule or folds into another task,
+keep its ID and anchor in the original note. Record the disposition there
+and link to the new owner. Remove the row from `todo.md` without adding
+a completion. A new task gets a fresh ID.
+
 ## Finish and retain evidence
 
 Before completion, update the linked note with the result, exact candidate and
@@ -156,8 +161,9 @@ changes need inspection, whitespace checks, and link checks, not a new session.
 Retain exact source, binary, configuration, topology, and evidence identity for
 promotion claims. Review the impact of a new candidate before reusing old
 evidence. Keep old evidence under its original identity and rerun affected
-workflows; an ordinary defect does not reset unrelated completed work or restart
-the 36-row comparison campaign. Use the [validation contract](validation.md).
+workflows. Preserve unrelated completed work. The
+[36-row comparison](notes/plans/queue-20-cp-14-2-same-hardware-comparison.md#t053)
+is retired. Use the [validation contract](validation.md).
 
 For each handoff, state the task ID, result or blocker, remaining gate, and note
 path. Inspect `zk tasks ls id:ID`, the linked note, and the diff before committing.

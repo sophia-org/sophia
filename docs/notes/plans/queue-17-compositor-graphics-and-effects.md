@@ -46,12 +46,21 @@ bounded ownership and disconnect/retirement tests with a minimal producer.
 
 ## t050
 
-Retain only measured rendering follow-ups: cross-drawable `CopyArea`, bounded
-raster storage, upscale filtering, linear-light blend/opacity, mirror remode,
-presented-extent raster demand, CPU GBM pooling, configurable semantic cursor
-themes (theme, nominal size, named shapes, hotspots, and deterministic
-fallback), concurrent producers, and equal-mode scanout cloning. Comparison
-profiles must pin one cursor theme and size across Sophia and references.
+Keep these rendering ideas in the plan. When a measurement justifies one,
+open a separate task with a fresh ID, the workload, observed cost or defect
+and a measurable exit. Keep t050 as the reference for the original group.
+
+- Bound raster storage.
+- Improve filtering when scaling up.
+- Blend and apply opacity in linear light.
+- Handle mode changes on mirrored outputs.
+- Size raster work to the presented extent.
+- Pool CPU GBM buffers.
+- Configure semantic cursor themes, nominal size, named shapes, hotspots
+  and deterministic fallback. Pin the same theme and size across comparison
+  profiles.
+- Measure contention between concurrent producers.
+- Clone scanout across outputs with matching modes.
 
 Cross-drawable `CopyArea` (done 2026-09-24): a copy from a pixmap into a
 window, which is how every double-buffered client presents, poisoned the

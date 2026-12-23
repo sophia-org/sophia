@@ -18,25 +18,14 @@ Historical candidate identities in the details require revalidation before use.
 
 ## t053
 
-Complete and verify the 36-row Kitty/Firefox/resize/launch-burst matrix
-against Sophia, XLibre+xmonad, and niri only when the user selects a stable
-candidate or a named performance investigation. No automatic restart follows
-a development-session fix. The separate two-hour soak remains optional.
+On 2026-12-23 niltempus retired the 36-row comparison of Sophia,
+XLibre+xmonad and niri. A specific performance question can justify a
+smaller comparison under a new task ID.
 
-
-Run `cp14-schema4-251d9acd` retains nine sealed Kitty rows and a failed Firefox
-row-10 partial. These remain exact-candidate historical evidence, not a complete
-or passed comparison. A changed comparison candidate requires a fresh pinned
-run when this work is resumed; old rows cannot be relabelled for newer binaries.
+Run `cp14-schema4-251d9acd` retains nine sealed Kitty rows and a failed
+partial Firefox run at row 10. These records belong to the original
+candidate. There is no result for the matrix as a whole.
 
 Sophia removed the tooling in `2d69924a9`. The
 [validation boundary](../../validation.md#native-only-surface-audit)
-places comparisons in niltempus (`crates/desktop-comparison`). Keep
-the selection decision here until the operator requests a run or
-explicitly retires it. Moving the harness did not transfer the task.
-
-On resumption, verify clean signed preparation, executable and
-configuration hashes, raw visibility, resource and kernel-frame
-evidence, sealing after teardown, the complete matrix and diagnostic
-`verdict=none`. The partial blocks only its own run. CP-14.3 can
-proceed independently.
+places comparisons in niltempus (`crates/desktop-comparison`).
