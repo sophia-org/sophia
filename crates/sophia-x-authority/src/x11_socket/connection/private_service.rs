@@ -147,6 +147,14 @@ fn drive_routed_service(
                     continue;
                 }
                 if !generated_egress.vacant(kind) { continue; }
+                if kind == XGeneratedEgressKind::PlacedDraw {
+                    if broker.broker()?.registry.placed_draw_pending.load(Ordering::Acquire) {
+                        let transaction = frontend.state.allocate_transaction()?;
+                        generated_egress.insert(kind, XAuthorityBoundedEgressEnvelope::new(transaction, None));
+                        progressed = true;
+                    }
+                    continue;
+                }
                 if kind == XGeneratedEgressKind::Cursor {
                     // Resolved only while its place is free, so a change
                     // made under backpressure waits as a flag, not a queue.
@@ -214,7 +222,9 @@ fn drive_routed_service(
                     Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
                 }
             }
-            progressed |= generated_egress.try_submit(ordered_egress)?;
+            progressed |= generated_egress.try_submit(ordered_egress, |transaction| {
+                service_placed_draw(&frontend.state, &broker.broker()?.registry, transaction)
+            })?;
         }
 
         if accepting {

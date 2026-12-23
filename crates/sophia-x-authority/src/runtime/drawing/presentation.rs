@@ -43,22 +43,29 @@ impl XAuthorityRuntime {
     ) -> Option<XAuthorityResponsePacket> {
         let surface = self.windows.get(window)?.authority_surface();
         let (top, _, _) = self.windows.presentation_root_and_offset(window).ok()?;
+        let mut response = self.publish_whole_window(transaction, namespace, top)?;
+        response.surfaces.push(surface);
+        Some(response)
+    }
+
+    pub(crate) fn publish_whole_window(
+        &mut self,
+        transaction: TransactionId,
+        namespace: NamespaceId,
+        top: crate::XResourceId,
+    ) -> Option<XAuthorityResponsePacket> {
         let record = self.windows.get(top)?;
         let generation = record.generation;
         let whole = Rect { x: 0, y: 0, width: record.geometry.width, height: record.geometry.height };
         let Some(handle) = self.software_buffers.buffer_handle(top) else {
-            let mut response = XAuthorityResponsePacket::accepted(transaction);
-            response.surfaces.push(surface);
-            return Some(response);
+            return Some(XAuthorityResponsePacket::accepted(transaction));
         };
         self.pending_raster_command = Some(XAuthorityRasterCommand::Unsupported(
             XRasterUnsupportedKind::RenderOperation,
         ));
-        let mut response = self.finish_drawing_update(XDrawingUpdate::core_draw(
+        Some(self.finish_drawing_update(XDrawingUpdate::core_draw(
             transaction, namespace, top, handle, Region::single(whole), generation, 250,
-        ));
-        response.surfaces.push(surface);
-        Some(response)
+        )))
     }
 
     /// What covers `source` inside the toplevel `presentation`.
@@ -186,6 +193,16 @@ impl XAuthorityRuntime {
                     XAuthorityRuntimeError::UnknownResource,
                 );
             };
+            // An early raster would pin admission to the client's provisional size.
+            if presentation_record.policy_map_pending {
+                if let Err(error) = surface_transaction_from_drawing_update(&self.windows, update) {
+                    return XAuthorityResponsePacket::rejected(transaction_id, error.into());
+                }
+                if source_window == presentation_window {
+                    self.early_map_draws.insert(presentation_window);
+                }
+                return XAuthorityResponsePacket::accepted(transaction_id);
+            }
             let presentation_size = Size {
                 width: presentation_record.geometry.width,
                 height: presentation_record.geometry.height,
@@ -359,9 +376,7 @@ impl XAuthorityRuntime {
             Ok(generation) => generation,
             Err(error) => return XAuthorityResponsePacket::rejected(transaction_id, error.into()),
         };
-        self.pending_map_paint.remove(&window);
-        self.pending_engine_resizes.remove(&window);
-        self.cpu_publications.remove(&window);
+        self.retire_window_frame(window);
         // A retained CPU background is not the source of a later DRI3 Present.
         // Expand density variants only for the exact backing this draw chose;
         // changing the source here also changes Present's routing and fences.

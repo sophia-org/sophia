@@ -381,6 +381,7 @@ impl XServerFrontendRouteBroker {
                 present_clock_owner: None,
                 owner_wake: owner_wake.clone(),
                 service_wake: service_wake.clone(),
+                placed_draw_pending: Arc::default(),
                 pointer_cursor,
                 // Ingress + frozen + every possible client's private queue and
                 // active writer. Terminal receipts retain their credit until

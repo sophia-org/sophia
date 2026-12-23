@@ -86,6 +86,7 @@ struct XServerFrontendRouteRegistry {
     present_clock_owner: Option<sophia_wake::Notifier>,
     owner_wake: sophia_wake::WakeSlot,
     service_wake: sophia_wake::WakeSlot,
+    placed_draw_pending: Arc<AtomicBool>,
     pointer_cursor: Arc<Mutex<XPointerCursorDemand>>,
     explicit_pointer_grabs: Option<crate::XAuthorityExplicitPointerGrabClient>,
     input_control_epoch: Arc<AtomicU64>,

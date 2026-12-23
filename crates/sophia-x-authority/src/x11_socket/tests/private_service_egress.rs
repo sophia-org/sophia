@@ -580,7 +580,8 @@ fn the_shelf_keeps_its_charge_on_the_store_while_it_is_retained() {
     // allocates past its capacity.
     let namespace = NamespaceId::from_raw(9315);
     let durable = Arc::new(PrivateSettlementOwner::with_capacity(1));
-    assert_eq!(durable.unresolved_egress_capacity(), Some(2));
+    let reserved = Some(XGeneratedEgressKind::ALL.len());
+    assert_eq!(durable.unresolved_egress_capacity(), reserved);
 
     // First invocation: a real error while the raster envelope waits.
     let socket_path = private_service_socket("charge-1");
@@ -641,7 +642,7 @@ fn the_shelf_keeps_its_charge_on_the_store_while_it_is_retained() {
     drop(handles);
     let _ = std::fs::remove_file(&socket_path);
     assert_eq!(durable.unresolved_egress(), Some(1));
-    assert_eq!(durable.unresolved_egress_capacity(), Some(2), "no allocation past the reserved capacity");
+    assert_eq!(durable.unresolved_egress_capacity(), reserved, "no allocation past the reserved capacity");
 
     // Second invocation: refused at construction, before any exposure, with
     // the exact work still on the shelf under the first invocation's number.
@@ -663,7 +664,7 @@ fn the_shelf_keeps_its_charge_on_the_store_while_it_is_retained() {
     // Reading the shelf changed nothing: still charged, still refused.
     assert_eq!(read_shelf(&durable), shelf);
     assert_eq!(durable.unresolved_egress(), Some(1));
-    assert_eq!(durable.unresolved_egress_capacity(), Some(2));
+    assert_eq!(durable.unresolved_egress_capacity(), reserved);
     let owner_again = service_owner(&durable, 4);
     assert!(
         crate::PrivateXServerFrontend::new(private_service_parts(4), &owner_again).is_err(),

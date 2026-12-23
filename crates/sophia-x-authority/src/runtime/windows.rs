@@ -729,13 +729,11 @@ impl XAuthorityRuntime {
          self.window_allocation.preferences.remove(&surface);
          self.input_authority_mut().forget_query_window(namespace, window);
          self.software_buffers.remove(window);
-         self.cpu_publications.remove(&window);
+         self.retire_window_frame(window);
          self.raster_store.remove(window);
          self.render_drop_pictures_of_drawable(window);
          self.forget_window_shapes(window);
          self.window_backgrounds.remove(&window);
-         self.pending_map_paint.remove(&window);
-         self.pending_engine_resizes.remove(&window);
          self.window_visuals.remove(&window);
          self.window_gravities.remove(&window);
          self.window_bit_gravities.remove(&window);

@@ -83,10 +83,13 @@ fn cleanup_actual_effect(kind: AuthorityControlKind) {
         .unwrap()
         .upgrade()
         .unwrap();
-    if kind == AuthorityControlKind::AdmitSurface {
-        source.state.set_policy_map_deferred(true).unwrap();
-    }
-    let (surface, _) = selecting_window(&mut client, &service.transactions, window, 0);
+    let surface = control_target_window(
+        &source.state,
+        &mut client,
+        &service.transactions,
+        window,
+        kind,
+    );
     let resource = XResourceId::new(u64::from(window), 1);
     if kind == AuthorityControlKind::ClearFocus {
         // Establish a real non-root focus before testing a real clear.

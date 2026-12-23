@@ -362,13 +362,7 @@ fn control_cleanup_for_kind(
     service.start();
     let (mut peer, custody) = service.connect();
     let source = control_source_of(&custody);
-    if kind == AuthorityControlKind::AdmitSurface {
-        source
-            .state
-            .set_policy_map_deferred(true)
-            .expect("the source accepts a deferred map policy");
-    }
-    let (surface, _sequence) = selecting_window(&mut peer, &service.transactions, window, 0);
+    let surface = control_target_window(&source.state, &mut peer, &service.transactions, window, kind);
     let resource = XResourceId::new(u64::from(window), 1);
     let lease = service.owner.lease();
     let control = service

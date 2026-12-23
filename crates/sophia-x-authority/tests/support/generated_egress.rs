@@ -30,11 +30,8 @@ fn batch(transaction: u64) -> AuthorityObservedTransactionBatch {
 
 #[test]
 fn every_generator_keeps_custody_and_progresses_under_backpressure() {
-    for first in [
-        XGeneratedEgressKind::Raster,
-        XGeneratedEgressKind::Present,
-        XGeneratedEgressKind::Cursor,
-    ] {
+    let count = XGeneratedEgressKind::ALL.len();
+    for first in XGeneratedEgressKind::ALL {
         let (sender, receiver) = sync_channel(1);
         let egress = XAuthorityOrderedEgress::new(
             sender,
@@ -64,27 +61,27 @@ fn every_generator_keeps_custody_and_progresses_under_backpressure() {
                     ticket += 1;
                 }
             }
-            assert!(pending.try_submit(&egress).unwrap());
+            assert!(pending.try_submit(&egress, |_| unreachable!()).unwrap());
             let item = receiver.try_recv().unwrap();
             delivered.push(owners[&item.transaction.raw()]);
             assert!(receiver.try_recv().is_err());
-            assert_eq!(pending.slots.iter().flatten().count(), 2);
+            assert_eq!(pending.slots.iter().flatten().count(), count - 1);
         }
         assert_eq!(delivered.len(), 32);
         // Served in turn: no generator is delivered twice before each of
         // the others has been delivered once.
-        assert!(
-            delivered
-                .windows(3)
-                .all(|turn| { turn[0] != turn[1] && turn[1] != turn[2] && turn[0] != turn[2] })
-        );
+        assert!(delivered.windows(count).all(|turn| {
+            XGeneratedEgressKind::ALL
+                .iter()
+                .all(|kind| turn.contains(kind))
+        }));
         // Cancelling never drops the envelope. All outstanding work is still
         // available to the collection guard after the wait is cancelled.
         egress.cancel();
         assert!(pending.cancel(&egress).is_empty());
         assert!(!pending.pending());
         let retained = pending.take().collect::<Vec<_>>();
-        assert_eq!(retained.len(), 2);
+        assert_eq!(retained.len(), count - 1);
         assert!(
             retained
                 .iter()
@@ -109,7 +106,7 @@ fn generated_egress_delivers_in_ticket_order_and_does_not_hole_on_rejection() {
         XGeneratedEgressKind::Present,
         XAuthorityBoundedEgressEnvelope::new(TransactionId::from_raw(1), None),
     );
-    assert!(pending.try_submit(&egress).unwrap());
+    assert!(pending.try_submit(&egress, |_| unreachable!()).unwrap());
     assert!(!pending.pending());
     assert_eq!(receiver.try_recv().unwrap().transaction.raw(), 2);
     assert!(receiver.try_recv().is_err());
@@ -117,10 +114,47 @@ fn generated_egress_delivers_in_ticket_order_and_does_not_hole_on_rejection() {
 }
 
 #[test]
-fn the_private_shelf_reserves_both_envelopes_before_exposure() {
+fn a_placed_draw_waits_for_earlier_requests_and_composes_only_once() {
+    let (sender, receiver) = sync_channel(1);
+    let egress =
+        XAuthorityOrderedEgress::new(sender, Arc::new(AtomicBool::new(false)), Arc::new(|_| {}));
+    let mut pending = XGeneratedEgress::default();
+    pending.insert(
+        XGeneratedEgressKind::PlacedDraw,
+        XAuthorityBoundedEgressEnvelope::new(TransactionId::from_raw(2), None),
+    );
+    assert!(
+        !pending
+            .try_submit(&egress, |_| panic!("request 1 still running"))
+            .unwrap()
+    );
+    egress
+        .submit_blocking(XAuthorityBoundedEgressEnvelope::new(
+            TransactionId::from_raw(1),
+            Some(batch(1)),
+        ))
+        .unwrap();
+    assert!(
+        !pending
+            .try_submit(&egress, |id| Ok(Some(batch(id.raw()))))
+            .unwrap()
+    );
+    assert_eq!(receiver.try_recv().unwrap().transaction.raw(), 1);
+    assert!(
+        pending
+            .try_submit(&egress, |_| panic!("already composed"))
+            .unwrap()
+    );
+    assert_eq!(receiver.try_recv().unwrap().transaction.raw(), 2);
+}
+
+#[test]
+fn the_private_shelf_reserves_every_envelope_before_exposure() {
     let store = PrivateSettlementOwner::with_capacity(1);
     let instance = store.reserve_failure_slot().unwrap();
-    for ticket in [1, 2] {
+    let count = XGeneratedEgressKind::ALL.len();
+    assert_eq!(store.unresolved_egress_capacity(), Some(count));
+    for ticket in 1..=count as u64 {
         store.retain_unresolved_egress(
             instance,
             XAuthorityBoundedEgressEnvelope::new(
@@ -130,11 +164,11 @@ fn the_private_shelf_reserves_both_envelopes_before_exposure() {
         );
     }
     store.release_failure_slot();
-    assert_eq!(store.unresolved_egress(), Some(2));
-    assert_eq!(store.unresolved_egress_capacity(), Some(2));
+    assert_eq!(store.unresolved_egress(), Some(count));
+    assert_eq!(store.unresolved_egress_capacity(), Some(count));
     assert!(matches!(
         store.reserve_failure_slot(),
         Err(AdmissionRefusal::Saturated)
     ));
-    assert_eq!(store.unresolved_egress_obligations().unwrap().len(), 2);
+    assert_eq!(store.unresolved_egress_obligations().unwrap().len(), count);
 }

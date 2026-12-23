@@ -31,6 +31,14 @@ mod pointer_queries {
         }
 
         fn with_grabs(confined: bool, grabs: Option<XAuthorityExplicitPointerGrabClient>) -> Self {
+            Self::configured(confined, grabs, false)
+        }
+
+        pub(super) fn configured(
+            confined: bool,
+            grabs: Option<XAuthorityExplicitPointerGrabClient>,
+            defer_maps: bool,
+        ) -> Self {
             let path = std::env::temp_dir().join(format!(
                 "sophia-pointer-query-{}-{}.sock",
                 std::process::id(),
@@ -60,6 +68,7 @@ mod pointer_queries {
             let (stop, stopped) = mpsc::sync_channel(1);
             let mut config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(986))
                 .unwrap()
+                .with_policy_map_deferred(defer_maps)
                 .with_max_concurrent_clients(NonZeroUsize::new(4).unwrap());
             if confined {
                 let namespaces = [986, 987].map(|id| {

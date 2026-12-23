@@ -291,6 +291,63 @@ fn deferred_map_paints_the_admitted_size_and_newly_viewable_children() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn early_map_draw_first_presents_the_admitted_background() {
+    use std::io::Write;
+    use std::time::Duration;
+
+    for background in [Some(0x123456), None] {
+        let mut f = pointer_queries::Fixture::configured(true, None, true);
+        let order = XByteOrder::LittleEndian;
+        let mut c = f.connect(order);
+        let window = c.window(X_SETUP_DEFAULT_ROOT, (0, 0, 12, 10));
+        let id = XResourceId::new(u64::from(window), 1);
+        let gc = c.next;
+        if let Some(pixel) = background {
+            c.stream.write_all(&cwa_request(order, window, 1 << 1, pixel)).unwrap();
+        }
+        c.stream.write_all(&create_gc_values_request(order, gc, window, 3, u32::MAX, 0xff00, 0, 0, 0)).unwrap();
+        let draw = poly_fill_rectangle_request(order, window, gc, &[(3, 2, 2, 2)]);
+        c.stream.write_all(&draw).unwrap();
+        c.barrier();
+
+        let mut batches = std::iter::from_fn(|| f.transactions.recv_timeout(Duration::from_secs(2)).ok());
+        let map = batches.find(|b| !b.presentation_intents.is_empty()).unwrap();
+        let surface = map.presentation_intents[0].surface;
+        let geometry = Rect { x: 7, y: 1, width: 40, height: 30 };
+        f.controls.send(AuthorityClientControlCommand {
+            client: map.client.unwrap(),
+            command: AuthorityControlCommand::AdmitSurface {
+                transaction: TransactionId::from_raw(93), surface, geometry,
+            },
+        }).unwrap();
+        let ack = f.acks.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(ack.acknowledgement.outcome, AuthorityControlOutcome::Delivered);
+
+        let mut frames = batches.filter(|b| !b.transactions.is_empty());
+        let first = frames.next().unwrap();
+        assert_eq!(first.client, map.client);
+        assert_eq!(first.admission, map.admission);
+        assert!(first.admission.is_some());
+        assert_eq!(first.surface_routes.len(), 1);
+        assert_eq!(first.surface_routes[0].surface, surface);
+        assert_eq!(first.transactions[0].surface, surface);
+        assert_eq!(first.transactions[0].target_geometry, geometry);
+        assert_eq!(first.cpu_buffer_updates[0].size(), Size { width: 40, height: 30 });
+        let mut screen = std::collections::BTreeMap::new();
+        assert_eq!(presented_pixel(&mut screen, first.cpu_buffer_updates, id, 3, 2), background.unwrap_or(0xff00));
+        if let Some(pixel) = background {
+            assert_eq!(presented_pixel(&mut screen, vec![], id, 39, 29), pixel);
+        }
+        c.stream.write_all(&draw).unwrap();
+        assert_eq!(presented_pixel(&mut screen, frames.next().unwrap().cpu_buffer_updates, id, 3, 2), 0xff00);
+        if let Some(pixel) = background {
+            assert_eq!(presented_pixel(&mut screen, vec![], id, 39, 29), pixel);
+        }
+    }
+}
+
 #[test]
 fn late_map_overlays_only_visible_pixels_on_the_latest_cpu_frame() {
     let ns = NamespaceId::from_raw(0x5804);

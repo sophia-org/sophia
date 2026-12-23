@@ -327,13 +327,21 @@ fn spawn_x11_control_writer(
                     Vec::new()
                 }
                 AuthorityControlCommand::AdmitSurface { geometry, .. } => {
-                    let admitted = lock_x11_control_runtime(&runtime, &control_runtime_pending)?
-                        .admit_window_from_engine(namespace, window, geometry)
-                        .map_err(|error| match error {
-                            crate::XAuthorityRuntimeError::WindowNotViewable =>
-                                AuthorityControlOutcome::AdmissionWithdrawn,
-                            error => control_runtime_outcome(error),
-                        });
+                    let admitted = {
+                        let mut runtime = lock_x11_control_runtime(&runtime, &control_runtime_pending)?;
+                        let result = runtime.admit_window_from_engine(namespace, window, geometry);
+                        if result.is_ok() && runtime.placed_draw_ready(window)
+                            && let Some(routing) = &protocol_routing
+                        {
+                            routing.placed_draw_pending.store(true, Ordering::Release);
+                            routing.service_wake.notify();
+                        }
+                        result
+                    }.map_err(|error| match error {
+                        crate::XAuthorityRuntimeError::WindowNotViewable =>
+                            AuthorityControlOutcome::AdmissionWithdrawn,
+                        error => control_runtime_outcome(error),
+                    });
                     let geometry = match admitted {
                         Ok(geometry) => geometry,
                         Err(outcome) => {

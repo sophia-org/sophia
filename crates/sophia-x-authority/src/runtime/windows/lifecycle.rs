@@ -83,7 +83,7 @@ impl XAuthorityRuntime {
          if !record.policy_map_pending || record.map_state != crate::XMapState::Unmapped {
              return Err(XAuthorityRuntimeError::InvalidResource);
          }
-         let generation = record.generation;
+         let (generation, before) = (record.generation, record.geometry);
          self.configure_window_geometry(
              namespace,
              window,
@@ -101,9 +101,41 @@ impl XAuthorityRuntime {
          })?;
          if let Some(background) = self.paint_mapped_subtree(namespace, window) {
              self.pending_map_paint.insert(window, background);
+         } else if self.early_map_draws.contains(&window) {
+             // A background of None leaves the client's own backing in place.
+             let size = Size { width: geometry.width, height: geometry.height };
+             if matches!(self.resolved_background(window).0, crate::XWindowBackground::Undefined)
+                 && ((before.width, before.height) == (size.width, size.height)
+                     || self.software_buffers.relocate_window_contents(window, size, Some((0, 0))).is_some())
+             {
+                 self.pending_map_paint.insert(window, crate::XWindowBackground::Undefined);
+             } else {
+                 self.early_map_draws.remove(&window);
+             }
          }
          Ok(geometry)
      }
+
+    fn retire_window_frame(&mut self, window: crate::XResourceId) {
+        self.pending_map_paint.remove(&window);
+        self.early_map_draws.remove(&window);
+        self.pending_engine_resizes.remove(&window);
+        self.cpu_publications.remove(&window);
+    }
+
+    pub(crate) fn placed_draw_ready(&self, window: crate::XResourceId) -> bool {
+        self.early_map_draws.contains(&window) && self.pending_map_paint.contains_key(&window)
+    }
+
+    pub(crate) fn has_placed_draw(&self) -> bool {
+        self.early_map_draws.iter().any(|id| self.pending_map_paint.contains_key(id))
+    }
+
+    pub(crate) fn take_placed_draw(&mut self) -> Option<&crate::XWindowRecord> {
+        let window = self.early_map_draws.iter().copied().find(|id| self.placed_draw_ready(*id))?;
+        self.early_map_draws.remove(&window);
+        self.windows.get(window)
+    }
 
     pub fn unmap_window(
         &mut self,
@@ -121,9 +153,7 @@ impl XAuthorityRuntime {
              id: window,
              generation,
          })?;
-         self.pending_map_paint.remove(&window);
-         self.pending_engine_resizes.remove(&window);
-         self.cpu_publications.remove(&window);
+         self.retire_window_frame(window);
          // The ordinary way a focus window stops being viewable.
          self.revert_focus_if_unviewable(namespace);
          self.xdnd_retire_ineligible();

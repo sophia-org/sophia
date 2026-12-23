@@ -403,6 +403,31 @@ fn selecting_window(
     (learn_drawn_surface(transactions), 4)
 }
 
+/// Admission itself precedes the first frame, so its target comes from MapWindow.
+fn control_target_window(
+    state: &X11CoreSocketServerState,
+    client: &mut UnixStream,
+    transactions: &Receiver<AuthorityObservedTransactionBatch>,
+    window: u32,
+    kind: AuthorityControlKind,
+) -> SurfaceId {
+    if kind != AuthorityControlKind::AdmitSurface {
+        return selecting_window(client, transactions, window, 0).0;
+    }
+    state.set_policy_map_deferred(true).unwrap();
+    create_selecting_window(client, window, 0);
+    map_window(client, window);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let batch = transactions.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap();
+        assert!(batch.transactions.is_empty() && batch.cpu_buffer_updates.is_empty());
+        if let [intent] = batch.presentation_intents.as_slice() {
+            assert_eq!(intent.kind, sophia_protocol::SurfacePresentationIntentKind::Request);
+            return intent.surface;
+        }
+    }
+}
+
 /// Every completion the recovery ledger minted for this delivery.
 fn delivery_cell(
     registry: &XServerFrontendRouteRegistry,

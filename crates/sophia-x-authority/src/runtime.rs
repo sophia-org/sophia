@@ -309,6 +309,8 @@ pub struct XAuthorityRuntime {
     window_backgrounds: BTreeMap<crate::XResourceId, crate::XWindowBackground>,
     /// Map paint waits for the client's first frame, even if it changes the attribute meanwhile.
     pending_map_paint: BTreeMap<crate::XResourceId, crate::XWindowBackground>,
+    /// A client drew after requesting a map but before policy placed the window.
+    early_map_draws: BTreeSet<crate::XResourceId>,
     /// Engine resizes the client has not yet drawn over (t369).
     pending_engine_resizes: BTreeMap<crate::XResourceId, PendingEngineResize>,
     window_visuals: BTreeMap<crate::XResourceId, (u8, u32, crate::XResourceId)>,
@@ -445,6 +447,7 @@ impl Default for XAuthorityRuntime {
             graphics_contexts: Default::default(),
             window_backgrounds: Default::default(),
             pending_map_paint: Default::default(),
+            early_map_draws: Default::default(),
             pending_engine_resizes: Default::default(),
             window_visuals: Default::default(),
             window_gravities: Default::default(),
@@ -738,6 +741,7 @@ impl XAuthorityRuntime {
                     };
                 self.windows
                     .advance_generation(*window, *previous_committed_generation)?;
+                self.retire_window_frame(*window);
                 response.transactions.push(transaction);
             }
             XAuthorityRequestKind::SetSelectionOwner {

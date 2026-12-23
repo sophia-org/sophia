@@ -98,6 +98,50 @@ fn a_real_writer_refuses_withdrawn_admission_without_mapping_the_window() {
 }
 
 #[test]
+fn early_map_draw_cannot_survive_withdrawal_or_a_newer_frame() {
+    let surface = SurfaceId::new(252, 1);
+    let state = writer_runtime(surface);
+    let mut runtime = state.runtime.lock().unwrap();
+    let namespace = NamespaceId::from_raw(252);
+    let window = XResourceId::new(0x200252, 1);
+    runtime.set_policy_map_deferred(true);
+    let placed = Rect { x: 1, y: 1, width: 80, height: 60 };
+    let map = |runtime: &mut XAuthorityRuntime, n| {
+        let response = runtime.apply(crate::XAuthorityRequestPacket {
+            transaction: TransactionId::from_raw(n), namespace,
+            kind: crate::XAuthorityRequestKind::MapWindow { window, generation: 1 },
+        });
+        assert_eq!(response.outcome, crate::XAuthorityResponseOutcome::Accepted);
+    };
+    let draw = |runtime: &mut XAuthorityRuntime, n| {
+        runtime.apply_clear_with_pixel(TransactionId::from_raw(n), namespace, window,
+            sophia_protocol::Region::single(Rect { x: 2, y: 3, width: 2, height: 1 }), 0x123456)
+    };
+
+    map(&mut runtime, 1);
+    assert!(draw(&mut runtime, 2).transactions.is_empty());
+    runtime.unmap_window(namespace, window).unwrap();
+    map(&mut runtime, 3);
+    runtime.admit_window_from_engine(namespace, window, placed).unwrap();
+    assert!(!runtime.has_placed_draw(), "a remap cannot spend the withdrawn draw");
+    runtime.unmap_window(namespace, window).unwrap();
+
+    for n in [4, 6] {
+        map(&mut runtime, n);
+        assert!(draw(&mut runtime, n + 1).transactions.is_empty());
+        assert!(runtime.take_cpu_buffer_updates().is_empty());
+        runtime.admit_window_from_engine(namespace, window, placed).unwrap();
+        assert!(runtime.placed_draw_ready(window));
+        if n == 4 {
+            runtime.unmap_window(namespace, window).unwrap();
+        } else {
+            assert_eq!(draw(&mut runtime, 8).transactions.len(), 1);
+        }
+        assert!(runtime.take_placed_draw().is_none());
+    }
+}
+
+#[test]
 fn a_real_writer_keeps_invalid_commands_distinct_from_lifecycle_races() {
     let surface = SurfaceId::new(252, 1);
     let state = writer_runtime(surface);
