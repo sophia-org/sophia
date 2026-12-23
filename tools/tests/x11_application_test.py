@@ -270,6 +270,24 @@ class X11Application(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual(seen, [])
 
+    def test_cancelled_input_never_returns_a_picture(self):
+        client = Path(KIT) / "disposable_agent.py"
+        action = json.dumps(dict(op="input", events=[CLICK], capture=True)) + "\n"
+        for case in (3, 4):
+            cmd = [client, "--wm", WM, "--layout", LAYOUT, "--x11", "--allow", "click",
+                   "--allow", "capture", "--application", self.work / f"case-{case}"]
+            data = action
+            if case == 4:
+                cmd.extend(["--session", "--allow", "inspect"])
+                data = '{"op":"inspect"}\n' + data
+            result = subprocess.run(cmd, input=data, text=True, capture_output=True, timeout=30)
+            self.assertEqual((result.returncode, result.stderr), (1, ""))
+            replies = result.stdout.splitlines()
+            if case == 4:
+                self.assertEqual(json.loads(replies.pop(0))["op"], "inspect")
+            self.assertEqual([json.loads(line) for line in replies], [
+                {"error": "refused_or_unconfirmed", "driver_cancelled": "not_targetable"}])
+
 
 if __name__ == "__main__":
     unittest.main()

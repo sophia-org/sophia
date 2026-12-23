@@ -407,6 +407,24 @@ impl Windows {
         self.native.as_ref().is_some_and(|app| app.retired)
     }
 
+    pub(super) fn cancellation(&self) -> Option<Outcome> {
+        let (lost, entries) = self.service.journal();
+        if !self.single || lost != 0 {
+            return None;
+        }
+        let last = entries.skip(self.journal_start).last()?;
+        if last.grant != self.grant?
+            || last.window != self.scope()?.window
+            || last.origin != AuthorityRoutedInputOrigin::Synthetic
+        {
+            return None;
+        }
+        match last.decision {
+            Decision::Finished { outcome, .. } if outcome != Outcome::Applied => Some(outcome),
+            _ => None,
+        }
+    }
+
     pub(super) fn finish(&mut self, change: Option<DisplayChange>) -> TrialResult {
         let window = self.scope().ok_or("missing window")?.window;
         let (lost, entries) = self.service.journal();

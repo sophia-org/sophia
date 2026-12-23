@@ -160,6 +160,21 @@ drag the receiving window must also select motion. In Xlib use
 application that handles drags on release alone can accept a click
 and still refuse a drag. A refusal cannot undo a delivered press.
 
+When input to a disposable X11 application fails, check the optional
+`driver_cancelled` field. For example, the command can exit 1 with
+
+```json
+{"error":"refused_or_unconfirmed","driver_cancelled":"not_targetable"}
+```
+
+The owner reports a [terminal cancellation](sophia-driver-files.md#result)
+for the current window and grant. The other possible values are
+`protected`, `epoch_changed`, `grant_ended`, `target_retired`, `expired`
+and `unavailable`. For `not_targetable`, check focus, event selection and
+grabs. The cause applies to one transition. Earlier events may have
+landed. Never replay the gesture automatically. Older kits, missing
+permissions and unconfirmed deliveries can give only the generic error.
+
 ### Checking an X11 build
 
 For a separate screenshot grant, use the same host-selected executable

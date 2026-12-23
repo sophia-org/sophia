@@ -107,6 +107,22 @@ def request_channel(console):
         yield requests
 
 
+class DriverCancelled(ValueError):
+    """A terminal window driver result on the private owner channel."""
+
+
+# Cancellation causes in sophia-driver-files.md. Never forward other console bytes.
+DRIVER_CAUSES = {
+    b"cancelled 1\n": "not_targetable",
+    b"cancelled 2\n": "protected",
+    b"cancelled 3\n": "epoch_changed",
+    b"cancelled 4\n": "grant_ended",
+    b"cancelled 5\n": "target_retired",
+    b"cancelled 6\n": "expired",
+    b"cancelled 7\n": "unavailable",
+}
+
+
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
            frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None, bridge=None,
            role=None, prior_grant=None, prior_keys=(), application=None):
@@ -264,7 +280,11 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
         if interactive:
             with request_channel(console) as requests, requests.makefile("rb") as results:
                 bridge.interact(requests, results)
-        if replies.readline(16) != (b"disconnected\n" if disconnect else b"stopped\n"):
+        end = replies.readline(16)
+        if (window and not native and bridge and bridge.mode == "input" and bridge.application
+                and end in DRIVER_CAUSES):
+            raise DriverCancelled(DRIVER_CAUSES[end])
+        if end != (b"disconnected\n" if disconnect else b"stopped\n"):
             raise ValueError("no stop confirmation")
         if bridge and not bridge.interactive:
             bridge.receive(replies)
@@ -625,6 +645,8 @@ exec /build/trial launch
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
                 process.wait()
+                if isinstance(error, DriverCancelled):
+                    raise
                 output.seek(0)
                 if not bridge:
                     print(output.read().decode(errors="replace"), file=sys.stderr)
