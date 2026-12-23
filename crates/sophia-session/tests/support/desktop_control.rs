@@ -454,3 +454,7 @@ fn stalled_reader(interruption: Interruption) {
     assert!(control.pump().is_err());
     assert!(!owner.seat.needs_notice());
 }
+
+#[cfg(any(feature = "remote-login", feature = "operator-trial"))]
+#[path = "operator_remote_view.rs"]
+mod remote_view;

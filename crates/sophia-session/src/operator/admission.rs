@@ -26,10 +26,12 @@ mod desktop;
 mod display;
 mod owner;
 mod presenter;
-#[cfg(feature = "operator-trial")]
+#[cfg(any(feature = "operator-trial", feature = "remote-login"))]
 pub mod remote;
 mod window;
 pub use binding::*;
+#[cfg(any(feature = "assistant-login", feature = "remote-login"))]
+pub use checkpoint::RelayProcess;
 #[cfg(feature = "operator-trial")]
 pub use checkpoint::enrollment;
 #[cfg(any(test, feature = "assistant-signer"))]
@@ -42,8 +44,8 @@ pub use checkpoint::{
 pub(crate) use checkpoint::{AssistantProgram, AssistantSelection};
 #[cfg(feature = "assistant-login")]
 pub use checkpoint::{
-    AssistantStartup, AssistantSupervisor, RelayProcess, run_assistant_action,
-    run_assistant_client, run_assistant_login,
+    AssistantStartup, AssistantSupervisor, run_assistant_action, run_assistant_client,
+    run_assistant_login,
 };
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;

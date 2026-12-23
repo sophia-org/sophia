@@ -1015,6 +1015,24 @@ The local decision and display are simulated. The test uses a public
 fixture response, a generated frame and a private X connection.
 It proves no fresh human decision or privacy on native displays.
 
+### Pinned remote view
+
+The protected relay stream case now runs the same
+[view](../../../crates/sophia-session/src/operator/admission/remote/view.rs)
+that the `remote-login` library builds. It binds the whole X destination
+set and checks the current projection before serving each turn. The
+first complete frame fixes the output, topology and window admissions.
+A changed layout on an old scene epoch ends the view even with new pixels.
+
+All 14 protected relay cases passed on crunch. The separate supervised
+holder test passed with the C and Rust peers in both orders and a
+confined frame reader. Six focused checks cover cached frames, routing,
+grabs, changed membership and release of a held button. See
+`~/.local/state/t331/t364-remote-login.L9CLf6Fb/` for `relay-view.log`
+and `paired-view.log`. The tests supply the keyboard, lock and display.
+They do not force initial X binding contention. There is still no
+personal login entry for this service.
+
 ## Native lock activity on crunch, 2026-12-23
 
 The [QEMU session lock](../../validation.md#session-lock-in-qemu)

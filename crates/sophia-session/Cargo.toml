@@ -106,6 +106,7 @@ sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features 
 
 [features]
 assistant-login = ["native-session"]
+remote-login = ["native-session"]
 assistant-signer = ["native-session", "dep:ssh-key", "dep:zeroize"]
 operator-trial = ["assistant-signer", "sophia-backend-live/test-support"]
 portal-transport = ["observer-transport", "sophia-portal/portal-transport"]

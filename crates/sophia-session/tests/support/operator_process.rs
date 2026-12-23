@@ -1,6 +1,8 @@
 //! Extra transports for the disposable operator and signer checks.
+#[cfg(feature = "operator-trial")]
+pub(super) use super::operator_launch::bounded;
+pub(super) use super::operator_launch::send_stream;
 use super::operator_launch::{self, WAIT, check_time};
-pub(super) use super::operator_launch::{bounded, send_stream};
 use crate::launch_authentication::{
     LaunchCoordinator, LaunchPolicy, Registration, WorkerAuthority,
 };

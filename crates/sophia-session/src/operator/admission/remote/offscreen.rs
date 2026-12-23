@@ -126,6 +126,20 @@ impl<'a> Attempt<'a> {
 }
 
 impl Offscreen<'_> {
+    /// An input view needs the locked X owner. A frame reader gets no ingress.
+    pub fn view(
+        &mut self,
+        windows: Option<(sophia_x_authority::XOffscreenWindows, u64)>,
+    ) -> io::Result<View> {
+        match (self.indicator.statement.policy.desktop_access, windows) {
+            (Some(DesktopAccess::Frames), None) => Ok(View::new(None)),
+            (Some(DesktopAccess::InputAndFrames), Some((owner, epoch))) => {
+                Ok(View::new(Some(self.take_windows(owner, epoch)?)))
+            }
+            _ => Err(denied()),
+        }
+    }
+
     /// Keep the one-shot ingress alive only for this authenticated holder.
     pub(crate) fn take_windows(
         &mut self,
@@ -153,6 +167,7 @@ impl Offscreen<'_> {
         self.attempt.deadline
     }
 
+    #[cfg(feature = "operator-trial")]
     pub(crate) fn relay_live(&self) -> bool {
         self.attempt.peer.live(&self.attempt.owner.seat.ingress)
     }

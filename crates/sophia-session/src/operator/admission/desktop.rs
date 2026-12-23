@@ -252,8 +252,9 @@ impl DesktopControl {
         })
     }
 
-    /// Bind the installed trial before processing either stream.
-    #[cfg(feature = "operator-trial")]
+    /// Bind every destination before processing either stream. Any refusal
+    /// binds none of them. Only `WouldBlock` may be tried again.
+    #[cfg(any(feature = "operator-trial", feature = "remote-login"))]
     pub(crate) fn bind_x(
         &mut self,
         ingress: sophia_x_authority::XWindowIngress,
@@ -265,7 +266,10 @@ impl DesktopControl {
         let mut outputs = Vec::with_capacity(targets.len());
         for target in targets {
             let out = crate::live_session::window_driver::x_output(*target, ingress.clone())
-                .map_err(|_| denied())?;
+                .map_err(|e| match e {
+                    sophia_9p::Errno::EAGAIN => io::ErrorKind::WouldBlock.into(),
+                    _ => denied(),
+                })?;
             outputs.push((*target, wrap(out)));
         }
         self.mailbox.bind(outputs).map_err(|_| denied())

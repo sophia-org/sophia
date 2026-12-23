@@ -6,9 +6,9 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
-#[cfg(feature = "assistant-login")]
+#[cfg(any(feature = "assistant-login", feature = "remote-login"))]
 mod service;
-#[cfg(feature = "assistant-login")]
+#[cfg(any(feature = "assistant-login", feature = "remote-login"))]
 pub use service::RelayProcess;
 
 /// The trusted launcher supplies both pins and keeps its child unreaped

@@ -17,6 +17,8 @@ mod dependent;
 use dependent::Dependent;
 mod offscreen;
 pub use offscreen::Offscreen;
+mod view;
+pub use view::View;
 
 /// Fresh owner observations, never a cached coverage log or a relay assertion.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -81,6 +83,7 @@ impl<'a> Review<'a> {
 /// Keep one seat exclusively across owner-loop turns. A short-lived
 /// caller can instead lend its existing seat for the entire attempt.
 pub(crate) enum Seat<'a> {
+    #[cfg(feature = "operator-trial")]
     Owned(Box<AuthenticatedSeat>),
     Borrowed(&'a mut AuthenticatedSeat),
 }
@@ -90,6 +93,7 @@ impl std::ops::Deref for Seat<'_> {
     fn deref(&self) -> &AuthenticatedSeat {
         match self {
             Self::Borrowed(s) => s,
+            #[cfg(feature = "operator-trial")]
             Self::Owned(s) => s,
         }
     }
@@ -99,6 +103,7 @@ impl std::ops::DerefMut for Seat<'_> {
     fn deref_mut(&mut self) -> &mut AuthenticatedSeat {
         match self {
             Self::Borrowed(s) => s,
+            #[cfg(feature = "operator-trial")]
             Self::Owned(s) => s,
         }
     }
@@ -405,6 +410,7 @@ pub enum Reply {
 }
 
 /// Read one response off the owner loop, on the challenged transport only.
+#[cfg(feature = "operator-trial")]
 pub(crate) fn read_verification(
     input: &mut impl io::Read,
     binding: &[u8; 32],

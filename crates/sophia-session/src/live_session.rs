@@ -12,7 +12,7 @@ mod native_owner_retirement;
 #[path = "../tests/support/operator_clipboard_policy.rs"]
 mod operator_clipboard_policy;
 mod operator_launch;
-#[cfg(feature = "operator-trial")]
+#[cfg(any(feature = "operator-trial", feature = "remote-login"))]
 pub(crate) use operator_launch::send_stream_with_flags;
 #[cfg(any(test, feature = "operator-trial"))]
 #[path = "../tests/support/operator_process.rs"]

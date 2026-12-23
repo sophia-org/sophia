@@ -56,16 +56,11 @@ pub(in crate::live_session) fn remote_peers(
     )
     .unwrap()
     .frame;
-    let (owner, epoch) = windows.unwrap();
-    let ingress = streams
-        .is_some()
-        .then(|| remote.take_windows(owner, epoch).unwrap());
+    let mut view = remote.view(windows.filter(|_| streams.is_some())).unwrap();
+    let cover = display.coverage();
     remote
-        .turn(lock, Some(display.coverage()), 5, |c| {
-            if let Some(ingress) = ingress {
-                c.bind_x(ingress, &[app.target, app.other], std::convert::identity)?;
-            }
-            c.publish(display.coverage().topology.get(), &desktop.head, &frame)
+        .turn(lock, Some(cover), 5, |c| {
+            view.turn(c, cover.topology, desktop.scene(), Some(&frame))
         })
         .unwrap();
     let Some(streams) = streams else {
@@ -75,7 +70,9 @@ pub(in crate::live_session) fn remote_peers(
         let mut tag = [0];
         loop {
             remote
-                .turn(lock, Some(display.coverage()), 5, op::DesktopControl::pump)
+                .turn(lock, Some(display.coverage()), 5, |c| {
+                    view.turn(c, cover.topology, desktop.scene(), None)
+                })
                 .unwrap();
             match wire.read(&mut tag) {
                 Ok(1) if tag == *b"R" => break,
@@ -118,7 +115,7 @@ pub(in crate::live_session) fn remote_peers(
         assert!(Instant::now() < deadline);
         if let Some((serial, outcome)) = remote
             .turn(lock, Some(display.coverage()), 5, |c| {
-                c.commit(&[desktop.scene()])
+                view.turn(c, cover.topology, desktop.scene(), None)
             })
             .unwrap()
         {

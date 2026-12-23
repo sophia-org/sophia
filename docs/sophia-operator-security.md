@@ -3077,9 +3077,12 @@ desktop identity to a public account.
 
 ### Remote verification while locked
 
-The [trial owner](../crates/sophia-session/src/operator/admission/remote.rs)
-requires the `operator-trial` feature and a disposable seat. Ordinary
-admission still rejects every request while locked. The launcher owns
+The [remote owner](../crates/sophia-session/src/operator/admission/remote.rs)
+requires a disposable seat. The installed trial uses `operator-trial`.
+The separate `remote-login` feature builds the library and protected
+relay handoff without the trial. Neither the default build nor
+`assistant-login` selects it. Ordinary admission still rejects every
+request while locked. The launcher owns
 the PAM account and a fresh private connection to a separate Factotum.
 The relay cannot choose the account, PAM service, permissions or lease.
 No listener or login path starts this trial.
@@ -3159,6 +3162,15 @@ Use only the separate offscreen application composition, matched
 projection and application routes. Never supply physical scanout,
 provider images, local input or lock prompts to this service. The
 trial relies on the owner for composition provenance.
+
+The [remote view](../crates/sophia-session/src/operator/admission/remote/view.rs)
+pins the topology, output and each confined window's admission on the
+first complete frame. Every committed window must appear exactly once,
+and all must share one namespace. Adding a dialog, retiring a window
+or changing an admission ends the view. A change in projection requires
+a new epoch and image. A repaint may keep the same projection. During
+initial X binding, temporary contention leaves both streams unserved
+until all destinations bind or the lease ends.
 
 The [locked composition](../crates/sophia-backend-live/src/production_visual_runtime/locked_offscreen.rs)
 requires the same activity line, lock, scanout owner, heads and one

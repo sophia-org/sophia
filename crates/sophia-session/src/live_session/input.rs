@@ -506,7 +506,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     )
 }
 
-#[cfg(any(test, feature = "operator-trial"))]
+#[cfg(any(test, feature = "operator-trial", feature = "remote-login"))]
 pub(crate) fn preempt_operator(
     operator: Option<&mut crate::operator::AuthenticatedSeat>,
     held: &mut std::collections::BTreeSet<(DeviceId, u32)>,
