@@ -234,6 +234,16 @@ impl LiveProductionVisualRuntime {
         }
     }
 
+    /// Whether the last production cycle or repaint framed a different focus.
+    ///
+    /// Focus can move after a cycle has composed, and no client owes a frame
+    /// for it. The owner runs one more cycle while this holds. That cycle
+    /// records the new focus, so the obligation ends with it. A focus that
+    /// changes no window's frame, such as a popup's, owes nothing.
+    pub fn focus_frame_owed(&self, focused_surface: Option<SurfaceId>) -> bool {
+        self.chrome_focus(focused_surface, &self.chrome_surfaces) != self.focused_surface
+    }
+
     /// Resolves a repaint's chrome focus and prepares its display list.
     ///
     /// `raised_surface` orders the stack; `focused_surface` is the focus. They

@@ -72,9 +72,14 @@
                     native_wait_only,
                 )
             });
-        let wm_only_cycle = initial_authority_batch.is_none()
+        // Focus moves after production has composed, here and in the native
+        // retirement service, and a quiet client never draws to show it.
+        let focus_frame_owed = runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.focus_frame_owed(focus.focused_surface(seat)));
+        let owner_only_cycle = initial_authority_batch.is_none()
             && pending_authority_batches.is_empty()
-            && pending_wm_update.is_some();
+            && (pending_wm_update.is_some() || focus_frame_owed);
         let output_topology_quarantined = active_output_topology_preparation.is_some();
         let authority_ingress = if session_quiescence
             .as_ref()
@@ -84,14 +89,15 @@
         } else {
             AuthorityIngressState::Open
         };
-        let coordinator_transaction = pending_wm_update
-            .as_ref()
-            .map(|update| update.commit.transaction)
-            .or_else(|| {
-                runtime.as_ref().and_then(|runtime| {
-                    runtime.released_surface_content_transaction()
-                })
-            });
+        let coordinator_transaction = coordinator_transaction(
+            pending_wm_update
+                .as_ref()
+                .map(|update| update.commit.transaction),
+            runtime
+                .as_ref()
+                .and_then(LiveProductionVisualRuntime::released_surface_content_transaction),
+            focus_frame_owed,
+        );
         let shell_feedback_due = shell_feedback_after_visit(
             shell_retirement_at_visit, runtime.as_ref().map(|r| r.shell_retirement_serial()),
         );
@@ -345,7 +351,7 @@
                     || runtime
                         .as_ref()
                         .is_some_and(LiveProductionVisualRuntime::has_released_surface_content);
-                if !has_engine_work && pending_wm_update.is_none() {
+                if !has_engine_work && pending_wm_update.is_none() && !focus_frame_owed {
                     for batch in &authority_run {
                         explicit_grab_queue.account(batch);
                     }
@@ -353,7 +359,7 @@
                 }
                 let mut removed_surfaces = Vec::new();
                 for batch in &authority_run {
-                    if !wm_only_cycle {
+                    if !owner_only_cycle {
                         last_authority_update = Instant::now();
                         metrics.batches = metrics.batches.saturating_add(1);
                         metrics.transactions = metrics.transactions.saturating_add(

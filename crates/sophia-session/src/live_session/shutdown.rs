@@ -18,6 +18,20 @@ pub(super) enum AuthorityWorkWait {
     Receive,
 }
 
+/// Names the cycle the owner runs when no client batch is waiting.
+///
+/// A focus-only cycle settles no transaction. Its batch is empty and has no
+/// client, so nothing commits or accounts the invalid identity.
+pub(super) fn coordinator_transaction(
+    wm_update: Option<sophia_protocol::TransactionId>,
+    released_content: Option<sophia_protocol::TransactionId>,
+    focus_frame_owed: bool,
+) -> Option<sophia_protocol::TransactionId> {
+    wm_update
+        .or(released_content)
+        .or(focus_frame_owed.then_some(sophia_protocol::TransactionId::INVALID))
+}
+
 /// Selects accepted work without polling the frontend or bypassing owner service.
 pub(super) fn take_authority_work(
     initial: &mut Option<AuthorityObservedTransactionBatch>,

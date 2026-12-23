@@ -172,8 +172,9 @@ use process_supervision::{
 };
 use proof_artifacts::{LiveClientStdoutCapture, LiveInputProofResult};
 use shutdown::{
-    AuthorityIngressState, AuthorityWorkWait, drain_queued_authority_batches,
-    observe_authority_ingress, stop_frontend_intake, take_authority_work,
+    AuthorityIngressState, AuthorityWorkWait, coordinator_transaction,
+    drain_queued_authority_batches, observe_authority_ingress, stop_frontend_intake,
+    take_authority_work,
 };
 use startup_readiness::{
     StartupHeadRequirement, StartupSurfacePresentationEvidence, all_startup_outputs_presented,

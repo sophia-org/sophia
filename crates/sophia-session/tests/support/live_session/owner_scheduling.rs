@@ -413,6 +413,37 @@ fn deferred_cpu_composition_retains_the_native_visual_owner() {
 }
 
 #[test]
+fn an_owed_focus_frame_takes_one_empty_cycle_behind_all_other_work() {
+    use crate::live_session::shutdown::{AuthorityWorkWait, take_authority_work};
+    use crate::live_session::{AuthorityIngressState, coordinator_transaction};
+
+    let [client, wm, released] = [1, 2, 3].map(TransactionId::from_raw);
+    assert_eq!(coordinator_transaction(Some(wm), Some(released), true), Some(wm));
+    assert_eq!(coordinator_transaction(None, Some(released), true), Some(released));
+
+    let mut initial = None;
+    let mut queued = std::collections::VecDeque::from([wm_update_coordinator_batch(client)]);
+    let mut take = |owed, service| {
+        take_authority_work(
+            &mut initial,
+            &mut queued,
+            coordinator_transaction(None, None, owed),
+            AuthorityIngressState::Open,
+            service,
+        )
+    };
+    // Client work keeps its place, and native service still goes first.
+    assert_eq!(take(true, false).unwrap().transaction, client);
+    assert_eq!(take(true, true).unwrap_err(), AuthorityWorkWait::Service);
+    let cycle = take(true, false).unwrap();
+    // Without a client, the explicit-grab queue does not account this identity.
+    assert!(cycle.client.is_none());
+    assert!(!crate::live_session::authority_batch_has_engine_work(&cycle));
+    // A quiet desktop goes back to waiting once the frame is no longer owed.
+    assert_eq!(take(false, false).unwrap_err(), AuthorityWorkWait::Receive);
+}
+
+#[test]
 fn a_repaint_that_cannot_run_does_not_take_the_turn_from_authority() {
     // The repaint yields to a pending layout epoch and to a topology
     // preparation, and neither refusal moves the pacer's deadline, so the
