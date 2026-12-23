@@ -77,17 +77,13 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 
 (B) 2026-12-17 Serve the cursor requests GTK and libXcursor send under RENDER 0.10 and XFIXES 6.0: CreateAnimCursor (a GTK3 busy cursor ends the process on origin/master), SetCursorName, AddTraps, HideCursor/ShowCursor, GetCursorImage and CursorNotify; real animation only as a separate, Session-agreed phase. +x11 @development id:t353 order:353 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t353)
 
-2026-12-17 Answer VidMode 2.2's read requests (GetAllModeLines, GetMonitor, ValidateModeLine, GetViewPort, GetDotClocks, gamma reads, GetPermissions read-only) and RandR GetScreenInfo, without any new write power. +candidate +x11 @development id:t354 order:354 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t354)
-
-2026-12-17 Answer XKB 1.0's indicator, ListComponents and GetKbdByName reads, and accept XKB writes only when they ask for the state that already holds; Bell stays t313. +candidate +x11 @development id:t355 order:355 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t355)
-
 2026-12-17 Serve XInput 2.1's XIWarpPointer, XISetFocus, XIAllowEvents, passive grabs (carrying their XI2 mask) and XIGetSelectedEvents through the core paths; answer the property and client-pointer requests locally and refuse hierarchy changes. +candidate +x11 @development id:t356 order:356 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t356)
-
-2026-12-17 Give SYNC 3.1 its error base and fence requests; build Await, AwaitFence and alarms only behind a client trace that sends them. +candidate +x11 @development id:t357 order:357 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t357)
 
 2026-12-20 Add Session-authorized per-output gamma control, discover DRM/KMS lookup tables and report effective ramps through read-only RandR. +candidate +x11 +display @planning id:t365 order:365 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t365)
 
 2026-12-20 Investigate unreliable HDMI reconnects on crunch and verify physical GPU grants, native retirement and visible recovery across output removal and return. +deferred +lom +topology @physical id:t366 order:366 [details](docs/notes/investigations/6173hq54-hdmi-can-stay-dark-after-reconnecting-a-monitor-on-crunch.md#t366)
+
+
 
 2026-12-23 Split the 11,000-line Session owner loop into phases that own their state instead of sharing bindings through include! and local macros. +candidate +cleanup @development id:t371 order:371 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t371)
 

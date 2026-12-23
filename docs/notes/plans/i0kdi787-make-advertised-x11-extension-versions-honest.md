@@ -36,6 +36,13 @@ The exit has two parts:
 [the compatibility matrix](../../x11-compatibility-matrix.md). Each task starts
 with that trace.
 
+On 2026-12-23 niltempus accepted the client trace rule as the completion
+criterion. The review of t354, t355 and t357 used the retained traces
+below and the Linux check at `50bb776f4`, including
+`decoder_refusals_follow_the_advertised_version_for_every_minor`.
+The remaining refusals are deliberate. A previously untraced client
+can still exit on an X error. Reopen the relevant request with its trace.
+
 **Ported code.** yserver's pure protocol code (encoders, parsers, constant
 tables) is ported under its MIT notice, following the font-handling precedent
 in `THIRD-PARTY-NOTICES.md`.
@@ -127,8 +134,8 @@ or stays the animated cursor's identity as it does now.
 
 **VidMode reads and RandR `GetScreenInfo`.**
 
-VidMode 2.2 serves only `GetModeLine` and `SetClientVersion`. The reads Mesa,
-SDL and Wine use also need answers:
+VidMode 2.2 initially served only `GetModeLine` and `SetClientVersion`.
+The plan considered the following reads for Mesa, SDL and Wine.
 
 - `GetAllModeLines`
 - `GetMonitor`
@@ -141,7 +148,7 @@ SDL and Wine use also need answers:
 
 Writes answer VidMode's `ClientNotLocal`.
 
-RandR `GetScreenInfo` (minor 5) answers:
+The original proposal for RandR `GetScreenInfo` (minor 5) had four fields.
 
 - one size: the root;
 - one rate: the primary output's;
@@ -160,14 +167,16 @@ Both requests are now served, and both clients exit 0 with
 `first_error=none`. `GetGamma` reports 1.0 on every channel, because Sophia
 applies no gamma.
 
-Not done:
+**t354 closed under the trace rule.** Commit `b37fbe04a` serves the
+two traced requests. Tests passed for gamma, root size and refresh rate.
+Two limits remain.
 
 - **The rate list goes to every client.** Recording each client's RandR
   version was not worth it yet: libXrandr negotiates 1.1 or later before
   `GetScreenInfo`, and both libXrandr and xcb size the list from nInfo. The
   encoder carries a `shortcut:` note.
-- **The other VidMode reads stay `BadImplementation`.** No installed client
-  sends them; SDL1 games, Wine and xvidtune are absent.
+- **The other listed VidMode reads stay `BadImplementation`.** No retained
+  trace sends them. The installation lacked SDL1 games, Wine and xvidtune.
 
 ### t355
 
@@ -210,18 +219,12 @@ through libX11 also failed. It now sends Xorg's four empty group maps.
 Result: x0vncserver logs `Using evdev codemap` and keeps running. Its log is
 `~/.local/state/sophia-x11-gaps/ws3-xkb/x0vncserver-own-log.txt`.
 
-Still open: `GetIndicatorState`, `GetNamedIndicator`, `ListComponents` and
-the setters. No client trace shows any of them.
-
-**XKB reads.**
-
-- `GetIndicatorState` and `GetNamedIndicator`.
-- `ListComponents`, answered with empty lists.
-- `GetKbdByName`, answered with the current keymap and never loading another.
-- The write requests are accepted only when they ask for the state that
-  already holds.
-
-`Bell` is t313.
+**t355 closed under the trace rule.** Commit `f96aa0bf3` serves the
+current map for the traced request. The libX11 reply test passed.
+`GetIndicatorState` also has a tested reply with no indicator lit.
+`GetNamedIndicator`, `ListComponents` and the unimplemented setters stay
+refused pending a trace. No keymap replacement is authorized.
+`Bell` belongs to t313.
 
 ### t356
 
@@ -292,8 +295,8 @@ These are answered locally:
 
 **SYNC 3.1.**
 
-Today SYNC has no error base, so an unknown counter answers BadWindow. The work
-is in three parts:
+Initially SYNC had no error base, so an unknown counter produced BadWindow.
+The proposal had three parts.
 
 - Allocate SYNC's error base, then add fence requests and `SetPriority` /
   `GetPriority`.
@@ -310,9 +313,10 @@ is in three parts:
 - `ChangeCounter` refuses an overflow with `BadValue`, as Xorg does. Before,
   it wrapped silently.
 
-Fences, priorities, `Await` and alarms still wait for a client trace.
-
-The second and third parts proceed only behind a client trace that sends them.
+**t357 closed under the trace rule.** Commit `0c04836d0` supplies the
+error base. The test for unknown counters and fences passed. SYNC
+`DestroyFence` already handles DRI3 fences. Other fence operations,
+priorities, `Await`, `AwaitFence` and alarms stay refused pending a trace.
 
 ## t365
 
