@@ -45,6 +45,15 @@ func hostKey(fd int, digest, device []byte) (ssh.Signer, error) {
 	return signer, nil
 }
 
+// Delegation exists only for admission.
+func known(header string) bool {
+	switch header {
+	case "SOPHRP01E", "SOPHRP01A", "SOPHRP02E", "SOPHRP02A", "SOPHRP03A":
+		return true
+	}
+	return false
+}
+
 func run() error {
 	fd, err := strconv.Atoi(os.Getenv("CONTROL"))
 	if err != nil || fd < 3 || len(os.Args) != 1 {
@@ -72,8 +81,7 @@ func run() error {
 	}
 	defer control.Close()
 	var profile [9 + 32 + 32]byte
-	if _, err := io.ReadFull(os.Stdin, profile[:]); err != nil ||
-		(string(profile[:8]) != "SOPHRP01" && string(profile[:8]) != "SOPHRP02") || (profile[8] != 'E' && profile[8] != 'A') {
+	if _, err := io.ReadFull(os.Stdin, profile[:]); err != nil || !known(string(profile[:9])) {
 		return refused
 	}
 	device := ed25519.PublicKey(profile[9:41])
@@ -88,7 +96,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return relay.Serve(control, host, device, profile[8] == 'A', true, string(profile[:8]) == "SOPHRP02")
+	version := string(profile[:8])
+	return relay.Serve(control, host, device, profile[8] == 'A', true, version != "SOPHRP01", version == "SOPHRP03")
 }
 
 func main() {

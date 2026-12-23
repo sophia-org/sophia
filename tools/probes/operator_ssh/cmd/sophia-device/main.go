@@ -72,7 +72,7 @@ func sign(file *os.File, enroll bool, digest, nonce [32]byte) ([]byte, error) {
 
 func (s selection) operate(key *os.File, signer ssh.Signer, conn, prompt *net.UnixConn) error {
 	var streams [2]*net.UnixConn
-	if !s.enroll {
+	if !s.enroll && s.agent == nil {
 		for fd := range streams {
 			local, err := relay.Conn(fd)
 			if err != nil {
@@ -111,6 +111,16 @@ func (s selection) operate(key *os.File, signer ssh.Signer, conn, prompt *net.Un
 		return err
 	}
 	c := decode(packet)
+	if s.agent != nil {
+		var launch [relay.DelegatedPreamble - relay.RegisteredPreamble]byte
+		if string(c.version[:]) != "SOPHRC03" {
+			return refused
+		}
+		if _, err = io.ReadFull(ch, launch[:]); err != nil {
+			return err
+		}
+		c.launch = binary.LittleEndian.Uint64(launch[:])
+	}
 	digest, err := s.binding(c, keyBytes, client.SessionID())
 	if err != nil {
 		return err
@@ -139,6 +149,12 @@ func (s selection) operate(key *os.File, signer ssh.Signer, conn, prompt *net.Un
 		return err
 	}
 	prompt.Close()
+	if s.agent != nil {
+		// Only Session knows whether the agent was admitted. Stay present
+		// until the connection ends and never report that as success.
+		client.Wait()
+		return refused
+	}
 	kinds, _ := relay.Streams(true)
 	done := make(chan struct{})
 	stop := sync.OnceFunc(func() { close(done) })
@@ -161,7 +177,10 @@ func run(args []string) error {
 	}
 	// enroll KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD
 	// admit  KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD LEASE_MS VERIFIER_FD
-	if !(len(args) == 6 && args[0] == "enroll" || len(args) == 8 && args[0] == "admit") {
+	// delegate KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD LEASE_MS VERIFIER_FD
+	//          AGENT AGENT_KEY APP NAMESPACE AUDIENCE
+	if !(len(args) == 6 && args[0] == "enroll" || len(args) == 8 && args[0] == "admit" ||
+		len(args) == 13 && args[0] == "delegate") {
 		return refused
 	}
 	s := selection{enroll: args[0] == "enroll"}
@@ -181,6 +200,11 @@ func run(args []string) error {
 	fd, err := strconv.Atoi(args[5])
 	if err != nil || fd < 3 {
 		return refused
+	}
+	if args[0] == "delegate" {
+		if s.agent, err = parseAgent(args[8:]); err != nil {
+			return err
+		}
 	}
 	var prompt *net.UnixConn
 	if !s.enroll {
