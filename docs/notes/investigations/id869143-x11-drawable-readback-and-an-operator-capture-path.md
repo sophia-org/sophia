@@ -214,6 +214,36 @@ background and exposure rules on engine configuration. Verify retained
 and exposed regions on shrink and growth. Preserve client presentation
 ownership during a resize.
 
+On crunch on 2026-12-23, `25cd8cd0a` applied bit gravity to the
+drawable and sent Expose after ConfigureNotify. Resizing alone
+publishes no frame. The next core draw merges damage and newly
+exposed background with the preserved part of the last presentation.
+A new client frame, unmap or destroy retires that work.
+
+The same Xlib client ran under Hagia `22323d2dc` with the tile layout
+on installed kit `E2LVHuji` and checkout `d05d22be9`. Opening and closing
+a second window changed the first from 1278 to 638 pixels wide and back,
+at height 718. Inspection over 9P confirmed the window count. On the
+installed kit both resizes lacked Expose. After a 5 by 5 draw all
+remaining pixels read black. On the checkout no pixel read black.
+NorthWest preserved 1,200 ink pixels, exposed nothing on shrink and
+exposed exactly the 640 by 718 strip on growth. Forget exposed the
+whole interior and retained no ink in either direction. The client
+did not paint in response to Expose.
+
+See `~/.local/state/t331/t370-forward.iLIcQMpu/resize/`,
+`resize-pair.sh`, `resize-pair.log` and `resize-check.log`. The
+comparison measured XGetImage and events in private software desktops.
+The installed kit refused capture under tile, for an undetermined
+reason. Composed pixels are checked by the X authority tests. The
+DMA-BUF check uses a descriptor. No physical GPU or display was used.
+
+A client that never draws after a NorthWest shrink can still time
+out. Background None leaves new pixels undefined. An old-size Present
+supersedes pending work too. When bit gravity moves pixels, children
+repainted from their drawables can lag a Present. Child win gravity
+and new exposures for children are separate work.
+
 ## Connections
 
 - [Portal contract](../../namespaces-and-portals.md#portal-contract): scoped,
