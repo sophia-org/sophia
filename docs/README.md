@@ -11,6 +11,9 @@ wins when prose disagrees.
 
 ## Orientation
 
+- [Agent development](agent-context.md#disposable-development) starts with
+  read-only 9P inspection and shows how to test a change on a disposable desktop.
+
 - [Choosing CPU pixels or GPU buffers](native-rendering-choice.md): app/user choice, hybrid renderers, current APIs and measurement.
 
 - [Native desktop capabilities](native-desktop-capabilities.md) maps current

@@ -1258,6 +1258,17 @@ discovered both focus actions and refused inspection without a grant.
 After atomic replacement, inspection saw two disposable surfaces with
 focus and the desktop stopped cleanly.
 
+To check this baseline before the [disposable development workflow](../../agent-context.md#disposable-development),
+verify the launcher, saved launcher, WM and all 19 kit files against the
+promotion records. The installed Sophia source revision was `475ace968`.
+
+```sh
+pins="$HOME/.local/state/t331/t364-promote.9ABDWvRX"
+sha256sum --quiet -c "$pins/launcher.sha256" &&
+  (cd "$HOME/.local/share/sophia-release.E2LVHuji" &&
+   sha256sum --quiet -c "$pins/installed.sha256")
+```
+
 The old kit remains at `~/.local/share/sophia-release.57xhNVY1`.
 To roll back this promotion, verify the launcher and old kit, then
 stage the saved copy beside the command for an atomic rename.

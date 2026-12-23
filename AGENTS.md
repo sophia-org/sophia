@@ -13,6 +13,14 @@ especially the boundaries: a protocol-neutral Engine, a blind window manager,
 one 9P core for every public role, both SDKs changed together and no direct
 edits to `vendor/`. This file adds what an agent needs beyond it.
 
+## Testing desktop behavior
+
+Start with the [agent development workflow](docs/agent-context.md#disposable-development).
+On crunch, `~/.local/bin/sophia-agent` drives a fresh disposable desktop
+over 9P. Check its grants first. It runs a pinned installation. To verify
+changes to Sophia, test a build from the working tree. Keep synthetic results
+separate from physical acceptance.
+
 ## Finding your way
 
 - New to Sophia? Start with [Building on Sophia](docs/building-on-sophia.md).

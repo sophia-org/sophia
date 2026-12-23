@@ -14,6 +14,55 @@ use `zk queue`. Read the task's scope and exit before acting. Read architectural
 contracts relevant to the change; the command below does not select them for you
 or override required instructions.
 
+## Disposable development
+
+Use `sophia-agent` for a desktop experiment without touching a live login.
+Run it on crunch, locally or over SSH. Each invocation creates a fresh
+desktop. Check the [installed build and its recorded hashes](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#current-resumption)
+before using it as a baseline. Editing the checkout leaves that build unchanged.
+
+**Start read-only.** From the checkout, check the source revision and
+launcher options, then ask for one inspection snapshot.
+
+```sh
+git rev-parse --short HEAD
+git status --short
+agent="$HOME/.local/bin/sophia-agent"
+"$agent" --help
+printf '%s\n' '{"op":"inspect"}' | "$agent" --allow inspect
+```
+
+Require exit 0, `desktop="disposable"`, `stopped=true` and a ready scene in
+`snapshot.snapshot`. That scene gives output geometry, surfaces and focus.
+If the launcher is absent, use the [private setup](sophia-operator-security.md#disposable-desktop-check)
+or continue with checkout tests. Keep host control and personal grants off.
+
+**Choose the check for the change.**
+
+| What changed | How to check it |
+| --- | --- |
+| Sophia itself | Run a focused test from this checkout. For a focus change, run the [desktop check](sophia-operator-security.md#disposable-desktop-check) without `--installed` to build from source. For other requests, follow its private kit recipe and run that kit's `disposable_agent.py`. Keep the shared launcher intact. |
+| WM behavior | Use [one WM session](sophia-operator-security.md#reusing-the-disposable-desktop). List the approved commands, inspect, invoke once if permitted, inspect again and stop. Compare focus and the independent X11 focus history. |
+| An X11 app | Build outside the desktop. Use [one trusted app](sophia-operator-security.md#inspecting-an-x11-application-before-acting) with synthetic data. Inspect its geometry, choose a local point, act and check the resulting pixels. Capture covers the whole disposable output. |
+| 9P scripts | Run `cargo-slot sophia cargo test --offline -p sophia-runtime --test scripting_clients` with private test services. The [Python and Go clients](../examples/scripting/README.md) use host sockets for event watches. The agent returns snapshots over JSON and keeps its granted streams private. |
+
+Use `--session` for steps that need the same desktop. For example, this
+checks one reviewed command against the installed WM catalog and reads
+focus without granting invocation. Choose a name supported by your WM.
+
+```sh
+printf '%s\n' '{"op":"commands"}' '{"op":"inspect"}' '{"op":"stop"}' |
+  "$agent" --session --allow commands --allow inspect --command focus-column-prev
+```
+
+Require both replies and a final `stopped=true` with exit 0. An interrupted
+action may already have taken effect. Never replay it automatically.
+Record the build, grants, observation and exit status. Keep images and raw
+input out of evidence. After an edit, rebuild the changed component and
+repeat the same steps with the same layout and test data on a fresh desktop.
+Synthetic input and software frames cannot establish physical behavior.
+Record any remaining human observation for release acceptance.
+
 ## Retrieve only the needed section
 
 Run from the Sophia checkout. The command reads local Markdown without a model,

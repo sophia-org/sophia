@@ -197,6 +197,10 @@ and compares snapshots before and after it.
 [Scripts in other languages](scripting.md#scripts-in-other-languages) explains
 what a reader can ask and why a later snapshot does not prove cause.
 
+For a disposable test without a desktop login, follow the
+[agent development workflow](agent-context.md#disposable-development).
+It covers WM commands, X11 application input and checking a build from source.
+
 `session { control "host-admin"; }` explicitly enables the startup-only listener;
 the default is disabled. The [administrative files](sophia-admin-files.md) support
 independent clients with one pending invocation per connection (up to eight
