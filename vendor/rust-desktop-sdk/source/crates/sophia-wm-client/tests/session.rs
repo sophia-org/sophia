@@ -158,6 +158,7 @@ enum PeerScenario {
     RevokeUncertain,
     ApplicationEvents,
     ProfileCompletions,
+    Status(&'static str),
 }
 fn fixture(
     event_first: bool,
@@ -223,6 +224,10 @@ fn fixture_scenario(
                     let newfid = u32::from_le_bytes(b[4..8].try_into().unwrap());
                     assert_eq!(u16::from_le_bytes(b[8..10].try_into().unwrap()), 1);
                     let name = String::from_utf8(b[12..].to_vec()).unwrap();
+                    if name == "status" && !matches!(fault, PeerScenario::Status(_)) {
+                        peer.write_all(&frame(7, tag, &2u32.to_le_bytes())).unwrap();
+                        continue;
+                    }
                     if name == "transaction" {
                         if report.candidates > 0 {
                             assert!(report.acked >= 2, "walk before Submitted ACK");
@@ -245,7 +250,12 @@ fn fixture_scenario(
                         }
                     }
                     let mut body = qid(false);
-                    body.extend(if files[&fid] == "snapshot" { 7u32 } else { 0 }.to_le_bytes());
+                    let iounit: u32 = match files[&fid].as_str() {
+                        "snapshot" => 7,
+                        "status" => 5,
+                        _ => 0,
+                    };
+                    body.extend(iounit.to_le_bytes());
                     peer.write_all(&frame(13, tag, &body)).unwrap();
                 }
                 116 => {
@@ -283,6 +293,13 @@ fn fixture_scenario(
                                 value
                             }
                             "snapshot" => snapshot_bytes(snapshot),
+                            "status" => {
+                                assert!(count <= 5);
+                                let PeerScenario::Status(line) = fault else {
+                                    unreachable!()
+                                };
+                                line.as_bytes().to_vec()
+                            }
                             _ => panic!("unexpected read"),
                         };
                         let at = at as usize;
@@ -713,6 +730,107 @@ fn final_journal_bytes_preserve_custody_on_eof() {
     assert_eq!(s.custody(id), Some(Custody::Submitted));
     assert!(s.fd().is_none());
     peer.join().unwrap();
+}
+
+#[test]
+fn wm_status_leaves_the_cycle_and_ack_untouched() {
+    let line = "sophia-wm-status version=1 epoch=7 ceiling=128 selected=128 journal_records=1 journal_bytes=88\n";
+    let (mut s, peer) = fixture_scenario(true, false, false, 1, PeerScenario::Status(line));
+    let mut now = 10;
+    drive_until(&mut s, &mut now, |s| s.event().is_some() && s.acked() == 2);
+    s.request_status(now + 100_000).unwrap();
+    assert!(s.io_interest().unwrap().immediate);
+    assert_eq!(s.take_status(), None);
+    assert_eq!(
+        s.request_snapshot(now + 100_000),
+        Err(SessionError::SnapshotBusy)
+    );
+    drive_until(&mut s, &mut now, |s| s.wake_deadline().is_none());
+    assert!(s.event().is_some());
+    assert!(!s.obligations().snapshot_pending && !s.obligations().snapshot_ready);
+    assert!(s.snapshot_result().is_none());
+    assert_eq!(s.release_snapshot(), Err(SessionError::NotReady));
+    assert_eq!(
+        s.request_status(now + 100_000),
+        Err(SessionError::SnapshotBusy)
+    );
+    assert_eq!(
+        s.take_status(),
+        Some(Status::Available {
+            epoch: 7,
+            capability_ceiling: 128,
+            selected_capabilities: 128,
+            journal_records: 1,
+            journal_bytes: 88,
+        })
+    );
+    assert_eq!(s.take_status(), None);
+    s.request_snapshot(now + 100_000).unwrap();
+    assert_eq!(
+        s.request_status(now + 100_000),
+        Err(SessionError::SnapshotBusy)
+    );
+    drive_until(&mut s, &mut now, |s| s.snapshot_result().is_some());
+    s.release_snapshot().unwrap();
+    s.close();
+    assert_eq!(peer.join().unwrap().acked, 2);
+}
+
+#[test]
+fn old_server_without_status_stays_usable() {
+    let (mut s, peer) = fixture(true, false, false, 0);
+    let mut now = 10;
+    for _ in 0..18 {
+        s.request_status(now + 100_000).unwrap();
+        drive_until(&mut s, &mut now, |s| s.wake_deadline().is_none());
+        assert_eq!(s.take_status(), Some(Status::Unsupported));
+        assert_eq!(s.state(), SessionState::Ready);
+    }
+    s.close();
+    peer.join().unwrap();
+}
+
+#[test]
+fn status_rejects_mismatches_and_bad_counts() {
+    macro_rules! counts {
+        ($tail:literal) => {
+            concat!(
+                "sophia-wm-status version=1 epoch=7 ceiling=128 selected=128 journal_records=",
+                $tail
+            )
+        };
+    }
+    for line in [
+        "sophia-wm-status version=1 epoch=8 ceiling=128 selected=128 journal_records=0 journal_bytes=0\n",
+        "sophia-wm-status version=1 epoch=7 ceiling=129 selected=128 journal_records=0 journal_bytes=0\n",
+        "sophia-wm-status version=1 epoch=7 ceiling=128 selected=0 journal_records=0 journal_bytes=0\n",
+        counts!("01 journal_bytes=40\n"),
+        counts!("0 journal_bytes=1\n"),
+        counts!("1 journal_bytes=31\n"),
+        counts!("65 journal_bytes=9000\n"),
+        counts!("1 journal_bytes=1048577\n"),
+        counts!("1 journal_bytes=40"),
+        counts!("1 journal_bytes=40\nextra"),
+        counts!("18446744073709551616 journal_bytes=0\n"),
+        counts!(
+            "0 journal_bytes=0\n..............................................................................................."
+        ),
+    ] {
+        let (mut s, peer) = fixture_scenario(true, false, false, 0, PeerScenario::Status(line));
+        let mut now = 10;
+        s.request_status(now + 100_000).unwrap();
+        loop {
+            now += 1;
+            if s.dispatch(now, 65536).is_err() {
+                break;
+            }
+            assert!(now < 100_000 && s.take_status().is_none(), "{line:?}");
+            thread::yield_now();
+        }
+        assert_eq!(s.state(), SessionState::Failed);
+        assert!(s.take_status().is_none());
+        peer.join().unwrap();
+    }
 }
 
 #[test]

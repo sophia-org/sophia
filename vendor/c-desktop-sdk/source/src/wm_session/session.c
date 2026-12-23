@@ -161,9 +161,9 @@ int sophia_ws_obligations(const struct sophia_ws *s,
     v.deadline_ms = deadline(s);
     v.retry_at_ms = earlier(s->retry_at, s->object_retry_at);
     v.event_pending = s->event_ready;
-    v.snapshot_pending =
+    v.snapshot_pending = !s->reading_status &&
         s->object_stage > WS_OBJECT_IDLE && s->object_stage < WS_OBJECT_READY;
-    v.snapshot_ready = s->object_stage == WS_OBJECT_READY;
+    v.snapshot_ready = !s->reading_status && s->object_stage == WS_OBJECT_READY;
     v.waiting_for_ack =
         s->tx_stage == WS_TX_WALK && s->acked < s->submitted_sequence;
   }

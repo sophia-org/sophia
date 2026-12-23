@@ -231,6 +231,75 @@ static void snapshot_and_cause(struct wm_rig *r,
 static void snapshot_and_cycle(struct wm_rig *r) {
   snapshot_and_value(r, 0, NULL, 0);
 }
+static void status_shares_the_fetch_slot_without_consuming_a_cycle(void) {
+  struct wm_rig *r = wr_new();
+  struct sophia_ws_status result;
+  struct sophia_ws_obligations o;
+  const struct sophia_wf_record *snapshot;
+  unsigned i;
+  wr_ready(r);
+  for (i = 0; i < 18; ++i) {
+    assert(!sophia_ws_request_status(r->session, r->now + 500));
+    steps(r, 5);
+    assert(!sophia_ws_take_status(r->session, &result) && !result.available);
+  }
+  snapshot_and_cycle(r);
+  steps(r, 4);
+  r->peer.status = "sophia-wm-status version=1 epoch=41 ceiling=8388607 "
+                   "selected=8388607 journal_records=1 journal_bytes=88\n";
+  assert(!sophia_ws_request_status(r->session, r->now + 500));
+  assert(!sophia_ws_timeout(r->session, r->now));
+  assert(sophia_ws_take_status(r->session, &result) == SOPHIA_9P_AGAIN);
+  assert(sophia_ws_snapshot(r->session, r->now + 500) == SOPHIA_9P_BUSY);
+  steps(r, 80);
+  assert(!sophia_ws_obligations(r->session, &o));
+  assert(o.event_pending && !o.snapshot_pending && !o.snapshot_ready);
+  assert(sophia_ws_snapshot_result(r->session, &snapshot) == SOPHIA_9P_AGAIN);
+  assert(sophia_ws_snapshot_release(r->session) == SOPHIA_9P_ARGUMENT);
+  assert(sophia_ws_request_status(r->session, r->now + 500) == SOPHIA_9P_BUSY);
+  assert(!sophia_ws_take_status(r->session, &result));
+  assert(result.available && result.epoch == WP_EPOCH &&
+         result.capability_ceiling == WP_CAPS && result.selected_capabilities == WP_CAPS &&
+         result.journal_records == 1 && result.journal_bytes == 88);
+  assert(r->peer.status_clunks == 1 && r->peer.acked == 2);
+  assert(sophia_ws_take_status(r->session, &result) == SOPHIA_9P_AGAIN);
+  assert(!sophia_ws_snapshot(r->session, r->now + 500));
+  assert(sophia_ws_request_status(r->session, r->now + 500) == SOPHIA_9P_BUSY);
+  steps(r, 12);
+  assert(!sophia_ws_snapshot_result(r->session, &snapshot));
+  assert(!sophia_ws_snapshot_release(r->session));
+  wr_drop(r);
+}
+
+static void status_rejects_mismatches_and_bad_counts(void) {
+#define LINE "sophia-wm-status version=1 epoch=41 ceiling=8388607 selected=8388607 journal_records="
+  static const char *const bad[] = {
+      LINE "01 journal_bytes=40\n", LINE "0 journal_bytes=1\n",
+      LINE "1 journal_bytes=31\n", LINE "65 journal_bytes=9000\n",
+      LINE "1 journal_bytes=1048577\n", LINE "1 journal_bytes=40",
+      LINE "1 journal_bytes=40\nextra", LINE "18446744073709551616 journal_bytes=0\n",
+      LINE "0 journal_bytes=0\n" LINE "0 journal_bytes=0\n"};
+  size_t i;
+  for (i = 0; i < sizeof bad / sizeof *bad + 3; ++i) {
+    struct wm_rig *r = wr_new();
+    struct sophia_ws_status result;
+    char wrong[] = LINE "0 journal_bytes=0\n";
+    wr_ready(r);
+    if (i < 3) {
+      const char *field = i == 0 ? "epoch=" : i == 1 ? "ceiling=" : "selected=";
+      strstr(wrong, field)[strlen(field)] = '1';
+      r->peer.status = wrong;
+    } else
+      r->peer.status = bad[i - 3];
+    assert(!sophia_ws_request_status(r->session, r->now + 500));
+    terminal(r);
+    assert(sophia_ws_state(r->session) == SOPHIA_WS_FAILED);
+    assert(sophia_ws_take_status(r->session, &result) == SOPHIA_9P_INVALID);
+    wr_drop(r);
+  }
+#undef LINE
+}
+
 static void snapshot_is_complete_bound_and_pin_released(void) {
   struct wm_rig *r = wr_new();
   const struct sophia_wf_record *snapshot, *again;
@@ -843,6 +912,8 @@ int main(void) {
     RUN(invalid_events_stop_custody_scan);
     RUN(short_submit_and_final_read_preserve_observed_custody);
     RUN(snapshot_is_complete_bound_and_pin_released);
+    RUN(status_shares_the_fetch_slot_without_consuming_a_cycle);
+    RUN(status_rejects_mismatches_and_bad_counts);
     RUN(mismatched_snapshot_refuses);
     RUN(idle_partial_and_clock_deadlines);
     RUN(complete_held_event_outlives_assembly_deadline);

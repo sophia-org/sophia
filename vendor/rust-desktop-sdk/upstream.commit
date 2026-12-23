@@ -1,14 +1,14 @@
-tree 4f97f5bcb4866ad53c7d6b749ee5bd2822505ac5
-parent 66b5fe4449409c3a3efc6e466b6ccff878828136
-author Mason Green <mason@greenm01.net> 1797982333 -0500
-committer Mason Green <mason@greenm01.net> 1797982333 -0500
+tree 1a27ecdd5faf01a7f4da834f5af7229e996370b8
+parent 90266cb217c05117dfc027ffb71f465ca5971365
+author Mason Green <mason@greenm01.net> 1798028361 -0500
+committer Mason Green <mason@greenm01.net> 1798028361 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaysIfRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGI2IgD9EhSXWZ64Pi2oIMoJEiPK
- dpySe5O0on/amvqp5tF+v1UBAOuuAT+OJwDybdBXJ+dRNtGAH2iiO1yGuFQ9uRaQ
- yMUL
- =zklT
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayu8SRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJPMgD8CXYzIBf9mVcE961HOaup
+ nL435jwZWsdwYarhmIlmdP8BAI7R6Jww9e47jA8js+sqYjLcOxlQn4LJ2A2E9hV4
+ tvcC
+ =ayG3
  -----END PGP SIGNATURE-----
 
-Read and verify the optional 9P admin API descriptor (t257)
+Read and verify optional status on the admitted WM connection (t257)

@@ -1,9 +1,9 @@
 # WM API parity
 
-Revision 7, 2026-10-17. Source audit: C `60d4dcc`,
-`src/sophia_wm_session.h`, and Rust `528b855`, `sophia-wm-client`.
+Revision 8, 2026-12-23. This extends the October 17 audit of C
+`60d4dcc` and Rust `528b855` with optional status reads on the WM session.
 The pinned API-1 file contract has SHA-256
-`0476cbf5965061dfc57aef8d26c1ee338182ea6535f4f8b53d2520b79ebc2c9a`.
+`c6e86bb0de86a69452aa42993b50e41a807b7a02262160e7b914f4b24c706db1`.
 The operation map describes current APIs; qualification paragraphs below retain
 the revisions and scope of their original runs.
 
@@ -13,6 +13,7 @@ the revisions and scope of their original runs.
 | `open_fd` | `Connecting::direct` | One deadline across nonblocking version, file startup and negotiation. Supplied admission only; no authentication fallback. `tests/connecting.rs`, `tests/session.rs`. |
 | `open_attached` | `Connecting::attached` | Exact quiescent sole root; no reset/reattach. `tests/startup.rs` tests valid handoff and rejects wrong roots, unfinished work and inadequate capacity. |
 | `state`, `epoch`, `capabilities`, `limits` | Same-named `Session` and `Connecting` getters | Ready means capability negotiation, not profile activation. Startup metadata is absent until validated; remote errors and terminal state survive explicit close. |
+| `request_status`, `take_status` | `Session::request_status`, `Session::take_status` | One read on the admitted connection shares the snapshot slot. Both validate the negotiation and journal counts. Only ENOENT on walk means unsupported. |
 | `poll_fd`, `poll_events`, `timeout` | `fd`, `io_interest`, `wake_deadline` | Borrowed descriptor is monitoring-only. Recompute after API calls; immediate work precedes sleep. Connecting includes negotiation retry wakes. |
 | `dispatch` | `dispatch(now, byte_budget)` | Caller monotonic milliseconds; shared per-call I/O budget. Rust allows zero-byte buffered work, whereas C refuses zero budget. Neither performs socket I/O at zero budget. |
 | `obligations` | `Session::obligations`, `Connecting::obligations` | Consumed/acked/submitted watermarks, deadlines, retries, event/snapshot readiness and ACK barrier. Terminal sessions retain watermarks and clear pending flags. |

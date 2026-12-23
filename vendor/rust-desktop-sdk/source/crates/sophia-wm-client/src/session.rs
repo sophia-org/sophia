@@ -206,6 +206,29 @@ impl Session {
         }
         self.snapshot.release()
     }
+    /// Read the admitted WM's status after negotiation. A request or an
+    /// untaken result occupies the snapshot slot until `take_status`.
+    pub fn request_status(&mut self, deadline: u64) -> Result<(), SessionError> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.state != SessionState::Ready {
+            return Err(SessionError::NotReady);
+        }
+        self.snapshot.request_status(
+            self.epoch,
+            self.limits.capability_ceiling,
+            self.journal.selected().ok_or(SessionError::NotReady)?,
+            self.now,
+            deadline,
+        )?;
+        self.dirty = true;
+        Ok(())
+    }
+    /// Poll after dispatch. A missing file returns `Some(Status::Unsupported)`.
+    pub fn take_status(&mut self) -> Option<crate::Status> {
+        self.snapshot.take_status()
+    }
     pub fn submit(&mut self, candidate: &Candidate, deadline: u64) -> Result<u64, SessionError> {
         if let Some(error) = &self.error {
             return Err(error.clone());

@@ -1,5 +1,16 @@
 # WM protocol and session
 
+To check journal usage once the session is ready, call
+`Session::request_status` with an absolute deadline. Continue normal
+dispatch and call `Session::take_status` after each turn. It returns
+`None` while pending. If an older server lacks the file, the result is
+`Some(Status::Unsupported)`. A malformed line or a disagreement with the negotiated epoch
+or capabilities ends the session.
+
+Taking the result frees the shared snapshot slot. A status read uses the
+existing connection and leaves the event and acknowledgement cursors alone.
+Request it again for a fresh count.
+
 The WM protocol crate includes negotiation, profile handoff, snapshots,
 configuration, projection, Cycle events and outcome records. Its schema and
 golden corpus match the C SDK's pinned contract. Encoding a valid record does

@@ -1,5 +1,11 @@
 # Extraction and contract provenance
 
+## WM status, 2026-12-23
+
+Sophia `a212e57ccea460e27c77707a165b792d0cb58ea2` supplies
+`spec/sophia-wm-files.md`, including the optional read-only `status` file.
+The binary schema is unchanged. See `spec/SHA256SUMS` for the exact bytes.
+
 ## Administrative API discovery, 2026-12-22
 
 Sophia `0ee247aa5b6159cc5cc331e05213eaa828b74875` supplies

@@ -67,6 +67,20 @@ int main(void) {
     } while (sophia_ws_state(wm) != SOPHIA_WS_READY || obligations.deadline_ms);
     assert(sophia_ws_epoch(wm) == 9);
     assert(sophia_ws_capabilities(wm) == SOPHIA_WF_CAP_CONFIGURATION);
+    {
+        struct sophia_ws_status status;
+        int result;
+        assert(!sophia_ws_request_status(wm, deadline));
+        while ((result = sophia_ws_take_status(wm, &status)) == SOPHIA_9P_AGAIN) {
+            struct pollfd pfd = {fd, sophia_ws_poll_events(wm), 0};
+            assert(now_ms() < deadline);
+            assert(poll(&pfd, 1, 1) >= 0);
+            assert(!sophia_ws_dispatch(wm, pfd.revents, 65536, now_ms()));
+        }
+        assert(!result && status.available && status.epoch == 9);
+        assert(status.selected_capabilities == SOPHIA_WF_CAP_CONFIGURATION);
+        assert(!status.journal_records && !status.journal_bytes);
+    }
     report = fopen(report_path, "w");
     assert(report);
     assert(fputs("authenticated-and-negotiated", report) >= 0);

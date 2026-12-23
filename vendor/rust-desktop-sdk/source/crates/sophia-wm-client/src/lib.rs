@@ -12,6 +12,7 @@ pub use sophia_wm_protocol as protocol;
 pub mod journal;
 mod session;
 mod snapshot;
+pub use snapshot::Status;
 /// Startup implementation used by the developing session driver. Not a
 /// negotiated WM session or a stable application entrypoint yet.
 #[doc(hidden)]

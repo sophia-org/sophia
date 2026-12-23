@@ -20,7 +20,8 @@ enum {
   WP_TX,
   WP_SUBMIT,
   WP_ACK,
-  WP_SNAPSHOT
+  WP_SNAPSHOT,
+  WP_STATUS
 };
 struct wm_peer {
   int fd;
@@ -38,6 +39,8 @@ struct wm_peer {
   unsigned submit_silent, custody_on_error, event_first, error_once;
   unsigned bad_event_before, wrong_epoch, wrong_kind, close_after;
   const char *api; /* Served `api` bytes; null serves the current contract. */
+  const char *status; /* Null simulates a server without this file. */
+  unsigned status_clunks;
 };
 static unsigned wm_attached_mode;
 struct wm_rig {
@@ -154,7 +157,7 @@ static inline void wp_submitted(struct wm_peer *p, uint64_t id, uint16_t kind) {
 }
 static inline unsigned wp_name(const uint8_t *name, size_t n) {
   static const char *const names[] = {
-      "api", "limits", "events", "transaction", "submit", "ack", "snapshot"};
+      "api", "limits", "events", "transaction", "submit", "ack", "snapshot", "status"};
   size_t i;
   for (i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
     if (strlen(names[i]) == n && !memcmp(name, names[i], n))
@@ -187,6 +190,10 @@ static inline void wp_request(struct wm_peer *p, const uint8_t *message) {
     unsigned file;
     assert(p->files[fid] == WP_ROOT && target < 256 && wp_get(q + 8, 2) == 1);
     file = wp_name(q + 12, (size_t)wp_get(q + 10, 2));
+    if (file == WP_STATUS && !p->status) {
+      wp_error(p, tag, 2);
+      return;
+    }
     p->files[target] = file;
     wp_put(b, 1, 2);
     wp_put(b + 7, file, 8);
@@ -225,6 +232,9 @@ static inline void wp_request(struct wm_peer *p, const uint8_t *message) {
               p->api ? strlen(p->api) : sizeof(api) - 1, offset, count);
     else if (file == WP_LIMITS)
       wp_data(p, tag, p->limits, sizeof(p->limits), offset, count);
+    else if (file == WP_STATUS)
+      wp_data(p, tag, (const uint8_t *)p->status, strlen(p->status),
+              offset, count < 5 ? count : 5);
     else if (file == WP_SNAPSHOT) {
       if (p->object_chunk && count > p->object_chunk)
         count = p->object_chunk;
@@ -296,6 +306,8 @@ static inline void wp_request(struct wm_peer *p, const uint8_t *message) {
       }
     }
   } else if (type == 120) {
+    if (p->files[fid] == WP_STATUS)
+      ++p->status_clunks;
     if (p->files[fid] == WP_SNAPSHOT) {
       assert(p->pins == 1);
       --p->pins;

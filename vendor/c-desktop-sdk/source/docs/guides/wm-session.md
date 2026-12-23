@@ -1,5 +1,16 @@
 # WM codec and session
 
+To check journal usage once the session is ready, call
+`sophia_ws_request_status` with an absolute deadline. Continue normal
+dispatch and call `sophia_ws_take_status` after each turn. It returns
+`SOPHIA_9P_AGAIN` while pending. If an older server lacks the file, the result is
+`available == 0`. A malformed line or a disagreement with the negotiated epoch
+or capabilities ends the session.
+
+Taking the result frees the shared snapshot slot. A status read uses the
+existing connection and leaves the event and acknowledgement cursors alone.
+Request it again for a fresh count.
+
 The WM file codec (`sophia_wm_files.h`) covers API-1 envelopes, typed scalar
 bodies, cycle causes, complete section bounds and negotiated section disclosure.
 `sophia_wm_records.h` supplies all 23 neutral fixed row codecs without socket

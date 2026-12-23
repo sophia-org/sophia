@@ -57,6 +57,8 @@ struct sophia_ws {
   uint32_t retry_delay;
   enum ws_tx_stage tx_stage;
   enum ws_object_stage object_stage;
+  uint8_t reading_status;
+  struct sophia_ws_status status;
   uint64_t object_deadline, object_retry_at, object_transaction, object_scene;
   uint32_t object_retry_delay;
   uint8_t *tx, *journal, *object;

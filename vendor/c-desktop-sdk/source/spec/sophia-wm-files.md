@@ -137,6 +137,7 @@ mutations refuse; `Tread` on the root remains `EISDIR`.
 | `transaction` | read/write | One bounded candidate buffer owned by its open fid |
 | `submit` | write | Explicit submission of that buffer's epoch, submission ID and exact length |
 | `ack` | write | Acknowledgement of a complete event sequence number |
+| `status` | read | Immutable text snapshot of this attachment's capabilities and retained event counts |
 
 Opening `snapshot` with no complete snapshot available returns `EAGAIN`.
 The API line includes its final newline. Clients requiring this release refuse
@@ -156,6 +157,33 @@ never aliases the old pin to the new scene. At most the current scene and one
 older pinned scene coexist, each bounded to 1 MiB. The client checks the opened
 object identity against the event before consuming it.
 Opening/reading files never creates windows, scenes or transactions.
+
+### Status
+
+An admitted WM can open `status` before or after negotiation. It is the
+last directory entry. Older servers may return `ENOENT` on walk. The
+`api` line and binary files are unchanged. Do not attach a second client
+for monitoring. A separately admitted [observer](sophia-wm-inspection.md)
+uses its own export.
+
+Each open pins one ASCII line of at most 160 bytes, including the final LF.
+Fields have exactly this order and one space between them.
+
+```text
+sophia-wm-status version=1 epoch=9 ceiling=3 selected=none journal_records=0 journal_bytes=0
+```
+
+Numbers are unsigned decimal without leading zeros. `epoch` is the nonzero
+connection epoch. `ceiling` is the capability mask from Limits. `selected`
+is `none` until binding, then the selected mask, which may be zero. All
+three numbers fit in u64. Selection says nothing about profile activation.
+`journal_records` and `journal_bytes` count unacknowledged events and their
+complete encoded bytes, including headers. The journal limits apply.
+
+Reopen to refresh. The unopened file reports size zero. An open fid reports
+the pinned length and reads return EOF at or past it. Reading neither
+consumes an event nor pins the scene or journal. Revocation fences open
+status fids in the same way as other WM files.
 
 ## Candidate assembly and submission
 

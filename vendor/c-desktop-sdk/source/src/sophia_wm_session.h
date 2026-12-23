@@ -108,5 +108,17 @@ int sophia_ws_snapshot(struct sophia_ws *, uint64_t deadline_ms);
 int sophia_ws_snapshot_result(struct sophia_ws *,
                               const struct sophia_wf_record **);
 int sophia_ws_snapshot_release(struct sophia_ws *);
+
+/* Optional status on this Ready session. Shares the snapshot slot, including
+ * an untaken result. Dispatch normally. take returns AGAIN until complete,
+ * then copies the result and frees the slot. A missing file gives available=0.
+ * A malformed or mismatched line ends the session. No automatic request. */
+struct sophia_ws_status {
+  uint64_t epoch, capability_ceiling, selected_capabilities;
+  uint32_t journal_records, journal_bytes;
+  uint8_t available;
+};
+int sophia_ws_request_status(struct sophia_ws *, uint64_t deadline_ms);
+int sophia_ws_take_status(struct sophia_ws *, struct sophia_ws_status *);
 void sophia_ws_close(struct sophia_ws *);
 #endif
