@@ -1201,6 +1201,27 @@ result with a fresh observation and handle revocation without replay.
 Show that a read-only client cannot invoke it and that disconnecting a
 script leaves Session responsive.
 
+### First slice, 2026-12-23
+
+[Python and Go scripts](../../../examples/scripting/README.md) watch inspection
+events and run one permitted command. The
+[scripting guide](../../scripting.md#scripts-in-other-languages) lists the
+queries a reader can make. `crates/sophia-runtime/tests/scripting_clients.rs`
+runs both scripts against the real admin and inspection services. It covers
+one settled request, a session without the control grant, an unlisted command,
+a success word that its owner may not use, revocation without replay, lost
+history, and a paused or killed script. Two altered scripts must fail: one
+repeats its request, and one resumes after a gap without printing the `gap`
+record.
+
+The test is a stand-in for Session and the WM. Still open:
+
+- Run both scripts in one real headless Session with a WM. Show that it stays
+  responsive while a script is stuck or disconnects.
+- An outcome and an inspection event share no identity, so a script can report
+  what differs afterwards but not its cause. Decide whether to add one.
+- Specify bounded arguments before exposing commands with values.
+
 ## Connections
 
 - [Serve every public role from one 9P core](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)
