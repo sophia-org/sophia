@@ -714,8 +714,11 @@ establishes post-PAM startup for step 5. The
 [attended focus check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-focus-result-on-crunch-2026-12-23)
 confirmed a fresh request after expiry, enrollment and one visible
 focus change. A [later login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-withdrawal-result-on-crunch-2026-12-23)
-recorded two commands without an intervening withdrawal. Physical
-withdrawal remains unconfirmed. The [supervised withdrawal check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#supervised-withdrawal-on-crunch-2026-12-23)
+recorded two commands without an intervening withdrawal. In the
+[one-command login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#one-command-login-on-crunch-2026-12-23)
+the owner saw focus move left at logout. The status record went
+from `GrantEnded` to `End`. Physical withdrawal remains unconfirmed.
+The [supervised withdrawal check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#supervised-withdrawal-on-crunch-2026-12-23)
 requires fresh approval on restart. Use the qualified disposable
 sessions for agentic development. Keep steps 5–7 open for the
 [grouped seat checks](#remaining-release-acceptance) and protected

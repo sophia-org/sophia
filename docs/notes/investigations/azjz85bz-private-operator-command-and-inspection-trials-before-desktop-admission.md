@@ -31,11 +31,11 @@ recorded a second command with no intervening withdrawal. It cannot
 establish whether Pause reached Session. Keep physical withdrawal open.
 The [one-command limit](#one-command-in-the-attended-profile-on-crunch-2026-12-23)
 in `a303da8b1` passed offline. The [supervised withdrawal](#supervised-withdrawal-on-crunch-2026-12-23)
-also restored the need for approval after restart. At grouped acceptance, end the check
-after Pause and look for `Withdrawn` in the log. A refused second
-command proves only the limit. Leave the spent registration disabled.
-The [retirement check](#desktop-retirement-on-crunch-2026-12-23)
-ran against stand-ins only.
+also restored the need for approval after restart. The
+[one-command login](#one-command-login-on-crunch-2026-12-23) recorded
+indicator coverage and one command. The owner saw focus move at
+logout. The record ended without `Withdrawn`. Keep the spent
+registration offline and investigate timing before another visit.
 
 **Remote access.** The [relay handoff](#relay-handoff-on-crunch-2026-12-23)
 binds the report to the expected SSH relay process and the requested
@@ -934,6 +934,37 @@ See `verify-compile.log` for the first refusal, `installed.sh` and
 `installed.log` for the rebuilt kit, `verifier-loss.log` and `local.log`
 for the owner checks, and `sources.sha256`, `installed.sha256` and
 `SHA256SUMS` for the recorded inputs and results.
+
+## One-command login on crunch, 2026-12-23
+
+**Incomplete.** The one-use entry ran signed `774bb66be` in seat
+session 50. Its Sophia binary matched the private rehearsal
+(`54244cef`). Both reviews and the active indicator reported coverage
+on two heads. Session recorded `Enrolled`, then `Approved`,
+`IndicatorQueued`, `IndicatorPresented heads=2`, `Granted`,
+`CommandReceived` and `GrantEnded`. The observer saw `GrantEnded`
+before logout. The next and final record was `End`.
+
+The owner reported seeing focus move left when pressing Ctrl+Alt+Delete.
+The guide requires a visible move before the Pause step. The record
+does not establish when the move became visible, whether the indicator
+preceded it on both displays or whether a Pause press reached Session.
+The finished guide rejected the missing `Withdrawn`. No second attempt.
+
+The [retirement tool](#desktop-retirement-on-crunch-2026-12-23)
+preserved the previous installation under a root-only archive. The
+new installation has fresh directory identities. After logout the
+original greeter startup file matched its hash and inode, seat 0 was
+back at the ordinary tty7 greeter (52), and no trial process or pending
+startup swap remained. The everyday desktop release stayed unchanged.
+Do not reuse this one-shot kit.
+
+See `~/.local/state/t331/t364-visit.b4AG3c8C` on crunch. The package
+and preflight pins are in `package.log` and `preflight.sha256`.
+`after.log` records the status digest, stages and recovery.
+`columns.log` records a separate software check with one committed
+command and a right-to-left change in the 9P snapshot. That check
+cannot establish when either physical display showed the change.
 
 ## Attended preparation on crunch, 2026-12-23
 
