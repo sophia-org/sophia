@@ -3,6 +3,9 @@
 //! once the Present leaves, however it leaves, and never outlives it.
 use super::*;
 
+#[path = "declined_present.rs"]
+mod declined_present;
+
 const NEWER: Rect = Rect {
     x: 4,
     y: 0,
@@ -10,24 +13,25 @@ const NEWER: Rect = Rect {
     height: 16,
 };
 
-/// A committed window whose next Present is submitted, beside a quiet one.
-fn submitted_present() -> (PresentScene, TransactionId, LiveProductionNativeFrameId) {
-    let outputs = [outputs()[0]];
+/// Two committed windows on the first of these outputs, already laid out.
+fn settled_windows(outputs: &[HeadlessOutput]) -> PresentScene {
     let output = outputs[0].id;
     let mut scene = PresentScene {
-        runtime: LiveProductionVisualRuntime::new(&outputs, None).unwrap(),
+        runtime: LiveProductionVisualRuntime::new(outputs, None).unwrap(),
         scene: LiveProductionCpuScene::new(outputs[0].size),
-        target: MirroredTarget::new(&outputs),
+        target: MirroredTarget::new(outputs),
         output,
         application: SurfaceId::new(7, 1),
         previewed: SurfaceId::new(8, 1),
     };
     scene.target.track_retirements();
-    scene
-        .runtime
-        .outputs
-        .mark_native_initialized(output)
-        .unwrap();
+    for output in outputs {
+        scene
+            .runtime
+            .outputs
+            .mark_native_initialized(output.id)
+            .unwrap();
+    }
     for (surface, handle, x) in [(scene.application, 77, 0), (scene.previewed, 88, 40)] {
         let geometry = rect(x, 0, 16, 16);
         commit_cpu_surface(
@@ -41,6 +45,12 @@ fn submitted_present() -> (PresentScene, TransactionId, LiveProductionNativeFram
     }
     let settled = layout(&scene, &[]);
     scene.runtime.apply_presentation_layout(&settled, &[]);
+    scene
+}
+
+/// A committed window whose next Present is submitted, beside a quiet one.
+fn submitted_present() -> (PresentScene, TransactionId, LiveProductionNativeFrameId) {
+    let mut scene = settled_windows(&[outputs()[0]]);
     let (transaction, frame) = submit(&mut scene, 900);
     scene.runtime.retained_projection_pending = false;
     (scene, transaction, frame)

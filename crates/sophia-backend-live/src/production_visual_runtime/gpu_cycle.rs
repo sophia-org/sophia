@@ -64,10 +64,15 @@ impl LiveProductionVisualRuntime {
             &self.recent_cpu_buffer_updates,
         );
         retain_relevant_cpu_buffer_updates(scene, &mut updates, &self.cpu_buffer_residency);
-        self.focused_surface = self.chrome_focus(focused_surface, chrome_surfaces);
-        let _ = self.apply_presentation_layout(presentation_layout, geometry_routed_surfaces);
-        self.set_chrome_surfaces(chrome_surfaces);
-        self.set_indicator_publication(indicator_publication);
+        let focused_surface = self.chrome_focus(focused_surface, chrome_surfaces);
+        let focus_changed = self.focused_surface != focused_surface;
+        self.focused_surface = focused_surface;
+        let layout_changed =
+            self.apply_presentation_layout(presentation_layout, geometry_routed_surfaces);
+        let chrome_surfaces_changed = self.set_chrome_surfaces(chrome_surfaces);
+        let indicator_changed = self.set_indicator_publication(indicator_publication);
+        let visual_projection_changed =
+            focus_changed || layout_changed || chrome_surfaces_changed || indicator_changed;
         let committed_surfaces = self.committed_surfaces().to_vec();
         scene.apply_production_updates(updates)?;
         scene.reconcile_buffer_residency(&self.cpu_buffer_residency);
@@ -114,6 +119,8 @@ impl LiveProductionVisualRuntime {
         };
         let cpu_layers =
             scene.presentation_variant_layers(&committed_surfaces, &self.sampled_surface_order());
+        let native_frames_composed = native_frames.is_some();
+        let earlier_present = self.present_scheduler.in_flight_transaction();
         let tick = self.run_batch_on_target(
             &batch,
             presentation_layout,
@@ -150,6 +157,18 @@ impl LiveProductionVisualRuntime {
                 self.settle_unframed_software_presents_without_native()?;
             }
         }
+        // The change is recorded now, so no later cycle will see it. A Present
+        // may be parked or rejected, may draw only some outputs, or may wait
+        // behind one composed before the change. Native service repaints once
+        // the output is free.
+        if visual_projection_changed
+            && native_enabled
+            && !native_frames_composed
+            && !software_present_frame_required
+            && !self.present_drew_every_output_since(earlier_present)
+        {
+            self.retained_projection_pending = true;
+        }
         Ok((
             LiveProductionCpuSubmission {
                 tick,
@@ -165,5 +184,14 @@ impl LiveProductionVisualRuntime {
             committed_surfaces,
             cpu_progress,
         ))
+    }
+
+    /// Whether a Present admitted after `earlier` has a frame on every output.
+    fn present_drew_every_output_since(&self, earlier: Option<TransactionId>) -> bool {
+        self.present_scheduler.in_flight_transaction() != earlier
+            && self
+                .outputs
+                .logical_viewports()
+                .all(|(output, _)| self.present_scheduler.in_flight_frame(output).is_some())
     }
 }
