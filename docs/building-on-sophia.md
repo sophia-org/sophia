@@ -7,10 +7,9 @@ COSMIC. It tells you which component owns what, which protocol each piece
 speaks, and how the pieces fit together. Each section links to the document
 that owns the details. This one owns the shape.
 
-**Current interfaces and target:** WM and shell roles use admitted 9P2000.L
-files, with the same authority and lifetime boundaries described below. Their
-old socket transports are retired. Output-role migration and daily-driver
-qualification remain in progress. The accepted
+WM, shell and [output](sophia-output-files.md) roles use admitted 9P2000.L
+files. Each role has its own endpoint, permissions and lifetime. Daily-driver
+qualification remains in progress. The accepted
 [9P2000.L direction](sophia-9p-control-bus.md) also includes a planned application
 frontend alongside X11; that application frontend remains design work.
 
@@ -72,9 +71,9 @@ explicit lengths, epochs, identities, field widths and reserved bytes. A client
 can implement the published file contract in any language. The independent
 [C](https://github.com/sophia-org/sophia-desktop-sdk-c) and
 [Rust](https://github.com/sophia-org/sophia-desktop-sdk-rs) desktop SDKs provide
-clients and codecs; neither requires linking Sophia's implementation crates.
-The C SDK covers WM and shell files; the Rust SDK currently provides the shell
-client and generic 9P transport.
+clients and codecs without requiring Sophia's implementation crates.
+Both include a 9P client and sessions for the WM, shell, output and
+administration roles.
 
 Hagia and Narthex are separate Nim clients. Sophia's conformance gates also
 compile independent C peers and exercise them against its file exports,
@@ -84,8 +83,9 @@ retired with that transport.
 Start with the [WM file contract](sophia-wm-files.md) or
 [shell file contract](sophia-shell-files.md). The language-neutral schemas in
 `protocol/*.kdl` define the layouts and bounds. Shared row corpora and
-independent valid/malformed file tests check interoperability. Output, broker
-and control IPC retain separate contracts while their migrations proceed.
+independent valid/malformed file tests check interoperability. An admitted
+WM can read [`status`](sophia-wm-files.md#status) for its negotiated
+capabilities and retained event counts. Reopen the file for a fresh snapshot.
 
 ## Application Frontends And Shell Toolkits
 
@@ -182,9 +182,13 @@ routes commands to their responsible owner, and reports correlated outcomes.
 WM action semantics remain in the WM; shell behavior stays within the shell
 role. Neither client serves a scripting socket.
 
-The CLI and Linux session endpoint implement discovery, registered argument-free
-WM actions, confirmed WM restart, `reload-profile` and `logout`. Policy success follows Engine commit;
-restart success follows the intended replacement's first usable commit.
+On an authorized connection, `sophia msg api` reports the
+[administrative file version and modes](sophia-admin-files.md#discovery-records).
+Use `sophia msg commands` to discover which argument-free WM actions and
+session operations this caller can invoke, including whether `reload-profile`
+and `logout` are available. Policy success follows Engine commit. A WM restart
+succeeds after the replacement's first usable commit.
+
 `session { control "host-admin"; }` explicitly enables the startup-only listener;
 the default is disabled. The [administrative files](sophia-admin-files.md) support
 independent clients with one pending invocation per connection (up to eight
@@ -473,7 +477,13 @@ anybody:
   digest of every component into an archived record. Your desktop can adopt
   that machinery or ignore it; the protocols don't care.
 
-`docs/validation.md` owns the details.
+For an X11 application, the [disposable agent bridge](sophia-operator-security.md#disposable-agent-bridge)
+can inspect, interact with and capture a private test desktop. Input is
+synthetic. The optional `driver_cancelled` field gives the cause of a
+cancelled transition. An earlier press may have landed. Check the effect
+before issuing another gesture.
+
+See [Validation](validation.md) for the test catalog.
 
 ## SDK choice and API parity
 
@@ -482,9 +492,8 @@ language. Both are required to provide equivalent public desktop capabilities,
 including lifecycle, errors and recovery. Their naming and memory management
 can follow each language's conventions.
 
-Coverage does not yet match: Sophia's current C snapshot has WM and output
-clients that the Rust snapshot lacks, and a lock client where Rust has only
-the experimental codec. Neither has an administration client. Check the
+Both SDKs also include broker and portal clients. Their lock clients
+target a draft contract. Check the
 [SDK parity plan](notes/plans/9cd1ie0x-publish-independent-sophia-client-libraries.md#t333--match-the-c-and-rust-public-apis)
 and each release's declared coverage before choosing an interface.
 
@@ -492,7 +501,7 @@ and each release's declared coverage before choosing an interface.
 
 | You want to build | Read next | Copy from |
 | --- | --- | --- |
-| A window manager | `docs/sophia-wm-api.md`, `docs/sophia-wm-files.md` | the C desktop SDK WM files client, then Hagia |
+| A window manager | `docs/sophia-wm-api.md`, `docs/sophia-wm-files.md` | the C or Rust WM client, then Hagia |
 | A shell | `docs/sophia-shell-files.md`, `protocol/sophia-shell-files-v1.kdl`, [paired plan](notes/plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md) | Narthex for descriptors; Lom for the developing content adapter |
 | A full desktop | this document, then both of the above | Hagia and Narthex, as the split to imitate |
 | Portal-using apps | `docs/namespaces-and-portals.md` | — |
