@@ -20,8 +20,8 @@ gave no visible response. The recovery fix passed isolated checks.
 The [replacement login](#replacement-login-on-crunch-2026-12-22)
 started but the owner still saw no review. For disposable development
 on crunch, use the [shared command](#shared-development-command)
-`~/.local/bin/sophia-agent`. Keep personal approval open for release
-acceptance.
+`~/.local/bin/sophia-agent`. The [attended preflight](#attended-preflight-on-crunch-2026-12-23)
+passed in isolation. Personal approval still needs an observed login.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -360,9 +360,46 @@ Evidence is under `~/.local/state/t331/t364-attended.8tZXxoHG`.
 payloads matched the kit. Four root-only binaries were checked by
 metadata alone. The shell had no 9P administration grant.
 
-The [one-login check](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check)
-is deferred until a missing request can be distinguished from a display
-failure. The disposable desktop provides no physical approval evidence.
+This left no way to distinguish a missing request from a display failure.
+
+### Attended preflight on crunch, 2026-12-23
+
+Revision `1020a35ca` adds [private stage reporting](../../sophia-operator-security.md#attended-focus-check)
+for the [one-login check](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check).
+The owner runs `~/.local/share/sophia-login-check.XOy7aXGt/start` from
+an interactive SSH terminal. The kit limits Session to five minutes and
+starts two colored columns with focus-follows-mouse disabled. The observer
+checks the order of requests, decisions, coverage of both heads, a single
+grant, withdrawal and expiry. It never supplies input. Stop at the first
+mismatch or a missing prompt after five seconds. Confirm the normal
+greeter on exit. No repeat login.
+
+Evidence is under `~/.local/state/t331/t364-preflight.TxJVtoZ8` on crunch.
+`preflight.sha256` pins the launcher, archive (`ec18018c59aed4ff`) and
+stock startup files. `source.sha256` identifies the implementation.
+
+- `quality.log` records 57 admission tests and six explicitly selected
+  supervised cases. A delayed mirror produced no coverage or grant.
+  `cargo-slot sophia cargo xtask check` passed (`workspace.log`).
+  It skipped the installed X11 suite and private bubblewrap case.
+  Devices were hidden. All six existing scanout archives passed.
+- The shell had no personal 9P grant. In an isolated software Session
+  we enabled temporary administration and inspection, omitted the
+  hardware output assignments and shell, and used the kit's Session,
+  configured WM and startup applications. The first terminals exited early.
+  With `xterm -hold`, inspection showed focus on the right, then on
+  the left after one committed `focus-column-prev`. Session exited
+  cleanly at the shortened runtime limit (`columns-final.log`).
+- `install-final.log` and `paired-final.log` cover private installation
+  and fresh provisioning. Ten preservation checks and seven runit
+  handoffs passed with stand-ins (`retire-final.log`, `handoff-final.log`).
+  The observer rejected traces with missing stages, a missing head
+  or a grant after withdrawal (`guide-final.log`).
+
+The stock greeter was idle on tty7 in session 29. Both heads were
+connected. The Smurve80 advertised the three keys. Activation must
+recheck the protected installation. Physical key delivery, displayed
+notices, focus and the return to the greeter remain unverified.
 
 ## Release candidate on crunch, 2026-12-22
 
