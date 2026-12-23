@@ -201,8 +201,17 @@ the [administrative root](sophia-admin-files.md#discovery-records) exposes
 [WM inspection](sophia-wm-inspection.md) model of read-only snapshots
 under the role's existing admission checks. The
 [C and Rust checks](notes/investigations/t75i0gx8-define-bounded-administrative-file-records-before-migrating-control.md#admin-discovery-2026-12-22)
-cover this root. Other roles still need review against their own
-disclosure rules.
+cover this root.
+
+The [WM writer](sophia-wm-files.md#status) can read its own epoch,
+capability ceiling, selected mask and retained journal counts as text.
+Open `status` again for current counts. Only the admitted WM has this
+view. An observer can check output availability through
+[`output-status`](sophia-wm-inspection.md#files-and-records) on the
+separate inspection export. The
+[writer checks](notes/investigations/uf2wya88-typed-wm-driver-preserves-current-ipc-phase-and-shutdown-ownership.md#wm-writer-status)
+cover negotiated clients and revocation. Other roles still need review
+against their own disclosure rules.
 
 Classic 9P2000 is a later audited target, not current support. Supporting `.L`
 does not make existing Plan 9 or plan9port applications work unchanged. Graphics,
