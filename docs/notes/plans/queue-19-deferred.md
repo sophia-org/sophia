@@ -16,5 +16,5 @@ Historical candidate identities in the details require revalidation before use.
 
 ## Related scopes
 
-- [CP-14.2 — Same-hardware comparison (`DEFERRED`)](queue-20-cp-14-2-same-hardware-comparison.md)
+- [CP-14.2 — Retired same-hardware comparison](queue-20-cp-14-2-same-hardware-comparison.md#t053)
 - [Other deferred work](queue-21-other-deferred-work.md)

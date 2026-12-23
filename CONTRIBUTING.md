@@ -59,6 +59,9 @@ Docs should tell the truth without ceremony. Use active verbs. Cut filler. If a 
 
 Put docs in `docs/`, and start from the [documentation map](docs/README.md). Keep the root README short enough for a first-time reader.
 
+If a change affects how developers build on Sophia, update
+[Building on Sophia](docs/building-on-sophia.md) in the same patch.
+
 ## Commits
 
 Use direct commit messages:

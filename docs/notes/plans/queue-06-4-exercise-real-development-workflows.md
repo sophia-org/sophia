@@ -33,6 +33,17 @@ The [September 25 evidence review](../investigations/4l5bntke-critical-desktop-e
 maps the separate Narthex reference run and the current component-desktop
 limitation; it does not claim the physical matrix was executed.
 
+### Tab checks
+
+- **Software.** A script can record group membership, focus, presented tab
+  actions, rejection of stale actions after title changes or shell restart,
+  and bar suppression in fullscreen. Use the same frozen Sophia, Hagia and
+  Narthex builds for both layouts. No such run is recorded here. The
+  single-application 9P input grant ends when a second window appears.
+- **Physical.** Keep one attended pass per layout in the
+  [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
+  Check bar pixels, pointer alignment with tabs, both outputs and scales,
+  floating occlusion, native retirement and logout.
 
 ## t019
 

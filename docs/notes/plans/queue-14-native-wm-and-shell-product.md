@@ -138,6 +138,14 @@ The approved implementation and evidence are recorded in the
 No swallowing, metadata rules, or existing-instance forwarding is admitted.
 Exit requires both contributor gates and separate installed two-output acceptance.
 
+### Placement checks
+
+- **Software.** On two simulated outputs, check placement on the originating
+  view, unchanged focus and the dialog's geometry, stacking and focus.
+  The recorded contributor checks already cover origin placement with real
+  X clients and Hagia.
+- **Physical.** Repeat the installed two-output procedure on the signed pair
+  during the [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
 
 ## t042
 

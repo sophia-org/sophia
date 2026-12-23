@@ -18,8 +18,9 @@ Historical candidate identities in the details require revalidation before use.
 Milestone 14 now targets a reliable personal development session: terminal,
 Firefox, clipboard, layouts/tabs, two monitors, dependable input, recovery, and
 logout. Readiness is demonstrated through working tasks and resolved failures,
-with no consecutive-clean-day requirement. CP-14.2 is explicitly deferred and
-incomplete; neither its 36-row matrix nor the optional soak gates this milestone.
+with no consecutive-clean-day requirement. The
+[retired CP-14.2 comparison](queue-20-cp-14-2-same-hardware-comparison.md#t053)
+and the optional soak are outside this milestone.
 The [decision and former queue](../sources/2026-09/legacy-active-0618-2026-09-04-milestone-14-retargeted-to-development-session-readiness.md)
 retain the change in exit criteria. Work through these stages in order.
 

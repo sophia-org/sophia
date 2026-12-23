@@ -477,6 +477,15 @@ impl Trial {
     fn failed(&mut self, seat: &mut AuthenticatedSeat, error: Box<dyn std::error::Error>) {
         self.locked.take();
         seat.interrupt();
+        // Only the owner journal can name a cancellation. The app shares the trial log.
+        if self.phase == Phase::Active
+            && let Some(cause) = self
+                .windows
+                .as_ref()
+                .and_then(window::Windows::cancellation)
+        {
+            let _ = writeln!(self.console, "cancelled {}", cause as u32);
+        }
         self.windows.take();
         self.stop_reader();
         self.phase = Phase::Stopped;

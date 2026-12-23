@@ -43,6 +43,7 @@ pub fn run(repo: &Path, arguments: &[String]) -> Result<Vec<String>, String> {
         [subject, rest @ ..] if subject == "m3-components" => {
             crate::m3_acceptance::run_components(repo, rest)
         }
+        [subject, rest @ ..] if subject == "xtest-menu" => crate::xtest_menu::run(repo, rest),
         [subject, rest @ ..] if subject == "xtest-selection" => {
             crate::xtest_selection::run(repo, rest)
         }

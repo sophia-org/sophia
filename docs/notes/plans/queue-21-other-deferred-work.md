@@ -34,11 +34,24 @@ Retiring the duplicate reminder leaves those requirements intact.
 
 ## t056
 
-VRR until physical hardware reports `vrr_capable=1`.
+**Active for installed acceptance.** A read-only check on crunch on
+2026-12-23 reported `vrr_capable=1` for the Dell S3222DGM on
+`card0-DP-2` (amdgpu). Its EDID reports 48–165 Hz. This establishes
+capability only.
 
-The [adaptive fallback](../../configuration.md) disables an unsupported
-preference. That path provides no evidence of variable refresh on a
-capable connector. Retain the physical trigger above.
+The installed session uses its packaged `desktop.kdl`. The profile with
+SHA-256 prefix `4b99b005d059` selects DP-2 on `pci-0000:03:00.0` at
+2560×1440@120 with `vrr 0`. The second monitor uses HDMI-A-2 on
+`pci-0000:16:00.0`. Use a release or explicitly chosen profile that
+requests `vrr 1` on the Dell for the
+[release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
+
+Verify that VRR is enabled on the active output. Vary the cadence of
+eligible fullscreen content within the supported range and show that
+measured display refresh intervals follow it. Record the release, effective
+profile, mode and timing evidence. A capability bit, a requested setting,
+application frame counts or [adaptive fallback](../../configuration.md#available-outputs-at-startup)
+alone cannot establish this.
 
 
 ## t057

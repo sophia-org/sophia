@@ -7,8 +7,28 @@ tags: [validation, tooling]
 ---
 # Intermittent full-suite lifecycle failures retained from t194
 
-This note preserves the existing task narrative. The move adds no new test result
-or completion claim. The open task and its order remain in the repository queue.
+## t194
+
+The scope is fixed to the six failure patterns left open in the
+[September inventory](#t194-history-moved-from-the-task-queue-2026-10-13)
+and the original hang from t228. File a new task for a different failure.
+
+| Failure | Tests in `sophia-x-authority` |
+| --- | --- |
+| Prepared runner reports unexpected turn counts | `a_prepared_runner_owns_state_before_exposing_its_real_producer` |
+| Transaction IDs collide between invocations | `obligations_from_two_invocations_stay_distinct_after_their_frames_are_gone` |
+| The worker's unsent raster item is missing on shutdown | `losing_the_command_channel_keeps_the_unsent_raster_envelope` and `an_ordinary_stop_keeps_the_unsent_raster_envelope` |
+| The launch scope exceeds the unwind deadline | `an_unwind_after_a_worker_started_collects_it_through_the_guard` |
+| Disconnect returns `NotAdmitted` | `a_recipient_disconnect` |
+| Failed output or control credit under withheld custody | `withheld_generic_recipient_custody_keeps_failed_output_and_control_credit` |
+
+For each pattern, record the cause and resolution under load. Keep isolated
+reruns separate from full-suite results.
+
+If the [original t228 hang](1qfs8k41-the-xts-event-section-on-the-host-and-on-xvnc.md#t228-history-moved-from-the-task-queue-2026-10-13)
+recurs, name the blocked test and give its wait a deadline that fails the
+test. Keep the bounded wire reader. An existing `MappingNotify` timeout
+under load is a different observation.
 
 ## t194 history moved from the task queue (2026-10-13)
 

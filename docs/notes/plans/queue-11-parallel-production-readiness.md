@@ -445,6 +445,17 @@ The acceptance exit is passing deterministic checks followed by one installed
 menu-placement and drag check. The unrelated `TranslateCoordinates` offset
 repair remains `ae7b0929`; completing its child field is outside this repair.
 
+### Acceptance
+
+- **Software.** Run the deterministic checks above and
+  `cargo xtask check xtest-menu`. A second connection checks the pointer
+  over the menu and submenu, the dialog on both openings, and the position
+  and button mask during a drag past the window edge. The
+  [test record](../investigations/knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
+  describes a separate event-coordinate mismatch during dismissal.
+- **Physical.** Check menu placement and one drag on the installed candidate
+  during the [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
+
 Every row above came from measurement rather than a survey of what a server
 usually has. `QueryExtension` now records what it refuses, so the next live
 session extends this list by observation; the four decisions above should be

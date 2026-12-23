@@ -7,6 +7,10 @@ tags: [investigation, x11, session]
 ---
 # Explicit pointer grabs must replace their own click lease
 
+The [latest session review](#grab-cycles-on-an-unidentified-surface-2026-12-23)
+found 24 complete grab cycles. The application could not be identified.
+Keep the installed Brave check open.
+
 ## Trigger and candidate
 
 The user reported another Brave freeze after installing `e8573cf1`, session
@@ -71,10 +75,48 @@ Physical acceptance requires ordinary Brave clicks and continued interaction
 in an installed candidate, with no repeated own-grab rejections. This is t062; t003 remains the
 broader Brave usability gate.
 
+## Grab cycles on an unidentified surface, 2026-12-23
+
+Session `00000001797026627607-94ba2fbb-7f1a-4e99-b307-b65701262cef` on
+December 11 ran release `5e2cc221d`, which contains `bed135eaa`. Its binary
+SHA-256 `800ebf8de808b4ac2d9b18ac01759023cce5e5e145a343a9d16571ff05b0f3dc`
+matches the installed `niltempus-49964f2b87e6809f6fb9`. All 20 device
+records say `virtual=false`. XTEST was absent and `injected_input=false`.
+
+Surface 6291459 received 48 button events over 17 minutes. All 24 explicit
+grabs followed a click and went through preparation, activation and release
+in order. None was rejected, aborted, deferred or cancelled. No lease was
+rejected or stale. The surface presented 73 more frames after the last
+click. The session ended cleanly. The recorder discarded nothing. Its
+suppressed count accounts for the 149,835 missing sequence numbers, and
+only `sophia_x_present_delivery` reached its recording limit.
+
+Launch 2 used the Chromium adapter. The recorded core configuration digest
+`4dde20f1` matches the configuration in which only Brave Origin uses that
+adapter. Session admitted the surface 861 ms after the launch. **Timing is
+the only link.** No record ties a launch ID to a client or surface or gives
+a process ID. A terminal could have started another program. The records
+also cannot show how a web page responded.
+
+The counts, reader and file hashes are in
+`~/.local/state/sophia/development-evidence/t062-observed-94ba2fbb`
+(`SHA256SUMS` starts with `085a23d63c62`). The source session may expire.
+
+### Acceptance
+
+- **Software.** The repair's deterministic tests cover click lease replacement.
+  The [headless menu check](knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
+  exercises explicit grabs through XTEST, which bypasses physical routing.
+- **Physical.** Keep t062 open for ordinary Brave clicks and continued use
+  on an installed candidate with no repeated grab rejections. Identify Brave
+  by a direct launch record or a person who used it in the recorded session.
+  Include this in the [release visit](../plans/queue-16-portals-and-confined-applications.md#one-release-visit).
+
 ## Connections
 
 - [Interaction diagnostics](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md)
-  made these rejections visible; t061 still owns Thunar's menu pixels.
+  made these rejections visible. The separate Thunar report closed on
+  ordinary use.
 - [Brave watchdogs](h0vxis10-brave-gpu-watchdog-repeats-during-live-use.md)
   remain separate evidence rather than an assumed consequence of these grabs.
 - [Target-resolved input](../../target-resolved-input.md) owns the Engine and

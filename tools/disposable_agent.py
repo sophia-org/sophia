@@ -479,6 +479,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except trial["DriverCancelled"] as error:
+        print(json.dumps({"error": "refused_or_unconfirmed", "driver_cancelled": str(error)}))
+        sys.exit(1)
     except (ValueError, TypeError, KeyError, OSError, RecursionError, SystemExit) as error:
         if isinstance(error, SystemExit) and error.code == 0:
             raise

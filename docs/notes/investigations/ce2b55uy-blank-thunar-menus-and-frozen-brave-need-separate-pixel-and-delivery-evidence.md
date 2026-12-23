@@ -2,10 +2,35 @@
 id: ce2b55uy
 date: 2026-09-06
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, x11, rendering, validation]
 ---
 # Blank Thunar menus and frozen Brave need separate pixel and delivery evidence
+
+The [Thunar report](#t061-closed-in-ordinary-use-2026-12-23) closed on
+ordinary use. The [Brave grab investigation](744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md)
+stays open separately.
+
+## t061 closed in ordinary use, 2026-12-23
+
+Niltempus has not seen blank Thunar menus recently and considers the
+problem fixed. The symptom is no longer reproducible in ordinary use.
+No release was named and there was no deliberate check of the sidebar,
+a submenu and a reopened dialog together. The original installed acceptance
+check remains unverified. No cause or repairing commit has been identified
+for the reported blank pixels.
+
+The [disposable run](#sidebar-pixels-in-a-disposable-desktop-2026-12-23)
+showed a complete sidebar. The [Thunar probe](#thunar-frontend-pixels-2026-12-23)
+found text-like pixels after painting settled in six menus, one submenu
+and a reopened dialog. It measured the X frontend with the default GTK
+theme. It did not cover the user's theme, a WM, composition, GPU rendering
+or scanout. Session exited 1 because the harness mapped a blank control
+first. The ordinary-use report is the basis for closure.
+
+If the blank or black areas return, reopen t061 and preserve that session's
+records, release and profile. Record the affected popup while mapped and
+compare its frontend pixels with the composed frame before proposing a fix.
 
 ## Question
 
@@ -518,3 +543,54 @@ a click reached and what the hit test had been given -- neither of which
 existed when the investigation started, and both of which had to be argued for
 against the temptation to fix the first plausible cause.
 
+## Sidebar pixels in a disposable desktop, 2026-12-23
+
+Thunar ran with synthetic input under `sophia-agent` from
+`sophia-release.E2LVHuji`. One sidebar click was applied. The captured frame
+showed complete menu bar, sidebar, icons and text. The second click and
+the first click of two later runs were refused. The successful run set
+`GDK_CORE_DEVICE_EVENTS=1`. Clicks also failed with that variable set, so
+these results do not establish a cause.
+
+The agent's control ends when a second window is presented. A capture of
+Thunar alone and one of a dialog opened by a script were both refused.
+The trial supplies no picture of a submenu or a reopened dialog.
+
+Records from December 19 session
+`00000001797715842568-0a75a0b3-1881-4a0f-95c7-68b676e1bc46` show menus
+taking clicks and dialogs opening and closing under physical input. The
+first window in question appeared 254 ms after launch 3. No record names
+Thunar, links a launch ID to a surface or client, or gives a process ID.
+The records contain no pixels. They cannot settle t061.
+
+## Thunar frontend pixels, 2026-12-23
+
+One headless XTEST run used Thunar 4.20.11 with the default GTK theme at
+1280×720, without a WM or GPU. All 19 files in `sophia-release.E2LVHuji`
+matched the manifest (`92b2edbadf43`). The driver launched Thunar and
+matched the main window's `_NET_WM_PID` to that process.
+
+The sidebar click changed the main window. X11 readback found bands of
+contrasting pixels in six menus, one submenu and both openings of a dialog.
+The first submenu sample was uniform. A sample 38 ms into measurement
+showed two bands, and the parent still had text-like pixels. Both dialog
+openings measured 564×634 with 23 bands. No settled application sample
+contained a fully black 16×16 tile. The probe correctly classified the
+light and black controls as uniform. It also recognized text-like marks
+on a dark background, a frame without text and a partially black window.
+
+The driver finished, but Session exited 1. Startup readiness tracked the
+deliberately blank first control and never saw visual detail there. The
+run summary records 15 activated grabs and only seven release records.
+The other eight were not traced. These counts do not establish a passing
+Session run or a grab failure.
+
+This sample did not reproduce persistent blank menus in the frontend.
+The counts cannot verify individual labels, composed frames or scanout.
+The driver, run script, counts and pins are in
+`~/.local/state/sophia/development-evidence/t061-thunar-xtest-frontend-20261223`
+(`SHA256SUMS` starts with `83b60800faff`). No images or raw Session log
+were retained.
+
+The separate [headless menu check](knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
+exercises painting and clicks in a core X11 client.

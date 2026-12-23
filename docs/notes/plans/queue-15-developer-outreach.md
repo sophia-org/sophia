@@ -18,6 +18,11 @@ Historical candidate identities in the details require revalidation before use.
 
 ## t044
 
-Publish `docs/building-on-sophia.md` as a public web page. Low priority until
-the project is ready to advertise; the checked-in document is authoritative
-and the page is a rendering of it, not a fork.
+Build the [sophia.gg developer guide](https://sophia.gg/docs/building-on-sophia/)
+from [the checked-in guide](../../building-on-sophia.md), replacing the
+separate short text. This remains a low-priority candidate.
+
+On 2026-12-23 the page had about 1,200 words and the checked-in guide about
+4,600. Close t044 once the live page renders the checked-in source. t258
+owns the 9P walkthrough. The [contribution rules](../../../CONTRIBUTING.md#docs)
+cover ongoing guide updates.

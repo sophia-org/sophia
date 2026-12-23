@@ -28,6 +28,7 @@ mod output_unplug;
 mod rust_desktop_sdk;
 mod sdk_import;
 mod xterm_pointer_oracle;
+mod xtest_menu;
 mod xtest_selection;
 
 use sophia_conformance::{direct_scanout, direct_scanout_archive, profile};

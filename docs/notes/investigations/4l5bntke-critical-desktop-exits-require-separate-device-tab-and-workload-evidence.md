@@ -39,7 +39,7 @@ parallel checks gates starting t081.
 | --- | --- |
 | [t062](744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md) | Confirm continued Brave interaction across repeated clicks and explicit grabs on a build containing `bed135eaa`. Check for repeated rejection of the client's own grab. |
 | [t060](knjco01f-pointer-queries-must-share-admitted-namespace-state.md) | Check visible menu placement and a drag. Namespace coordinates were observed. Record any missing pixels separately. |
-| [t061](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md) | Thunar menu opening and dismissal were observed on September 7. Check submenu and sidebar pixels and dialog reuse. If blank areas recur, capture the mapped popup before deciding on a rendering repair. |
+| [t061](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md) | Removed from the visit on December 23. Niltempus no longer sees blank menus in ordinary use. The deliberate installed check was never performed. |
 | [t041](bwffe5lv-triad-floating-regressions-and-child-launch-origins.md) | Allow two outputs and more time. Launch a fresh child from Kitty while switching away. Check origin on return, then parented dialog geometry, stacking and focus on both outputs. |
 
 The [input survey](wq3n8fkz-which-physical-acceptance-rows-a-virtual-device-could-drive.md)
