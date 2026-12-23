@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn each_probe_gets_its_own_kit_and_a_failure_is_never_hidden() {
-    let _serial = crate::PROCESS_TEST.lock().unwrap();
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
     let probe = [
         "sh".into(),
         "-ec".into(),

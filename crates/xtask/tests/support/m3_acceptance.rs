@@ -1,9 +1,11 @@
 #![cfg(test)]
 //! Private gate invariants; synthetic evidence never becomes an acceptance row.
 use super::{catalog, evidence, host, identity, process, types::*};
-use crate::PROCESS_TEST;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+// The acceptance runner checks and reaps children of every test thread.
+pub(crate) static PROCESS_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn inventory() -> Inventory {
     serde_json::from_str(include_str!(

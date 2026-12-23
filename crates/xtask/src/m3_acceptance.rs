@@ -67,7 +67,7 @@ pub fn run_m5(repo: &Path, arguments: &[String]) -> Result<Vec<String>, String> 
 }
 
 #[path = "../tests/support/m3_acceptance.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[path = "../tests/support/m4_acceptance.rs"]
 mod m4_tests;
