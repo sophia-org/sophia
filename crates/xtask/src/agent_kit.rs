@@ -109,6 +109,7 @@ fn install(repo: &Path, dir: &Path, debug: &Path) -> Result<(), String> {
             repo,
             &[
                 "tools/disposable_agent.py",
+                "tools/disposable_hold.py",
                 "tools/check_operator_desktop.py",
                 "tools/operator_enrollment.py",
             ][..],

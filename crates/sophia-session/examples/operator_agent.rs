@@ -185,7 +185,7 @@ fn authenticate(
     let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
     let mut original = None;
     let interactive = matches!(bridge, "control" | "browse");
-    let grants = if interactive || application {
+    let grants = if interactive || application || bridge == "hold" {
         let limit = std::env::var("BRIDGE_GRANTS")
             .unwrap()
             .parse::<u64>()
@@ -323,6 +323,12 @@ fn authenticate(
         wire.write_all(&(proof.len() as u32).to_le_bytes())?;
         wire.write_all(&proof)?;
         if purpose == Purpose::Admit && !bridge.is_empty() {
+            if bridge == "hold" {
+                if !bridge::hold::run(wire, attempt == credential + 1)? {
+                    return Ok(());
+                }
+                continue;
+            }
             let grant = &statement.policy.commands;
             if application {
                 bridge::run(bridge, wire, grant, inspection)?;
@@ -509,7 +515,8 @@ fn main() {
         let mode = std::env::var("BRIDGE").unwrap_or_default();
         let right = std::env::var("TRIAL_WINDOW_RIGHT").unwrap_or_default();
         let window = match (
-            mode == "input" || std::path::Path::new("/window-peer").is_file(),
+            matches!(mode.as_str(), "input" | "hold")
+                || std::path::Path::new("/window-peer").is_file(),
             std::path::Path::new("/semantic-peer").is_file(),
             matches!(mode.as_str(), "paste" | "copy")
                 || std::path::Path::new("/clipboard-peer").is_file(),

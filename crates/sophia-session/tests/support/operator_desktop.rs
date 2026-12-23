@@ -3,6 +3,9 @@
 mod application;
 #[path = "operator_desktop_choice.rs"]
 mod choice;
+#[path = "operator_desktop_exchange.rs"]
+mod exchange;
+use exchange::*;
 #[path = "operator_desktop_frame.rs"]
 mod frame;
 #[cfg(test)]
@@ -16,6 +19,7 @@ mod native;
 mod ssh;
 #[path = "operator_desktop_window.rs"]
 mod window;
+use window::hold;
 #[path = "operator_desktop_writer.rs"]
 mod writer;
 use super::operator_process::{bounded, launch, read, read_proof, send_stream, wait_success};
@@ -95,6 +99,7 @@ enum Event {
     Clipboard(UnixStream),
     Desktop(DesktopStreams),
     Application(UnixStream),
+    Held,
     Stopped,
 }
 
@@ -107,6 +112,8 @@ enum Reply {
     Inspect,
     Finished,
     Choice(Vec<u8>, bool),
+    Held,
+    Cut(hold::Cause),
     Stop,
     Disconnected,
 }
@@ -147,6 +154,7 @@ struct Trial {
     wake: Option<sophia_wake::Notifier>,
     phase: Phase,
     windows: Option<window::Windows>,
+    hold: Option<hold::Hold>,
     window_access: Option<WindowAccess>,
     desktop: Option<DesktopAccess>,
     edit: bool,
@@ -179,9 +187,14 @@ impl OperatorHost for Trial {
             && self.reader.as_ref().is_some_and(frame::Reader::needs_frame)
     }
 
+    fn take_trial_lock(&mut self) -> bool {
+        self.hold.as_mut().is_some_and(hold::Hold::take_lock)
+    }
+
     fn disposable_complete(&self) -> bool {
         self.phase == Phase::Stopped
             && (self.clients.is_some()
+                || self.hold.as_ref().is_some_and(hold::Hold::quiet)
                 || (matches!(self.bridge.as_str(), "browse" | "control")
                     && std::path::Path::new("/tmp/workload-done").is_file()))
     }
@@ -283,6 +296,7 @@ impl OperatorHost for Trial {
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
             .env("EXPECT_REFUSAL", (!self.stop_during.is_empty()).to_string())
+            .env("TRIAL_HOLD", hold::requested())
             .env("EXPIRE_DRAG", locked::expiry_trial().to_string())
             .env("NATIVE_APPLICATION", self.native.to_string())
             .env("TRIAL_WINDOW_RIGHT", window::right_name(self.window_access))
@@ -419,6 +433,12 @@ impl OperatorHost for Trial {
     }
 
     fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
+        if self.hold.is_some() {
+            if let Err(error) = self.hold_turn(seat, scene) {
+                self.failed(seat, error);
+            }
+            return;
+        }
         // Preserve the original admission and surface across the gap between grants.
         if self.phase != Phase::Stopped
             && let Some(target) = self.capture_target
@@ -534,6 +554,9 @@ impl Trial {
                 self.events.try_send(Event::Stopped)?;
                 self.completed.try_send(End::Completed)?;
             }
+            return Ok(());
+        }
+        if self.hold.is_some() && self.hold_owns(seat, lock, catalog)? {
             return Ok(());
         }
         if self.phase == Phase::Active {
@@ -975,7 +998,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     let stop_during = std::env::var("SOPHIA_TRIAL_STOP_DURING").unwrap_or_default();
     let clipboard = std::env::var("SOPHIA_TRIAL_CLIPBOARD").unwrap_or_default();
     let window_access = match (
-        bridge == "input" || std::path::Path::new("/build/window-peer").is_file(),
+        matches!(bridge.as_str(), "input" | "hold")
+            || std::path::Path::new("/build/window-peer").is_file(),
         std::path::Path::new("/build/semantic-peer").is_file(),
         matches!(bridge.as_str(), "paste" | "copy")
             || std::path::Path::new("/build/clipboard-peer").is_file(),
@@ -1010,6 +1034,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
                 && match bridge.as_str() {
                     "commands" | "invoke" | "inspect" | "browse" | "control" => !driving && !frames,
                     "input" => window_access == Some(WindowAccess::Input),
+                    "hold" => !native && window_access == Some(WindowAccess::Input),
                     "copy" | "paste" => native && clipboard == bridge,
                     "capture" | "frames" | "launch" => !driving && frames,
                     "scroll" => {
@@ -1081,7 +1106,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "client requires application inspection",
     )?;
     let interactive = matches!(bridge.as_str(), "browse" | "control");
-    let grants = if interactive || choose {
+    let hold = hold::Hold::from_trial(&bridge)?;
+    let grants = if interactive || choose || hold.is_some() {
         let count = std::env::var("BRIDGE_GRANTS")?.parse::<u8>()?;
         require((1..=5).contains(&count), "invalid grant limit")?;
         count
@@ -1094,6 +1120,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "--session-mode=normal",
         match (driving || frames, stop_during.as_str()) {
             (true, _) if native => "--session-app=terminal=/usr/bin/true",
+            (true, "") if let Some(hold) = &hold => hold.application(),
             (true, "") if edit => "--session-app=terminal=/windows-edit",
             (true, "") if desktop == Some(DesktopAccess::Input) => {
                 "--session-app=terminal=/windows-input"
@@ -1107,7 +1134,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "--session-action-app=terminal=terminal",
         "--session-app=browser=/usr/bin/true",
         "--session-action-app=browser=browser",
-        if interactive || choose {
+        if interactive || choose || hold.is_some() {
             &runtime
         } else {
             "--max-runtime-ms=6000"
@@ -1172,7 +1199,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     // A handoff can queue the stop, second launch and first challenge together.
     let (events, rx) = sync_channel(if choose {
         4
-    } else if pair || interactive {
+    } else if pair || interactive || hold.is_some() {
         3
     } else {
         1
@@ -1196,7 +1223,9 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         .then(locked::verifier)
         .transpose()?
         .unzip();
+    let holding = hold.is_some();
     let trial = Trial {
+        hold,
         clients: choose.then(|| choice::Clients::new(state)),
         followup: None,
         capture_target: None,
@@ -1236,6 +1265,10 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         .spawn(move || {
             if pair {
                 operate(&rx, &tx, resumed, None, resumed, false).map_err(|e| e.to_string())?;
+            }
+            if holding {
+                let console = result_channel.as_ref().ok_or("no console")?;
+                return hold::serve(&rx, &tx, console).map_err(|e| e.to_string());
             }
             if choose {
                 return choice::serve(
@@ -1293,203 +1326,5 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "workload did not finish",
     )?;
     eprint!("{}", std::fs::read_to_string("/tmp/witness")?);
-    Ok(())
-}
-
-// The monitor and the idle SDK command connection must both remain quiet.
-fn console_connected(console: &UnixStream) -> bool {
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    let mut fds = [PollFd::new(console, PollFlags::IN)];
-    matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
-}
-
-fn operate(
-    rx: &Receiver<Event>,
-    replies: &SyncSender<Reply>,
-    resumed: bool,
-    mut result_channel: Option<UnixStream>,
-    retired: bool,
-    interactive: bool,
-) -> TrialResult {
-    let next = || rx.recv_timeout(Duration::from_secs(8));
-    let Event::Launched(supervisor, mut wire, launch) = next()? else {
-        return Err("unexpected operator trial event".into());
-    };
-    if retired {
-        require(matches!(next()?, Event::Stopped), "unexpected writer grant")?;
-        wire.write_all(b"R")?;
-        wait_success(*supervisor)?;
-        eprintln!(
-            "operator_trial writer=refused admission=denied reenroll=denied replacement=denied rename=denied"
-        );
-        return Ok(());
-    } else if std::path::Path::new("/build/ssh-relay").is_file() {
-        ssh::relay(&mut wire, resumed, replies, next)?;
-    } else {
-        let prove = |wire: &mut UnixStream| -> TrialResult {
-            let Event::Challenge(ch) = next()? else {
-                return Err("unexpected operator trial event".into());
-            };
-            answer(wire, Some(launch), &ch, replies)
-        };
-        if !resumed {
-            prove(&mut wire)?;
-        }
-        loop {
-            prove(&mut wire)?;
-            let event = next()?;
-            deliver(&wire, event)?;
-            if !interactive {
-                break;
-            }
-            // Traffic on the approval socket revokes the indicator. Give the approved
-            // agent a separate private stream, never the console itself.
-            let (caller, agent) = UnixStream::pair()?;
-            send_stream(
-                result_channel.as_ref().ok_or("missing console")?,
-                b'Q',
-                caller,
-            )?;
-            send_stream(&wire, b'Q', agent)?;
-            match read::<1>(&mut wire)? {
-                [1] => {
-                    result_channel.take();
-                    break;
-                }
-                [3] => {
-                    replies.send(Reply::Renew)?;
-                    require(matches!(next()?, Event::Stopped), "missing renewal stop")?;
-                    wire.write_all(&[2])?;
-                }
-                _ => return Err("unexpected grant completion".into()),
-            }
-        }
-        complete(
-            &mut wire,
-            rx,
-            replies,
-            result_channel.as_ref(),
-            interactive,
-            None,
-        )?;
-    }
-    wait_success(*supervisor)?;
-    eprintln!("operator_trial stop=pass");
-    Ok(())
-}
-
-fn complete(
-    wire: &mut UnixStream,
-    rx: &Receiver<Event>,
-    replies: &SyncSender<Reply>,
-    result_channel: Option<&UnixStream>,
-    interactive: bool,
-    inspected: Option<sophia_protocol::SurfaceId>,
-) -> TrialResult {
-    let next = || rx.recv_timeout(Duration::from_secs(8));
-    let mut result = vec![];
-    if result_channel.is_some() {
-        let size = u32::from_le_bytes(read(wire)?) as usize;
-        require(
-            (1..=13_000_000).contains(&size),
-            "invalid agent result size",
-        )?;
-        result.resize(size, 0);
-        wire.read_exact(&mut result)?;
-        if let Some(target) = inspected {
-            choice::check_snapshot(&result, target)?;
-        }
-    }
-    if !interactive {
-        require(read::<1>(wire)? == [1], "missing agent completion")?;
-    }
-    replies.send(Reply::Stop)?;
-    require(
-        matches!(next()?, Event::Stopped),
-        "missing stop confirmation",
-    )?;
-    wire.write_all(&[2])?;
-    // Large responses never block the owner loop or prolong a grant.
-    if let Some(mut channel) = result_channel {
-        channel.write_all(&(result.len() as u32).to_le_bytes())?;
-        let end = Instant::now() + Duration::from_secs(3);
-        let mut remaining = result.as_slice();
-        while !remaining.is_empty() {
-            match channel.write(remaining) {
-                Ok(0) => return Err("console closed".into()),
-                Ok(n) => remaining = &remaining[n..],
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    super::operator_launch::check_time(end)?;
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
-    }
-    Ok(())
-}
-
-fn answer(
-    wire: &mut UnixStream,
-    launch: Option<u64>,
-    ch: &Challenge,
-    replies: &SyncSender<Reply>,
-) -> TrialResult {
-    let s = &ch.statement;
-    wire.write_all(&s.seat)?;
-    wire.write_all(&s.session.to_le_bytes())?;
-    if let Some(launch) = launch {
-        wire.write_all(&launch.to_le_bytes())?;
-    }
-    wire.write_all(&s.policy.commands.generation.to_le_bytes())?;
-    wire.write_all(&s.policy.inspection.map_or(0, NonZeroU64::get).to_le_bytes())?;
-    wire.write_all(&ch.nonce)?;
-    replies.send(Reply::Proof(s.attempt, read_proof(wire)?))?;
-    Ok(())
-}
-
-fn deliver(target: &UnixStream, event: Event) -> TrialResult {
-    if let Event::Application(stream) = event {
-        send_stream(target, b'L', stream)?;
-        return Ok(());
-    }
-    if let Event::Desktop(streams) = event {
-        if let Some(stream) = streams.frames {
-            send_stream(target, b'F', stream)?;
-        }
-        if let Some(keys) = streams.input {
-            send_stream(target, b'I', keys)?;
-        }
-        return Ok(());
-    }
-    if let Event::Window(stream, intent) = event {
-        if let Some(records) = intent {
-            let mut target = target;
-            target.write_all(&[(records.len() / 16) as u8])?;
-            target.write_all(&records)?;
-        }
-        send_stream(target, b'I', stream)?;
-        return Ok(());
-    }
-    if let Event::Clipboard(stream) = event {
-        send_stream(target, b'P', stream)?;
-        return Ok(());
-    }
-    if let Event::Toggle(stream) = event {
-        send_stream(target, b'T', stream)?;
-        return Ok(());
-    }
-    let (Event::Granted(streams) | Event::Preview(streams, _)) = event else {
-        return Err("unexpected operator trial event".into());
-    };
-    require(
-        streams.commands.is_some() || streams.inspection.is_some(),
-        "empty operator grant",
-    )?;
-    if let Some(commands) = streams.commands {
-        send_stream(target, b'C', commands)?;
-    }
-    if let Some(inspection) = streams.inspection {
-        send_stream(target, b'V', inspection)?;
-    }
     Ok(())
 }

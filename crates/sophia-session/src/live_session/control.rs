@@ -22,6 +22,9 @@ trait OperatorHost {
     fn take_armed(&mut self) -> Result<Option<Box<operator_trial::Armed>>, Box<dyn std::error::Error>> {
         Ok(None)
     }
+    /// Supplied lock request for a held-input check. Lock entry only.
+    #[cfg(feature = "operator-trial")]
+    fn take_trial_lock(&mut self) -> bool { false }
     fn unavailable(&mut self) {}
     #[cfg(feature = "operator-trial")]
     fn command_queued(&mut self, _seat: &mut crate::operator::AuthenticatedSeat) {}

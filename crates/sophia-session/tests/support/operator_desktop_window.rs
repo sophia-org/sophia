@@ -8,6 +8,9 @@ use sophia_x_authority::XWindowIngress;
 
 use crate::live_session::operator_clipboard_policy as policy;
 
+#[path = "operator_desktop_hold.rs"]
+pub(super) mod hold;
+
 pub(super) fn capabilities(right: &str, app: bool) -> NamespaceCapabilities {
     let cap = sophia_protocol::PortalTransferKind::Clipboard.capability();
     match (right, app) {
@@ -42,6 +45,7 @@ pub(super) struct Windows {
     first: Option<Target>,
     pub(super) single: bool,
     stop_after: Option<usize>,
+    held: bool,
     edit: bool,
     approved: Option<Vec<u8>>,
     journal_start: usize,
@@ -85,7 +89,9 @@ impl Windows {
         } else {
             None
         };
+        let hold = hold::requested();
         Ok(Self {
+            held: !hold.is_empty(),
             single: input
                 && native_launch.is_none()
                 && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1"),
@@ -104,7 +110,7 @@ impl Windows {
             edit,
             frame: None,
             first: None,
-            stop_after: match stop_during {
+            stop_after: match [stop_during, hold.as_str()].concat().as_str() {
                 "key" => Some(1),
                 "drag" => Some(3),
                 _ => None,
@@ -257,6 +263,10 @@ impl Windows {
                             .stop_after
                             .is_some_and(|n| self.service.journal().1.count() == n)
                     {
+                        if self.held {
+                            // The hold owner cuts. Never commit past this point.
+                            return Ok(());
+                        }
                         if let Some(change) = display_change {
                             // Leave the submitted write pending until the next display check.
                             request.set(Some(change));
@@ -473,6 +483,33 @@ impl Windows {
         } else {
             self.stop_after.unwrap_or(if self.edit { 11 } else { 5 }) as u64
         };
+        drop(entries);
+        self.delivered(applied)?;
+        let revoked = self.stop_after.map_or_else(String::new, |n| {
+            let held = if n == 1 { "key" } else { "drag" };
+            let cause = match change {
+                Some(DisplayChange::Rebind) => "display=supplied-rebind",
+                Some(DisplayChange::Suspend) => "display=supplied-suspend",
+                None => "takeover=supplied-pause",
+            };
+            format!(" revoked={held} {cause}")
+        });
+        eprintln!(
+            "operator_trial window_input=pass applied={applied}{revoked} origin=synthetic grant={} target={}",
+            self.grant.ok_or("missing grant")?.generation,
+            window.name()
+        );
+        if self.single {
+            self.approved.take();
+            self.retire()?;
+        }
+        Ok(())
+    }
+
+    /// Exactly these results under this grant, then GrantEnded if it was cut.
+    fn delivered(&self, applied: u64) -> TrialResult {
+        let window = self.scope().ok_or("missing window")?.window;
+        let mut entries = self.service.journal().1.skip(self.journal_start);
         for sequence in 1..=applied + u64::from(self.revoked) {
             let entry = entries.next().ok_or("missing delivery")?;
             require(
@@ -492,28 +529,14 @@ impl Windows {
             )?;
         }
         require(entries.next().is_none(), "extra delivery")?;
-        let revoked = self.stop_after.map_or_else(String::new, |n| {
-            let held = if n == 1 { "key" } else { "drag" };
-            let cause = match change {
-                Some(DisplayChange::Rebind) => "display=supplied-rebind",
-                Some(DisplayChange::Suspend) => "display=supplied-suspend",
-                None => "takeover=supplied-pause",
-            };
-            format!(" revoked={held} {cause}")
-        });
-        eprintln!(
-            "operator_trial window_input=pass applied={applied}{revoked} origin=synthetic grant={} target={}",
-            self.grant.ok_or("missing grant")?.generation,
-            window.name()
-        );
-        drop(entries);
-        if self.single {
-            self.journal_start = self.service.journal().1.count();
-            self.approved.take();
-            self.service
-                .close_grant(self.grant.take().ok_or("missing grant")?)?;
-            self.service.turn()?;
-        }
+        Ok(())
+    }
+
+    fn retire(&mut self) -> TrialResult {
+        self.journal_start = self.service.journal().1.count();
+        self.service
+            .close_grant(self.grant.take().ok_or("missing grant")?)?;
+        self.service.turn()?;
         Ok(())
     }
 }
