@@ -1298,6 +1298,23 @@ in `t364-promote.9ABDWvRX/early/qualified.log`. Drawing immediately
 after mapping yielded a 302 by 202 surface. Waiting for exposure gave
 640 by 720. The issue stays with t367.
 
+#### Disposable X11 cancellation reports on crunch, 2026-12-23
+
+Two applications gave the same generic error on the promoted kit. One
+selected only the press and received it. A passive grab blocked both
+transitions in the other. In a private copy with the trial and both Python
+tools from `194be42e6`, each exited 1 with `driver_cancelled` set to
+`not_targetable` and no picture. Only a terminal result for the current
+window and grant in the owner's journal can supply a cause. It describes
+one transition. Never infer that an earlier press failed or replay it.
+
+The new regression failed on the promoted kit. All 13 X11 application
+tests passed on the private copy, including successful captures and a
+generic refusal after replacement. The Rust operator filter passed 69
+tests with 43 ignored. See `before.log`, `kit-final.log` and `lint.log` in
+`~/.local/state/t331/t364-window-cause.ttgW1NPd`. Input was synthetic.
+The shared launcher and its installed kit stayed unchanged.
+
 ### Installed trials
 
 All 83 cases passed. The 71 restart cases each committed two rounds.
