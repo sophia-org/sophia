@@ -101,3 +101,7 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 2026-12-23 Decide whether operator security and display-output planning should move out of the Session crate. +candidate +cleanup @planning id:t375 order:375 depends:t364 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t375)
 
 (B) 2026-12-23 Port sophia-9p and sophia-linux-peer to FreeBSD, refusing every operation FreeBSD cannot guarantee equally. +parallel +portability @development id:t376 order:376 [details](docs/notes/investigations/q7vb2xfp-port-the-socket-peer-and-9p-adapters-to-freebsd.md#t376)
+
+2026-12-23 Carry the descriptor side channels on FreeBSD: MSG_EOR on every sender and a rights-limited producer ring. +candidate +portability @development id:t377 order:377 depends:t376 [details](docs/notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t377)
+
+2026-12-23 Find a shared-memory source policy and a peer-identity answer for PureDarwin and Redox, and decide whether side channels may use stream sockets. +candidate +portability @planning id:t378 order:378 [details](docs/notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378)

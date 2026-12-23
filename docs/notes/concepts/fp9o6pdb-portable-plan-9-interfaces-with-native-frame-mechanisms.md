@@ -89,6 +89,7 @@ lookup belongs in the hot path without measured justification.
 - [SFT design/status](../../native-frame-transactions.md) distinguishes the current carrier from this future direction; its wire contracts stay authoritative.
 - [CPU plan](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#current-resumption-november-8) owns the next investigation. This concept does not block it.
 - [SDK platform policy](../plans/9cd1ie0x-publish-independent-sophia-client-libraries.md#sdk-platform-policy) separates Linux qualification from future BSD support.
+- [Side-channel host requirements](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md) records what FreeBSD, PureDarwin and Redox must supply; it is evidence, not an admitted port.
 - [Task ledger](../../../todo.md) t256 owns broader portability planning; t344 owns current CPU reduction. No second execution queue lives here.
 
 No backend implementation, runtime security audit or new measurement supports
