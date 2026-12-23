@@ -99,3 +99,13 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 2026-12-22 Preserve X11 bit gravity, backgrounds and exposures across WM resizes. +deferred +x11 @development id:t369 order:369 [details](docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t369)
 
 2026-12-23 Make Sophia's control protocol the scripting API, so people can script it from any language in a separate process. +candidate +9p @planning id:t370 order:370 [details](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t370)
+
+2026-12-23 Split the 11,000-line Session owner loop into phases that own their state instead of sharing bindings through include! and local macros. +candidate +cleanup @development id:t371 order:371 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t371)
+
+2026-12-23 Retire built-in Session proof modes that no script uses and move the GPU content proof out of the production crate. +candidate +cleanup @development id:t372 order:372 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t372)
+
+2026-12-23 Decide whether private_input and native_text gain a production caller or leave the Session crate. +candidate +cleanup @planning id:t373 order:373 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t373)
+
+2026-12-23 Accept, remove or give an end date to each experimental Session build feature. +candidate +cleanup @planning id:t374 order:374 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t374)
+
+2026-12-23 Decide whether operator security and display-output planning should move out of the Session crate. +candidate +cleanup @planning id:t375 order:375 depends:t364 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t375)
