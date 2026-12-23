@@ -19,22 +19,58 @@ import (
 
 // One tagged SCM_RIGHTS descriptor per private control message.
 // A malformed message terminates this process.
-func receive(control *net.UnixConn, tag byte) (*net.UnixConn, error) {
+func receiveFD(control *net.UnixConn, tag byte) (int, error) {
 	var data [1]byte
 	oob := make([]byte, syscall.CmsgSpace(4))
 	n, size, flags, _, err := control.ReadMsgUnix(data[:], oob)
 	if err != nil || n != 1 || data[0] != tag || flags&(syscall.MSG_CTRUNC|syscall.MSG_TRUNC) != 0 {
-		return nil, fmt.Errorf("control: expected %q", tag)
+		return -1, fmt.Errorf("control: expected %q", tag)
 	}
 	messages, err := syscall.ParseSocketControlMessage(oob[:size])
 	if err != nil || len(messages) != 1 {
-		return nil, errors.New("expected one rights message")
+		return -1, errors.New("expected one rights message")
 	}
 	fds, err := syscall.ParseUnixRights(&messages[0])
 	if err != nil || len(fds) != 1 {
-		return nil, errors.New("expected one descriptor")
+		return -1, errors.New("expected one descriptor")
 	}
-	return conn(fds[0])
+	return fds[0], nil
+}
+
+func receive(control *net.UnixConn, tag byte) (*net.UnixConn, error) {
+	fd, err := receiveFD(control, tag)
+	if err != nil {
+		return nil, err
+	}
+	return conn(fd)
+}
+
+// Session pins the creator of the watch, so the relay must create the pair.
+func handoff(fd int, server *ssh.ServerConn, host ssh.PublicKey, admit bool) (*os.File, error) {
+	id := server.SessionID()
+	if n := len(id); n != 32 && n != 48 && n != 64 {
+		return nil, errors.New("invalid SSH session identifier")
+	}
+	packet := []byte("SOPHRL01E")
+	if admit {
+		packet[8] = 'A'
+	}
+	digest := sha256.Sum256(host.Marshal())
+	packet = append(packet, server.Permissions.Extensions["key"]...)
+	packet = append(packet, digest[:]...)
+	packet = append(packet, id...)
+	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer syscall.Close(pair[1])
+	watch := os.NewFile(uintptr(pair[0]), "transport watch")
+	n, err := syscall.SendmsgN(fd, packet, syscall.UnixRights(pair[1]), nil, syscall.MSG_NOSIGNAL|syscall.MSG_DONTWAIT)
+	if err != nil || n != len(packet) {
+		watch.Close()
+		return nil, errors.New("SSH handoff failed")
+	}
+	return watch, nil
 }
 
 func accept(channels <-chan ssh.NewChannel, want string) (ssh.Channel, error) {
@@ -92,19 +128,11 @@ func serve(control *net.UnixConn, admit bool) error {
 		return err
 	}
 	defer transport.Close()
-	watch, err := receive(control, 'W')
+	report, err := receiveFD(control, 'H')
 	if err != nil {
 		return err
 	}
-	// Signal Session even when blocked waiting for an owner decision.
-	stop := sync.OnceFunc(func() {
-		watch.Close()
-		// Session retains a duplicate for the disconnect check. Closing
-		// just our copy would leave the operator waiting for EOF.
-		transport.CloseWrite()
-		transport.Close()
-	})
-	defer stop()
+	defer syscall.Close(report)
 	host, _ := fixtureKey(3)
 	config := ssh.ServerConfig{MaxAuthTries: 1, PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		if meta.User() != "operator" || key.Type() != ssh.KeyAlgoED25519 ||
@@ -119,17 +147,20 @@ func serve(control *net.UnixConn, admit bool) error {
 	if err != nil {
 		return err
 	}
-	go func() { server.Wait(); stop() }()
-	go ssh.DiscardRequests(requests)
-	id := server.SessionID()
-	if n := len(id); n != 32 && n != 48 && n != 64 {
-		return errors.New("invalid SSH session identifier")
-	}
-	digest := sha256.Sum256(host.PublicKey().Marshal())
-	facts := append([]byte(server.Permissions.Extensions["key"]), digest[:]...)
-	if _, err := os.Stdout.Write(append(append(facts, byte(len(id))), id...)); err != nil {
+	watch, err := handoff(report, server, host.PublicKey(), admit)
+	if err != nil {
 		return err
 	}
+	// Signal Session even when blocked waiting for an owner decision.
+	stop := sync.OnceFunc(func() {
+		watch.Close()
+		// Session keeps a duplicate for the disconnect check.
+		transport.CloseWrite()
+		transport.Close()
+	})
+	defer stop()
+	go func() { server.Wait(); stop() }()
+	go ssh.DiscardRequests(requests)
 	ch, err := accept(channels, admission)
 	if err != nil {
 		return err

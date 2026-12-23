@@ -355,7 +355,7 @@ impl<'a> Approval<'a> {
             return Err(denied());
         }
         let mut deadline = expires.min(now + remaining(s.policy.expires_unix)?.min(ttl));
-        let channel = seat.channel(&peer, s.policy.key)?;
+        let channel = seat.channel(&peer, s.policy.key, Purpose::Admit)?;
         if channel.source() != s.channel.source() {
             return Err(denied());
         }

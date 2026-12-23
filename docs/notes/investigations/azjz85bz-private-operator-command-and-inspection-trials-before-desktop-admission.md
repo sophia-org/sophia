@@ -9,28 +9,43 @@ tags: [investigation]
 
 ## Current resumption
 
-The [release candidate](#release-candidate-on-crunch-2026-12-22)
-is ready for disposable development. Its acceptance record separates
-the installed software checks from the remaining seat work.
-The owner has now confirmed an
-[attended desktop login](#attended-desktop-login-on-crunch-2026-12-22)
-through the protected manager. A subsequent
-[Scroll Lock request](#scroll-lock-recovery-on-crunch-2026-12-22)
-gave no visible response. The recovery fix passed isolated checks.
-The [replacement login](#replacement-login-on-crunch-2026-12-22)
-started but the owner still saw no review. For disposable development
-on crunch, use the [shared command](#shared-development-command)
-`~/.local/bin/sophia-agent`. The [attended check](#attended-result-on-crunch-2026-12-23)
-stopped before review. The stock greeter returned. The
-[plain F9 login](#attended-f9-result-on-crunch-2026-12-23) reached
-review on both displays. The first review expired and the next hold
-exceeded the limit. The [attended focus check](#attended-focus-result-on-crunch-2026-12-23)
-then confirmed recovery after expiry, enrollment and one visible focus
-change. The Assistant became unavailable before withdrawal was verified.
-The [offline checks](#focus-confirmation-after-the-grant-on-crunch-2026-12-23)
-distinguish several failures. The [next login](#attended-withdrawal-result-on-crunch-2026-12-23)
-recorded a second command without withdrawal. Keep personal approval
-open for release acceptance.
+Use the [shared command](#shared-development-command) on crunch,
+`~/.local/bin/sophia-agent`, for disposable development. The
+[release candidate](#release-candidate-on-crunch-2026-12-22) is
+`5b8dbf2bc`. Codex and Claude [exercised separate enrollments](#enrolled-development-on-crunch-2026-12-22)
+with scripted consent. Keep build and edit outside the desktop.
+Use synthetic data. The outer programs trust the same Unix account.
+The later trials below leave this kit unchanged.
+
+**Personal access.** The protected [desktop login](#attended-desktop-login-on-crunch-2026-12-22)
+reached the seat. After [Scroll Lock](#scroll-lock-recovery-on-crunch-2026-12-22)
+and a [replacement login](#replacement-login-on-crunch-2026-12-22)
+failed to produce a reliable review, the [plain F9 check](#attended-f9-result-on-crunch-2026-12-23)
+reached both displays. The [focus check](#attended-focus-result-on-crunch-2026-12-23)
+confirmed recovery after expiry, enrollment and one visible change.
+The [later login](#attended-withdrawal-result-on-crunch-2026-12-23)
+recorded a second command with no intervening withdrawal. It cannot
+establish whether Pause reached Session. Keep physical withdrawal open.
+The [one-command limit](#one-command-in-the-attended-profile-on-crunch-2026-12-23)
+in `a303da8b1` passed offline. At grouped acceptance, end the check
+after Pause and look for `Withdrawn` in the log. A refused second
+command proves only the limit. Leave the spent registration retired.
+
+**Remote access.** The [relay handoff](#relay-handoff-on-crunch-2026-12-23)
+binds the report to the expected SSH relay process and the requested
+operation in the disposable trial. Both the C and Rust clients lost
+access as expected. The simulated lock and PAM verdict establish no
+physical privacy or human verification. Next, isolate the remote
+verifier from Session and from the local unlock service. Check refusal
+as well as success before considering a protected launcher.
+
+Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364) open.
+Steps 1–4 qualify disposable work. Steps 5–7 still require the
+[grouped seat checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance),
+a protected remote entry and release evidence on a single candidate.
+No ordinary desktop login enables remote access.
+
+## Earlier trials by component
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -694,6 +709,31 @@ simulated. No new login or deployment took place. Evidence on crunch
 is in `~/.local/state/t331/t364-attended-limit.2gENI1Fo`
 (`attended-check.sh`, `attended-check.log`, `sources.sha256` and
 `SHA256SUMS`). The full workspace gate last ran before this change.
+
+## Relay handoff on crunch, 2026-12-23
+
+The disposable [relay and Session](../../sophia-operator-security.md#remote-relay)
+were rebuilt together over `a303da8b1`. The relay creates the watch.
+Session checks the process and account on that socket, the device and
+host pins, the requested purpose and the SSH session identifier. A
+report cannot substitute for a proof or an owner's decision.
+
+Two Linux socket tests and 68 admission tests passed. They include
+wrong pins and purpose, malformed reports, a closed or busy watch,
+reused transport identifiers and loss while a proof was pending.
+Formatting, Clippy for both crates and the native Session check passed.
+
+The installed C desktop peer lost both streams on disconnect while
+the relay remained alive and Session held copies. The Rust desktop
+peer stopped cleanly and lost its grant on expiry during a drag with
+the relay still live. The focus client passed disconnect and restart
+with two committed checkpoints. All four ran with network and devices
+isolated. The keys are public fixtures. The locked tests used simulated
+outputs and a test PAM policy. No personal access was enabled.
+
+On crunch, `~/.local/state/t331/t364-relay-handoff.tAyjt72v` contains
+`handoff-gate.sh`, `handoff-gate.log`, the four `final-*.log` files,
+`installed.sha256`, `sources.sha256` and `SHA256SUMS`.
 
 ## Release candidate on crunch, 2026-12-22
 

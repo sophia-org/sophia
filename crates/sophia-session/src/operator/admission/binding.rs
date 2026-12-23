@@ -172,6 +172,10 @@ impl EnrollmentSource {
 }
 
 impl Channel {
+    pub(super) fn valid_ssh_id(id: &[u8]) -> bool {
+        matches!(id.len(), 32 | 48 | 64) && id.iter().any(|b| *b != 0)
+    }
+
     pub(super) fn source(&self) -> EnrollmentSource {
         match *self {
             Self::Launch {
@@ -325,10 +329,7 @@ impl Statement {
                 host_key_sha256,
                 session_id,
             } => {
-                if !matches!(session_id.len(), 32 | 48 | 64)
-                    || *host_key_sha256 == [0; 32]
-                    || session_id.iter().all(|b| *b == 0)
-                {
+                if !Channel::valid_ssh_id(session_id) || *host_key_sha256 == [0; 32] {
                     return Err(denied());
                 }
                 hash.update([2]);

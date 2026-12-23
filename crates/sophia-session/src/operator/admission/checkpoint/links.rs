@@ -11,30 +11,36 @@ pub(crate) struct AssistantLink {
     peer: OwnedFd,
 }
 
+pub(super) fn pin_peer(channel: &UnixStream) -> io::Result<OwnedFd> {
+    if sockopt::socket_domain(channel)? != AddressFamily::UNIX
+        || sockopt::socket_type(channel)? != SocketType::STREAM
+        || !channel.peer_addr()?.is_unnamed()
+        || !channel.local_addr()?.is_unnamed()
+        || !owner::quiet(channel)
+    {
+        return Err(denied());
+    }
+    let peer = sophia_linux_peer::socket_peer_pidfd(channel.as_fd())?;
+    OperatorCommands::check_peer(&peer)?;
+    Ok(peer)
+}
+
 pub(super) fn insert(
     links: &mut Vec<AssistantLink>,
     agent: NonZeroU64,
     key: [u8; 32],
     channel: UnixStream,
 ) -> io::Result<()> {
-    if links.len() == MAX_ENROLLED
-        || key == [0; 32]
-        || sockopt::socket_domain(&channel)? != AddressFamily::UNIX
-        || sockopt::socket_type(&channel)? != SocketType::STREAM
-        || !channel.peer_addr()?.is_unnamed()
-        || !channel.local_addr()?.is_unnamed()
-        || !owner::quiet(&channel)
-    {
+    if links.len() == MAX_ENROLLED || key == [0; 32] {
         return Err(denied());
     }
+    let peer = pin_peer(&channel)?;
     let id = rustix::fs::fstat(&channel)?.st_ino;
     for l in links.iter() {
         if l.agent == agent || l.key == key || rustix::fs::fstat(&l.channel)?.st_ino == id {
             return Err(denied());
         }
     }
-    let peer = sophia_linux_peer::socket_peer_pidfd(channel.as_fd())?;
-    OperatorCommands::check_peer(&peer)?;
     links.push(AssistantLink {
         agent,
         key,

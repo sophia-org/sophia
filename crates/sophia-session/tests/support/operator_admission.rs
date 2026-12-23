@@ -703,6 +703,8 @@ fn protected_checkpoint_across_session_replacement() {
 
 #[path = "operator_handoff.rs"]
 mod handoff;
+#[path = "operator_relay.rs"]
+mod relay;
 use handoff::send_handoff;
 
 fn checkpoint_scope(desktop: Desktop) -> CheckpointScope {

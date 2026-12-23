@@ -37,7 +37,7 @@ pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};
 pub use checkpoint::{
     AssistantLogin, AssistantOwner, AssistantRegistration, CheckpointCustodian, CheckpointScope,
-    SessionHandoff, SignerControl, SignerInstruction, SignerOutcome,
+    RelayRegistration, SessionHandoff, SignerControl, SignerInstruction, SignerOutcome,
 };
 pub(crate) use checkpoint::{AssistantProgram, AssistantSelection};
 #[cfg(feature = "assistant-login")]
@@ -74,6 +74,7 @@ enum Origin {
     /// authenticated SSH transport can carry a single admission.
     Relay {
         custody: Arc<OperatorCustody>,
+        purpose: Option<Purpose>,
         authenticated_key: [u8; 32],
         host_key_sha256: [u8; 32],
         session_id: Vec<u8>,
@@ -97,10 +98,29 @@ impl Peer {
         host_key_sha256: [u8; 32],
         session_id: Vec<u8>,
     ) -> Self {
+        Self::from_relay(
+            pidfd,
+            watch,
+            None,
+            authenticated_key,
+            host_key_sha256,
+            session_id,
+        )
+    }
+
+    fn from_relay(
+        pidfd: OwnedFd,
+        watch: UnixStream,
+        purpose: Option<Purpose>,
+        authenticated_key: [u8; 32],
+        host_key_sha256: [u8; 32],
+        session_id: Vec<u8>,
+    ) -> Self {
         Self {
             pidfd,
             origin: Origin::Relay {
                 custody: Arc::new(OperatorCustody::Relay(watch)),
+                purpose,
                 authenticated_key,
                 host_key_sha256,
                 session_id,
@@ -303,17 +323,19 @@ impl AuthenticatedSeat {
         })
     }
 
-    fn channel(&mut self, peer: &Peer, key: [u8; 32]) -> io::Result<Channel> {
+    fn channel(&mut self, peer: &Peer, key: [u8; 32], purpose: Purpose) -> io::Result<Channel> {
         match &peer.origin {
             Origin::Protected(worker) => self.launch_channel(worker),
             Origin::Relay {
+                purpose: requested,
                 authenticated_key,
                 host_key_sha256,
                 session_id,
                 ..
             } => {
-                if key != *authenticated_key
-                    || !matches!(session_id.len(), 32 | 48 | 64)
+                if requested.is_some_and(|p| p != purpose)
+                    || key != *authenticated_key
+                    || !Channel::valid_ssh_id(session_id)
                     || self.transports.len() >= MAX_TRANSPORTS
                     || self.transports.contains(session_id)
                 {
@@ -458,7 +480,7 @@ impl AuthenticatedSeat {
         if !current(&policy.commands, catalog) {
             return Err(denied());
         }
-        let channel = self.channel(&peer, policy.key)?;
+        let channel = self.channel(&peer, policy.key, purpose)?;
         let source = channel.source();
         // A new source needs explicit enrollment with a replacement key.
         // The same key cannot carry approval to a different host or launch.

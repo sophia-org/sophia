@@ -716,7 +716,9 @@ recorded two commands without an intervening withdrawal. Physical
 withdrawal remains unconfirmed. Use the qualified disposable
 sessions for agentic development. Keep steps 5–7 open for the
 [grouped seat checks](#remaining-release-acceptance) and protected
-remote integration.
+remote integration. The [relay handoff](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#relay-handoff-on-crunch-2026-12-23)
+has passed in the disposable trial. A protected production relay and
+fresh human verification remain open.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).

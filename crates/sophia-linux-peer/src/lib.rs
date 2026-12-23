@@ -103,10 +103,9 @@ pub fn recv_plain(socket: BorrowedFd<'_>, buffer: &mut [u8], peek: bool) -> io::
     Ok(count as usize)
 }
 
-/// Start identity read while the socket-pinned connector is still alive. PID
-/// numbers alone cannot authenticate provenance after a connector exits.
-pub fn socket_peer_start_time(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u64> {
-    let pin = socket_peer_pidfd(socket)?;
+/// Return the UID only for the expected socket peer. Reject an invisible
+/// PID before converting it. The caller must independently pin the process.
+pub fn socket_peer_uid(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u32> {
     // SAFETY: zero initializes a plain credential record; getsockopt fills it.
     let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
     let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
@@ -131,6 +130,14 @@ pub fn socket_peer_start_time(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u6
             "process identity does not name the socket peer",
         ));
     }
+    Ok(credentials.uid)
+}
+
+/// Start identity read while the socket-pinned connector is still alive. PID
+/// numbers alone cannot authenticate provenance after a connector exits.
+pub fn socket_peer_start_time(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u64> {
+    let pin = socket_peer_pidfd(socket)?;
+    socket_peer_uid(socket, pid)?;
     let alive = || -> io::Result<()> {
         let mut descriptor = libc::pollfd {
             fd: pin.as_raw_fd(),

@@ -1,7 +1,11 @@
 //! Optional loopback SSH trial. Only the relay gets Session's 9P streams.
 use super::*;
+use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+use sha2::{Digest, Sha256};
+use ssh_key::private::Ed25519Keypair;
 use std::os::fd::AsRawFd;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 fn purposes(resumed: bool) -> &'static str {
     if resumed { "admit" } else { "enroll,admit" }
@@ -34,41 +38,36 @@ pub(super) fn relay(
     let mut child = cmd.spawn()?;
     drop(cmd);
     let exchange = (|| -> TrialResult {
-        let pid =
-            rustix::process::Pid::from_raw(child.id().try_into()?).ok_or("invalid relay pid")?;
+        // Independent pins for the public keys in tools/probes/operator_ssh.
+        let host = ssh_key::PublicKey::from(Ed25519Keypair::from_seed(&[3; 32]).public);
+        let relay = RelayRegistration {
+            pid: child.id(),
+            uid: rustix::process::geteuid().as_raw(),
+            device_key: Ed25519Keypair::from_seed(&[42; 32]).public.0,
+            host_key_sha256: Sha256::digest(host.to_bytes()?).into(),
+        };
         let mut transports = Vec::new();
         for tag in if resumed { &b"A"[..] } else { &b"EA"[..] } {
             let (server, client) = UnixStream::pair()?;
             send_stream(wire, *tag, client)?;
-            transports.push(server);
-        }
-        let mut first = None;
-        for server in transports {
-            let (watch, signal) = UnixStream::pair()?;
-            send_stream(&control, b'T', server.try_clone()?)?;
-            send_stream(&control, b'W', signal)?;
-            let key = read(&mut owner)?;
-            let host = read(&mut owner)?;
-            let [len] = read(&mut owner)?;
-            require(matches!(len, 32 | 48 | 64), "invalid SSH identifier length")?;
-            let mut id = vec![0; usize::from(len)];
-            owner.read_exact(&mut id)?;
-            if let Some((old_key, old_host, old_id)) = first.take() {
-                require(
-                    (key, host) == (old_key, old_host) && id != old_id,
-                    "relay identity changed or transport reused",
-                )?;
+            let purpose = if *tag == b'E' {
+                Purpose::Enroll
             } else {
-                first = Some((key, host, id.clone()));
-            }
-            let peer = Peer::relay(
-                rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty())?,
-                watch,
-                key,
-                host,
-                id,
-            );
-            replies.send(Reply::Relay(Box::new((peer, key))))?;
+                Purpose::Admit
+            };
+            transports.push((server, purpose));
+        }
+        for (server, purpose) in transports {
+            let (receipt, report) = socketpair(
+                AddressFamily::UNIX,
+                SocketType::SEQPACKET,
+                SocketFlags::CLOEXEC,
+                None,
+            )?;
+            send_stream(&control, b'T', server.try_clone()?)?;
+            send_stream(&control, b'H', report.into())?;
+            let peer = relay.receive(receipt, purpose, Instant::now() + Duration::from_secs(10))?;
+            replies.send(Reply::Relay(Box::new((peer, relay.device_key))))?;
             let Event::Challenge(ch) = next()? else {
                 return Err("unexpected relay event".into());
             };

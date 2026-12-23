@@ -955,12 +955,11 @@ endian. Each control tag carries one descriptor on the provisioning
 socket. The 9P streams carry bytes only.
 
 1. For each attempt Session sends the server transport end with `T` and
-   a fresh lifetime socket with `W`. The relay signals loss on this socket
-   even while Session waits for a decision.
-2. After SSH authentication the relay writes the 32-byte operator key,
-   32-byte host key digest, one-byte identifier length and the SSH session
-   identifier to standard output. Session binds the attempt to those
-   facts, the relay pidfd and the lifetime socket.
+   a fresh private Unix `SOCK_SEQPACKET` endpoint with `H`.
+2. After SSH authentication the relay returns one [transport report](#remote-relay)
+   and one watch descriptor on `H`. The launcher pins the fixture's device
+   and host keys before the first report. Rebuild the relay and Session
+   together. This version refuses the earlier `W` exchange.
 3. Session sends the 32-byte seat, three 64-bit numbers for Session,
    catalog and inspection generations and a 32-byte nonce to standard
    input. The client builds the statement from its own transport and
@@ -2817,12 +2816,32 @@ SSH transport. A host fingerprint is shared by many connections.
 [SSH_CONNECTION](https://man.openbsd.org/ssh.1#SSH_CONNECTION) contains
 addresses and ports. Neither substitutes for the session identifier.
 
-For the private trial the trusted relay supplies `Peer::relay` with both
-its process descriptor and one connected, idle Unix stream for this
-transport. The relay alone owns the far end. It must signal loss by
-closing that end or shutting down writes as soon as the transport or
-its designated channel ends. Use a fresh pair per attempt. Never give
-the far end to a client or let another process keep it open.
+The [private handoff](../crates/sophia-session/src/operator/admission/checkpoint/relay.rs)
+consumes a fresh unnamed Unix packet socket per transport. The trusted
+launcher supplies the relay PID and UID, the expected device key and the
+host key digest independently. It keeps the child unreaped until handoff
+finishes. Only the relay gets the sending end. It must keep that end open
+until Session accepts the report.
+
+Send one packet containing `SOPHRL01`, one byte (`E` for enrollment or
+`A` for admission), the 32-byte authenticated device key, the 32-byte
+SHA-256 digest of the SSH host public key blob and the session identifier
+as the remaining 32, 48 or 64 bytes. Attach one descriptor with
+`SCM_RIGHTS`. The relay creates an unnamed Unix stream pair for this
+transport and sends one end as the watch. Session takes the peer's
+process descriptor and credentials from that same stream. A pair
+created by the launcher would identify the wrong process.
+
+Refuse a late, truncated or mismatched report, an extra queued packet,
+an unexpected descriptor or a watch that is already readable. The
+reported purpose must match both the expected operation and the
+subsequent request. A report grants no access. Session still requires
+a fresh transport identifier, proof and approval.
+
+The relay alone retains the far end. It must signal loss by closing
+that end or shutting down writes as soon as the transport or its
+designated channel ends. Never give the far end to a client or let
+another process keep it open.
 
 Session checks the watch before challenging, throughout verification
 and before issuing streams. The [runtime](../crates/sophia-runtime/src/control/operator.rs)
@@ -2836,8 +2855,9 @@ SSH transport remains healthy.
 Some SSH libraries expose this value, for example
 [ConnMetadata.SessionID](https://pkg.go.dev/golang.org/x/crypto/ssh#ConnMetadata).
 An independent client and server exercised this path over a socket pair.
-The installed relay and its protected handoff remain open. Refuse remote
-admission if either endpoint lacks a verified
+Only the disposable trial supplies the handoff. A production launcher,
+relay identity and host key store remain open. Refuse remote admission
+if either endpoint lacks a verified
 binding. A limit on [concurrent sessions](https://man.openbsd.org/sshd_config#MaxSessions)
 alone cannot enforce one admission over the lifetime of a transport.
 

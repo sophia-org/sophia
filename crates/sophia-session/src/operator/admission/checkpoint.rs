@@ -18,10 +18,12 @@ mod manager;
 #[cfg(feature = "assistant-login")]
 pub use manager::{AssistantStartup, AssistantSupervisor, run_assistant_login};
 mod program;
+mod relay;
 pub use control::{SignerControl, SignerInstruction, SignerOutcome};
 pub(super) use links::{AssistantLink, Exchange};
 pub(crate) use program::AssistantProgram;
 pub use program::AssistantRegistration;
+pub use relay::RelayRegistration;
 mod selection;
 #[cfg(any(test, feature = "assistant-signer"))]
 mod signer;
