@@ -879,6 +879,25 @@ integration. Eleven guard changes each broke a check. See
 `~/.local/state/t331/t364-offscreen.tkvNu7QF/{full,mutants}.log`.
 This check used no physical output or remote client.
 
+## Offscreen window input on crunch, 2026-12-23
+
+The [broker and binding checks](../../../crates/sophia-x-authority/tests/support/routed_window.rs)
+ran with ordinary synthetic input closed. Seventeen tests passed.
+A live offscreen window received its key. XTEST stayed inactive and
+the normal window binding refused delivery. Dropping the owner with
+one queued request and one answered ticket left only the reserved
+release. The prior epoch and an opened seat both refused input.
+
+The installed C peer passed explicit stop, SSH disconnect and local
+takeover. The Rust peer passed rebind and expiry. The command case
+survived a restart with a fresh transport. All three verifier cases
+and the remote holder tests passed. The latter used C and Rust peers
+on a separate X socket. These checks used a simulated console and
+a supplied PAM verdict. The application runtime still ran separately.
+
+See `window-owner.log`, `window-delivery.log` and the `covered/`
+directory in `~/.local/state/t331/t364-integration.UJTHTF86`.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)

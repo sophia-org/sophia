@@ -22,6 +22,62 @@ pub struct XWindowIngress {
     registry: XServerFrontendRouteRegistry,
     sender: XAuthorityRoutedInputSender,
     alive: std::sync::Weak<()>,
+    access: Access,
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum Access {
+    Desktop,
+    Offscreen {
+        epoch: u64,
+        holder: std::sync::Weak<()>,
+    },
+}
+
+impl Access {
+    pub(super) fn admits(&self, ordinary: bool, current: u64) -> bool {
+        match self {
+            Self::Desktop => ordinary,
+            Self::Offscreen { epoch, holder } => {
+                !ordinary && *epoch == current && holder.strong_count() != 0
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Reply {
+    pub(super) sender: SyncSender<Option<AuthorityRoutedInput>>,
+    pub(super) access: Access,
+}
+
+/// The trusted Session owner keeps this for one verified holder. Dropping it
+/// closes even queued tickets, without losing reserved cleanup releases.
+pub struct XOffscreenWindows {
+    ingress: Option<XWindowIngress>,
+    holder: Arc<()>,
+}
+
+impl XOffscreenWindows {
+    /// Take once after local approval, verification and lock coverage.
+    /// The control epoch belongs to input, not the lock or the display.
+    pub fn take(&mut self, epoch: u64) -> Result<XWindowIngress> {
+        let mut ingress = self.ingress.take().ok_or(Closed)?;
+        let sender = &ingress.sender;
+        if epoch == 0
+            || sender.control_gate.get().is_some()
+            || sender.synthetic_admitted()
+            || sender.control_epoch() != epoch
+            || sender.applied_control_epoch() != epoch
+        {
+            return Err(Closed);
+        }
+        ingress.access = Access::Offscreen {
+            epoch,
+            holder: Arc::downgrade(&self.holder),
+        };
+        Ok(ingress)
+    }
 }
 
 impl XServerFrontendRouteBroker {
@@ -30,6 +86,15 @@ impl XServerFrontendRouteBroker {
             registry: self.registry.clone(),
             sender: self.routed_input_sender(),
             alive: Arc::downgrade(&self.registry_identity),
+            access: Access::Desktop,
+        }
+    }
+
+    /// For the lock owner only. Ordinary ingress handles cannot issue one.
+    pub fn offscreen_windows(&self) -> XOffscreenWindows {
+        XOffscreenWindows {
+            ingress: Some(self.window_ingress()),
+            holder: Arc::new(()),
         }
     }
 }
@@ -127,7 +192,10 @@ impl XWindowInput {
         let sender = &self.ingress.sender;
         if self.ingress.alive.strong_count() == 0
             || sender.control_gate.get().is_some()
-            || !sender.synthetic_admitted()
+            || !self
+                .ingress
+                .access
+                .admits(sender.synthetic_admitted(), epoch)
             || sender.control_epoch() != epoch
             || sender.applied_control_epoch.load(Ordering::Acquire) != epoch
         {
@@ -156,7 +224,10 @@ impl XWindowInput {
         sender
             .sender
             .try_send(XAuthorityEpochRoutedInput {
-                window: Some(reply),
+                window: Some(Reply {
+                    sender: reply,
+                    access: self.ingress.access.clone(),
+                }),
                 route,
                 control_epoch: stamp.control_epoch,
                 publication: stamp.publication,

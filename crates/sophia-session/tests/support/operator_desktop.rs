@@ -348,11 +348,13 @@ impl OperatorHost for Trial {
         Ok(seat)
     }
 
-    fn attach_x(&mut self, ingress: sophia_x_authority::XWindowIngress) {
-        if let Some(windows) = &mut self.windows {
-            windows.attach(ingress);
+    fn attach_x(&mut self, broker: &sophia_x_authority::XServerFrontendRouteBroker) {
+        if let Some(entry) = &mut self.locked {
+            entry.attach(broker);
+        } else if let Some(windows) = &mut self.windows {
+            windows.attach(broker.window_ingress());
         } else if self.desktop.is_some_and(DesktopAccess::input) {
-            self.ingress = Some(ingress);
+            self.ingress = Some(broker.window_ingress());
         }
     }
 
@@ -638,7 +640,7 @@ impl Trial {
             return Ok(());
         }
         if let Some(entry) = &mut self.locked {
-            if let Some((active, streams)) = entry.turn(
+            if let Some((reader, streams)) = entry.turn(
                 &self.console,
                 catalog,
                 self.expires_unix,
@@ -646,10 +648,7 @@ impl Trial {
                 &self.events,
             )? {
                 self.locked.take();
-                self.reader = Some(frame::Reader::locked(
-                    active,
-                    self.ingress.take().ok_or("no X route")?,
-                ));
+                self.reader = Some(reader);
                 self.phase = Phase::Active;
                 self.console.write_all(b"active\n")?;
                 self.events.try_send(Event::Desktop(streams))?;

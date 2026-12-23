@@ -100,6 +100,10 @@ impl Drop for Fixture {
 
 impl Fixture {
     pub(super) fn new() -> Self {
+        Self::start(false).0
+    }
+
+    pub(super) fn start(locked: bool) -> (Self, Option<(XOffscreenWindows, u64)>) {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let directory = std::env::temp_dir().join(format!(
             "swd-{}-{}",
@@ -145,7 +149,12 @@ impl Fixture {
                 let mut broker =
                     XServerFrontendRouteBroker::new(std::num::NonZeroUsize::new(8).unwrap());
                 // The owner holds the ingress before any client is admitted.
-                ready.send(broker.window_ingress()).unwrap();
+                let windows = locked.then(|| {
+                    let sender = broker.routed_input_sender();
+                    sender.set_synthetic_admitted(false);
+                    (broker.offscreen_windows(), sender.control_epoch())
+                });
+                ready.send((broker.window_ingress(), windows)).unwrap();
                 let served = (|| -> Result<(), String> {
                     while !stopping.load(Ordering::Acquire) {
                         frontend
@@ -163,7 +172,7 @@ impl Fixture {
                 served.unwrap();
             })),
         };
-        let ingress = ingress.recv_timeout(WAIT).unwrap();
+        let (ingress, windows) = ingress.recv_timeout(WAIT).unwrap();
 
         let socket = UnixStream::connect(&socket).unwrap();
         let guard = socket.try_clone().unwrap();
@@ -220,16 +229,19 @@ impl Fixture {
             .check()
             .unwrap();
         assert_eq!(x.get_input_focus().unwrap().reply().unwrap().focus, window);
-        Self {
-            x,
-            window,
-            target,
-            other,
-            ingress: Some(ingress),
-            timer: Some((done, timer)),
-            _server: server,
-            _scratch: scratch,
-        }
+        (
+            Self {
+                x,
+                window,
+                target,
+                other,
+                ingress: (!locked).then_some(ingress),
+                timer: Some((done, timer)),
+                _server: server,
+                _scratch: scratch,
+            },
+            windows,
+        )
     }
 
     pub(super) fn verify(&self, case: Case) {

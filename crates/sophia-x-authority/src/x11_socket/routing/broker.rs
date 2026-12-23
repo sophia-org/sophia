@@ -786,19 +786,23 @@ impl XServerFrontendRouteBroker {
                         None => {
                             route.control_epoch == self.input_control_epoch.load(Ordering::Acquire)
                         }
-                    } && (route.route.origin != AuthorityRoutedInputOrigin::Synthetic
-                        // Checked again here, after the epoch: an injection
-                        // that saw the switch open before a lock closed it is
-                        // still refused on delivery.
-                        || self.synthetic_admitted.load(Ordering::Acquire));
+                    };
+                    // Check after the epoch. Only a bound window ticket can
+                    // go back to the locked owner for a fenced commit.
+                    let ordinary = self.synthetic_admitted.load(Ordering::Acquire);
                     if let Some(window) = route.window {
+                        let admitted = admitted
+                            && route.route.origin == AuthorityRoutedInputOrigin::Synthetic
+                            && window.access.admits(ordinary, route.control_epoch);
                         // The ordinary X resolver may redirect, freeze or fan out.
                         // Only the window owner may deliver this exact request.
-                        if window.try_send(admitted.then_some(route.route)).is_ok() {
+                        if window.sender.try_send(admitted.then_some(route.route)).is_ok() {
                             self.registry.owner_wake.notify();
                             routed = routed.saturating_add(1);
                         }
                     } else {
+                        let admitted = admitted
+                            && (route.route.origin != AuthorityRoutedInputOrigin::Synthetic || ordinary);
                         match self.registry.route_engine_input_admitted(
                             route.route,
                             crate::ControlStamp {

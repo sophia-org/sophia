@@ -35,7 +35,7 @@ pub(in crate::live_session) fn remote_peers(
     wire: &mut UnixStream,
 ) {
     use sophia_renderer_live::{LiveCpuCompositionElementRef, compose_live_cpu_display_list_frame};
-    let mut app = x_fixture::Fixture::new();
+    let (app, windows) = x_fixture::Fixture::start(true);
     let desktop = Desktop::with_windows(app.target, app.other);
     // Independent CPU paint, never a frame from the locked runtime.
     let frame = compose_live_cpu_display_list_frame(
@@ -56,12 +56,16 @@ pub(in crate::live_session) fn remote_peers(
     )
     .unwrap()
     .frame;
+    let (owner, epoch) = windows.unwrap();
+    let ingress = streams
+        .is_some()
+        .then(|| remote.take_windows(owner, epoch).unwrap());
     remote
         .turn(lock, Some(display.coverage()), 5, |c| {
-            if streams.is_some() {
-                c.bind_x(app.ingress.take().unwrap(), &[app.target, app.other])?;
+            if let Some(ingress) = ingress {
+                c.bind_x(ingress, &[app.target, app.other])?;
             }
-            c.publish(1, &desktop.head, &frame)
+            c.publish(display.coverage().topology.get(), &desktop.head, &frame)
         })
         .unwrap();
     let Some(streams) = streams else {

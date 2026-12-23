@@ -6,8 +6,9 @@ use sophia_protocol::{DeviceId, SeatId};
 #[must_use]
 pub struct Offscreen<'a> {
     attempt: Attempt<'a>,
-    _indicator: Indicator,
+    indicator: Indicator,
     control: DesktopControl,
+    windows: Option<sophia_x_authority::XOffscreenWindows>,
 }
 
 impl<'a> Attempt<'a> {
@@ -95,7 +96,7 @@ impl<'a> Attempt<'a> {
                 .ok_or_else(denied)?
                 .watch_peer(watch.try_clone()?, self.peer.pidfd.try_clone()?)?;
         }
-        let (control, streams) = grant.open(1, input.0, input.1)?;
+        let (control, streams) = grant.open(cover.topology.get(), input.0, input.1)?;
         let streams = if let Some(wire) = recipient {
             // No service turn runs until the complete handoff succeeds.
             for (tag, stream) in [(b'F', streams.frames), (b'I', streams.input)] {
@@ -115,8 +116,9 @@ impl<'a> Attempt<'a> {
         Ok((
             Offscreen {
                 attempt: self,
-                _indicator: indicator,
+                indicator,
                 control,
+                windows: None,
             },
             streams,
         ))
@@ -124,6 +126,28 @@ impl<'a> Attempt<'a> {
 }
 
 impl Offscreen<'_> {
+    /// Keep the one-shot ingress alive only for this authenticated holder.
+    pub(crate) fn take_windows(
+        &mut self,
+        mut owner: sophia_x_authority::XOffscreenWindows,
+        input_epoch: u64,
+    ) -> io::Result<sophia_x_authority::XWindowIngress> {
+        if self.windows.is_some()
+            || self.attempt.owner.seat.grants.controller().is_none()
+            || !self
+                .indicator
+                .statement
+                .policy
+                .desktop_access
+                .is_some_and(DesktopAccess::input)
+        {
+            return Err(denied());
+        }
+        let ingress = owner.take(input_epoch).map_err(|_| denied())?;
+        self.windows = Some(owner);
+        Ok(ingress)
+    }
+
     #[cfg(feature = "operator-trial")]
     pub(crate) fn lease_deadline(&self) -> Instant {
         self.attempt.deadline
@@ -140,6 +164,7 @@ impl Offscreen<'_> {
         events: &mut Vec<sophia_protocol::InputEventPacket>,
     ) {
         if !events.is_empty() {
+            self.windows = None;
             self.attempt.preempt(held, events);
             self.control.stop();
         }
@@ -173,6 +198,7 @@ impl Offscreen<'_> {
     /// End authority before local authentication. Retry until the original
     /// target accepts the reserved releases, even if a stream has ended.
     pub fn stop(&mut self) -> bool {
+        self.windows = None;
         self.attempt.end();
         self.control.stop()
     }

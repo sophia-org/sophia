@@ -168,7 +168,7 @@ struct XDeferredRoutedInput {
 #[derive(Debug)]
 struct XAuthorityEpochRoutedInput {
     /// Return this exact route to the Session owner for a fenced window commit.
-    window: Option<SyncSender<Option<AuthorityRoutedInput>>>,
+    window: Option<window_input::Reply>,
     control_epoch: u64,
     /// Zero when no coordinator is present, where publication plays no part.
     publication: u64,

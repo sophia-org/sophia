@@ -3111,6 +3111,16 @@ stacking and input regions advance the projection epoch. A repaint
 alone can keep it. End the holder on loss of coverage or replacement
 of the activity line, even by identical text.
 
+Only the Session owner can take the [offscreen X input handle](../crates/sophia-x-authority/src/x11_socket/routing/window_input.rs)
+from its broker. The [verified holder](../crates/sophia-session/src/operator/admission/remote/offscreen.rs)
+must have input authority and a live grant. Take the handle once for
+the lock's applied input epoch. Keep ordinary synthetic input closed,
+including XTEST. Window bindings still require the exact confined
+application, surface and X connection. Check the epoch and holder at
+submission, broker delivery and commit. Stop closes the handle before
+draining the releases reserved by earlier presses. Pending requests
+cannot keep it alive or move to a later holder.
+
 Before every turn, process the local input batch through `preempt`.
 Any local input ends the attempt. Consume Pause and its matching release
 and preserve the remaining events for the physical lock. Keep pumping

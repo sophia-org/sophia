@@ -24,6 +24,7 @@ pub(super) struct Entry {
     lock: SessionLockState,
     seat: Option<Box<AuthenticatedSeat>>,
     pam: Option<SessionClient>,
+    windows: Option<(sophia_x_authority::XOffscreenWindows, u64)>,
     step: Option<Step>,
 }
 
@@ -58,8 +59,16 @@ impl Entry {
             display: Some(TrialDisplay::try_new()?),
             lock: SessionLockState::new(),
             pam: Some(pam),
+            windows: None,
             step: Some(Step::Waiting),
         })
+    }
+
+    pub(super) fn attach(&mut self, broker: &sophia_x_authority::XServerFrontendRouteBroker) {
+        // The isolated trial has no unlocked input phase or physical seat.
+        let sender = broker.routed_input_sender();
+        sender.set_synthetic_admitted(false);
+        self.windows = Some((broker.offscreen_windows(), sender.control_epoch()));
     }
 
     pub(super) fn started(&self) -> bool {
@@ -73,7 +82,7 @@ impl Entry {
         expires: u64,
         replies: &Receiver<Reply>,
         events: &SyncSender<Event>,
-    ) -> TrialResult<Option<(Box<Active>, DesktopStreams)>> {
+    ) -> TrialResult<Option<(frame::Reader, DesktopStreams)>> {
         let screen = self.display.as_mut().ok_or("console ended")?;
         let reply = match replies.try_recv() {
             Ok(r) => Some(r),
@@ -218,8 +227,10 @@ impl Entry {
                             sophia_protocol::SeatId::from_raw(1),
                             sophia_protocol::DeviceId::from_raw(99),
                         );
-                        let (holder, streams) =
+                        let (mut holder, streams) =
                             attempt.open(lock, cover, catalog.generation, shown, input, None)?;
+                        let (owner, epoch) = self.windows.take().ok_or("missing lock owner")?;
+                        let ingress = holder.take_windows(owner, epoch)?;
                         let active = Active {
                             display: self.display.take().unwrap(),
                             lock: lock.clone(),
@@ -233,7 +244,8 @@ impl Entry {
                             "operator_trial remote=active holder=human42 pam=fixture outputs={} heads={} console=locked",
                             cover.presented.outputs, cover.presented.heads
                         );
-                        return Ok(Some((Box::new(active), streams.ok_or("no relay streams")?)));
+                        let reader = frame::Reader::locked(Box::new(active), ingress);
+                        return Ok(Some((reader, streams.ok_or("no relay streams")?)));
                     }
                     None => (),
                 }

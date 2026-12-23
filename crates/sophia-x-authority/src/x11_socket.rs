@@ -70,7 +70,9 @@ include!("x11_socket/routing/broker.rs");
 #[path = "x11_socket/routing/window_input.rs"]
 mod window_input;
 #[cfg(unix)]
-pub use window_input::{XWindowIngress, XWindowInput, XWindowRefusal, XWindowTicket};
+pub use window_input::{
+    XOffscreenWindows, XWindowIngress, XWindowInput, XWindowRefusal, XWindowTicket,
+};
 #[cfg(unix)]
 include!("x11_socket/routing/present_clock.rs");
 include!("x11_socket/routing/private_admission.rs");

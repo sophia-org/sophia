@@ -416,8 +416,9 @@ fn run_session(
     .with_present_clock_admission(owner_wake.notifier());
     // Control receipts, metadata candidates and lease updates ring the owner.
     broker.set_owner_wake(owner_wake.notifier());
+    #[cfg(feature = "operator-trial")]
     if let Some(host) = scripting.operator_host.as_mut() {
-        host.attach_x(broker.window_ingress());
+        host.attach_x(&broker);
     }
     let metadata_candidate_receiver = broker
         .take_metadata_candidate_receiver()

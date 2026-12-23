@@ -233,6 +233,73 @@ fn routed_window_refuses_late_stale_and_redirected_input() {
 }
 
 #[test]
+fn offscreen_window_owner_never_opens_ordinary_synthetic_input() {
+    let mut t = Trial::new(5);
+    let sender = t.broker.routed_input_sender();
+    let xtest = RoutedXTestInjector::new(
+        sender.clone(),
+        SeatId::from_raw(1),
+        sophia_protocol::DeviceId::from_raw(2),
+    );
+    assert!(xtest.active());
+    assert!(matches!(
+        t.broker.offscreen_windows().take(sender.control_epoch()),
+        Err(Closed)
+    ));
+    sender.set_synthetic_admitted(false);
+    assert!(sender.advance_control_epoch(2));
+    assert!(matches!(t.broker.offscreen_windows().take(2), Err(Closed)));
+    t.broker.route_pending().unwrap();
+    assert!(matches!(t.broker.offscreen_windows().take(1), Err(Closed)));
+    let mut owner = t.broker.offscreen_windows();
+    let ingress = owner.take(2).unwrap();
+    assert!(matches!(owner.take(2), Err(Closed)));
+    assert!(!xtest.active());
+    assert!(matches!(t.submit(DOWN), Err(Closed)));
+    t.input = ingress.bind(t.surface, admitted(t.client)).unwrap();
+    let mut down = t.ticket(DOWN);
+    t.input.commit(&mut down, Point::default()).unwrap();
+    let mut answered = t.ticket(UP);
+    let mut queued = t.submit(UP).unwrap();
+    drop(owner);
+    t.broker.route_pending().unwrap();
+    for ticket in [&mut queued, &mut answered] {
+        assert_eq!(t.input.commit(ticket, Point::default()), Err(Closed));
+    }
+    assert!(matches!(t.submit(UP), Err(Closed)));
+    t.input.release(UP, 1).unwrap();
+    for expected in [true, false] {
+        assert!(
+            matches!(t.rx.protocol.try_recv(), Ok(XClientEvent::Key { pressed, .. }) if pressed == expected)
+        );
+    }
+    assert!(t.rx.protocol.try_recv().is_err());
+    assert!(!xtest.active());
+}
+
+#[test]
+fn offscreen_window_ticket_requires_the_same_closed_epoch_through_commit() {
+    for unlock in [false, true] {
+        let mut t = Trial::new(3);
+        let gate = t.broker.routed_input_sender();
+        gate.set_synthetic_admitted(false);
+        let mut owner = t.broker.offscreen_windows();
+        let ingress = owner.take(gate.control_epoch()).unwrap();
+        t.input = ingress.bind(t.surface, admitted(t.client)).unwrap();
+        let mut pending = t.ticket(DOWN);
+        if unlock {
+            gate.set_synthetic_admitted(true);
+        } else {
+            assert!(gate.advance_control_epoch(2));
+            t.broker.route_pending().unwrap();
+        }
+        assert_eq!(t.input.commit(&mut pending, Point::default()), Err(Closed));
+        assert!(matches!(t.submit(DOWN), Err(Closed)));
+        assert!(t.rx.protocol.try_recv().is_err());
+    }
+}
+
+#[test]
 fn routed_window_rechecks_epoch_and_grabs_at_commit() {
     let mut t = Trial::new(2);
     let mut ticket = t.ticket(DOWN);
