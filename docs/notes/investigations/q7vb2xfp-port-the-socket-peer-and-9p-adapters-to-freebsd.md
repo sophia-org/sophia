@@ -2,7 +2,7 @@
 id: q7vb2xfp
 date: 2026-12-23
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, portability, freebsd, 9p]
 ---
 # Port the socket-peer and 9P adapters to FreeBSD
@@ -64,12 +64,21 @@ Three kernel differences affect shared code:
   The second failed one Session test,
   `semantic_rights_never_open_an_input_stream_or_survive_presentation_loss`,
   which read `WouldBlock` where it expects end of file. That test calls none
-  of the changed code and passed 25 consecutive runs alone; its owner is
-  examining the assertion. The source was identical across the three runs.
+  of the changed code and passed 25 consecutive runs alone. The source
+  was identical across the three runs.
 - Not tested: FreeBSD on physical hardware, or any Sophia session on FreeBSD.
 - Senders in the runtime, Session, portal and CLI crates do not set `MSG_EOR`.
-  Their channels will be refused on FreeBSD until they do. That needs its own
-  admitted task.
+  Their channels will be refused on FreeBSD until they do. The sender
+  work belongs to [t377](xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t377).
+
+## Acceptance on 2026-12-23
+
+Commit `8f0811fd7` landed through `62a11cde4`. The two adapters passed
+the FreeBSD VM checks above. On Linux the integrated `cargo xtask check`
+passed at `50bb776f4`. This includes the independent test correction
+in `5ad5884a3`, which allows two seconds to observe EOF after revocation
+while still refusing any data. This closes the two-crate scope. A full
+FreeBSD desktop remains untested.
 
 ## Connections
 
