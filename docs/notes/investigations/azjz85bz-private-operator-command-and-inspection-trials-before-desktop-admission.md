@@ -2,7 +2,7 @@
 id: azjz85bz
 date: 2026-12-20
 kind: investigation
-status: investigating
+status: awaiting-physical-acceptance
 tags: [investigation]
 ---
 # Private operator command and inspection trials before desktop admission
@@ -20,23 +20,12 @@ on the granted inspection stream after the first snapshot.
 Use [agent-kit](../../agent-context.md#comparing-an-installation-with-the-checkout)
 to run one probe against both versions.
 
-**Personal access.** The protected [desktop login](#attended-desktop-login-on-crunch-2026-12-22)
-reached the seat. After [Scroll Lock](#scroll-lock-recovery-on-crunch-2026-12-22)
-and a [replacement login](#replacement-login-on-crunch-2026-12-22)
-failed to produce a reliable review, the [plain F9 check](#attended-f9-result-on-crunch-2026-12-23)
-reached both displays. The [focus check](#attended-focus-result-on-crunch-2026-12-23)
-confirmed recovery after expiry, enrollment and one visible change.
-The [later login](#attended-withdrawal-result-on-crunch-2026-12-23)
-recorded a second command with no intervening withdrawal. It cannot
-establish whether Pause reached Session. Keep physical withdrawal open.
-The [one-command limit](#one-command-in-the-attended-profile-on-crunch-2026-12-23)
-in `a303da8b1` passed offline. The [supervised withdrawal](#supervised-withdrawal-on-crunch-2026-12-23)
-also restored the need for approval after restart. The
-[one-command login](#one-command-login-on-crunch-2026-12-23) recorded
-indicator coverage and one command. The owner saw focus move at
-logout. The record ended without `Withdrawn`. Keep the spent
-registration offline. The [quiet-window repair](#quiet-window-focus-on-crunch-2026-12-23)
-addresses delayed composition in software.
+**Personal access.** The [latest one-use login](#attended-withdrawal-on-the-signed-candidate-2026-12-23)
+recorded one command, withdrawal and logout. The original greeter
+returned. The [quiet-window fix](#quiet-window-focus-on-crunch-2026-12-23)
+was in that package. Keep the spent registration offline. The
+[supervised withdrawal check](#supervised-withdrawal-on-crunch-2026-12-23)
+covers the separate restart requirement.
 
 **Remote access.** Keep it disabled. The [registered relay](#registered-relay-on-crunch-2026-12-23)
 now has a [private tty manager and two guest profiles](#locked-login-on-virtual-kms-2026-12-23).
@@ -44,10 +33,87 @@ The first gives a verified human input and frames. The second requires
 that human to stay connected while a separately enrolled agent gets
 frames alone. Neither profile is part of the ordinary desktop login.
 
-[Software release checks](#software-release-checks-on-crunch-2026-12-23)
-passed on `475ace968`. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
-open for the [seat observations](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
+The [signed candidate](#signed-candidate-on-crunch-2026-12-23) passed
+the independent matrix. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
+open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## Attended withdrawal on the signed candidate, 2026-12-23
+
+One physical login on crunch used signed `b0e3b7078`, package
+`1e592dd3` and Hagia `f353547a`. The one-use manager archived the
+spent installation intact before creating a fresh registration.
+Agent 1 could inspect and invoke only `focus-column-prev` while
+unlocked. The two test windows started in adjacent columns. The
+personal entry exposed no external control socket. The 9P checks
+used a separate disposable desktop.
+
+Seat session 55 recorded two reviews reporting two heads,
+`Enrolled` after the first and `Approved` after the second. Session
+reported `IndicatorPresented heads=2` before `Granted`, then one
+`CommandReceived`, `GrantEnded`, `Withdrawn` and `End`, in that
+order. The guide accepted the finished record. These stages are
+written to a private, account-writable file. They carry neither a
+physical key history nor the time at which pixels became visible.
+
+The owner saw the window selection move. The report did not establish
+whether the indicator appeared on both displays before a single
+leftward move or when the owner pressed Pause. Do not infer these
+observations from the recorded stages or repeat this one-use login.
+
+After logout the original startup file matched both digest and inode.
+The stock greeter was idle on tty7 in session 57. No trial process or
+pending startup change remained. The archive was root-only, both
+installation identities had changed and the eight readable files
+matched the package. Leave the one-use entry spent. Evidence on crunch
+is in `~/.local/state/t331/t364-complete.SCDKn2yZ/seat` (status digest
+`49062745`, checksums `7af01299`). No screenshots or typed content
+were collected.
+
+## Signed candidate on crunch, 2026-12-23
+
+The build and package checks pinned `b0e3b7078`. They ran offline.
+Keep the ordinary desktop, the one-use personal login and the private
+remote guest separate. The disposable launcher still points to
+`ede5d5085`. None of these checks enables remote access on crunch.
+
+| Check | Result | Limit |
+| --- | --- | --- |
+| Independent matrix | 25 rights cases, 46 SDK cases with restart, 12 locked cases and 33 enrollment assertions passed. The 83 desktop cases recorded 154 commits, 154 health and cleanup results and 155 stops. The two-agent case accounts for the extra stop. | One run each, no retries. Supplied input, simulated heads and lock, fixture PAM and public test keys. |
+| Disposable work | Inspection, a focus action, waits, renewal, clipboard directions and their refusals passed. X11 and native clients each confirmed 15 transitions. Both window layouts delivered capture and frames. | The X11 resize check used client readback. It accepted consecutive samples with the same window count. Seven observations distinguished the repair and one was unchanged. |
+| Interruption | All 12 combinations of held key, held drag or queued command with Pause, motion, removal or lock passed. Seven supervised cases included withdrawal and a restart requiring new approval. | The disposable lock cases stop at entry. |
+| Private login | The human guest enrolled, cancelled a prompt and took over during a held key. The paired guest enrolled both parties and ended the reader on takeover, human disconnect, agent exit and expiry. All eight logins ended cleanly. Local authentication still worked. | One virtual output, known window and disposable guest account. Sampling cannot prove continuous physical privacy. |
+| Recovery | A separate guest run used a drag witness. The application saw release at the last motion before local unlock completed. The two-output lock notice and emergency recovery guests also passed. | The drag fixture was a local variation on the human guest. The keys, screens and display controller were virtual. |
+
+The private SDK peers came from C `b225327` and Rust `2e5655c`.
+They predate the vendored WM status pins. The matrix used Hagia
+`f353547a`. Both copies of the 20-file kit matched manifest
+`7ca4fe10` before and after. On crunch see
+`~/.local/state/t331/t364-release116-nPo2RS` (checksums `3eb9df95`)
+and `~/.local/state/t331/t364-complete.SCDKn2yZ` for the build and
+companion checks. The [earlier matrix](#software-release-checks-on-crunch-2026-12-23)
+retains the 90/91 run at `406b9d040` and 91/91 at `475ace968`.
+Neither later run identifies the cause of the first expiry failure.
+
+The first full check found that the Session sandbox inventory omitted
+the new agent. The agent already received the configured Bubblewrap path.
+Test commit `5ad5884a3` counts that path and also bounds the wait for
+EOF on both revoked toggle streams. An unrelated child can briefly
+retain the sockets between fork and exec. Revocation must still be
+immediate and the first read must return no data. Both focused tests
+passed. Rebuilding from this commit produced the same 20 files byte
+for byte. The full `cargo xtask check` passed on `5ad5884a3`,
+including both tests and all six retained scanout archives. Its Rust
+summaries totalled 10,342 passes and 280 ignored, including nested
+runs. The sandbox had no GPU devices. Buffer-age equivalence and
+GLX/EGL pixel checks remain unproved here.
+
+The XTEST checks initially could not write evidence on the read-only
+checkout. Both passed with a private output directory, including the
+negative controls. The first software focus rehearsal stopped before
+invocation on a fixed position check. With the same two windows and
+unchanged sizes, the next rehearsal observed focus change from right
+to left in 9P inspection and in the composed borders before logout.
 
 ## Locked login on virtual KMS, 2026-12-23
 

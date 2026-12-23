@@ -709,45 +709,28 @@ The [release candidate on crunch](../investigations/azjz85bz-private-operator-co
 qualifies steps 1–4 for disposable development on the supported targets.
 The [current development kit](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-development-update-on-crunch-2026-12-23)
 adds bounded inspection waits and checks two-window picture reads.
-The [attended login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-desktop-login-on-crunch-2026-12-22)
-establishes post-PAM startup for step 5. The
-[attended focus check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-focus-result-on-crunch-2026-12-23)
-confirmed a fresh request after expiry, enrollment and one visible
-focus change. A [later login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-withdrawal-result-on-crunch-2026-12-23)
-recorded two commands without an intervening withdrawal. In the
-[one-command login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#one-command-login-on-crunch-2026-12-23)
-the owner saw focus move left at logout. The status record went
-from `GrantEnded` to `End`. Physical withdrawal remains unconfirmed.
-The [quiet-window check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#quiet-window-focus-on-crunch-2026-12-23)
-now observes both new frame positions and the focused border without
-a client draw. It cannot establish what the owner saw at that login.
-The [supervised withdrawal check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#supervised-withdrawal-on-crunch-2026-12-23)
-requires fresh approval on restart. Use the qualified disposable
-sessions for agentic development. Keep steps 5–7 open for the
-[grouped seat checks](#remaining-release-acceptance) and protected
-remote integration. The [relay handoff](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#relay-handoff-on-crunch-2026-12-23)
-and [separate verifier](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#separate-remote-verifier-on-crunch-2026-12-23)
-passed in the disposable trial. The [separate relay process](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#protected-relay-on-crunch-2026-12-23)
-now carries [both 9P streams](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#protected-relay-streams-on-crunch-2026-12-23)
-in a private namespace. The [locked application runtime](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#locked-application-runtime-on-crunch-2026-12-23)
-serves an offscreen view on two simulated heads. The
-[guest check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#shared-lock-entry-and-guest-recovery-on-crunch-2026-12-23)
-covers local lock and recovery on virtual KMS.
+The [earlier physical login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#one-command-login-on-crunch-2026-12-23)
+recorded an indicator and one command. The owner saw focus move at
+logout. The [quiet-window fix](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#quiet-window-focus-on-crunch-2026-12-23)
+now draws focus and placement changes without waiting for client
+damage. The [supervised withdrawal check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#supervised-withdrawal-on-crunch-2026-12-23)
+requires fresh approval on restart.
 
-The [software release checks](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#software-release-checks-on-crunch-2026-12-23)
-at `475ace968` include the installed client matrix, supervised
-withdrawal and restart, protected relay, and withdrawal of a
-[lock notice on two virtual outputs](../../validation.md#session-lock-in-qemu).
-Reuse these results for unchanged paths. The next seat check for
-step 5 is [one attended login](#one-attended-assistant-check).
-Step 6 has an opt-in [private login](../../sophia-operator-security.md#private-remote-login)
-and a native lock owner. The [registered relay check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#registered-relay-on-crunch-2026-12-23)
-uses a substitute login and supplied display and input events.
-The [virtual login check](../../validation.md#private-remote-login-in-qemu)
-exercises the protected manager, local and remote verification and
-a dependent agent on one virtual output. Keep remote access off.
-Step 7 still needs a release build, an approved account and verification
-policy, and physical observations for both entries.
+The [signed candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#signed-candidate-on-crunch-2026-12-23)
+at `b0e3b7078` passed the 116 software checks for independent rights,
+clients, locked sessions and enrollment. The
+[attended login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-withdrawal-on-the-signed-candidate-2026-12-23)
+on that build recorded one command, withdrawal and return to the
+ordinary greeter. The owner saw the selection move. The order of the
+indicator and move on both screens still needs confirmation.
+
+Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
+The [private login](../../sophia-operator-security.md#private-remote-login)
+and its [guest check](../../validation.md#private-remote-login-in-qemu)
+cover fresh human verification, a frames-only dependent, loss and
+local takeover on one virtual output. Keep remote access disabled.
+It still needs an approved account and verification policy, physical
+privacy checks and recovery on the release hardware.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).
@@ -877,8 +860,9 @@ without recording typed text, credentials or screenshots.
 
 | Check | Software evidence | Remaining seat observation |
 | --- | --- | --- |
-| Enrollment, standing consent and one focus command | The supervised client must wait for indicator coverage on every head. Standing consent excludes broader access. | The owner saw the review on both displays and one focus move in earlier logins. Check the active indicator on both heads before the single move. |
-| Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Confirm the physical press and `Withdrawn` before logout. The personal entry exports no consent file over 9P. |
+| Enrollment, standing consent and one focus command | Session must wait for indicator coverage on every head. Standing consent excludes broader access. | The owner saw selection move in session 55. Check the indicator was visible on both screens before one leftward move. |
+| Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Session 55 recorded withdrawal after the command and before logout. The physical Pause press still needs confirmation. |
+
 | Local interruption, Pause during a grant and lock | Supplied input, lost coverage and interrupted commands, keys and drags exercise cancellation and cleanup. | Use a separate disposable login with a grant long enough to interrupt. The focus client closes its streams immediately. Require no held input, pending action or replay. |
 | Emergency chord, terminal restoration and restart | Virtual KMS recovery and manager tests with stand-ins cover failures. | Check the real guard, terminal and ordinary login after a clean exit and an interrupted start. A one-use menu cannot test persistent registration fallback. |
 | Scanout, mirrors, input across outputs and hotplug | Simulated heads and topology changes exercise coverage and revocation. | Verify physical routing and coverage on each head. Attach and detach a display during active work. |
