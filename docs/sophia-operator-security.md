@@ -3096,6 +3096,21 @@ projection and application routes. Never supply physical scanout,
 provider images, local input or lock prompts to this service. The
 trial relies on the owner for composition provenance.
 
+The [locked composition](../crates/sophia-backend-live/src/production_visual_runtime/locked_offscreen.rs)
+requires the same activity line, lock, scanout owner, heads and one
+output at the desktop origin throughout. It reads the committed
+application buffers in presentation order, using a separate CPU
+composition and matching input projection. It leaves the local
+retained frame, damage, queue and input projection alone. Bars,
+docks, notices and the pointer stay out of the image.
+
+Every window in that order needs its own resident CPU buffer at the
+committed size. A missing window, pending resize, GPU buffer or
+ambiguous overlay prevents publication and input that turn. Geometry,
+stacking and input regions advance the projection epoch. A repaint
+alone can keep it. End the holder on loss of coverage or replacement
+of the activity line, even by identical text.
+
 Before every turn, process the local input batch through `preempt`.
 Any local input ends the attempt. Consume Pause and its matching release
 and preserve the remaining events for the physical lock. Keep pumping

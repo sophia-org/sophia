@@ -209,6 +209,25 @@ impl SessionPolicyPresentationFixture {
         runtime.presented_session_notice_on(&self.target)
     }
 
+    pub fn begin_locked_offscreen(
+        &self,
+        runtime: &mut LiveProductionVisualRuntime,
+        notice: &LiveSessionNotice,
+        owner: u64,
+        cover: LiveSessionLockCoverage,
+    ) -> Option<LiveLockedOffscreen> {
+        runtime.begin_locked_offscreen_on(&self.target, notice, owner, cover)
+    }
+
+    pub fn compose_locked_offscreen(
+        &self,
+        runtime: &mut LiveProductionVisualRuntime,
+        scene: &LiveProductionCpuScene,
+        offscreen: &mut LiveLockedOffscreen,
+    ) -> Result<LiveLockedOffscreenFrame, LiveLockedOffscreenRefusal> {
+        runtime.compose_locked_offscreen_on(&self.target, scene, offscreen)
+    }
+
     /// Supply replacement hardware facts. The runtime must withdraw the
     /// watched notice before any replacement can publish a frame.
     pub fn replace_notice_outputs(

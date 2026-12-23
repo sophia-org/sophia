@@ -512,7 +512,10 @@ fn presented_chrome_projection(
     (targets, Some(logical_strip))
 }
 
-fn same_interaction_projection(previous: &[LayerSnapshot], next: &[LayerSnapshot]) -> bool {
+pub(super) fn same_interaction_projection(
+    previous: &[LayerSnapshot],
+    next: &[LayerSnapshot],
+) -> bool {
     previous.len() == next.len()
         && previous.iter().zip(next).all(|(previous, next)| {
             previous.surface == next.surface
@@ -536,7 +539,7 @@ pub(super) fn committed_layer_snapshots(
         .collect()
 }
 
-fn input_layer_snapshots(
+pub(super) fn input_layer_snapshots(
     committed: &[CommittedSurfaceState],
     presentation_order: &[SurfaceId],
     metadata: &BTreeMap<SurfaceId, LiveSurfaceProjectionMetadata>,

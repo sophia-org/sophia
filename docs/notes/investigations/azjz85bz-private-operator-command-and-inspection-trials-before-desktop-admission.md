@@ -863,6 +863,22 @@ includes `isolated-relay.log`, `transport-build.log`,
 `transport-core.log` and the logs and hashes in `transport/`.
 There was no listener, login, host service account or persistent key.
 
+## Covered application composition on crunch, 2026-12-23
+
+The [renderer checks](../../../crates/sophia-backend-live/tests/support/lifecycle_tests/locked_offscreen.rs)
+used one output with two simulated heads. A separate picture included
+the expected application pixels and matching routes. The head frames,
+cover proof, queue, retained raster count and local input projections
+stayed unchanged. Incomplete scenes gave no frame. A changed lock
+receipt, target or owner ended the view.
+
+All three checks passed in the integrated checkout. See
+`~/.local/state/t331/t364-integration.UJTHTF86/window-owner.log`.
+The same backend patch passed 1,005 tests with ten ignored before
+integration. Eleven guard changes each broke a check. See
+`~/.local/state/t331/t364-offscreen.tkvNu7QF/{full,mutants}.log`.
+This check used no physical output or remote client.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)

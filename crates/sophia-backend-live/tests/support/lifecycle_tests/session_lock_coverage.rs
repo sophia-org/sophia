@@ -7,6 +7,8 @@ use super::presentation_instances::{
 };
 use super::*;
 
+#[path = "locked_offscreen.rs"]
+mod locked_offscreen;
 #[path = "resume_abandonment.rs"]
 mod resume_abandonment;
 #[path = "resume_viewports.rs"]

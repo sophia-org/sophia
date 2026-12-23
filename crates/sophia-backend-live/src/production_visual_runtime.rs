@@ -81,6 +81,10 @@ mod retirement_target;
 use retirement_target::NativeRetirementTarget;
 mod submission_target;
 use submission_target::NativeSubmissionTarget;
+mod locked_offscreen;
+pub use locked_offscreen::{
+    LiveLockedOffscreen, LiveLockedOffscreenFrame, LiveLockedOffscreenRefusal,
+};
 mod service;
 mod session_lock;
 pub use session_lock::LiveSessionLockCoverage;
