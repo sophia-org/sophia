@@ -11,12 +11,12 @@ tags: [investigation]
 
 Use the [shared command](#shared-development-command) on crunch,
 `~/.local/bin/sophia-agent`, for disposable development. The
-[current installation](#disposable-promotion-on-crunch-2026-12-23) matches
-`475ace968`. Codex and Claude [exercised separate enrollments](#enrolled-development-on-crunch-2026-12-22)
+[current installation](#disposable-development-update-on-crunch-2026-12-23) matches
+`ede5d5085`. Codex and Claude [exercised separate enrollments](#enrolled-development-on-crunch-2026-12-22)
 with scripted consent. Keep build and edit outside the desktop.
 Use synthetic data. The outer programs trust the same Unix account.
-The checkout adds [bounded waits](#waiting-for-a-wm-change-on-crunch-2026-12-23)
-on the granted inspection stream. The installed build still needs repeated inspection.
+Use [bounded waits](#waiting-for-a-wm-change-on-crunch-2026-12-23)
+on the granted inspection stream after the first snapshot.
 Use [agent-kit](../../agent-context.md#comparing-an-installation-with-the-checkout)
 to run one probe against both versions.
 
@@ -54,6 +54,112 @@ passed on `475ace968`. Keep [t364](../plans/jsschoen-converge-public-roles-on-on
 open for the [seat observations](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and a protected remote entry with real human verification. No ordinary
 desktop login enables remote access.
+
+## Disposable development update on crunch, 2026-12-23
+
+The shared command uses `~/.local/share/sophia-release.9uzZ8jXd`
+from signed revision `ede5d5085`. Hagia (`f353547a`) and the default
+`scroller` layout are unchanged. This 13-file development kit omits
+the extra SDK peers and SSH fixtures from the earlier 19-file matrix.
+It changes no live login, permissions or protocol.
+
+**Verify the baseline** before [starting an experiment](../../agent-context.md#disposable-development).
+
+```sh
+pins="$HOME/.local/state/t331/t370-forward.iLIcQMpu"
+sha256sum --quiet -c "$pins/launcher.sha256" &&
+  (cd "$HOME/.local/share/sophia-release.9uzZ8jXd" &&
+   sha256sum --quiet -c "$pins/installed.sha256")
+```
+
+**Two quiet windows.** One diagnostic on `875a6a7bb` reached an active
+grant and published a frame before the grant ended. A 1280 by 720
+image needs 900 reads. At four reads per owner turn, an idle 25 ms
+wait between turns can exceed the reader's four-second deadline.
+The [reader](../../../crates/sophia-session/tests/support/operator_desktop_frame.rs)
+now wakes the owner between chunks for picture-only grants with two
+windows. The approval, coverage and time limits are unchanged. The
+[quiet-window test](../../../crates/sophia-session/tests/support/desktop_control.rs)
+failed before `bfa45e36e` and passed 20 repeats afterwards. See
+`~/.local/state/t331/t364-capture/diagnostic.json`. The earlier success
+with `scroller` does not establish which other work kept the owner awake.
+
+**Comparison.** The same `tile` probe got refusals for `capture` and
+`frames` on `475ace968`. On `45cabd2bb` it got one complete capture
+and two full frames with increasing serials. Each contained both
+windows' colors. The same comparison checked
+[early drawing at placement](id869143-x11-drawable-readback-and-an-operator-capture-path.md#t367).
+See `merged-compare.log` under `$pins`.
+
+**Candidate acceptance.** In the single candidate pass, inspection found
+two windows. One approved `focus-column-prev` produced focus history
+A, B, A. Inspection moved from sequence 10 to 11. Both idle waits
+timed out as expected, one after renewal and a fresh inspection.
+The X11 application's release mark appeared alongside its initial
+mark, with 2,400 ink pixels and 455,684 background pixels. Each of
+`scroller` and `tile` returned a capture and two successive frames with
+both windows visible. A capture request with only inspection permission
+was refused.
+
+The last tool, the [resize comparison](id869143-x11-drawable-readback-and-an-operator-capture-path.md#t369),
+exited 2 after seeing an intermediate size. We accepted the recorded
+WM and client observations after independent review and a stricter
+offline pixel check. The original result remains undecided. See
+`candidate-acceptance.log`, `acceptance-original.sha256` and
+`acceptance-review.log`. There was no desktop retry.
+
+**Integration.** The first workspace run exposed the [private input
+regression](id869143-x11-drawable-readback-and-an-operator-capture-path.md#t367).
+The next uncovered a collision between the comparison shell and two
+tests that account for all child processes. The three tests passed
+20 times with the shared lock. The layout check required moving the
+lock back to test support. See `full-check.log`, `workspace-gate.log`,
+`workspace-final.log` and `xt-pair-layout.log`. The full
+`cargo xtask check` passed on the signed kit revision `ede5d5085`.
+It verified six direct scanout archives. Ignored tests and skipped
+fixtures remain outside this result. Devices were hidden, so the
+buffer-age and GLX/EGL pixel checks remain unproved. See `full-pass.log`.
+
+The log includes a child panic on `ConnectionReset`. Running the
+[WM replacement test](../../../crates/sophia-session/tests/support/policy_transport_selection.rs)
+alone reproduced it at the sixth launch, when the parent deliberately
+withdraws the service. The parent verified refusal and reaping.
+See `replacement-check.log`.
+
+**Promotion.** The resize tool stopped the acceptance script before
+its final hash check. The full check and an independent review verified
+all 13 files against the build manifest. We replaced the launcher
+atomically. The installed command advertised `wait`. Inspection found
+two windows with one focused, and the desktop stopped cleanly.
+Both kits still matched their manifests. See `candidate-build.log`,
+`installed.sha256`, `launcher.sha256`, `rollback-control.log` and
+`promote.log`.
+
+This is evidence for private software desktops
+with synthetic input. The previous [release matrix](#software-release-checks-on-crunch-2026-12-23)
+remains tied to `475ace968`.
+
+**Rollback.** Keep the previous kit and its launcher. To return to
+`475ace968`, verify both sets of pins and replace the wrapper atomically.
+
+```bash
+(
+  set -eu
+  state="$HOME/.local/state/t331"
+  sha256sum --quiet -c "$state/t370-forward.iLIcQMpu/launcher.sha256"
+  (cd "$HOME/.local/share/sophia-release.E2LVHuji" &&
+    sha256sum --quiet -c "$state/t364-promote.9ABDWvRX/installed.sha256")
+  agent="$HOME/.local/bin/sophia-agent"
+  tmp=$(mktemp "$agent.XXXXXXXX")
+  trap 'rm -f -- "$tmp"' EXIT
+  install -m700 "$HOME/.local/share/sophia-agent-rollback.475ace968" "$tmp"
+  mv -T -- "$tmp" "$agent"
+  sha256sum --quiet -c "$state/t364-promote.9ABDWvRX/launcher.sha256"
+)
+```
+
+The previous kit requires another `inspect` in place of `wait`. Its
+two-window picture reads can still time out.
 
 ## Comparing disposable builds on crunch, 2026-12-23
 
@@ -829,6 +935,41 @@ See `verify-compile.log` for the first refusal, `installed.sh` and
 for the owner checks, and `sources.sha256`, `installed.sha256` and
 `SHA256SUMS` for the recorded inputs and results.
 
+## Attended preparation on crunch, 2026-12-23
+
+The [five-minute run sheet](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check)
+uses the tracked guide. The old guide requested another action after
+Pause, which the one-command profile would refuse even without
+withdrawal. Require focus on the right before both requests and
+record whether the owner actually pressed Pause.
+The personal seat exposes no host control or inspection grant to
+a development agent. Its private status file reports stages and
+coverage counts. The owner can edit the file.
+
+On `ede5d5085` all 13 guide tests and the two supervised cases passed.
+The withdrawal case used real signer and focus processes with
+simulated input, display and WM state. It required
+`GrantEnded`, `Withdrawn` and `End`, then a fresh review that expired
+on restart without F12.
+
+The first packaging attempt correctly refused the WM. The outer
+build namespace reported UID 65534 for root-owned `/opt`. Packaging
+as the build account with the host ownership visible passed the
+unchanged check. The package used the pinned patched greetd
+(`87b4964e` before stripping), two-window profile (`cc8ba121`)
+and Hagia (`f353547a`). Inside a private root, the installer
+provisioned the attended profile. Session accepted its 17 arguments,
+the manager refused a launch outside its VT and a second install
+was refused. The temporary package was removed.
+See `attended-rehearsal.log`, `attended-dry.log` and `attended-package.log` under
+`~/.local/state/t331/t370-forward.iLIcQMpu`.
+
+No installation, registration or login took place on the host. Recheck the
+exact build, devices, profile, recovery path and fresh registration
+before a visit. The one-shot focus client releases its grant immediately.
+Keep interruption during a grant, physical output changes and recovery
+in the [grouped release checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance).
+
 ## Supervised withdrawal on crunch, 2026-12-23
 
 The previous guide expected another request after Pause. The attended
@@ -1294,14 +1435,14 @@ disposable launcher only.
 
 #### Disposable promotion on crunch, 2026-12-23
 
-The shared command now selects `~/.local/share/sophia-release.E2LVHuji`.
+The first promotion today selected `~/.local/share/sophia-release.E2LVHuji`.
 All 19 rebuilt files match the [qualified manifest](#software-release-checks-on-crunch-2026-12-23).
 Hagia and the scroller layout stayed the same. The staged command
 discovered both focus actions and refused inspection without a grant.
 After atomic replacement, inspection saw two disposable surfaces with
 focus and the desktop stopped cleanly.
 
-To check this baseline before the [disposable development workflow](../../agent-context.md#disposable-development),
+After restoring this launcher with the [current rollback steps](#disposable-development-update-on-crunch-2026-12-23),
 verify the launcher, saved launcher, WM and all 19 kit files against the
 promotion records. The installed Sophia source revision was `475ace968`.
 
@@ -1350,7 +1491,7 @@ under `~/.local/state/t331/`. No frames are in those directories.
 The same command reproduced [early drawing](id869143-x11-drawable-readback-and-an-operator-capture-path.md#t367)
 in `t364-promote.9ABDWvRX/early/qualified.log`. Drawing immediately
 after mapping yielded a 302 by 202 surface. Waiting for exposure gave
-640 by 720. The issue stays with t367.
+640 by 720. The later t367 comparison records the repair.
 
 #### Disposable X11 cancellation reports on crunch, 2026-12-23
 

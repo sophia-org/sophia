@@ -707,6 +707,8 @@ their own checks pass.
 
 The [release candidate on crunch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#release-candidate-on-crunch-2026-12-22)
 qualifies steps 1–4 for disposable development on the supported targets.
+The [current development kit](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-development-update-on-crunch-2026-12-23)
+adds bounded inspection waits and checks two-window picture reads.
 The [attended login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-desktop-login-on-crunch-2026-12-22)
 establishes post-PAM startup for step 5. The
 [attended focus check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-focus-result-on-crunch-2026-12-23)
@@ -788,44 +790,53 @@ separately.
 #### One attended Assistant check
 
 Limit this part of step 5 to one build, one disposable physical login
-and five minutes from login. Test one Assistant and one focus change.
+and five minutes from login. Get the owner's explicit go-ahead at
+the time of the check. Stop at the first mismatch. No retries, keyboard
+swaps or live debugging.
 
-**Before scheduling a login**, agents discover the available 9P commands
-and grants, run the relevant automated checks and verify the build, fresh
-registration, selected keyboard and recovery path to the stock greeter.
-Skip the login unless agents can verify request receipt, review outcome,
-coverage of both displays and grant status independently of the visible
-prompt. Record no keystrokes or desktop content.
+**Before the login**, the agents check the available 9P commands and
+grants and run the [attended build checks](../../sophia-operator-security.md#attended-focus-check).
+Require a fresh registration, a selected keyboard with F9, F12 and
+Pause, a one-use login with a tested return to the stock greeter and
+an independent administrator recovery terminal. Verify the packaged
+profile starts two inert windows on the same output. Do not reuse a
+spent kit or its startup script. Skip the login unless the agents can
+check request receipt, the review outcome, coverage and grant state
+independently of what the owner sees.
 
-Verify the selected keyboard advertises F9, F12 and Pause. Start with
-two columns and focus on the right. For each request hold plain F9.
-Release at the `Release F9 now` cue or after two seconds, whichever
-comes first. The review follows release. Keep the pointer still and
-avoid other input from the start of the hold through review.
+Follow the [read-only guide](../../../tools/assistant_login/guide.py)
+on this Session's status file with `--heads 2`. Require `Ready`. Keep
+the pointer still throughout. On **each** request hold plain F9 until
+`Release F9 now` or two seconds, whichever comes first. The guide requires
+both heads to present the review within five seconds of `Requested`.
+Stop if a review is missing five seconds after release.
 
-1. Require the enrollment review on both screens within five seconds
-   of release. Only if both show the expected Assistant, inspection and
-   `focus-column-prev` with standing consent, hold F12 for two seconds
-   and release. Enrollment alone must leave focus unchanged.
-2. Request once to invoke. Require the indicator on both screens before
-   focus moves left exactly once.
-3. After `GrantEnded`, press Pause once. The [guide](../../../tools/assistant_login/guide.py)
-   checks for `Withdrawn` and then `End`. End the login either way.
-   Do not request access again.
+1. **Enroll.** Start with focus on the right. Request once. Only if both
+   displays show the expected Assistant, inspection and `focus-column-prev`
+   with standing consent, hold F12 for two seconds and release.
+2. **Invoke.** Require `Enrolled` and focus still on the right. Request
+   once more. Require the indicator on both screens before focus moves
+   left exactly once. Check `IndicatorPresented heads=2`, `Granted`
+   and `CommandReceived` in order.
+3. **Withdraw.** After `GrantEnded`, wait for the guide's prompt and
+   press Pause once. The guide allows 16 seconds from observing
+   `GrantEnded` to `Withdrawn`. Make no further request. The profile's
+   one-command limit would also reject a second invocation.
 
-The [attended profile](../../sophia-operator-security.md#attended-focus-check)
-enforces one command per login. A rejected second request cannot prove
-withdrawal. Check expiry, retries and fresh approval after withdrawal
-in the supervised tests. Keep the physical observations for release.
+**Exit on success, failure or timeout.** Log out with Ctrl+Alt+Delete.
+If that fails, use Ctrl+Alt+Backspace on one keyboard. The last resort
+on crunch is for the administrator to run `sudo sv term greetd` from
+the recovery terminal. Check for the stock run script and daemon, an
+idle greeter on tty7 and no trial manager or Session. Leave an
+interrupted registration disabled. Follow [desktop retirement](../../sophia-operator-security.md#desktop-retirement)
+with the original installation and state identities before replacing it.
 
-Stop at the first mismatch, any missing prompt after five seconds or
-the five-minute limit. End the test login and verify the stock greeter
-on every exit. Record the build, last confirmed stage and verdict.
-Before another installation follow [desktop retirement](../../sophia-operator-security.md#desktop-retirement)
-with the original installation and state identities.
-No extra attempts, keyboard swaps or live debugging. Investigate offline
-and repeat only after a targeted fix or a new way to isolate the failure.
-The remaining checks stay grouped for release.
+Check the same record with `--finished` for `Withdrawn` then `End`.
+Ask the owner once afterwards whether the indicator preceded the move
+on both displays, focus moved left once and they pressed Pause after
+the grant ended. Record the build, last confirmed stage, answers and
+greeter result. Missing evidence leaves that observation open. Do not
+record keystrokes or desktop content.
 
 #### Remote entry before seat acceptance
 
@@ -853,15 +864,18 @@ first. Run disruptive checks on a disposable login. Keep one record
 of the release revision, identity, scope, target and observed effect
 without recording typed text, credentials or screenshots.
 
-- Check the indicator on each head, the owner's enrollment decision,
-  standing consent for one Assistant, denial of broader access, local
-  interruption and idle withdrawal. Check Pause, the emergency chord,
-  terminal restoration, a clean restart and ordinary login after an
-  interrupted start. No held input or pending action may survive.
-- Verify actual scanout, mirrors, multi-output input, hotplug, suspend,
-  resume and Session replacement during active work and display loss.
-  Require coverage before disclosure, cleanup on loss and fresh
-  admission before further work.
+| Check | Software evidence | Remaining seat observation |
+| --- | --- | --- |
+| Enrollment, standing consent and one focus command | The supervised client must wait for indicator coverage on every head. Standing consent excludes broader access. | The owner saw the review on both displays and one focus move in earlier logins. Check the active indicator on both heads before the single move. |
+| Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Confirm the physical press and `Withdrawn` before logout. The personal entry exports no consent file over 9P. |
+| Local interruption, Pause during a grant and lock | Supplied input, lost coverage and interrupted commands, keys and drags exercise cancellation and cleanup. | Use a separate disposable login with a grant long enough to interrupt. The focus client closes its streams immediately. Require no held input, pending action or replay. |
+| Emergency chord, terminal restoration and restart | Virtual KMS recovery and manager tests with stand-ins cover failures. | Check the real guard, terminal and ordinary login after a clean exit and an interrupted start. A one-use menu cannot test persistent registration fallback. |
+| Scanout, mirrors, input across outputs and hotplug | Simulated heads and topology changes exercise coverage and revocation. | Verify physical routing and coverage on each head. Attach and detach a display during active work. |
+| Suspend, resume and Session replacement | Rebind, revocation and restart cases exercise loss. | Check loss during work and fresh admission after recovery on the release hardware. |
+
+Only the first two rows belong in the short login. Group the other seat
+checks at release. Require coverage before disclosure and fresh admission
+after loss. Keep each result tied to the path and build it exercised.
 
 Qualify step 6 separately once the protected relay, fresh human
 verification and native lock integration exist. The disposable fixture

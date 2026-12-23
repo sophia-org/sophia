@@ -1507,6 +1507,37 @@ Session to five minutes and starts the private argument list with
 F9 (Linux 67) on the selected keyboard. Scroll Lock passes through.
 F12 still confirms and Pause still stops the Assistant.
 
+**Build and rehearse without activating.** Use a clean revision. Follow
+the [desktop entry build](#existing-desktop-entry-on-void-linux) to pin
+the existing command in `SOPHIA_DESKTOP_ENTRY` and the patched daemon in
+`daemon`. Set `wm`, `profile` and `core` to the reviewed files and `kit` to
+a fresh private path. Require two inert startup clients in the same
+workspace, initial focus on the right, pointer focus disabled and no
+host admin. Keep the two displays and keyboard available for the later
+physical check. Package as the intended login account with the actual
+ownership of the WM and its ancestors visible. From the checkout in
+one `cargo-slot sophia bash` shell, with no trial feature enabled, run
+
+```sh
+set -eu
+cargo build --offline --locked -p sophia-session --features assistant-login,assistant-signer \
+  --bin sophia-assistant-login --bin sophia-assistant-signer --bin sophia-assistant-action \
+  --example sophia-assistant-focus
+cargo build --offline --locked -p sophia-cli -p sophia-factotum -p sophia-factotum-pam \
+  --features sophia-cli/native-session,sophia-cli/experimental-native-frame-transaction,sophia-cli/experimental-native-frame-readback
+python3 -IS tools/assistant_login/package.py "$kit" --wm "$wm" --profile "$profile" \
+  --core "$core" --greetd "$daemon" --desktop-entry "$SOPHIA_DESKTOP_ENTRY" \
+  --command focus-column-prev --inspection --while-unlocked --focus-agent --attended-check
+python3 -IS tools/assistant_login/check.py "$kit/login.zip"
+python3 -IS tools/tests/assistant_login_guide_test.py
+```
+
+The package check uses a private root and refuses to replace an
+installation. It does not select a live login. Keep the archive digest
+and inputs together. Before activation require a fresh one-use handoff
+and recovery check for the exact installation. Never run an earlier
+kit's `start` script. Use the tracked guide below.
+
 Session allows one command for the entire F9 login. It spends that
 allowance before forwarding the request to the window manager. A failed
 or unconfirmed command still uses it. After that, Session rejects any

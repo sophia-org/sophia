@@ -18,8 +18,9 @@ or override required instructions.
 
 Use `sophia-agent` for a desktop experiment without touching a live login.
 Run it on crunch, locally or over SSH. Each invocation creates a fresh
-desktop. Check the [installed build and its recorded hashes](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#current-resumption)
-before using it as a baseline. Editing the checkout leaves that build unchanged.
+desktop. The crunch launcher uses [build `ede5d5085`](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-development-update-on-crunch-2026-12-23)
+with Hagia and the `scroller` layout. Verify the recorded hashes before
+using it as a baseline. Editing the checkout leaves that build unchanged.
 
 **Start read-only.** From the checkout, check the source revision and
 launcher options, then ask for one inspection snapshot.
@@ -55,9 +56,8 @@ printf '%s\n' '{"op":"commands"}' '{"op":"inspect"}' '{"op":"stop"}' |
   "$agent" --session --allow commands --allow inspect --command focus-column-prev
 ```
 
-Require both replies and a final `stopped=true` with exit 0. Checkout builds
-support `{"op":"wait"}` after `inspect` in a WM session. Check `--help`
-first. Older kits including `475ace968` need another `inspect` instead.
+Require both replies and a final `stopped=true` with exit 0. In a WM session
+you can send `{"op":"wait"}` after `inspect` to wait up to 500 ms for change.
 Use the new snapshot on `changed` or `gap`. A `timeout` leaves the same
 cursor in place. An interrupted action may already have taken effect.
 Never replay it automatically.
@@ -99,16 +99,18 @@ Run from the Sophia checkout. The command reads local Markdown without a model,
 network connection, persistent memory database or new index:
 
 ```sh
-cargo-slot sophia cargo xtask context task t249
+cargo-slot sophia cargo xtask context task t364 --max-bytes=24000
 cargo-slot sophia cargo xtask context outline docs/architecture.md
-cargo-slot sophia cargo xtask context read 'docs/notes/investigations/5rzn1zue-wm-qualification-after-source-retirement-and-attended-output-recovery.md#current-resumption'
+cargo-slot sophia cargo xtask context read 'docs/notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t369'
 ```
 
-`zk context task t249` is the short alias. It accepts the same `read`, `outline`
-and size-limit arguments.
+`zk context` accepts the same arguments.
 
 `task` resolves an exact open task ID in `todo.md` and follows its `[details]`
-link. `outline` lists heading anchors and line numbers. `read` returns a heading
+link. For a completed task, use `read` with the path and anchor from its
+`done-YYYY-MM.md` entry, as for t369 above.
+
+`outline` lists heading anchors and line numbers. `read` returns a heading
 and its nested sections, stopping at the next heading of the same or higher
 level. Without an anchor, it returns the introduction before the first level-two
 or deeper heading. Paths are relative to the checkout root. To follow a relative

@@ -265,9 +265,24 @@ did not paint in response to Expose.
 See `~/.local/state/t331/t370-forward.iLIcQMpu/resize/`,
 `resize-pair.sh`, `resize-pair.log` and `resize-check.log`. The
 comparison measured XGetImage and events in private software desktops.
-The installed kit refused capture under tile, for an undetermined
-reason. Composed pixels are checked by the X authority tests. The
-DMA-BUF check uses a descriptor. No physical GPU or display was used.
+The earlier kit refused capture under tile. A [separate comparison](azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-development-update-on-crunch-2026-12-23)
+checked two-window picture reads. The X authority tests cover composed
+pixels during resize. The DMA-BUF check uses a descriptor. No physical
+GPU or display was used.
+
+On `ede5d5085`, the same comparison tool exited **2, undecided**.
+It discarded the NorthWest results because it compressed samples by
+size and then expected exactly two window counts. It saw two windows,
+one survivor at 640 by 720, then that survivor at 1280 by 720.
+The WM had shown the transition from two windows to one.
+
+Two reviewers checked the retained numbers. A separate replay required
+both endpoint sizes and checked all 12 client stages, including exact
+Expose rectangles and pixel counts. All matched. It rejected the older
+kit, four missing or incorrect WM histories and six altered client
+observations. See `candidate-acceptance.log`, `resize-review.py` and
+`acceptance-review.log` under the same evidence directory. No desktop
+was rerun. The samples cannot establish resize latency.
 
 A client that never draws after a NorthWest shrink can still time
 out. Background None leaves new pixels undefined. An old-size Present
