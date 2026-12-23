@@ -28,7 +28,7 @@ impl WindowOutput for Busy {
     }
 }
 
-pub(super) struct Reader {
+pub(in crate::live_session) struct Reader {
     control: Box<DesktopControl>,
     state: State,
 }
@@ -63,6 +63,16 @@ impl Reader {
             "unexpected frame authority",
         )?;
         let grant = streams.desktop.ok_or("missing frame grant")?;
+        let (reader, streams) = Self::open(grant, access, ingress, single)?;
+        Ok((reader, Event::Desktop(streams)))
+    }
+
+    pub(in crate::live_session) fn open(
+        grant: DesktopGrant,
+        access: DesktopAccess,
+        ingress: Option<XWindowIngress>,
+        single: bool,
+    ) -> TrialResult<(Self, DesktopStreams)> {
         let generation = grant.generation();
         let (control, streams) = grant.open(
             1,
@@ -84,7 +94,7 @@ impl Reader {
                 control: Box::new(control),
                 state,
             },
-            Event::Desktop(streams),
+            streams,
         ))
     }
 
@@ -92,7 +102,7 @@ impl Reader {
         self.state.interrupted
     }
 
-    pub(super) fn composed(
+    pub(in crate::live_session) fn composed(
         &mut self,
         heads: &[LivePresentedInputProjection],
         frame: Option<&LiveCpuComposedFrame>,
@@ -106,18 +116,27 @@ impl Reader {
         };
     }
 
-    pub(super) fn turn(
+    pub(in crate::live_session) fn turn(
         &mut self,
         scene: Option<DriverScene<'_>>,
         seat: &mut AuthenticatedSeat,
         interrupt: bool,
+        wake: Option<&sophia_wake::Notifier>,
     ) -> TrialResult {
         if self.state.interrupted {
             self.stop();
             return Ok(());
         }
         self.state
-            .turn(&mut self.control, scene, Some(seat), interrupt)
+            .turn(&mut self.control, scene, Some(seat), interrupt)?;
+        let pictures_only = self.state.applied.is_none();
+        if (self.state.single || pictures_only)
+            && let Some(wake) = wake
+        {
+            // The private 9P reader needs a turn per chunk even without X damage.
+            wake.notify();
+        }
+        Ok(())
     }
 
     pub(super) fn stop(&mut self) -> bool {
