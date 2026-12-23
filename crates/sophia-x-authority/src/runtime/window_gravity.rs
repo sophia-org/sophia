@@ -162,6 +162,51 @@ impl XAuthorityRuntime {
         uncovered
     }
 
+    /// The same for a resize the Engine makes. Nothing is presented, because
+    /// a frame of the new size is how the client answers the resize; what
+    /// changed is kept for its next draw instead (t369). Returns what to
+    /// expose, which is owed whether or not the window was ever drawn.
+    fn resize_contents_from_engine(&mut self, window: crate::XResourceId, before: Rect, after: Rect) -> Vec<Rect> {
+        let grown = (after.width - before.width, after.height - before.height);
+        if grown == (0, 0)
+            || self.window_is_input_only(window)
+            || self.windows.get(window).is_none_or(|record| record.map_state != crate::XMapState::Viewable)
+        {
+            return Vec::new();
+        }
+        self.apply_bit_gravity(window, before, after);
+        let gravity = self.window_bit_gravity(window);
+        let forgotten = gravity == X_FORGET_GRAVITY;
+        let (x, y) = if forgotten {
+            (0, 0)
+        } else {
+            win_gravity_translate(gravity, (0, 0), grown, (after.x - before.x, after.y - before.y))
+        };
+        let whole = Rect { x: 0, y: 0, ..after };
+        let moved = |rect: Rect| {
+            let rect = Rect { x: rect.x + x, y: rect.y + y, ..rect };
+            crate::software::intersect_rects(rect, whole).unwrap_or_default()
+        };
+        let old = Rect { x: 0, y: 0, ..before };
+        let earlier = self.pending_engine_resizes.get(&window).copied().unwrap_or(PendingEngineResize {
+            kept: old,
+            offset: (0, 0),
+            forgotten: false,
+        });
+        self.pending_engine_resizes.insert(
+            window,
+            PendingEngineResize {
+                kept: moved(earlier.kept),
+                offset: (earlier.offset.0 + x, earlier.offset.1 + y),
+                forgotten: earlier.forgotten || forgotten,
+            },
+        );
+        if forgotten {
+            return vec![whole];
+        }
+        sophia_protocol::geometry::region_algebra::subtract(&[whole], &[moved(old)])
+    }
+
     /// A resize's effect on the window's own contents, presented: the
     /// uncovered rectangles to expose, and the presentation of the whole
     /// window when anything was redrawn.

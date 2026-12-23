@@ -309,6 +309,8 @@ pub struct XAuthorityRuntime {
     window_backgrounds: BTreeMap<crate::XResourceId, crate::XWindowBackground>,
     /// Map paint waits for the client's first frame, even if it changes the attribute meanwhile.
     pending_map_paint: BTreeMap<crate::XResourceId, crate::XWindowBackground>,
+    /// Engine resizes the client has not yet drawn over (t369).
+    pending_engine_resizes: BTreeMap<crate::XResourceId, PendingEngineResize>,
     window_visuals: BTreeMap<crate::XResourceId, (u8, u32, crate::XResourceId)>,
     /// A window's win-gravity where it is not NorthWest, the default (t199).
     window_gravities: BTreeMap<crate::XResourceId, u8>,
@@ -443,6 +445,7 @@ impl Default for XAuthorityRuntime {
             graphics_contexts: Default::default(),
             window_backgrounds: Default::default(),
             pending_map_paint: Default::default(),
+            pending_engine_resizes: Default::default(),
             window_visuals: Default::default(),
             window_gravities: Default::default(),
             window_bit_gravities: Default::default(),

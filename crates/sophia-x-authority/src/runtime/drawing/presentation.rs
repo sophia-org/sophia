@@ -11,6 +11,18 @@ struct CpuPublication {
     from_present: bool,
 }
 
+/// What an Engine resize did to the frame last presented, until the client
+/// presents another (t369).
+#[derive(Clone, Copy, Debug)]
+struct PendingEngineResize {
+    /// The part of the window that frame still covers.
+    kept: Rect,
+    /// How far bit-gravity moved its pixels.
+    offset: (i32, i32),
+    /// ForgetGravity discarded the window's own pixels, not its children's.
+    forgotten: bool,
+}
+
 impl XAuthorityRuntime {
     fn current_cpu_publication(&self, window: crate::XResourceId) -> Option<CpuPublication> {
         let frame = *self.cpu_publications.get(&window)?;
@@ -87,20 +99,65 @@ impl XAuthorityRuntime {
                 painted.into_iter().map(|window| window.layer).collect()
             };
             return crate::XPresentStacking {
-                source_clip: None,
                 above,
+                ..Default::default()
             };
         }
         let Some(index) = painted.iter().position(|window| window.layer.window == source) else {
             return crate::XPresentStacking {
                 source_clip: Some(Rect::default()),
-                above: Vec::new(),
+                ..Default::default()
             };
         };
         crate::XPresentStacking {
             source_clip: Some(painted[index].layer.clip),
             above: painted[index + 1..].iter().map(|window| window.layer).collect(),
+            ..Default::default()
         }
+    }
+
+    /// What the first draw after an Engine resize presents besides itself, in
+    /// the toplevel's coordinates: the area the last frame does not cover.
+    /// The rest stays as that frame had it, since a window's own buffer can
+    /// be older than a Present.
+    fn engine_resize_damage(
+        &self,
+        top: crate::XResourceId,
+        whole: Rect,
+        resize: PendingEngineResize,
+        source: crate::XResourceId,
+        drawn: &[Rect],
+    ) -> Vec<Rect> {
+        use sophia_protocol::geometry::region_algebra::{intersect, subtract, translate, union};
+        let namespace = self.windows.get(top).map_or(NamespaceId::from_raw(0), |record| record.namespace);
+        let layers = self
+            .painted_subtree(namespace, top, whole)
+            .into_iter()
+            .map(|window| window.layer)
+            .filter(|layer| !self.window_is_input_only(layer.window))
+            .collect::<Vec<_>>();
+        let children = layers.iter().map(|layer| layer.clip).collect::<Vec<_>>();
+        let uncovered = subtract(&[whole], &[resize.kept]);
+        let mut damage = match layers.iter().find(|layer| layer.window == source) {
+            Some(layer) => intersect(&translate(drawn, layer.x, layer.y), &[layer.clip]),
+            None => drawn.to_vec(),
+        };
+        damage = union(&damage, &intersect(&children, &uncovered));
+        if matches!(
+            self.resolved_background(top).0,
+            crate::XWindowBackground::Pixel(_) | crate::XWindowBackground::Pixmap(_)
+        ) {
+            damage = union(&damage, &uncovered);
+            if resize.forgotten {
+                damage = union(&damage, &subtract(&[resize.kept], &children));
+            }
+        }
+        if resize.offset != (0, 0) {
+            // The frame holds the children too, and they did not move.
+            let (x, y) = resize.offset;
+            damage = union(&damage, &union(&children, &translate(&children, x, y)));
+        }
+        intersect(&damage, &[whole])
     }
 
     fn finish_drawing_update(&mut self, mut update: XDrawingUpdate) -> XAuthorityResponsePacket {
@@ -149,13 +206,34 @@ impl XAuthorityRuntime {
                 width: presentation_size.width,
                 height: presentation_size.height,
             };
+            let resize = self
+                .pending_engine_resizes
+                .get(&presentation_window)
+                .copied()
+                .filter(|_| background.is_none() && self.software_buffers.has_backing(presentation_window));
             let (paint_source, offset_x, offset_y) = if background.is_some() {
                 update.damage = Region::single(whole);
+                (presentation_window, 0, 0)
+            } else if let Some(resize) = resize {
+                update.damage.rects = self.engine_resize_damage(
+                    presentation_window,
+                    whole,
+                    resize,
+                    source_window,
+                    &update.damage.rects,
+                );
+                // The journal describes the window before the resize; no
+                // extent matches this one, so the next command starts over.
+                self.raster_store.invalidate_unjournaled_presentation(
+                    presentation_window,
+                    Size { width: 0, height: 0 },
+                );
                 (presentation_window, 0, 0)
             } else {
                 (source_window, offset_x, offset_y)
             };
-            let stacking = self.present_stacking(presentation_window, paint_source);
+            let mut stacking = self.present_stacking(presentation_window, paint_source);
+            stacking.previous_offset = resize.map_or((0, 0), |resize| resize.offset);
             if source_window != paint_source
                 && !stacking.above.iter().any(|layer| layer.window == source_window)
             {
@@ -282,6 +360,7 @@ impl XAuthorityRuntime {
             Err(error) => return XAuthorityResponsePacket::rejected(transaction_id, error.into()),
         };
         self.pending_map_paint.remove(&window);
+        self.pending_engine_resizes.remove(&window);
         self.cpu_publications.remove(&window);
         // A retained CPU background is not the source of a later DRI3 Present.
         // Expand density variants only for the exact backing this draw chose;

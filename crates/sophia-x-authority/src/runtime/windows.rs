@@ -735,6 +735,7 @@ impl XAuthorityRuntime {
          self.forget_window_shapes(window);
          self.window_backgrounds.remove(&window);
          self.pending_map_paint.remove(&window);
+         self.pending_engine_resizes.remove(&window);
          self.window_visuals.remove(&window);
          self.window_gravities.remove(&window);
          self.window_bit_gravities.remove(&window);

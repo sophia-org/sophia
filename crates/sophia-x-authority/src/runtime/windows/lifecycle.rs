@@ -6,12 +6,13 @@
 impl XAuthorityRuntime {
     /// Engine geometry locates the drawable interior; X geometry locates its
     /// outer border. Convert without advancing client drawing generation.
+    /// Also returns the parts of the window a resize exposes.
     pub fn configure_window_from_engine(
         &mut self,
         namespace: NamespaceId,
         window: crate::XResourceId,
         geometry: Rect,
-    ) -> Result<Rect, XAuthorityRuntimeError> {
+    ) -> Result<(Rect, Vec<Rect>), XAuthorityRuntimeError> {
         let border = i32::from(self.window_border_width(window));
         let geometry = Rect {
             x: geometry.x.saturating_sub(border),
@@ -28,11 +29,11 @@ impl XAuthorityRuntime {
         {
             return Err(XAuthorityRuntimeError::InvalidResource);
         }
-        let generation = self
+        let record = self
             .windows
             .get(window)
-             .ok_or(XAuthorityRuntimeError::UnknownResource)?
-             .generation;
+            .ok_or(XAuthorityRuntimeError::UnknownResource)?;
+        let (generation, before) = (record.generation, record.geometry);
          self.configure_window_geometry(
              namespace,
             window,
@@ -44,7 +45,8 @@ impl XAuthorityRuntime {
                 generation,
             },
         )?;
-        Ok(geometry)
+        let exposed = self.resize_contents_from_engine(window, before, geometry);
+        Ok((geometry, exposed))
     }
 
      pub fn admit_window_from_engine(
@@ -120,6 +122,7 @@ impl XAuthorityRuntime {
              generation,
          })?;
          self.pending_map_paint.remove(&window);
+         self.pending_engine_resizes.remove(&window);
          self.cpu_publications.remove(&window);
          // The ordinary way a focus window stops being viewable.
          self.revert_focus_if_unviewable(namespace);

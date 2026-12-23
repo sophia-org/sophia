@@ -113,6 +113,7 @@ impl XAuthorityRuntime {
         };
         if window == top
             || self.pending_map_paint.contains_key(&top)
+            || self.pending_engine_resizes.contains_key(&top)
             || self.current_cpu_publication(top).is_none()
         {
             return;
