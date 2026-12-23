@@ -795,7 +795,7 @@ fn run_session_loop_inner(
     }
     macro_rules! advance_application_epoch {
         () => {{
-            scripting.interrupt_operator();
+            scripting.interrupt_operator(crate::diagnostics::assistant::Stage::SeatChanged);
             if let Some(targets) = drag_targets {
                 targets.clear();
             }

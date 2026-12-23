@@ -57,17 +57,19 @@ impl AuthenticatedSeat {
         device: DeviceId,
         pressed: bool,
         time_msec: u64,
-    ) -> bool {
-        let Some(button) = self.button.as_mut() else {
-            return false;
-        };
-        let Ok(at) = u32::try_from(time_msec) else {
-            return false;
-        };
+    ) -> Result<(), AssistantStage> {
+        let button = self
+            .button
+            .as_mut()
+            .ok_or(AssistantStage::InputInterrupted)?;
+        let at = u32::try_from(time_msec).map_err(|_| AssistantStage::HoldStale)?;
         let now = monotonic_ms();
         let age = now.wrapping_sub(at);
-        if self.pending.is_some() || self.holder.is_some() || age > 500 {
-            return false;
+        if self.pending.is_some() || self.holder.is_some() {
+            return Err(AssistantStage::InputInterrupted);
+        }
+        if age > 500 {
+            return Err(AssistantStage::HoldStale);
         }
         // Retained deadlines must not wrap with libinput's millisecond clock.
         let fresh_until = Instant::now() + Duration::from_millis(u64::from(500 - age));
@@ -76,18 +78,19 @@ impl AuthenticatedSeat {
                 Gesture::Pressed(device, at),
                 fresh_until + Duration::from_secs(5),
             ),
-            State::Down(gesture, end) if !pressed && Instant::now() < *end => {
-                if !gesture.advance(device, false, at, now) {
-                    return false;
+            State::Down(gesture, end) if !pressed => {
+                if Instant::now() >= *end {
+                    return Err(AssistantStage::HoldTooLong);
                 }
+                gesture.advance(device, false, at, now)?;
                 State::Ready(fresh_until)
             }
-            _ => return false,
+            _ => return Err(AssistantStage::InputInterrupted),
         };
         if !pressed {
             self.report_assistant(AssistantStage::Requested);
         }
-        true
+        Ok(())
     }
 
     pub(crate) fn stop_idle_assistant(&mut self, seat: SeatId, device: DeviceId) -> bool {
@@ -107,13 +110,19 @@ impl AuthenticatedSeat {
         true
     }
 
-    pub(crate) fn cancel_button(&mut self) {
-        if let Some(button) = self.button.as_mut() {
-            let rejected = matches!(button.state, State::Down(..));
-            button.state = State::Idle;
-            if rejected {
-                self.report_assistant(AssistantStage::RequestRejected);
-            }
+    pub(crate) fn cancel_button(&mut self, reason: AssistantStage) {
+        if let Some(button) = self.button.as_mut()
+            && let State::Down(_, end) = std::mem::replace(&mut button.state, State::Idle)
+        {
+            // Input used to leave the session may be the first event after
+            // the release deadline. It couldn't have interrupted a valid hold.
+            self.report_assistant(
+                if matches!(reason, AssistantStage::InputInterrupted) && Instant::now() >= end {
+                    AssistantStage::HoldExpired
+                } else {
+                    reason
+                },
+            );
         }
     }
 

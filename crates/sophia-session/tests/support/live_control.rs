@@ -482,7 +482,7 @@ fn delegated_focus(
             }
         );
         if expected == ControlOutcome::Denied {
-            scripting.interrupt_operator();
+            scripting.interrupt_operator(crate::diagnostics::assistant::Stage::SeatChanged);
         }
         if expected == ControlOutcome::Stale {
             wm.public.as_mut().unwrap().control_generation = 0;

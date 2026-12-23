@@ -384,7 +384,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         &mut events,
     );
     if context.session_lock.is_some() && let Some(operator) = context.control.operator.as_mut() {
-        operator.cancel_button();
+        operator.cancel_button(crate::diagnostics::assistant::Stage::SeatChanged);
     }
     let PhysicalInputRoutingContext {
         control: _,
@@ -516,6 +516,7 @@ pub(crate) fn preempt_operator(
     // Only a trusted keyboard's complete review gesture can leave a
     // pending attempt intact. Pause still wins anywhere in this batch.
     let mut interrupted = false;
+    let mut reason = crate::diagnostics::assistant::Stage::InputInterrupted;
     events.retain(|event| match event.kind {
         InputEventKind::Key { keycode: keycode @ (KEY_ASSISTANT | KEY_SCROLLLOCK), pressed } => {
             let key = (event.device, keycode);
@@ -529,9 +530,14 @@ pub(crate) fn preempt_operator(
             } else if !held.remove(&key) {
                 return true;
             }
-            interrupted |= !selected || !operator.as_mut().is_some_and(|seat| {
-                seat.assistant_key(event.device, pressed, event.time_msec)
-            });
+            if let Some(seat) = operator.as_mut().filter(|_| selected) {
+                if let Err(rejection) = seat.assistant_key(event.device, pressed, event.time_msec) {
+                    interrupted = true;
+                    reason = rejection;
+                }
+            } else {
+                interrupted = true;
+            }
             false
         }
         InputEventKind::Key { keycode: KEY_F12, pressed } => {
@@ -579,7 +585,7 @@ pub(crate) fn preempt_operator(
         _ => true,
     });
     if (interrupted || !events.is_empty()) && let Some(operator) = operator {
-        operator.interrupt_for_input();
+        operator.interrupt_for_input(reason);
     }
 }
 

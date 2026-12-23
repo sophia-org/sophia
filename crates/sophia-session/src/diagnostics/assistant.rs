@@ -12,6 +12,13 @@ use std::{
 #[derive(Debug)]
 pub(crate) enum Stage {
     Ready,
+    HoldTooShort,
+    HoldTooLong,
+    HoldStale,
+    HoldExpired,
+    AuthorityUnavailable,
+    SeatChanged,
+    SessionStopping,
     RequestRejected,
     Requested,
     InspectionUnavailable,

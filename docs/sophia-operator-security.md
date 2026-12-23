@@ -1449,6 +1449,24 @@ even if `CommandReceived` appears. Wait for `GrantEnded` before testing
 idle withdrawal. Require `Withdrawn` and a fresh review without a grant.
 The writer closes with `End` on normal shutdown or `Limit` at 128 stages.
 
+If a hold ends before `Requested`, stop at the first reported reason.
+These labels describe what Session observed. They cannot identify a
+fault in the keyboard.
+
+| Status | What ended the hold |
+| --- | --- |
+| `HoldTooShort` or `HoldTooLong` | The release fell outside the one-to-five-second window. |
+| `HoldStale` | The event failed the 500 ms freshness or timestamp check. |
+| `InputInterrupted` | Other input or a conflicting gesture interrupted the hold. |
+| `HoldExpired` | The next input interrupted a hold already past its release deadline. |
+| `AuthorityUnavailable` | The connection to Factotum closed. |
+| `DisplayUnavailable` | The window manager or display could not service the request. |
+| `SeatChanged` or `SessionStopping` | Session locked, invalidated the input state or stopped. |
+
+After `Requested`, `RequestRejected` can mean the owner's instruction
+arrived after the request ended or no longer matched it. Earlier builds
+also used that label for every interrupted hold.
+
 ### Local owner console
 
 The [private console](../crates/sophia-session/src/operator/admission/owner.rs)

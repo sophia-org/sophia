@@ -758,7 +758,7 @@ fn run_session(
             xtest_scene: Arc::clone(&xtest_scene),
         },
     );
-    scripting.interrupt_operator();
+    scripting.interrupt_operator(crate::diagnostics::assistant::Stage::SessionStopping);
     if result.is_ok() {
         *stage = crate::diagnostics::SessionRunStage::Finished;
     }

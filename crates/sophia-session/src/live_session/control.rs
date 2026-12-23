@@ -189,12 +189,12 @@ impl LiveControlState {
         })
     }
 
-    fn interrupt_operator(&mut self) {
+    fn interrupt_operator(&mut self, reason: crate::diagnostics::assistant::Stage) {
         if let Some(host) = &mut self.operator_host {
             host.unavailable();
         }
         if let Some(operator) = &mut self.operator {
-            operator.interrupt();
+            operator.interrupt_with(reason);
         }
     }
 
@@ -202,7 +202,7 @@ impl LiveControlState {
         if self.operator.as_ref().is_some_and(|s| !s.is_disposable()) {
             // Losing the WM invalidates the catalog, not the receipt for a
             // later clean shutdown. Never restore an interrupted grant.
-            self.interrupt_operator();
+            self.interrupt_operator(crate::diagnostics::assistant::Stage::DisplayUnavailable);
             self.signature = None;
         } else {
             self.operator.take();
@@ -296,7 +296,7 @@ impl LiveControlState {
         if stopping || self.service.as_ref().is_some_and(|service| !service.is_running()) {
             if stopping {
                 // Revoke now. Retain policy until clean shutdown is known.
-                self.interrupt_operator();
+                self.interrupt_operator(crate::diagnostics::assistant::Stage::SessionStopping);
                 self.operator_host.take();
             } else {
                 self.operator_policy_unavailable();
@@ -387,7 +387,7 @@ impl LiveControlState {
                         Err(_) => {
                             operator.report_assistant(crate::diagnostics::assistant::Stage::DisplayUnavailable);
                             host.unavailable();
-                            operator.interrupt();
+                            operator.interrupt_with(crate::diagnostics::assistant::Stage::DisplayUnavailable);
                         }
                     }
                 } else {
@@ -395,7 +395,7 @@ impl LiveControlState {
                         operator.report_assistant(crate::diagnostics::assistant::Stage::DisplayUnavailable);
                     }
                     host.unavailable();
-                    operator.interrupt();
+                    operator.interrupt_with(crate::diagnostics::assistant::Stage::DisplayUnavailable);
                 }
             }
         }

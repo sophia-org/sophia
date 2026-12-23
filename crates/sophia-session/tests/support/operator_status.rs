@@ -40,7 +40,7 @@ fn delayed_mirror_never_reports_coverage_or_a_grant() {
         for _ in 0..3 {
             assert!(seat.present_on(&mut display).unwrap().is_none());
         }
-        seat.interrupt_for_input();
+        seat.interrupt_for_input(Stage::InputInterrupted);
         assert!(!seat.admission_pending());
         assert!(seat.try_request(&lock, catalog.generation).is_none());
     });

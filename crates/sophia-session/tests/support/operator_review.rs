@@ -136,10 +136,22 @@ pub(in crate::live_session::tests::operator_admission) fn local_key(
     seat: &mut AuthenticatedSeat,
     keycode: u32,
 ) {
+    hold_key(seat, keycode, |_| {
+        if matches!(keycode, 0x247 | 70) {
+            std::thread::sleep(Duration::from_millis(1050));
+        }
+    });
+}
+
+pub(in crate::live_session::tests::operator_admission) fn hold_key(
+    seat: &mut AuthenticatedSeat,
+    keycode: u32,
+    mut while_down: impl FnMut(&mut AuthenticatedSeat),
+) {
     let mut held = Default::default();
     for pressed in [true, false] {
-        if !pressed && matches!(keycode, 0x247 | 70) {
-            std::thread::sleep(Duration::from_millis(1050));
+        if !pressed {
+            while_down(seat);
         }
         let mut event = key(pressed);
         event.kind = InputEventKind::Key { keycode, pressed };
@@ -149,6 +161,112 @@ pub(in crate::live_session::tests::operator_admission) fn local_key(
     }
     assert!(held.is_empty());
     assert_eq!(seat.button_pending(), matches!(keycode, 0x247 | 70));
+}
+
+#[test]
+fn a_rejected_hold_reports_its_cause_once_and_never_requests_access() {
+    use crate::diagnostics::assistant::Stage;
+    let stages = status::recorded(|recorder| {
+        let (f, mut seat, lock, catalog) = fixture();
+        let _owner = console(&mut seat);
+        seat.test_button();
+        seat.use_scroll_lock().unwrap();
+        seat.record_assistant(recorder).unwrap();
+        let mut held = Default::default();
+        let scroll = |pressed| InputEventPacket {
+            kind: InputEventKind::Key {
+                keycode: 70,
+                pressed,
+            },
+            ..key(pressed)
+        };
+        let mut auth = Some(f);
+        for case in [
+            "tap",
+            "stale",
+            "motion",
+            "display",
+            "lock",
+            "stop",
+            "authority",
+        ] {
+            let mut down = vec![scroll(true)];
+            preempt_operator(Some(&mut seat), &mut held, &mut down);
+            assert!(down.is_empty());
+            let mut up = scroll(false);
+            match case {
+                "tap" => (),
+                "stale" => up.time_msec = u64::from((up.time_msec as u32).wrapping_sub(501)),
+                "motion" => {
+                    let mut motion = vec![InputEventPacket {
+                        kind: InputEventKind::PointerMotion,
+                        ..key(false)
+                    }];
+                    preempt_operator(Some(&mut seat), &mut held, &mut motion);
+                    assert_eq!(motion.len(), 1);
+                    std::thread::sleep(Duration::from_millis(1050));
+                    up = scroll(false);
+                }
+                "display" => seat.interrupt_with(Stage::DisplayUnavailable),
+                "lock" => {
+                    let mut locked = SessionLockState::new();
+                    locked.lock().unwrap();
+                    seat.observe(&locked, catalog.generation);
+                }
+                "stop" => seat.interrupt_with(Stage::SessionStopping),
+                "authority" => {
+                    drop(auth.take());
+                    seat.observe(&lock, catalog.generation);
+                }
+                _ => unreachable!(),
+            }
+            let mut up = vec![up];
+            preempt_operator(Some(&mut seat), &mut held, &mut up);
+            assert!(up.is_empty() && held.is_empty());
+            assert!(!seat.button_pending() && !seat.admission_pending());
+            assert!(seat.try_request(&lock, catalog.generation).is_none());
+        }
+    });
+    assert_eq!(
+        stages,
+        "HoldTooShort\nHoldStale\nInputInterrupted\nDisplayUnavailable\nSeatChanged\nSessionStopping\nAuthorityUnavailable\nEnd\n"
+    );
+}
+
+#[test]
+fn late_release_differs_from_an_unfinished_hold_at_the_next_input() {
+    for release in [true, false] {
+        let stages = status::recorded(|recorder| {
+            let (_f, mut seat, _, _) = fixture();
+            let _owner = console(&mut seat);
+            seat.test_button();
+            seat.use_scroll_lock().unwrap();
+            seat.record_assistant(recorder).unwrap();
+            let mut held = Default::default();
+            for pressed in [true, false] {
+                if !pressed {
+                    std::thread::sleep(Duration::from_millis(5600));
+                }
+                let mut event = key(pressed);
+                if pressed || release {
+                    event.kind = InputEventKind::Key {
+                        keycode: 70,
+                        pressed,
+                    };
+                }
+                preempt_operator(Some(&mut seat), &mut held, &mut vec![event]);
+            }
+            assert!(!seat.button_pending() && !seat.admission_pending());
+        });
+        assert_eq!(
+            stages,
+            if release {
+                "HoldTooLong\nEnd\n"
+            } else {
+                "HoldExpired\nEnd\n"
+            }
+        );
+    }
 }
 
 pub(in crate::live_session::tests::operator_admission) fn confirm(seat: &mut AuthenticatedSeat) {

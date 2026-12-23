@@ -182,7 +182,7 @@ impl AssistantProgram {
             }
             if self.initial.inspection.is_some() && inspection.is_none() {
                 seat.report_assistant(AssistantStage::InspectionUnavailable);
-                seat.cancel_button();
+                seat.cancel_button(AssistantStage::InspectionUnavailable);
                 return Ok(());
             }
             let kind = match seat.record(principal) {

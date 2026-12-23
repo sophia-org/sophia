@@ -324,7 +324,23 @@ fn missed_reviews(
     for case in cases {
         let (prior, credential) = seat.idle_assistant_state();
         let mut display = TrialDisplay::new();
-        owner::review::local_key(seat, 70);
+        if matches!(case, BeforeProof) && credential.is_none() {
+            // The owner keeps servicing the seat between separate input batches.
+            owner::review::hold_key(seat, 70, |seat| {
+                let until = Instant::now() + Duration::from_secs(2);
+                while Instant::now() < until {
+                    seat.observe(lock, catalog.generation);
+                    agent
+                        .turn(seat, lock, catalog, None, inspection.operator_source())
+                        .unwrap();
+                    assert_eq!(seat.idle_assistant_state(), (prior, credential));
+                    assert!(seat.try_request(lock, catalog.generation).is_none());
+                    f.tick();
+                }
+            });
+        } else {
+            owner::review::local_key(seat, 70);
+        }
         let deadline = Instant::now() + Duration::from_secs(3);
         while !seat.reviewing_locally() {
             assert!(

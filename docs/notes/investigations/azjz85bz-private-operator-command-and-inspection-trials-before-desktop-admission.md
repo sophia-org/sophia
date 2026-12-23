@@ -425,6 +425,23 @@ previous registration archive was present and accessible only to root.
 See `~/.local/state/t331/t364-attended-result.NbCSTkSO/check.log`
 on crunch.
 
+The [hold diagnostics](../../sophia-operator-security.md#attended-focus-check)
+added after this login distinguish timing, interruption and service
+loss. They preserve the original hold, freshness and cancellation rules.
+In the same evidence directory, `admission.log` records 59 admission
+tests and six supervised cases. The owner continued to service
+the seat and agent during a two-second hold. Access stayed closed
+before release. In a separate case one pointer motion cancelled
+an otherwise valid hold.
+This shows one possible explanation only. Two isolated owner tests
+passed in `control.log`. These checks used no seat devices.
+
+Keep the next physical observation with release acceptance. Use a
+fresh kit. `observer.patch` updates the SSH guide's accepted labels.
+`observer.log` shows that each stops the check and unknown text stays
+private. Do not reuse the spent launcher or relax input cancellation
+based on this trace.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)

@@ -76,23 +76,31 @@ fn monotonic_ms() -> u32 {
 }
 
 impl Gesture {
-    fn advance(&mut self, device: DeviceId, pressed: bool, at: u32, now: u32) -> bool {
+    fn advance(
+        &mut self,
+        device: DeviceId,
+        pressed: bool,
+        at: u32,
+        now: u32,
+    ) -> Result<(), AssistantStage> {
         // Never accept an old queued event or one from the future.
         if now.wrapping_sub(at) > 500 {
-            return false;
+            return Err(AssistantStage::HoldStale);
         }
         *self = match (&*self, pressed) {
             (Self::Waiting(opened), true) if (1..=30_000).contains(&at.wrapping_sub(*opened)) => {
                 Self::Pressed(device, at)
             }
-            (Self::Pressed(source, start), false)
-                if *source == device && (1000..=5000).contains(&at.wrapping_sub(*start)) =>
-            {
-                Self::Confirmed
+            (Self::Pressed(source, start), false) if *source == device => {
+                match at.wrapping_sub(*start) {
+                    0..=999 => return Err(AssistantStage::HoldTooShort),
+                    1000..=5000 => Self::Confirmed,
+                    _ => return Err(AssistantStage::HoldTooLong),
+                }
             }
-            _ => return false,
+            _ => return Err(AssistantStage::InputInterrupted),
         };
-        true
+        Ok(())
     }
 }
 
@@ -376,8 +384,12 @@ impl AuthenticatedSeat {
         let Some(reply) = self.pending.as_mut().and_then(|p| p.reply.as_mut()) else {
             return false;
         };
-        u32::try_from(time_msec)
-            .is_ok_and(|at| reply.gesture.advance(device, pressed, at, monotonic_ms()))
+        u32::try_from(time_msec).is_ok_and(|at| {
+            reply
+                .gesture
+                .advance(device, pressed, at, monotonic_ms())
+                .is_ok()
+        })
     }
 
     /// Dispatch an external challenge or advance the local signer exchange.

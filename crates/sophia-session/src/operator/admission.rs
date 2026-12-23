@@ -867,17 +867,21 @@ impl AuthenticatedSeat {
     }
 
     pub fn interrupt(&mut self) {
-        self.cancel_button();
+        self.interrupt_with(AssistantStage::Cancelled);
+    }
+
+    pub(crate) fn interrupt_with(&mut self, reason: AssistantStage) {
+        self.cancel_button(reason);
         self.interrupt_access();
     }
 
-    pub(crate) fn interrupt_for_input(&mut self) {
+    pub(crate) fn interrupt_for_input(&mut self, reason: AssistantStage) {
         if self.pending.is_some() || self.button_pending() {
             self.report_assistant(AssistantStage::InputInterrupted);
         }
         // Keep the status readable while the user moves the pointer.
         if !self.unavailable_notice() {
-            self.cancel_button();
+            self.cancel_button(reason);
         }
         self.interrupt_access();
     }
@@ -895,26 +899,27 @@ impl AuthenticatedSeat {
     pub fn observe(&mut self, lock: &SessionLockState, generation: u64) {
         self.grants.observe(lock, generation);
         let epoch = lock.last_lock_epoch();
-        if !self.ingress.is_open()
-            || lock.holds_input()
-            || self.pending.as_ref().is_some_and(|p| {
-                p.statement.lock_epoch != epoch
-                    || self.console.as_ref().is_some_and(|c| {
-                        !c.live() || (p.reply.is_none() && !owner::quiet(&c.channel))
-                    })
-                    || p.coverage.as_ref().is_some_and(|c| c.lost())
-                    || p.statement.policy.commands.generation != generation
-                    || Instant::now() >= p.deadline
-                    || !p.peer.live(&self.ingress)
-                    || remaining(p.statement.policy.expires_unix).is_err()
-            })
-            || self.holder.as_ref().is_some_and(|h| {
-                h.lock_epoch != epoch
-                    || self.grants.active.is_none()
-                    || !h.peer.live(&self.ingress)
-                    || remaining(h.expires_unix).is_err()
-            })
-        {
+        if !self.ingress.is_open() {
+            self.interrupt_with(AssistantStage::AuthorityUnavailable);
+        } else if lock.holds_input() {
+            self.interrupt_with(AssistantStage::SeatChanged);
+        } else if self.pending.as_ref().is_some_and(|p| {
+            p.statement.lock_epoch != epoch
+                || self
+                    .console
+                    .as_ref()
+                    .is_some_and(|c| !c.live() || (p.reply.is_none() && !owner::quiet(&c.channel)))
+                || p.coverage.as_ref().is_some_and(|c| c.lost())
+                || p.statement.policy.commands.generation != generation
+                || Instant::now() >= p.deadline
+                || !p.peer.live(&self.ingress)
+                || remaining(p.statement.policy.expires_unix).is_err()
+        }) || self.holder.as_ref().is_some_and(|h| {
+            h.lock_epoch != epoch
+                || self.grants.active.is_none()
+                || !h.peer.live(&self.ingress)
+                || remaining(h.expires_unix).is_err()
+        }) {
             self.interrupt();
         }
     }
