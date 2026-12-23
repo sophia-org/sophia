@@ -254,6 +254,34 @@ pub fn mask_directories_on_exec(
     Ok(())
 }
 
+/// Restrict this child before exec and before a language runtime can start
+/// threads. The launching thread must live as long as its child.
+pub fn bind_service_on_exec(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt as _;
+    let parent = std::process::id();
+    // SAFETY: only raw syscalls with scalar arguments and errno after fork.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::syscall(libc::SYS_prctl, libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0
+                || libc::syscall(
+                    libc::SYS_prctl,
+                    libc::PR_SET_PDEATHSIG,
+                    libc::SIGKILL,
+                    0,
+                    0,
+                    0,
+                ) < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::syscall(libc::SYS_getppid) != parent as libc::c_long {
+                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+}
+
 /// Retain exactly this owned descriptor above stdio across exec. The Command
 /// owns it until dropped. All other descriptors above stdio become CLOEXEC in
 /// the child only, including any unintentionally inheritable parent descriptor.

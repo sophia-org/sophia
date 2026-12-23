@@ -6,6 +6,11 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
+#[cfg(feature = "assistant-login")]
+mod service;
+#[cfg(feature = "assistant-login")]
+pub use service::RelayProcess;
+
 /// The trusted launcher supplies both pins and keeps its child unreaped
 /// until handoff finishes. None of these values come from an SSH request.
 #[derive(Clone, Copy, Debug)]

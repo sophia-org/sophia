@@ -6,6 +6,10 @@ use std::io::Write;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
+#[cfg(all(feature = "assistant-login", feature = "operator-trial"))]
+#[path = "operator_relay_service.rs"]
+mod service;
+
 fn pair() -> (OwnedFd, OwnedFd) {
     socketpair(
         AddressFamily::UNIX,

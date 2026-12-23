@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"golang.org/x/crypto/ssh"
+	"sophia.local/operator-ssh/internal/relay"
 )
 
 type round struct {
@@ -104,6 +105,7 @@ func sign(keyFile, namespace string, message []byte) ([]byte, error) {
 
 // Require an explicit refusal before sending the enrollment proof.
 func restricted(client ssh.Conn) error {
+	kinds, _ := relay.Streams(desktop)
 	for _, kind := range []string{"session", "direct-tcpip", kinds[0]} {
 		_, _, err := client.OpenChannel(kind, nil)
 		var refusal *ssh.OpenChannelError
@@ -136,18 +138,18 @@ func operate(name string, r round, expires uint64, signer ssh.Signer, raw []byte
 	}
 	defer client.Close()
 	go ssh.DiscardRequests(requests)
-	go reject(channels)
+	go relay.Reject(channels)
 	if r.purpose == 1 {
 		if err := restricted(client); err != nil {
 			return err
 		}
 	}
-	channel, channelRequests, err := client.OpenChannel(admission, nil)
+	channel, channelRequests, err := client.OpenChannel(relay.Admission, nil)
 	if err != nil {
 		return err
 	}
 	go ssh.DiscardRequests(channelRequests)
-	challenge := make([]byte, preamble)
+	challenge := make([]byte, relay.Preamble)
 	if _, err := io.ReadFull(channel, challenge); err != nil {
 		return fmt.Errorf("operator: challenge: %w", err)
 	}
@@ -160,7 +162,7 @@ func operate(name string, r round, expires uint64, signer ssh.Signer, raw []byte
 	if err != nil {
 		return err
 	}
-	if len(armor) > maxArmor {
+	if len(armor) > relay.MaxArmor {
 		return fmt.Errorf("operator: armor is %d bytes", len(armor))
 	}
 	var length [4]byte
@@ -177,24 +179,28 @@ func operate(name string, r round, expires uint64, signer ssh.Signer, raw []byte
 		if _, err := io.ReadFull(channel, prompt[:]); err != nil || prompt[0] != 'P' || !bytes.Equal(prompt[1:], digest) {
 			return errors.New("wrong prompt binding")
 		}
-		if _, err := channel.Write(append(digest, 1)); err != nil {
+		// Only the isolated PAM fixture accepts this public test response.
+		response := []byte("fixture")
+		reply := binary.LittleEndian.AppendUint16(digest, uint16(len(response)))
+		if _, err := channel.Write(append(reply, response...)); err != nil {
 			return err
 		}
 	}
 	done := make(chan struct{})
 	stop := sync.OnceFunc(func() { close(done) })
+	kinds, _ := relay.Streams(desktop)
 	for fd, kind := range kinds {
 		remote, remoteRequests, err := client.OpenChannel(kind, nil)
 		if err != nil {
 			return fmt.Errorf("operator: %s: %w", kind, err)
 		}
 		go ssh.DiscardRequests(remoteRequests)
-		local, err := conn(fd)
+		local, err := relay.Conn(fd)
 		if err != nil {
 			return err
 		}
 		defer local.Close()
-		pump(local, remote, stop)
+		relay.Pump(local, remote, stop)
 	}
 	<-done
 	return nil

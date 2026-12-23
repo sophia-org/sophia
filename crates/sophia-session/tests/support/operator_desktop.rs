@@ -98,7 +98,7 @@ enum Event {
 enum Reply {
     Relay(Box<(Peer, [u8; 32])>),
     Proof(u64, Vec<u8>),
-    Pam([u8; 32]),
+    Pam([u8; 32], sophia_factotum::secret::SecretBytes),
     Renew,
     InputClosed,
     Inspect,

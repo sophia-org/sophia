@@ -29,19 +29,23 @@ pub(super) fn protected_executable(path: &std::path::Path) -> io::Result<File> {
     Ok(file)
 }
 
+pub(super) fn check_digest(path: &std::path::Path, expected: [u8; 32]) -> io::Result<()> {
+    let mut file = protected_executable(path)?;
+    let mut hash = Sha256::new();
+    io::copy(&mut file, &mut hash)?;
+    if <[u8; 32]>::from(hash.finalize()) != expected {
+        return Err(denied());
+    }
+    Ok(())
+}
+
 impl AssistantRegistration {
     fn check(&self) -> io::Result<()> {
         let path = &self.program;
         if path.as_os_str().len() > PATH_LIMIT || path.starts_with("/run/sophia-assistant") {
             return Err(denied());
         }
-        let mut file = protected_executable(path)?;
-        let mut hash = Sha256::new();
-        io::copy(&mut file, &mut hash)?;
-        if <[u8; 32]>::from(hash.finalize()) != self.sha256 {
-            return Err(denied());
-        }
-        Ok(())
+        check_digest(path, self.sha256)
     }
 
     pub(super) fn prepare(self, record: &[u8], button: bool) -> io::Result<(OwnedFd, OwnedFd)> {

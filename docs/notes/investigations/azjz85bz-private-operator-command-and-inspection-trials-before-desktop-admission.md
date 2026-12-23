@@ -41,9 +41,10 @@ access as expected. The [installed verifier](#separate-remote-verifier-on-crunch
 now runs outside Session and has its own PAM service and client. The
 simulated lock and supplied PAM verdict establish no physical privacy
 or human verification. Keep the public fixture keys and test PAM policy
-out of login. A production entry needs a protected launcher, its own
-relay identity and host key, a real verification policy and a separate
-offscreen owner tied to the native lock.
+out of login. The [protected relay](#protected-relay-on-crunch-2026-12-23)
+ran as a separate user with throwaway keys. A production entry needs
+the relay and verifier connected to an approved account, real
+verification policy and a separate owner tied to the native lock.
 
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364) open.
 Steps 1–4 qualify disposable work. Steps 5–7 still require the
@@ -829,6 +830,38 @@ run passed eight manager, four retirement and 13 guide tests. See
 
 No installed tree moved. These checks leave real power loss, emergency
 stop, terminal restoration and recovery on the physical seat open.
+
+## Protected relay on crunch, 2026-12-23
+
+The [isolated check](../../../tools/check_operator_relay.sh) used
+four identities in a private namespace. The parent pinned the worker,
+device and host and passed the open host key only to the relay.
+The desktop could open neither registration nor key. A new device
+authenticated on one SSH transport for each operation. The
+[Session test](../../../crates/sophia-session/tests/support/operator_relay_service.rs)
+received a synthetic bound response. Dropping the process guard and
+ending just the launching thread each closed the exchange.
+
+The launcher refused the desktop account as the worker and a changed
+binary digest. Wrong device and host pins failed. Two more cases
+completed SSH authentication before the desktop rejected the wrong
+account or purpose. Enrollment and admission used different
+transports. The device sent a test proof. No admission or 9P grant
+followed from these nine cases.
+
+In the separate installed trial an independent request now carries the
+response through SSH to Session. Session never substitutes a response
+for a marker. Both readers refused malformed responses. The C peer
+passed disconnect and local takeover. The Rust peer expired with the
+relay still live. Command disconnect and restart passed. All three
+verifier checks ran, including the denial fixture after submission
+with no streams. This exercised the signed proof, disposable service
+and supplied PAM policy. It did not verify a person.
+
+Evidence under `~/.local/state/t331/t364-integration.UJTHTF86`
+includes `isolated-relay.log`, `transport-build.log`,
+`transport-core.log` and the logs and hashes in `transport/`.
+There was no listener, login, host service account or persistent key.
 
 ## Release candidate on crunch, 2026-12-22
 

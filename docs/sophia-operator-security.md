@@ -1008,9 +1008,11 @@ and lease lengths 0 and 10000 ms by default. Enroll with the ordinary desktop
 binding. For admission use the [remote binding](#remote-verification-while-locked).
 After Factotum verifies the second proof, Session sends byte `P` and
 that 32-byte binding to the relay. The client checks it against its own
-request and sends back the binding and byte 1 over the admission channel.
-Only in this trial does Session turn this marker into a fixed test
-response. Never send a password to this fixture.
+request and sends back the binding, a little-endian 16-bit byte count
+and a synthetic response. Both the relay and Session verify the binding
+and require 1–512 bytes without NUL. Rebuild both ends together.
+The old marker cannot supply a response. Never send a password to
+this fixture.
 
 Before starting the owner loop, Session starts a separate installed
 `sophia-factotum` for `sophia-remote`. The verifier checks its parent,
@@ -2933,11 +2935,58 @@ SSH transport remains healthy.
 Some SSH libraries expose this value, for example
 [ConnMetadata.SessionID](https://pkg.go.dev/golang.org/x/crypto/ssh#ConnMetadata).
 An independent client and server exercised this path over a socket pair.
-Only the disposable trial supplies the handoff. A production launcher,
-relay identity and host key store remain open. Refuse remote admission
-if either endpoint lacks a verified
+The [separate relay](#protected-relay-process) uses the same report.
+Refuse remote admission if either endpoint lacks a verified
 binding. A limit on [concurrent sessions](https://man.openbsd.org/sshd_config#MaxSessions)
 alone cannot enforce one admission over the lifetime of a transport.
+
+#### Protected relay process
+
+The [launcher](../crates/sophia-session/src/operator/admission/checkpoint/relay/service.rs)
+starts one [worker](../tools/probes/operator_ssh/cmd/sophia-relay/main.go)
+for one inherited Unix stream. The worker shares the [transport](../tools/probes/operator_ssh/internal/relay/relay.go)
+with the trial. Only the trial links the fixture identities. The worker
+accepts a single desktop enrollment or admission. The channel names
+remain private. No service listens and no ordinary login runs it.
+
+The authenticated parent supplies the local registration and a separate
+unencrypted OpenSSH Ed25519 host key. Use regular root-owned files
+opened read-only with mode 0600 and one link each. Keep them outside
+the desktop. Never reuse a login key. The JSON registration contains
+`version` 1, service `uid` and `gid`, canonical `program` path, its
+`sha256`, raw `device_key` and `host_key_sha256`. Each digest and the
+device key use arrays of 32 bytes. Reserve the service account and
+group exclusively for this worker. The launcher rejects UID 0 and the
+desktop UID and checks the executable and its parent directories.
+
+The launcher drops supplementary groups, sets the service IDs and
+forbids privilege gain across exec. Keep the launching thread alive
+and retain the guard. Either the thread exiting or the guard dropping
+terminates the relay. A 330-second backstop limits a stranded worker.
+Session enforces the shorter review and lease deadlines.
+
+The parent sends `SOPHRP01`, the purpose byte, the device key and
+the independent host digest. The relay alone receives the read-only
+host descriptor under tag `K` before `T` and `H`. It verifies the caller,
+its credentials, the key type and the digest before SSH. The parent
+gives its direct Session child a private packet socket. Its one record
+repeats the public pins, followed by three little-endian 32-bit values
+for the worker PID, worker UID and desktop UID. It carries three
+descriptors for the report, exchange and stream handoff. Session checks
+its root parent, the intended recipient and the relay report. Use one
+PID namespace. The report grants no access.
+
+The relay terminates SSH and must be trusted with the verification
+response. It clears its own buffer. SSH and runtime buffers may retain
+copies. Keep the exchange private, never log it and stop the worker on
+loss. A real account still needs an approved `sophia-remote` policy
+and fresh human verification.
+
+Run `cargo-slot sophia tools/check_operator_relay.sh` as an ordinary
+user with subordinate UID and GID mappings. The [check](../tools/check_operator_relay.sh)
+uses separate identities, disposable keys and a synthetic response in
+a disconnected namespace. It checks the process boundary. The separate
+installed trial exercises the signed desktop proof and PAM fixture.
 
 ### Why use SSH keys
 

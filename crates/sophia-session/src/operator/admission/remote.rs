@@ -404,6 +404,25 @@ pub enum Reply {
     Pam([u8; 32], SecretBytes),
 }
 
+/// Read one response off the owner loop, on the challenged transport only.
+pub(crate) fn read_verification(
+    input: &mut impl io::Read,
+    binding: &[u8; 32],
+) -> io::Result<SecretBytes> {
+    let mut header = [0; 34];
+    input.read_exact(&mut header)?;
+    let len = usize::from(u16::from_le_bytes([header[32], header[33]]));
+    let mut bytes = zeroize::Zeroizing::new([0; sophia_factotum::pam_wire::MAX_SECRET]);
+    if header[..32] != *binding || len == 0 || len > bytes.len() {
+        return Err(denied());
+    }
+    input.read_exact(&mut bytes[..len])?;
+    if bytes[..len].contains(&0) {
+        return Err(denied());
+    }
+    Ok(SecretBytes::from_slice(&bytes[..len]))
+}
+
 impl Attempt<'_> {
     /// Call before any remote work, including while idle. A missing observation
     /// or a local attempt (even one already rejected) permanently ends this holder.

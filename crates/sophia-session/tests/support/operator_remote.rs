@@ -11,6 +11,24 @@ use sophia_factotum::{
 };
 use std::os::unix::net::UnixStream;
 
+#[test]
+fn verification_requires_the_whole_bound_response() {
+    let binding = [7; 32];
+    let parse = |length: u16, body: &[u8], expected| {
+        let packet = [binding.as_slice(), &length.to_le_bytes(), body].concat();
+        remote::read_verification(&mut packet.as_slice(), &expected)
+    };
+    assert!(parse(1, b"x", [8; 32]).is_err());
+    assert!(parse(0, b"", binding).is_err());
+    assert!(parse(1, b"\0", binding).is_err());
+    assert!(parse(2, b"x", binding).is_err());
+    assert!(parse(513, &[1; 513], binding).is_err());
+    assert_eq!(
+        parse(512, &[1; 512], binding).unwrap().as_slice(),
+        &[1; 512]
+    );
+}
+
 fn enrolled(
     signer: &Signer,
     seat: &mut AuthenticatedSeat,

@@ -86,9 +86,8 @@ pub(super) fn relay(
                 };
                 owner.write_all(b"P")?;
                 owner.write_all(&binding)?;
-                let reply = read(&mut owner)?;
-                require(read::<1>(&mut owner)? == [1], "missing test response")?;
-                replies.send(Reply::Pam(reply))?;
+                let secret = remote::read_verification(&mut owner, &binding)?;
+                replies.send(Reply::Pam(binding, secret))?;
             }
             let event = next()?;
             require(

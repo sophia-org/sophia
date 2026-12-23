@@ -1,7 +1,7 @@
 //! The simulated console has its own lock, presenter and one-use seat.
 //! The installed headless Session supplies only ordinary application frames.
 use super::*;
-use sophia_factotum::{client::SessionClient, operator::Proof, secret::SecretBytes};
+use sophia_factotum::{client::SessionClient, operator::Proof};
 
 // Shorter than the pending motion's two-second decision limit.
 const EXPIRY_MS: u64 = 1500;
@@ -188,10 +188,7 @@ impl Entry {
                     Some(Reply::Proof(2, armor)) => Some(remote::Reply::Signature(Box::new(
                         Proof::new(&armor).ok_or("invalid proof")?,
                     ))),
-                    Some(Reply::Pam(binding)) => Some(remote::Reply::Pam(
-                        binding,
-                        SecretBytes::from_slice(b"fixture"),
-                    )),
+                    Some(Reply::Pam(binding, secret)) => Some(remote::Reply::Pam(binding, secret)),
                     _ => return Err("unexpected remote reply".into()),
                 };
                 let cover = screen.current_cover().ok_or("lock cover lost")?;

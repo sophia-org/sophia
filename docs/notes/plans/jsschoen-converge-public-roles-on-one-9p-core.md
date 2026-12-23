@@ -719,8 +719,9 @@ sessions for agentic development. Keep steps 5–7 open for the
 [grouped seat checks](#remaining-release-acceptance) and protected
 remote integration. The [relay handoff](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#relay-handoff-on-crunch-2026-12-23)
 and [separate verifier](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#separate-remote-verifier-on-crunch-2026-12-23)
-passed in the disposable trial. A protected production relay and fresh
-human verification remain open.
+passed in the disposable trial. The [separate relay process](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#protected-relay-on-crunch-2026-12-23)
+passed in a private namespace. Connecting it to a real verified holder
+and the native lock remains open.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).
@@ -815,17 +816,17 @@ The remaining checks stay grouped for release.
 
 #### Remote entry before seat acceptance
 
-Step 6 still needs a decision about who runs the relay and controls
-its host key. The proposed arrangement is a separate local service
-account. A protected launcher would start a relay for one connection
-and supply the device and host pins from local registration. Keep the
+The [protected launcher](../../sophia-operator-security.md#protected-relay-process)
+uses a separate service account for one connection. It supplies the
+device and host pins from a local registration. Keep the
 host key outside Session and separate from ordinary SSH login. The
 [disposable relay](../../sophia-operator-security.md#disposable-ssh-transport)
 contains public test keys and cannot fill that role.
 
 Use the [transport report](../../sophia-operator-security.md#remote-relay)
-and a dedicated verifier for the real account. Replace the fixture
-response with fresh human verification bound to this attempt. A
+and a dedicated verifier for the real account. Both ends now require
+a bound response. The installed trial supplies test data. Require
+fresh human verification before serving any stream. A
 separate locked owner must observe the native cover and local input
 before it serves each offscreen turn. Keep ordinary desktop grants
 closed while locked. Prove disconnect, verifier loss and local
