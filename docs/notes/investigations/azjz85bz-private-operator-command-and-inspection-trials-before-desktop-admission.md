@@ -42,10 +42,112 @@ frames alone. Neither profile is part of the ordinary desktop login.
 
 The [managed VT switch](#remote-access-and-vt-return-2026-12-23)
 restored the locked guest. A forced switch interrupted the login.
-The [signed candidate](#signed-candidate-on-crunch-2026-12-23) passed
-the independent matrix. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
+The [revocation candidate](#revocation-and-release-checks-on-crunch-2026-12-23)
+passed 83 matrix cases and 33 enrollment checks in separate runs.
+Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## Revocation and release checks on crunch, 2026-12-23
+
+**Builds.** The 20-file kit (manifest SHA-256 prefix `bbbc78788ea7`)
+and full `cargo xtask check` used signed `fa5fd6ed5`. The check exited
+zero with 10,342 reported passes, zero failures and 282 ignored across
+890 summaries including child processes. It ran without GPU devices.
+The remaining checks verified that the only change in `5579f013e`
+was the t379 plan. The personal package, remote build and disposable
+kit have different features. None replaced the ordinary installation
+at `5ad5884a3` or the shared disposable launcher at `ede5d5085`.
+Sessions 55 and 61 retain their original builds.
+
+**Independent matrix.** The first run failed at enrollment setup.
+The runner created the empty key directory with mode `0775` under
+a private parent. The enrollment tool refused it before starting
+a desktop. The other 83 cases passed. A second run exercised only
+enrollment with that directory changed to `0700`. Both runs checked
+48 inputs before and after. All 116 checks passed across the two runs.
+
+| Check | Result |
+| --- | --- |
+| Separate rights, SDK restart and locked SSH | 25/25, 46/46 and 12/12 |
+| Enrollment | 0 of 33 exercised initially, then 33/33 passed separately |
+| Private admin programs linked to current SDKs | 4/4 command and observation cases in C and Rust |
+| Held key, held drag and pending command | 12/12 across Pause, motion, revocation and lock entry |
+| Disposable tools | 4 remote, 42 desktop and 13 X11 application checks passed |
+| Admission and delivery | 69 admission, 19 window, 17 locked holder and 18 t320 checks passed, plus both driver contracts and three XTEST refusal controls |
+
+The private client programs came from C `b225327` and Rust `2e5655c`.
+The four extra cases rebuilt the admin programs against vendored
+C `3ae556b2` and Rust `fb4b2375`. The public programs lack these
+inherited stream modes. The window clients remain private. Hagia's
+digest starts `f353547a`. The [earlier runs](#software-release-checks-on-crunch-2026-12-23)
+remain 90/91 on `406b9d040` and 91/91 on `475ace968`. The cause of
+the first expiry failure remains unknown.
+
+**Disposable development.** Inspection, wait, renewal, read-only
+refusal, typing, click, drag and separate clipboard directions passed.
+Scroller and tile each delivered a capture and two frames with both
+windows. The resize comparison matched seven repairs and one unchanged
+control. It collapses adjacent equal window counts and keeps the size
+history. This checks client readback and Expose events.
+
+**Registered access.** The [revocation commands](../../sophia-operator-security.md#private-remote-login)
+record the selected public key. A missing record directory refused
+startup. Watching the directory stopped a running relay. A separate
+test first showed that review could survive revocation before SSH
+started. Checking the launcher's connection during review fixed that
+case. A repeated revoke syncs the same record. Restoring policy,
+resuming, starting enrollment again and changing roles could not
+restore a retired key. The relay check passed 15 stages and seven
+pair tests.
+
+The [private login guests](../../validation.md#private-remote-login-in-qemu)
+completed 16 logins and two more for managed VT return. They covered
+human and dependent enrollment, cancellation, local takeover, loss
+of either participant, lease timing and revocation during access.
+A second virtual display ended access. Both heads were black in 20
+samples each. Local motion interrupted a drag and released the button
+at the last point. The held key was released before password entry
+and stayed released after unlock. The expired credential stopped
+entry before local PAM. This last check covers startup only.
+
+For the Rust peer the streams closed within the six-second lease
+test window. Only the separate holder test observes the deadline
+reason. When the C device was killed, the witness release and the
+withdrawn notice established the effect in Session. The device's
+own socket closure could not show that. The managed VT switch
+returned to a covered lock. Forced VT removal remains unresolved.
+
+**Recovery.** Eight supervised scenarios and 27 login tool tests
+passed. A client that exited before Pause failed the withdrawal
+check as expected. The personal guest used a fresh package
+(`login.zip` SHA-256 prefix `12bb95afdc01`) with guest accounts
+and virtual devices. Motion, lock, emergency exit, interrupted
+startup, mirroring and display removal passed. Emergency exit
+restored tty7 and an interrupted startup blocked reuse.
+
+On two QXL displays with software rendering, suspend ended the
+grant. The desktop returned visibly, locked and unlocked. The next
+login waited for a fresh request under standing consent. After
+active withdrawal a third login expired without approval. All three
+restored the terminal. The harness exited QEMU after the last check.
+Guest poweroff and the earlier virtio-gpu wake failure remain
+separate. These observations do not qualify physical suspend.
+
+Each of the two isolated render nodes on crunch passed 15 checks,
+including GLX and EGL first frames, pixmaps and a 40-frame buffer-age
+run with 32 partial updates. The tests had no display or input devices.
+Scanout samples in the guests cannot demonstrate continuous physical
+privacy. Keep [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
+open and remote entry disabled.
+
+**Local evidence.** Under `~/.local/state/t331/`, see
+`t364-remaining.Z76mg4ZL/release/checks.md` for per-check counts
+and log hashes. Its parent evidence directory has 321 files in
+`SHA256SUMS` (digest prefix `5921cdefe033`). The 128-file matrix
+in `t364-R116.Qg0MwHrc` (prefix `97121b202622`) retains both results.
+Apply `release/matrix/prepare.patch` to a fresh copy of the runner
+before the next run.
 
 ## Active withdrawal on crunch, 2026-12-23
 

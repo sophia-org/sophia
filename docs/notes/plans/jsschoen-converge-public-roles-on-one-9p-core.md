@@ -726,11 +726,15 @@ on `500409634` the owner saw the indicator on both displays before
 focus moved from right to left. Withdrawal preceded grant end. Both
 logins returned to the ordinary greeter. Leave both entries spent.
 
-Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
+The [revocation candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#revocation-and-release-checks-on-crunch-2026-12-23)
+at `fa5fd6ed5` passed the full check and all 116 matrix cases across
+two runs. The first run failed enrollment setup. Only that group ran
+again. Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
 The [private login](../../sophia-operator-security.md#private-remote-login)
 and its [guest checks](../../validation.md#private-remote-login-in-qemu)
-cover fresh human verification, a frames-only dependent, loss and
-local takeover on one virtual output. The
+cover fixture verification, a frames-only dependent, loss, lease
+timing, revocation and local takeover on one virtual output.
+Attaching a second output ended access. The
 [managed VT switch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#remote-access-and-vt-return-2026-12-23)
 returned to the lock. Forced removal closed access and interrupted
 the login. Keep recovery open. The
@@ -882,7 +886,7 @@ without recording typed text, credentials or screenshots.
 | Local interruption and lock | Guest motion and lock each ended the grant. Supplied commands, keys and drags exercise cancellation, release and replay checks. | Verify local interruption and lock with no held input, pending action or replay. |
 | Emergency chord, terminal restoration and restart | Guest emergency exit restored tty7. Interrupted startup restored the terminal and blocked reuse. Seven isolated startup cases restored the original greeter file. | Normal logout returned to the stock greeter. Verify emergency exit, terminal restoration and fallback after interrupted startup on hardware. |
 | Scanout, mirrors, input across outputs and hotplug | The guest showed coverage on both mirrors. Removing a head ended the grant. Both heads returned. A replacement virtual keyboard reached the client. | Verify routing and mirrored coverage on physical outputs. Attach and detach a display during active work. |
-| Suspend, resume and Session replacement | Both guest sleep modes ended the grant. Neither recovered the desktop picture. A separate restarted login expired without fresh approval. | Verify interruption, visible recovery and fresh admission on release hardware. |
+| Suspend, resume and Session replacement | Dual QXL recovered the desktop, lock and unlock after suspension ended the grant. A restart needed a fresh request. After withdrawal the next review expired without approval. Visible recovery on virtio-gpu remains unresolved. | Verify interruption, visible recovery and fresh admission on release hardware. |
 
 The two short logins completed the first three rows. Their one-use menu
 cannot exercise fallback for a persistent registration. Keep the
