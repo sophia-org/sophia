@@ -12,8 +12,7 @@ tags: [plan, architecture, 9p, applications, t379]
 t379 is on the critical path after t364. This note inventories what the
 native trials already provide and proposes answers to the five questions the
 [frontend design](../../sophia-9p-authority.md#contract-and-acceptance-work)
-leaves open. Nothing here is accepted. niltempus decides each item; Codex
-owns the contract, Session and the trial code.
+leaves open. The choices below still need approval.
 
 The exit is the design's own. A real independent client creates content,
 responds to routed input, resizes, disconnects and reconnects through the
@@ -71,9 +70,38 @@ The needs are those of PureDarwin's display interface, recorded in the
 | DMA-BUF | No CPU copy | Waits on t339 and t304 |
 | Drawing commands | Small frames | The draw class is not approved |
 
-**Recommendation:** owned rings, with the same negotiation, limits and
-formats files the shell uses. Admitting the image channel to an application
-role is a new grant and needs its own decision. DMA-BUF follows t339.
+Keep the format open. Performance, CPU per frame and security take
+priority. Session must never read storage the application can still
+change or shrink. A read-only handle in Session cannot rule out other
+writable mappings. Require a separate application image grant and
+bounded charges for sources, slots and retained images. Only compare
+paths that preserve custody through use and release.
+
+Compare these options at 1920 × 1080 and 3840 × 2160.
+
+- An [owned ring](../../sophia-owned-ring.md) with a copy at acceptance.
+  The shell ring stays mutable during ingestion. An application variant
+  would need to exclude producer writes and shrinking before Session
+  reads the source. Generation checks alone cannot do that.
+- A sealed buffer that Session maps without a copy. Include allocation,
+  sealing, transfer, validation and retirement in the cost.
+- DMA-BUF for GPU clients, subject to the same custody requirement
+  and the [renderer import boundary](../../renderer-import-boundary.md).
+  Include synchronization and release costs.
+
+A shell slot is limited to 4 MiB. The current offer requires the full
+tightly packed BGRA image to fit. That takes 8,294,400 bytes at 1080p
+and 33,177,600 at 4K. A small damage region alone cannot satisfy the
+limit. The [earlier comparison](4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md)
+used a 1920 × 512 strip and changed the producer path. It cannot
+predict Session copy cost for either size.
+
+At matched presentation rates report producer and Session CPU separately
+and together per presented frame, plus latency, missed frames, bytes
+copied and peak memory. Compare full updates with small changes and
+measure whether copying only damage helps. Require matching pixels
+and a valid retained image for every partial update, including after
+resize or a missed frame.
 
 ### 2. Required 9P operations
 
@@ -107,9 +135,11 @@ a retired window's fids are stale.
 - Text entry and composition: the text trial unchanged, as its own file.
 - One event is outstanding until acknowledged, as in the trials.
 
-Open: pointer motion under one-at-a-time acknowledgement. The proposal is
-that an unread motion is replaced by the newest one, and that buttons and
-keys are never dropped. This needs a measurement before it is fixed.
+Measure the CPU per frame and input latency of one acknowledgement
+per event under both normal load and a stalled reader.
+Consider coalescing only consecutive unread motions for the same
+target. Preserve button and key transitions in order. Specify a bounded
+queue and what happens to held input if the reader stops acknowledging.
 
 ### 5. Scope of version 1
 
@@ -126,18 +156,18 @@ sized for the acceptance client, not for a toolkit port.
 
 ## Steps after the decision
 
-1. Write the file contract and its record tables. Codex owns the contract
-   document; where this text lands is agreed with Codex first.
+1. Write the file contract and link its record tables in the
+   [frontend design](../../sophia-9p-authority.md).
 2. Build the export in `crates/sophia-9p-authority` beside the trials, with
    device-free tests in the crate's `tests/`.
 3. Write the independent client in C and in Rust against the SDKs.
-4. Wire it into Session. This is agreed with Codex separately and waits for
-   t364.
+4. Agree on Session integration after t364.
 5. Run the acceptance and its negative controls on an installed build.
 
 ## Decisions for niltempus
 
-1. Content: owned rings first?
+1. Which content paths meet the custody requirement and perform best
+   at both application sizes? Defer selection until measured.
 2. May the image channel be admitted to an application role?
 3. Allocation by request record with Session-assigned names?
 4. Input: the text and driver record shapes, with motion coalescing?

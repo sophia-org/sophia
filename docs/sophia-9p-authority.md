@@ -6,9 +6,12 @@ The application API and desktop integration remain open. The checked-in
 crate has an empty application root and separate private trials.
 See the [public interface design](sophia-9p-control-bus.md) and its
 [accepted direction](notes/decisions/1uoozfl8-adopt-9p2000-l-as-the-target-public-interface-while-preserving-authority-boundaries.md).
-The admitted [Hagia-first implementation](notes/plans/80blhke8-migrate-the-hagia-wm-role-to-admitted-9p2000-l-files.md)
-builds shared transport and the WM role; this application frontend remains a
-later milestone and is not activated by that work.
+The [Hagia work](notes/plans/80blhke8-migrate-the-hagia-wm-role-to-admitted-9p2000-l-files.md)
+provides the shared transport and WM role. The native application frontend
+is next on the critical path after t364 under
+[t379](notes/investigations/ks8kqzcr-how-puredarwin-applications-would-reach-sophia.md#t379).
+The [proposed design](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md)
+is open for review. This document owns the application contract.
 
 The [one-core decision accepted on 2026-10-09](notes/decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)
 requires this frontend to use the shared `sophia-9p` core as an export. The

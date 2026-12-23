@@ -76,11 +76,11 @@ mapping is designed here.
 Develop Sophia's native protocol for ordinary application windows.
 
 niltempus placed this on the critical path on 2026-12-23, after t364. The
-driver is that every non-X11 client, PureDarwin's included, otherwise has no
-way to present a window. The [frontend design](../../sophia-9p-authority.md)
-owns the contract. Its open questions are the first content format, the
-required 9P operations, object allocation, input encoding and compatibility
-scope.
+private native trials lack a general way for an ordinary application to
+show its own pixels and handle input. The [frontend design](../../sophia-9p-authority.md)
+owns the contract. The [proposal](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md)
+reviews content, 9P operations, object allocation, input encoding and
+compatibility scope.
 
 Exit, from that design's acceptance section: a real independent client
 creates content, responds to routed input, resizes, disconnects and

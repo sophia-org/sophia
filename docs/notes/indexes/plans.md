@@ -7,6 +7,7 @@ order live in the todo.txt-format files above. Start with the first open task in
 `+critical` by its `order:` value unless the user selects another scope.
 Candidates and deferred tasks require explicit promotion before implementation.
 
+- [Native protocol for ordinary application windows](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md) — t379 design choices, proposed measurements and acceptance client.
 - [Qualify one shared ring transport for native 9P roles](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md) — t349–t351, upstream reuse, independent SDKs and automatic local selection.
 - [Shared lock and shell image descriptor custody](../plans/x6jp929h-review-shared-lock-and-shell-image-descriptor-custody.md) — t337 design review, source release, compatibility and measurement before implementation.
 - [Mesa lifetime repair and KVM hotplug qualification](../plans/u9rtb0ml-qualify-mesa-lifetime-repair-and-kvm-hotplug-recovery.md) — t307 comparison contracts and production workload, followed by t306 lock coverage, virtual qualification and attended rollout.
