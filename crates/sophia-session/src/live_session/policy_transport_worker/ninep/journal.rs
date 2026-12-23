@@ -79,4 +79,8 @@ impl Journal {
     pub(super) fn size(&self) -> u64 {
         self.0.size()
     }
+
+    pub(super) fn position(&self) -> sophia_9p::journal::JournalPosition {
+        self.0.position()
+    }
 }

@@ -758,11 +758,81 @@ fn dirents(body: &[u8]) -> Vec<Listed> {
     entries
 }
 
-fn treaddir(fid: u32, offset: u64, count: u32) -> Vec<u8> {
+fn read_request(fid: u32, offset: u64, count: u32) -> Vec<u8> {
     let mut body = fid.to_le_bytes().to_vec();
     body.extend(offset.to_le_bytes());
     body.extend(count.to_le_bytes());
     body
+}
+
+#[test]
+fn status_pins_negotiation_and_retained_counts_without_consuming_events() {
+    let limits = WmFileLimits {
+        capability_ceiling: 3,
+        profile_required: false,
+    };
+    let qids = WmQids::new();
+    let mut files = WmFiles::awaiting_negotiation(9, limits, qids, Codec).unwrap();
+    let node = Node::Status;
+    let entry = files.describe(&node, None);
+    assert_eq!((entry.permissions, entry.size), (0o400, 0));
+    for mode in [1, 2, 0o1000, 0o2000] {
+        assert!(matches!(
+            files.open(&node, OpenFlags(mode)),
+            Err(Errno::EACCES)
+        ));
+    }
+    let mut before = files.open(&node, OpenFlags(0)).unwrap();
+    assert_eq!(files.selected_capabilities(), None);
+    files.bind_selected(0).unwrap();
+    files.append_event(WmFileKind::Submitted, &[0; 8]).unwrap();
+    let mut held = files.open(&node, OpenFlags(0)).unwrap();
+    assert_eq!(files.describe(&Node::Events, None).size, 40);
+    assert!(
+        matches!(files.read(&Node::Events, &mut Handle::Plain, 0, 40), Ok(ReadOutcome::Ready(bytes)) if bytes.len() == 40)
+    );
+    let ack = [9u64.to_le_bytes(), 1u64.to_le_bytes()].concat();
+    files
+        .write(&Node::Ack, &mut Handle::Plain, 0, &ack)
+        .unwrap();
+    let mut after = files.open(&node, OpenFlags(0)).unwrap();
+    let snapshot = files
+        .publish_snapshot(record(9, WmFileKind::Snapshot, 0, &[1]))
+        .unwrap();
+    assert_ne!(entry.qid_path, snapshot);
+    let scene = files.open(&Node::Snapshot, OpenFlags(0)).unwrap();
+    for (handle, fields) in [
+        (
+            &mut before,
+            "selected=none journal_records=0 journal_bytes=0",
+        ),
+        (&mut held, "selected=0 journal_records=1 journal_bytes=40"),
+        (&mut after, "selected=0 journal_records=0 journal_bytes=0"),
+    ] {
+        let expected = format!("sophia-wm-status version=1 epoch=9 ceiling=3 {fields}\n");
+        assert_eq!(
+            files.describe(&node, Some(handle)).size,
+            expected.len() as u64
+        );
+        for (i, bytes) in expected.as_bytes().chunks(5).enumerate() {
+            assert_eq!(
+                files.read(&node, handle, 5 * i as u64, 5),
+                Ok(ReadOutcome::Ready(bytes.to_vec()))
+            );
+        }
+        for offset in [expected.len() as u64, u64::MAX] {
+            assert_eq!(
+                files.read(&node, handle, offset, 1),
+                Ok(ReadOutcome::Ready(vec![]))
+            );
+        }
+    }
+    files.release(Node::Snapshot, Some(scene));
+    assert_eq!(files.describe(&Node::Events, None).size, 40);
+    assert_eq!(
+        files.read(&Node::Events, &mut Handle::Plain, 0, 1),
+        Err(Errno::ESTALE)
+    );
 }
 
 #[test]
@@ -801,7 +871,13 @@ fn root_lists_the_fixed_vocabulary_without_touching_role_state() {
     let open = [1u32.to_le_bytes(), 0o200000u32.to_le_bytes()].concat();
     assert_eq!(exchange(&mut connection, &mut files, 12, 3, &open).0, 13);
 
-    let (kind, body) = exchange(&mut connection, &mut files, 40, 4, &treaddir(1, 0, 8192));
+    let (kind, body) = exchange(
+        &mut connection,
+        &mut files,
+        40,
+        4,
+        &read_request(1, 0, 8192),
+    );
     assert_eq!(kind, 41);
     let entries = dirents(&body);
     let nodes = [
@@ -812,6 +888,7 @@ fn root_lists_the_fixed_vocabulary_without_touching_role_state() {
         (b"transaction", Node::Transaction),
         (b"submit", Node::Submit),
         (b"ack", Node::Ack),
+        (b"status", Node::Status),
     ];
     assert_eq!(entries.len(), nodes.len());
     for ((offset, (name, node)), (qid, next, dtype, listed)) in (1..).zip(nodes).zip(&entries) {
@@ -821,10 +898,25 @@ fn root_lists_the_fixed_vocabulary_without_touching_role_state() {
         assert_eq!(*next, offset);
         assert_eq!(*dtype, 8, "a regular file");
     }
-    let (_, rest) = exchange(&mut connection, &mut files, 40, 5, &treaddir(1, 5, 8192));
+    let (_, rest) = exchange(
+        &mut connection,
+        &mut files,
+        40,
+        5,
+        &read_request(1, 5, 8192),
+    );
     let rest: Vec<_> = dirents(&rest).into_iter().map(|entry| entry.3).collect();
-    assert_eq!(rest, [b"submit".to_vec(), b"ack".to_vec()]);
-    let (_, end) = exchange(&mut connection, &mut files, 40, 6, &treaddir(1, 7, 8192));
+    assert_eq!(
+        rest,
+        [b"submit".to_vec(), b"ack".to_vec(), b"status".to_vec()]
+    );
+    let (_, end) = exchange(
+        &mut connection,
+        &mut files,
+        40,
+        6,
+        &read_request(1, 8, 8192),
+    );
     assert!(dirents(&end).is_empty());
 
     // Listing opened, pinned, allocated and consumed nothing.
@@ -837,7 +929,26 @@ fn root_lists_the_fixed_vocabulary_without_touching_role_state() {
         Err(Errno::ENOTDIR)
     ));
 
+    let mut walk = [0u32.to_le_bytes(), 2u32.to_le_bytes()].concat();
+    walk.extend(b"\x01\x00\x06\x00status");
+    assert_eq!(exchange(&mut connection, &mut files, 110, 7, &walk).0, 111);
+    let open = [2u32.to_le_bytes(), 0u32.to_le_bytes()].concat();
+    assert_eq!(exchange(&mut connection, &mut files, 12, 8, &open).0, 13);
     files.revoke();
-    let (kind, errno) = exchange(&mut connection, &mut files, 40, 7, &treaddir(1, 0, 8192));
+    let (kind, errno) = exchange(
+        &mut connection,
+        &mut files,
+        116,
+        9,
+        &read_request(2, 0, 160),
+    );
+    assert_eq!((kind, errno), (7, 116u32.to_le_bytes().to_vec()));
+    let (kind, errno) = exchange(
+        &mut connection,
+        &mut files,
+        40,
+        10,
+        &read_request(1, 0, 8192),
+    );
     assert_eq!((kind, errno), (7, 116u32.to_le_bytes().to_vec()));
 }

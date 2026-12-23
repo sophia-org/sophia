@@ -10,7 +10,7 @@ mod atomic_tests;
 const API: &[u8] = b"sophia-wm-files version=1 output_transport=9p2000.L\n";
 /// The fixed root vocabulary, in the order a listing gives it. Each entry's
 /// cookie is its position plus one.
-const ROOT_ENTRIES: [(&[u8], Node); 7] = [
+const ROOT_ENTRIES: [(&[u8], Node); 8] = [
     (b"api", Node::Api),
     (b"limits", Node::Limits),
     (b"snapshot", Node::Snapshot),
@@ -18,6 +18,7 @@ const ROOT_ENTRIES: [(&[u8], Node); 7] = [
     (b"transaction", Node::Transaction),
     (b"submit", Node::Submit),
     (b"ack", Node::Ack),
+    (b"status", Node::Status),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,7 @@ pub(in super::super) enum Node {
     Transaction,
     Submit,
     Ack,
+    Status,
 }
 pub(in super::super) struct Snapshot {
     qid: u64,
@@ -37,6 +39,7 @@ pub(in super::super) struct Snapshot {
 }
 pub(in super::super) enum Handle {
     Plain,
+    Status(Box<str>),
     Snapshot(Arc<Snapshot>),
     Transaction(u64),
 }
@@ -100,7 +103,7 @@ impl<C: PolicyFileCodec> WmFiles<C> {
         codec: C,
     ) -> Result<Self, Errno> {
         object(&limits, epoch, WmFileKind::Limits)?;
-        let base = qids.allocate(8)?;
+        let base = qids.allocate(1 + ROOT_ENTRIES.len() as u64)?;
         Ok(Self {
             epoch,
             capability_ceiling: capabilities,
@@ -386,16 +389,10 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
         }
         match name {
             WalkName::Parent => Ok(Node::Root),
-            WalkName::Child(name) => match name {
-                b"api" => Ok(Node::Api),
-                b"limits" => Ok(Node::Limits),
-                b"snapshot" => Ok(Node::Snapshot),
-                b"events" => Ok(Node::Events),
-                b"transaction" => Ok(Node::Transaction),
-                b"submit" => Ok(Node::Submit),
-                b"ack" => Ok(Node::Ack),
-                _ => Err(Errno::ENOENT),
-            },
+            WalkName::Child(name) => ROOT_ENTRIES
+                .iter()
+                .find_map(|&(entry, node)| (entry == name).then_some(node))
+                .ok_or(Errno::ENOENT),
         }
     }
     fn describe(&self, node: &Node, handle: Option<&Handle>) -> Entry {
@@ -405,6 +402,7 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
         }
         let size = match (node, handle) {
             (Node::Api, _) => API.len() as u64,
+            (Node::Status, Some(Handle::Status(line))) => line.len() as u64,
             (Node::Limits, _) => self.limits.len() as u64,
             (Node::Events, _) => self.journal.size(),
             (Node::Snapshot, Some(Handle::Snapshot(snapshot))) => {
@@ -458,6 +456,17 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
             return Err(Errno::EACCES);
         }
         match node {
+            Node::Status => {
+                let selected = self
+                    .selected_capabilities
+                    .map_or_else(|| "none".into(), |n| n.to_string());
+                let journal = self.journal.position();
+                let line = format!(
+                    "sophia-wm-status version=1 epoch={} ceiling={} selected={selected} journal_records={} journal_bytes={}\n",
+                    self.epoch, self.capability_ceiling, journal.records, journal.bytes
+                );
+                Ok(Handle::Status(line.into_boxed_str()))
+            }
             Node::Snapshot => {
                 if self.snapshot_open {
                     return Err(EBUSY);
@@ -487,6 +496,7 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
     ) -> Result<ReadOutcome, Errno> {
         match (node, handle) {
             (Node::Api, _) => Ok(slice(API, offset, count)),
+            (Node::Status, Handle::Status(line)) => Ok(slice(line.as_bytes(), offset, count)),
             (Node::Limits, _) => Ok(slice(&self.limits, offset, count)),
             (Node::Snapshot, Handle::Snapshot(snapshot)) => {
                 Ok(slice(&snapshot.bytes, offset, count))
