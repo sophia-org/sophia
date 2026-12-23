@@ -11,6 +11,10 @@
 
 use std::path::{Path, PathBuf};
 
+// The acceptance runner checks and reaps children of every test thread.
+#[cfg(test)]
+static PROCESS_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 mod admin_file_performance;
 mod agent_kit;
 mod broker_socket_bytes;
