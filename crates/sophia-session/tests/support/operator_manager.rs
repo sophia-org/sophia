@@ -34,6 +34,12 @@ fn withdrawal_executables() {
 }
 
 #[test]
+#[ignore = "requires the standalone Assistant signer and takeover agent"]
+fn takeover_executables() {
+    run_launcher("manager::takeover_manager");
+}
+
+#[test]
 #[ignore = "child of the disposable manager"]
 fn login_parent() {
     if std::env::var_os("TEST_MASKED").is_some() {
@@ -107,15 +113,25 @@ fn withdrawal_manager() {
     run_manager(true, Requester::Withdrawal);
 }
 
+#[test]
+#[ignore = "active Pause in a disposable root"]
+fn takeover_manager() {
+    run_manager(true, Requester::Takeover);
+}
+
 enum Requester {
     Fixture,
     Action,
     Focus,
     Withdrawal,
+    Takeover,
 }
 
 fn run_manager(button: bool, client: Requester) {
-    let focus = matches!(client, Requester::Focus | Requester::Withdrawal);
+    let focus = matches!(
+        client,
+        Requester::Focus | Requester::Withdrawal | Requester::Takeover
+    );
     let action = !matches!(client, Requester::Fixture);
     let _roots = presenter::roots();
     let public = isolated::provision();
@@ -143,7 +159,13 @@ fn run_manager(button: bool, client: Requester) {
         "--resume"
     };
     // Action clients also restart with an enrolled, unchanged catalog.
-    let rounds: &[(&str, &str)] = if matches!(client, Requester::Withdrawal) {
+    let rounds: &[(&str, &str)] = if matches!(client, Requester::Takeover) {
+        &[
+            ("--create", "1"),
+            (resume, "takeover"),
+            (resume, "withdrawn"),
+        ]
+    } else if matches!(client, Requester::Withdrawal) {
         &[
             ("--create", "1"),
             (resume, "withdraw"),

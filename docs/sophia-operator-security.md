@@ -1543,7 +1543,7 @@ one `cargo-slot sophia bash` shell, with no trial feature enabled, run
 set -eu
 cargo build --offline --locked -p sophia-session --features assistant-login,assistant-signer \
   --bin sophia-assistant-login --bin sophia-assistant-signer --bin sophia-assistant-action \
-  --example sophia-assistant-focus
+  --example sophia-assistant-focus --example sophia-assistant-takeover
 cargo build --offline --locked -p sophia-cli -p sophia-factotum -p sophia-factotum-pam \
   --features sophia-cli/native-session,sophia-cli/experimental-native-frame-transaction,sophia-cli/experimental-native-frame-readback
 python3 -IS tools/assistant_login/package.py "$kit" --wm "$wm" --profile "$profile" \
@@ -1616,9 +1616,26 @@ greeter. Its live deadlines use the time the guide observed each stage.
 The status file has no timestamps. Record the visible result and the
 return to the ordinary greeter separately.
 
-The supervised `manager::withdrawal_executables` case checks this exact
-order with supplied input. After restart it requests once and withholds
-F12. The review must expire without a grant.
+**Pause during the grant.** For that check, add `--hold-for-pause` to
+both `package.py` and `guide.py`, including when using `--finished`.
+Use a fresh attended installation. This selects the
+[takeover client](../crates/sophia-session/examples/assistant_takeover.rs).
+It makes the same single request, confirms the focus change by reading
+9P, then keeps the streams open until shutdown or the existing ten-second
+lease ends. It sends no more commands. The login has the same permissions.
+
+After the guide reports the command, check that both displays showed the
+indicator before focus moved left once. Press Pause once **while the
+indicator is still visible**. Require `Withdrawn` before `GrantEnded`. An early grant
+end, client failure or timeout stops the check. A completed file can
+establish order only. Log out and check the greeter as above.
+
+The supervised `manager::withdrawal_executables` and
+`manager::takeover_executables` cases check idle and active withdrawal
+respectively with supplied input. Set `SOPHIA_ASSISTANT_SIGNER_PEER`,
+`SOPHIA_ASSISTANT_FOCUS_PEER` and `SOPHIA_ASSISTANT_TAKEOVER_PEER` to
+the signer and respective examples built above. After restart each
+case requests once and withholds F12. The review must expire without a grant.
 
 If a hold ends before `Requested`, stop at the first reported reason.
 These labels describe what Session observed. They cannot identify a

@@ -41,6 +41,16 @@ def check():
         assert ("seat" if greetd else "keyboard") in str(error)
     assert not root.exists()
     selection_key = None if greetd else key
+    if spec.get("hold_for_pause"):
+        from unittest.mock import patch
+        for bad in (dict(spec, attended=False), dict(spec, hold_for_pause="yes")):
+            with patch.object(kit, "read", return_value=json.dumps(bad)):
+                try:
+                    install(kit, selection_key)
+                    raise AssertionError("accepted an invalid takeover registration")
+                except SystemExit as error:
+                    assert "Takeover needs an attended check" in str(error)
+            assert not root.exists()
     with contextlib.redirect_stdout(io.StringIO()) as output:
         install(kit, selection_key)
     print(output.getvalue(), end="")
@@ -89,8 +99,12 @@ def check():
         assert bytes(profile["sha256"]).hex() == spec["agent_digest"]
     if spec.get("focus"):
         assert selection["inspection"] and len(selection["commands"]) == 1
-        assert profile["program"] == str(root / "sophia-assistant-focus")
-        assert bytes(profile["sha256"]) == hashlib.sha256(kit.read("sophia-assistant-focus")).digest()
+        program = "sophia-assistant-takeover" if spec.get("hold_for_pause") else "sophia-assistant-focus"
+        assert profile["program"] == str(root / program)
+        assert bytes(profile["sha256"]) == hashlib.sha256(kit.read(program)).digest()
+        assert profile["button_lease_ms"] == 10000
+        if spec.get("hold_for_pause"):
+            assert spec["attended"] and "sophia-assistant-focus" not in kit.namelist()
     assert profile["args"][0] == ("--assistant-f9" if spec.get("attended") else "--assistant-scroll-lock")
     session_args = profile["args"][1:]
     if spec.get("attended"):

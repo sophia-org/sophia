@@ -30,11 +30,26 @@ class Stopped(Exception):
     pass
 
 
-def steps(heads):
+def steps(heads, *, hold_for_pause=False):
     """Each stage, what to do next and how long the next deadline allows. None keeps the deadline."""
     def review(tip):
         return [("Requested", None, 5), ("WaitingForOwner", None, None), ("ProofStarted", None, None),
                 ("ReviewQueued", None, None), (f"ReviewPresented heads={heads}", tip, 35)]
+    if hold_for_pause:
+        ending = [
+            ("Granted", None, 10),
+            ("CommandReceived", "After one leftward focus move, press Pause once while the indicator "
+                                "is still on every screen. Otherwise log out.", None),
+            ("Withdrawn", None, 2),
+            ("GrantEnded", "Grant stopped. Make no further request. Log out with Ctrl+Alt+Delete.", LOGIN),
+        ]
+    else:
+        ending = [
+            ("Granted", None, None), ("CommandReceived", None, None),
+            ("GrantEnded", "Only if the indicator was on every screen and focus moved left exactly once, "
+                           "press Pause once now. Otherwise log out.", 16),
+            ("Withdrawn", "Withdrawal recorded. Make no further request. Log out with Ctrl+Alt+Delete.", LOGIN),
+        ]
     return [
         ("Ready", "Wait for two columns with focus on the right. " + HOLD, LOGIN),
         *review("Only if every screen shows the expected key and scope, hold F12 for two seconds and release."),
@@ -42,17 +57,14 @@ def steps(heads):
         *review(None),
         ("Approved", None, None), ("IndicatorQueued", None, None),
         (f"IndicatorPresented heads={heads}", None, None),
-        ("Granted", None, None), ("CommandReceived", None, None),
-        ("GrantEnded", "Only if the indicator was on every screen and focus moved left exactly once, "
-                       "press Pause once now. Otherwise log out.", 16),
-        ("Withdrawn", "Withdrawal recorded. Make no further request. Log out with Ctrl+Alt+Delete.", LOGIN),
+        *ending,
         ("End", None, None),
     ]
 
 
-def follow(read, heads, say=print, finished=False, clock=time.monotonic, sleep=time.sleep):
+def follow(read, heads, say=print, finished=False, clock=time.monotonic, sleep=time.sleep, *, hold_for_pause=False):
     """Accept only the exact sequence. Stop at the first other stage."""
-    expected = steps(heads)
+    expected = steps(heads, hold_for_pause=hold_for_pause)
     known = {name.encode(): name for name in [step[0] for step in expected] + FAILURES}
     known.update({f"{kind} heads={n}".encode(): f"{kind} heads={n}"
                   for kind in ("ReviewPresented", "IndicatorPresented") for n in range(1, 10)})
@@ -110,10 +122,13 @@ def main():
     parser.add_argument("status", type=Path)
     parser.add_argument("--heads", type=int, choices=range(1, 10), required=True, help="displays which must show each prompt")
     parser.add_argument("--finished", action="store_true", help="check a completed record without waiting")
+    parser.add_argument("--hold-for-pause", action="store_true",
+                        help="require withdrawal during the grant on the matching takeover kit")
     args = parser.parse_args()
     try:
         with open_status(args.status) as file:
-            follow(file.read, args.heads, lambda text: print(text, flush=True), args.finished)
+            follow(file.read, args.heads, lambda text: print(text, flush=True), args.finished,
+                   hold_for_pause=args.hold_for_pause)
     except (Stopped, OSError) as error:
         reason = error if isinstance(error, Stopped) else error.strerror
         advice = "" if args.finished else " Do not retry. Log out with Ctrl+Alt+Delete."

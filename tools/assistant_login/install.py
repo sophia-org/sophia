@@ -43,6 +43,8 @@ def install(kit, keyboard):
         raise SystemExit("Invalid focus agent scope")
     if spec.get("attended") and not (spec.get("focus") and spec.get("standing")):
         raise SystemExit("Invalid attended check")
+    if "hold_for_pause" in spec and (spec["hold_for_pause"] is not True or spec.get("attended") is not True):
+        raise SystemExit("Takeover needs an attended check")
     if desktop:
         if not greetd or not Path(spec["entry"]).is_absolute():
             raise SystemExit("Incomplete desktop registration")
@@ -100,7 +102,7 @@ def install(kit, keyboard):
                      consent="AlwaysAllowWhileUnlocked" if desktop and spec["standing"] else "AskEveryTime")
     program = Path(spec["agent"]) if desktop and "agent" in spec else base / "sophia-assistant-action"
     if spec.get("focus"):
-        program = base / "sophia-assistant-focus"
+        program = base / ("sophia-assistant-takeover" if spec.get("hold_for_pause") else "sophia-assistant-focus")
         write(program, kit.read(program.name), 0o755)
     env = dict(HOME=pw.pw_dir, PATH="/usr/bin:/bin", LANG="C.UTF-8",
                XDG_RUNTIME_DIR=f"/run/user/{pw.pw_uid}", SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")

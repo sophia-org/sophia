@@ -838,6 +838,14 @@ the grant ended. Record the build, last confirmed stage, answers and
 greeter result. Missing evidence leaves that observation open. Do not
 record keystrokes or desktop content.
 
+For the separate **active takeover** check use a fresh kit with
+`--hold-for-pause` on the package and the guide. Keep the same one-login
+limit, enrollment and single command. Replace step 3 with a single Pause
+after the move while the indicator remains visible on both screens.
+Require `CommandReceived`, `Withdrawn`, `GrantEnded` and `End` in that
+order. The idle sequence cannot pass this check. Keep the owner's
+observations of the indicator and focus separate from the status file.
+
 #### Remote entry before seat acceptance
 
 The [protected launcher](../../sophia-operator-security.md#protected-relay-process)
@@ -868,13 +876,13 @@ without recording typed text, credentials or screenshots.
 | --- | --- | --- |
 | Enrollment, standing consent and one focus command | Session must wait for indicator coverage on every head. Standing consent excludes broader access. | The owner saw selection move in session 55. Check the indicator was visible on both screens before one leftward move. |
 | Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Confirmed in session 55. The owner pressed Pause after focus moved and before logout. Session recorded withdrawal after the grant ended. |
-| Local interruption, Pause during a grant and lock | Supplied input, lost coverage and interrupted commands, keys and drags exercise cancellation and cleanup. | Use a separate disposable login with a grant long enough to interrupt. The focus client closes its streams immediately. Require no held input, pending action or replay. |
+| Local interruption, Pause during a grant and lock | Supplied input, lost coverage and interrupted commands, keys and drags exercise cancellation and cleanup. The takeover client keeps both streams open for Pause. | Observe withdrawal before grant end in the active takeover check. Verify local interruption and lock separately with no held input, pending action or replay. |
 | Emergency chord, terminal restoration and restart | The emergency guard stopped the virtual KMS session cleanly. Seven isolated startup cases restored the original greeter file. | Clean logout returned to the stock greeter. The normal login armed its guard. Still check physical emergency exit, terminal restoration and fallback after an interrupted start. |
 | Scanout, mirrors, input across outputs and hotplug | Virtual displays returned after losing one or both heads. A replacement virtual keyboard reached the client. | Verify physical routing and coverage on each head. Attach and detach a display during active work. |
 | Suspend, resume and Session replacement | Rebind, revocation and restart cases exercise loss. | Check loss during work and fresh admission after recovery on the release hardware. |
 
-Only the first two rows belong in the short login. Its one-use menu
-cannot exercise fallback for a persistent registration. Keep the
+The short login covers the first row and either idle or active Pause.
+Its one-use menu cannot exercise fallback for a persistent registration. Keep the
 [seat and guest results](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#takeover-and-recovery-on-crunch-2026-12-23)
 separate. Group the other seat checks at release. Require coverage before
 disclosure and fresh admission after loss. Keep each result tied to the

@@ -27,7 +27,11 @@ def main():
     parser.add_argument("--while-unlocked", action="store_true", help="request standing consent during local enrollment")
     parser.add_argument("--attended-check", action="store_true",
                         help="use plain F9 for the five-minute focus trial and record private approval stages")
+    parser.add_argument("--hold-for-pause", action="store_true",
+                        help="keep the attended focus grant open until local interruption or its lease ends")
     args = parser.parse_args()
+    if args.hold_for_pause and not args.attended_check:
+        parser.error("--hold-for-pause requires --attended-check")
     if args.attended_check and not (args.focus_agent and args.while_unlocked):
         parser.error("the attended check requires the focus agent and standing consent")
     if args.desktop_entry:
@@ -69,6 +73,8 @@ def main():
             spec.update(focus=True, inspection=True)
             if args.attended_check:
                 spec["attended"] = True
+            if args.hold_for_pause:
+                spec["hold_for_pause"] = True
         if args.agent:
             agent = args.agent.resolve(strict=True)
             if not os.access(agent, os.X_OK) or not agent.is_file() or agent.stat().st_mode & 0o6000:
@@ -95,8 +101,9 @@ def main():
             subprocess.run(["strip", "-o", obj, debug / name], check=True)
             out.write(obj, name)
         if args.focus_agent:
-            subprocess.run(["strip", "-o", obj, debug / "examples/sophia-assistant-focus"], check=True)
-            out.write(obj, "sophia-assistant-focus")
+            program = "sophia-assistant-takeover" if args.hold_for_pause else "sophia-assistant-focus"
+            subprocess.run(["strip", "-o", obj, debug / "examples" / program], check=True)
+            out.write(obj, program)
         if args.desktop_entry:
             out.write(args.core, "core.kdl")
         out.write(args.profile, "desktop.kdl")

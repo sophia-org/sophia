@@ -16,6 +16,7 @@ REVIEW = ["Requested", "WaitingForOwner", "ProofStarted", "ReviewQueued", "Revie
 GOOD = ["Ready", *REVIEW, "Enrolled", *REVIEW, "Approved", "IndicatorQueued", "IndicatorPresented heads=2",
         "Granted", "CommandReceived", "GrantEnded", "Withdrawn", "End"]
 GRANTED = GOOD[:GOOD.index("GrantEnded") + 1]
+TAKEOVER = [*GRANTED[:-1], "Withdrawn", "GrantEnded", "End"]
 CLIENT = ["ClientCommandUnconfirmed", "ClientInspectionFailed", "ClientFocusUnconfirmed", "ClientExited"]
 
 
@@ -75,6 +76,30 @@ class GuideTest(unittest.TestCase):
             self.rejects(record(GOOD[:count]), f"record ends after {GOOD[count - 1] if count else 'startup'}")
         self.rejects(record(GOOD)[:-1], "incomplete record after Withdrawn")
         self.rejects(record(GOOD) + b"x", "incomplete record after End")
+
+    def test_active_pause_requires_withdrawal_before_the_grant_ends(self):
+        for bad in (GOOD, TAKEOVER[:-1], [*TAKEOVER[:-3], "End"],
+                    [*TAKEOVER[:-2], "CommandReceived", "GrantEnded", "End"]):
+            with self.assertRaises(guide.Stopped):
+                chunks = [record(bad)]
+                guide.follow(lambda _: chunks.pop() if chunks else b"", 2, finished=True, hold_for_pause=True)
+        desktop = Desktop((0, record(GRANTED[:-1])), (2, record(TAKEOVER[-3:-1])), (4, b"End\n"))
+        guide.follow(desktop.read, 2, desktop.said.append, clock=lambda: desktop.now,
+                     sleep=desktop.sleep, hold_for_pause=True)
+        self.assertEqual(desktop.asked_for_pause(), 1)
+        self.assertIn("Grant stopped", desktop.said[-1])
+
+    def test_active_pause_deadline_starts_at_grant_and_no_late_prompt(self):
+        desktop = Desktop((0, record(GRANTED[:-2])), (8, b"CommandReceived\n"),
+                          (11, record(TAKEOVER[-3:])))
+        with self.assertRaisesRegex(guide.Stopped, "time limit after CommandReceived"):
+            guide.follow(desktop.read, 2, desktop.said.append, clock=lambda: desktop.now,
+                         sleep=desktop.sleep, hold_for_pause=True)
+        desktop = Desktop((0, record(GRANTED)))
+        with self.assertRaisesRegex(guide.Stopped, "GrantEnded after CommandReceived"):
+            guide.follow(desktop.read, 2, desktop.said.append, clock=lambda: desktop.now,
+                         sleep=desktop.sleep, hold_for_pause=True)
+        self.assertEqual(desktop.asked_for_pause(), 0)
 
     def test_missing_withdrawal_or_second_request_stops(self):
         self.rejects(record([*GRANTED, "End"]), "End after GrantEnded")
@@ -145,6 +170,10 @@ class GuideTest(unittest.TestCase):
             code, output = run(path)
             self.assertEqual((code, "stages match" in output), (0, True), output)
             self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), (record(GOOD), before.st_mtime_ns))
+            self.assertEqual(run(path, "--hold-for-pause")[0], 1)
+            path.write_bytes(record(TAKEOVER))
+            self.assertEqual(run(path, "--hold-for-pause")[0], 0)
+            self.assertEqual(run(path)[0], 1)
             path.chmod(0o640)
             self.assertEqual(run(path), (1, "STOP: the status file is not private to this account.\n"))
             path.chmod(0o600)

@@ -25,7 +25,7 @@ fn run_launcher(launcher: &str) {
     let mut sandbox = Command::new("/usr/bin/timeout");
     let focus = matches!(
         launcher,
-        "manager::focus_manager" | "manager::withdrawal_manager"
+        "manager::focus_manager" | "manager::withdrawal_manager" | "manager::takeover_manager"
     );
     let limit = if focus { "125s" } else { "55s" };
     sandbox.args([limit, "/usr/bin/bwrap"]);
@@ -34,6 +34,7 @@ fn run_launcher(launcher: &str) {
     }
     let requester = match launcher {
         "manager::action_manager" => "SOPHIA_ASSISTANT_ACTION_PEER",
+        "manager::takeover_manager" => "SOPHIA_ASSISTANT_TAKEOVER_PEER",
         _ if focus => "SOPHIA_ASSISTANT_FOCUS_PEER",
         _ => "SOPHIA_ASSISTANT_REQUESTER_PEER",
     };
@@ -434,6 +435,14 @@ fn registered_session() {
         "{review}Approved\nIndicatorQueued\nIndicatorPresented heads=4\nGranted\nCommandReceived\nGrantEnded\n"
     );
     // The attended check in tools/assistant_login/guide.py, then its restart.
+    if mode == "takeover" {
+        let active = granted.strip_suffix("GrantEnded\n").unwrap();
+        assert_eq!(
+            stages,
+            format!("Ready\n{review}Enrolled\n{active}Withdrawn\nGrantEnded\nEnd\n")
+        );
+        return;
+    }
     if mode == "withdraw" {
         assert_eq!(
             stages,
@@ -495,7 +504,8 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
     let mut gestures = 0;
     let action_mode = std::env::var("TEST_ACTION");
     let restart = action_mode.as_deref() == Ok("restart");
-    let withdraw = action_mode.as_deref() == Ok("withdraw");
+    let takeover = action_mode.as_deref() == Ok("takeover");
+    let withdraw = takeover || action_mode.as_deref() == Ok("withdraw");
     let withdrawn = action_mode.as_deref() == Ok("withdrawn");
     let action = restart || withdraw || withdrawn || action_mode.as_deref() == Ok("1");
     let mut standing = !resumed || action;
@@ -624,6 +634,18 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                 if let Some(service) = &inspection {
                     publish_focus(service, committed + 1);
                 }
+                if takeover {
+                    // The ordinary focus agent drops its streams as soon as it
+                    // sees the change. Require a live grant up to local Pause.
+                    let pause_at = Instant::now() + Duration::from_millis(1500);
+                    while Instant::now() < pause_at {
+                        assert!(seat.try_request(&lock, catalog.generation).is_none());
+                        assert!(seat.needs_notice(), "grant ended before Pause");
+                        f.tick();
+                    }
+                    owner::review::local_key(&mut seat, 119);
+                    assert!(!seat.needs_notice());
+                }
                 while seat.needs_notice() {
                     assert!(Instant::now() < deadline);
                     assert!(seat.try_request(&lock, catalog.generation).is_none());
@@ -632,7 +654,7 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                 }
                 assert!(agent.supervisor.poll().unwrap().is_none());
                 committed += 1;
-                if withdraw {
+                if withdraw && !takeover {
                     owner::review::local_key(&mut seat, 119);
                 }
                 if withdraw || committed == 2 {

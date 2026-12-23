@@ -42,6 +42,11 @@ path = "examples/assistant_focus.rs"
 required-features = ["assistant-login"]
 
 [[example]]
+name = "sophia-assistant-takeover"
+path = "examples/assistant_takeover.rs"
+required-features = ["assistant-login"]
+
+[[example]]
 name = "sophia-assistant-requester"
 path = "examples/assistant_requester.rs"
 required-features = ["operator-trial"]
