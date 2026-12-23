@@ -709,8 +709,10 @@ The [release candidate on crunch](../investigations/azjz85bz-private-operator-co
 qualifies steps 1–4 for disposable development on the supported targets.
 The [attended login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-desktop-login-on-crunch-2026-12-22)
 establishes post-PAM startup for step 5. The
-[replacement login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#replacement-login-on-crunch-2026-12-22)
-still failed to show the local review. Use the qualified disposable
+[attended focus check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-focus-result-on-crunch-2026-12-23)
+confirmed a fresh request after expiry, enrollment and one visible
+focus change. The Assistant became unavailable before idle withdrawal
+and renewed approval could be verified. Use the qualified disposable
 sessions for agentic development. Keep steps 5–7 open for the
 [grouped seat checks](#remaining-release-acceptance) and protected
 remote integration.

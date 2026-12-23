@@ -24,7 +24,10 @@ on crunch, use the [shared command](#shared-development-command)
 stopped before review. The stock greeter returned. The
 [plain F9 login](#attended-f9-result-on-crunch-2026-12-23) reached
 review on both displays. The first review expired and the next hold
-exceeded the limit. Keep personal approval open for release acceptance.
+exceeded the limit. The [attended focus check](#attended-focus-result-on-crunch-2026-12-23)
+then confirmed recovery after expiry, enrollment and one visible focus
+change. The Assistant became unavailable before withdrawal was verified.
+Keep personal approval open for release acceptance.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -510,6 +513,55 @@ The previous registration archive was root-only. Eight readable files
 matched the kit and five allowed only metadata checks. Evidence on
 crunch is in `~/.local/state/t331/t364-f9-seat.6p7EWJMV`
 (`check.log`, `observation.txt` and `SHA256SUMS`).
+
+### Release cue on crunch, 2026-12-23
+
+After the [second hold](#attended-f9-result-on-crunch-2026-12-23),
+the owner offered one more check. Revision `66c71ea13` adds
+[release guidance](../../sophia-operator-security.md#attended-focus-check)
+to that kit. It changes no hold limit, approval rule or recorded stage.
+The cue asks for release after one second and disappears before the
+five-second cutoff. It supplies no coverage for a review. The SSH
+guide asks the owner to release after two seconds if no cue appears.
+`start --help` and `start -h` exit before activation.
+
+Evidence is under `~/.local/state/t331/t364-release-cue.a4nRpds2` on crunch.
+The kit digest starts with `ae6280abbb29e344` (`preflight.sha256`).
+Formatting, Session Clippy, 62 admission tests, seven routing cases
+and two isolated owner tests passed. The first supervised check
+expected two heads in a fixture with four including mirrors. Correcting
+only the test expectation gave six passes (`cue-quality.log` and
+`cue-final.log`). The physical guide still requires two heads.
+The paired install, ten retirement cases, seven simulated handoffs
+and the isolated 9P focus change passed (`paired.log`, `retire.log`,
+`handoff.log` and `columns.log`). The workspace gate was last run
+on the preceding F9 implementation.
+
+### Attended focus result on crunch, 2026-12-23
+
+The owner ran the [cue kit](#release-cue-on-crunch-2026-12-23)
+once. Session recorded three requests. Each reached
+`ReviewPresented heads=2`. The first expired without enrollment.
+The second reached `Enrolled` without a grant. The third reached
+`Approved`, `IndicatorQueued`, `IndicatorPresented heads=2`,
+`Granted`, `CommandReceived` and `GrantEnded`. The owner confirmed
+that focus moved from the right column to the left exactly once.
+
+Session then recorded `Unavailable` and `End`. The check stopped.
+The trace records no withdrawal and no further request. It cannot say
+why the Assistant stopped, whether its own inspection confirmed the
+change or whether a physical Pause reached Session. Keep idle withdrawal,
+fresh approval after withdrawal and the remaining seat checks open.
+The indicator evidence is Session's coverage report.
+
+The original startup file and digest were restored. The idle stock
+greeter returned on tty7 as session 41. No trial process or pending
+swap remained. The previous registration archive was root-only.
+Eight readable files matched the kit and five allowed only metadata
+checks. Evidence on crunch is in
+`~/.local/state/t331/t364-cue-seat.ekrebCO8` (`revision.txt`,
+`scope.log`, `check.log`, `observation.txt`, `final.log` and `SHA256SUMS`).
+The entry was single-use.
 
 ## Release candidate on crunch, 2026-12-22
 
