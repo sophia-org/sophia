@@ -1439,6 +1439,14 @@ available for shortcuts, including Ctrl+Alt+F9 for terminal 9. Session
 also leaves F9 alone if modifier state is unknown or a modifier changed
 earlier in the input batch. A release follows the route of its press.
 
+Hold plain F9 and release it as soon as the desktop says
+`Release F9 now`, or after two seconds if the cue is missing. Session
+tries to show the cue once, between one and 4.5 seconds after the press.
+The cue has no receipt and cannot count as a review or indicator. A
+failed paint leaves the hold rules unchanged. The request starts only
+on release. F12 still needs a separate hold and release during review
+and has no timing cue.
+
 The unprivileged Session creates a new mode 0600 file at
 `/run/user/UID/sophia-assistant-PID.status`. Use only the current
 Session's file. It contains ordered stage names and counts of covered

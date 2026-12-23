@@ -339,27 +339,70 @@ fn a_rejected_hold_reports_its_cause_once_and_never_requests_access() {
 }
 
 #[test]
+fn f9_cue_failure_is_advisory_and_never_retried_or_counted_as_coverage() {
+    struct Fails(u32);
+    impl OperatorDisplay for Fails {
+        fn set_notice(
+            &mut self,
+            _: Option<sophia_backend_live::LiveSessionNotice>,
+        ) -> io::Result<()> {
+            self.0 += 1;
+            Err(io::Error::other("display unavailable"))
+        }
+        fn presented(&mut self) -> Option<sophia_backend_live::PresentedSessionNotice<'_>> {
+            panic!("an F9 cue cannot supply a receipt")
+        }
+    }
+    let stages = status::recorded(|recorder| {
+        let (_f, mut seat, _, _) = fixture();
+        let _owner = console(&mut seat);
+        seat.test_button();
+        seat.set_request_key(RequestKey::F9).unwrap();
+        seat.record_assistant(recorder).unwrap();
+        hold_key(&mut seat, 67, |seat| {
+            let mut display = Fails(0);
+            assert!(!seat.needs_notice());
+            std::thread::sleep(Duration::from_millis(1050));
+            assert!(seat.needs_notice());
+            for _ in 0..2 {
+                assert!(seat.present_on(&mut display).unwrap().is_none());
+                assert!(
+                    !seat.button_pending()
+                        && !seat.admission_pending()
+                        && !seat.reviewing_locally()
+                );
+            }
+            assert_eq!(display.0, 1);
+        });
+        assert!(!seat.needs_notice());
+    });
+    assert_eq!(stages, "Requested\nEnd\n");
+}
+
+#[test]
 fn late_release_differs_from_an_unfinished_hold_at_the_next_input() {
     for release in [true, false] {
         let stages = status::recorded(|recorder| {
             let (_f, mut seat, _, _) = fixture();
             let _owner = console(&mut seat);
             seat.test_button();
-            seat.set_request_key(RequestKey::ScrollLock).unwrap();
+            seat.set_request_key(RequestKey::F9).unwrap();
             seat.record_assistant(recorder).unwrap();
             let mut held = Default::default();
+            let router = shortcuts();
             for pressed in [true, false] {
                 if !pressed {
-                    std::thread::sleep(Duration::from_millis(5600));
+                    std::thread::sleep(Duration::from_millis(1050));
+                    assert!(seat.needs_notice());
+                    std::thread::sleep(Duration::from_millis(3550));
+                    assert!(!seat.needs_notice());
+                    std::thread::sleep(Duration::from_secs(1));
                 }
                 let mut event = key(pressed);
                 if pressed || release {
-                    event.kind = InputEventKind::Key {
-                        keycode: 70,
-                        pressed,
-                    };
+                    event = button(67, pressed);
                 }
-                preempt_operator(Some(&mut seat), &mut held, &mut vec![event]);
+                preempt_operator_batch(Some(&mut seat), &mut held, &mut vec![event], Some(&router));
             }
             assert!(!seat.button_pending() && !seat.admission_pending());
         });

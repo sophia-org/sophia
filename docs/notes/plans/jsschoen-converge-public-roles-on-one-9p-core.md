@@ -777,9 +777,10 @@ coverage of both displays and grant status independently of the visible
 prompt. Record no keystrokes or desktop content.
 
 Verify the selected keyboard advertises F9, F12 and Pause. Start with
-two columns and focus on the right. For each request hold plain F9
-for two seconds and release it. Keep the pointer still and avoid
-other input from the start of the hold through review.
+two columns and focus on the right. For each request hold plain F9.
+Release at the `Release F9 now` cue or after two seconds, whichever
+comes first. The review follows release. Keep the pointer still and
+avoid other input from the start of the hold through review.
 
 1. Require the enrollment review on both screens within five seconds
    of release. Let it expire once (about 30 seconds). Focus must stay put.

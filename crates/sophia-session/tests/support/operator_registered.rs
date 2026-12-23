@@ -328,8 +328,12 @@ fn missed_reviews(
             // The owner keeps servicing the seat between separate input batches.
             owner::review::hold_key(seat, 67, |seat| {
                 let until = Instant::now() + Duration::from_secs(2);
+                assert!(!seat.needs_notice());
                 while Instant::now() < until {
                     seat.observe(lock, catalog.generation);
+                    if seat.needs_notice() {
+                        assert!(seat.present_on(&mut display).unwrap().is_none());
+                    }
                     agent
                         .turn(seat, lock, catalog, None, inspection.operator_source())
                         .unwrap();
@@ -337,7 +341,12 @@ fn missed_reviews(
                     assert!(seat.try_request(lock, catalog.generation).is_none());
                     f.tick();
                 }
+                assert_eq!(display.receipt().presented_lines(), ["Release F9 now"]);
+                // Each of the two fixture outputs has a mirror.
+                assert_eq!(display.receipt().head_count(), 4);
             });
+            assert!(!seat.needs_notice());
+            display.clear();
         } else {
             owner::review::local_key(seat, 67);
         }

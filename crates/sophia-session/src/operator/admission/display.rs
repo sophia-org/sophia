@@ -21,6 +21,10 @@ pub(super) fn reviewable_commands(names: &[String]) -> bool {
 impl AuthenticatedSeat {
     pub(crate) fn needs_notice(&self) -> bool {
         self.unavailable_notice()
+            || self
+                .button
+                .as_ref()
+                .is_some_and(owner::Button::release_cue_due)
             || self.holder.is_some()
             || self
                 .pending
@@ -40,6 +44,14 @@ impl AuthenticatedSeat {
         }
         if self.holder.is_some() {
             screen.presented().ok_or_else(denied)?;
+            return Ok(None);
+        }
+        if self.pending.is_none()
+            && self
+                .button
+                .as_mut()
+                .is_some_and(|button| button.show_release_cue(screen))
+        {
             return Ok(None);
         }
         let p = self.pending.as_ref().ok_or_else(denied)?;

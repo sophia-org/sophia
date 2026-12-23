@@ -11,10 +11,45 @@ pub(in crate::operator::admission) struct Button {
 
 enum State {
     Idle,
-    Down(Gesture, Instant),
+    Down {
+        gesture: Gesture,
+        end: Instant,
+        cue_attempted: bool,
+    },
     Ready(Instant),
     Waiting(Instant, u8),
     Unavailable(Option<Instant>),
+}
+
+impl Button {
+    pub(in crate::operator::admission) fn release_cue_due(&self) -> bool {
+        matches!(&self.state, State::Down { gesture: Gesture::Pressed(_, at), end, .. }
+            if self.key == RequestKey::F9 && Instant::now() < *end
+                && (1000..4500).contains(&monotonic_ms().wrapping_sub(*at)))
+    }
+
+    pub(in crate::operator::admission) fn show_release_cue(
+        &mut self,
+        screen: &mut dyn OperatorDisplay,
+    ) -> bool {
+        if self.key != RequestKey::F9 {
+            return false;
+        }
+        // The cue can expire between needs_notice and this turn. Never turn
+        // its expiry or a failed paint into a decision about the hold.
+        let due = self.release_cue_due();
+        let State::Down { cue_attempted, .. } = &mut self.state else {
+            return false;
+        };
+        if due
+            && !std::mem::replace(cue_attempted, true)
+            && let Some(cue) =
+                sophia_backend_live::LiveSessionNotice::new(vec!["Release F9 now".into()])
+        {
+            let _ = screen.set_notice(Some(cue));
+        }
+        true
+    }
 }
 
 impl AuthenticatedSeat {
@@ -69,11 +104,12 @@ impl AuthenticatedSeat {
         // Retained deadlines must not wrap with libinput's millisecond clock.
         let fresh_until = Instant::now() + Duration::from_millis(u64::from(500 - age));
         button.state = match &mut button.state {
-            State::Idle | State::Unavailable(_) if pressed => State::Down(
-                Gesture::Pressed(device, at),
-                fresh_until + Duration::from_secs(5),
-            ),
-            State::Down(gesture, end) if !pressed => {
+            State::Idle | State::Unavailable(_) if pressed => State::Down {
+                gesture: Gesture::Pressed(device, at),
+                end: fresh_until + Duration::from_secs(5),
+                cue_attempted: false,
+            },
+            State::Down { gesture, end, .. } if !pressed => {
                 if Instant::now() >= *end {
                     return Err(AssistantStage::HoldTooLong);
                 }
@@ -107,7 +143,7 @@ impl AuthenticatedSeat {
 
     pub(crate) fn cancel_button(&mut self, reason: AssistantStage) {
         if let Some(button) = self.button.as_mut()
-            && let State::Down(_, end) = std::mem::replace(&mut button.state, State::Idle)
+            && let State::Down { end, .. } = std::mem::replace(&mut button.state, State::Idle)
         {
             // Input used to leave the session may be the first event after
             // the release deadline. It couldn't have interrupted a valid hold.
