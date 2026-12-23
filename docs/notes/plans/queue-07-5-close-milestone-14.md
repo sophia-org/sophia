@@ -26,6 +26,16 @@ The [September 25 review](../investigations/4l5bntke-critical-desktop-exits-requ
 pins one completed session's teardown and resource samples, source-owner
 comparability, recording gaps and the remaining workload/latency limits.
 
+### Workload checks
+
+- **Software.** Use an identified build and mark workload phases. Check
+  teardown counters, warmed resource bounds and recovery after component
+  loss. Keep the September 25 teardown evidence within its recorded scope.
+- **Physical.** Measure refresh-relative latency on a named mode with native
+  scanout. Retained records from ordinary use can supply the distribution
+  without a separate attended run.
+
+The candidate review and t021 milestone record still follow these checks.
 
 ## t021
 

@@ -99,6 +99,30 @@ observation is now demonstrated in the installed session. The user reports
 [blank or black Thunar menu portions](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md);
 menu rendering and the unreported drag check still prevent physical acceptance.
 
+## Headless menu and drag check, 2026-12-23
+
+The [XTEST menu check](../../validation.md#xtest-menu-dialog-and-drag)
+in `31f909cd4` ran two menu and submenu cycles, opened the same dialog twice
+and released a drag beyond the window edge. A second connection checked
+the pointer over the windows and read the final root and local coordinates
+with button 1 held, then verified the button cleared. Session recorded two
+grabs activated and released, 26 injected button events and no refusals.
+The self-test caught a missing grab, an unpainted menu, a misplaced menu
+and absent XTEST admission. See `focused.log` and the five Session logs in
+`~/.local/state/t331/t060-menu.GL3q2T6B`.
+
+One event coordinate remains unexplained. During dismissal with a grab,
+a press over another client's window at root `(60, 60)` reached the grab
+window. The reported point `(40, 40)` was relative to the other window.
+The grab window began at `(400, 200)`, so its local point would be
+`(-340, -140)`. For this press the check requires the correct recipient,
+dismissal and release to the other client after ungrab. It leaves that
+press's coordinates unchecked. All other presses require a local match.
+
+XTEST supplied core events on a private headless display without a WM.
+The driver read X drawables. This leaves composed pixels, physical input
+and 9P delivery during grabs unverified.
+
 ## Connections
 
 - [t060](../plans/queue-11-parallel-production-readiness.md#t060) owns the exit;

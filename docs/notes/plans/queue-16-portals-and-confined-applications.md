@@ -43,6 +43,28 @@ does not provide arbitrary application input. Track delegated input in
 [t364](jsschoen-converge-public-roles-on-one-9p-core.md#t364).
 Keep synthetic input results separate from physical device claims.
 
+A script can check setup, grant and refusal records, the bytes the handler
+receives and cleanup on the signed release. A person still needs to use the
+selector and see the application recover.
+
+### One release visit
+
+Group the remaining observations on an identified signed release. Include
+each row when its software checks pass. Each row keeps its own dependencies
+and can close independently. Use separate logins for the Narthex reference
+profile in t018 and the Lom/Bemenu profile in t081.
+
+| Row | What to verify on the installed release |
+| --- | --- |
+| t018 | Check bars and hidden-member clicks in each tab layout, on both outputs and scales. Include fullscreen, floating occlusion, shell restart and logout. |
+| t041 | A delayed child launched from Kitty stays on its origin output. A real dialog follows its parent. |
+| t045 | Open, save and cancel in the selector. Verify Kitty and Firefox grants and recovery. |
+| t060 | Check where one menu opens and complete one drag. |
+| t061 | Check Thunar's sidebar, a submenu and a reopened dialog for complete pixels. |
+| t062 | Identify Brave and use it normally after clicking. Check the grab records for repeated rejections. |
+| t081 | Run the attended Lom matrix and soak with the candidate and budgets specified for that task. |
+
+Login, session lock and GPU recovery keep their own physical checks.
 
 ## t046
 

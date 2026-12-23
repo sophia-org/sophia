@@ -7,6 +7,10 @@ tags: [investigation, x11, rendering, validation]
 ---
 # Blank Thunar menus and frozen Brave need separate pixel and delivery evidence
 
+The [disposable run](#sidebar-pixels-in-a-disposable-desktop-2026-12-23)
+showed a complete sidebar. The installed check still needs a look at the
+sidebar, submenu and reopened dialog together in Thunar.
+
 ## Question
 
 Which boundary fails when Thunar menus have blank, black, or missing portions,
@@ -518,3 +522,31 @@ a click reached and what the hit test had been given -- neither of which
 existed when the investigation started, and both of which had to be argued for
 against the temptation to fix the first plausible cause.
 
+## Sidebar pixels in a disposable desktop, 2026-12-23
+
+Thunar ran with synthetic input under `sophia-agent` from
+`sophia-release.E2LVHuji`. One sidebar click was applied. The captured frame
+showed complete menu bar, sidebar, icons and text. The second click and
+the first click of two later runs were refused. The successful run set
+`GDK_CORE_DEVICE_EVENTS=1`. Clicks also failed with that variable set, so
+these results do not establish a cause.
+
+The agent's control ends when a second window is presented. A capture of
+Thunar alone and one of a dialog opened by a script were both refused.
+The trial supplies no picture of a submenu or a reopened dialog.
+
+Records from December 19 session
+`00000001797715842568-0a75a0b3-1881-4a0f-95c7-68b676e1bc46` show menus
+taking clicks and dialogs opening and closing under physical input. The
+first window in question appeared 254 ms after launch 3. No record names
+Thunar, links a launch ID to a surface or client, or gives a process ID.
+The records contain no pixels. They cannot settle t061.
+
+### Acceptance
+
+- **Software.** The [headless menu check](knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
+  exercises painting and clicks in a core X11 client. Its readback cannot
+  establish what GTK and the compositor displayed.
+- **Physical.** Check Thunar's sidebar, a submenu and a reopened dialog for
+  complete pixels on the installed release during the
+  [release visit](../plans/queue-16-portals-and-confined-applications.md#one-release-visit).

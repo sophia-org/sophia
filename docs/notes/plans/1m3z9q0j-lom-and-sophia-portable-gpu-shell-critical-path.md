@@ -1094,6 +1094,16 @@ rollback; failures reopen the relevant task. GPU or simulated-client evidence
 alone cannot close this task. Broader desktop acceptance tasks retain their own
 exits. Lom t010 records promotion only after both repositories agree on evidence.
 
+#### Component checks
+
+- **Software.** On the exact package, script component replacement. Check
+  that the survivor keeps its grant, input to old generations is refused,
+  those generations drain and warmed storage stays flat over repeated actions.
+- **Physical.** Retain the native panel checks on every output, real input
+  tied to native retirement, frame and action latency, the attended matrix,
+  soak and tested rollback. Group the matrix with the
+  [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
+
 ### t102
 
 Candidate only; paired with Lom t016. Measure the full CPU-byte path before
