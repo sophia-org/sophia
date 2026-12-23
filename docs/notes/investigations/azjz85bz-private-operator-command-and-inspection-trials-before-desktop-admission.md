@@ -21,8 +21,9 @@ The [replacement login](#replacement-login-on-crunch-2026-12-22)
 started but the owner still saw no review. For disposable development
 on crunch, use the [shared command](#shared-development-command)
 `~/.local/bin/sophia-agent`. The [attended check](#attended-result-on-crunch-2026-12-23)
-stopped before review. The stock greeter returned. Keep personal
-approval open for release acceptance.
+stopped before review. The stock greeter returned. The
+[plain F9 kit](#attended-f9-preflight-on-crunch-2026-12-23) passed
+isolated checks. Keep personal approval open for release acceptance.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -441,6 +442,50 @@ fresh kit. `observer.patch` updates the SSH guide's accepted labels.
 `observer.log` shows that each stops the check and unknown text stays
 private. Do not reuse the spent launcher or relax input cancellation
 based on this trace.
+
+### Attended F9 preflight on crunch, 2026-12-23
+
+Revision `2c924ff93` reserves **plain F9** for the
+[attended focus check](../../sophia-operator-security.md#attended-focus-check).
+Reserve `~/.local/share/sophia-login-f9.m6Zofp1V/start` on crunch for
+[one login at release acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check).
+The five-minute limit, two columns, approval scope, F12 confirmation
+and Pause withdrawal are unchanged. The cause of the earlier rejection
+remains unknown. Other input still cancels the hold.
+
+Evidence is in `~/.local/state/t331/t364-f9.nIQ266uD`.
+`preflight.sha256` pins the guide, launcher, archive (`491bfa2e99a8144c`)
+and stock files. The launcher must still compare five root-only payloads
+before it can replace the old registration.
+
+- `quality.log` records 61 admission tests and six supervised checks.
+  The supervised focus test used modeled F9 events. Ctrl+Alt+F9 reached the
+  VT 9 handler in one batch and across batches. A modifier on another
+  keyboard also left F9 available to the desktop. Seven routing tests
+  and two isolated owner cases passed (`routing.log`, `control.log`).
+  `cargo-slot sophia cargo xtask check` passed (`workspace.log`). It
+  skipped the twelve installed X11 application checks and one private
+  bubblewrap case. All six existing scanout archives verified.
+  As in the previous run, a WM test child logged a connection reset.
+  Its parent test passed.
+- The installer selected F9 only for the attended kit. The ordinary
+  Session ignored the private switches, and the protected entry refused
+  startup without a handoff (`profile.log`, `ordinary.log`). Ordinary
+  argument validation accepts unused flags, so we checked a running
+  Session for the absence of the private status file. The first profile
+  checks lacked the shell binaries or their configuration in the test
+  namespace. The final check mounted both read-only.
+- The shell had no personal grant. In the isolated software Session,
+  9P inspection showed focus move right to left after one committed
+  `focus-column-prev` (`columns.log`). The fresh registration preserved
+  the previous one in a private namespace. All ten retirement cases
+  and seven runit handoffs with stand-ins passed (`paired.log`,
+  `retire.log`, `handoff.log`). The guide stopped on every rejection
+  label, missing stage or missing head (`observer.log`, `guide.log`).
+
+The stock greeter stayed idle on tty7 in session 33. Both displays
+were connected. Two Smurve80 interfaces advertised F9, F12 and Pause.
+No host activation, physical key delivery or review took place.
 
 ## Release candidate on crunch, 2026-12-22
 
