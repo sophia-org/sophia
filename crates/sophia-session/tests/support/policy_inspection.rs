@@ -2,6 +2,105 @@ use super::*;
 use sophia_9p_client::client::{Client, ClientLimits, File};
 use sophia_protocol::inspection::*;
 
+#[cfg(feature = "operator-trial")]
+#[path = "../../examples/operator_agent/watch.rs"]
+mod agent_watch;
+
+#[cfg(feature = "operator-trial")]
+#[test]
+fn disposable_watch_flushes_resynchronizes_and_stops_at_a_fence() {
+    use agent_watch::{Update, View, deadline};
+    use std::os::unix::net::UnixStream;
+
+    let mut fixture = ReloadFixture::new();
+    install(&mut fixture);
+    let public = fixture.wm.public.as_mut().unwrap();
+    flush_observation(public);
+    let (mut witness, root) = attach(public);
+    let first = snapshot(&mut witness, &root);
+    let path = public
+        .inspection
+        .as_ref()
+        .unwrap()
+        .service
+        .socket_path()
+        .unwrap();
+    let mut view = View::open(UnixStream::connect(path).unwrap(), first.generation).unwrap();
+    let mut caller = None;
+    assert!(view.wait(&mut caller, deadline()).is_none());
+    let start = view.inspect(&mut caller, deadline()).unwrap();
+    let short = Instant::now() + Duration::from_millis(30);
+    assert!(matches!(
+        view.wait(&mut caller, short),
+        Some(Update::Timeout)
+    ));
+    assert!(Instant::now() >= short);
+
+    // The private focus check must not consume the caller's observation.
+    let mut internal = None;
+    view.inspect(&mut internal, deadline()).unwrap();
+    public.note_inspection_event(Some(InspectionEvent::ProjectionCommitted));
+    flush_observation(public);
+    for watch in [&mut internal, &mut caller] {
+        let Some(Update::Changed(next)) = view.wait(watch, deadline()) else {
+            panic!("missing independent change");
+        };
+        assert_eq!(next.sequence, start.sequence + 1);
+    }
+    view.close(&mut internal).unwrap();
+    for _ in 0..=INSPECTION_MAX_EVENTS {
+        public.note_inspection_event(Some(InspectionEvent::PresentationChanged));
+        flush_observation(public);
+    }
+    let Some(Update::Gap(after)) = view.wait(&mut caller, deadline()) else {
+        panic!("retention gap was hidden");
+    };
+    assert_eq!(after, snapshot(&mut witness, &root));
+    public.note_inspection_event(Some(InspectionEvent::ProjectionCommitted));
+    flush_observation(public);
+    assert!(
+        matches!(view.wait(&mut caller, deadline()), Some(Update::Changed(next)) if next.sequence == after.sequence + 1)
+    );
+    // Loss wakes the reader before the next coherent publication exists.
+    let publisher = public.inspection.as_ref().unwrap().service.publisher();
+    let mut invalid = after.snapshot.clone();
+    invalid.surfaces.push(InspectionSurface {
+        id: InspectionSurfaceId {
+            index: 0,
+            generation: 0,
+        },
+        state_generation: 1,
+        output: None,
+        geometry: InspectionRect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        },
+    });
+    assert!(matches!(
+        publisher.publish(invalid, None),
+        Err(InspectionError::Record(_))
+    ));
+    std::thread::scope(|s| {
+        let waiting = s.spawn(|| view.wait(&mut caller, deadline()));
+        std::thread::sleep(Duration::from_millis(180));
+        public.note_inspection_event(Some(InspectionEvent::ProjectionCommitted));
+        flush_observation(public);
+        assert!(
+            matches!(waiting.join().unwrap(), Some(Update::Gap(next)) if next.loss_generation > after.loss_generation)
+        );
+    });
+    public
+        .inspection
+        .as_mut()
+        .unwrap()
+        .service
+        .fence(2, None)
+        .unwrap();
+    assert!(view.wait(&mut caller, deadline()).is_none());
+}
+
 fn attach(public: &LivePublicPolicyState) -> (Client, File) {
     let path = public
         .inspection

@@ -36,6 +36,12 @@ def read_exact(wire, size):
     return bytes(data)
 
 
+def read_result(wire, limit):
+    size = int.from_bytes(read_exact(wire, 4), "little")
+    require(0 < size <= limit)
+    return read_exact(wire, size)
+
+
 def unique(fields):
     result = dict(fields)
     require(len(result) == len(fields))
@@ -164,11 +170,8 @@ class Request:
         return self.key
 
     def receive(self, wire):
-        header = read_exact(wire, 4)
-        size = int.from_bytes(header, "little")
         limit = {"capture": 13_000_000, "frames": 13_000_000, "inspect": 1 << 20}.get(self.mode, 4096)
-        require(0 < size <= limit)
-        self.data = read_exact(wire, size)
+        self.data = read_result(wire, limit)
 
     def verified(self, log, focus):
         require((self.application or focus[:2] == ["A", "B"]) and "operator_trial status=failed" not in log)
@@ -376,6 +379,7 @@ class Session(Request):
 
     def interact(self, console, replies):
         with deadline():
+            inspected = False
             if self.grant > 1:
                 print(json.dumps(dict(op="renew", grant=self.grant, desktop="disposable",
                                       key=self.key, stopped=False)), file=self.output, flush=True)
@@ -388,6 +392,16 @@ class Session(Request):
                     self.count += i
                     return
                 require(i < 8)
+                if raw == {"op": "wait"}:
+                    require(inspected)
+                    console.sendall(b"\x0c")
+                    update = json.loads(read_result(replies, (1 << 20) + 64), object_pairs_hook=unique)
+                    require(update == {"status": "timeout"} or
+                            (type(update) is dict and set(update) == {"status", "snapshot"}
+                             and update["status"] in ("changed", "gap") and type(update["snapshot"]) is dict))
+                    result = dict(op="wait", desktop="disposable", key=self.key, stopped=False, **update)
+                    print(json.dumps(result, separators=(",", ":")), file=self.output, flush=True)
+                    continue
                 request = Request(raw, self.allowed, self.actions)
                 result = dict(op=request.mode, desktop="disposable", key=self.key, stopped=False)
                 if request.mode == "invoke":
@@ -401,6 +415,7 @@ class Session(Request):
                     result.update(committed=True, focus_changed=request.data == b"switched")
                 elif request.mode == "inspect":
                     result.update(snapshot=json.loads(request.data))
+                    inspected = True
                 else:
                     require(json.loads(request.data) == self.actions)
                     result.update(commands=self.actions)
@@ -424,7 +439,7 @@ def main():
     parser.add_argument("--application", type=Path,
                         help="trusted native input target or one X11 window for input or capture with --x11")
     parser.add_argument("--session", action="store_true",
-                        help="inspect then act on an X11 application, or run up to eight WM requests per grant")
+                        help="inspect then act on an X11 application, or use commands, inspect, wait and invoke (up to eight WM requests per grant)")
     parser.add_argument("--grants", type=int, default=1, help="maximum WM grants or application cycles (1 to 5)")
     parser.add_argument("--client", help="enrolled disposable X11 application client")
     parser.add_argument("--enrollment-root", type=Path, help="private enrollment directory for --client")

@@ -5,6 +5,8 @@ mod agent_io;
 mod bridge;
 #[path = "operator_agent/enrollment.rs"]
 mod enrollment;
+#[path = "operator_agent/watch.rs"]
+mod watch;
 use agent_io::{bounded, read, receive_stream};
 use sophia_9p_client::client::{Client, ClientLimits};
 use sophia_factotum::operator::Purpose;

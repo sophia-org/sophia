@@ -6,8 +6,9 @@ Sophia's protocol tests. [Scripting Sophia](../../docs/scripting.md#scripts-in-o
 explains the order of operations and its limits.
 
 For a disposable WM test, [`sophia-agent --session`](../../docs/sophia-operator-security.md#reusing-the-disposable-desktop)
-can list allowed commands, inspect focus, invoke once and inspect again.
-The agent keeps its 9P streams private and returns snapshots over JSON.
+can list allowed commands, inspect focus, invoke once and wait for a new
+snapshot. After `inspect`, send `{"op":"wait"}` for a bounded update.
+The agent keeps its 9P streams private and returns JSON.
 For a continuous event watch, the examples below use host sockets.
 
 ## Permission

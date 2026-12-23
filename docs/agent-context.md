@@ -42,7 +42,7 @@ or continue with checkout tests. Keep host control and personal grants off.
 | What changed | How to check it |
 | --- | --- |
 | Sophia itself | Run a focused test from this checkout. For a focus change, run the [desktop check](sophia-operator-security.md#disposable-desktop-check) without `--installed` to build from source. For other requests, follow its private kit recipe and run that kit's `disposable_agent.py`. Keep the shared launcher intact. |
-| WM behavior | Use [one WM session](sophia-operator-security.md#reusing-the-disposable-desktop). List the approved commands, inspect, invoke once if permitted, inspect again and stop. Compare focus and the independent X11 focus history. |
+| WM behavior | Use [one WM session](sophia-operator-security.md#reusing-the-disposable-desktop). List the approved commands, inspect, invoke once if permitted, wait for a change and stop. Compare focus and the independent X11 focus history. |
 | An X11 app | Build outside the desktop. Use [one trusted app](sophia-operator-security.md#inspecting-an-x11-application-before-acting) with synthetic data. Inspect its geometry, choose a local point, act and check the resulting pixels. Capture covers the whole disposable output. |
 | 9P scripts | Run `cargo-slot sophia cargo test --offline -p sophia-runtime --test scripting_clients` with private test services. The [Python and Go clients](../examples/scripting/README.md) use host sockets for event watches. The agent returns snapshots over JSON and keeps its granted streams private. |
 
@@ -55,7 +55,11 @@ printf '%s\n' '{"op":"commands"}' '{"op":"inspect"}' '{"op":"stop"}' |
   "$agent" --session --allow commands --allow inspect --command focus-column-prev
 ```
 
-Require both replies and a final `stopped=true` with exit 0. An interrupted
+Require both replies and a final `stopped=true` with exit 0. Checkout builds
+support `{"op":"wait"}` after `inspect` in a WM session. Check `--help`
+first. Older kits including `475ace968` need another `inspect` instead.
+Use the new snapshot on `changed` or `gap`. A `timeout` leaves the same
+cursor in place. An interrupted
 action may already have taken effect. Never replay it automatically.
 Record the build, grants, observation and exit status. Keep images and raw
 input out of evidence. After an edit, rebuild the changed component and

@@ -244,6 +244,31 @@ class AgentRequest(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.verified("operator_trial status=failed", list("ABA"))
 
+    def test_wait_needs_an_inspection_in_this_grant_and_never_invokes(self):
+        session = Session({"commands", "inspect"}, {"move"}, 2)
+        session.key = "test"
+        session.output = io.StringIO()
+        wait = b'{"op":"wait"}\n'
+        data = b'{"op":"inspect"}\n' + wait * 3 + b'{"op":"renew"}\n' + wait
+        records = [b'{}', b'{"status":"timeout"}', b'{"status":"gap","snapshot":{"sequence":"9"}}',
+                   b'{"status":"changed","snapshot":{"sequence":"10"}}']
+        replies = io.BytesIO(b"".join(len(r).to_bytes(4, "little") + r for r in records))
+        caller, peer = socket.socketpair()
+        with caller, peer, patch("sys.stdin", io.TextIOWrapper(io.BytesIO(data))):
+            session.interact(caller, replies)
+            session.grant = 2
+            with self.assertRaises(ValueError):
+                session.interact(caller, replies)
+            caller.close()
+            self.assertEqual(peer.recv(16), bytes([2, 12, 12, 12, 11]))
+        rows = [json.loads(line) for line in session.output.getvalue().splitlines()]
+        self.assertEqual([r["status"] for r in rows if r["op"] == "wait"], ["timeout", "gap", "changed"])
+        self.assertNotIn("snapshot", rows[1])
+        self.assertEqual(rows[3]["snapshot"]["sequence"], "10")
+        self.assertEqual(session.count, 4)
+        with self.assertRaises(ValueError):
+            Request({"op": "wait"}, {"inspect"}, set())
+
     def test_renewal_requires_another_grant_and_a_new_channel(self):
         allowed = {"commands", "inspect"}
         for cap in (0, 6):

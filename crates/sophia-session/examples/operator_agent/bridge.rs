@@ -204,22 +204,6 @@ fn command(
     (outcome == ControlOutcome::Committed).then(|| b"committed".to_vec())
 }
 
-fn snapshot(
-    view: &mut Client,
-    root: &sophia_9p_client::client::File,
-    generation: u64,
-) -> Option<(Vec<u8>, InspectionSnapshot)> {
-    let mut file = view.walk(root, &[b"snapshot"]).ok()?;
-    view.open(&mut file, false).ok()?;
-    let bytes = view
-        .read_to_end(&file, INSPECTION_MAX_SNAPSHOT_BYTES)
-        .ok()?;
-    view.clunk(file).ok()?;
-    let record = decode_inspection_snapshot(&bytes).ok()?;
-    (record.generation == generation && record.snapshot.state == InspectionState::Ready)
-        .then_some((bytes, record.snapshot))
-}
-
 fn execute(
     mode: &str,
     stream: UnixStream,
@@ -235,11 +219,10 @@ fn execute(
             }
             command(&mut client, grant, (mode == "invoke").then_some(0))
         }
-        "inspect" => {
-            let mut view = Client::over(stream, ClientLimits::default()).ok()?;
-            let root = view.attach(b"", b"").ok()?;
-            Some(snapshot(&mut view, &root, generation)?.0)
-        }
+        "inspect" => encode_inspection_snapshot(
+            &watch::View::open(stream, generation)?.snapshot(watch::deadline())?,
+        )
+        .ok(),
         "input" => input(stream, intent),
         "capture" | "frames" => pictures(stream, mode == "frames"),
         "scroll" => scroll(stream, intent),
@@ -291,10 +274,8 @@ pub(super) fn session(
     let inspection = receive_stream(wire, b'V');
     let mut requests = bounded(receive_stream(wire, b'Q'));
     let mut client = AdminClient::over(commands.try_clone()?).map_err(|_| invalid())?;
-    let mut view =
-        Client::over(inspection.try_clone()?, ClientLimits::default()).map_err(|_| invalid())?;
-    let root = view.attach(b"", b"").map_err(|_| invalid())?;
-    let mut observe = || snapshot(&mut view, &root, generation).ok_or_else(invalid);
+    let mut view = watch::View::open(inspection.try_clone()?, generation).ok_or_else(invalid)?;
+    let mut caller = None;
     for i in 0..=8 {
         let result = match read::<1>(&mut requests)[0] {
             op @ (0 | 11) if i > 0 => {
@@ -306,22 +287,41 @@ pub(super) fn session(
             }
             _ if i == 8 => return Err(invalid()),
             1 => command(&mut client, grant, None),
-            2 => Some(observe()?.0),
+            2 => encode_inspection_snapshot(
+                &view
+                    .inspect(&mut caller, watch::deadline())
+                    .ok_or_else(invalid)?,
+            )
+            .ok(),
+            12 => serde_json::to_vec(
+                &view
+                    .wait(&mut caller, watch::deadline())
+                    .ok_or_else(invalid)?,
+            )
+            .ok(),
             op @ 3..=10 if invoke => {
-                let before = observe()?.1;
+                let mut witness = None;
+                let before = view
+                    .inspect(&mut witness, watch::deadline())
+                    .ok_or_else(invalid)?;
                 let committed =
                     command(&mut client, grant, Some(usize::from(op - 3))).ok_or_else(invalid)?;
                 // The command reply can precede publication of the new focus.
-                let end = Instant::now() + Duration::from_millis(500);
-                loop {
-                    if switched_focus(&before, &observe()?.1) {
-                        break Some(b"switched".to_vec());
+                let end = watch::deadline();
+                let mut reply = committed;
+                while Instant::now() < end {
+                    match view.wait(&mut witness, end).ok_or_else(invalid)? {
+                        watch::Update::Changed(after) => {
+                            if switched_focus(&before.snapshot, &after.snapshot) {
+                                reply = b"switched".to_vec();
+                                break;
+                            }
+                        }
+                        watch::Update::Timeout | watch::Update::Gap(_) => break,
                     }
-                    if Instant::now() >= end {
-                        break Some(committed);
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
                 }
+                view.close(&mut witness).ok_or_else(invalid)?;
+                Some(reply)
             }
             _ => return Err(invalid()),
         };

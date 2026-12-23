@@ -200,6 +200,9 @@ what a reader can ask and why a later snapshot does not prove cause.
 For a disposable test without a desktop login, follow the
 [agent development workflow](agent-context.md#disposable-development).
 It covers WM commands, X11 application input and checking a build from source.
+In a [WM session](sophia-operator-security.md#reusing-the-disposable-desktop)
+you can inspect once and use `wait` to observe the next change without
+opening host sockets.
 
 `session { control "host-admin"; }` explicitly enables the startup-only listener;
 the default is disabled. The [administrative files](sophia-admin-files.md) support

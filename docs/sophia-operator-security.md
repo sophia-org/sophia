@@ -378,7 +378,7 @@ focus actions from the [desktop check](#disposable-desktop-check), run
 
 ```sh
 printf '%s\n' '{"op":"commands"}' '{"op":"inspect"}' \
-  "{\"op\":\"invoke\",\"command\":\"$previous\"}" '{"op":"inspect"}' \
+  "{\"op\":\"invoke\",\"command\":\"$previous\"}" '{"op":"wait"}' \
   '{"op":"renew"}' '{"op":"inspect"}' '{"op":"stop"}' |
   "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" --session --grants 2 \
     --allow commands --allow inspect --allow invoke --command "$previous" --command "$next"
@@ -394,8 +394,25 @@ signing a fresh challenge. The simulated console checks the same
 Session, key and scope, approves the admission and confirms a fresh
 indicator. Only then does the client report `op=renew` and the new
 grant number. A read-only grant remains read-only. Renewal and stop
-do not count as requests. A refusal, timeout or disconnect ends the
-run. Never retry an unconfirmed write automatically.
+do not count as requests. A refusal, lease expiry or disconnect ends
+the run. Never retry an unconfirmed write automatically.
+
+After `inspect`, send `{"op":"wait"}` to wait up to 500 ms for a
+publication on the same 9P inspection stream. This costs one request
+and needs no additional permission. The reply has one of three statuses.
+
+| `status` | Meaning |
+| --- | --- |
+| `changed` | `snapshot` is the latest coherent observation. Several publications can coalesce. |
+| `gap` | The reader lost history. Use the new `snapshot` as a baseline. |
+| `timeout` | No update was read. The cursor is unchanged and the reply has no snapshot. |
+
+Each returned snapshot sets the cursor for the next wait. A new
+`inspect` replaces it. Renewal requires another `inspect`. Recovery
+uses the same attachment and the remaining wait time. A change of
+inspection generation or failure to resynchronize ends the run.
+The command's own focus check leaves this cursor alone. A later
+observation cannot identify which action caused the change.
 
 The disposable Session shuts down after the agent and focus witness
 finish. Its hard limit is ten seconds per configured grant plus one

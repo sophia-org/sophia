@@ -15,6 +15,8 @@ Use the [shared command](#shared-development-command) on crunch,
 `475ace968`. Codex and Claude [exercised separate enrollments](#enrolled-development-on-crunch-2026-12-22)
 with scripted consent. Keep build and edit outside the desktop.
 Use synthetic data. The outer programs trust the same Unix account.
+The checkout adds [bounded waits](#waiting-for-a-wm-change-on-crunch-2026-12-23)
+on the granted inspection stream. The installed build still needs repeated inspection.
 
 **Personal access.** The protected [desktop login](#attended-desktop-login-on-crunch-2026-12-22)
 reached the seat. After [Scroll Lock](#scroll-lock-recovery-on-crunch-2026-12-22)
@@ -50,6 +52,25 @@ passed on `475ace968`. Keep [t364](../plans/jsschoen-converge-public-roles-on-on
 open for the [seat observations](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and a protected remote entry with real human verification. No ordinary
 desktop login enables remote access.
+
+## Waiting for a WM change on crunch, 2026-12-23
+
+A private build from `5afbe3716` with the wait changes used the ordinary
+disposable WM grant. The agent listed one allowed command, inspected at
+sequence 10, invoked once and received `changed` at sequence 11. The
+separate focus check also succeeded. The X11 witness recorded A, B, A.
+An idle wait timed out, renewal retired both streams, another inspection
+returned sequence 11 and a final idle wait timed out. Stop confirmed
+seven requests and the launcher exited zero.
+
+The 9P service test covered independent cursors, a flushed read,
+evicted history, loss before a replacement snapshot and WM replacement.
+A 180 ms delay exposed a failure to reopen the snapshot after loss.
+The reader now retries only the snapshot within the same deadline.
+No action is repeated. The test and 42 Python launcher checks passed.
+See `~/.local/state/t331/t370-forward.iLIcQMpu` for `watch.py`,
+`watch-integration.log`, `watch-installed.sha256`, `loss-slow-before.log`,
+`watch-check.log` and `py-wait.log`. All observations were headless.
 
 ## Earlier trials by component
 
