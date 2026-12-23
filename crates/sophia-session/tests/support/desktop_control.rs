@@ -158,6 +158,94 @@ fn separate_permissions_and_coverage() {
     assert!(control.pump().is_err());
 }
 
+/// Reads one picture as the disposable agent does: four chunks at a time,
+/// within its four seconds.
+#[cfg(feature = "operator-trial")]
+fn picture(stream: UnixStream, path: &[u8]) -> Option<usize> {
+    use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
+    let end = Instant::now() + Duration::from_secs(4);
+    let limits = PipelineLimits {
+        msize: 8192,
+        max_outstanding: 4,
+        max_fids: 2,
+        max_buffered_input: 32768,
+        max_buffered_output: 8192,
+    };
+    let mut wire = Pipeline::over(stream, limits, Duration::from_secs(1)).ok()?;
+    let (tag, root) = wire.attach(b"", b"").ok()?;
+    wire.wait(tag, end).ok()?;
+    let (tag, fid) = wire.walk(root, &[path]).ok()?;
+    wire.wait(tag, end).ok()?;
+    let tag = wire.lopen(fid, 0).ok()?;
+    wire.wait(tag, end).ok()?;
+    let tag = wire.read(fid, 0, 48).ok()?;
+    let Reply::Read(header) = wire.wait(tag, end).ok()? else {
+        return None;
+    };
+    let word = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
+    let (serial, size) = (word(24), word(32) * word(36));
+    let mut seen = 0;
+    for offsets in (0..size).step_by(4096).collect::<Vec<_>>().chunks(4) {
+        let tags: Vec<_> = offsets
+            .iter()
+            .map(|at| wire.read(fid, u64::from(serial) << 32 | u64::from(*at), 4096))
+            .collect::<Result<_, _>>()
+            .ok()?;
+        for tag in tags {
+            let Reply::Read(data) = wire.wait(tag, end).ok()? else {
+                return None;
+            };
+            seen += data.len();
+        }
+    }
+    Some(seen)
+}
+
+#[cfg(feature = "operator-trial")]
+#[test]
+fn two_quiet_windows_deliver_a_whole_picture_before_the_reader_gives_up() {
+    use crate::live_session::operator_trial::FrameReader;
+    let size = sophia_protocol::Size {
+        width: 1280,
+        height: 720,
+    };
+    let image = compose_live_cpu_display_list_frame(size, &[], None)
+        .unwrap()
+        .frame;
+    let application = admission(1, 2);
+    let [a, b] = [101, 102].map(|id| Target {
+        surface: SurfaceId::new(id, 1),
+        application,
+    });
+    let desktop = Desktop::with_windows(a, b);
+    for (access, path) in [(Capture, &b"capture-v1"[..]), (Frames, b"frames-v1")] {
+        let (mut owner, _indicator, grant) = grant(access);
+        let (mut reader, streams) = FrameReader::open(grant, access, None, false).unwrap();
+        let wake = sophia_wake::Wake::new().unwrap();
+        let notifier = wake.notifier();
+        reader.composed(std::slice::from_ref(&desktop.head), Some(&image));
+        let client = std::thread::spawn(move || picture(streams.frames.unwrap(), path));
+        while !client.is_finished() {
+            wake.clear().unwrap();
+            if reader
+                .turn(
+                    Some(desktop.scene()),
+                    &mut owner.seat,
+                    false,
+                    Some(&notifier),
+                )
+                .is_err()
+            {
+                break; // The client closed its stream.
+            }
+            // With no application damage the owner loop turns this often.
+            wake.wait(Some(Instant::now() + Duration::from_millis(25)))
+                .unwrap();
+        }
+        assert_eq!(client.join().unwrap(), Some(1280 * 720 * 4), "{access:?}");
+    }
+}
+
 fn heads() -> [Desktop; 2] {
     let mut a = Desktop::new(4);
     let mut b = Desktop::with_windows(

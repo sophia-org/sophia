@@ -5,6 +5,8 @@ mod application;
 mod choice;
 #[path = "operator_desktop_frame.rs"]
 mod frame;
+#[cfg(test)]
+pub(super) use frame::Reader as FrameReader;
 #[path = "operator_desktop_remote.rs"]
 mod locked;
 pub(super) use locked::{Armed, Locked, Turn as LockedTurn};
@@ -433,15 +435,10 @@ impl OperatorHost for Trial {
         }
         if let Some(reader) = &mut self.reader {
             if self.phase == Phase::Active
-                && let Err(e) = reader.turn(scene, seat, self.stop_during == "drag")
+                && let Err(e) =
+                    reader.turn(scene, seat, self.stop_during == "drag", self.wake.as_ref())
             {
                 self.failed(seat, e);
-            } else if self.single_surface
-                && self.phase == Phase::Active
-                && let Some(wake) = &self.wake
-            {
-                // The private 9P reader needs a turn per chunk even without X damage.
-                wake.notify();
             }
             return;
         }
