@@ -148,6 +148,7 @@ struct Trial {
     desktop: Option<DesktopAccess>,
     edit: bool,
     reader: Option<frame::Reader>,
+    remote_pam: Option<sophia_factotum::client::SessionClient>,
     locked: Option<Box<locked::Entry>>,
     application: Option<application::Launch>,
     ingress: Option<sophia_x_authority::XWindowIngress>,
@@ -329,7 +330,8 @@ impl OperatorHost for Trial {
         }
         self.wake = Some(wake);
         if relay && self.desktop == Some(DesktopAccess::InputAndFrames) {
-            self.locked = Some(Box::new(locked::Entry::new(launches)?));
+            let pam = self.remote_pam.take().ok_or("missing remote verifier")?;
+            self.locked = Some(Box::new(locked::Entry::new(launches, pam)?));
         }
         let mut seat = self
             .handoff
@@ -975,6 +977,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         }
     }
     let frames = desktop.is_some();
+    let relay = std::path::Path::new("/build/ssh-relay").is_file();
     let native = std::path::Path::new("/build/native-peer").is_file();
     let stop_during = std::env::var("SOPHIA_TRIAL_STOP_DURING").unwrap_or_default();
     let clipboard = std::env::var("SOPHIA_TRIAL_CLIPBOARD").unwrap_or_default();
@@ -1035,7 +1038,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             && matches!(stop_during.as_str(), "key" | "drag"))
             || (desktop == Some(DesktopAccess::InputAndFrames)
                 && stop_during == "drag"
-                && std::path::Path::new("/build/ssh-relay").is_file()) =>
+                && relay) =>
         {
             Some(match mode {
                 "rebind" => DisplayChange::Rebind,
@@ -1054,13 +1057,12 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         _ => return Err("edit needs an uninterrupted window input trial".into()),
     };
     if frames {
-        let remote = std::path::Path::new("/build/ssh-relay").is_file();
         require(
             !driving
                 && !native
                 && (stop_during.is_empty()
                     || (desktop == Some(DesktopAccess::InputAndFrames) && stop_during == "drag"))
-                && (!remote
+                && (!relay
                     || (desktop == Some(DesktopAccess::InputAndFrames)
                         && !resumed
                         && (stop_during.is_empty()
@@ -1074,7 +1076,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     if locked::expiry_trial() {
         require(
             desktop == Some(DesktopAccess::InputAndFrames)
-                && std::path::Path::new("/build/ssh-relay").is_file()
+                && relay
                 && stop_during == "drag"
                 && display_change.is_none(),
             "expiry requires a locked remote drag",
@@ -1196,6 +1198,11 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
                 && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1")),
         "invalid capture followup",
     )?;
+    // Keep the verifier through the grant. Start and reap it outside the owner loop.
+    let (_verifier, remote_pam) = (frames && relay)
+        .then(locked::verifier)
+        .transpose()?
+        .unzip();
     let trial = Trial {
         clients: choose.then(|| choice::Clients::new(state)),
         followup: None,
@@ -1223,6 +1230,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         desktop,
         ingress: None,
         reader: None,
+        remote_pam,
         locked: None,
         application: None,
         native,

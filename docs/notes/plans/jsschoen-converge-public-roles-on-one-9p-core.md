@@ -717,8 +717,9 @@ withdrawal remains unconfirmed. Use the qualified disposable
 sessions for agentic development. Keep steps 5–7 open for the
 [grouped seat checks](#remaining-release-acceptance) and protected
 remote integration. The [relay handoff](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#relay-handoff-on-crunch-2026-12-23)
-has passed in the disposable trial. A protected production relay and
-fresh human verification remain open.
+and [separate verifier](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#separate-remote-verifier-on-crunch-2026-12-23)
+passed in the disposable trial. A protected production relay and fresh
+human verification remain open.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).
@@ -807,6 +808,24 @@ on every exit. Record the build, last confirmed stage and verdict.
 No extra attempts, keyboard swaps or live debugging. Investigate offline
 and repeat only after a targeted fix or a new way to isolate the failure.
 The remaining checks stay grouped for release.
+
+#### Remote entry before seat acceptance
+
+Step 6 still needs a decision about who runs the relay and controls
+its host key. The proposed arrangement is a separate local service
+account. A protected launcher would start a relay for one connection
+and supply the device and host pins from local registration. Keep the
+host key outside Session and separate from ordinary SSH login. The
+[disposable relay](../../sophia-operator-security.md#disposable-ssh-transport)
+contains public test keys and cannot fill that role.
+
+Use the [transport report](../../sophia-operator-security.md#remote-relay)
+and a dedicated verifier for the real account. Replace the fixture
+response with fresh human verification bound to this attempt. A
+separate locked owner must observe the native cover and local input
+before it serves each offscreen turn. Keep ordinary desktop grants
+closed while locked. Prove disconnect, verifier loss and local
+takeover in isolation before scheduling the physical privacy check.
 
 #### Remaining release acceptance
 

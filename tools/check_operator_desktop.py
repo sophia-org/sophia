@@ -413,6 +413,13 @@ def build_session():
                         "--features", "operator-trial", kind, target], check=True)
 
 
+def remote_policy(probe):
+    service = probe / "sophia-remote"
+    service.write_text("auth required pam_permit.so\naccount required pam_permit.so\n")
+    service.chmod(0o600)
+    return service
+
+
 def run(probe, args, bridge=None):
     # The toggle trial reuses the native window trial. Only the right and the peer differ.
     toggle = args.toggle if args.semantic_peer else None
@@ -561,13 +568,13 @@ exec /build/trial launch
     if bridge:
         bridge.configure(cmd, probe)
     if args.ssh_relay:
+        # The SSH client and the remote PAM helper each resolve their own uid 0.
+        (probe / "passwd").write_text("trial:x:0:0::/tmp:/bin/false\n")
         if remote:
             print("Disposable SSH desktop with simulated lock and PAM verdict |", DESKTOP_WARNING, flush=True)
-            (probe / "sophia-remote").write_text("auth required pam_permit.so\naccount required pam_permit.so\n")
             pos = cmd.index("--chdir")
-            cmd[pos:pos] = ["--ro-bind", probe / "sophia-remote", "/etc/pam.d/sophia-remote"]
-        # OpenSSH needs a name for the private user namespace's uid 0.
-        (probe / "passwd").write_text("trial:x:0:0::/tmp:/bin/false\n")
+            cmd[pos:pos] = ["--ro-bind", remote_policy(probe), "/etc/pam.d/sophia-remote",
+                            "--ro-bind", probe / "passwd", "/etc/passwd"]
         pos = cmd.index("--chdir")
         cmd[pos:pos] = ["--ro-bind", args.ssh_relay, "/build/ssh-relay"]
     for peer, target in ((args.command_peer, "command-peer"), (args.observe_peer, "observe-peer"),
@@ -642,7 +649,8 @@ exec /build/trial launch
     if args.ssh_relay:
         required.append("operator_trial ssh_relay=pass")
     if remote:
-        required.extend(["operator_trial remote=active holder=human42 pam=fixture outputs=2 heads=4 console=locked",
+        required.extend(["operator_trial remote_pam=submitted",
+                         "operator_trial remote=active holder=human42 pam=fixture outputs=2 heads=4 console=locked",
                          "operator_trial remote=stopped console=locked"])
         if args.expire:
             required.append("operator_trial remote=expired relay_live_at_deadline=true console=locked")

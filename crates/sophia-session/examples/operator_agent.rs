@@ -80,9 +80,15 @@ fn operator(wire: &mut UnixStream, scope: &[String]) -> (UnixStream, UnixStream,
     }
     sophia_linux_peer::inherit_launch_fds_on_exec(&mut cmd, admit.into(), enroll.map(Into::into))
         .unwrap();
-    let child = cmd.spawn().unwrap();
+    let mut child = cmd.spawn().unwrap();
     drop(cmd);
-    assert_eq!(read::<1>(wire), [0]);
+    // A refused admission closes the wire before any streams are ready.
+    let mut ready = [0];
+    if wire.read_exact(&mut ready).is_err() || ready != [0] {
+        let _ = child.kill();
+        let _ = child.wait();
+        std::process::exit(1);
+    }
     (commands, view, child)
 }
 // The monitor and the idle SDK command connection must both remain quiet.

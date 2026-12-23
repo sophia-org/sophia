@@ -157,6 +157,7 @@ fn remote_holder_never_unlocks_the_console() {
         "denied",
         "pending",
         "loss",
+        "verifier_loss",
         "head",
         "local",
         "local_accept",
@@ -205,6 +206,7 @@ fn remote_holder_never_unlocks_the_console() {
             workers: 1,
         };
         let (client, server) = UnixStream::pair().unwrap();
+        let verifier = (case == "verifier_loss").then(|| server.try_clone().unwrap());
         let agent = std::thread::spawn(move || serve(config, server));
         let delegated = case.starts_with("agent_");
         let selected = delegated.then(|| (agent_record.policy.principal, worker.clone()));
@@ -412,6 +414,14 @@ fn remote_holder_never_unlocks_the_console() {
                             assert!(remote.relay_live());
                         }
                         "loss" => signer.disconnect(),
+                        "verifier_loss" => {
+                            assert!(remote.relay_live());
+                            verifier
+                                .as_ref()
+                                .unwrap()
+                                .shutdown(std::net::Shutdown::Write)
+                                .unwrap();
+                        }
                         "agent_loss" | "agent_revoke" => {
                             // Drop custody after the owner check, before the next 9P pump.
                             remote

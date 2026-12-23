@@ -25,8 +25,10 @@ const LOGIN: Duration = Duration::from_secs(40);
 
 struct FactotumLauncher(SessionFactotum);
 
+pub(super) struct FactotumProcess(Child);
+
 struct FactotumAgent {
-    process: Child,
+    process: FactotumProcess,
     owner: ConnectionOwner,
     ingress: Ingress,
     service: String,
@@ -34,21 +36,29 @@ struct FactotumAgent {
     local_refusal: bool,
 }
 
-impl UnlockAgentLauncher for FactotumLauncher {
-    type Agent = FactotumAgent;
-
-    fn launch(&mut self) -> Result<FactotumAgent, String> {
-        let factotum = &self.0;
+impl SessionFactotum {
+    /// Start a dedicated agent off the owner loop. Its caller owns the only client.
+    pub(super) fn connect(
+        &self,
+        handshake: Duration,
+        pam_deadline: Option<Duration>,
+    ) -> Result<(FactotumProcess, SessionClient), String> {
         let (session_end, agent_end) = UnixStream::pair().map_err(|error| error.to_string())?;
+        let mut command = Command::new(&self.agent);
+        if let Some(deadline) = pam_deadline {
+            command
+                .arg("--pam-deadline-ms")
+                .arg(deadline.as_millis().to_string());
+        }
         // The agent's standard input is its end of the pair, so it adopts the
         // socket without any unsafe descriptor handling.
-        let mut process = Command::new(&factotum.agent)
+        let child = command
             .arg("--owner")
-            .arg(&factotum.user)
+            .arg(&self.user)
             .arg("--pam-helper")
-            .arg(&factotum.pam_helper)
+            .arg(&self.pam_helper)
             .arg("--pam-service")
-            .arg(&factotum.pam_service)
+            .arg(&self.pam_service)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .stdin(Stdio::from(OwnedFd::from(agent_end)))
@@ -56,26 +66,27 @@ impl UnlockAgentLauncher for FactotumLauncher {
             .stderr(Stdio::inherit())
             .spawn()
             .map_err(|error| error.to_string())?;
-        // An agent that refuses its helper or its peer exits before it
-        // answers; it is never reported available.
-        match SessionClient::over(session_end, HANDSHAKE) {
-            Ok(client) => {
-                let (ingress, owner) = queue::channel();
-                Ok(FactotumAgent {
-                    process,
-                    owner: owner.connect(client),
-                    ingress,
-                    service: factotum.pam_service.clone(),
-                    user: factotum.user.clone(),
-                    local_refusal: false,
-                })
-            }
-            Err(error) => {
-                let _ = process.kill();
-                let _ = process.wait();
-                Err(format!("handshake: {error:?}"))
-            }
-        }
+        let process = FactotumProcess(child);
+        let client = SessionClient::over(session_end, handshake)
+            .map_err(|error| format!("handshake: {error:?}"))?;
+        Ok((process, client))
+    }
+}
+
+impl UnlockAgentLauncher for FactotumLauncher {
+    type Agent = FactotumAgent;
+
+    fn launch(&mut self) -> Result<FactotumAgent, String> {
+        let (process, client) = self.0.connect(HANDSHAKE, None)?;
+        let (ingress, owner) = queue::channel();
+        Ok(FactotumAgent {
+            process,
+            owner: owner.connect(client),
+            ingress,
+            service: self.0.pam_service.clone(),
+            user: self.0.user.clone(),
+            local_refusal: false,
+        })
     }
 }
 
@@ -126,14 +137,14 @@ impl UnlockAgent for FactotumAgent {
     }
 
     fn gone(&mut self) -> bool {
-        !matches!(self.process.try_wait(), Ok(None))
+        !matches!(self.process.0.try_wait(), Ok(None))
     }
 }
 
-impl Drop for FactotumAgent {
+impl Drop for FactotumProcess {
     fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 

@@ -1,14 +1,7 @@
 //! The simulated console has its own lock, presenter and one-use seat.
 //! The installed headless Session supplies only ordinary application frames.
 use super::*;
-use sophia_factotum::{
-    agent::{AgentConfig, serve},
-    client::SessionClient,
-    operator::Proof,
-    pam_helper::PamHelper,
-    proto::Settings,
-    secret::SecretBytes,
-};
+use sophia_factotum::{client::SessionClient, operator::Proof, secret::SecretBytes};
 
 // Shorter than the pending motion's two-second decision limit.
 const EXPIRY_MS: u64 = 1500;
@@ -44,30 +37,19 @@ pub(super) struct Active {
     pub(super) generation: u64,
 }
 
+pub(super) fn verifier() -> TrialResult<(lock_authenticator::FactotumProcess, SessionClient)> {
+    let timeout = Duration::from_secs(3);
+    let config = SessionFactotum {
+        agent: "/build/sophia-factotum".into(),
+        user: "trial".into(),
+        pam_helper: "/helper/pam".into(),
+        pam_service: "sophia-remote".into(),
+    };
+    Ok(config.connect(timeout, Some(timeout))?)
+}
+
 impl Entry {
-    pub(super) fn new(launches: &LaunchCoordinator) -> TrialResult<Self> {
-        let (socket, server) = UnixStream::pair()?;
-        let config = AgentConfig {
-            settings: Settings {
-                owner: "trial".into(),
-                pam_service: "sophia-remote".into(),
-            },
-            helper: PamHelper {
-                path: "/helper/pam".into(),
-                confdir: Some("/etc/pam.d".into()),
-                deadline: Duration::from_secs(3),
-            },
-            workers: 1,
-        };
-        std::thread::Builder::new()
-            .name("trial-remote-pam".into())
-            .spawn(move || {
-                if serve(config, server).is_err() {
-                    eprintln!("operator_trial remote_pam=failed");
-                }
-            })?;
-        let pam = SessionClient::over(socket, Duration::from_secs(3))
-            .map_err(|_| "remote PAM startup")?;
+    pub(super) fn new(launches: &LaunchCoordinator, pam: SessionClient) -> TrialResult<Self> {
         Ok(Self {
             seat: Some(Box::new(AuthenticatedSeat::new(
                 Desktop::Disposable,
@@ -213,7 +195,12 @@ impl Entry {
                     _ => return Err("unexpected remote reply".into()),
                 };
                 let cover = screen.current_cover().ok_or("lock cover lost")?;
-                match attempt.turn(lock, Some(cover), catalog.generation, response)? {
+                let submitting = matches!(response, Some(remote::Reply::Pam(..)));
+                let event = attempt.turn(lock, Some(cover), catalog.generation, response)?;
+                if submitting {
+                    eprintln!("operator_trial remote_pam=submitted");
+                }
+                match event {
                     Some(remote::Event::Challenge(ch)) => {
                         require(
                             ch.agent.is_none() && ch.signer == remote::Signer::Human,

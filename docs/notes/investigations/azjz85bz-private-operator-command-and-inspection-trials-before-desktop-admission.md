@@ -34,10 +34,13 @@ command proves only the limit. Leave the spent registration retired.
 **Remote access.** The [relay handoff](#relay-handoff-on-crunch-2026-12-23)
 binds the report to the expected SSH relay process and the requested
 operation in the disposable trial. Both the C and Rust clients lost
-access as expected. The simulated lock and PAM verdict establish no
-physical privacy or human verification. Next, isolate the remote
-verifier from Session and from the local unlock service. Check refusal
-as well as success before considering a protected launcher.
+access as expected. The [installed verifier](#separate-remote-verifier-on-crunch-2026-12-23)
+now runs outside Session and has its own PAM service and client. The
+simulated lock and supplied PAM verdict establish no physical privacy
+or human verification. Keep the public fixture keys and test PAM policy
+out of login. A production entry needs a protected launcher, its own
+relay identity and host key, a real verification policy and a separate
+offscreen owner tied to the native lock.
 
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364) open.
 Steps 1–4 qualify disposable work. Steps 5–7 still require the
@@ -734,6 +737,51 @@ outputs and a test PAM policy. No personal access was enabled.
 On crunch, `~/.local/state/t331/t364-relay-handoff.tAyjt72v` contains
 `handoff-gate.sh`, `handoff-gate.log`, the four `final-*.log` files,
 `installed.sha256`, `sources.sha256` and `SHA256SUMS`.
+
+## Separate remote verifier on crunch, 2026-12-23
+
+The [locked trial](../../sophia-operator-security.md#remote-application-over-ssh)
+over `291d85633` now starts the installed Factotum executable on a
+dedicated socket before the owner loop. It uses the same startup
+checks as the local unlock agent. The two have separate processes,
+services and clients. The private `sophia-lock` policy denies access.
+
+The first run failed before activation. The PAM helper could not
+resolve `trial` in its namespace. Only the SSH client saw the test
+account file. Giving the helper the same read-only file let it check
+the caller. The account and both PAM services belong to the disposable
+namespace. A refused admission closes the test agent's wire. The agent
+now reaps its SSH child and exits without panicking.
+
+All three installed verifier cases ran. A protected permit policy
+allowed one grant. A group-writable policy failed the agent's startup
+check before review. With a deny policy the request reached submission,
+then failed without activity or streams. This last observation does
+not distinguish a specific PAM verdict from another refusal after
+submission. The fixtures used synthetic data and a simulated lock.
+
+The rebuilt C peer passed SSH loss with two retained streams and local
+takeover with a drag pending. The Rust peer passed expiry with a live
+relay. The focus client passed disconnect and restart. A separate
+owner test closed the verifier's reply channel during an active grant.
+Both streams reached EOF before any further service while SSH remained
+live and the console stayed locked. The local supervisor tests passed.
+
+The first workspace check timed out reading an X11 clipboard reply in
+`incr_into_a_window_the_requester_does_not_own_is_refused`. On the same
+binary the case passed three times and all 14 recipient INCR tests
+passed. The first log does not establish the cause. No clipboard code,
+test assertion or timeout changed. See `workspace.log` and `clipboard.log`.
+The complete `cargo-slot sophia cargo xtask check` rerun passed
+(`workspace-final.log`), including the same X11 test. The kit-dependent
+cases above ran separately. Devices were hidden. Archive checks provide
+no new physical evidence.
+
+Evidence on crunch is in `~/.local/state/t331/t364-verifier.pOACeAtX`.
+See `verify-compile.log` for the first refusal, `installed.sh` and
+`installed.log` for the rebuilt kit, `verifier-loss.log` and `local.log`
+for the owner checks, and `sources.sha256`, `installed.sha256` and
+`SHA256SUMS` for the recorded inputs and results.
 
 ## Release candidate on crunch, 2026-12-22
 

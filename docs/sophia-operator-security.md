@@ -1010,9 +1010,27 @@ After Factotum verifies the second proof, Session sends byte `P` and
 that 32-byte binding to the relay. The client checks it against its own
 request and sends back the binding and byte 1 over the admission channel.
 Only in this trial does Session turn this marker into a fixed test
-response. A dedicated Factotum runs the private `sophia-remote` PAM
-configuration with supplied success. Never send a password to this
-fixture. The local lock service retains its deny policy.
+response. Never send a password to this fixture.
+
+Before starting the owner loop, Session starts a separate installed
+`sophia-factotum` for `sophia-remote`. The verifier checks its parent,
+helper and PAM service at startup. Its helper checks that `trial` names
+its own account using a one-entry account file inside the disposable
+namespace. Both startup and the PAM helper have three-second limits.
+The local lock keeps its own Factotum and deny policy. No verdict or
+connection is shared. Loss of the remote verifier ends the grant.
+
+The [installed verifier checks](../tools/tests/operator_remote_test.py)
+use the kit's `operator-ssh` and `sophia-desktop-peer`. They exercise
+the permit fixture, a group-writable service refused before review and
+a deny fixture refused after submission. The `remote_pam=submitted`
+line only records that the verifier request was queued. Even a successful
+run uses a supplied PAM verdict and simulated heads.
+
+```sh
+SOPHIA_OPERATOR_KIT="$dir" SOPHIA_OPERATOR_WM="$wm" SOPHIA_OPERATOR_LAYOUT="$layout" \
+  python3 -B -m unittest discover -s tools/tests -p operator_remote_test.py -v
+```
 
 Wait for the activity line on every simulated head. Send frame and
 input descriptors to the relay with tags `F` and `I`, respectively,
