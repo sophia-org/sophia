@@ -726,9 +726,14 @@ indicator and move on both screens still needs confirmation.
 
 Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
 The [private login](../../sophia-operator-security.md#private-remote-login)
-and its [guest check](../../validation.md#private-remote-login-in-qemu)
+and its [guest checks](../../validation.md#private-remote-login-in-qemu)
 cover fresh human verification, a frames-only dependent, loss and
-local takeover on one virtual output. Keep remote access disabled.
+local takeover on one virtual output. The
+[managed VT switch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#remote-access-and-vt-return-2026-12-23)
+returned to the lock. Forced removal closed access and interrupted
+the login. Keep recovery open. The
+[ordinary desktop](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#normal-desktop-candidate-on-crunch-2026-12-23)
+excludes the private entry. Keep remote access disabled.
 It still needs an approved account and verification policy, physical
 privacy checks and recovery on the release hardware.
 

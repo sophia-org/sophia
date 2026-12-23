@@ -27,16 +27,132 @@ was in that package. Keep the spent registration offline. The
 [supervised withdrawal check](#supervised-withdrawal-on-crunch-2026-12-23)
 covers the separate restart requirement.
 
+**Ordinary login.** The [normal package for crunch](#normal-desktop-candidate-on-crunch-2026-12-23)
+needs no operator enrollment, review keys or withdrawal exercise. Use
+the ordinary greeter entry. Leave the one-use entry spent.
+
 **Remote access.** Keep it disabled. The [registered relay](#registered-relay-on-crunch-2026-12-23)
 now has a [private tty manager and two guest profiles](#locked-login-on-virtual-kms-2026-12-23).
 The first gives a verified human input and frames. The second requires
 that human to stay connected while a separately enrolled agent gets
 frames alone. Neither profile is part of the ordinary desktop login.
 
+The [managed VT switch](#remote-access-and-vt-return-2026-12-23)
+restored the locked guest. A forced switch interrupted the login.
 The [signed candidate](#signed-candidate-on-crunch-2026-12-23) passed
 the independent matrix. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## Remote access and VT return, 2026-12-23
+
+The [private entry](../../sophia-operator-security.md#private-remote-login)
+requires an explicit administrator switch in a protected `remote.kdl`
+since `6e2812350`. Missing or disabled policy must refuse before login or
+spending creation. The old manager failed the missing-policy test.
+The first guest check tried to read the echo flag after the manager
+hung up its terminal. Since `858e15d7d` it checks that a refusal exits
+with status 1 and leaves no pending login. Both guest profiles refused
+before enrollment and again after disabling the entry. The protected
+relay suite and both profiles passed. All eight enabled logins ended
+cleanly. The same eight logins passed again with the VT test support
+present and the default guest settings. No policy was installed on crunch.
+
+The repository check at `50bb776f4` passed with 10,343 Rust passes and
+280 ignored across 891 summaries, including child runs. The following
+checks used the same product source with a diskless guest, virtual keys
+and a single software display. The VM had no network or host seat.
+
+**Managed switch.** The [VT check](../../validation.md#private-remote-login-in-qemu)
+switched from tty8 to tty1 with the Session shortcut during a held key.
+Both streams closed. With tty1 active the application had received its
+release. A blank tty1 made stray pixels observable. All 55 samples before
+the return signal and 40 after it were black. Local unlock worked with
+the full password. The release state persisted across two samples and
+logout succeeded. Offline controls rejected a skipped sampling interval,
+a missing release, a wrong stage and visible pixels before, at or after
+return.
+
+Earlier guests without the authorization service stayed on tty8.
+They withdrew access and allowed local unlock. The first packaged VT
+fixture created the polkit account too late for D-Bus to recognize it.
+Creating the account before starting the bus allowed the stock policy
+to work. An unblanked console had left its own text visible at the
+transition. Separate development runs with a blank console also passed
+with a held drag and a faster return. Only the held key is in the
+repeatable VT check. Samples cannot establish continuous privacy.
+
+**Forced removal.** An external `chvt` away from the guest Session
+bypassed the managed switch. The streams closed and the witness reported
+release. Returning quickly did not recover the desktop. A diagnostic
+build recorded forced detach followed by an invalid libseat transition.
+Delaying dispatch during release still produced a native plane submission
+failure. No workaround shipped. A separate forced removal without return
+confirmed manager exit 1 with the unfinished marker. This verifies an
+interrupted login only. Recovery with unresolved
+[display ownership](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100)
+remains open. Keep the refusal to reuse that display without retirement.
+
+Evidence on crunch is in `~/.local/state/t331/t364-complete.SCDKn2yZ`.
+See `final-gate.log`, `kdl-relay.log`, `kdl-final-guest.log`,
+`managed-vt.log`, `lateuser.log`, `managed-final.log`,
+`managed-regression.log`, `vt-controls.log`,
+`vt-black-drag.log`, `vt-rapid.log`, `vt-diag.log` and `forced-check.log`.
+The diagnostic changes stayed outside the checkout. Rebuilt binaries
+matched the unmodified guest hashes.
+
+## Normal desktop candidate on crunch, 2026-12-23
+
+The signed local integration pin `ed5a40aa0` selects `5ad5884a3` for
+`niltempus-2262cad91e7bbfa6aaf1`. Only the Sophia lockfile entry changed.
+The sole new executable is the profile-trained Session (`9924aff8c64b`).
+Hagia, Lom, Narthex, Bemenu, Kleis and the two Factotum programs match
+the installed release. Profile paths follow the new release ID. The
+package excludes the private login, Assistant and operator trial.
+Keep `niltempus-22323d2dc94f5acfaffd` for rollback. The disposable
+launcher also uses its Hagia by absolute path.
+
+Three training guests preceded the optimized build. The strict ordinary
+check returned 1 on the first run because the first two submissions
+each had two possible display timestamps. Full history matched all 2,120.
+With a guest-only 300 ms startup delay the steady check recorded 2,120
+completions, 2,119 releases and no missed slots over 2,000 intervals.
+Packaged smoke recorded 879 consecutive panel frames. The packaged X11
+check exercised a menu, submenu dismissal, dialog reuse and drag. The
+control without XTEST admission refused input.
+
+Eight two-output guests checked the eight executable digests, including
+the installed Hagia `f353547a`. All passed on the first attempt. Both
+bars and the launcher appeared. Six panel exits covered both process
+and peer loss first. Replacement bars arrived on both outputs in
+1,050–1,150 ms. Kleis drew on both outputs in software, rejected the
+wrong password and unlocked with the correct one. The bars and
+launcher worked again. The verifier rejected all 22 changed lock logs
+and 10 changed exit logs. The [unlock supervisor warning](k4wq8tnz-a-normal-session-exit-logs-an-authenticator-failure.md)
+came 50 ms after bounded completion. Cleanup and exit succeeded.
+
+The signature, package, host libraries, launch arguments and activation
+base passed the pre-install check. On crunch see
+`~/.local/state/t331/normal-t364-Y6Gj66il/RESUME.md`, manifest
+`27e881c0` and `trials/RESULTS.sha256` (`38495617`). Verify activation
+and the next live login separately. These guests cannot qualify the
+physical displays, direct GPU operation, power use or privacy.
+
+### Separate render node checks
+
+At `5ad5884a3` the checks ran once per isolated GPU on crunch,
+`03:00.0` and `16:00.0`. Each passed 15 checks covering buffer age,
+GLX and EGL first frames, DRI3 layout, pixmaps, implicit synchronization
+and the separately selected damage journal. Each journal run covered
+40 frames including 32 partial updates. These used the render devices
+without card or input devices. They did not exercise physical scanout
+or the optimized package.
+
+The first sandbox lacked the X11 socket directory and stopped after
+buffer age. A command from the wrong directory stopped before testing.
+The corrected sandbox created the private directory. See
+`render-node-ready2.log` and `render-node-journal.log` in
+`~/.local/state/t331/t364-complete.SCDKn2yZ`.
 
 ## Attended withdrawal on the signed candidate, 2026-12-23
 
@@ -105,8 +221,9 @@ passed. Rebuilding from this commit produced the same 20 files byte
 for byte. The full `cargo xtask check` passed on `5ad5884a3`,
 including both tests and all six retained scanout archives. Its Rust
 summaries totalled 10,342 passes and 280 ignored, including nested
-runs. The sandbox had no GPU devices. Buffer-age equivalence and
-GLX/EGL pixel checks remain unproved here.
+runs. The sandbox had no GPU devices. The
+[separate render node checks](#separate-render-node-checks) covered
+buffer-age equivalence and GLX/EGL pixels on both GPUs.
 
 The XTEST checks initially could not write evidence on the read-only
 checkout. Both passed with a private output directory, including the
