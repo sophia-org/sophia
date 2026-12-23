@@ -483,4 +483,144 @@ mod pointer_grab_delivery_socket {
             assert_eq!(window_of(&pressed), child, "{name}: the press on the child");
         }
     }
+
+    /// Two clients in one namespace. The first has a menu parent at (60, 0)
+    /// with a selecting child at (10, 10) inside it; the second has a
+    /// 40 by 40 window at the origin and a taller one at (0, 60).
+    struct ForeignPress {
+        _fixture: XtestFixture,
+        _peer: XtestClient,
+        app: XtestClient,
+        top: u32,
+        child: u32,
+    }
+
+    impl ForeignPress {
+        fn new() -> Self {
+            let mut fixture = XtestFixture::sharing_a_namespace();
+            let mut app = fixture.connect();
+            let mut peer = fixture.connect();
+            for client in [&mut app, &mut peer] {
+                client.stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            }
+            let (top, child) = (app.next, app.next + 2);
+            app.next += 4;
+            app.stream.write_all(&create_window_request(app.order, top, 60, 0, 40, 40)).unwrap();
+            app.stream
+                .write_all(&create_window_request_with_parent(app.order, child, top, 10, 10, 20, 20))
+                .unwrap();
+            let buttons = (1 << 2) | (1 << 3) | (1 << 6);
+            for window in [top, child] {
+                app.stream
+                    .write_all(&change_window_event_mask_request(app.order, window, buttons))
+                    .unwrap();
+                app.stream.write_all(&map_window_request(app.order, window)).unwrap();
+            }
+            app.settle();
+            for (y, height) in [(0, 40), (60, 60)] {
+                let window = peer.next;
+                peer.next += 2;
+                peer.stream
+                    .write_all(&create_window_request(peer.order, window, 0, y, 40, height))
+                    .unwrap();
+                peer.stream.write_all(&map_window_request(peer.order, window)).unwrap();
+            }
+            peer.settle();
+            Self { _fixture: fixture, _peer: peer, app, top, child }
+        }
+    }
+
+    fn event_place(record: &[u8]) -> (u32, u32, (i16, i16), (i16, i16)) {
+        let field = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().unwrap());
+        let short = |at: usize| i16::from_le_bytes([record[at], record[at + 1]]);
+        (field(12), field(16), (short(20), short(22)), (short(24), short(26)))
+    }
+
+    /// Under a pointer grab, an event over another client's window goes to
+    /// the grab window, relative to it, whatever owner_events says: none of
+    /// the grabbing client's windows is under the pointer (t060). Red before
+    /// the fix with owner_events on: coordinates inside the peer's window
+    /// were read as if they were inside the grab window, so the press landed
+    /// on whichever child happened to be there.
+    #[test]
+    fn a_grabbed_press_over_a_peers_window_is_relative_to_the_grab_window() {
+        for owner_events in [true, false] {
+            let mut test = ForeignPress::new();
+            let (top, child) = (test.top, test.child);
+            let app = &mut test.app;
+            app.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 75, 15);
+            let moved = app.next_event(6);
+            assert_eq!(event_place(&moved), (child, 0, (75, 15), (5, 5)), "over the application's own child");
+            let mut grab = vec![26, u8::from(owner_events)];
+            push_u16(&mut grab, app.order, 6);
+            push_u32(&mut grab, app.order, top);
+            push_u16(&mut grab, app.order, (1 << 2) | (1 << 3) | (1 << 6));
+            grab.extend_from_slice(&[1, 1]);
+            push_u32(&mut grab, app.order, 0);
+            push_u32(&mut grab, app.order, 0);
+            push_u32(&mut grab, app.order, 0);
+            app.stream.write_all(&grab).unwrap();
+            let reply = read_x_record(&mut app.stream);
+            assert_eq!((reply[0], reply[1]), (1, 0), "the grab succeeded");
+            // Inside the first peer window; as grab-window coordinates the
+            // same point would be inside the child. Then below its extent.
+            for (at, relative) in [((15, 15), (-45, 15)), ((15, 110), (-45, 110))] {
+                app.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, at.0, at.1);
+                app.fake_input(4, 1);
+                app.fake_input(5, 1);
+                for (code, name) in [(6, "motion"), (4, "press"), (5, "release")] {
+                    let event = read_x_record(&mut app.stream);
+                    assert_eq!(event[0] & 0x7f, code, "{name} owner_events={owner_events} at={at:?}");
+                    assert_eq!(
+                        event_place(&event),
+                        (top, 0, at, relative),
+                        "{name} owner_events={owner_events}"
+                    );
+                }
+            }
+            // Over the application's own window owner_events decides again.
+            app.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 76, 16);
+            let moved = app.next_event(6);
+            let expected = if owner_events {
+                (child, 0, (76, 16), (6, 6))
+            } else {
+                (top, child, (76, 16), (16, 16))
+            };
+            assert_eq!(event_place(&moved), expected, "back over the child, owner_events={owner_events}");
+            app.assert_quiet("nothing else");
+        }
+    }
+
+    /// The same for an XI2 grab, which GTK 3 menus use: the event comes once,
+    /// as XI2, on the grab window and relative to it (t060). Red before the
+    /// fix: over a point outside the grab window's extent nothing arrived,
+    /// and inside it the coordinates were the peer window's.
+    #[test]
+    fn an_xi2_grabbed_press_over_a_peers_window_is_relative_to_the_grab_window() {
+        let mut test = ForeignPress::new();
+        let top = test.top;
+        let app = &mut test.app;
+        // XI2 ButtonPress and ButtonRelease, asynchronous, owner events on.
+        let mut grab = xi_grab_device_request(app.order, top, 2, (1, 1), &[(1 << 4) | (1 << 5)]);
+        grab[22] = 1;
+        app.stream.write_all(&grab).unwrap();
+        let reply = read_x_record(&mut app.stream);
+        assert_eq!((reply[0], reply[8]), (1, 0), "the grab succeeded");
+        for (at, relative) in [((15, 15), (-45, 15)), ((15, 110), (-45, 110))] {
+            app.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, at.0, at.1);
+            app.fake_input(4, 1);
+            app.fake_input(5, 1);
+            for kind in [4_u16, 5] {
+                let event = read_x_reply(&mut app.stream, app.order);
+                assert_eq!(event[0] & 0x7f, 35, "XI2 event {kind} at={at:?}: {event:?}");
+                let field = |at: usize| u32::from_le_bytes(event[at..at + 4].try_into().unwrap());
+                let fixed = |at: usize| (field(at) as i32) >> 16;
+                assert_eq!(u16::from_le_bytes([event[8], event[9]]), kind);
+                assert_eq!((field(24), field(28)), (top, 0), "event and child of {kind} at={at:?}");
+                assert_eq!((fixed(32), fixed(36)), (i32::from(at.0), i32::from(at.1)));
+                assert_eq!((fixed(40), fixed(44)), relative, "XI2 event {kind}");
+            }
+        }
+        app.assert_quiet("no core copy and nothing else");
+    }
 }

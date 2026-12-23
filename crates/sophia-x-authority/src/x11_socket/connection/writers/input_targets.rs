@@ -69,6 +69,24 @@ fn pointer_selection(kind: XAuthorityPointerEventKind) -> XPointerSelection {
     }
 }
 
+/// The bits of a grab's core event mask that take a pointer event. A motion
+/// follows the same rule as a window's selection: with a button down it answers
+/// to ButtonMotion and the held button's own mask too.
+fn pointer_grab_mask(event: XAuthorityInputEvent) -> u16 {
+    let XAuthorityInputEvent::Pointer(pointer) = event else {
+        return 0;
+    };
+    match pointer.kind {
+        XAuthorityPointerEventKind::Motion => {
+            XCoreEventSelectionState::motion_selection_mask(pointer.state) as u16
+        }
+        XAuthorityPointerEventKind::Button { pressed: true, .. }
+        | XAuthorityPointerEventKind::Axis { pressed: true, .. } => 1 << 2,
+        XAuthorityPointerEventKind::Button { pressed: false, .. }
+        | XAuthorityPointerEventKind::Axis { pressed: false, .. } => 1 << 3,
+    }
+}
+
 /// The `child` of a core event: the element of the source window's ancestry
 /// (source first, then up) directly below the event window, or None when the
 /// source is the event window itself or not an inferior of it.
