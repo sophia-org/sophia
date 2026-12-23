@@ -89,21 +89,22 @@ def start(*, enabled=True):
         for target in range(3):
             os.dup2(fd, target)
         os.execve(BASE / "manager", ["manager"], {})
-    fd = os.open("/dev/tty8", os.O_RDONLY | os.O_NOCTTY)
+    # A refused manager hangs up its tty before we can read the echo flag.
+    fd = os.open("/dev/tty8", os.O_RDONLY | os.O_NOCTTY) if enabled else None
     try:
         for _ in range(300):
-            if not termios.tcgetattr(fd)[3] & termios.ECHO:
-                assert enabled, "disabled login reached a password prompt"
-                return pid
             done, status = os.waitpid(pid, os.WNOHANG)
             if done:
                 assert not enabled and os.waitstatus_to_exitcode(status) == 1
                 assert not Path("unfinished").exists()
                 return
+            if fd is not None and not termios.tcgetattr(fd)[3] & termios.ECHO:
+                return pid
             time.sleep(.01)
-        raise RuntimeError("no login prompt")
+        raise RuntimeError("no login prompt" if enabled else "disabled login did not exit")
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
 
 
 def fixture(binary):
