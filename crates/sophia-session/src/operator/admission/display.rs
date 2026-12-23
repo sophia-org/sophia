@@ -45,14 +45,26 @@ impl AuthenticatedSeat {
         let p = self.pending.as_ref().ok_or_else(denied)?;
         let install = p.notice.is_none();
         let track = p.coverage.is_none();
+        let indicator = matches!(p.state, State::AwaitingIndicator);
         if install {
             screen.set_notice(Some(self.pending_notice()?))?;
+            self.report_assistant(if indicator {
+                AssistantStage::IndicatorQueued
+            } else {
+                AssistantStage::ReviewQueued
+            });
         }
         if track {
             let Some(shown) = screen.presented() else {
                 return Ok(None);
             };
+            let heads = shown.head_count();
             self.track_notice(shown)?;
+            self.report_assistant(if indicator {
+                AssistantStage::IndicatorPresented(heads)
+            } else {
+                AssistantStage::ReviewPresented(heads)
+            });
         }
         let shown = screen.presented().ok_or_else(denied)?;
         self.confirm_notice(&shown)?;

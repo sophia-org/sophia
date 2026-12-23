@@ -25,7 +25,11 @@ def main():
     client.add_argument("--focus-agent", action="store_true", help="bundle the focus agent for one command plus inspection")
     client.add_argument("--agent", type=Path, help="protected executable implementing the private Assistant protocol")
     parser.add_argument("--while-unlocked", action="store_true", help="request standing consent during local enrollment")
+    parser.add_argument("--attended-check", action="store_true",
+                        help="limit the focus trial to five minutes and record private approval stages")
     args = parser.parse_args()
+    if args.attended_check and not (args.focus_agent and args.while_unlocked):
+        parser.error("the attended check requires the focus agent and standing consent")
     if args.desktop_entry:
         if not args.greetd or not args.core or not args.desktop_entry.is_absolute():
             parser.error("desktop integration requires a patched greetd, a core configuration and an absolute entry")
@@ -63,6 +67,8 @@ def main():
         spec.update(entry=str(args.desktop_entry), standing=args.while_unlocked)
         if args.focus_agent:
             spec.update(focus=True, inspection=True)
+            if args.attended_check:
+                spec["attended"] = True
         if args.agent:
             agent = args.agent.resolve(strict=True)
             if not os.access(agent, os.X_OK) or not agent.is_file() or agent.stat().st_mode & 0o6000:

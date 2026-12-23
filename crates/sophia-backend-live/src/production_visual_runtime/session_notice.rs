@@ -202,6 +202,11 @@ impl Installed {
 pub struct PresentedSessionNotice<'a>(&'a mut Installed);
 
 impl PresentedSessionNotice<'_> {
+    /// Number of scanout targets covered by this presentation receipt.
+    pub fn head_count(&self) -> usize {
+        self.0.targets.len()
+    }
+
     #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn presented_lines(&self) -> &[String] {

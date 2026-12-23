@@ -84,14 +84,22 @@ def check():
         assert profile["program"] == str(root / "sophia-assistant-focus")
         assert bytes(profile["sha256"]) == hashlib.sha256(kit.read("sophia-assistant-focus")).digest()
     assert profile["args"][0] == "--assistant-scroll-lock"
+    session_args = profile["args"][1:]
+    if spec.get("attended"):
+        assert desktop and spec["focus"] and spec["standing"]
+        assert session_args.pop(0) == "--assistant-status"
+        assert [a for a in session_args if a.startswith("--max-runtime")] == ["--max-runtime-ms=300000"]
+    assert "--assistant-status" not in session_args
     if desktop:
-        assert not any(a.startswith(("--max-runtime", "--session-start", "--session-app=", "--admit-xtest"))
-                       for a in profile["args"])
+        assert not any(a.startswith(("--session-start", "--session-app=", "--admit-xtest"))
+                       for a in session_args)
+        if not spec.get("attended"):
+            assert not any(a.startswith("--max-runtime") for a in session_args)
         assert f"--config={root}/core.kdl" in profile["args"]
         assert "host-admin" not in (root / "desktop.kdl").read_text()
     env = dict(profile["environment"])
     env["USER"] = env["LOGNAME"] = profile["user"]
-    subprocess.run([profile["session"], "session", "run", *profile["args"][1:], "--validate-session-args"],
+    subprocess.run([profile["session"], "session", "run", *session_args, "--validate-session-args"],
                    env=env, check=True)
     try:
         install(kit, selection_key)

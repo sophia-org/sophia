@@ -33,6 +33,8 @@ mod signer;
 mod signer_storage;
 #[path = "operator_ssh.rs"]
 mod ssh;
+#[path = "operator_status.rs"]
+mod status;
 use crate::launch_authentication::LaunchPolicy;
 use crate::{operator::*, session_lock::*};
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOwner};

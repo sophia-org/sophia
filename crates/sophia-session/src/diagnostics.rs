@@ -1,5 +1,7 @@
 //! Bounded, host-owned daily-session evidence. Proof archives have a separate owner.
 pub mod application;
+#[cfg(feature = "native-session")]
+pub(crate) mod assistant;
 mod capture;
 mod commands;
 mod event_reader;

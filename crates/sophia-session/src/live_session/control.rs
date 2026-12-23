@@ -385,11 +385,15 @@ impl LiveControlState {
                     match shown {
                         Ok(receipt) => host.service(operator, lock, &self.catalog, public, receipt),
                         Err(_) => {
+                            operator.report_assistant(crate::diagnostics::assistant::Stage::DisplayUnavailable);
                             host.unavailable();
                             operator.interrupt();
                         }
                     }
                 } else {
+                    if operator.button_pending() || operator.admission_pending() {
+                        operator.report_assistant(crate::diagnostics::assistant::Stage::DisplayUnavailable);
+                    }
                     host.unavailable();
                     operator.interrupt();
                 }

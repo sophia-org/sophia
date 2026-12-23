@@ -2,6 +2,7 @@
 //! Factotum ingress. The trusted owner controls launch/relay custody, the
 //! approved policy, and the final decision. No IPC client can call these.
 use super::*;
+use crate::diagnostics::assistant::Stage as AssistantStage;
 use crate::launch_authentication::{LaunchCoordinator, WorkerAuthority};
 use sophia_factotum::{
     launch::{
@@ -789,7 +790,11 @@ impl AuthenticatedSeat {
             .iter_mut()
             .find(|r| r.policy.principal == principal)
         {
+            let standing = r.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked;
             r.policy.consent = AssistantConsent::AskEveryTime;
+            if standing {
+                self.report_assistant(AssistantStage::Withdrawn);
+            }
         }
         if self
             .pending
@@ -815,6 +820,11 @@ impl AuthenticatedSeat {
 
     pub fn cancel(&mut self) {
         let Some(p) = self.pending.take() else { return };
+        self.report_assistant(if Instant::now() >= p.deadline {
+            AssistantStage::Expired
+        } else {
+            AssistantStage::Cancelled
+        });
         if let Some(exchange) = p.exchange {
             if matches!(p.state, State::Beginning(_))
                 || (matches!(p.state, State::Verified)
@@ -862,6 +872,9 @@ impl AuthenticatedSeat {
     }
 
     pub(crate) fn interrupt_for_input(&mut self) {
+        if self.pending.is_some() || self.button_pending() {
+            self.report_assistant(AssistantStage::InputInterrupted);
+        }
         // Keep the status readable while the user moves the pointer.
         if !self.unavailable_notice() {
             self.cancel_button();
@@ -871,9 +884,12 @@ impl AuthenticatedSeat {
 
     fn interrupt_access(&mut self) {
         self.cancel();
-        self.holder = None;
+        let held = self.holder.take().is_some();
         self.grants.interrupt();
         self.grants.enrolled.clear();
+        if held {
+            self.report_assistant(AssistantStage::GrantEnded);
+        }
     }
 
     pub fn observe(&mut self, lock: &SessionLockState, generation: u64) {
@@ -910,6 +926,7 @@ impl AuthenticatedSeat {
     ) -> Option<ControlTicket> {
         self.observe(lock, generation);
         let ticket = self.grants.try_request(lock, generation)?;
+        self.report_assistant(AssistantStage::CommandReceived);
         #[cfg(feature = "operator-trial")]
         if let Some(left) = &mut self.command_budget {
             // A discovery-only client must never submit an effect to the WM.

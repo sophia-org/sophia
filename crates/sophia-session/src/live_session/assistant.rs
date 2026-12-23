@@ -1,5 +1,6 @@
 //! Startup entry for a protected launcher. Ordinary login never calls this.
 use super::*;
+use crate::diagnostics::assistant::{Recorder, record_login};
 use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, WorkerAuthority};
 use crate::operator::{
     AssistantProgram, AuthenticatedSeat, Desktop, EnrollmentSource, Indicator, OwnerEvent,
@@ -19,26 +20,40 @@ type ResultBox<T> = Result<T, Box<dyn std::error::Error>>;
 /// Only a trusted startup process may supply the handoff and launch arguments.
 /// No host listener, operator command or environment switch can enter here.
 pub fn run_assistant_session(args: &[String], handoff: SessionHandoff) -> ResultBox<()> {
-    let mut stage = crate::diagnostics::SessionRunStage::Startup;
     let scroll_lock = args
         .first()
         .is_some_and(|arg| arg == "--assistant-scroll-lock");
     let args = &args[usize::from(scroll_lock)..];
-    let host = PersonalHost {
-        scroll_lock,
-        handoff: Some(handoff),
-        agent: None,
+    let run = |args: &[String], status| {
+        let mut stage = crate::diagnostics::SessionRunStage::Startup;
+        let host = PersonalHost {
+            scroll_lock,
+            status,
+            handoff: Some(handoff),
+            agent: None,
+        };
+        run_session(
+            args,
+            &mut stage,
+            Some(Box::new(host)),
+            LiveMetadataBroker::start,
+        )
     };
-    run_session(
-        args,
-        &mut stage,
-        Some(Box::new(host)),
-        LiveMetadataBroker::start,
-    )
+    if let [flag, rest @ ..] = args
+        && flag == "--assistant-status"
+    {
+        let root = format!("/run/user/{}", rustix::process::getuid().as_raw());
+        record_login(std::path::Path::new(&root), |status| {
+            run(rest, Some(status))
+        })?
+    } else {
+        run(args, None)
+    }
 }
 
 struct PersonalHost {
     scroll_lock: bool,
+    status: Option<Recorder>,
     handoff: Option<SessionHandoff>,
     agent: Option<Agent>,
 }
@@ -74,6 +89,9 @@ impl OperatorHost for PersonalHost {
         )?;
         if self.scroll_lock {
             seat.use_scroll_lock()?;
+        }
+        if let Some(status) = self.status.take() {
+            seat.record_assistant(status)?;
         }
         self.agent = Some(agent);
         Ok(seat)

@@ -1422,6 +1422,33 @@ are for collecting the result only. During a wait for a new question,
 another hold signals that the previous attempt ended. The manager
 leaves the new request queued for its own instruction.
 
+#### Attended focus check
+
+For the [one-login check](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check),
+add `--attended-check` to the desktop kit with `--focus-agent`,
+`--inspection`, one command and `--while-unlocked`. The installer sets a
+five-minute Session runtime limit and passes `--assistant-status` after
+`--assistant-scroll-lock` in the private startup arguments. Ordinary
+login and other kits leave this off.
+
+The unprivileged Session creates a new mode 0600 file at
+`/run/user/UID/sophia-assistant-PID.status`. Use only the current
+Session's file. It contains ordered stage names and counts of covered
+heads. The writer receives no keystrokes, timestamps, identity, command
+names or desktop content. A missing, incomplete or over-limit record
+leaves the check unconfirmed. The login account can change its own file.
+It grants no access and cannot establish a physical observation.
+
+`Ready` follows keyboard selection and the startup announcement.
+`Requested` means Session accepted a hold. `ReviewQueued` means the
+compositor accepted the notice. Only `ReviewPresented` records a receipt
+covering all current heads. Check the count against the expected displays.
+`Enrolled` alone permits no action. On invocation require
+`IndicatorPresented` before `Granted`. Verify the focus change by eye
+even if `CommandReceived` appears. Wait for `GrantEnded` before testing
+idle withdrawal. Require `Withdrawn` and a fresh review without a grant.
+The writer closes with `End` on normal shutdown or `Limit` at 128 stages.
+
 ### Local owner console
 
 The [private console](../crates/sophia-session/src/operator/admission/owner.rs)

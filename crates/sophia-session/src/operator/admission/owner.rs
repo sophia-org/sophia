@@ -299,7 +299,9 @@ impl AuthenticatedSeat {
             for device in selected {
                 self.owner_device_removed(device);
             }
-        })
+        })?;
+        self.report_assistant(AssistantStage::Ready);
+        Ok(())
     }
 
     pub(crate) fn bind_owner_keyboards(
@@ -447,6 +449,7 @@ impl AuthenticatedSeat {
             return Ok(None);
         };
         if self.button.is_some() && answer == b'D' {
+            self.report_assistant(AssistantStage::Refused);
             self.interrupt();
             return Ok(None);
         }
@@ -455,6 +458,7 @@ impl AuthenticatedSeat {
                 return Err(denied());
             }
             let streams = self.issue_visible(shown, &indicator, inspection, lock, catalog)?;
+            self.report_assistant(AssistantStage::Granted);
             return Ok(Some(OwnerEvent::Granted(indicator, streams)));
         }
         let decision = match answer {
@@ -475,9 +479,13 @@ impl AuthenticatedSeat {
         }
         let approved = p.statement.clone();
         match self.finish_review(&approved, decision, lock, catalog)? {
-            None => Ok(Some(OwnerEvent::Enrolled)),
+            None => {
+                self.report_assistant(AssistantStage::Enrolled);
+                Ok(Some(OwnerEvent::Enrolled))
+            }
             Some(indicator) => {
                 self.pending.as_mut().ok_or_else(denied)?.indicator = Some(Box::new(indicator));
+                self.report_assistant(AssistantStage::Approved);
                 Ok(None)
             }
         }

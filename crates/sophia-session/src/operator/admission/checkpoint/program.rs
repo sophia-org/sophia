@@ -181,6 +181,7 @@ impl AssistantProgram {
                 return Ok(());
             }
             if self.initial.inspection.is_some() && inspection.is_none() {
+                seat.report_assistant(AssistantStage::InspectionUnavailable);
                 seat.cancel_button();
                 return Ok(());
             }
@@ -201,6 +202,7 @@ impl AssistantProgram {
             if seat.request_button(kind) {
                 control::send(&self.instructions, &[kind])?;
                 self.waiting = true;
+                seat.report_assistant(AssistantStage::WaitingForOwner);
             }
             return Ok(());
         }
@@ -216,6 +218,7 @@ impl AssistantProgram {
                 kind
             })
         {
+            seat.report_assistant(AssistantStage::RequestRejected);
             return Ok(());
         }
         let previous = seat.record(principal);
@@ -274,8 +277,10 @@ impl AssistantProgram {
             .begin_assistant(request, worker.clone(), wire, lock, catalog)
             .is_err()
         {
+            seat.report_assistant(AssistantStage::BeginRefused);
             return Ok(());
         }
+        seat.report_assistant(AssistantStage::ProofStarted);
         // The owner started the review clock before Session received the instruction.
         let pending = seat.pending.as_mut().ok_or_else(denied)?;
         pending.deadline = pending.deadline.min(deadline);

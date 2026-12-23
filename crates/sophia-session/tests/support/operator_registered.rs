@@ -389,6 +389,36 @@ fn missed_reviews(
 #[test]
 #[ignore = "private seat started by registered_launcher"]
 fn registered_session() {
+    if std::env::var("TEST_FOCUS").as_deref() != Ok("1") {
+        return session(None);
+    }
+    let stages = status::recorded(|status| session(Some(status)));
+    assert!(
+        stages.starts_with("Ready\n") && stages.ends_with("End\n"),
+        "{stages}"
+    );
+    if std::env::var("TEST_SKIP_ENROLLMENT").as_deref() == Ok("1") {
+        assert_eq!(stages, "Ready\nEnd\n");
+        return;
+    }
+    let restart = std::env::var("TEST_ACTION").as_deref() == Ok("restart");
+    let review =
+        "Requested\nWaitingForOwner\nProofStarted\nReviewQueued\nReviewPresented heads=4\n";
+    assert!(stages.contains(&format!("{review}Expired\n")), "{stages}");
+    if restart {
+        assert!(!stages.contains("Enrolled"));
+        assert!(stages.contains("GrantEnded\nWithdrawn\n"));
+    } else {
+        assert!(stages.contains(&format!("{review}Enrolled\n")), "{stages}");
+    }
+    let granted = format!(
+        "{review}Approved\nIndicatorQueued\nIndicatorPresented heads=4\nGranted\nCommandReceived\nGrantEnded\n"
+    );
+    assert_eq!(stages.matches(&granted).count(), 2, "{stages}");
+    assert_eq!(stages.matches("Granted\n").count(), 2, "{stages}");
+}
+
+fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
     use Miss::*;
     let handoff = presenter::handoff();
     let resumed = handoff.resumed();
@@ -402,6 +432,9 @@ fn registered_session() {
         std::path::Path::new("/usr/bin/bwrap"),
     )
     .unwrap();
+    if let Some(status) = status {
+        seat.record_assistant(status).unwrap();
+    }
     owner::review::pin_handoff(&mut seat);
     assert!(!std::path::Path::new("/tmp/assistant").exists());
     if std::env::var("TEST_SKIP_ENROLLMENT").as_deref() == Ok("1") {

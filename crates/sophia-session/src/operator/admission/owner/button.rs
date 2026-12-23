@@ -1,10 +1,12 @@
 //! Only a registered personal Assistant may reserve a request key. A
 //! release requests review or invocation. It never confirms that review.
 use super::*;
+use crate::diagnostics::assistant::Recorder;
 
 pub(in crate::operator::admission) struct Button {
     scroll_lock: bool,
     state: State,
+    status: Option<Recorder>,
 }
 
 enum State {
@@ -20,7 +22,19 @@ impl AuthenticatedSeat {
         self.button = Some(Button {
             scroll_lock: false,
             state: State::Idle,
+            status: None,
         });
+    }
+
+    pub(crate) fn record_assistant(&mut self, status: Recorder) -> io::Result<()> {
+        self.button.as_mut().ok_or_else(denied)?.status = Some(status);
+        Ok(())
+    }
+
+    pub(crate) fn report_assistant(&self, stage: AssistantStage) {
+        if let Some(status) = self.button.as_ref().and_then(|b| b.status.as_ref()) {
+            status.record(stage);
+        }
     }
 
     pub(crate) fn use_scroll_lock(&mut self) -> io::Result<()> {
@@ -70,6 +84,9 @@ impl AuthenticatedSeat {
             }
             _ => return false,
         };
+        if !pressed {
+            self.report_assistant(AssistantStage::Requested);
+        }
         true
     }
 
@@ -92,13 +109,18 @@ impl AuthenticatedSeat {
 
     pub(crate) fn cancel_button(&mut self) {
         if let Some(button) = self.button.as_mut() {
+            let rejected = matches!(button.state, State::Down(..));
             button.state = State::Idle;
+            if rejected {
+                self.report_assistant(AssistantStage::RequestRejected);
+            }
         }
     }
 
     pub(crate) fn assistant_unavailable(&mut self) {
         if let Some(button) = &mut self.button {
             button.state = State::Unavailable(None);
+            self.report_assistant(AssistantStage::Unavailable);
         }
     }
 

@@ -41,6 +41,8 @@ def install(kit, keyboard):
     if spec.get("focus") and (not desktop or "agent" in spec or len(spec["commands"]) != 1
                               or spec.get("inspection") is not True):
         raise SystemExit("Invalid focus agent scope")
+    if spec.get("attended") and not (spec.get("focus") and spec.get("standing")):
+        raise SystemExit("Invalid attended check")
     if desktop:
         if not greetd or not Path(spec["entry"]).is_absolute():
             raise SystemExit("Incomplete desktop registration")
@@ -103,6 +105,9 @@ def install(kit, keyboard):
             f"--factotum-agent={base}/sophia-factotum", f"--factotum-pam-helper={base}/sophia-factotum-pam"]
     if desktop:
         write(base / "core.kdl", kit.read("core.kdl"), 0o644)
+        if spec.get("attended"):
+            args.insert(1, "--assistant-status")
+            args.append("--max-runtime-ms=300000")
         args.extend(["--display=:77", f"--config={base}/core.kdl",
                      "--experimental-native-frame-transaction", "--experimental-native-frame-terminal-only",
                      "--experimental-native-frame-lean"])
