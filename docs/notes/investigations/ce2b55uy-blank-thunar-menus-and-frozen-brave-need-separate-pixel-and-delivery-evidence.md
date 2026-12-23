@@ -8,8 +8,10 @@ tags: [investigation, x11, rendering, validation]
 # Blank Thunar menus and frozen Brave need separate pixel and delivery evidence
 
 The [disposable run](#sidebar-pixels-in-a-disposable-desktop-2026-12-23)
-showed a complete sidebar. The installed check still needs a look at the
-sidebar, submenu and reopened dialog together in Thunar.
+showed a complete sidebar. A [headless Thunar probe](#thunar-frontend-pixels-2026-12-23)
+found text-like pixels in all six menus after painting settled. The
+installed check still needs a look at the sidebar, submenu and reopened
+dialog together in Thunar.
 
 ## Question
 
@@ -542,11 +544,41 @@ first window in question appeared 254 ms after launch 3. No record names
 Thunar, links a launch ID to a surface or client, or gives a process ID.
 The records contain no pixels. They cannot settle t061.
 
+## Thunar frontend pixels, 2026-12-23
+
+One headless XTEST run used Thunar 4.20.11 with the default GTK theme at
+1280×720, without a WM or GPU. All 19 files in `sophia-release.E2LVHuji`
+matched the manifest (`92b2edbadf43`). The driver launched Thunar and
+matched the main window's `_NET_WM_PID` to that process.
+
+The sidebar click changed the main window. X11 readback found bands of
+contrasting pixels in six menus, one submenu and both openings of a dialog.
+The first submenu sample was uniform. A sample 38 ms into measurement
+showed two bands, and the parent still had text-like pixels. Both dialog
+openings measured 564×634 with 23 bands. No settled application sample
+contained a fully black 16×16 tile. The probe correctly classified the
+light and black controls as uniform. It also recognized text-like marks
+on a dark background, a frame without text and a partially black window.
+
+The driver finished, but Session exited 1. Startup readiness tracked the
+deliberately blank first control and never saw visual detail there. The
+run summary records 15 activated grabs and only seven release records.
+The other eight were not traced. These counts do not establish a passing
+Session run or a grab failure.
+
+This sample did not reproduce persistent blank menus in the frontend.
+The counts cannot verify individual labels, composed frames or scanout.
+The driver, run script, counts and pins are in
+`~/.local/state/sophia/development-evidence/t061-thunar-xtest-frontend-20261223`
+(`SHA256SUMS` starts with `83b60800faff`). No images or raw Session log
+were retained.
+
 ### Acceptance
 
 - **Software.** The [headless menu check](knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
-  exercises painting and clicks in a core X11 client. Its readback cannot
-  establish what GTK and the compositor displayed.
+  exercises painting and clicks in a core X11 client. The Thunar probe
+  adds GTK readback. Comparing a faulty popup's frontend pixels with its
+  composed frame would help locate the first missing pixels.
 - **Physical.** Check Thunar's sidebar, a submenu and a reopened dialog for
   complete pixels on the installed release during the
   [release visit](../plans/queue-16-portals-and-confined-applications.md#one-release-visit).
