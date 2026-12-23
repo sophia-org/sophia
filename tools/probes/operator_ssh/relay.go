@@ -20,7 +20,7 @@ func runRelay(purposes string) error {
 	host, _ := fixtureKey(3)
 	_, device := fixtureKey(42)
 	for _, purpose := range strings.Split(purposes, ",") {
-		if err := relay.Serve(control, host, device.Public().(ed25519.PublicKey), purpose == "admit", desktop); err != nil {
+		if err := relay.Serve(control, host, device.Public().(ed25519.PublicKey), purpose == "admit", desktop, false); err != nil {
 			return fmt.Errorf("%s: %w", purpose, err)
 		}
 	}

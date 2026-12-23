@@ -3145,6 +3145,40 @@ key out of Session, the application and the device. Use a dedicated
 `RemoteOnly` checkpoint. Neither a personal nor a disposable checkpoint
 can be used here. An interrupted checkpoint stays unavailable.
 
+Build the [device](../tools/probes/operator_ssh/cmd/sophia-device)
+and relay together. The launcher selects `SOPHRP02` for this entry.
+The older `SOPHRP01` exchange belongs to the isolated trials. The
+registered client takes one preconnected Unix stream from its trusted
+caller. Run it as the device user with a dedicated OpenSSH Ed25519
+file owned by that user, mode 0600, one link, no passphrase. Restrict
+the device account to this role. The file supplies both the SSH key
+and the independent OpenSSH signature. Never copy it to the desktop.
+
+```text
+sophia-device enroll KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD
+sophia-device admit  KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD LEASE_MS VERIFIER_FD
+```
+
+The pin is the hex SHA-256 of the host public key's SSH wire bytes.
+Expiry is in Unix seconds. Each named descriptor is a distinct connected
+Unix stream above 2. For admission, descriptors 0 and 1 carry the frame
+and input connections respectively. Provide a dedicated trusted prompt
+service on the verifier descriptor. It receives `P` and the 32-byte
+binding only after the device checks the requested proof. It returns
+that binding, a little-endian 16-bit length and 1 to 512 non-NUL bytes.
+Do not pass a response through arguments, the environment or a file.
+Both endpoints and the protected relay handle the response in memory.
+Clearing staging buffers cannot remove every copy in SSH or Go.
+
+The challenge carries `SOPHRC02`, the operation, a 32-byte seat,
+four little-endian 64-bit values (Session, catalog, attempt and lock
+epoch) and a 32-byte nonce. The device reconstructs the binding
+using its own SSH session identifier and its own requested scope.
+Enrollment requires attempt 1 with no lock. A later login uses the
+restored credential and a fresh attempt. The enrollment receipt `E`
+and echo acknowledge local confirmation. Persistence still requires
+clean logout.
+
 1. **Enroll once.** Verify the device signature and require a fresh F12
    hold on the selected nonvirtual keyboard after every head presents
    the enrollment. This login cannot issue a desktop grant.

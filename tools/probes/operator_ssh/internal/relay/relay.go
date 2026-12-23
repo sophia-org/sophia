@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	Admission = "operator-admission@sophia.test"
-	Preamble  = 32 + 8 + 8 + 8 + 32 // seat, Session, catalog, inspection, nonce
-	MaxArmor  = 512
+	Admission          = "operator-admission@sophia.test"
+	Preamble           = 32 + 8 + 8 + 8 + 32 // seat, Session, catalog, inspection, nonce
+	RegisteredPreamble = 9 + 32 + 4*8 + 32   // tag, seat, Session, catalog, attempt, lock, nonce
+	MaxArmor           = 512
 )
 
 func Streams(desktop bool) ([2]string, [2]byte) {
@@ -130,8 +131,8 @@ func accept(channels <-chan ssh.NewChannel, want string) (ssh.Channel, error) {
 	return nil, errors.New("transport closed before " + want)
 }
 
-func proof(ch ssh.Channel, prompt bool) error {
-	if _, err := io.CopyN(ch, os.Stdin, Preamble); err != nil {
+func proof(ch ssh.Channel, prompt bool, lengthBytes int64) error {
+	if _, err := io.CopyN(ch, os.Stdin, lengthBytes); err != nil {
 		return err
 	}
 	var length uint32
@@ -178,6 +179,16 @@ func verify(owner io.Reader, result io.Writer, ch io.ReadWriter) error {
 	return nil
 }
 
+// Answer forwards only a prompt for the exact request the device signed.
+// The local verifier must return the same binding with its response.
+func Answer(ch, verifier io.ReadWriter, binding [32]byte) error {
+	var request [33]byte
+	if _, err := io.ReadFull(ch, request[:]); err != nil || request[0] != 'P' || !bytes.Equal(request[1:], binding[:]) {
+		return errors.New("unexpected verification prompt")
+	}
+	return verify(bytes.NewReader(request[:]), ch, verifier)
+}
+
 func ack(want byte) error {
 	var b [1]byte
 	if _, err := io.ReadFull(os.Stdin, b[:]); err != nil || b[0] != want {
@@ -186,7 +197,7 @@ func ack(want byte) error {
 	return nil
 }
 
-func Serve(control *net.UnixConn, host ssh.Signer, device ed25519.PublicKey, admit, desktop bool) error {
+func Serve(control *net.UnixConn, host ssh.Signer, device ed25519.PublicKey, admit, desktop, registered bool) error {
 	kinds, tags := Streams(desktop)
 	pin, err := ssh.NewPublicKey(device)
 	if err != nil {
@@ -232,7 +243,26 @@ func Serve(control *net.UnixConn, host ssh.Signer, device ed25519.PublicKey, adm
 	if err != nil {
 		return err
 	}
-	if err := proof(ch, desktop && admit); err != nil {
+	size := int64(Preamble)
+	if registered {
+		size = RegisteredPreamble
+	}
+	if err := proof(ch, desktop && admit, size); err != nil {
+		return err
+	}
+	if registered && !admit {
+		go Reject(channels)
+		if err := ack(1); err != nil {
+			return err
+		}
+		if _, err := ch.Write([]byte{'E'}); err != nil {
+			return err
+		}
+		var receipt [1]byte
+		if _, err := io.ReadFull(ch, receipt[:]); err != nil || receipt[0] != 'E' {
+			return errors.New("missing device receipt")
+		}
+		_, err := os.Stdout.Write(receipt[:])
 		return err
 	}
 	// Once the proof exchange ends the admission channel must stay open

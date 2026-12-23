@@ -48,3 +48,27 @@ func TestVerification(t *testing.T) {
 		})
 	}
 }
+
+func TestAnswerChecksPromptBeforeContactingVerifier(t *testing.T) {
+	binding := [32]byte{1}
+	prompt := append([]byte{'P'}, binding[:]...)
+	reply := append(binding[:], 1, 0, 7)
+	for _, test := range []struct {
+		name                string
+		challenge, response []byte
+		asked, sent         bool
+	}{
+		{"match", prompt, reply, true, true},
+		{"wrong proof", make([]byte, 33), reply, false, false},
+		{"other prompt", append([]byte{'P'}, make([]byte, 32)...), reply, false, false},
+		{"wrong answer", prompt, append(make([]byte, 32), 1, 0, 7), true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var sent, asked bytes.Buffer
+			err := Answer(exchange{bytes.NewReader(test.challenge), &sent}, exchange{bytes.NewReader(test.response), &asked}, binding)
+			if (err == nil) != test.sent || (asked.Len() > 0) != test.asked || (sent.Len() > 0) != test.sent {
+				t.Fatal("misrouted request or reply")
+			}
+		})
+	}
+}

@@ -31,11 +31,16 @@ pub(in crate::operator::admission::checkpoint) struct Profile {
     pub(in crate::operator::admission::checkpoint) host_key_sha256: [u8; 32],
 }
 
-fn header(purpose: Purpose) -> [u8; 9] {
-    match purpose {
-        Purpose::Enroll => *b"SOPHRP01E",
-        Purpose::Admit => *b"SOPHRP01A",
+fn header(purpose: Purpose, registered: bool) -> [u8; 9] {
+    let mut record = if registered {
+        *b"SOPHRP02E"
+    } else {
+        *b"SOPHRP01E"
+    };
+    if purpose == Purpose::Admit {
+        record[8] = b'A';
     }
+    record
 }
 
 /// Held outside Session. Dropping the guard ends the connection even when
@@ -65,7 +70,7 @@ impl RelayProcess {
         transport: UnixStream,
     ) -> io::Result<(Self, OwnedFd)> {
         let p = Self::check_registration(profile, &host, desktop_uid, &transport)?;
-        Self::launch(p, host, desktop_uid, purpose, transport)
+        Self::launch(p, host, desktop_uid, purpose, transport, false)
     }
 
     pub(in crate::operator::admission::checkpoint) fn check_registration(
@@ -103,6 +108,7 @@ impl RelayProcess {
         desktop_uid: u32,
         purpose: Purpose,
         transport: UnixStream,
+        registered: bool,
     ) -> io::Result<(Self, OwnedFd)> {
         program::check_digest(&p.program, p.sha256)?;
         let packet = || {
@@ -134,7 +140,7 @@ impl RelayProcess {
         };
         drop(cmd);
         let pins = [
-            header(purpose).as_slice(),
+            header(purpose, registered).as_slice(),
             &p.device_key,
             &p.host_key_sha256,
         ]
@@ -165,6 +171,15 @@ impl RelayProcess {
         purpose: Purpose,
         end: Instant,
     ) -> io::Result<(Peer, UnixStream, UnixStream)> {
+        Self::receive_for(socket, purpose, end, false)
+    }
+
+    pub(in crate::operator::admission::checkpoint) fn receive_for(
+        socket: OwnedFd,
+        purpose: Purpose,
+        end: Instant,
+        registered: bool,
+    ) -> io::Result<(Peer, UnixStream, UnixStream)> {
         control::check_parent(&socket)?;
         control::wait(&socket, Some(end), None)?;
         let mut record = [0; 9 + 64 + 12];
@@ -172,7 +187,7 @@ impl RelayProcess {
         let uid = process::geteuid();
         if rights.count != 3
             || rights.bytes != record.len()
-            || record[..9] != header(purpose)
+            || record[..9] != header(purpose, registered)
             || uid.is_root()
             || process::getuid() != uid
             || record[81..] != uid.as_raw().to_le_bytes()

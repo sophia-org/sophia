@@ -220,6 +220,29 @@ fn registered_logins() {
     for name in ["policy", "receipts"] {
         fs::DirBuilder::new().mode(0o700).create(name).unwrap();
     }
+    // Only the separate device UID has its fresh private key.
+    assert!(
+        Command::new("/usr/bin/ssh-keygen")
+            .args([
+                "-q",
+                "-t",
+                "ed25519",
+                "-N",
+                "",
+                "-f",
+                "/device-tmp/identity"
+            ])
+            .env_clear()
+            .uid(13)
+            .gid(13)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let public =
+        ssh_key::PublicKey::read_openssh_file(std::path::Path::new("/device-tmp/identity.pub"))
+            .unwrap();
+    let device_key = public.key_data().ed25519().unwrap().0;
     let host = PrivateKey::new(
         KeypairData::Ed25519(Ed25519Keypair::from_seed(&[3; 32])),
         "",
@@ -233,7 +256,7 @@ fn registered_logins() {
     );
     write("relay-profile", &serde_json::to_vec(&serde_json::json!({
         "version": 1, "uid": 11, "gid": 11, "program": "/relay", "sha256": program_hash.as_slice(),
-        "device_key": Ed25519Keypair::from_seed(&[42;32]).public.0, "host_key_sha256": host_hash.as_slice(),
+        "device_key": device_key, "host_key_sha256": host_hash.as_slice(),
     })).unwrap());
     let expires = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -242,7 +265,7 @@ fn registered_logins() {
         + 600;
     let mut profile = serde_json::json!({
         "version":1, "uid":12, "gid":12, "user":"fixture", "owner":7, "authority":12,
-        "args":[], "environment":[], "device":42, "expires_unix":expires, "lease_ms":10000,
+        "args":[], "environment":[], "device":71, "expires_unix":expires, "lease_ms":10000,
     });
     write("login", &serde_json::to_vec(&profile).unwrap());
     profile["unchecked"] = true.into();
@@ -253,37 +276,52 @@ fn registered_logins() {
         assert!(child.wait().unwrap().success());
         assert_eq!(fs::read_dir("policy").unwrap().count(), 0);
     }
+    let device = |transport: UnixStream, streams: Option<(UnixStream, UnixStream, UnixStream)>| {
+        let mut cmd = Command::new("/device-client");
+        cmd.env_clear().uid(13).gid(13).args([
+            if streams.is_some() { "admit" } else { "enroll" },
+            "/device-tmp/identity",
+            &format!("{host_hash:x}"),
+            "71",
+            &expires.to_string(),
+            &transport.as_raw_fd().to_string(),
+        ]);
+        let prompt = streams.map(|(out, events, ui)| {
+            cmd.arg("10000")
+                .arg(ui.as_raw_fd().to_string())
+                .stdin(OwnedFd::from(out))
+                .stdout(OwnedFd::from(events));
+            ui.into()
+        });
+        sophia_linux_peer::inherit_launch_fds_on_exec(&mut cmd, transport.into(), prompt).unwrap();
+        cmd.spawn().unwrap()
+    };
     let (first, enrollment) = UnixStream::pair().unwrap();
-    let (second, admission) = UnixStream::pair().unwrap();
-    let (frames, out) = UnixStream::pair().unwrap();
-    let (input, events) = UnixStream::pair().unwrap();
-    let mut cmd = Command::new("/operator");
-    cmd.args(["operator", "1", "enroll,admit", &expires.to_string()])
-        .env("ENROLL_TRANSPORT", enrollment.as_raw_fd().to_string())
-        .env("ADMIT_TRANSPORT", admission.as_raw_fd().to_string())
-        .env("REMOTE_DESKTOP", "1")
-        .env("SOPHIA_TEST_REGISTERED", "1")
-        .env("TMPDIR", "/device-tmp")
-        .uid(13)
-        .gid(13)
-        .stdin(OwnedFd::from(out))
-        .stdout(OwnedFd::from(events));
-    sophia_linux_peer::inherit_launch_fds_on_exec(
-        &mut cmd,
-        enrollment.into(),
-        Some(admission.into()),
-    )
-    .unwrap();
-    let mut device = cmd.spawn().unwrap();
-    drop(cmd);
+    let mut enrolling = device(enrollment, None);
     let (_manager, mut enroll) = launcher(b'E', first, "");
+    assert!(enrolling.wait().unwrap().success());
     assert!(enroll.wait().unwrap().success());
     // A seat change after the review starts must end it before SSH.
     let (unused, mut probe) = UnixStream::pair().unwrap();
     let (_manager, mut review) = launcher(b'A', unused, "interrupt");
     assert!(review.wait().unwrap().success());
     assert_eq!(probe.read(&mut [0]).unwrap(), 0);
+    let (second, admission) = UnixStream::pair().unwrap();
+    let (frames, out) = UnixStream::pair().unwrap();
+    let (input, events) = UnixStream::pair().unwrap();
+    let (mut verifier, ui) = UnixStream::pair().unwrap();
+    let mut device = device(admission, Some((out, events, ui)));
     let (_manager, mut admit) = launcher(b'A', second, "");
+    verifier
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut prompt = [0; 33];
+    verifier.read_exact(&mut prompt).unwrap();
+    assert_eq!(prompt[0], b'P');
+    assert_ne!(prompt[1..], [0; 32]);
+    verifier.write_all(&prompt[1..]).unwrap();
+    verifier.write_all(b"\x07\x00fixture").unwrap();
+
     for (role, stream) in [("observe", &frames), ("keys", &input)] {
         let result = Command::new(format!("/{role}"))
             .env_clear()

@@ -162,7 +162,8 @@ fn launch(
             {
                 return Err(denied());
             }
-            let (_relay, fd) = RelayProcess::launch(service, host, p.uid, purpose, transport)?;
+            let (_relay, fd) =
+                RelayProcess::launch(service, host, p.uid, purpose, transport, true)?;
             send_files(&control, &[mode], &[fd.as_fd()])?;
             drop(fd);
             wait_for_child(&control, &manager, &guard)
@@ -199,10 +200,11 @@ impl RelayProcess {
         if rights.bytes != 1 || packet[0] != mode || rights.count != 1 || !owner::quiet(channel) {
             return Err(denied());
         }
-        Self::receive(
+        Self::receive_for(
             rights.descriptors[0].take().ok_or_else(denied)?,
             purpose,
             end,
+            true,
         )
     }
 }

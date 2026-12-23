@@ -11,9 +11,10 @@ export GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0
 (
  cd tools/probes/operator_ssh
  test -z "$(gofmt -l .)"
- go test -count=1 -mod=readonly ./internal/...
+ go test -count=1 -mod=readonly ./internal/... ./cmd/...
  go vet -mod=readonly ./...
  go build -buildvcs=false -mod=readonly -o "$tmp/relay" ./cmd/sophia-relay
+ go build -buildvcs=false -mod=readonly -o "$tmp/device-client" ./cmd/sophia-device
  go build -buildvcs=false -mod=readonly -o "$tmp/operator" .
  go test -buildvcs=false -mod=readonly -c -o "$tmp/device" .
 )
@@ -38,7 +39,7 @@ PY
 mkdir "$tmp/pam"
 echo 'auth required pam_deny.so' >"$tmp/pam/sophia-lock"
 printf '%s\n' 'fixture:x:12:12::/session-tmp:/bin/false' 'device:x:13:13::/device-tmp:/bin/false' >"$tmp/passwd"
-sha256sum "$tmp/relay" "$tmp/device" "$tmp/operator" "$tmp/observe" "$keys" "$unit" "$agent" "$helper" "$cli" "$CARGO_TARGET_DIR/debug/sophia-remote-login"
+sha256sum "$tmp/relay" "$tmp/device-client" "$tmp/device" "$tmp/operator" "$tmp/observe" "$keys" "$unit" "$agent" "$helper" "$cli" "$CARGO_TARGET_DIR/debug/sophia-remote-login"
 # The child must also be the executable which serves Session's broker.
 timeout 30s bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /run --clearenv \
   --setenv SOPHIA_TEST_EXECUTABLE "$cli" --setenv SOPHIA_TEST_BUBBLEWRAP /usr/bin/bwrap \
@@ -53,7 +54,7 @@ grep -Fxq "protected relay manager passed" "$tmp/installed"
 timeout 45s unshare --user --map-auto --map-root-user --net --pid --fork --mount-proc -- \
   /usr/bin/bwrap --die-with-parent --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin \
   --perms 755 --dir /etc --ro-bind /etc/ld.so.cache /etc/ld.so.cache --proc /proc --dev /dev --clearenv --tmpfs /tmp --perms 1777 --tmpfs /device-tmp --chdir /tmp --cap-add CAP_SETUID --cap-add CAP_SETGID \
-  --ro-bind "$tmp/passwd" /etc/passwd --ro-bind "$tmp/relay" /relay --ro-bind "$tmp/device" /device --ro-bind "$unit" /session --ro-bind "$helper" /pam-helper \
+  --ro-bind "$tmp/passwd" /etc/passwd --ro-bind "$tmp/relay" /relay --ro-bind "$tmp/device" /device --ro-bind "$tmp/device-client" /device-client --ro-bind "$unit" /session --ro-bind "$helper" /pam-helper \
   --ro-bind "$cli" /sophia --ro-bind "$agent" /factotum --bind "$tmp/pam" /tmp/pam --ro-bind "$tmp/pam" /etc/pam.d \
   --perms 1777 --tmpfs /session-tmp --ro-bind "$tmp/operator" /operator --ro-bind "$tmp/observe" /observe --ro-bind "$keys" /keys \
   -- /session --ignored --nocapture --test-threads=1 ::service::protected_relay ::remote_login::tests::registered_logins 2>&1 | tee "$tmp/result"

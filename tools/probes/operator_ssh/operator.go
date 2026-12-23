@@ -67,12 +67,8 @@ func binding(r round, c []byte, expires uint64, key, hostHash, sessionID []byte,
 	h.Write(le(r.attempt))
 	h.Write(le(1)) // credential generation
 	h.Write(le(epoch))
-	scope := byte(1) // disposable desktop
-	if desktop && os.Getenv("SOPHIA_TEST_REGISTERED") == "1" {
-		scope = 3 // separate protected registration in the private launcher test
-	}
-	h.Write([]byte{scope, principal})
-	h.Write(le(42)) // principal id
+	h.Write([]byte{1, principal}) // disposable desktop
+	h.Write(le(42))               // principal id
 	h.Write(key)
 	h.Write(le(expires))
 	h.Write([]byte{profile})

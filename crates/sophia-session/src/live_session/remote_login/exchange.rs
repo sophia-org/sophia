@@ -16,7 +16,7 @@ use std::{
 
 enum Request {
     Start(Instant),
-    Sign([u8; 88], Instant),
+    Sign([u8; 105], Instant),
     Verify([u8; 32]),
     Finish(Option<DesktopStreams>),
 }
@@ -84,12 +84,24 @@ impl Exchange {
         nonce: &[u8; 32],
         end: Instant,
     ) -> io::Result<()> {
-        let mut packet = [0; 88];
-        packet[..32].copy_from_slice(&s.seat);
-        packet[32..40].copy_from_slice(&s.session.to_le_bytes());
-        packet[40..48].copy_from_slice(&s.policy.commands.generation.to_le_bytes());
-        // Inspection is always absent.
-        packet[56..].copy_from_slice(nonce);
+        // The device supplies its own identity, host pin and scope. Only
+        // freshness fields can differ between logins of this registration.
+        let mut packet = [0; 105];
+        packet[..8].copy_from_slice(b"SOPHRC02");
+        packet[8] = match s.purpose {
+            Purpose::Enroll => b'E',
+            Purpose::Admit => b'A',
+        };
+        packet[9..41].copy_from_slice(&s.seat);
+        for (dst, value) in packet[41..73].chunks_exact_mut(8).zip([
+            s.session,
+            s.policy.commands.generation,
+            s.attempt,
+            s.lock_epoch,
+        ]) {
+            dst.copy_from_slice(&value.to_le_bytes());
+        }
+        packet[73..].copy_from_slice(nonce);
         self.send(Request::Sign(packet, end))
     }
 
@@ -198,6 +210,11 @@ fn exchange(
     }
     wire.write_all(&[1])?;
     if purpose == Purpose::Enroll {
+        let mut receipt = [0];
+        wire.read_exact(&mut receipt)?;
+        if receipt != *b"E" {
+            return Err(refused());
+        }
         reply(Response::Enrolled)?;
     }
     Ok(())
