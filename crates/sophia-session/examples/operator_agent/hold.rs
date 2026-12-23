@@ -1,5 +1,5 @@
-//! Hold one fixed input until told to queue the next record, then prove that
-//! the ended grant returns no result. A second grant sends a different pair.
+//! Hold one grant until told to queue the next record or command, then prove
+//! that the ended grant returns no result. A second grant acts once.
 use super::*;
 
 fn record(kind: u8, pressed: u8, code: u32, (x, y): (i32, i32)) -> [u8; 16] {
@@ -36,37 +36,75 @@ fn cut(file: &mut File, next: &[u8; 16]) -> Option<()> {
     }
 }
 
-/// True when the owner will review another grant for this process.
-pub(in super::super) fn run(wire: &mut UnixStream, first: bool) -> io::Result<bool> {
-    let key = |code, pressed| record(1, pressed, code, (0, 0));
-    let (held, next) = match std::env::var("TRIAL_HOLD").as_deref() {
-        Ok("key") => (vec![key(30, 1)], key(30, 0)),
-        Ok("drag") => (
-            vec![key(30, 1), key(30, 0), record(2, 1, 272, (12, 34))],
-            record(3, 0, 0, (-1, 0)),
-        ),
-        _ => return Err(invalid()),
-    };
-    let stream = agent_io::try_receive_stream(wire, b'I')?;
-    let mut file = File::open(
-        stream.try_clone()?,
-        &[b"inject", b"0000000000000001", b"input"],
-        2,
-    )
-    .ok_or_else(invalid)?;
-    if first {
-        apply(&mut file, &held).ok_or_else(invalid)?;
-        wire.write_all(&[3])?;
-        let mut go = [0];
-        wire.read_exact(&mut go)?;
-        if go != [4] {
-            return Err(invalid());
-        }
-        cut(&mut file, &next).ok_or_else(invalid)?;
-    } else {
-        apply(&mut file, &[key(31, 1), key(31, 0)]).ok_or_else(invalid)?;
+/// The caller has seen the hold and the owner knows how it will end.
+fn held(wire: &mut UnixStream) -> io::Result<()> {
+    wire.write_all(&[3])?;
+    let mut go = [0];
+    wire.read_exact(&mut go)?;
+    if go != [4] {
+        return Err(invalid());
     }
-    drop(file);
+    Ok(())
+}
+
+fn input(wire: &mut UnixStream, stream: UnixStream, drag: bool, first: bool) -> io::Result<()> {
+    let key = |code, pressed| record(1, pressed, code, (0, 0));
+    let path: [&[u8]; 3] = [b"inject", b"0000000000000001", b"input"];
+    let mut file = File::open(stream, &path, 2).ok_or_else(invalid)?;
+    if !first {
+        return apply(&mut file, &[key(31, 1), key(31, 0)]).ok_or_else(invalid);
+    }
+    let next = if drag {
+        let press = record(2, 1, 272, (12, 34));
+        apply(&mut file, &[key(30, 1), key(30, 0), press]).ok_or_else(invalid)?;
+        record(3, 0, 0, (-1, 0))
+    } else {
+        apply(&mut file, &[key(30, 1)]).ok_or_else(invalid)?;
+        key(30, 0)
+    };
+    held(wire)?;
+    cut(&mut file, &next).ok_or_else(invalid)
+}
+
+/// The first command must never commit. The second grant's must.
+fn invoke(
+    wire: &mut UnixStream,
+    stream: UnixStream,
+    grant: &ControlCatalog,
+    first: bool,
+) -> io::Result<()> {
+    let mut client = AdminClient::over(stream).map_err(|_| invalid())?;
+    if !first {
+        return command(&mut client, grant, Some(0))
+            .map(|_| ())
+            .ok_or_else(invalid);
+    }
+    command(&mut client, grant, None).ok_or_else(invalid)?;
+    held(wire)?;
+    let pending = client.invoke(grant.commands[0].clone());
+    if pending.is_ok_and(|(_, outcome, _)| outcome != ControlOutcome::Denied)
+        || client.commands().is_ok()
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// True when the owner will review another grant for this process.
+pub(in super::super) fn run(
+    wire: &mut UnixStream,
+    grant: &ControlCatalog,
+    first: bool,
+) -> io::Result<bool> {
+    let kind = std::env::var("TRIAL_HOLD").map_err(|_| invalid())?;
+    let tag = if kind == "command" { b'C' } else { b'I' };
+    let stream = agent_io::try_receive_stream(wire, tag)?;
+    let copy = stream.try_clone()?;
+    match kind.as_str() {
+        "command" => invoke(wire, copy, grant, first)?,
+        "key" | "drag" => input(wire, copy, kind == "drag", first)?,
+        _ => return Err(invalid()),
+    }
     stop_barrier(wire)?;
     require_closed(&stream);
     if first {

@@ -1,4 +1,4 @@
-//! One input held under a live grant until the caller names how it ends.
+//! One input or command grant held open until the caller names how it ends.
 //! The driver never supplies the cause. Records are fixed by the fixture.
 use super::super::*;
 use super::Windows;
@@ -48,7 +48,9 @@ pub(in super::super) fn requested() -> String {
 }
 
 pub(in super::super) struct Hold {
-    drag: bool,
+    name: &'static str,
+    applied: u64,
+    commands: u8,
     cause: Option<Cause>,
     cut: bool,
     lock: bool,
@@ -58,15 +60,19 @@ pub(in super::super) struct Hold {
 
 impl Hold {
     pub(in super::super) fn from_trial(bridge: &str) -> TrialResult<Option<Self>> {
-        let drag = match (bridge, requested().as_str()) {
-            ("hold", "key") => false,
-            ("hold", "drag") => true,
+        let (name, applied) = match (bridge, requested().as_str()) {
+            ("hold", "key") => ("key", 1),
+            ("hold", "drag") => ("drag", 3),
+            // Nothing is applied. The first command is queued after the choice.
+            ("invoke", "command") => ("command", 0),
             ("hold", _) => return Err("unknown hold".into()),
             (_, "") => return Ok(None),
             _ => return Err("a hold needs its own trial".into()),
         };
         Ok(Some(Self {
-            drag,
+            name,
+            applied,
+            commands: 0,
             cause: None,
             cut: false,
             lock: false,
@@ -76,15 +82,16 @@ impl Hold {
     }
 
     pub(in super::super) fn application(&self) -> &'static str {
-        if self.drag {
+        if self.name == "drag" {
             "--session-app=terminal=/windows-hold-drag"
         } else {
             "--session-app=terminal=/windows-hold-key"
         }
     }
 
-    fn held(&self) -> (&'static str, u64) {
-        if self.drag { ("drag", 3) } else { ("key", 1) }
+    fn ended(&mut self, cause: Cause) {
+        self.cut = true;
+        self.lock = cause == Cause::Lock;
     }
 
     pub(in super::super) fn take_lock(&mut self) -> bool {
@@ -112,38 +119,6 @@ impl Windows {
         !self.revoked && self.service.pending() && self.stop_after == Some(applied)
     }
 
-    fn cut(&mut self, seat: &mut AuthenticatedSeat, cause: Cause) -> TrialResult {
-        match cause {
-            Cause::Pause => {
-                let mut held = Default::default();
-                let mut events = vec![pause(256, true)];
-                preempt_operator(Some(seat), &mut held, &mut events);
-                require(events.is_empty() && held.len() == 1, "Pause escaped")?;
-                events.push(pause(256, false));
-                preempt_operator(None, &mut held, &mut events);
-                require(
-                    events.is_empty() && held.is_empty(),
-                    "Pause release escaped",
-                )?;
-            }
-            Cause::Motion => {
-                let motion = frame::supplied_motion();
-                let mut events = vec![motion.clone()];
-                preempt_operator(Some(seat), &mut Default::default(), &mut events);
-                require(events == [motion], "local motion swallowed")?;
-            }
-            Cause::Revoke => seat.remove(PRINCIPAL),
-            // Session takes the seat on its next pass.
-            Cause::Lock => (),
-        }
-        require(
-            seat.needs_notice() == (cause == Cause::Lock),
-            "cause did not end the grant",
-        )?;
-        self.revoked = true;
-        Ok(())
-    }
-
     fn settle(&mut self, applied: u64) -> TrialResult {
         require(!self.service.pending(), "input survived the grant")?;
         self.delivered(applied)?;
@@ -154,34 +129,85 @@ impl Windows {
     }
 }
 
+/// Supplied local events, removal or a request for Session's own lock.
+fn end_grant(seat: &mut AuthenticatedSeat, cause: Cause) -> TrialResult {
+    match cause {
+        Cause::Pause => {
+            let mut held = Default::default();
+            let mut events = vec![pause(256, true)];
+            preempt_operator(Some(seat), &mut held, &mut events);
+            require(events.is_empty() && held.len() == 1, "Pause escaped")?;
+            events.push(pause(256, false));
+            preempt_operator(None, &mut held, &mut events);
+            require(
+                events.is_empty() && held.is_empty(),
+                "Pause release escaped",
+            )?;
+        }
+        Cause::Motion => {
+            let motion = frame::supplied_motion();
+            let mut events = vec![motion.clone()];
+            preempt_operator(Some(seat), &mut Default::default(), &mut events);
+            require(events == [motion], "local motion swallowed")?;
+        }
+        Cause::Revoke => seat.remove(PRINCIPAL),
+        // Session takes the seat on its next pass.
+        Cause::Lock => (),
+    }
+    require(
+        seat.needs_notice() == (cause == Cause::Lock),
+        "cause did not end the grant",
+    )?;
+    Ok(())
+}
+
 impl Trial {
+    /// Cut after the owner queues the command and before the WM can see it.
+    pub(in super::super) fn hold_command(&mut self, seat: &mut AuthenticatedSeat) -> TrialResult {
+        let hold = self.hold.as_mut().ok_or("missing hold")?;
+        let cause = hold.cause.ok_or("command before the choice")?;
+        if hold.renewed {
+            hold.commands += 1;
+            return Ok(());
+        }
+        require(seat.needs_notice() && !hold.cut, "command without a grant")?;
+        end_grant(seat, cause)?;
+        hold.ended(cause);
+        Ok(())
+    }
+
     pub(in super::super) fn hold_turn(
         &mut self,
         seat: &mut AuthenticatedSeat,
         scene: Option<DriverScene<'_>>,
     ) -> TrialResult {
-        let (Some(hold), Some(windows)) = (&mut self.hold, &mut self.windows) else {
-            return Ok(());
-        };
+        let hold = self.hold.as_mut().ok_or("missing hold")?;
         if self.phase == Phase::Active {
             require(console_connected(&self.console), "operator console closed")?;
             match self.replies.try_recv() {
                 Ok(Reply::Held) => {
-                    let (held, applied) = hold.held();
-                    windows.outstanding(seat, applied)?;
+                    match &self.windows {
+                        Some(windows) => windows.outstanding(seat, hold.applied)?,
+                        None => require(seat.needs_notice(), "no live grant")?,
+                    }
                     eprintln!(
-                        "operator_trial hold=outstanding grant=1 held={held} applied={applied}"
+                        "operator_trial hold=outstanding grant=1 held={} applied={}",
+                        hold.name, hold.applied
                     );
                     self.events.try_send(Event::Held)?;
                 }
                 Ok(Reply::Cut(cause)) => {
                     require(hold.cause.replace(cause).is_none(), "second hold cause")?;
+                    self.events.try_send(Event::Held)?;
                 }
                 Ok(Reply::Stop) => return self.hold_stopped(seat),
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),
                 _ => return Err("operator disconnected".into()),
             }
         }
+        let Some(windows) = &mut self.windows else {
+            return Ok(());
+        };
         if hold.cut && hold.cause == Some(Cause::Lock) {
             // A locked seat has no driver scene. Only retirement can proceed.
             require(
@@ -193,28 +219,39 @@ impl Trial {
         }
         windows.turn(scene, seat, false, None, &self.change_request, &self.events)?;
         if let Some(cause) = hold.cause.filter(|_| !hold.cut && windows.blocked()) {
-            windows.cut(seat, cause)?;
-            hold.cut = true;
-            hold.lock = cause == Cause::Lock;
+            end_grant(seat, cause)?;
+            windows.revoked = true;
+            hold.ended(cause);
         }
         Ok(())
     }
 
     fn hold_stopped(&mut self, seat: &mut AuthenticatedSeat) -> TrialResult {
         let hold = self.hold.as_mut().ok_or("missing hold")?;
-        let windows = self.windows.as_mut().ok_or("missing window")?;
+        let windows = self.windows.as_mut();
         let cause = hold.cause.ok_or("grant ended without a cause")?;
         let again = if hold.renewed {
             require(seat.stop_current(), "second grant ended early")?;
-            windows.settle(2)?;
-            eprintln!("operator_trial hold=renewed grant=2 applied=2");
+            let applied = if let Some(windows) = windows {
+                windows.settle(2)?;
+                2
+            } else {
+                require(hold.commands == 1, "second command not queued once")?;
+                1
+            };
+            eprintln!("operator_trial hold=renewed grant=2 applied={applied}");
             false
         } else {
-            let (held, applied) = hold.held();
             require(hold.cut && !seat.needs_notice(), "hold was not cut")?;
-            windows.settle(applied)?;
+            if let Some(windows) = windows {
+                windows.settle(hold.applied)?;
+            } else {
+                seat.command_budget = Some(1);
+            }
             eprintln!(
-                "operator_trial hold=ended grant=1 held={held} applied={applied} cause={} pending=grant_ended",
+                "operator_trial hold=ended grant=1 held={} applied={} cause={} pending=grant_ended",
+                hold.name,
+                hold.applied,
                 cause.name()
             );
             cause.renews()
@@ -273,22 +310,27 @@ impl Trial {
             "unexpected grant or lock",
         )?;
         let (worker, key) = self.agent.as_ref().ok_or("missing agent")?;
-        let window = self
-            .windows
-            .as_ref()
-            .and_then(Windows::scope)
-            .ok_or("missing window")?;
+        let admit = match self.windows.as_ref().and_then(Windows::scope) {
+            Some(window) => Request::Drive {
+                principal: PRINCIPAL,
+                lease_ms: 10_000,
+                window,
+            },
+            None => request(PRINCIPAL),
+        };
         let fresh = ssh_key::private::Ed25519Keypair::from_seed(&[44; 32])
             .public
             .0;
         require(fresh != *key, "replacement key is not fresh")?;
         let enroll = |principal, key| {
             let mut commands = catalog.clone();
-            commands.commands.clear();
+            commands
+                .commands
+                .retain(|c| c.owner == ControlOwner::Policy && self.scope.contains(&c.name));
             Request::Enroll(policy(
                 principal,
                 None,
-                Some(WindowAccess::Input),
+                self.window_access,
                 key,
                 commands,
                 0,
@@ -296,11 +338,7 @@ impl Trial {
             ))
         };
         for attempt in [
-            Request::Drive {
-                principal: PRINCIPAL,
-                lease_ms: 10_000,
-                window,
-            },
+            admit,
             enroll(PRINCIPAL, *key),
             enroll(PRINCIPAL, fresh),
             enroll(Principal::ConfinedAgent(NonZeroU64::new(45).unwrap()), *key),
@@ -355,6 +393,7 @@ pub(in super::super) fn serve(
             removed = cause == Cause::Revoke;
             // The owner learns the cause before the agent can queue its record.
             replies.send(Reply::Cut(cause))?;
+            require(matches!(next()?, Event::Held), "choice not recorded")?;
             wire.write_all(&[4])?;
         } else {
             again = false;
@@ -377,6 +416,11 @@ pub(in super::super) fn serve(
     }
     require(!again, "hold did not finish")?;
     wait_success(*supervisor)?;
+    if requested() == "command" {
+        // The focus witness must still see one place after the quiet period.
+        std::thread::sleep(QUIET);
+        std::fs::write("/tmp/end-focus", [])?;
+    }
     eprintln!("operator_trial stop=pass");
     Ok(())
 }

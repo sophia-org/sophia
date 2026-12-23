@@ -171,6 +171,12 @@ struct Trial {
 
 impl OperatorHost for Trial {
     fn command_queued(&mut self, seat: &mut AuthenticatedSeat) {
+        if self.hold.is_some() {
+            if let Err(error) = self.hold_command(seat) {
+                self.failed(seat, error);
+            }
+            return;
+        }
         if let Some(writer) = self.writer.as_mut().filter(|w| w.next.is_none()) {
             writer.queued += 1;
             // Repeat Writer's first successful action, this time revoking before dispatch.
@@ -194,7 +200,11 @@ impl OperatorHost for Trial {
     fn disposable_complete(&self) -> bool {
         self.phase == Phase::Stopped
             && (self.clients.is_some()
-                || self.hold.as_ref().is_some_and(hold::Hold::quiet)
+                || self.hold.as_ref().is_some_and(|hold| {
+                    hold.quiet()
+                        && (self.window_access.is_some()
+                            || std::path::Path::new("/tmp/workload-done").is_file())
+                })
                 || (matches!(self.bridge.as_str(), "browse" | "control")
                     && std::path::Path::new("/tmp/workload-done").is_file()))
     }

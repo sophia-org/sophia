@@ -72,6 +72,23 @@ class Verdict(unittest.TestCase):
             self.assertFalse(passed("\n".join(bad), "key", "pause"))
         self.assertFalse(passed("", "key", None))
 
+    def test_a_command_moves_focus_only_under_the_second_grant(self):
+        for cause in CAUSES:
+            hold = Hold("command", "focus-next")
+            hold.cause = cause
+            log = "\n".join(line for part in expected("command", cause) for line in part)
+            good = ["A", "B", "A"] if cause in RENEWS else ["A", "B"]
+            self.assertEqual(hold.verified(log, good)["released"], 0)
+            for focus in (["A", "B"], ["A", "B", "A"], ["A", "B", "A", "B"]):
+                if focus != good:
+                    with self.assertRaises(ValueError):
+                        hold.verified(log, focus)
+
+    def test_only_a_command_hold_names_a_command(self):
+        for options in (("command",), ("key", "focus-next"), ("pointer",)):
+            with self.assertRaises(ValueError):
+                Hold(*options)
+
     def test_result_needs_the_expected_focus(self):
         hold = Hold("drag")
         hold.cause = "revoke"

@@ -185,7 +185,8 @@ fn authenticate(
     let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
     let mut original = None;
     let interactive = matches!(bridge, "control" | "browse");
-    let grants = if interactive || application || bridge == "hold" {
+    let holding = std::env::var("TRIAL_HOLD").is_ok_and(|hold| !hold.is_empty());
+    let grants = if interactive || application || holding {
         let limit = std::env::var("BRIDGE_GRANTS")
             .unwrap()
             .parse::<u64>()
@@ -323,13 +324,13 @@ fn authenticate(
         wire.write_all(&(proof.len() as u32).to_le_bytes())?;
         wire.write_all(&proof)?;
         if purpose == Purpose::Admit && !bridge.is_empty() {
-            if bridge == "hold" {
-                if !bridge::hold::run(wire, attempt == credential + 1)? {
+            let grant = &statement.policy.commands;
+            if holding {
+                if !bridge::hold::run(wire, grant, attempt == credential + 1)? {
                     return Ok(());
                 }
                 continue;
             }
-            let grant = &statement.policy.commands;
             if application {
                 bridge::run(bridge, wire, grant, inspection)?;
                 admitted += 1;
