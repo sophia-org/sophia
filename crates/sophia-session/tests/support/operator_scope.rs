@@ -110,6 +110,8 @@ fn scope_child() {
         (scope(8, 9, Desktop::Personal), "personal-8-9"),
         (scope(7, 10, Desktop::Personal), "personal-7-10"),
         (scope(7, 9, Desktop::Disposable), "disposable-7-9"),
+        #[cfg(feature = "remote-login")]
+        (scope(7, 9, Desktop::RemoteOnly), "remote-7-9"),
     ] {
         refused(other);
         rename("personal-7-9", name);
@@ -190,6 +192,41 @@ fn scope_child() {
             .eq(committed)
     );
 
+    #[cfg(feature = "remote-login")]
+    {
+        let remote = scope(7, 9, Desktop::RemoteOnly);
+        let (custody, file) = remote.create(&policies, &receipts).unwrap();
+        let seat =
+            AuthenticatedSeat::open_checkpoint(Desktop::RemoteOnly, &f.coordinator, file, None)
+                .unwrap();
+        let digest = seat.close_checkpoint().unwrap();
+        custody.commit(digest).unwrap();
+        let (custody, file) = remote.resume(&policies, &receipts).unwrap();
+        assert_eq!(custody.expected(), Some(digest));
+        for wrong in [Desktop::Personal, Desktop::Disposable] {
+            assert!(
+                AuthenticatedSeat::open_checkpoint(
+                    wrong,
+                    &f.coordinator,
+                    File::options()
+                        .read(true)
+                        .write(true)
+                        .open("policies/remote-7-9/policy")
+                        .unwrap(),
+                    Some(digest)
+                )
+                .is_err()
+            );
+        }
+        let seat = AuthenticatedSeat::open_checkpoint(
+            Desktop::RemoteOnly,
+            &f.coordinator,
+            file,
+            Some(digest),
+        )
+        .unwrap();
+        custody.commit(seat.close_checkpoint().unwrap()).unwrap();
+    }
     // After every refusal the original is still recoverable, once.
     let (owner, _file) = mine.resume(&policies, &receipts).unwrap();
     assert_eq!(owner.expected(), Some(digest));

@@ -17,6 +17,11 @@ path = "src/bin/assistant_login.rs"
 required-features = ["assistant-login"]
 
 [[bin]]
+name = "sophia-remote-login"
+path = "src/bin/remote_login.rs"
+required-features = ["remote-login"]
+
+[[bin]]
 name = "sophia-assistant-signer"
 path = "src/bin/assistant_signer.rs"
 required-features = ["assistant-signer"]
@@ -106,7 +111,7 @@ sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features 
 
 [features]
 assistant-login = ["native-session"]
-remote-login = ["native-session"]
+remote-login = ["native-session", "dep:zeroize"]
 assistant-signer = ["native-session", "dep:ssh-key", "dep:zeroize"]
 operator-trial = ["assistant-signer", "sophia-backend-live/test-support"]
 portal-transport = ["observer-transport", "sophia-portal/portal-transport"]

@@ -2,13 +2,19 @@ pub(crate) fn run_persistent_xterm_session(
     args: &[String],
     stage: &mut crate::diagnostics::SessionRunStage,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    run_session(args, stage, None, LiveMetadataBroker::start)
+    run_session(args, stage, SessionEntry::Local(None), LiveMetadataBroker::start)
+}
+
+enum SessionEntry {
+    Local(Option<Box<dyn OperatorHost>>),
+    #[cfg(feature = "remote-login")]
+    Remote(Box<crate::operator::RemoteStartup>),
 }
 
 fn run_session(
     args: &[String],
     stage: &mut crate::diagnostics::SessionRunStage,
-    operator_host: Option<Box<dyn OperatorHost>>,
+    entry: SessionEntry,
     start_broker: impl FnOnce(&std::path::Path) -> Result<LiveMetadataBroker, Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Some(startup::Prepared {
@@ -18,10 +24,13 @@ fn run_session(
     else {
         return Ok(());
     };
-    if let Some(host) = &operator_host {
-        host.validate(&config)?;
+    match &entry {
+        SessionEntry::Local(None) => (),
+        SessionEntry::Local(Some(host)) => host.validate(&config)?,
+        #[cfg(feature = "remote-login")]
+        SessionEntry::Remote(startup) => remote_login::validate(startup, &config)?,
     }
-    let personal_login = (operator_host.is_some() && config.native_scanout)
+    let personal_login = (!matches!(entry, SessionEntry::Local(None)) && config.native_scanout)
         .then(|| login::personal(&config)).transpose()?;
     record_loaded_session_profiles(&config)?;
     let prepared_public_launch = LiveWmSession::prepare_public_launch(&mut config)?;
@@ -161,7 +170,7 @@ fn run_session(
     };
     // Keep the enrolled Assistant immediately after primary X. Optional
     // roles must not change its launch registration across logins.
-    let assistant_namespace = (operator_host.is_some() && config.native_scanout)
+    let assistant_namespace = (matches!(entry, SessionEntry::Local(Some(_))) && config.native_scanout)
         .then(private_namespace).transpose()?;
     let mut group_listeners = Vec::new();
     let group_layout = socket_directories::SocketDirectoryLayout::prepare(display_number)?;
@@ -193,18 +202,28 @@ fn run_session(
             launches: &mut authenticated_launches, namespace: wm_namespace,
             wake: &owner_wake, registration: None,
         })?;
-    if let Some(mut host) = operator_host {
-        let namespace = match assistant_namespace {
-            Some(id) => id,
-            None => namespace_registry.lock()
-                .map_err(|_| "Sophia namespace registry lock was poisoned")?
-                .create_namespace(NamespaceProfile::Confined, host.namespace_capabilities()).id,
-        };
-        scripting.operator = Some(host.connect(
-            &mut authenticated_launches, namespace, &namespace_registry,
-            owner_wake.notifier(), &config.bubblewrap,
-        )?);
-        scripting.operator_host = Some(host);
+    match entry {
+        SessionEntry::Local(None) => (),
+        SessionEntry::Local(Some(mut host)) => {
+            let namespace = match assistant_namespace {
+                Some(id) => id,
+                None => namespace_registry.lock()
+                    .map_err(|_| "Sophia namespace registry lock was poisoned")?
+                    .create_namespace(NamespaceProfile::Confined, host.namespace_capabilities()).id,
+            };
+            scripting.operator = Some(host.connect(
+                &mut authenticated_launches, namespace, &namespace_registry,
+                owner_wake.notifier(), &config.bubblewrap,
+            )?);
+            scripting.operator_host = Some(host);
+        }
+        #[cfg(feature = "remote-login")]
+        SessionEntry::Remote(startup) => {
+            scripting.remote = Some(remote_login::Owner::new(
+                *startup, &authenticated_launches, config.factotum.as_ref().ok_or("missing lock service")?,
+                owner_wake.notifier(),
+            )?);
+        }
     }
     let mut output_authority_capabilities = None;
     let mut startup_output_activation = None;
@@ -242,6 +261,14 @@ fn run_session(
             &poller.device_inventory(),
             |node| poller.owner_keyboards(node),
         ).map_err(|_| "personal operator review requires a trusted display and keyboard")?;
+    }
+    #[cfg(feature = "remote-login")]
+    if let Some(owner) = &mut scripting.remote {
+        let Some(SessionPhysicalInput::Threaded(poller)) = physical_input.as_ref() else {
+            return Err("remote review requires a physical keyboard".into());
+        };
+        owner.select_keyboard(device_map.seat, &poller.device_inventory(),
+            |node| poller.owner_keyboards(node))?;
     }
     if let Some(physical_input) = physical_input.as_ref() {
         let open_usec = opening.elapsed().as_micros();
@@ -416,6 +443,10 @@ fn run_session(
     .with_present_clock_admission(owner_wake.notifier());
     // Control receipts, metadata candidates and lease updates ring the owner.
     broker.set_owner_wake(owner_wake.notifier());
+    #[cfg(feature = "remote-login")]
+    if let Some(owner) = &mut scripting.remote {
+        owner.attach(broker.offscreen_windows());
+    }
     #[cfg(feature = "operator-trial")]
     if let Some(host) = scripting.operator_host.as_mut() {
         host.attach_x(&broker);
@@ -877,6 +908,13 @@ fn run_session(
         session_error.is_none(),
         &mut outer_cleanup_failures,
     );
+    #[cfg(feature = "remote-login")]
+    if session_error.is_none() && outer_cleanup_failures.is_empty()
+        && let Some(owner) = scripting.remote.take()
+        && let Err(error) = owner.finish()
+    {
+        outer_cleanup_failures.push(format!("remote checkpoint failed: {error}"));
+    }
     if session_error.is_none() && outer_cleanup_failures.is_empty()
         && let Some(seat) = scripting.operator.take()
         && let Err(error) = seat.finish_session()

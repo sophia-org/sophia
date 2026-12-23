@@ -337,6 +337,19 @@ fn a_scene_that_is_not_whole_yields_no_frame() {
     desk.runtime.presentation_order.pop();
     let after = desk.compose(&mut offscreen).unwrap();
     assert!(after.projection.epoch > before.projection.epoch);
+
+    // An overlay can arrive without an application production cycle.
+    desk.runtime
+        .check_locked_offscreen_on(&desk.target, &mut offscreen)
+        .unwrap();
+    desk.runtime.policy_presentation = Some(published(1, vec![], vec![], vec![]));
+    assert!(matches!(
+        desk.runtime
+            .check_locked_offscreen_on(&desk.target, &mut offscreen),
+        Err(LiveLockedOffscreenRefusal::Unavailable(_))
+    ));
+    desk.runtime.policy_presentation = None;
+    assert!(desk.compose(&mut offscreen).unwrap().projection.epoch > after.projection.epoch);
 }
 
 #[test]
@@ -370,7 +383,13 @@ fn only_the_authorized_receipt_on_the_same_cover_starts_or_continues() {
             },
         ]
     });
-    assert!(Locked::new(&pair[0]).begin().is_none(), "one output only");
+    assert_eq!(
+        desk.runtime.locked_offscreen_output().unwrap().0,
+        desk.output
+    );
+    let mut two = Locked::new(&pair[0]);
+    assert!(two.runtime.locked_offscreen_output().is_none());
+    assert!(two.begin().is_none(), "one output only");
 
     type Change = fn(&mut Locked);
     let changes: [Change; 8] = [
@@ -412,6 +431,14 @@ fn only_the_authorized_receipt_on_the_same_cover_starts_or_continues() {
         let mut offscreen = desk.begin().unwrap();
         assert!(desk.compose(&mut offscreen).is_ok());
         change(&mut desk);
+        assert!(
+            matches!(
+                desk.runtime
+                    .check_locked_offscreen_on(&desk.target, &mut offscreen),
+                Err(LiveLockedOffscreenRefusal::Ended)
+            ),
+            "cached change {index}"
+        );
         let result = desk.compose(&mut offscreen);
         assert_eq!(refusal(result), "ended", "change {index}");
     }

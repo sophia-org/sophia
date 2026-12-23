@@ -3103,6 +3103,70 @@ The [results](notes/investigations/azjz85bz-private-operator-command-and-inspect
 cover process separation, proof, refusal and stream handling. The
 production account, human decision and physical lock remain open.
 
+### Private remote login
+
+The optional `remote-login` feature builds a [launcher](../crates/sophia-session/src/operator/admission/checkpoint/remote_login.rs)
+and a matching `sophia` executable. The launcher runs the protected
+sibling as Session so the metadata broker and GPU helpers can use the
+same executable. Neither the default build nor `assistant-login` selects
+this feature. There is no installed manager, login choice or network
+listener for this entry. Leave it disabled. The disposable desktop and
+the personal Assistant do not acquire remote authority.
+
+A protected manager must supply an authenticated login, one connection
+and an operation on an inherited Unix packet socket. It sends two
+records with the same purpose byte, `E` for enrollment or `A` for admission.
+
+| Record | Attached descriptors in order |
+| --- | --- |
+| `SOPHRM01` | Version 1 login profile, policy directory, receipt directory, selected keyboard directory |
+| `SOPHRT01` | Protected relay profile, host key file, connected Unix stream |
+
+The manager supplies the login account, device, expiry and lease.
+The launcher checks the login binding, retains the receipt and starts
+the relay under a separate identity on demand. Reserve that account
+for the relay. It handles the remote PAM answer. Keep the SSH host
+key out of Session, the application and the device. Use a dedicated
+`RemoteOnly` checkpoint. Neither a personal nor a disposable checkpoint
+can be used here. An interrupted checkpoint stays unavailable.
+
+1. **Enroll once.** Verify the device signature and require a fresh F12
+   hold on the selected nonvirtual keyboard after every head presents
+   the enrollment. This login cannot issue a desktop grant.
+2. **Review on a later login.** Match the restored record exactly.
+   The policy has no commands. Only the new proof uses the new WM
+   catalog generation. Confirm the visible review with another F12
+   hold of one to five seconds. Use the ordinary lock shortcut. The
+   next lock, all-head coverage, applied input epoch and relay handoff
+   must be ready within 30 seconds of confirmation. Releasing the keys
+   used to lock can finish that shortcut. New local input takes priority.
+3. **Verify behind the cover.** Require a fresh device proof and a
+   separate Factotum process for `sophia-remote`. The local
+   `sophia-lock` service alone can unlock. The activity line must be
+   visible before input and frame streams open. The native entry
+   supports one human with both streams and no delegated agent.
+
+The [native owner](../crates/sophia-session/src/live_session/remote_login.rs)
+requires a WM, native scanout, a physical keyboard, the built-in cover
+without a lock provider and one logical output at the origin. Mirrored
+heads must all be covered. Start with at least one CPU-backed X window
+in the primary confined group. Every committed window must appear in
+the current layout. An empty desktop, another group, a hidden window
+on another workspace or a change to the pinned window set ends the
+view. An incomplete picture,
+including a window with only a GPU buffer, cannot supply a new frame
+or accept input. Local input, withdrawal, a changed seat or loss of
+coverage ends access. Outstanding key and button releases still drain.
+An output epoch change before the first settled review has no authority
+to revoke.
+
+The [isolated check](../crates/sophia-session/tests/support/operator_remote_manager.rs)
+uses a substitute login and supplied keyboard, lock and display events.
+It tests registration across logins, interruption before the admission
+transport, and both 9P clients through the protected workers. It does
+not establish login-manager integration, real human verification,
+physical privacy or hardware takeover.
+
 ### Why use SSH keys
 
 [Nostr](https://github.com/nostr-protocol/nips/blob/master/01.md) also
@@ -3141,14 +3205,10 @@ desktop identity to a public account.
 ### Remote verification while locked
 
 The [remote owner](../crates/sophia-session/src/operator/admission/remote.rs)
-requires a disposable seat. The installed trial uses `operator-trial`.
-The separate `remote-login` feature builds the library and protected
-relay handoff without the trial. Neither the default build nor
-`assistant-login` selects it. Ordinary admission still rejects every
-request while locked. The launcher owns
-the PAM account and a fresh private connection to a separate Factotum.
-The relay cannot choose the account, PAM service, permissions or lease.
-No listener or login path starts this trial.
+accepts a disposable seat in the `operator-trial` rehearsal or the
+dedicated registration in the [private remote login](#private-remote-login).
+Ordinary admission still rejects every request while locked. The
+relay cannot choose the account, PAM service, permissions or lease.
 
 The separate [QEMU lock check](validation.md#session-lock-in-qemu)
 uses the native display path on two virtual outputs. It verifies
@@ -3166,7 +3226,8 @@ or privacy on physical displays.
    within 30 seconds using continuous coverage of that installation.
    Drop the review on refusal. The approval is memory-only and single use,
    including on a failed entry. Drop it on withdrawal or local takeover.
-2. Wait for the next fully locked epoch with no local attempt. Require
+2. Enter the next fully locked epoch with no local attempt and begin
+   admission within 30 seconds of confirmation. Require
    fresh all-head coverage from the current scanout owner. Use the
    enrolled key and host on a new SSH transport with a watched channel.
    Consume the approval at entry. The monotonic lease starts here and

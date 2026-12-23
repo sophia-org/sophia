@@ -718,6 +718,9 @@ recorded two commands without an intervening withdrawal. In the
 [one-command login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#one-command-login-on-crunch-2026-12-23)
 the owner saw focus move left at logout. The status record went
 from `GrantEnded` to `End`. Physical withdrawal remains unconfirmed.
+The [quiet-window check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#quiet-window-focus-on-crunch-2026-12-23)
+now observes both new frame positions and the focused border without
+a client draw. It cannot establish what the owner saw at that login.
 The [supervised withdrawal check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#supervised-withdrawal-on-crunch-2026-12-23)
 requires fresh approval on restart. Use the qualified disposable
 sessions for agentic development. Keep steps 5–7 open for the
@@ -737,9 +740,12 @@ withdrawal and restart, protected relay, and withdrawal of a
 [lock notice on two virtual outputs](../../validation.md#session-lock-in-qemu).
 Reuse these results for unchanged paths. The next seat check for
 step 5 is [one attended login](#one-attended-assistant-check).
-Step 6 still needs a protected login entry, a real verification
-policy and a remote owner in the native lock loop. Keep remote access
-off. Step 7 still requires physical observations for both entries.
+Step 6 has an opt-in [private login](../../sophia-operator-security.md#private-remote-login)
+and a native lock owner. The [registered relay check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#registered-relay-on-crunch-2026-12-23)
+uses a substitute login and supplied display and input events.
+Keep remote access off. The protected manager, real verification
+policy, integration on a real login and dependent-agent acceptance
+remain open. Step 7 still needs physical observations for both entries.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).
@@ -880,9 +886,12 @@ Only the first two rows belong in the short login. Group the other seat
 checks at release. Require coverage before disclosure and fresh admission
 after loss. Keep each result tied to the path and build it exercised.
 
-Qualify step 6 separately once the protected relay, fresh human
-verification and native lock integration exist. The disposable fixture
-cannot exercise that entry. Verify locked physical heads, offscreen-only
+Qualify step 6 separately once the protected manager and a real
+verification policy are available. Start with one logical output at
+the origin and only CPU-backed windows from the primary confined X
+group, all in the current layout. Leave no windows hidden on other
+workspaces. The isolated checks cannot establish privacy at a seat.
+Verify locked physical heads, offscreen-only
 work by a dependent agent, local takeover, disconnect, expiry and
 revocation. Keep remote control disabled until physical privacy and
 recovery are proven.

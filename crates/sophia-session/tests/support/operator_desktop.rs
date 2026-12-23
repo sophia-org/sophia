@@ -1263,10 +1263,15 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             result.map_err(|e| e.to_string())
         })?;
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
-    let result = run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
-        // Only the normal CLI handles the metadata broker entry.
-        LiveMetadataBroker::start_executable(std::path::Path::new("/build/sophia"), bubblewrap)
-    });
+    let result = run_session(
+        &args,
+        &mut stage,
+        SessionEntry::Local(Some(Box::new(trial))),
+        |bubblewrap| {
+            // Only the normal CLI handles the metadata broker entry.
+            LiveMetadataBroker::start_executable(std::path::Path::new("/build/sophia"), bubblewrap)
+        },
+    );
     let outcome = worker.join().map_err(|_| "operator worker failed")?;
     result?;
     let end = stopped.try_recv();

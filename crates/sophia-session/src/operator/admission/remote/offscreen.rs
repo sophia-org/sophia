@@ -1,4 +1,4 @@
-//! The remote holder and the only owner of its disposable desktop streams.
+//! The remote holder and the only owner of its offscreen desktop streams.
 //! Local lock input and physical scanout never travel through these streams.
 use super::*;
 use sophia_protocol::{DeviceId, SeatId};

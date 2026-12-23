@@ -26,14 +26,13 @@ mod desktop_control;
 mod x_fixture;
 
 #[cfg(feature = "operator-trial")]
-pub(in crate::live_session) fn remote_peers(
+fn start_remote_view(
     remote: &mut op::remote::Offscreen<'_>,
-    streams: Option<&op::DesktopStreams>,
     lock: &SessionLockState,
     display: &TrialDisplay,
-    swap: bool,
-    wire: &mut UnixStream,
-) {
+    generation: u64,
+    input: bool,
+) -> (x_fixture::Fixture, Desktop, op::remote::View) {
     use sophia_renderer_live::{LiveCpuCompositionElementRef, compose_live_cpu_display_list_frame};
     let (app, windows) = x_fixture::Fixture::start(true);
     let desktop = Desktop::with_windows(app.target, app.other);
@@ -56,13 +55,52 @@ pub(in crate::live_session) fn remote_peers(
     )
     .unwrap()
     .frame;
-    let mut view = remote.view(windows.filter(|_| streams.is_some())).unwrap();
+    let mut view = remote.view(windows.filter(|_| input)).unwrap();
     let cover = display.coverage();
     remote
-        .turn(lock, Some(cover), 5, |c| {
+        .turn(lock, Some(cover), generation, |c| {
             view.turn(c, cover.topology, desktop.scene(), Some(&frame))
         })
         .unwrap();
+    (app, desktop, view)
+}
+
+#[cfg(all(feature = "operator-trial", feature = "remote-login"))]
+pub(in crate::live_session) fn registered_view(
+    remote: &mut op::remote::Offscreen<'_>,
+    lock: &SessionLockState,
+    display: &TrialDisplay,
+    generation: u64,
+    end: Instant,
+) {
+    let (app, desktop, mut view) = start_remote_view(remote, lock, display, generation, true);
+    let cover = display.coverage();
+    let mut delivered = 0;
+    while let Ok(reply) = remote.turn(lock, Some(display.coverage()), generation, |c| {
+        view.turn(c, cover.topology, desktop.scene(), None)
+    }) {
+        if let Some((serial, outcome)) = reply {
+            delivered += 1;
+            assert_eq!((serial, outcome), (delivered, Outcome::Applied));
+        }
+        assert!(Instant::now() < end, "lease survived device disconnect");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(delivered, 2);
+    app.verify_keys();
+}
+
+#[cfg(feature = "operator-trial")]
+pub(in crate::live_session) fn remote_peers(
+    remote: &mut op::remote::Offscreen<'_>,
+    streams: Option<&op::DesktopStreams>,
+    lock: &SessionLockState,
+    display: &TrialDisplay,
+    swap: bool,
+    wire: &mut UnixStream,
+) {
+    let (app, desktop, mut view) = start_remote_view(remote, lock, display, 5, streams.is_some());
+    let cover = display.coverage();
     let Some(streams) = streams else {
         use std::io::Read;
         let deadline = Instant::now() + Duration::from_secs(5);

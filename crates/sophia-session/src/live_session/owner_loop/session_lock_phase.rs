@@ -62,8 +62,17 @@ macro_rules! take_seat_for_lock {
                     input_sender.set_synthetic_admitted(false);
                     // Take the seat first: every lease, grab, capture, held
                     // key and chord of the unlocked desktop ends here.
+                    // Only the user's one-use approval for this exact lock
+                    // crosses the transition. No connection exists yet.
+                    #[cfg(feature = "remote-login")]
+                    let armed = scripting.remote.take_if(|o| o.armed());
                     let revoked = advance_application_epoch!()?;
                     session_lock_input_epoch = application_route_leases.control_epoch();
+                    #[cfg(feature = "remote-login")]
+                    if let Some(mut owner) = armed {
+                        owner.lock_started(session_lock_input_epoch);
+                        scripting.remote = Some(owner);
+                    }
                     revoke_floating_pointer_interaction!("session_lock");
                     revoke_chrome_captures!("session_lock");
                     // A pending click or Enter can outlive its capture and the cover.

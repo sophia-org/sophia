@@ -92,7 +92,16 @@ impl Policy {
 
     pub(super) fn eligible(&self, desktop: Desktop) -> bool {
         if self.desktop_access.is_some() {
-            return desktop == Desktop::Disposable
+            let allowed = match desktop {
+                Desktop::Disposable => true,
+                Desktop::Personal => false,
+                #[cfg(feature = "remote-login")]
+                Desktop::RemoteOnly => {
+                    self.desktop_access == Some(DesktopAccess::InputAndFrames)
+                        && matches!(self.principal, Principal::HumanDevice(_))
+                }
+            };
+            return allowed
                 && self.profile == OperatorProfile::Operator
                 && self.consent == AssistantConsent::AskEveryTime
                 && self.commands.commands.is_empty()
@@ -293,6 +302,8 @@ impl Statement {
         hash.update([match self.desktop {
             Desktop::Disposable => 1,
             Desktop::Personal => 2,
+            #[cfg(feature = "remote-login")]
+            Desktop::RemoteOnly => 3,
         }]);
         let p = &self.policy;
         let (kind, id) = match p.principal {

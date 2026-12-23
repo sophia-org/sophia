@@ -29,6 +29,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(feature = "remote-login")]
+    if args.first().is_some_and(|arg| arg == "_remote-session") {
+        use std::{io, os::fd::AsFd};
+        rustix::io::fcntl_setfd(io::stdin(), rustix::io::FdFlags::CLOEXEC)?;
+        return sophia_session::run_remote_session(
+            &args[1..],
+            io::stdin().as_fd().try_clone_to_owned()?,
+        )
+        .map_err(|_| "protected remote Session failed".into());
+    }
     #[cfg(feature = "native-session-base")]
     if args.first().is_some_and(|arg| arg == "_assistant-session") {
         return assistant_session::run(&args[1..])

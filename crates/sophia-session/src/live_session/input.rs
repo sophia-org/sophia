@@ -378,6 +378,10 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     context: PhysicalInputRoutingContext<'_>,
 ) -> Result<PhysicalInputRouteReport, Box<dyn std::error::Error>> {
     let mut events = poller.poll_ready()?;
+    #[cfg(feature = "remote-login")]
+    if let Some(owner) = &mut context.control.remote {
+        owner.preempt(&mut context.control.operator_keys, &mut events);
+    }
     if !events.is_empty() && let Some(proof) = &mut context.control.lock_activity_proof {
         proof.interrupted = true;
     }

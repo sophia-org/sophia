@@ -1,4 +1,4 @@
-//! One remote-only human verification on a disposable locked seat.
+//! One remote-only human verification on a locked seat.
 //! The local unlock path never receives this PAM client's verdict.
 use super::*;
 use crate::session_lock::SessionLockPhase;
@@ -19,6 +19,8 @@ mod offscreen;
 pub use offscreen::Offscreen;
 mod view;
 pub use view::View;
+#[cfg(feature = "remote-login")]
+pub(crate) mod registered;
 
 /// Fresh owner observations, never a cached coverage log or a relay assertion.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -36,6 +38,7 @@ pub struct Approval<'a> {
     enrollment: Statement,
     agent: Option<Dependent>,
     next_epoch: u64,
+    arm_deadline: Instant,
     lease_ms: u64,
     user: String,
     pam: SessionClient,
@@ -50,6 +53,24 @@ pub struct Review<'a> {
 }
 
 impl<'a> Review<'a> {
+    #[cfg(feature = "remote-login")]
+    pub(crate) fn presented(&mut self, display: &mut dyn OperatorDisplay) -> io::Result<bool> {
+        if Instant::now() >= self.deadline {
+            return Err(denied());
+        }
+        let Some(shown) = display.presented() else {
+            return if self.coverage.is_none() {
+                Ok(false)
+            } else {
+                Err(denied())
+            };
+        };
+        if let Some(coverage) = &self.coverage {
+            return shown.continues(coverage).then_some(true).ok_or_else(denied);
+        }
+        self.track(shown)?;
+        Ok(true)
+    }
     pub fn notice(&self) -> LiveSessionNotice {
         self.notice.clone()
     }
@@ -65,7 +86,7 @@ impl<'a> Review<'a> {
 
     /// Only the trusted owner may confirm. Discard the review on refusal.
     pub fn confirm(
-        self,
+        mut self,
         lock: &SessionLockState,
         shown: PresentedSessionNotice<'_>,
     ) -> io::Result<Approval<'a>> {
@@ -76,6 +97,9 @@ impl<'a> Review<'a> {
         {
             return Err(denied());
         }
+        // This bounds entry into the next lock only. It cannot extend either
+        // the credential or the admission lease, which includes verification.
+        self.approval.arm_deadline = Instant::now() + Duration::from_secs(30);
         Ok(self.approval)
     }
 }
@@ -83,6 +107,8 @@ impl<'a> Review<'a> {
 /// Keep one seat exclusively across owner-loop turns. A short-lived
 /// caller can instead lend its existing seat for the entire attempt.
 pub(crate) enum Seat<'a> {
+    #[cfg(feature = "remote-login")]
+    Registered(registered::Registration),
     #[cfg(feature = "operator-trial")]
     Owned(Box<AuthenticatedSeat>),
     Borrowed(&'a mut AuthenticatedSeat),
@@ -93,6 +119,8 @@ impl std::ops::Deref for Seat<'_> {
     fn deref(&self) -> &AuthenticatedSeat {
         match self {
             Self::Borrowed(s) => s,
+            #[cfg(feature = "remote-login")]
+            Self::Registered(s) => s,
             #[cfg(feature = "operator-trial")]
             Self::Owned(s) => s,
         }
@@ -103,6 +131,8 @@ impl std::ops::DerefMut for Seat<'_> {
     fn deref_mut(&mut self) -> &mut AuthenticatedSeat {
         match self {
             Self::Borrowed(s) => s,
+            #[cfg(feature = "remote-login")]
+            Self::Registered(s) => s,
             #[cfg(feature = "operator-trial")]
             Self::Owned(s) => s,
         }
@@ -148,9 +178,16 @@ impl<'a> Seat<'a> {
         };
         let access = p.desktop_access.ok_or_else(denied)?;
         let record = self.record(p.principal).ok_or_else(denied)?;
+        let label = match self.grants.desktop {
+            Desktop::Disposable => "Disposable",
+            #[cfg(feature = "remote-login")]
+            Desktop::RemoteOnly if matches!(self, Self::Registered(_)) && agent.is_none() => {
+                "Remote only"
+            }
+            _ => return Err(denied()),
+        };
         if lock.holds_input()
             || self.console.is_some()
-            || self.grants.desktop != Desktop::Disposable
             || self.pending.is_some()
             || self.holder.is_some()
             || self.grants.active.is_some()
@@ -158,7 +195,7 @@ impl<'a> Seat<'a> {
             || lease_ms == 0
             || Duration::from_millis(lease_ms) > MAX_LEASE
             || (!access.frames() && !access.input())
-            || !p.eligible(Desktop::Disposable)
+            || !p.eligible(self.grants.desktop)
             || enrollment.purpose != Purpose::Enroll
             || enrollment.seat != self.seat
             || enrollment.session != self.session
@@ -184,7 +221,7 @@ impl<'a> Seat<'a> {
             write!(fingerprint, "{byte:02x}").expect("format into String");
         }
         let mut lines = vec![
-            format!("Remote access on the next lock  |  Disposable  |  Human device {id}"),
+            format!("Remote access on the next lock  |  {label}  |  Human device {id}"),
             format!(
                 "Key fingerprint  |  {}",
                 sophia_factotum::operator::fingerprint(p.key)
@@ -219,12 +256,20 @@ impl<'a> Seat<'a> {
             lines.push("Human device only  |  No agents".into());
             None
         };
+        #[cfg(feature = "remote-login")]
+        if self.grants.desktop == Desktop::RemoteOnly {
+            lines.push(
+                "Hold F12 for 2 seconds to approve, then lock within 30 seconds  |  Pause cancels"
+                    .into(),
+            );
+        }
         let notice = LiveSessionNotice::new(lines).ok_or_else(denied)?;
         let approval = Approval {
             seat: self,
             enrollment: enrollment.clone(),
             agent,
             next_epoch: lock.last_lock_epoch().checked_add(1).ok_or_else(denied)?,
+            arm_deadline: deadline,
             lease_ms,
             user,
             pam: pam()?,
@@ -327,6 +372,20 @@ pub struct Attempt<'a> {
 }
 
 impl<'a> Approval<'a> {
+    #[cfg(feature = "remote-login")]
+    pub(crate) fn armed_until(&mut self) -> io::Result<Instant> {
+        let now = Instant::now();
+        let record = self
+            .seat
+            .record(self.enrollment.policy.principal)
+            .ok_or_else(denied)?;
+        let end = self.arm_deadline.min(record.expires);
+        self.pam.poll(now).map_err(|_| denied())?;
+        remaining(self.enrollment.policy.expires_unix)?;
+        (self.seat.ingress.is_open() && now < end)
+            .then_some(end)
+            .ok_or_else(denied)
+    }
     pub fn begin(
         mut self,
         peer: Peer,
@@ -347,7 +406,8 @@ impl<'a> Approval<'a> {
         let ttl = Duration::from_millis(self.lease_ms);
         let record = seat.record(s.policy.principal).ok_or_else(denied)?;
         let expires = record.expires;
-        if epoch.raw() != self.next_epoch
+        if now >= self.arm_deadline
+            || epoch.raw() != self.next_epoch
             || cover.presented.epoch != epoch
             || cover.presented.outputs == 0
             || cover.presented.heads < cover.presented.outputs
@@ -410,7 +470,6 @@ pub enum Reply {
 }
 
 /// Read one response off the owner loop, on the challenged transport only.
-#[cfg(feature = "operator-trial")]
 pub(crate) fn read_verification(
     input: &mut impl io::Read,
     binding: &[u8; 32],
@@ -430,6 +489,10 @@ pub(crate) fn read_verification(
 }
 
 impl Attempt<'_> {
+    #[cfg(feature = "remote-login")]
+    pub(crate) fn expires(&self) -> Instant {
+        self.deadline
+    }
     /// Call before any remote work, including while idle. A missing observation
     /// or a local attempt (even one already rejected) permanently ends this holder.
     pub fn turn(

@@ -40,7 +40,7 @@ pub fn run_assistant_session(args: &[String], handoff: SessionHandoff) -> Result
         run_session(
             args,
             &mut stage,
-            Some(Box::new(host)),
+            SessionEntry::Local(Some(Box::new(host))),
             LiveMetadataBroker::start,
         )
     };

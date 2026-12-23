@@ -115,6 +115,10 @@
                     .as_ref()
                     .and_then(LiveWmSession::indicator_publication);
                 visual_progress.observe_intake(&production_batch);
+                #[cfg(feature = "remote-login")]
+                if let Some(owner) = &mut scripting.remote {
+                    owner.produced();
+                }
                 if let Some(wm) = wm_session.as_mut() {
                     let application_capture_active = client_keys.pending_len() != 0
                         || application_route_leases.leases().next().is_some()

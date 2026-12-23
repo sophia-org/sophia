@@ -87,6 +87,8 @@ trait OperatorHost {
 }
 
 struct LiveControlState {
+    #[cfg(feature = "remote-login")]
+    remote: Option<Box<remote_login::Owner>>,
     lock_activity_proof: Option<Box<lock_activity_proof::Proof>>,
     #[cfg(feature = "operator-trial")]
     locked: Option<Box<operator_trial::Locked>>,
@@ -159,9 +161,15 @@ impl LiveControlState {
         } else {
             None
         };
+        Self::with_service(service)
+    }
+
+    fn with_service(service: Option<sophia_runtime::ControlService>) -> Self {
         Self {
             #[cfg(feature = "operator-trial")]
             locked: None,
+            #[cfg(feature = "remote-login")]
+            remote: None,
             lock_activity_proof: None,
             notice_installed: false,
             operator_keys: Default::default(),
@@ -195,6 +203,10 @@ impl LiveControlState {
     /// Neither an undispatched ticket nor the private proof exchange rings
     /// the owner. Keep the short service budget until review begins.
     pub(super) fn owner_work_pending(&self) -> bool {
+        #[cfg(feature = "remote-login")]
+        if self.remote.as_ref().is_some_and(|owner| owner.needs_service()) {
+            return true;
+        }
         #[cfg(feature = "operator-trial")]
         if self.locked.is_some() {
             return true;
@@ -205,6 +217,14 @@ impl LiveControlState {
     }
 
     fn interrupt_operator(&mut self, reason: crate::diagnostics::assistant::Stage) {
+        #[cfg(feature = "remote-login")]
+        // The initial output transaction advances the seat epoch before
+        // there is any remote review, connection or authority to revoke.
+        if let Some(owner) = &mut self.remote
+            && !(owner.waiting() && matches!(reason, crate::diagnostics::assistant::Stage::SeatChanged))
+        {
+            owner.stop();
+        }
         #[cfg(feature = "operator-trial")]
         if let Some(owner) = &mut self.locked {
             owner.stop();
@@ -218,6 +238,10 @@ impl LiveControlState {
     }
 
     fn operator_policy_unavailable(&mut self) {
+        #[cfg(feature = "remote-login")]
+        if let Some(owner) = &mut self.remote {
+            owner.stop();
+        }
         #[cfg(feature = "operator-trial")]
         if let Some(owner) = &mut self.locked {
             owner.stop();
@@ -313,7 +337,11 @@ impl LiveControlState {
         screen: Option<&mut dyn crate::operator::OperatorDisplay>,
     ) {
         use sophia_protocol::{ControlCommand, ControlOutcome as O, ControlOwner};
-        if self.operator.is_none() && self.service.is_none() {
+        #[cfg(feature = "remote-login")]
+        let remote = self.remote.is_some();
+        #[cfg(not(feature = "remote-login"))]
+        let remote = false;
+        if self.operator.is_none() && self.service.is_none() && !remote {
             return;
         }
         if stopping || self.service.as_ref().is_some_and(|service| !service.is_running()) {

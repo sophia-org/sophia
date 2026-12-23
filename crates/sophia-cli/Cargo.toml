@@ -44,6 +44,7 @@ experimental-native-frame-readback = ["sophia-session/experimental-native-frame-
 experimental-draw = ["sophia-session/experimental-draw"]
 experimental-shell-capture = ["sophia-session/experimental-shell-capture"]
 default = []
+remote-login = ["native-session", "sophia-session/remote-login"]
 native-session = ["native-session-base", "panel-control-ring", "sophia-session/observer-transport", "sophia-backend-live/experimental-sustained-panel"]
 # Common native commands and backends, also used by the isolated probe and one-flip builds.
 native-session-base = ["sophia-session/native-session", "sophia-backend-live/gbm-probe", "sophia-backend-live/libdrm-events", "sophia-backend-live/drm-hotplug", "sophia-backend-live/libinput-events", "sophia-backend-live/seat-control"]

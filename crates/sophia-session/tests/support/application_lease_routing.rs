@@ -15,6 +15,8 @@ use std::sync::mpsc::SyncSender;
 mod native_text;
 #[path = "window_driver.rs"]
 mod window_driver;
+#[cfg(all(feature = "operator-trial", feature = "remote-login"))]
+pub(in crate::live_session) use window_driver::registered_view;
 #[cfg(feature = "operator-trial")]
 pub(super) use window_driver::remote_peers;
 

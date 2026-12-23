@@ -9,6 +9,23 @@ use std::os::fd::AsFd;
 mod button;
 pub(super) use button::Button;
 
+pub(super) fn review_keyboards<'a>(
+    seat: SeatId,
+    selected: &'a [DeviceId],
+    inventory: &'a [sophia_backend_live::NativeLibinputDeviceRecord],
+) -> impl Iterator<Item = (SeatId, DeviceId)> + 'a {
+    inventory
+        .iter()
+        .filter(move |r| {
+            r.device.raw() >= sophia_backend_live::NATIVE_LIBINPUT_FIRST_MINTED_DEVICE_RAW
+                && r.capabilities.keyboard
+                && r.capabilities.review_keys
+                && !r.virtual_bus
+                && selected.contains(&r.device)
+        })
+        .map(move |r| (seat, r.device))
+}
+
 pub(super) struct Console {
     pub(super) channel: UnixStream,
     presenter: OwnedFd,
@@ -62,13 +79,13 @@ pub(crate) struct Reply {
 
 // libinput key timestamps are the low 32 bits of monotonic milliseconds.
 // Every prompt expires within 30 seconds, including across clock wrap.
-enum Gesture {
+pub(super) enum Gesture {
     Waiting(u32),
     Pressed(DeviceId, u32),
     Confirmed,
 }
 
-fn monotonic_ms() -> u32 {
+pub(super) fn monotonic_ms() -> u32 {
     let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     (t.tv_sec as u32)
         .wrapping_mul(1000)
@@ -76,7 +93,7 @@ fn monotonic_ms() -> u32 {
 }
 
 impl Gesture {
-    fn advance(
+    pub(super) fn advance(
         &mut self,
         device: DeviceId,
         pressed: bool,
@@ -137,6 +154,8 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
     let desktop = match s.desktop {
         Desktop::Disposable => "Disposable",
         Desktop::Personal => "Personal",
+        #[cfg(feature = "remote-login")]
+        Desktop::RemoteOnly => return Err(denied()),
     };
     let profile = match p.profile {
         OperatorProfile::Isolated => "Isolated",
@@ -267,6 +286,10 @@ impl AuthenticatedSeat {
     /// Supply a dedicated pair under trusted launcher custody at startup.
     /// No switch to in-process approval after binding, even on EOF.
     pub fn bind_owner(&mut self, console: UnixStream) -> io::Result<()> {
+        #[cfg(feature = "remote-login")]
+        if self.grants.desktop == Desktop::RemoteOnly {
+            return Err(denied());
+        }
         // Checkpoint restoration preserves attempt numbers across Sessions.
         if self.started || self.console.is_some() {
             return Err(denied());
@@ -327,18 +350,9 @@ impl AuthenticatedSeat {
         {
             return Err(denied());
         }
-        console.keyboards.extend(
-            inventory
-                .iter()
-                .filter(|r| {
-                    r.device.raw() >= sophia_backend_live::NATIVE_LIBINPUT_FIRST_MINTED_DEVICE_RAW
-                        && r.capabilities.keyboard
-                        && r.capabilities.review_keys
-                        && !r.virtual_bus
-                        && selected.contains(&r.device)
-                })
-                .map(|r| (seat, r.device)),
-        );
+        console
+            .keyboards
+            .extend(review_keyboards(seat, selected, inventory));
         if console.keyboards.is_empty() {
             return Err(denied());
         }

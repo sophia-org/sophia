@@ -387,6 +387,74 @@ fn reapproval_changes_scope_without_renewing_the_key() {
 }
 
 #[test]
+#[cfg(feature = "remote-login")]
+fn remote_only_refuses_ordinary_enrollment_and_has_a_distinct_signature() {
+    use sophia_factotum::operator::Purpose;
+
+    let f = Fixture::new();
+    let who = Signer::new(4);
+    let catalog = restart::catalog();
+    let lock = SessionLockState::new();
+    let mut seat = AuthenticatedSeat::new(Desktop::RemoteOnly, &f.coordinator).unwrap();
+    let mut p = who.policy(catalog.clone());
+    p.principal = Principal::HumanDevice(NonZeroU64::MIN);
+    p.profile = OperatorProfile::Operator;
+    p.desktop_access = Some(DesktopAccess::InputAndFrames);
+    p.consent = AssistantConsent::AskEveryTime;
+    p.commands.commands.clear();
+    assert!(
+        seat.begin(Request::Enroll(p.clone()), who.peer(), &lock, &catalog)
+            .is_err()
+    );
+    assert!(
+        seat.begin(
+            Request::Admit {
+                principal: p.principal,
+                lease_ms: 50
+            },
+            who.peer(),
+            &lock,
+            &catalog
+        )
+        .is_err()
+    );
+    assert!(
+        seat.bind_owner(std::os::unix::net::UnixStream::pair().unwrap().0)
+            .is_err()
+    );
+    let mut statement = Statement {
+        purpose: Purpose::Enroll,
+        seat: [7; 32],
+        session: 1,
+        attempt: 1,
+        credential: 1,
+        lock_epoch: 0,
+        desktop: Desktop::RemoteOnly,
+        policy: p,
+        window: None,
+        lease_ms: 0,
+        channel: Channel::Ssh {
+            host_key_sha256: [42; 32],
+            session_id: vec![8; 32],
+        },
+    };
+    let binding = statement.binding().unwrap();
+    statement.desktop = Desktop::Personal;
+    assert!(statement.binding().is_err());
+    statement.desktop = Desktop::Disposable;
+    assert_ne!(statement.binding().unwrap(), binding);
+    statement.desktop = Desktop::RemoteOnly;
+    for access in [
+        DesktopAccess::Input,
+        DesktopAccess::Capture,
+        DesktopAccess::LaunchWitness,
+    ] {
+        statement.policy.desktop_access = Some(access);
+        assert!(statement.binding().is_err());
+    }
+}
+
+#[test]
 fn window_permission_requires_separate_enrollment_and_exact_signed_target() {
     use sophia_9p_authority::driver::Window;
     use sophia_factotum::operator::Purpose;

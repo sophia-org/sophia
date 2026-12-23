@@ -1,10 +1,10 @@
 //! Private, post-PAM launcher. The login manager supplies open capabilities
 //! from outside the account and stays connected for the whole login.
 use super::*;
+use control::{check_parent, packet};
 use rustix::{
     event::{PollFd, PollFlags, poll},
-    net::{self, sockopt},
-    process,
+    net, process,
 };
 use std::{net::Shutdown, path::PathBuf, process::Command};
 mod supervisor;
@@ -52,35 +52,10 @@ impl Profile {
     }
 }
 
-fn packet<const N: usize>(
-    manager: &OwnedFd,
-    peer: &OwnedFd,
-    end: Instant,
-    magic: &[u8; 8],
-) -> io::Result<([OwnedFd; N], u8)> {
-    control::wait(manager, Some(end), Some(peer))?;
-    let mut header = [0; 9];
-    let rights = sophia_linux_peer::receive_rights(manager.as_fd(), &mut header)?;
-    if rights.bytes != header.len() || rights.count != N || &header[..8] != magic {
-        return Err(denied());
-    }
-    let descriptors = rights.descriptors.into_iter().flatten().collect::<Vec<_>>();
-    Ok((descriptors.try_into().map_err(|_| denied())?, header[8]))
-}
-
 /// Entry for sophia-assistant-login only. Never accept this channel from
 /// the desktop account. The creator must still be the process's root parent.
 pub fn run_assistant_login(manager: OwnedFd) -> io::Result<()> {
     launch(manager, Profile::command)
-}
-
-fn check_parent(channel: &OwnedFd) -> io::Result<()> {
-    control::check_pair(channel)?;
-    let caller = sockopt::socket_peercred(channel)?;
-    if !caller.uid.is_root() || Some(caller.pid) != process::getppid() {
-        return Err(denied());
-    }
-    Ok(())
 }
 
 fn launch(

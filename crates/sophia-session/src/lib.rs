@@ -180,6 +180,9 @@ pub use live_session::assistant::run_assistant_session;
 #[cfg(feature = "operator-trial")]
 #[doc(hidden)]
 pub use live_session::operator_trial::run_operator_trial;
+#[cfg(feature = "remote-login")]
+#[doc(hidden)]
+pub use live_session::remote_login::run_remote_session;
 mod owner_wait_causes;
 
 /// The one published seam a conformance host needs: the projection from a

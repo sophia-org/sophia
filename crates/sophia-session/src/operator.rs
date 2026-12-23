@@ -23,6 +23,9 @@ const MAX_LEASE: Duration = Duration::from_secs(300);
 pub enum Desktop {
     Disposable,
     Personal,
+    /// Separate protected registration. Never admits an unlocked controller.
+    #[cfg(feature = "remote-login")]
+    RemoteOnly,
 }
 
 pub use sophia_runtime::OperatorPrincipal as Principal;
@@ -106,7 +109,8 @@ fn eligible(
     commands: &ControlCatalog,
     inspection: bool,
 ) -> bool {
-    (desktop == Desktop::Disposable) == (profile == OperatorProfile::Isolated)
+    matches!(desktop, Desktop::Disposable | Desktop::Personal)
+        && (desktop == Desktop::Disposable) == (profile == OperatorProfile::Isolated)
         && (consent == AssistantConsent::AskEveryTime
             || (profile == OperatorProfile::Assistant
                 && matches!(principal, Principal::ConfinedAgent(_))))

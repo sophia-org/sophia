@@ -32,8 +32,12 @@ mod window;
 pub use binding::*;
 #[cfg(any(feature = "assistant-login", feature = "remote-login"))]
 pub use checkpoint::RelayProcess;
+#[cfg(feature = "remote-login")]
+pub(crate) use checkpoint::RemoteStartup;
 #[cfg(feature = "operator-trial")]
 pub use checkpoint::enrollment;
+#[cfg(feature = "remote-login")]
+pub use checkpoint::run_remote_login;
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};
@@ -360,6 +364,10 @@ impl AuthenticatedSeat {
         lock: &SessionLockState,
         catalog: &ControlCatalog,
     ) -> io::Result<()> {
+        #[cfg(feature = "remote-login")]
+        if self.grants.desktop == Desktop::RemoteOnly {
+            return Err(denied());
+        }
         if self.grants.desktop == Desktop::Personal
             && self.return_receipt.is_some()
             && matches!(peer.origin, Origin::Protected(_))

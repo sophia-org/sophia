@@ -500,6 +500,11 @@ synthetic. The optional `driver_cancelled` field gives the cause of a
 cancelled transition. An earlier press may have landed. Check the effect
 before issuing another gesture.
 
+The optional [private remote login](sophia-operator-security.md#private-remote-login)
+uses the existing desktop streams. It has no public connection endpoint.
+Use the disposable desktop for development. The isolated relay check
+exercises both client languages without a live login.
+
 See [Validation](validation.md) for the test catalog.
 
 ## SDK choice and API parity

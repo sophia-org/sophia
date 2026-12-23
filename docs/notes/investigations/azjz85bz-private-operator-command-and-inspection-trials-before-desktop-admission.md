@@ -35,7 +35,8 @@ also restored the need for approval after restart. The
 [one-command login](#one-command-login-on-crunch-2026-12-23) recorded
 indicator coverage and one command. The owner saw focus move at
 logout. The record ended without `Withdrawn`. Keep the spent
-registration offline and investigate timing before another visit.
+registration offline. The [quiet-window repair](#quiet-window-focus-on-crunch-2026-12-23)
+addresses delayed composition in software.
 
 **Remote access.** The [relay handoff](#relay-handoff-on-crunch-2026-12-23)
 binds the report to the expected SSH relay process and the requested
@@ -45,9 +46,10 @@ now runs outside Session and has its own PAM service and client. The
 simulated lock and supplied PAM verdict establish no physical privacy
 or human verification. Keep the public fixture keys and test PAM policy
 out of login. The [protected relay](#protected-relay-on-crunch-2026-12-23)
-ran as a separate user with throwaway keys. A production entry needs
-the relay and verifier connected to an approved account, real
-verification policy and a separate owner tied to the native lock.
+ran as a separate user with throwaway keys. The [registered relay](#registered-relay-on-crunch-2026-12-23)
+uses a separate owner tied to the native lock. Its tests substitute the
+login and cover. A production entry still needs a protected manager,
+an approved account and a real verification policy.
 
 [Software release checks](#software-release-checks-on-crunch-2026-12-23)
 passed on `475ace968`. Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
@@ -934,6 +936,57 @@ See `verify-compile.log` for the first refusal, `installed.sh` and
 `installed.log` for the rebuilt kit, `verifier-loss.log` and `local.log`
 for the owner checks, and `sources.sha256`, `installed.sha256` and
 `SHA256SUMS` for the recorded inputs and results.
+
+## Quiet-window focus on crunch, 2026-12-23
+
+On the [one-command login](#one-command-login-on-crunch-2026-12-23)
+the owner first saw the focus move at logout. A software reproduction
+with the same WM and two quiet terminals found a delay between the
+focus change and the next composition. The WM and X focus changed
+promptly. The runtime recorded no chrome change for three seconds
+until an unrelated draw. That record also included a late placement
+change. It cannot tell us exactly when the physical borders changed.
+
+- `ac98e6551` runs an empty production cycle when the framed focus
+  lags the committed focus. Both software runs recorded the new focus
+  two milliseconds after the move. The other window still moved late.
+- `a90cf87a1` moves quiet windows of unchanged size without waiting
+  for new pixels. `84447fc45` settles the deferred position after
+  rejection as well as retirement of the window's own Present. A resize
+  still waits for client content.
+- `0b2f5ae80` keeps a repaint pending when a GPU Present fails to draw
+  the change on every output. A frame already in flight keeps its own
+  baseline. A partial repaint can cost one extra frame.
+
+The baseline had one valid run in three attempts. The other two
+failed during setup. See `~/.local/state/t331/t364-focus-ring.V1Xn6Xry`,
+`t364-focus-fix.DU13wLuK` and `t364-quiet-move.GHrGjVC6` on crunch.
+These are internal composition records. They do not prove physical
+presentation, indicator order or a Pause press.
+
+## Registered relay on crunch, 2026-12-23
+
+The opt-in [private login](../../sophia-operator-security.md#private-remote-login)
+keeps enrollment separate from later admission. The first startup
+output transaction used to end the waiting owner. The registered
+test reproduced that loss through the live control state. A seat
+change before any review now preserves the unstarted operation.
+The same change during review ends it before the SSH exchange.
+
+The [check](../../../tools/check_operator_relay.sh) uses a private
+namespace, test keys and PAM fixtures. It restores enrollment with
+a different WM catalog generation. It holds approval while the lock
+cover is already visible but the input epoch has yet to apply, and
+while the shortcut keys are still down. After a fresh device proof,
+remote PAM and the activity line, a C reader checks the fixture frame
+and a Rust client sends a key pair through the device. The X application
+checks the delivered events. The simulated console remains locked.
+
+The launcher substitutes a child test for the authenticated login.
+The test supplies keyboard events and a display, and drives admission
+directly after startup. It exercises neither a real login manager nor
+the complete native owner loop. No account, endpoint, PAM policy or
+release profile was installed.
 
 ## One-command login on crunch, 2026-12-23
 

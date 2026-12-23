@@ -21,14 +21,14 @@ use std::{
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Profile {
+pub(in crate::operator::admission::checkpoint) struct Profile {
     version: u8,
     uid: u32,
-    gid: u32,
+    pub(in crate::operator::admission::checkpoint) gid: u32,
     program: PathBuf,
     sha256: [u8; 32],
-    device_key: [u8; 32],
-    host_key_sha256: [u8; 32],
+    pub(in crate::operator::admission::checkpoint) device_key: [u8; 32],
+    pub(in crate::operator::admission::checkpoint) host_key_sha256: [u8; 32],
 }
 
 fn header(purpose: Purpose) -> [u8; 9] {
@@ -64,11 +64,21 @@ impl RelayProcess {
         purpose: Purpose,
         transport: UnixStream,
     ) -> io::Result<(Self, OwnedFd)> {
+        let p = Self::check_registration(profile, &host, desktop_uid, &transport)?;
+        Self::launch(p, host, desktop_uid, purpose, transport)
+    }
+
+    pub(in crate::operator::admission::checkpoint) fn check_registration(
+        profile: File,
+        host: &File,
+        desktop_uid: u32,
+        transport: &UnixStream,
+    ) -> io::Result<Profile> {
         if !process::getuid().is_root() || !process::geteuid().is_root() {
             return Err(denied());
         }
         let p: Profile = protected_object(profile, 8192)?;
-        protected(&host)?;
+        protected(host)?;
         if p.version != 1
             || matches!(p.uid, 0 | u32::MAX)
             || matches!(p.gid, 0 | u32::MAX)
@@ -76,11 +86,24 @@ impl RelayProcess {
             || p.uid == desktop_uid
             || p.device_key == [0; 32]
             || p.host_key_sha256 == [0; 32]
-            || fcntl_getfl(&host)?.intersects(OFlags::PATH | OFlags::WRONLY | OFlags::RDWR)
+            || rustix::net::sockopt::socket_domain(transport)? != AddressFamily::UNIX
+            || rustix::net::sockopt::socket_type(transport)? != SocketType::STREAM
+            || rustix::net::getpeername(transport)?.is_none()
+            || fcntl_getfl(host)?.intersects(OFlags::PATH | OFlags::WRONLY | OFlags::RDWR)
             || !(1..=4096).contains(&host.metadata()?.len())
         {
             return Err(denied());
         }
+        Ok(p)
+    }
+
+    pub(in crate::operator::admission::checkpoint) fn launch(
+        p: Profile,
+        host: File,
+        desktop_uid: u32,
+        purpose: Purpose,
+        transport: UnixStream,
+    ) -> io::Result<(Self, OwnedFd)> {
         program::check_digest(&p.program, p.sha256)?;
         let packet = || {
             socketpair(
@@ -142,11 +165,7 @@ impl RelayProcess {
         purpose: Purpose,
         end: Instant,
     ) -> io::Result<(Peer, UnixStream, UnixStream)> {
-        control::check_pair(&socket)?;
-        let parent = process::getppid().ok_or_else(denied)?;
-        if sophia_linux_peer::socket_peer_uid(socket.as_fd(), parent.as_raw_pid() as u32)? != 0 {
-            return Err(denied());
-        }
+        control::check_parent(&socket)?;
         control::wait(&socket, Some(end), None)?;
         let mut record = [0; 9 + 64 + 12];
         let mut rights = sophia_linux_peer::receive_rights(socket.as_fd(), &mut record)?;

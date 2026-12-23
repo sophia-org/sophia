@@ -76,12 +76,21 @@ impl LiveProductionVisualRuntime {
         self.compose_locked_offscreen_on(native, scene, offscreen)
     }
 
-    pub(super) fn compose_locked_offscreen_on<T: NativeCompositionTarget>(
+    /// Repeat the coverage and layer checks even when no application drew.
+    /// Only the production owner can say whether the cached picture is current.
+    pub fn check_locked_offscreen(
+        &mut self,
+        native: &LiveProductionNativeScanout,
+        offscreen: &mut LiveLockedOffscreen,
+    ) -> Result<(), LiveLockedOffscreenRefusal> {
+        self.check_locked_offscreen_on(native, offscreen)
+    }
+
+    pub(super) fn check_locked_offscreen_on<T: NativeCompositionTarget>(
         &mut self,
         native: &T,
-        scene: &LiveProductionCpuScene,
         offscreen: &mut LiveLockedOffscreen,
-    ) -> Result<LiveLockedOffscreenFrame, LiveLockedOffscreenRefusal> {
+    ) -> Result<(), LiveLockedOffscreenRefusal> {
         use LiveLockedOffscreenRefusal::{Ended, Unavailable};
         if self.locked_offscreen_output() != Some((offscreen.output, offscreen.viewport))
             || !self.presented_session_notice_on(native).is_some_and(|s| {
@@ -90,9 +99,6 @@ impl LiveProductionVisualRuntime {
         {
             return Err(Ended);
         }
-        // After an incomplete view, a request for the old projection stays stale
-        // even if the same windows come back in the same places.
-        let previous = offscreen.layers.take();
         // These replace applications or claim their keys. Bars and docks do
         // neither, so they are only left out of the picture.
         if self.policy_presentation.is_some()
@@ -101,8 +107,23 @@ impl LiveProductionVisualRuntime {
                 .shell_content
                 .contains_key(&(offscreen.output, LiveShellContentLayer::Launcher))
         {
+            offscreen.layers = None;
             return Err(Unavailable("another layer owns the applications"));
         }
+        Ok(())
+    }
+
+    pub(super) fn compose_locked_offscreen_on<T: NativeCompositionTarget>(
+        &mut self,
+        native: &T,
+        scene: &LiveProductionCpuScene,
+        offscreen: &mut LiveLockedOffscreen,
+    ) -> Result<LiveLockedOffscreenFrame, LiveLockedOffscreenRefusal> {
+        use LiveLockedOffscreenRefusal::{Ended, Unavailable};
+        self.check_locked_offscreen_on(native, offscreen)?;
+        // After an incomplete view, a request for the old projection stays stale
+        // even if the same windows come back in the same places.
+        let previous = offscreen.layers.take();
         let committed = self.production.committed_surfaces();
         let order = &self.presentation_order;
         let sources = scene.presentation_layers(committed, order);
@@ -215,9 +236,11 @@ impl LiveProductionVisualRuntime {
         })
     }
 
+    /// Check the settled layout before offering a review. This says nothing
+    /// about lock coverage or permission to open a view.
     /// shortcut: one output at the desktop origin, so frame and input
     /// coordinates agree. Map the origin before allowing a second output.
-    fn locked_offscreen_output(&self) -> Option<(OutputId, Rect)> {
+    pub fn locked_offscreen_output(&self) -> Option<(OutputId, Rect)> {
         let mut outputs = self.outputs.logical_viewports();
         let (output, viewport) = outputs.next()?;
         (outputs.next().is_none() && viewport.x == 0 && viewport.y == 0)

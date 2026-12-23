@@ -19,6 +19,8 @@ mod manager;
 pub use manager::{AssistantStartup, AssistantSupervisor, run_assistant_login};
 mod program;
 mod relay;
+#[cfg(feature = "remote-login")]
+mod remote_login;
 pub use control::{SignerControl, SignerInstruction, SignerOutcome};
 pub(super) use links::{AssistantLink, Exchange};
 pub(crate) use program::AssistantProgram;
@@ -26,6 +28,10 @@ pub use program::AssistantRegistration;
 #[cfg(any(feature = "assistant-login", feature = "remote-login"))]
 pub use relay::RelayProcess;
 pub use relay::RelayRegistration;
+#[cfg(feature = "remote-login")]
+pub(crate) use remote_login::RemoteStartup;
+#[cfg(feature = "remote-login")]
+pub use remote_login::run_remote_login;
 mod selection;
 #[cfg(any(test, feature = "assistant-signer"))]
 mod signer;
@@ -148,6 +154,17 @@ fn protected_pair(policy: &File, receipts: &File) -> io::Result<()> {
     Ok(())
 }
 
+impl Desktop {
+    fn checkpoint_tag(self) -> u8 {
+        match self {
+            Self::Disposable => 0,
+            Self::Personal => 1,
+            #[cfg(feature = "remote-login")]
+            Self::RemoteOnly => 2,
+        }
+    }
+}
+
 impl CheckpointScope {
     /// Explicit provisioning only. Never retry a failed resume as creation.
     pub fn create(self, policy: &File, receipts: &File) -> io::Result<(CheckpointCustodian, File)> {
@@ -164,7 +181,7 @@ impl CheckpointScope {
             .chain_update(b"sophia-operator-receipt-v1")
             .chain_update(self.owner.get().to_le_bytes())
             .chain_update(self.authority.get().to_le_bytes())
-            .chain_update([u8::from(self.desktop == Desktop::Personal)])
+            .chain_update([self.desktop.checkpoint_tag()])
             .chain_update(digest)
             .finalize()
             .into()
@@ -180,6 +197,8 @@ impl CheckpointScope {
         let desktop = match self.desktop {
             Desktop::Personal => "personal",
             Desktop::Disposable => "disposable",
+            #[cfg(feature = "remote-login")]
+            Desktop::RemoteOnly => "remote",
         };
         let name = format!("{desktop}-{}-{}", self.owner, self.authority);
         let child = |root: &File| -> io::Result<File> {
@@ -289,7 +308,7 @@ impl CheckpointCustodian {
     /// A trusted launcher selects a protected keyboard before opening the seat.
     /// Session checks this handle against sysfs and the live roster at startup.
     pub fn with_owner_keyboard(mut self, node: File) -> io::Result<Self> {
-        if self.scope.desktop != Desktop::Personal || self.keyboard.is_some() {
+        if self.scope.desktop == Desktop::Disposable || self.keyboard.is_some() {
             return Err(denied());
         }
         keyboard_directory(&node)?;
@@ -305,7 +324,7 @@ impl CheckpointCustodian {
         console: &UnixStream,
         mut command: std::process::Command,
     ) -> io::Result<()> {
-        if self.keyboard.is_some() != (self.scope.desktop == Desktop::Personal) {
+        if self.keyboard.is_some() != (self.scope.desktop != Desktop::Disposable) {
             return Err(denied());
         }
         let source = policy.metadata()?;
@@ -365,7 +384,7 @@ impl CheckpointCustodian {
         protected(&self.receipt)?;
         let bytes = contents(&mut self.policy)?;
         if !bytes.starts_with(MAGIC)
-            || bytes.get(MAGIC.len()) != Some(&u8::from(self.scope.desktop == Desktop::Personal))
+            || bytes.get(MAGIC.len()) != Some(&self.scope.desktop.checkpoint_tag())
             || <[u8; 32]>::from(Sha256::digest(bytes)) != digest
         {
             return Err(denied());
@@ -459,7 +478,8 @@ impl SessionHandoff {
         desktop: Desktop,
         launches: &LaunchCoordinator,
     ) -> io::Result<AuthenticatedSeat> {
-        if self.instructions.is_some()
+        if !matches!(desktop, Desktop::Disposable | Desktop::Personal)
+            || self.instructions.is_some()
             || self.keyboard.is_some() != (desktop == Desktop::Personal)
             || (self.disposable && (desktop != Desktop::Disposable || !self.signers.is_empty()))
         {
@@ -548,7 +568,7 @@ impl Snapshot {
 
     fn encode(&self, desktop: Desktop) -> io::Result<Vec<u8>> {
         let mut out = MAGIC.to_vec();
-        out.push(u8::from(desktop == Desktop::Personal));
+        out.push(desktop.checkpoint_tag());
         out.extend(self.last.to_le_bytes());
         out.extend((self.retired.len() as u16).to_le_bytes());
         for &(key, id) in &self.retired {
@@ -684,7 +704,7 @@ impl Snapshot {
     fn decode(kind: Desktop, mut bytes: &[u8], digest: [u8; 32]) -> io::Result<Self> {
         if <[u8; 32]>::from(Sha256::digest(bytes)) != digest
             || read::<8>(&mut bytes)? != *MAGIC
-            || read::<1>(&mut bytes)? != [u8::from(kind == Desktop::Personal)]
+            || read::<1>(&mut bytes)? != [kind.checkpoint_tag()]
         {
             return Err(denied());
         }

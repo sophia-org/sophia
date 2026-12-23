@@ -7,6 +7,33 @@ use rustix::{
 };
 
 const MAGIC: &[u8; 8] = b"SOPHSI01";
+
+#[cfg(any(feature = "assistant-login", feature = "remote-login"))]
+pub(super) fn check_parent(channel: &OwnedFd) -> io::Result<()> {
+    check_pair(channel)?;
+    let parent = rustix::process::getppid().ok_or_else(denied)?;
+    if sophia_linux_peer::socket_peer_uid(channel.as_fd(), parent.as_raw_pid() as u32)? != 0 {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+#[cfg(any(feature = "assistant-login", feature = "remote-login"))]
+pub(super) fn packet<const N: usize>(
+    manager: &OwnedFd,
+    peer: &OwnedFd,
+    end: Instant,
+    magic: &[u8; 8],
+) -> io::Result<([OwnedFd; N], u8)> {
+    wait(manager, Some(end), Some(peer))?;
+    let mut header = [0; 9];
+    let rights = sophia_linux_peer::receive_rights(manager.as_fd(), &mut header)?;
+    if rights.bytes != header.len() || rights.count != N || &header[..8] != magic {
+        return Err(denied());
+    }
+    let descriptors = rights.descriptors.into_iter().flatten().collect::<Vec<_>>();
+    Ok((descriptors.try_into().map_err(|_| denied())?, header[8]))
+}
 // Only the Session instruction channel distinguishes the consent required.
 pub(super) const STANDING_ONLY: u8 = 4;
 // Leave time for Session to report a decision without extending review.

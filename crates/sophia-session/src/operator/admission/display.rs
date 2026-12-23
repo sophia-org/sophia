@@ -260,6 +260,10 @@ impl AuthenticatedSeat {
                     };
                     lines.push(instruction.into());
                 }
+                #[cfg(feature = "remote-login")]
+                if s.desktop == Desktop::RemoteOnly {
+                    lines.push("Hold F12 for 2 seconds to enroll only  |  Pause cancels".into());
+                }
                 lines
             }
             State::AwaitingIndicator if s.window.is_some() => vec![format!(

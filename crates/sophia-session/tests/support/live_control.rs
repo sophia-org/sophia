@@ -3,7 +3,6 @@ use crate::live_session::c_sdk_fixture_process as process;
 use sophia_protocol::{ControlCommand, ControlOutcome, ControlOwner};
 use sophia_runtime::AdminClient;
 use std::os::unix::fs::PermissionsExt;
-use std::sync::Arc;
 
 #[test]
 #[ignore = "runs a supervised policy process in bubblewrap; tools/check_control_protocol.sh --live-owner"]
@@ -77,26 +76,9 @@ fn owner_run(delegated: bool) {
         .unwrap();
     let mut layout = PersistentLiveLayout::default();
     let lock = crate::session_lock::SessionLockState::new();
-    let mut scripting = LiveControlState {
-        lock_activity_proof: None,
-        #[cfg(feature = "operator-trial")]
-        locked: None,
-        notice_installed: false,
-        operator_keys: Default::default(),
-        operator_host: None,
-        operator: None,
-        service: (!delegated).then(|| config.control_transport.bind(root).unwrap()),
-        catalog: Arc::new(sophia_protocol::ControlCatalog {
-            generation: 1,
-            commands: Vec::new(),
-        }),
-        signature: None,
-        next: None,
-        restarting: None,
-        reloading: None,
-        requests: SessionControlRequests::default(),
-        published: false,
-    };
+    let mut scripting = LiveControlState::with_service(
+        (!delegated).then(|| config.control_transport.bind(root).unwrap()),
+    );
     if delegated {
         wm.start_inspection(&mut config, 1, true);
         assert!(config.inspection_socket.is_none());

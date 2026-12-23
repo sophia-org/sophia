@@ -1,4 +1,8 @@
 {
+    #[cfg(feature = "remote-login")]
+    if let Some(owner) = &mut scripting.remote {
+        owner.drain();
+    }
     include!("lifecycle/seat.rs");
     if render_owners.seat_active && !output_topology_owner.input_quarantined() {
         application_launches.service_captures(native_scanout.as_mut(), runtime.as_mut(), scene);
@@ -193,6 +197,12 @@
             xtest_scene.publish(runtime.input_presentation_epoch(), runtime.input_layers());
         }
         let input_phase_started = Instant::now();
+        #[cfg(feature = "remote-login")]
+        if (input_routing_mode == PhysicalInputRoutingMode::Suppressed || physical_input.is_none())
+            && let Some(remote) = &mut scripting.remote
+        {
+            remote.stop();
+        }
         let input_requested_exit = input_routing_mode != PhysicalInputRoutingMode::Suppressed
             && drain_physical_input!(
                 input_routing_mode,
