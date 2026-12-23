@@ -21,8 +21,9 @@ Use [agent-kit](../../agent-context.md#comparing-an-installation-with-the-checko
 to run one probe against both versions.
 
 **Personal access.** The [latest one-use login](#attended-withdrawal-on-the-signed-candidate-2026-12-23)
-recorded one command, withdrawal and logout. The original greeter
-returned. The [quiet-window fix](#quiet-window-focus-on-crunch-2026-12-23)
+recorded one command, withdrawal and logout. The owner confirmed
+pressing Pause after focus moved. The original greeter returned.
+The [quiet-window fix](#quiet-window-focus-on-crunch-2026-12-23)
 was in that package. Keep the spent registration offline. The
 [supervised withdrawal check](#supervised-withdrawal-on-crunch-2026-12-23)
 covers the separate restart requirement.
@@ -185,9 +186,9 @@ The corrected sandbox created the private directory. See
 **Physical seat.** During the [one-use login](#attended-withdrawal-on-the-signed-candidate-2026-12-23)
 on `b0e3b7078`, session 55 still reported `GrantEnded` at 19:57:55 UTC.
 It reported `Withdrawn` at 19:57:58 and `End` at 19:58:02. The stock
-greeter was back on tty7 at 19:58:05. These are poll times. They confirm
-the recorded order but cannot establish the physical Pause press or
-the guide's 16-second deadline.
+greeter was back on tty7 at 19:58:05. These poll times establish the
+recorded order. The owner confirmed the physical Pause press separately.
+The polls cannot establish the guide's 16-second deadline.
 
 The stock greeter, configuration and startup file still matched the
 preflight hashes. The startup file and Assistant directories kept their
@@ -254,10 +255,12 @@ order. The guide accepted the finished record. These stages are
 written to a private, account-writable file. They carry neither a
 physical key history nor the time at which pixels became visible.
 
-The owner saw the window selection move. The report did not establish
-whether the indicator appeared on both displays before a single
-leftward move or when the owner pressed Pause. Do not infer these
-observations from the recorded stages or repeat this one-use login.
+The owner saw the window selection move and confirmed pressing Pause
+after the move and before logout. This covers idle withdrawal. The
+grant had already ended when Session recorded withdrawal. Stopping
+an active grant remains separate. The owner has yet to confirm whether
+both screens showed the indicator before a single leftward move.
+Do not repeat this one-use login.
 
 After logout the original startup file matched both digest and inode.
 The stock greeter was idle on tty7 in session 57. No trial process or
