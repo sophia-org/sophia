@@ -196,8 +196,10 @@ For a reliable first frame, wait for `Expose` and draw at the assigned
 size. For a managed X11 window with a background pixel or pixmap,
 the first software draw includes the background and any children
 that became visible with the parent. A background alone does not
-present the window. Drawing before placement can leave the capture
-at the original size. Check the geometry before comparing pixels.
+present the window. With a WM, X authority waits for placement before
+publishing an [early core draw](notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t367).
+The map background can cover that drawing. Check the assigned geometry
+and redraw on exposure before comparing pixels.
 A child mapped later can show its background over the current software
 frame without a parent redraw. Repaint after a WM resize or a change
 to the child layout. The [late-child check](notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t368)

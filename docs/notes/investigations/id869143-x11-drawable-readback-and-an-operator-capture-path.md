@@ -166,11 +166,42 @@ requirement that a client present its first frame.
 
 ### t367
 
-Drawing after MapWindow but before policy placement left a 300 by 200
-capture despite a 638 by 718 configure event. Reconcile early drawing
-with placement. Verify the first presented geometry and background
-both with and without a subsequent repaint. A withdrawn map must never
-publish obsolete content.
+An X11 client drew after MapWindow and before policy placement. The
+capture showed 300 by 200 pixels even though the WM assigned 638 by
+718. The first frame must match the placement even if the client
+does not repaint. A withdrawn map must never publish obsolete content.
+
+Resolved on crunch, 2026-12-23. In `c84a19a33` X authority waits for
+placement to publish that draw, behind earlier requests. A withdrawal,
+destruction or newer frame cancels the pending work. Mapping alone still
+produces no frame.
+
+The socket regression in `sophia-x-authority/tests/x11_wire/window_backgrounds.rs`
+first got 12 by 10 instead of 40 by 30. It now checks the first frame at
+the assigned size with and without a background, then checks a later
+draw. The X authority suite passed 2,412 tests with three ignored.
+
+The first workspace check then failed 18 Session tests. The private
+input service needs a committed draw before it issues `AdmitSurface`.
+In `ba353ecc6` that owner gets the draw with the window still unmapped.
+The external WM decides placement from the map request. Tests in
+`sophia-x-authority/tests/support/control_target_lifecycle.rs`
+check that admission makes the window viewable and the committed draw
+is published only once. All 33 enabled private input tests passed.
+See `full-check.log`, `private-map.log` and `full-pass.log`.
+
+With Hagia's `scroller` layout, the same Xlib client drew before placement
+on two disposable builds. On `475ace968` the managed window stayed at
+302 by 202. Without repainting, just the early 2,500 pixels showed up.
+On `45cabd2bb` the managed window reached 640 by 720 and all 458,084
+interior pixels showed the background. Repainting a small mark after
+placement left 1,200 mark pixels and 456,884 background pixels, just
+like the control that first drew after placement.
+
+See `early-before.log`, `early-x-after.log` and `merged-compare.log` under
+`~/.local/state/t331/t370-forward.iLIcQMpu`. The socket test checks the
+first transaction. The agent checks the later composed software image.
+Neither test used physical scanout.
 
 ### t368
 
