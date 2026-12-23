@@ -592,6 +592,30 @@ drawables. It cannot verify composed pixels, GTK behavior, 9P input or a
 physical pointer. See [t060](notes/plans/queue-11-parallel-production-readiness.md#t060)
 for the limit on coordinates during dismissal.
 
+## Private remote login in QEMU
+
+Run `cargo-slot sophia tools/remote_login/check.sh` on a Linux development
+host with KVM, the [Session guest](#session-lock-in-qemu) build dependencies,
+elogind, bubblewrap, Python, OpenSSH, Go and the offline dependencies for
+the [relay](sophia-operator-security.md#private-remote-login). The check
+builds a private image in temporary storage. It uses one virtual output,
+no disk, no network and no host input or display devices. All accounts,
+PAM files and keys are created inside the guest and disappear on shutdown.
+
+The guest must enroll through tty8 and log out cleanly. On a later login,
+local input must close the remote prompt without any grant. In a fresh
+login the C peer must receive both streams, operate the X11 witness and
+observe its repaints through 9P. While a key is down the virtual monitor
+must show the activity line over the lock, with none of the witness colors.
+The first character of the local unlock must close both streams, leave
+the cover in place and reach the locker. Only the remainder of the local
+password follows. Require the witness's final color after one release
+and a quiet interval, a clean return from each manager and `guest complete`.
+
+These are samples of virtual scanout. They cannot establish uninterrupted
+privacy between samples, physical takeover or the suitability of a real
+account's PAM policy.
+
 ## Session lock in QEMU
 
 The `session-lock` scenario exercises the native lock input path with

@@ -1,0 +1,9 @@
+schema 1
+shortcut {
+    profile qemu-only
+    bind Super+Escape session:lock
+}
+session {
+    window-manager "/usr/bin/sophia-qemu-generic-wm"
+    control "disabled"
+}

@@ -24,6 +24,7 @@ struct header {
 static struct sophia_9p_client links[2], *wire = links;
 static uint32_t files[2], file;
 static uint64_t end_ms, sequence;
+static uint64_t topology = 1;
 
 static void die(const char *reason) {
     fprintf(stderr, "desktop_peer fail reason=%s\n", reason);
@@ -109,7 +110,7 @@ static uint32_t submit(int kind, int pressed, uint32_t code, uint64_t scene, uin
     uint8_t r[48] = {(uint8_t)kind, (uint8_t)pressed};
     struct sophia_9p_handle tag;
     put(r + 4, code, 4);
-    put(r + 8, 1, 8);
+    put(r + 8, topology, 8);
     put(r + 16, scene, 8);
     put(r + 24, output, 8);
     put(r + 32, (uint32_t)x, 4);
@@ -173,7 +174,7 @@ static void pixels(uint32_t serial, uint32_t total, const uint8_t pixel[4]) {
 
 static const uint8_t FILL[4] = {0x7c, 0x36, 0xad, 0xff};
 
-/* Pin the latest installed frame: topology 1, packed XR24 without row
+/* Pin the latest installed frame: packed XR24 without row
  * padding, at most 32 MiB. Zero while there is none. */
 static int pin(struct header *f) {
     uint8_t h[48];
@@ -184,7 +185,8 @@ static int pin(struct header *f) {
         die("header_refused");
     *f = (struct header){le(h, 8), le(h + 8, 8), le(h + 16, 8), (uint32_t)le(h + 24, 4),
                          (uint32_t)le(h + 28, 4), (uint32_t)le(h + 32, 4)};
-    if (f->topology != 1 || !f->scene || !f->output || !f->serial || !f->width || !f->height ||
+    if (!f->topology || (topology && f->topology != topology) ||
+        !f->scene || !f->output || !f->serial || !f->width || !f->height ||
         (uint64_t)f->width * f->height > 8u << 20 || le(h + 36, 4) != (uint64_t)f->width * 4 ||
         memcmp(h + 40, "XR24", 4) || le(h + 44, 4))
         die("header_format");
@@ -395,6 +397,44 @@ static void open_stream(int link, int fd, const char *name, uint32_t flags) {
     file = files[link];
 }
 
+/* The single-window virtual KMS guest owns its topology number. Require
+ * an actual client repaint across the press, release and held key. */
+static void locked_login(void) {
+    static const uint8_t colors[][4] = {
+        {0xce, 0x12, 0x6f, 0xff}, {0xde, 0x60, 0x23, 0xff},
+        {0x54, 0x99, 0x17, 0xff}, {0xc3, 0x36, 0x91, 0xff},
+    };
+    struct header f, first = {0};
+    uint32_t serial = 0, x = 0, y = 0;
+    end_ms = now_ms() + 12000;
+    open_stream(0, 0, "frames-v1", 0);
+    open_stream(1, 1, "input-v1", 2);
+    topology = 0;
+    for (int stage = 0; stage < 4; stage++) {
+        use(0);
+        while (!pin(&f) || f.serial <= serial ||
+               !find(&f, 0, 8, colors[stage], &x, &y))
+            pause_briefly();
+        serial = f.serial;
+        if (!stage) {
+            first = f;
+            topology = f.topology;
+        }
+        if (f.scene != first.scene || f.output != first.output ||
+            f.width != 1280 || f.height != 720)
+            die("changed_route");
+        use(1);
+        if (stage < 2)
+            apply(BUTTON, !stage, 272, f.scene, f.output, (int32_t)x - 10, (int32_t)y + 5, 0);
+        else if (stage == 2)
+            apply(KEY, 1, 30, f.scene, f.output, 0, 0, 0);
+    }
+    fprintf(stderr, "remote_test=held\n");
+    finish(NULL);
+    use(0);
+    finish(NULL);
+}
+
 /* Zero for a full Rwrite of one launch control, or the error number. */
 static uint32_t control(uint64_t value) {
     uint8_t b[8];
@@ -438,6 +478,10 @@ int main(int argc, char **argv) {
         start = !strcmp(mode, "launch");
     if (argc != 2)
         die("arguments");
+    if (!strcmp(mode, "locked-login")) {
+        locked_login();
+        return 0;
+    }
     if (!sender && !reader && !input && !watch && !both && !start && strcmp(mode, "frames"))
         die("mode");
     end_ms = now_ms() + (watch || both || start || keys ? 4000 : 10000);

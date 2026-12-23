@@ -924,6 +924,27 @@ after withdrawal. Both must be consumed. No operator stream supplies
 these events. Neither this check nor the desktop interruption check
 qualifies a physical stop key.
 
+To choose the interruption after the client reports a live grant, use the
+[hold check](../tools/disposable_hold.py) from an `agent-kit` build.
+For example, run this from the checkout with the kit and WM paths set.
+
+```sh
+echo '{"op":"lock"}' | "$kit/disposable_hold.py" --wm "$wm" --layout scroller --hold drag
+```
+
+Use `--hold key`, `--hold drag` or `--hold command --command focus-column-prev`.
+Read the `held` line, then send one JSON line within five seconds. Set
+`op` to `pause`, `motion`, `revoke` or `lock`. The first two cases require
+fresh approval and a distinct action under the second grant. Revocation
+refuses replacement and renaming. The lock case checks entry and closure
+of ordinary synthetic input. It has no cover or unlock.
+
+The application must observe the press before `held`, then just one
+release. A drag must end at the press point. The command case queues the
+first command only after the choice and interrupts it before dispatch.
+Require `ended`, `stopped=true` and `replayed=0`. These events come from
+the disposable fixture. They cannot qualify a physical keyboard.
+
 For the window stop checks, add `--display-loss rebind` to replace the
 second logical output or `--display-loss suspend` to detach the display
 and resume on a new owner with the same output IDs. These modes use
@@ -3225,6 +3246,11 @@ It tests registration across logins, interruption before the admission
 transport, and both 9P clients through the protected workers. It does
 not establish login-manager integration, real human verification,
 physical privacy or hardware takeover.
+
+The [private login guest](validation.md#private-remote-login-in-qemu)
+also runs the actual tty manager, Session and non-root PAM helpers.
+It compares the offscreen client's observations with the virtual monitor
+and checks withdrawal during verification and during a held key.
 
 ### Why use SSH keys
 
