@@ -867,16 +867,18 @@ without recording typed text, credentials or screenshots.
 | Check | Software evidence | Remaining seat observation |
 | --- | --- | --- |
 | Enrollment, standing consent and one focus command | Session must wait for indicator coverage on every head. Standing consent excludes broader access. | The owner saw selection move in session 55. Check the indicator was visible on both screens before one leftward move. |
-| Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Session 55 recorded withdrawal after the command and before logout. The physical Pause press still needs confirmation. |
-
+| Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Session 55 recorded withdrawal after the grant ended and before logout. The physical Pause press still needs confirmation. |
 | Local interruption, Pause during a grant and lock | Supplied input, lost coverage and interrupted commands, keys and drags exercise cancellation and cleanup. | Use a separate disposable login with a grant long enough to interrupt. The focus client closes its streams immediately. Require no held input, pending action or replay. |
-| Emergency chord, terminal restoration and restart | Virtual KMS recovery and manager tests with stand-ins cover failures. | Check the real guard, terminal and ordinary login after a clean exit and an interrupted start. A one-use menu cannot test persistent registration fallback. |
-| Scanout, mirrors, input across outputs and hotplug | Simulated heads and topology changes exercise coverage and revocation. | Verify physical routing and coverage on each head. Attach and detach a display during active work. |
+| Emergency chord, terminal restoration and restart | The emergency guard stopped the virtual KMS session cleanly. Seven isolated startup cases restored the original greeter file. | Clean logout returned to the stock greeter. The normal login armed its guard. Still check physical emergency exit, terminal restoration and fallback after an interrupted start. |
+| Scanout, mirrors, input across outputs and hotplug | Virtual displays returned after losing one or both heads. A replacement virtual keyboard reached the client. | Verify physical routing and coverage on each head. Attach and detach a display during active work. |
 | Suspend, resume and Session replacement | Rebind, revocation and restart cases exercise loss. | Check loss during work and fresh admission after recovery on the release hardware. |
 
-Only the first two rows belong in the short login. Group the other seat
-checks at release. Require coverage before disclosure and fresh admission
-after loss. Keep each result tied to the path and build it exercised.
+Only the first two rows belong in the short login. Its one-use menu
+cannot exercise fallback for a persistent registration. Keep the
+[seat and guest results](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#takeover-and-recovery-on-crunch-2026-12-23)
+separate. Group the other seat checks at release. Require coverage before
+disclosure and fresh admission after loss. Keep each result tied to the
+path and build it exercised.
 
 Qualify step 6 separately once an administrator has approved the login
 and verification policy. Start with one logical output at the origin

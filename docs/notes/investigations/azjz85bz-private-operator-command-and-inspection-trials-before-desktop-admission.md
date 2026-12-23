@@ -29,7 +29,8 @@ covers the separate restart requirement.
 
 **Ordinary login.** The [installed desktop on crunch](#ordinary-login-on-crunch-2026-12-23)
 passed both installation and live checks on `5ad5884a3`. Use the
-ordinary greeter entry. Leave the one-use entry spent.
+ordinary greeter entry. The [recovery checks](#takeover-and-recovery-on-crunch-2026-12-23)
+confirmed the physical guard was armed. Only a guest triggered it.
 
 **Remote access.** Keep it disabled. The [registered relay](#registered-relay-on-crunch-2026-12-23)
 now has a [private tty manager and two guest profiles](#locked-login-on-virtual-kms-2026-12-23).
@@ -178,6 +179,62 @@ buffer age. A command from the wrong directory stopped before testing.
 The corrected sandbox created the private directory. See
 `render-node-ready2.log` and `render-node-journal.log` in
 `~/.local/state/t331/t364-complete.SCDKn2yZ`.
+
+## Takeover and recovery on crunch, 2026-12-23
+
+**Physical seat.** During the [one-use login](#attended-withdrawal-on-the-signed-candidate-2026-12-23)
+on `b0e3b7078`, session 55 still reported `GrantEnded` at 19:57:55 UTC.
+It reported `Withdrawn` at 19:57:58 and `End` at 19:58:02. The stock
+greeter was back on tty7 at 19:58:05. These are poll times. They confirm
+the recorded order but cannot establish the physical Pause press or
+the guide's 16-second deadline.
+
+The stock greeter, configuration and startup file still matched the
+preflight hashes. The startup file and Assistant directories kept their
+recorded identities. No swap was pending. The [ordinary login](#ordinary-login-on-crunch-2026-12-23)
+in session 58 passed the installed release, rollback and live checks
+again. The same four desktop processes were running. Both heads were
+enabled. The guard reported 19 devices including 15 keyboards, armed
+before graphics takeover and stayed running. The recovery log was
+empty. The recorder reported 4,350 discards and zero storage errors.
+Use direct checks for current state.
+
+Only `seat0` was available. The checking shell had neither live 9P
+socket. The disposable catalog listed `focus-column-prev` on a separate
+desktop. It gave no control over the physical seat. Leave the one-use
+entry spent.
+
+**Isolated checks.** These used synthetic input or stand-ins.
+
+- All 12 combinations of command, key and drag with Pause, motion,
+  removal and lock entry passed on the signed `b0e3b7078` kit. Each
+  held input got one release. No queued command ran after cancellation.
+  The lock cases ended at lock entry, before cover or unlock.
+- Seven private runit cases restored the original startup inode.
+  All 25 manager, guide and retirement tests passed.
+- Virtual KMS used the installed `5ad5884a3` Session and Factotum pair.
+  The emergency guard triggered and cleanup left no pending input or
+  actions. The lock rejected the first password, withdrew the test
+  notice from both heads on local input and accepted the second
+  password. The [supervisor warning](k4wq8tnz-a-normal-session-exit-logs-an-authenticator-failure.md)
+  followed bounded completion. In separate boots we removed one display
+  and then both. Each time the desktop returned to two settled outputs.
+- The keyboard test first lacked its DRI3 client, then failed allocation
+  on software graphics. With Virgl on the render node at `16:00.0`,
+  guest device 256 was removed and input reached the client from
+  replacement 262. These ordinary desktop guests had no operator grant.
+- Three private remote guests at `3215e640b` used local Pause during a
+  held key, pointer motion during a drag and attachment of a second
+  head during a held key. In each case both streams closed within one
+  second. The application received its release before local unlock.
+  After attachment the guest confirmed two enabled heads. All 20
+  samples per head were black before unlock. Sampling began after the
+  change and cannot rule out a flash during it. All three unlocked,
+  showed the released state twice and logged out cleanly.
+
+See `~/.local/state/t331/t364-seat-accept.W3kcTmXi` on crunch
+(`SHA256SUMS` digest `f0af976a`). The [remaining seat checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
+need a disposable physical login and independent recovery.
 
 ## Attended withdrawal on the signed candidate, 2026-12-23
 
