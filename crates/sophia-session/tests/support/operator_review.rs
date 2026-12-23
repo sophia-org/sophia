@@ -238,6 +238,13 @@ pub(in crate::live_session::tests::operator_admission) fn check_button_routing(
     }
 }
 
+pub(in crate::live_session::tests::operator_admission) fn local_request(
+    seat: &mut AuthenticatedSeat,
+) {
+    let key = seat.request_key(SEAT, KEYBOARD).unwrap();
+    local_key(seat, key as u32);
+}
+
 pub(in crate::live_session::tests::operator_admission) fn local_key(
     seat: &mut AuthenticatedSeat,
     keycode: u32,

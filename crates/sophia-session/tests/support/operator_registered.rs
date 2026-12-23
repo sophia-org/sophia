@@ -348,7 +348,7 @@ fn missed_reviews(
             assert!(!seat.needs_notice());
             display.clear();
         } else {
-            owner::review::local_key(seat, 67);
+            owner::review::local_request(seat);
         }
         let deadline = Instant::now() + Duration::from_secs(3);
         while !seat.reviewing_locally() {
@@ -435,12 +435,17 @@ fn registered_session() {
         assert!(stages.contains("GrantEnded\nWithdrawn\n"));
     } else {
         assert!(stages.contains(&format!("{review}Enrolled\n")), "{stages}");
+        assert!(
+            stages.ends_with("GrantEnded\nRequested\nRequestRejected\nEnd\n"),
+            "{stages}"
+        );
     }
     let granted = format!(
         "{review}Approved\nIndicatorQueued\nIndicatorPresented heads=4\nGranted\nCommandReceived\nGrantEnded\n"
     );
-    assert_eq!(stages.matches(&granted).count(), 2, "{stages}");
-    assert_eq!(stages.matches("Granted\n").count(), 2, "{stages}");
+    let expected = if restart { 2 } else { 1 };
+    assert_eq!(stages.matches(&granted).count(), expected, "{stages}");
+    assert_eq!(stages.matches("Granted\n").count(), expected, "{stages}");
 }
 
 fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
@@ -489,18 +494,16 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
         assert!(seat.try_request(&lock, catalog.generation).is_none());
     }
     let focus = std::env::var("TEST_FOCUS").as_deref() == Ok("1");
-    let request_key = if action {
-        let key = if focus {
+    if action {
+        // Restart in the ordinary profile to exercise withdrawal and fresh approval.
+        let key = if focus && !restart {
             RequestKey::F9
         } else {
             RequestKey::ScrollLock
         };
         seat.set_request_key(key).unwrap();
         owner::review::check_button_routing(&mut seat, false);
-        key as u32
-    } else {
-        0x247
-    };
+    }
     let inspection = focus.then(|| {
         let mut service = sophia_runtime::inspection::InspectionService::private().unwrap();
         service.fence(9, None).unwrap();
@@ -527,7 +530,7 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                 &[BeforeProof, BeforeDisplay, Tap, Timeout],
             );
         }
-        owner::review::local_key(&mut seat, request_key);
+        owner::review::local_request(&mut seat);
     }
     loop {
         assert!(Instant::now() < deadline);
@@ -555,7 +558,7 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                     &[BeforeProof, BeforeDisplay, BeforeIndicator, AtIndicator],
                 );
             }
-            owner::review::local_key(&mut seat, request_key);
+            owner::review::local_request(&mut seat);
         }
         if !seat.reviewing_locally() {
             confirmed = false;
@@ -597,6 +600,18 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                     seat.finish_session().unwrap();
                     return;
                 }
+                if !restart && let Some(service) = &inspection {
+                    // A second hold without Pause must not reach the owner.
+                    let prior = seat.idle_assistant_state();
+                    owner::review::local_request(&mut seat);
+                    agent
+                        .turn(&mut seat, &lock, &catalog, None, service.operator_source())
+                        .unwrap();
+                    assert!(!seat.button_pending());
+                    assert_eq!(seat.idle_assistant_state(), prior);
+                    seat.finish_session().unwrap();
+                    return;
+                }
                 if restart && let Some(service) = &inspection {
                     owner::review::local_key(&mut seat, 119);
                     standing = false;
@@ -610,7 +625,7 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                         &[Tap, Timeout],
                     );
                 }
-                owner::review::local_key(&mut seat, request_key);
+                owner::review::local_request(&mut seat);
                 continue;
             }
             if standing {
@@ -619,7 +634,7 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                     seat.interrupt();
                     owner::review::local_key(&mut seat, 119);
                     if button {
-                        owner::review::local_key(&mut seat, request_key);
+                        owner::review::local_request(&mut seat);
                     } else {
                         io::stderr().write_all(b"!").unwrap();
                     }

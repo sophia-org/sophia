@@ -74,6 +74,10 @@ impl AuthenticatedSeat {
 
     pub(crate) fn set_request_key(&mut self, key: RequestKey) -> io::Result<()> {
         self.button.as_mut().ok_or_else(denied)?.key = key;
+        // Only the attended check uses F9. Its observer cannot stop a second action.
+        if key == RequestKey::F9 {
+            self.command_budget.get_or_insert(1);
+        }
         Ok(())
     }
 
@@ -198,6 +202,11 @@ impl AuthenticatedSeat {
         };
         if Instant::now() >= end {
             button.state = State::Idle;
+            return false;
+        }
+        if self.command_budget == Some(0) {
+            button.state = State::Idle;
+            self.report_assistant(AssistantStage::RequestRejected);
             return false;
         }
         button.state = State::Waiting(end, kind);

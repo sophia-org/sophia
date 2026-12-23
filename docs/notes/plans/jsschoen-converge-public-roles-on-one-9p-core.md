@@ -711,8 +711,9 @@ The [attended login](../investigations/azjz85bz-private-operator-command-and-ins
 establishes post-PAM startup for step 5. The
 [attended focus check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-focus-result-on-crunch-2026-12-23)
 confirmed a fresh request after expiry, enrollment and one visible
-focus change. The Assistant became unavailable before idle withdrawal
-and renewed approval could be verified. Use the qualified disposable
+focus change. A [later login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-withdrawal-result-on-crunch-2026-12-23)
+recorded two commands without an intervening withdrawal. Physical
+withdrawal remains unconfirmed. Use the qualified disposable
 sessions for agentic development. Keep steps 5–7 open for the
 [grouped seat checks](#remaining-release-acceptance) and protected
 remote integration.
@@ -785,14 +786,18 @@ comes first. The review follows release. Keep the pointer still and
 avoid other input from the start of the hold through review.
 
 1. Require the enrollment review on both screens within five seconds
-   of release. Let it expire once (about 30 seconds). Focus must stay put.
-2. Request again. Only if both screens show the expected Assistant,
-   inspection and `focus-column-prev` with standing consent, hold F12
-   for two seconds and release. Enrollment alone must leave focus unchanged.
-3. Request once to invoke. Require the indicator on both screens before
-   focus moves left exactly once. Press Pause when idle. The next request
-   must show a fresh approval prompt on both screens. Leave it unanswered
-   and verify no grant was issued.
+   of release. Only if both show the expected Assistant, inspection and
+   `focus-column-prev` with standing consent, hold F12 for two seconds
+   and release. Enrollment alone must leave focus unchanged.
+2. Request once to invoke. Require the indicator on both screens before
+   focus moves left exactly once.
+3. After `GrantEnded`, press Pause once. The observer checks for
+   `Withdrawn`. End the login either way. Do not request access again.
+
+The [attended profile](../../sophia-operator-security.md#attended-focus-check)
+enforces one command per login. A rejected second request cannot prove
+withdrawal. Check expiry, retries and fresh approval after withdrawal
+in the supervised tests. Keep the physical observations for release.
 
 Stop at the first mismatch, any missing prompt after five seconds or
 the five-minute limit. End the test login and verify the stock greeter
@@ -818,10 +823,13 @@ without recording typed text, credentials or screenshots.
   resume and Session replacement during active work and display loss.
   Require coverage before disclosure, cleanup on loss and fresh
   admission before further work.
-- Qualify a production remote entry with a fresh human verification
-  and a dependent agent. Verify locked physical heads, offscreen-only
-  work, local takeover, disconnect, expiry and revocation. Keep remote
-  control disabled until physical privacy and recovery are proven.
+
+Qualify step 6 separately once the protected relay, fresh human
+verification and native lock integration exist. The disposable fixture
+cannot exercise that entry. Verify locked physical heads, offscreen-only
+work by a dependent agent, local takeover, disconnect, expiry and
+revocation. Keep remote control disabled until physical privacy and
+recovery are proven.
 
 ### Delivery order
 

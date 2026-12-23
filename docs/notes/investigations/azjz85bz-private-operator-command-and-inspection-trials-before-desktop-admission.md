@@ -28,7 +28,8 @@ exceeded the limit. The [attended focus check](#attended-focus-result-on-crunch-
 then confirmed recovery after expiry, enrollment and one visible focus
 change. The Assistant became unavailable before withdrawal was verified.
 The [offline checks](#focus-confirmation-after-the-grant-on-crunch-2026-12-23)
-distinguish several failures for a future run. Keep personal approval
+distinguish several failures. The [next login](#attended-withdrawal-result-on-crunch-2026-12-23)
+recorded a second command without withdrawal. Keep personal approval
 open for release acceptance.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
@@ -613,6 +614,86 @@ supplied in the supervised checks. No live desktop was used.
 
 Keep withdrawal and fresh approval in grouped release acceptance.
 There was no new physical login or deployment for these diagnostics.
+
+### Focus failure reporting rehearsal on crunch, 2026-12-23
+
+Signed revision `a99e29b8c` supplied the new Session and focus client.
+The single-use kit digest starts with `b7b5f2233272a6d3`. The WM,
+desktop profile, privileged manager, greeter and approved scope match
+the [cue kit](#release-cue-on-crunch-2026-12-23). This shell had no
+personal control socket, grant issuer or inspection socket.
+
+The guide now recognizes the four [client exit labels](#focus-confirmation-after-the-grant-on-crunch-2026-12-23).
+It gives a client exit arriving just after `GrantEnded` one second to
+cancel the Pause instruction. This affects only the guide. The rehearsal
+caught an immediate failure and a delayed failure, suppressed unknown
+text and asked for Pause once after an uninterrupted grant end.
+
+The private installation and replacement checks passed with a fresh
+key and empty policy store. All ten retirement cases and seven simulated
+greeter handoffs passed. One 9P command moved focus right to left in
+the isolated software Session. The stock greeter on tty7 was session 41
+before activation. The rehearsal used no physical input or display.
+
+Evidence on crunch is in `~/.local/state/t331/t364-focuscheck.9qekQWX4`
+(`revision.log`, `preflight.sha256`, `observer.log`, `paired.log`,
+`retire.log`, `handoff.log`, `columns.log` and `SHA256SUMS`).
+
+### Attended withdrawal result on crunch, 2026-12-23
+
+The owner used the [single-use kit](#focus-failure-reporting-rehearsal-on-crunch-2026-12-23)
+once. Session reported full review coverage on two heads, expiry,
+then enrollment on a fresh request. Two more requests each reached
+`IndicatorPresented heads=2`, `Granted`, `CommandReceived` and
+`GrantEnded`. The first grant ended without a client failure report.
+
+The next stage after the first `GrantEnded` was `Requested`. There
+was no `Withdrawn`. The owner was unsure whether they pressed Pause.
+The file records outcomes and omits keystrokes. It establishes that
+standing consent was still in effect, but cannot explain why. The
+guide stopped on the mismatch. It could not prevent the second grant.
+
+After the second command, `ClientFocusUnconfirmed` means the client
+received a commit but could not confirm a change. Session reported
+`Unavailable` and `End`. No human verdict on focus or the indicators
+was collected for this login. The original startup file returned and
+the stock greeter was idle on tty7 as session 45. No test process
+or pending startup swap remained.
+
+A separate software Session used 9P and the same WM and two terminal
+columns on one output. The first command moved focus from right to
+left. The next `focus-column-prev` also committed. The record advanced
+with unchanged loss generation and the left column retained focus
+in three reads. This reproduces a possible cause of the warning.
+It cannot establish the physical layout or whether Pause arrived.
+
+Evidence on crunch is in `~/.local/state/t331/t364-focus-seat.9PLMeg3e`
+(`revision.txt`, `check.log`, `observation.txt`, `final.log`,
+`columns.log` and `SHA256SUMS`). Keep the kit retired. Physical
+withdrawal stays open for grouped release acceptance.
+
+### One command in the attended profile on crunch, 2026-12-23
+
+Session now spends the [F9 check](../../sophia-operator-security.md#attended-focus-check)
+allowance before forwarding a command. A repeated hold after the
+first command cannot reach the owner even when standing consent still
+exists. Only `Withdrawn` establishes a change in that consent. End the
+physical check after Pause and read the result from the log.
+
+In the isolated [supervised test](../../../crates/sophia-session/tests/support/operator_registered.rs),
+the second hold without Pause gave `Requested`, `RequestRejected` and
+`End` after the first grant ended. The attempt number and credential
+were unchanged. After restart with the ordinary Scroll Lock profile,
+the first grant used standing consent. Idle Pause withdrew it. A short
+confirmation and an expired review each gave no grant. A fresh review
+and confirmation then authorized a command.
+
+The native Session build check, formatting, Session Clippy, 64 admission
+tests and six supervised checks passed. The keyboard and displays were
+simulated. No new login or deployment took place. Evidence on crunch
+is in `~/.local/state/t331/t364-attended-limit.2gENI1Fo`
+(`attended-check.sh`, `attended-check.log`, `sources.sha256` and
+`SHA256SUMS`). The full workspace gate last ran before this change.
 
 ## Release candidate on crunch, 2026-12-22
 

@@ -1432,6 +1432,13 @@ Session to five minutes and starts the private argument list with
 F9 (Linux 67) on the selected keyboard. Scroll Lock passes through.
 F12 still confirms and Pause still stops the Assistant.
 
+Session allows one command for the entire F9 login. It spends that
+allowance before forwarding the request to the window manager. A failed
+or unconfirmed command still uses it. After that, Session rejects any
+new request before contacting the owner. Pause can still withdraw
+standing consent. The limit is independent of the status file and
+applies even if the observer has stopped.
+
 Check that the selected keyboard advertises F9, F12 and Pause before
 the login. A tap of plain F9 is consumed even if it is too short.
 Shift, Control, Alt or Super on any keyboard on the seat leaves F9
@@ -1462,7 +1469,9 @@ covering all current heads. Check the count against the expected displays.
 `Enrolled` alone permits no action. On invocation require
 `IndicatorPresented` before `Granted`. Verify the focus change by eye
 even if `CommandReceived` appears. Wait for `GrantEnded` before testing
-idle withdrawal. Require `Withdrawn` and a fresh review without a grant.
+idle withdrawal. Require `Withdrawn` after Pause and end the login.
+Never send another request to infer whether withdrawal succeeded.
+The supervised test checks fresh approval under the ordinary profile.
 The writer closes with `End` on normal shutdown or `Limit` at 128 stages.
 
 If a hold ends before `Requested`, stop at the first reported reason.
@@ -1479,9 +1488,10 @@ fault in the keyboard.
 | `DisplayUnavailable` | The window manager or display could not service the request. |
 | `SeatChanged` or `SessionStopping` | Session locked, invalidated the input state or stopped. |
 
-After `Requested`, `RequestRejected` can mean the owner's instruction
-arrived after the request ended or no longer matched it. Earlier builds
-also used that label for every interrupted hold.
+After `Requested`, `RequestRejected` before `WaitingForOwner` means
+the F9 login has spent its command. After `WaitingForOwner` it means
+the owner's instruction arrived after the request ended or no longer
+matched it. Earlier builds also used that label for interrupted holds.
 
 During a live grant, `InputInterrupted` before `GrantEnded` means
 Session handled other input while the grant was outstanding.
