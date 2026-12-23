@@ -244,7 +244,7 @@ pub(super) fn check_snapshot(data: &[u8], target: sophia_protocol::SurfaceId) ->
 }
 
 // This private pair keeps the approval channel quiet while the caller thinks.
-fn decision(console: &UnixStream) -> TrialResult<UnixStream> {
+pub(super) fn decision(console: &UnixStream) -> TrialResult<UnixStream> {
     let (caller, choice) = UnixStream::pair()?;
     choice.set_read_timeout(Some(Duration::from_secs(8)))?;
     send_stream(console, b'Q', caller)?;

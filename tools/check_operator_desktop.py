@@ -594,6 +594,8 @@ exec /build/trial launch
     stops = 1
     owner, child = socket.socketpair()
     with owner, child, tempfile.TemporaryFile() as output:
+        if bridge:
+            bridge.log = output
         with subprocess.Popen(cmd, stdin=child, stdout=output, stderr=subprocess.STDOUT) as process:
             child.close()
             owner.settimeout(12)
@@ -615,7 +617,7 @@ exec /build/trial launch
                 if bridge and bridge.interactive:
                     while bridge.renewing:
                         bridge.grant += 1
-                        first = review(owner, actions, first, bridge=bridge)
+                        first = review(owner, actions, first, window=window, bridge=bridge)
                 if args.two_agents:
                     first = review(owner, args.action, role="writer", prior_grant=first)
                 if args.restart:

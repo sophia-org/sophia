@@ -1,12 +1,15 @@
 /* Window-driver witness for the disposable operator check. No input injection. */
+#define _POSIX_C_SOURCE 200809L /* clock_gettime */
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <openssl/sha.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 /* Ignore unheld motion during setup. */
@@ -154,6 +157,97 @@ static int requested_state(const char *expected) {
     return !editor.keys && !editor.button && !strcmp(actual, expected);
 }
 
+/* One step of a held input. 0 key down, 1 key up, 2 button down, 3 the cleanup
+ * release at the press, 4 and 5 a different key pair under a later grant. */
+static int hold_step(int step, const XEvent *e, const char *text) {
+    static int root_dx, root_dy;
+    int button = step == 2 || step == 3;
+    if (!button)
+        return e->type == (step % 4 ? KeyRelease : KeyPress) &&
+               e->xkey.keycode == (step < 4 ? 38u : 39u) && text[0] == (step < 4 ? 'a' : 's') &&
+               !text[1];
+    int dx = e->xbutton.x_root - e->xbutton.x, dy = e->xbutton.y_root - e->xbutton.y;
+    if (e->type != (step == 2 ? ButtonPress : ButtonRelease) || e->xbutton.button != Button1 ||
+        !(e->xbutton.state & Button1Mask) != (step == 2) || e->xbutton.x != 12 ||
+        e->xbutton.y != 34 || (step == 3 && (dx != root_dx || dy != root_dy)))
+        return 0;
+    root_dx = dx;
+    root_dy = dy;
+    return 1;
+}
+
+static long elapsed_ms(const struct timespec *since) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - since->tv_sec) * 1000 + (now.tv_nsec - since->tv_nsec) / 1000000;
+}
+
+/* Report each stage without its content. Session ends this application. A quiet
+ * line needs a full second without input after the last expected release.
+ * Never returns. */
+static void hold(Display *d, int drag) {
+    witness = "operator_hold_witness";
+    Window a = open_window(d, "A"), b = None, focus = None;
+    struct timespec released;
+    int step = 0, waiting = 0;
+    for (;;) {
+        if (waiting && !XPending(d)) {
+            struct pollfd fd = {.fd = ConnectionNumber(d), .events = POLLIN};
+            long left = 1000 - elapsed_ms(&released);
+            if (left <= 0) {
+                waiting = 0;
+                if (!failed)
+                    fprintf(stderr, "\n%s quiet\n", witness);
+            } else {
+                poll(&fd, 1, (int)left);
+            }
+            continue;
+        }
+        XEvent e;
+        XNextEvent(d, &e);
+        if (e.type == Expose || e.type == ConfigureNotify) {
+            XFillRectangle(d, e.xany.window, DefaultGC(d, DefaultScreen(d)), 0, 0, 100, 100);
+        } else if (e.type == FocusIn && !e.xany.send_event) {
+            focus = e.xfocus.window;
+            fprintf(stderr, "\noperator_window %s\n", focus == a ? "A" : "B");
+            if (b == None)
+                b = open_window(d, "B");
+        } else if (e.type == FocusOut) {
+            if (e.xfocus.window == focus)
+                focus = None;
+        } else if (e.type == KeyPress || e.type == KeyRelease || e.type == ButtonPress ||
+                   e.type == ButtonRelease || e.type == MotionNotify) {
+            char text[8] = "";
+            int cleanup = step == (drag ? 3 : 1);
+            if (e.type == KeyPress || e.type == KeyRelease)
+                XLookupString(&e.xkey, text, sizeof text - 1, NULL, NULL);
+            /* A lock can take focus before it releases what was held. */
+            if (e.xany.send_event || e.xany.window != b || (focus != b && !cleanup)) {
+                fail("wrong_target");
+            } else if (waiting) {
+                fail("input_before_quiet");
+            } else if (step > 5 || !hold_step(step, &e, text)) {
+                fail(step > 5 ? "extra_event" : "hold_step");
+            } else {
+                if (step == 0) {
+                    if (!xtest_absent(d))
+                        fail("xtest_discovery");
+                    else
+                        fprintf(stderr, "\noperator_xtest status=absent\n");
+                }
+                if (step == (drag ? 2 : 0) || cleanup || step == 5)
+                    fprintf(stderr, "\n%s %s\n", witness,
+                            cleanup ? "released" : step == 5 ? "next" : "pressed");
+                if (cleanup || step == 5) {
+                    waiting = 1;
+                    clock_gettime(CLOCK_MONOTONIC, &released);
+                }
+                step = cleanup ? 4 : step + 1;
+            }
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     /* The runner names the expected stop. Each mode has its own pass line. */
     const char *name = argc > 0 ? strrchr(argv[0], '/') : NULL;
@@ -187,6 +281,8 @@ int main(int argc, char **argv) {
         fail("display");
         return 1;
     }
+    if (!strncmp(name, "windows-hold-", 13))
+        hold(d, !strcmp(name + 13, "drag"));
     Window a = open_window(d, "A"), b = None, focus = None;
     /* 0 key down, 1 key up, 2 button down, 3 drag, 4 button up, 5 done */
     int step = 0, root_dx = 0, root_dy = 0;

@@ -5,6 +5,8 @@ use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_9p_client::records::Fid;
 use std::io;
 
+pub(super) mod hold;
+
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
