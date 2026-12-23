@@ -178,8 +178,10 @@ can indicate revocation or a replaced WM.
 `crates/sophia-runtime/tests/scripting_clients.rs` runs both scripts against the
 real admin and inspection services. The test stands in for Session. It checks
 one settled request, a session without the control grant, an unlisted command,
-revocation, lost history, and a paused or killed script. It does not establish
-that a running Session and WM stay responsive.
+revocation, lost history, and a paused or killed script. A separate
+[headless Session check](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#headless-acceptance-2026-12-23)
+observed focus changes and a responsive second client with each watcher
+paused and then disconnected.
 
 ## Namespace And Caller Security
 

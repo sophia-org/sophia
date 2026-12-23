@@ -1227,24 +1227,45 @@ or scripts ran. Neither sent an action.
 1. The first launch omitted the Session authenticator required for a public WM.
 2. The second reached `authenticator_ready`, then failed to execute
    `/build/wm`. The sandbox mounted the WM binary but omitted `/nix/store`,
-   where its ELF interpreter resides. That fits the missing-file error.
-   No further run confirmed the cause.
+   where its ELF interpreter resides. The acceptance run below included
+   the store read-only and verified the interpreter before startup.
 
 The launch records are in
 `~/.local/state/sophia/development-evidence/t370-session-53e5544f/`.
 The `SHA256SUMS` prefixes are `ac88496b5a67` for `1-refused` and
 `cb9c2c7ec981` for `2-final`.
 
-### Remaining t370 checks
+### Headless acceptance, 2026-12-23
 
-- Verify the authenticator and WM loader inside the sandbox first. Confirm
-  that a Session-launched host application discovers both sockets. Run one
-  action per language with a fresh observation and check that another client
-  and the WM progress while a watcher is paused and after it disconnects.
-- Outcomes and inspection events have no shared identifier. A script can
-  report a later change without knowing what caused it. Decide whether
-  the protocol needs such an identifier.
-- Specify bounded arguments before exposing commands with values.
+Closed t370 on the service checks above and one real headless Session
+on crunch. The Python and Go scripts, WM, Session and profiles matched
+the second attempt. The launcher mounted the Nix store read-only.
+Preflight checked the ELF loaders and dependencies inside the sandbox.
+The helper also sampled focus independently before and after each action.
+
+Both scripts discovered the inspection and control sockets through the
+environment of a Session-launched host application. They listed the same
+172 commands. With the other watcher stopped, each language invoked one
+policy command and observed a newer snapshot. The X11 witness agreed.
+
+| Client | Command | Outcome | Snapshot sequence | Focus |
+| --- | --- | --- | --- | --- |
+| Python | `focus-column-prev` | committed | 10 to 11 | B to A |
+| Go | `focus-column-next` | committed | 11 to 12 | A to B |
+
+Each resumed watcher read a contiguous projection commit. An independent
+status client succeeded while each watcher was paused and after it was
+killed. After both disconnects the WM admitted two more surfaces and
+removed them, taking the count from two to four and back. Session exited
+0 with clean health and cleanup. The fixture covered read-only access,
+revocation without replay and forced history loss.
+
+This was a software desktop with synthetic data. An outcome and a later
+observation still lack a common causal identifier. Commands remain
+argument-free. Any future parameterized command needs explicit bounds
+and validation. The run and assertions are in
+`~/.local/state/t331/t370-forward.iLIcQMpu/rehearsal/` on crunch
+(`SHA256SUMS` prefix `8bdee5860220`).
 
 ## Connections
 
