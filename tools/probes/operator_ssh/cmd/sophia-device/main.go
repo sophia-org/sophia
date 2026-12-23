@@ -71,6 +71,17 @@ func sign(file *os.File, enroll bool, digest, nonce [32]byte) ([]byte, error) {
 }
 
 func (s selection) operate(key *os.File, signer ssh.Signer, conn, prompt *net.UnixConn) error {
+	var streams [2]*net.UnixConn
+	if !s.enroll {
+		for fd := range streams {
+			local, err := relay.Conn(fd)
+			if err != nil {
+				return err
+			}
+			defer local.Close()
+			streams[fd] = local
+		}
+	}
 	keyBytes := signer.PublicKey().(ssh.CryptoPublicKey).CryptoPublicKey().(ed25519.PublicKey)
 	config := &ssh.ClientConfig{
 		User:              "operator",
@@ -119,24 +130,25 @@ func (s selection) operate(key *os.File, signer ssh.Signer, conn, prompt *net.Un
 		_, err = ch.Write(response[:])
 		return err
 	}
+	// Local takeover can end SSH while the verifier is waiting for the user.
+	go func() {
+		client.Wait()
+		prompt.Close()
+	}()
 	if err := relay.Answer(ch, prompt, digest); err != nil {
 		return err
 	}
+	prompt.Close()
 	kinds, _ := relay.Streams(true)
 	done := make(chan struct{})
 	stop := sync.OnceFunc(func() { close(done) })
 	for fd, kind := range kinds {
-		local, err := relay.Conn(fd)
-		if err != nil {
-			return err
-		}
-		defer local.Close()
 		remote, req, err := client.OpenChannel(kind, nil)
 		if err != nil {
 			return err
 		}
 		go ssh.DiscardRequests(req)
-		relay.Pump(local, remote, stop)
+		relay.Pump(streams[fd], remote, stop)
 	}
 	<-done
 	return nil

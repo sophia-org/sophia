@@ -170,7 +170,7 @@ fn launcher(mode: u8, transport: UnixStream, invalid: &str) -> (OwnedFd, Child) 
 #[ignore = "private registration launcher child"]
 fn launch_child() {
     let case = std::env::var("REFUSE").unwrap();
-    let reject = !matches!(case.as_str(), "" | "interrupt");
+    let reject = !matches!(case.as_str(), "" | "interrupt" | "disconnect");
     let result = launch(io::stdin().as_fd().try_clone_to_owned().unwrap(), |p| {
         assert!(
             !reject,
@@ -306,6 +306,28 @@ fn registered_logins() {
     let (_manager, mut review) = launcher(b'A', unused, "interrupt");
     assert!(review.wait().unwrap().success());
     assert_eq!(probe.read(&mut [0]).unwrap(), 0);
+    // Lose SSH after the prompt, with the verifier still waiting for a person.
+    {
+        let (wire, carrier) = UnixStream::pair().unwrap();
+        let (_frames, out) = UnixStream::pair().unwrap();
+        let (_input, events) = UnixStream::pair().unwrap();
+        let (mut verifier, ui) = UnixStream::pair().unwrap();
+        let mut pending = device(carrier, Some((out, events, ui)));
+        let (_manager, mut session) = launcher(b'A', wire.try_clone().unwrap(), "disconnect");
+        verifier
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut request = [0; 33];
+        verifier.read_exact(&mut request).unwrap();
+        assert_eq!(request[0], b'P');
+        wire.shutdown(std::net::Shutdown::Both).unwrap();
+        verifier
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        assert_eq!(verifier.read(&mut [0]).unwrap(), 0);
+        assert!(!pending.wait().unwrap().success());
+        assert!(session.wait().unwrap().success());
+    }
     let (second, admission) = UnixStream::pair().unwrap();
     let (frames, out) = UnixStream::pair().unwrap();
     let (input, events) = UnixStream::pair().unwrap();

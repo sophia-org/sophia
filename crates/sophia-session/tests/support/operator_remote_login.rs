@@ -108,8 +108,12 @@ fn remote_as_desktop() {
         assert!(Instant::now() < end);
         let opening = owner
             .admission
-            .advance(&mut display, &lock, &catalog, cover)
-            .unwrap();
+            .advance(&mut display, &lock, &catalog, cover);
+        if opening.is_err() && std::env::var("CASE").unwrap() == "disconnect" {
+            assert!(approved && lock.holds_input() && display.presented().is_none());
+            break;
+        }
+        let opening = opening.unwrap();
         if let Some((attempt, notice)) = opening {
             assert!(resume && approved);
             let cover = cover.unwrap();

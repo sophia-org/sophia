@@ -3155,7 +3155,9 @@ Build the [device](../tools/probes/operator_ssh/cmd/sophia-device)
 and relay together. The launcher selects `SOPHRP02` for this entry.
 The older `SOPHRP01` exchange belongs to the isolated trials. The
 registered client takes one preconnected Unix stream from its trusted
-caller. Run it as the device user with a dedicated OpenSSH Ed25519
+caller. Start it when the carrier is accepted. Its 420-second limit
+includes time waiting for local review. Run it as the device user
+with a dedicated OpenSSH Ed25519
 file owned by that user, mode 0600, one link, no passphrase. Restrict
 the device account to this role. The file supplies both the SSH key
 and the independent OpenSSH signature. Never copy it to the desktop.
@@ -3172,6 +3174,8 @@ and input connections respectively. Provide a dedicated trusted prompt
 service on the verifier descriptor. It receives `P` and the 32-byte
 binding only after the device checks the requested proof. It returns
 that binding, a little-endian 16-bit length and 1 to 512 non-NUL bytes.
+Dismiss the prompt on EOF. The device closes this connection after
+the answer or on SSH loss, even while waiting for the answer.
 Do not pass a response through arguments, the environment or a file.
 Both endpoints and the protected relay handle the response in memory.
 Clearing staging buffers cannot remove every copy in SSH or Go.
