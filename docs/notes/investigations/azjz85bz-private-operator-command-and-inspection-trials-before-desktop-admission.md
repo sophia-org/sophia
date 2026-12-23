@@ -27,7 +27,8 @@ The [later login](#attended-withdrawal-result-on-crunch-2026-12-23)
 recorded a second command with no intervening withdrawal. It cannot
 establish whether Pause reached Session. Keep physical withdrawal open.
 The [one-command limit](#one-command-in-the-attended-profile-on-crunch-2026-12-23)
-in `a303da8b1` passed offline. At grouped acceptance, end the check
+in `a303da8b1` passed offline. The [supervised withdrawal](#supervised-withdrawal-on-crunch-2026-12-23)
+also restored the need for approval after restart. At grouped acceptance, end the check
 after Pause and look for `Withdrawn` in the log. A refused second
 command proves only the limit. Leave the spent registration retired.
 
@@ -782,6 +783,30 @@ See `verify-compile.log` for the first refusal, `installed.sh` and
 `installed.log` for the rebuilt kit, `verifier-loss.log` and `local.log`
 for the owner checks, and `sources.sha256`, `installed.sha256` and
 `SHA256SUMS` for the recorded inputs and results.
+
+## Supervised withdrawal on crunch, 2026-12-23
+
+The previous guide expected another request after Pause. The attended
+profile already spends its only command before Pause. Use the
+[tracked guide](../../../tools/assistant_login/guide.py) for the next
+grouped check. After `GrantEnded` it looks only for `Withdrawn` and `End`.
+It reports the first mismatch without printing unrecognized file content.
+
+The [supervised case](../../../crates/sophia-session/tests/support/operator_manager.rs)
+ran a protected manager, signer and focus client with supplied input,
+catalog and presentation receipts. It required enrollment, one command
+and idle withdrawal in that order. After a clean restart the same
+request reached review and expired without F12 or a grant. In the
+control, omitting Pause and its expected label failed the restart
+check. The original focus case still tests the single-command limit.
+
+The two supervised cases and 13 guide tests ran offline. See
+`~/.local/state/t331/t364-integration.UJTHTF86/{withdraw,supervised,guide}.log`
+and the independent control in
+`~/.local/state/t331/t364-withdraw.fEGocokG/control.log`.
+The personal entry exposes no host 9P file for consent. These checks
+cannot establish a hardware Pause, a visible indicator or a clean
+physical logout. They required no new login or activation.
 
 ## Release candidate on crunch, 2026-12-22
 

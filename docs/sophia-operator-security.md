@@ -1488,8 +1488,27 @@ covering all current heads. Check the count against the expected displays.
 even if `CommandReceived` appears. Wait for `GrantEnded` before testing
 idle withdrawal. Require `Withdrawn` after Pause and end the login.
 Never send another request to infer whether withdrawal succeeded.
-The supervised test checks fresh approval under the ordinary profile.
 The writer closes with `End` on normal shutdown or `Limit` at 128 stages.
+
+Run the [read-only guide](../tools/assistant_login/guide.py) as the login
+account on the current Session's file. Supply the number of physical
+heads expected at every review and indicator. For example, on two heads
+run the following command after substituting the current PID.
+
+```sh
+python3 -IS tools/assistant_login/guide.py --heads 2 "/run/user/$(id -u)/sophia-assistant-$pid.status"
+```
+
+Use `--finished` to check the complete record after logout. The guide
+stops on an unexpected stage, a missing withdrawal, incomplete coverage
+or a client failure. It never selects a login, sends input or checks the
+greeter. Its live deadlines use the time the guide observed each stage.
+The status file has no timestamps. Record the visible result and the
+return to the ordinary greeter separately.
+
+The supervised `manager::withdrawal_executables` case checks this exact
+order with supplied input. After restart it requests once and withholds
+F12. The review must expire without a grant.
 
 If a hold ends before `Requested`, stop at the first reported reason.
 These labels describe what Session observed. They cannot identify a

@@ -120,6 +120,7 @@ fn all(repo: &Path) -> Result<Vec<String>, String> {
         "operator_remote_test.py",
         "operator_enrollment_test.py",
         "assistant_login_manager_test.py",
+        "assistant_login_guide_test.py",
         "operator_window_test.py",
         "x11_application_test.py",
         "development_session_login_test.py",

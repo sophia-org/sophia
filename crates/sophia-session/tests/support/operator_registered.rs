@@ -23,18 +23,18 @@ fn registered_executables() {
 fn run_launcher(launcher: &str) {
     let module = module_path!().split_once("::").unwrap().1;
     let mut sandbox = Command::new("/usr/bin/timeout");
-    let limit = if launcher == "manager::focus_manager" {
-        "125s"
-    } else {
-        "55s"
-    };
+    let focus = matches!(
+        launcher,
+        "manager::focus_manager" | "manager::withdrawal_manager"
+    );
+    let limit = if focus { "125s" } else { "55s" };
     sandbox.args([limit, "/usr/bin/bwrap"]);
     if launcher.starts_with("manager::") {
         sandbox.args(["--cap-add", "CAP_SYS_ADMIN"]);
     }
     let requester = match launcher {
         "manager::action_manager" => "SOPHIA_ASSISTANT_ACTION_PEER",
-        "manager::focus_manager" => "SOPHIA_ASSISTANT_FOCUS_PEER",
+        _ if focus => "SOPHIA_ASSISTANT_FOCUS_PEER",
         _ => "SOPHIA_ASSISTANT_REQUESTER_PEER",
     };
     let result = sandbox
@@ -426,9 +426,25 @@ fn registered_session() {
         assert_eq!(stages, "Ready\nEnd\n");
         return;
     }
-    let restart = std::env::var("TEST_ACTION").as_deref() == Ok("restart");
+    let mode = std::env::var("TEST_ACTION").unwrap();
+    let restart = mode == "restart";
     let review =
         "Requested\nWaitingForOwner\nProofStarted\nReviewQueued\nReviewPresented heads=4\n";
+    let granted = format!(
+        "{review}Approved\nIndicatorQueued\nIndicatorPresented heads=4\nGranted\nCommandReceived\nGrantEnded\n"
+    );
+    // The attended check in tools/assistant_login/guide.py, then its restart.
+    if mode == "withdraw" {
+        assert_eq!(
+            stages,
+            format!("Ready\n{review}Enrolled\n{granted}Withdrawn\nEnd\n")
+        );
+        return;
+    }
+    if mode == "withdrawn" {
+        assert_eq!(stages, format!("Ready\n{review}Expired\nEnd\n"));
+        return;
+    }
     assert!(stages.contains(&format!("{review}Expired\n")), "{stages}");
     if restart {
         assert!(!stages.contains("Enrolled"));
@@ -440,9 +456,6 @@ fn registered_session() {
             "{stages}"
         );
     }
-    let granted = format!(
-        "{review}Approved\nIndicatorQueued\nIndicatorPresented heads=4\nGranted\nCommandReceived\nGrantEnded\n"
-    );
     let expected = if restart { 2 } else { 1 };
     assert_eq!(stages.matches(&granted).count(), expected, "{stages}");
     assert_eq!(stages.matches("Granted\n").count(), expected, "{stages}");
@@ -482,11 +495,16 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
     let mut gestures = 0;
     let action_mode = std::env::var("TEST_ACTION");
     let restart = action_mode.as_deref() == Ok("restart");
-    let action = restart || action_mode.as_deref() == Ok("1");
+    let withdraw = action_mode.as_deref() == Ok("withdraw");
+    let withdrawn = action_mode.as_deref() == Ok("withdrawn");
+    let action = restart || withdraw || withdrawn || action_mode.as_deref() == Ok("1");
     let mut standing = !resumed || action;
     let mut confirmed = false;
     let button = std::env::var("TEST_BUTTON").as_deref() == Ok("1");
-    owner::review::check_button_routing(&mut seat, button);
+    // The attended check records exact stages. Leave out the routing check's tap.
+    if !withdraw && !withdrawn {
+        owner::review::check_button_routing(&mut seat, button);
+    }
     let mut enrolled = restart;
     if restart {
         assert!(resumed && button);
@@ -516,9 +534,25 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
         deadline
     };
     let mut committed = 0;
+    if withdrawn {
+        // Standing consent would grant this request without F12.
+        assert!(resumed);
+        missed_reviews(
+            &mut seat,
+            &mut agent,
+            &mut f,
+            &lock,
+            &catalog,
+            inspection.as_ref().unwrap(),
+            &[Timeout],
+        );
+        seat.finish_session().unwrap();
+        return;
+    }
     if button {
         if let Some(service) = &inspection
             && !restart
+            && !withdraw
         {
             missed_reviews(
                 &mut seat,
@@ -547,7 +581,9 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
             .unwrap();
         if button && !enrolled && gestures == 1 && !seat.admission_pending() {
             enrolled = true;
-            if let Some(service) = &inspection {
+            if let Some(service) = &inspection
+                && !withdraw
+            {
                 missed_reviews(
                     &mut seat,
                     &mut agent,
@@ -596,7 +632,10 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                 }
                 assert!(agent.supervisor.poll().unwrap().is_none());
                 committed += 1;
-                if committed == 2 {
+                if withdraw {
+                    owner::review::local_key(&mut seat, 119);
+                }
+                if withdraw || committed == 2 {
                     seat.finish_session().unwrap();
                     return;
                 }

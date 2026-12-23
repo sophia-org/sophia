@@ -713,7 +713,8 @@ establishes post-PAM startup for step 5. The
 confirmed a fresh request after expiry, enrollment and one visible
 focus change. A [later login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-withdrawal-result-on-crunch-2026-12-23)
 recorded two commands without an intervening withdrawal. Physical
-withdrawal remains unconfirmed. Use the qualified disposable
+withdrawal remains unconfirmed. The [supervised withdrawal check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#supervised-withdrawal-on-crunch-2026-12-23)
+requires fresh approval on restart. Use the qualified disposable
 sessions for agentic development. Keep steps 5–7 open for the
 [grouped seat checks](#remaining-release-acceptance) and protected
 remote integration. The [relay handoff](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#relay-handoff-on-crunch-2026-12-23)
@@ -794,8 +795,9 @@ avoid other input from the start of the hold through review.
    and release. Enrollment alone must leave focus unchanged.
 2. Request once to invoke. Require the indicator on both screens before
    focus moves left exactly once.
-3. After `GrantEnded`, press Pause once. The observer checks for
-   `Withdrawn`. End the login either way. Do not request access again.
+3. After `GrantEnded`, press Pause once. The [guide](../../../tools/assistant_login/guide.py)
+   checks for `Withdrawn` and then `End`. End the login either way.
+   Do not request access again.
 
 The [attended profile](../../sophia-operator-security.md#attended-focus-check)
 enforces one command per login. A rejected second request cannot prove

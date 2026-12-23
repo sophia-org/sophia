@@ -28,6 +28,12 @@ fn focus_executables() {
 }
 
 #[test]
+#[ignore = "requires the standalone Assistant signer and focus agent"]
+fn withdrawal_executables() {
+    run_launcher("manager::withdrawal_manager");
+}
+
+#[test]
 #[ignore = "child of the disposable manager"]
 fn login_parent() {
     if std::env::var_os("TEST_MASKED").is_some() {
@@ -95,14 +101,21 @@ fn focus_manager() {
     run_manager(true, Requester::Focus);
 }
 
+#[test]
+#[ignore = "attended focus check in a disposable root"]
+fn withdrawal_manager() {
+    run_manager(true, Requester::Withdrawal);
+}
+
 enum Requester {
     Fixture,
     Action,
     Focus,
+    Withdrawal,
 }
 
 fn run_manager(button: bool, client: Requester) {
-    let focus = matches!(client, Requester::Focus);
+    let focus = matches!(client, Requester::Focus | Requester::Withdrawal);
     let action = !matches!(client, Requester::Fixture);
     let _roots = presenter::roots();
     let public = isolated::provision();
@@ -130,7 +143,13 @@ fn run_manager(button: bool, client: Requester) {
         "--resume"
     };
     // Action clients also restart with an enrolled, unchanged catalog.
-    let rounds: &[(&str, &str)] = if action {
+    let rounds: &[(&str, &str)] = if matches!(client, Requester::Withdrawal) {
+        &[
+            ("--create", "1"),
+            (resume, "withdraw"),
+            (resume, "withdrawn"),
+        ]
+    } else if action {
         &[("--create", "1"), (resume, "1"), (resume, "restart")]
     } else {
         &[("--create", "0"), (resume, "0")]
