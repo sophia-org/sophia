@@ -398,13 +398,16 @@ static void open_stream(int link, int fd, const char *name, uint32_t flags) {
 }
 
 /* The single-window virtual KMS guest owns its topology number. Require
- * an actual client repaint across the press, release and held key. */
+ * an actual client repaint across the press, release and held key. Pause at
+ * each color so that the host can sample its scanout during the exchange. */
 static void locked_login(void) {
     static const uint8_t colors[][4] = {
         {0xce, 0x12, 0x6f, 0xff}, {0xde, 0x60, 0x23, 0xff},
         {0x54, 0x99, 0x17, 0xff}, {0xc3, 0x36, 0x91, 0xff},
     };
-    struct header f, first = {0};
+    /* The activity line belongs only to the local lock, on its top rows. */
+    static const uint8_t notice[4] = {0x25, 0x19, 0x7e, 0xff};
+    struct header f, again, first = {0};
     uint32_t serial = 0, x = 0, y = 0;
     end_ms = now_ms() + 12000;
     open_stream(0, 0, "frames-v1", 0);
@@ -423,13 +426,23 @@ static void locked_login(void) {
         if (f.scene != first.scene || f.output != first.output ||
             f.width != 1280 || f.height != 720)
             die("changed_route");
+        fprintf(stderr, "remote_test=color %d\n", stage);
+        for (uint64_t until = now_ms() + 300; now_ms() < until;)
+            pause_briefly();
         use(1);
         if (stage < 2)
             apply(BUTTON, !stage, 272, f.scene, f.output, (int32_t)x - 10, (int32_t)y + 5, 0);
         else if (stage == 2)
-            apply(KEY, 1, 30, f.scene, f.output, 0, 0, 0);
+            apply(KEY, 1, 45, f.scene, f.output, 0, 0, 0);
     }
+    use(0);
+    if (find(&f, 0, 40, notice, &x, &y))
+        die("notice");
+    /* A withdrawn image would have ended that scan early. */
+    if (!pin(&again) || !same(&f, &again))
+        die("changed_image");
     fprintf(stderr, "remote_test=held\n");
+    use(1);
     finish(NULL);
     use(0);
     finish(NULL);

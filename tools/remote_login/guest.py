@@ -17,6 +17,7 @@ KEY = "/home/device/key"
 DEVICE = dict(user=1001, group=1001, extra_groups=[], cwd="/home/device",
               env={"PATH": "/usr/bin", "HOME": "/home/device"})
 LEASE = 20000
+WITNESS = "/usr/bin/remote-witness"
 
 
 def key(path, **user):
@@ -49,7 +50,7 @@ def provision():
         "--wm-interface=sophia_wm_v1", "--wm-transport=9p2000.L",
         "--wm-process=/usr/bin/sophia-qemu-generic-wm", "--factotum-agent=/usr/bin/sophia-factotum",
         "--factotum-pam-helper=/usr/bin/sophia-factotum-pam",
-        "--session-app=witness=/usr/bin/remote-witness", "--session-start=witness",
+        "--session-app=witness=" + WITNESS, "--session-start=witness",
         "--max-runtime-ms=14000",
     ]
     expiry = int(time.time()) + 1800
@@ -80,6 +81,20 @@ def start():
         os.close(fd)
 
 
+def witness():
+    """Read the step from the one process that runs the fixture's witness."""
+    names = []
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if os.path.samefile(process / "exe", WITNESS):
+                assert "\nUid:\t1000\t1000\t1000\t1000\n" in (process / "status").read_text()
+                names.append((process / "comm").read_text().strip())
+        except (FileNotFoundError, ProcessLookupError):
+            pass  # A kernel thread or a process that has just exited.
+    name, = names
+    return name
+
+
 def admission(cmd, wire, cancel):
     verifier, ui = socket.socketpair()
     frames, out = socket.socketpair()
@@ -92,17 +107,33 @@ def admission(cmd, wire, cancel):
         verifier.settimeout(13)
         prompt = verifier.recv(33, socket.MSG_WAITALL)
         assert len(prompt) == 33 and prompt[:1] == b"P" and any(prompt[1:])
+        assert witness() == "witness-0" and device.poll() is None
         print("remote_test=prompt")
         if cancel:
             verifier.settimeout(3)
             assert not verifier.recv(1) and device.wait(timeout=2) == 1
             assert not frames.recv(1) and not events.recv(1)
+            print("remote_test=closed")
+            assert witness() == "witness-0"
         else:
             # The same public test account as the local lock fixture.
             answer = b"sophialock"
             verifier.sendall(prompt[1:] + struct.pack("<H", len(answer)) + answer)
-            subprocess.run(["/usr/bin/remote-probe", "locked-login"], stdin=frames,
-                           stdout=events, check=True, timeout=14, **DEVICE)
+            probe = subprocess.Popen(["/usr/bin/remote-probe", "locked-login"], stdin=frames,
+                                     stdout=events, stderr=subprocess.PIPE, text=True, **DEVICE)
+            with probe:
+                for line in probe.stderr:
+                    if line == "remote_test=held\n":
+                        assert witness() == "witness-3" and device.poll() is None
+                    print(line, end="")
+            assert probe.returncode == 0
+            print("remote_test=closed")
+            # The owed release must arrive before the host sends the rest of
+            # the password, since unlocking also resets application input.
+            deadline = time.monotonic() + .5
+            while witness() == "witness-3" and time.monotonic() < deadline:
+                time.sleep(.01)
+            assert witness() == "witness-4"
             assert device.wait(timeout=2) == 0
     print("remote_test=withdrawn")
 
