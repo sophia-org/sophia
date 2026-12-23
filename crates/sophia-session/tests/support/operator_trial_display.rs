@@ -92,7 +92,7 @@ impl OperatorDisplay for TrialDisplay {
 }
 
 impl TrialDisplay {
-    #[cfg(feature = "operator-trial")]
+    #[cfg(all(test, feature = "operator-trial"))]
     pub(super) fn lock(
         &mut self,
         epoch: sophia_engine::SessionLockEpoch,
@@ -118,14 +118,14 @@ impl TrialDisplay {
         self.coverage()
     }
 
-    #[cfg(feature = "operator-trial")]
+    #[cfg(all(test, feature = "operator-trial"))]
     pub(super) fn coverage(&self) -> crate::operator::remote::Cover {
         self.current_cover()
             .expect("fixture did not retire the lock")
     }
 
-    #[cfg(feature = "operator-trial")]
-    pub(super) fn current_cover(&self) -> Option<crate::operator::remote::Cover> {
+    #[cfg(all(test, feature = "operator-trial"))]
+    fn current_cover(&self) -> Option<crate::operator::remote::Cover> {
         let (owner, presented) = self.screen.lock_coverage(&self.runtime)?;
         Some(crate::operator::remote::Cover {
             owner: owner.try_into().ok()?,

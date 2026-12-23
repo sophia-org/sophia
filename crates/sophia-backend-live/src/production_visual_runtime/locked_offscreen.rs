@@ -12,7 +12,7 @@ pub struct LiveLockedOffscreen {
     output: OutputId,
     viewport: Rect,
     epoch: u64,
-    layers: Vec<LayerSnapshot>,
+    layers: Option<Vec<LayerSnapshot>>,
 }
 
 /// Pixels and the only routes that match them. The projection is never the
@@ -63,7 +63,7 @@ impl LiveProductionVisualRuntime {
             output,
             viewport,
             epoch: 0,
-            layers: Vec::new(),
+            layers: None,
         })
     }
 
@@ -90,6 +90,9 @@ impl LiveProductionVisualRuntime {
         {
             return Err(Ended);
         }
+        // After an incomplete view, a request for the old projection stays stale
+        // even if the same windows come back in the same places.
+        let previous = offscreen.layers.take();
         // These replace applications or claim their keys. Bars and docks do
         // neither, so they are only left out of the picture.
         if self.policy_presentation.is_some()
@@ -180,17 +183,17 @@ impl LiveProductionVisualRuntime {
             return Err(Unavailable("a visible window was not drawn"));
         }
         let layers = projection::input_layer_snapshots(committed, order, &self.surface_metadata);
-        let routes_kept = offscreen.epoch != 0
-            && projection::same_interaction_projection(&offscreen.layers, &layers)
-            && offscreen
-                .layers
-                .iter()
-                .zip(&layers)
-                .all(|(old, new)| old.input_region == new.input_region);
+        let routes_kept = previous.as_ref().is_some_and(|prior| {
+            projection::same_interaction_projection(prior, &layers)
+                && prior
+                    .iter()
+                    .zip(&layers)
+                    .all(|(old, new)| old.input_region == new.input_region)
+        });
         if !routes_kept {
             offscreen.epoch = offscreen.epoch.checked_add(1).ok_or(Ended)?;
         }
-        offscreen.layers.clone_from(&layers);
+        offscreen.layers = Some(layers.clone());
         Ok(LiveLockedOffscreenFrame {
             image: report.frame,
             projection: LivePresentedInputProjection {

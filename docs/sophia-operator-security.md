@@ -14,8 +14,8 @@ Production still needs their integration, trusted owner input, and physical
 qualification of the display and stop. A [private remote verification](#remote-verification-while-locked)
 can authenticate a human device while locked. Only the disposable
 [offscreen trial](#remote-activity-under-lock) can then issue streams.
-The [installed SSH check](#remote-application-over-ssh) now drives a
-headless application while a separate simulated console remains locked.
+The [installed SSH check](#remote-application-over-ssh) drives a
+headless application while Session keeps its simulated heads locked.
 Remote-only login, hardware verification and
 personal desktop input remain targets. The
 [single-window grant](#window-input-approval) reaches one confined
@@ -592,8 +592,8 @@ activity outside the test desktop. `CONTROL ARMED` precedes acknowledgment.
 revocation. Ctrl+C ends the run. The console does not read approval
 keystrokes, including synthetic ones.
 
-Session submits each review and the indicator through the owner loop
-using the native composition code on two simulated outputs with two heads
+For unlocked grants Session submits each review and indicator through
+the owner loop using native composition on two simulated outputs with two heads
 each. All four heads have to retire each notice before the console
 receives the request for a decision.
 These outputs belong to a test fixture in the owner process. They cannot
@@ -1029,18 +1029,30 @@ a deny fixture refused after submission. The `remote_pam=submitted`
 line only records that the verifier request was queued. Even a successful
 run uses a supplied PAM verdict and simulated heads.
 
+After the second local decision the [trial owner](../crates/sophia-session/src/live_session/owner_loop/locked_trial.rs)
+takes the approval out of the unlocked control path. It requires a
+disposable seat with no physical input, native scanout or lock provider.
+Session closes ordinary injection, advances the application input epoch
+and locks the application runtime. Both simulated heads of the single
+output must retire the cover and X must apply the new epoch before the
+owner asks for the admission proof. The remote verifier never unlocks
+the desktop.
+
 ```sh
 SOPHIA_OPERATOR_KIT="$dir" SOPHIA_OPERATOR_WM="$wm" SOPHIA_OPERATOR_LAYOUT="$layout" \
   python3 -B -m unittest discover -s tools/tests -p operator_remote_test.py -v
 ```
 
-Wait for the activity line on every simulated head. Send frame and
+Wait for the activity line on both heads. The
+[owner](../crates/sophia-session/tests/support/operator_desktop_remote.rs)
+completes the mirror on a later turn and checks that the first head
+alone gave no receipt. Send frame and
 input descriptors to the relay with tags `F` and `I`, respectively,
 then byte 1 on its control input. The client exposes these channels
 on its standard input and output sockets. The [desktop peer](#acting-on-a-disposable-desktop)
-drives the application and checks its repaint. Session serves those
-streams from the separate ordinary CPU composition. The console
-retains its own lock state and never supplies application pixels.
+drives the application and checks its repaint. Session builds the
+[offscreen view](#remote-activity-under-lock) from the same runtime's
+committed application buffers while the local composition stays covered.
 Explicit stop, SSH loss and local takeover must each leave it locked.
 
 To interrupt a drag, replace `--disconnect` with `--stop-during drag`.
@@ -1070,6 +1082,12 @@ of supplying local motion. Either change invalidates the previous
 topology and activity receipt. Require a new all-head lock receipt in
 the original lock epoch. Even with coverage restored and the relay
 connected, the old holder must fail before the pending motion commits.
+
+The installed cleanup check removes simulated coverage, advances the
+input epoch and keeps the X output busy through the first cleanup turn.
+The run must fail. Window B must still receive exactly one release at
+the press point. A [separate X test](../crates/sophia-x-authority/tests/support/routed_window.rs)
+holds the real selection lock across two release attempts.
 
 This exercises installed software with no physical scanout or input.
 It proves neither a real user's presence nor privacy on physical heads.
@@ -3107,9 +3125,9 @@ docks, notices and the pointer stay out of the image.
 Every window in that order needs its own resident CPU buffer at the
 committed size. A missing window, pending resize, GPU buffer or
 ambiguous overlay prevents publication and input that turn. Geometry,
-stacking and input regions advance the projection epoch. A repaint
-alone can keep it. End the holder on loss of coverage or replacement
-of the activity line, even by identical text.
+stacking, input regions and recovery from an incomplete frame advance
+the projection epoch. A repaint alone can keep it. End the holder on
+loss of coverage or replacement of the activity line, even by identical text.
 
 Only the Session owner can take the [offscreen X input handle](../crates/sophia-x-authority/src/x11_socket/routing/window_input.rs)
 from its broker. The [verified holder](../crates/sophia-session/src/operator/admission/remote/offscreen.rs)

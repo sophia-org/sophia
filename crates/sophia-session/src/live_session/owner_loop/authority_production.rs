@@ -150,6 +150,10 @@
                                 indicator_publication: indicator_publication.clone(),
                                 staged_cpu_buffer_handles: &staged_cpu_buffer_handles,
                             })?;
+                        #[cfg(feature = "operator-trial")]
+                        if let Some(owner) = &mut scripting.locked {
+                            owner.produced();
+                        }
                         if trial_display.is_some() && submission.composed
                             && let Some(host) = scripting.operator_host.as_mut()
                         {

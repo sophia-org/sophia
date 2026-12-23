@@ -63,7 +63,7 @@ pub(in crate::live_session) fn remote_peers(
     remote
         .turn(lock, Some(display.coverage()), 5, |c| {
             if let Some(ingress) = ingress {
-                c.bind_x(ingress, &[app.target, app.other])?;
+                c.bind_x(ingress, &[app.target, app.other], std::convert::identity)?;
             }
             c.publish(display.coverage().topology.get(), &desktop.head, &frame)
         })

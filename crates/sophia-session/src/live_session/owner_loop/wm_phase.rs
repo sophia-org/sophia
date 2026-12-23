@@ -24,6 +24,10 @@
                 logout_requested, None),
         }
     }
+    #[cfg(feature = "operator-trial")]
+    if trial_display.is_some() {
+        include!("locked_trial.rs");
+    }
     include!("operator_turn.rs");
     // Control's session operations raise the same requests as the bindings.
     let control_requests = scripting.take_session_requests();

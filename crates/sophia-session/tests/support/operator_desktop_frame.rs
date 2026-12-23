@@ -1,27 +1,47 @@
 //! Desktop trial for one headless CPU output and a fixed X witness.
 use super::*;
+use sophia_9p_authority::driver::WindowOutput;
 use sophia_9p_authority::driver::{Outcome, Target};
 use sophia_backend_live::LivePresentedInputProjection;
 use sophia_renderer_live::LiveCpuComposedFrame;
 use sophia_x_authority::XWindowIngress;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+// Keep the reserved release busy across an entire owner turn, including Drop.
+struct Busy(Box<dyn WindowOutput>, Arc<AtomicBool>);
+impl WindowOutput for Busy {
+    fn submit(
+        &mut self,
+        route: sophia_protocol::AuthorityRoutedInput,
+        deadline: Instant,
+    ) -> Result<(), sophia_9p::Errno> {
+        self.0.submit(route, deadline)
+    }
+    fn commit(&mut self, point: sophia_protocol::Point) -> Option<Outcome> {
+        self.0.commit(point)
+    }
+    fn finish(&mut self) {
+        self.0.finish();
+    }
+    fn release(&mut self, kind: sophia_protocol::InputEventKind, time_msec: u64) -> bool {
+        !self.1.load(Ordering::Relaxed) && self.0.release(kind, time_msec)
+    }
+}
 
 pub(super) struct Reader {
-    control: Control,
+    control: Box<DesktopControl>,
     state: State,
 }
 
-enum Control {
-    Local(Box<DesktopControl>),
-    Remote(Box<locked::Active>),
-}
-
-struct State {
+pub(super) struct State {
     generation: NonZeroU64,
+    topology: NonZeroU64,
     frames: bool,
     pending: Option<(LivePresentedInputProjection, Option<LiveCpuComposedFrame>)>,
     published: Option<LivePresentedInputProjection>,
     ingress: Option<XWindowIngress>,
     bound: Option<Vec<Target>>,
+    pub(super) busy: Option<Arc<AtomicBool>>,
     single: bool,
     applied: Option<u64>,
     interrupted: bool,
@@ -57,60 +77,15 @@ impl Reader {
             streams.frames.is_some() == access.pixels(),
             "wrong frame grant",
         )?;
-        let mut reader = Self::new(
-            Control::Local(Box::new(control)),
-            generation,
-            access,
-            ingress,
-        );
-        reader.state.single = single;
-        Ok((reader, Event::Desktop(streams)))
-    }
-
-    pub(super) fn locked(active: Box<locked::Active>, ingress: XWindowIngress) -> Self {
-        Self::new(
-            Control::Remote(active),
-            NonZeroU64::MIN,
-            DesktopAccess::InputAndFrames,
-            Some(ingress),
-        )
-    }
-
-    fn new(
-        control: Control,
-        generation: NonZeroU64,
-        access: DesktopAccess,
-        ingress: Option<XWindowIngress>,
-    ) -> Self {
-        Self {
-            control,
-            state: State {
-                generation,
-                frames: access.pixels(),
-                pending: None,
-                published: None,
-                ingress,
-                bound: None,
-                single: false,
-                applied: access.input().then_some(0),
-                interrupted: false,
+        let mut state = State::new(generation, access, ingress);
+        state.single = single;
+        Ok((
+            Self {
+                control: Box::new(control),
+                state,
             },
-        }
-    }
-
-    pub(super) fn remote(&self) -> bool {
-        matches!(self.control, Control::Remote(_))
-    }
-
-    pub(super) fn disconnected(&self) -> bool {
-        matches!(&self.control, Control::Remote(remote) if remote.disconnected)
-    }
-
-    pub(super) fn check_generation(&self, generation: u64) -> TrialResult {
-        if let Control::Remote(remote) = &self.control {
-            require(remote.generation == generation, "remote catalog changed")?;
-        }
-        Ok(())
+            Event::Desktop(streams),
+        ))
     }
 
     pub(super) fn interrupted(&self) -> bool {
@@ -136,51 +111,25 @@ impl Reader {
         scene: Option<DriverScene<'_>>,
         seat: &mut AuthenticatedSeat,
         interrupt: bool,
-        change: Option<DisplayChange>,
     ) -> TrialResult {
         if self.state.interrupted {
-            if let Control::Remote(active) = &mut self.control
-                && active.expiring
-            {
-                return active.wait_for_expiry();
-            }
             self.stop();
             return Ok(());
         }
-        match &mut self.control {
-            Control::Local(control) => self.state.turn(control, scene, Some(seat), interrupt),
-            Control::Remote(active) => {
-                active.turn(|control| self.state.turn(control, scene, None, interrupt))?;
-                if self.state.interrupted && !active.expiring {
-                    if let Some(change) = change {
-                        return active.replace_display(change);
-                    }
-                    let motion = supplied_motion();
-                    let mut events = vec![motion.clone()];
-                    active.preempt(&mut events)?;
-                    require(events == [motion], "lock motion swallowed")?;
-                }
-                Ok(())
-            }
-        }
+        self.state
+            .turn(&mut self.control, scene, Some(seat), interrupt)
     }
 
     pub(super) fn stop(&mut self) -> bool {
-        match &mut self.control {
-            Control::Local(control) => control.stop(),
-            Control::Remote(active) => active.stop(),
-        }
+        self.control.stop()
     }
 
     pub(super) fn finish(self, interrupt: bool, change: Option<DisplayChange>) -> TrialResult {
-        if let Control::Remote(active) = self.control {
-            require(!active.expiring, "peer ended before expiry")?;
-        }
         self.state.finish(interrupt, change)
     }
 }
 
-fn supplied_motion() -> sophia_protocol::InputEventPacket {
+pub(super) fn supplied_motion() -> sophia_protocol::InputEventPacket {
     sophia_protocol::InputEventPacket {
         kind: sophia_protocol::InputEventKind::PointerMotion,
         global_position: Some(sophia_protocol::Point { x: 1., y: 1. }),
@@ -189,6 +138,57 @@ fn supplied_motion() -> sophia_protocol::InputEventPacket {
 }
 
 impl State {
+    pub(super) fn new(
+        generation: NonZeroU64,
+        access: DesktopAccess,
+        ingress: Option<XWindowIngress>,
+    ) -> Self {
+        Self {
+            generation,
+            topology: NonZeroU64::MIN,
+            frames: access.pixels(),
+            pending: None,
+            published: None,
+            ingress,
+            bound: None,
+            busy: None,
+            single: false,
+            applied: access.input().then_some(0),
+            interrupted: false,
+        }
+    }
+
+    pub(super) fn offscreen(
+        &mut self,
+        control: &mut DesktopControl,
+        ctx: &locked::Turn<'_>,
+        topology: NonZeroU64,
+        frame: Option<sophia_backend_live::LiveLockedOffscreenFrame>,
+        interrupt: bool,
+    ) -> TrialResult<bool> {
+        self.topology = topology;
+        let head = if let Some(frame) = frame {
+            require(
+                frame.projection.frame_completed,
+                "unfinished offscreen frame",
+            )?;
+            self.pending = Some((frame.projection.clone(), Some(frame.image)));
+            frame.projection
+        } else {
+            self.published.clone().ok_or("no current view")?
+        };
+        let scene = DriverScene {
+            head: &head,
+            routes: ctx.routes,
+            focused: ctx.focus,
+            committed: ctx.runtime.committed_surfaces(),
+            keyboard_grab: None,
+            pointer_grab: None,
+        };
+        self.turn(control, Some(scene), None, interrupt)?;
+        Ok(self.interrupted)
+    }
+
     fn turn(
         &mut self,
         control: &mut DesktopControl,
@@ -231,7 +231,10 @@ impl State {
             "frame witness replaced",
         )?;
         if let Some(ingress) = self.ingress.take() {
-            control.bind_x(ingress, targets)?;
+            control.bind_x(ingress, targets, |out| match &self.busy {
+                Some(gate) => Box::new(Busy(out, gate.clone())),
+                None => out,
+            })?;
         }
         if let Some((mut head, frame)) = self.pending.take() {
             require(&head == scene.head, "frame projection replaced")?;
@@ -249,7 +252,7 @@ impl State {
                 )?;
             }
             if let Some(frame) = frame {
-                control.publish(1, &head, &frame)?;
+                control.publish(self.topology.get(), &head, &frame)?;
             }
             head.frame_completed = scene.head.frame_completed;
             self.published = Some(head);
@@ -303,7 +306,7 @@ impl State {
         Ok(())
     }
 
-    fn finish(self, interrupt: bool, change: Option<DisplayChange>) -> TrialResult {
+    pub(super) fn finish(self, interrupt: bool, change: Option<DisplayChange>) -> TrialResult {
         require(self.published.is_some(), "no completed projection")?;
         require(self.interrupted == interrupt, "missing interruption")?;
         if let Some(n) = self.applied {

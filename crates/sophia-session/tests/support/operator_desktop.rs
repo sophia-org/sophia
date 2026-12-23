@@ -7,6 +7,7 @@ mod choice;
 mod frame;
 #[path = "operator_desktop_remote.rs"]
 mod locked;
+pub(super) use locked::{Armed, Locked, Turn as LockedTurn};
 #[path = "operator_desktop_native.rs"]
 mod native;
 #[path = "operator_desktop_ssh.rs"]
@@ -187,10 +188,12 @@ impl OperatorHost for Trial {
         window::capabilities(window::right_name(self.window_access), false)
     }
 
+    fn take_armed(&mut self) -> TrialResult<Option<Box<Armed>>> {
+        Armed::take(self)
+    }
+
     fn unavailable(&mut self) {
-        if self.locked.as_ref().is_some_and(|entry| entry.started())
-            || self.reader.as_ref().is_some_and(frame::Reader::remote)
-        {
+        if self.locked.as_ref().is_some_and(|entry| entry.started()) {
             self.locked.take();
             self.stop_reader();
             self.phase = Phase::Stopped;
@@ -430,8 +433,7 @@ impl OperatorHost for Trial {
         }
         if let Some(reader) = &mut self.reader {
             if self.phase == Phase::Active
-                && let Err(e) =
-                    reader.turn(scene, seat, self.stop_during == "drag", self.display_change)
+                && let Err(e) = reader.turn(scene, seat, self.stop_during == "drag")
             {
                 self.failed(seat, e);
             } else if self.single_surface
@@ -529,9 +531,6 @@ impl Trial {
             return Ok(());
         }
         if self.phase == Phase::Active {
-            if let Some(reader) = &self.reader {
-                reader.check_generation(catalog.generation)?;
-            }
             if !console_connected(&self.console) {
                 seat.indicator_lost(self.indicator.as_ref().ok_or("missing indicator")?);
                 return Err("operator console closed".into());
@@ -552,12 +551,9 @@ impl Trial {
                 }
                 Ok(end @ (Reply::Stop | Reply::Disconnected)) => {
                     if matches!(end, Reply::Disconnected) {
-                        if let Some(reader) = &self.reader {
-                            require(reader.disconnected(), "remote holder survived disconnect")?;
-                        } else {
-                            seat.observe(lock, catalog.generation);
-                            require(!seat.needs_notice(), "grant survived disconnect")?;
-                        }
+                        require(self.reader.is_none(), "unexpected desktop disconnect")?;
+                        seat.observe(lock, catalog.generation);
+                        require(!seat.needs_notice(), "grant survived disconnect")?;
                         self.console.write_all(b"disconnected\n")?;
                         eprintln!("operator_trial status=disconnected");
                     } else {
@@ -591,9 +587,6 @@ impl Trial {
                                 "display change incomplete",
                             )?;
                             windows.finish(self.display_change)?;
-                        } else if let Some(reader) = self.reader.as_mut().filter(|r| r.remote()) {
-                            require(!reader.disconnected(), "remote holder lost before stop")?;
-                            reader.stop();
                         } else if !self
                             .reader
                             .as_ref()
@@ -640,19 +633,14 @@ impl Trial {
             return Ok(());
         }
         if let Some(entry) = &mut self.locked {
-            if let Some((reader, streams)) = entry.turn(
+            entry.turn(
                 &self.console,
+                lock,
                 catalog,
                 self.expires_unix,
                 &self.replies,
                 &self.events,
-            )? {
-                self.locked.take();
-                self.reader = Some(reader);
-                self.phase = Phase::Active;
-                self.console.write_all(b"active\n")?;
-                self.events.try_send(Event::Desktop(streams))?;
-            }
+            )?;
             return Ok(());
         }
         if self.windows.as_ref().is_some_and(|w| w.scope().is_none()) {

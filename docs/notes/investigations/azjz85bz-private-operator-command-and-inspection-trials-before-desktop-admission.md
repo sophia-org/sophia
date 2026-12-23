@@ -898,6 +898,55 @@ a supplied PAM verdict. The application runtime still ran separately.
 See `window-owner.log`, `window-delivery.log` and the `covered/`
 directory in `~/.local/state/t331/t364-integration.UJTHTF86`.
 
+## Locked application runtime on crunch, 2026-12-23
+
+The [headless owner](../../../crates/sophia-session/src/live_session/owner_loop/locked_trial.rs)
+now locks the Session that runs the X application. Enrollment and
+permission for the next lock still use scripted decisions. After that
+handoff, a single output has two simulated heads. Session waits for
+the retired cover and the applied X epoch before admission. The
+activity line retires on one head first. The owner must wait for
+the other before opening either 9P stream. The application and the
+cover share one runtime and have separate compositions. A gap in
+the application view invalidates the earlier projection even if
+the same windows return.
+
+The C and Rust desktop peers exercised six endings between them.
+Explicit stop, SSH disconnect, supplied local takeover, expiry, rebind
+and suspend left Session locked. During a drag, motion remained
+uncommitted and B got its release at the press point. An early
+expiry run checked the relay after closing the streams, by which
+time it could be gone. The owner now samples it before the turn
+that rejects the expired lease. The motion still has time remaining.
+
+The [installed fault case](../../../tools/tests/operator_remote_test.py)
+removed the cover proof, advanced the input epoch and kept the X
+output busy through a cleanup turn. The application reported exactly
+one release. The first run also exposed a panic in the agent when
+stop confirmation never arrived. The agent now reaps its SSH client
+and refuses. Cleanup can finish without accepting a new press, relying
+on a lost proof or reporting a successful run. In the
+[X check](../../../crates/sophia-x-authority/tests/support/routed_window.rs)
+the real selection lock caused two busy returns before one release.
+Forgetting the hold on the first busy return failed that test.
+
+See `~/.local/state/t331/t364-integration.UJTHTF86` on crunch.
+`lock-v4b.log` records the six endings, three backend checks and
+three verifier cases. `busy-retry.log` records the corrected refusal,
+two positive controls, Clippy and 18 X tests. `holder-joined.log`
+records four installed checks, 41 checker tests and SSH disconnect
+with restart. My final discovery command in that script omitted
+the command list and was refused. `quick-agent-joined.log` records
+the two approved names and the independent focus change.
+`same-runtime/` contains the installation hashes and per-run logs.
+The X control is in `~/.local/state/t331/t364-busy.GVle`.
+
+This exercises software composition, supplied PAM outcomes and
+synthetic input. The trial refuses native scanout, a personal seat,
+real input devices and a lock provider. It supplies head completions.
+The protected worker, native entry, physical privacy and local
+recovery still need separate qualification.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)

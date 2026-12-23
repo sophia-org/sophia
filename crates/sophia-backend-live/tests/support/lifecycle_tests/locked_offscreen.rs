@@ -331,10 +331,12 @@ fn a_scene_that_is_not_whole_yields_no_frame() {
     // The refusal lasts only as long as the doubt.
     let mut desk = Locked::new(&single());
     let mut offscreen = desk.begin().unwrap();
+    let before = desk.compose(&mut offscreen).unwrap();
     desk.runtime.presentation_order.push(LEFT);
     assert!(desk.compose(&mut offscreen).is_err());
     desk.runtime.presentation_order.pop();
-    assert!(desk.compose(&mut offscreen).is_ok());
+    let after = desk.compose(&mut offscreen).unwrap();
+    assert!(after.projection.epoch > before.projection.epoch);
 }
 
 #[test]

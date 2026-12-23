@@ -258,12 +258,15 @@ impl DesktopControl {
         &mut self,
         ingress: sophia_x_authority::XWindowIngress,
         targets: &[Target],
+        wrap: impl Fn(
+            Box<dyn sophia_9p_authority::driver::WindowOutput>,
+        ) -> Box<dyn sophia_9p_authority::driver::WindowOutput>,
     ) -> io::Result<()> {
         let mut outputs = Vec::with_capacity(targets.len());
         for target in targets {
             let out = crate::live_session::window_driver::x_output(*target, ingress.clone())
                 .map_err(|_| denied())?;
-            outputs.push((*target, out));
+            outputs.push((*target, wrap(out)));
         }
         self.mailbox.bind(outputs).map_err(|_| denied())
     }

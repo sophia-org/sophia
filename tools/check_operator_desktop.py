@@ -649,8 +649,9 @@ exec /build/trial launch
     if args.ssh_relay:
         required.append("operator_trial ssh_relay=pass")
     if remote:
-        required.extend(["operator_trial remote_pam=submitted",
-                         "operator_trial remote=active holder=human42 pam=fixture outputs=2 heads=4 console=locked",
+        required.extend(["operator_trial remote_cover=pass runtime=session input_epoch=applied ordinary_injection=closed",
+                         "operator_trial remote_pam=submitted",
+                         "operator_trial remote=active holder=human42 pam=fixture outputs=1 heads=2 console=locked",
                          "operator_trial remote=stopped console=locked"])
         if args.expire:
             required.append("operator_trial remote=expired relay_live_at_deadline=true console=locked")

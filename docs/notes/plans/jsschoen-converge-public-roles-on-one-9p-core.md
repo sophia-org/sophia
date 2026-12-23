@@ -720,8 +720,10 @@ sessions for agentic development. Keep steps 5–7 open for the
 remote integration. The [relay handoff](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#relay-handoff-on-crunch-2026-12-23)
 and [separate verifier](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#separate-remote-verifier-on-crunch-2026-12-23)
 passed in the disposable trial. The [separate relay process](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#protected-relay-on-crunch-2026-12-23)
-passed in a private namespace. Connecting it to a real verified holder
-and the native lock remains open.
+passed in a private namespace. A [locked application runtime](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#locked-application-runtime-on-crunch-2026-12-23)
+now serves the offscreen view while the same Session stays locked
+on two simulated heads. The protected entry, human verification
+and native lock checks remain open.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).

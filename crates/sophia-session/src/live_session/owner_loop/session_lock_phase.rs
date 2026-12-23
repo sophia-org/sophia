@@ -340,6 +340,9 @@ macro_rules! service_session_lock {
             crate::session_lock::SessionLockPhase::Locking { epoch, .. } => {
                 let presented = match (runtime.as_ref(), native_scanout.as_ref()) {
                     (Some(runtime), Some(native)) => runtime.presented_session_lock(native),
+                    #[cfg(feature = "operator-trial")]
+                    (Some(runtime), None) if trial_display.is_some() =>
+                        scripting.locked.as_ref().and_then(|owner| owner.presented(runtime)),
                     _ => None,
                 };
                 if session_lock.observe_covered(presented, applied) {

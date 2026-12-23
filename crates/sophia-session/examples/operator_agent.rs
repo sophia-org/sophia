@@ -80,16 +80,20 @@ fn operator(wire: &mut UnixStream, scope: &[String]) -> (UnixStream, UnixStream,
     }
     sophia_linux_peer::inherit_launch_fds_on_exec(&mut cmd, admit.into(), enroll.map(Into::into))
         .unwrap();
-    let mut child = cmd.spawn().unwrap();
+    let child = cmd.spawn().unwrap();
     drop(cmd);
     // A refused admission closes the wire before any streams are ready.
     let mut ready = [0];
     if wire.read_exact(&mut ready).is_err() || ready != [0] {
-        let _ = child.kill();
-        let _ = child.wait();
-        std::process::exit(1);
+        refused_relay(child);
     }
     (commands, view, child)
+}
+
+fn refused_relay(mut child: Child) -> ! {
+    let _ = child.kill();
+    let _ = child.wait();
+    std::process::exit(1);
 }
 // The monitor and the idle SDK command connection must both remain quiet.
 fn console_connected(console: &UnixStream) -> bool {
@@ -336,9 +340,14 @@ fn authenticate(
     Ok(())
 }
 
-fn stop_barrier(wire: &mut UnixStream) {
-    wire.write_all(&[1]).unwrap();
-    assert_eq!(read::<1>(wire), [2]);
+fn stop_barrier(wire: &mut UnixStream) -> std::io::Result<()> {
+    wire.write_all(&[1])?;
+    let mut reply = [0];
+    wire.read_exact(&mut reply)?;
+    if reply != [2] {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
 }
 
 fn require_closed(mut stream: &UnixStream) {
@@ -390,7 +399,7 @@ fn sdk_observation(wire: &mut UnixStream, commands: UnixStream, view: UnixStream
     assert!(!switched_focus(&before, &after));
     assert!(console_connected(&commands) && console_connected(&view));
     eprintln!("operator_trial sdk_inspection=pass");
-    stop_barrier(wire);
+    stop_barrier(wire).unwrap();
     require_closed(&commands);
     require_closed(&view);
 }
@@ -425,7 +434,7 @@ fn desktop_peer(
     mode: &str,
     view: UnixStream,
     input: Option<UnixStream>,
-) {
+) -> std::io::Result<()> {
     let mut cmd = Command::new(format!("/{peer}-peer"));
     cmd.env_clear()
         .arg(mode)
@@ -451,15 +460,13 @@ fn desktop_peer(
         .read_to_end(&mut seen)
         .unwrap();
     assert!(child.wait().unwrap().success() && seen == marker.as_bytes());
-    stop_barrier(wire);
+    stop_barrier(wire)?;
     require_closed(&view);
     if let Some(keys) = input {
         require_closed(&keys);
     }
     // The relay can report its own exit on this descriptor at the same time.
-    std::io::stderr()
-        .write_all(format!("operator_trial {peer}_peer=exited\n").as_bytes())
-        .unwrap();
+    std::io::stderr().write_all(format!("operator_trial {peer}_peer=exited\n").as_bytes())
 }
 
 fn main() {
@@ -489,7 +496,9 @@ fn main() {
         if std::path::Path::new("/desktop-peer").is_file() {
             assert!(actions.is_empty());
             let mode = if refused() { "interrupt" } else { "act" };
-            desktop_peer(&mut wire, "desktop", mode, commands, Some(inspection));
+            if desktop_peer(&mut wire, "desktop", mode, commands, Some(inspection)).is_err() {
+                refused_relay(client);
+            }
         } else {
             exercise(wire, actions, scope, commands, inspection);
         }
@@ -564,7 +573,7 @@ fn main() {
             let view = receive_stream(&wire, tag);
             let input =
                 (access == DesktopAccess::InputAndFrames).then(|| receive_stream(&wire, b'I'));
-            desktop_peer(&mut wire, peer, mode, view, input);
+            desktop_peer(&mut wire, peer, mode, view, input).unwrap();
             return;
         }
         if !right.is_empty() {
@@ -598,7 +607,7 @@ fn main() {
             if right == "paste" {
                 assert!(child.wait().unwrap().success());
             }
-            stop_barrier(&mut wire);
+            stop_barrier(&mut wire).unwrap();
             let output = child.wait_with_output().unwrap();
             assert!(output.status.success() && output.stdout.is_empty());
             require_closed(&stream);
@@ -621,7 +630,7 @@ fn main() {
             sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
             assert_eq!(cmd.status().unwrap().code(), Some(i32::from(refused())));
             drop(cmd);
-            stop_barrier(&mut wire);
+            stop_barrier(&mut wire).unwrap();
             require_closed(&input);
             std::io::stderr()
                 .write_all(b"\noperator_trial window_peer=exited\n")
@@ -722,7 +731,7 @@ fn exercise(
             "command stream ended before stop"
         );
     }
-    stop_barrier(&mut wire);
+    stop_barrier(&mut wire).unwrap();
     if let Some((mut client, _)) = internal {
         assert!(client.commands().is_err());
     } else {

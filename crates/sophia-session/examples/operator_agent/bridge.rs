@@ -368,7 +368,7 @@ pub(super) fn run(
         wire,
         execute(mode, stream.try_clone()?, &intent, grant, generation),
     )?;
-    stop_barrier(wire);
+    stop_barrier(wire)?;
     require_closed(&stream);
     Ok(())
 }

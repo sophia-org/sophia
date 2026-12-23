@@ -300,6 +300,48 @@ fn offscreen_window_ticket_requires_the_same_closed_epoch_through_commit() {
 }
 
 #[test]
+fn offscreen_window_retries_one_contended_release_after_its_owner_and_epoch_end() {
+    let mut t = Trial::new(3);
+    let gate = t.broker.routed_input_sender();
+    gate.set_synthetic_admitted(false);
+    let mut owner = t.broker.offscreen_windows();
+    let ingress = owner.take(gate.control_epoch()).unwrap();
+    t.input = ingress.bind(t.surface, admitted(t.client)).unwrap();
+    let mut ticket = t.ticket(DOWN);
+    t.input.commit(&mut ticket, Point::default()).unwrap();
+    assert!(matches!(
+        t.rx.protocol.try_recv(),
+        Ok(XClientEvent::Key { event, pressed: true, keycode: 38, .. }) if event == t.window
+    ));
+
+    drop(owner);
+    assert!(gate.advance_control_epoch(2));
+    t.broker.route_pending().unwrap();
+    assert_eq!(gate.applied_control_epoch(), 2);
+    assert!(!gate.synthetic_admitted());
+    let client = t.broker.registry.client_senders(t.client).unwrap();
+    let selections = &client.connection_state.get().unwrap().selections;
+    let guard = selections.lock().unwrap();
+    for _ in 0..2 {
+        assert_eq!(t.input.release(UP, 20), Err(Busy));
+    }
+    assert!(t.rx.protocol.try_recv().is_err());
+    drop(guard);
+
+    // The owed release needs no authority. Everything else still does.
+    assert!(matches!(t.submit(DOWN), Err(Closed)));
+    t.input.release(UP, 21).unwrap();
+    assert!(matches!(
+        t.rx.protocol.try_recv(),
+        Ok(XClientEvent::Key { event, pressed: false, keycode: 38, .. }) if event == t.window
+    ));
+    assert_eq!(t.input.release(UP, 22), Err(Protected));
+    assert!(matches!(t.submit(DOWN), Err(Closed)));
+    t.broker.route_pending().unwrap();
+    assert!(t.rx.protocol.try_recv().is_err());
+}
+
+#[test]
 fn routed_window_rechecks_epoch_and_grabs_at_commit() {
     let mut t = Trial::new(2);
     let mut ticket = t.ticket(DOWN);

@@ -378,6 +378,10 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     context: PhysicalInputRoutingContext<'_>,
 ) -> Result<PhysicalInputRouteReport, Box<dyn std::error::Error>> {
     let mut events = poller.poll_ready()?;
+    #[cfg(feature = "operator-trial")]
+    if let Some(owner) = &mut context.control.locked {
+        owner.preempt(&mut context.control.operator_keys, &mut events);
+    }
     preempt_operator_batch(
         context.control.operator.as_mut(),
         &mut context.control.operator_keys,

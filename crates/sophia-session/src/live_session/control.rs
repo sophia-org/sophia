@@ -18,6 +18,10 @@ impl crate::operator::OperatorDisplay for NativeOperatorDisplay<'_> {
 /// Trusted in-process owner. Only Session startup can supply one. No
 /// configuration, control ticket or application can install an owner.
 trait OperatorHost {
+    #[cfg(feature = "operator-trial")]
+    fn take_armed(&mut self) -> Result<Option<Box<operator_trial::Armed>>, Box<dyn std::error::Error>> {
+        Ok(None)
+    }
     fn unavailable(&mut self) {}
     #[cfg(feature = "operator-trial")]
     fn command_queued(&mut self, _seat: &mut crate::operator::AuthenticatedSeat) {}
@@ -83,6 +87,8 @@ trait OperatorHost {
 }
 
 struct LiveControlState {
+    #[cfg(feature = "operator-trial")]
+    locked: Option<Box<operator_trial::Locked>>,
     notice_installed: bool,
     operator_keys: std::collections::BTreeSet<(DeviceId, u32)>,
     operator_host: Option<Box<dyn OperatorHost>>,
@@ -153,6 +159,8 @@ impl LiveControlState {
             None
         };
         Self {
+            #[cfg(feature = "operator-trial")]
+            locked: None,
             notice_installed: false,
             operator_keys: Default::default(),
             operator_host: None,
@@ -185,12 +193,20 @@ impl LiveControlState {
     /// Neither an undispatched ticket nor the private proof exchange rings
     /// the owner. Keep the short service budget until review begins.
     pub(super) fn owner_work_pending(&self) -> bool {
+        #[cfg(feature = "operator-trial")]
+        if self.locked.is_some() {
+            return true;
+        }
         self.next.is_some() || self.operator.as_ref().is_some_and(|s| {
             !s.is_disposable() && ((s.admission_pending() && !s.needs_notice()) || s.button_pending())
         })
     }
 
     fn interrupt_operator(&mut self, reason: crate::diagnostics::assistant::Stage) {
+        #[cfg(feature = "operator-trial")]
+        if let Some(owner) = &mut self.locked {
+            owner.stop();
+        }
         if let Some(host) = &mut self.operator_host {
             host.unavailable();
         }
@@ -200,6 +216,10 @@ impl LiveControlState {
     }
 
     fn operator_policy_unavailable(&mut self) {
+        #[cfg(feature = "operator-trial")]
+        if let Some(owner) = &mut self.locked {
+            owner.stop();
+        }
         if self.operator.as_ref().is_some_and(|s| !s.is_disposable()) {
             // Losing the WM invalidates the catalog, not the receipt for a
             // later clean shutdown. Never restore an interrupted grant.
@@ -330,6 +350,10 @@ impl LiveControlState {
             && !wm.degraded
             && !replacement_pending
             && !public.transport_unavailable;
+        #[cfg(feature = "operator-trial")]
+        if !ready && let Some(owner) = &mut self.locked {
+            owner.stop();
+        }
         let signature = (
             public.connection_epoch,
             public.control_catalog_serial,
