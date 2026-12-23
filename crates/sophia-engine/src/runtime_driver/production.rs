@@ -146,6 +146,35 @@ impl ProductionSessionCoordinator {
         self.committed_surfaces = committed_surfaces;
     }
 
+    /// Moves a committed surface to its layout place, keeping its content.
+    ///
+    /// Engine owns placement, so a move needs no client transaction. A place
+    /// of another size is refused: the old rectangle stays whole until the
+    /// client commits pixels for the new one. The caller must not move a
+    /// surface whose prepared commit is outstanding, because that commit
+    /// settles only against the exact state it was prepared from.
+    pub fn move_committed_surface(
+        &mut self,
+        surface: sophia_protocol::SurfaceId,
+        place: sophia_protocol::Rect,
+    ) -> bool {
+        let Some(index) = self.committed_surfaces.iter().position(|state| {
+            state.surface == surface
+                && state.geometry != place
+                && (state.geometry.width, state.geometry.height) == (place.width, place.height)
+        }) else {
+            return false;
+        };
+        let before = self.committed_surfaces.clone();
+        self.committed_surfaces[index].geometry = place;
+        self.damage_history.record_committed(
+            &before,
+            &self.committed_surfaces,
+            &Default::default(),
+        );
+        true
+    }
+
     /// Commits one bounded authority intake phase and retains the resulting
     /// immutable visual snapshot for composition and per-output projection.
     pub fn commit_authority_batches(

@@ -62,6 +62,7 @@ impl LiveProductionVisualRuntime {
             surface_outputs: BTreeMap::new(),
             geometry_routed_surfaces: BTreeSet::new(),
             retained_projection_pending: false,
+            in_flight_place: None,
             ordinary_repaints_pending: BTreeSet::new(),
             content_layout_generation: 1,
             retained_projection_retirements: BTreeMap::new(),

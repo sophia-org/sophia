@@ -3,16 +3,21 @@
 use super::presentation_instances::{commit_cpu_surface, output_list, rect};
 use super::*;
 
-struct Desktop {
-    output: HeadlessOutput,
-    runtime: LiveProductionVisualRuntime,
-    scene: LiveProductionCpuScene,
-    windows: [SurfaceId; 2],
-    layout: Vec<LayerSnapshot>,
+pub(super) struct Desktop {
+    pub(super) output: HeadlessOutput,
+    pub(super) runtime: LiveProductionVisualRuntime,
+    pub(super) scene: LiveProductionCpuScene,
+    pub(super) windows: [SurfaceId; 2],
+    pub(super) layout: Vec<LayerSnapshot>,
 }
 
 impl Desktop {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
+        Self::at([2, 34])
+    }
+
+    /// Two windows of one size, at these horizontal places.
+    pub(super) fn at([left, right]: [i32; 2]) -> Self {
         let output = outputs()[0];
         let mut runtime = LiveProductionVisualRuntime::new(&[output], None).unwrap();
         let mut scene = LiveProductionCpuScene::new(output.size);
@@ -24,7 +29,7 @@ impl Desktop {
             ..SurfaceChromeStyle::default()
         });
         let windows = [SurfaceId::new(5, 1), SurfaceId::new(6, 1)];
-        let layout = [(windows[0], 55, 2), (windows[1], 66, 34)]
+        let layout = [(windows[0], 55, left), (windows[1], 66, right)]
             .into_iter()
             .enumerate()
             .map(|(rank, (surface, handle, x))| {
@@ -63,7 +68,11 @@ impl Desktop {
     }
 
     /// The cycle an owner runs with no client work, cadence deferral included.
-    fn quiet_cycle(&mut self, focus: SurfaceId, target: Option<&mut MirroredTarget>) -> bool {
+    pub(super) fn quiet_cycle(
+        &mut self,
+        focus: SurfaceId,
+        target: Option<&mut MirroredTarget>,
+    ) -> bool {
         let batch = LiveProductionAuthorityBatch {
             groups: vec![],
             dma_buf_registrations: vec![],

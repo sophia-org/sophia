@@ -203,6 +203,7 @@ impl LiveProductionVisualRuntime {
             submitted.surface,
             submitted.displayed_layer,
         );
+        self.settle_in_flight_place(submitted.surface);
         // Only a committed retirement gives an unavailable surface a source
         // again; the stale and discarded outcomes returned above.
         self.source_availability.committed(submitted.surface);

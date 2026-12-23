@@ -4,20 +4,25 @@ use super::*;
 
 #[test]
 fn native_dma_driver_retires_the_exact_candidate_after_image_promotion() {
-    retire_candidate(false, false);
+    retire_candidate(false, false, false);
 }
 
 #[test]
 fn native_dma_authority_cycle_retires_its_admitted_candidate() {
-    retire_candidate(true, false);
+    retire_candidate(true, false, false);
 }
 
 #[test]
 fn native_dma_present_waits_for_both_heads_of_an_existing_retirement() {
-    retire_candidate(false, true);
+    retire_candidate(false, true, false);
 }
 
-fn retire_candidate(authority_cycle: bool, protected: bool) {
+#[test]
+fn native_dma_present_retires_before_its_surface_takes_a_newer_place() {
+    retire_candidate(false, false, true);
+}
+
+fn retire_candidate(authority_cycle: bool, protected: bool, moved: bool) {
     let outputs = [outputs()[0]];
     let output = outputs[0].id;
     let application = SurfaceId::new(7, 1);
@@ -173,6 +178,22 @@ fn retire_candidate(authority_cycle: bool, protected: bool) {
         )
         .unwrap();
     assert!(scene.runtime.present_scheduler.has_submitted());
+    // The layout moves the window while its own frame is on the way out.
+    let shown = scene.runtime.displayed_surface_view()[0].geometry;
+    let place = Rect {
+        x: shown.x + 8,
+        ..shown
+    };
+    if moved {
+        let mut layer = crate::production_visual_runtime::projection::committed_layer_snapshots(
+            scene.runtime.displayed_surface_view(),
+            &BTreeMap::new(),
+        );
+        layer[0].geometry = place;
+        layer[0].output = Some(output);
+        scene.runtime.apply_presentation_layout(&layer, &[]);
+        assert_eq!(scene.runtime.displayed_surface_view()[0].geometry, shown);
+    }
     scene.target.completion_inputs.push_back((output, 1));
     assert!(
         scene
@@ -206,6 +227,15 @@ fn retire_candidate(authority_cycle: bool, protected: bool) {
     assert_eq!(committed[0].surface, application);
     assert_eq!(committed[0].buffer(), candidate.target_buffer);
     assert_eq!(committed[0].committed_generation, 1);
+    assert_eq!(committed[0].geometry, if moved { place } else { shown });
+    if moved {
+        let layer = &scene.runtime.displayed_surfaces[&application].layer;
+        assert_eq!(layer.placement.target.x, place.x);
+        assert!(
+            scene.runtime.retained_projection_pending,
+            "the newer place still owes a frame"
+        );
+    }
     assert_eq!(scene.runtime.surface_content_stream.active_len(), 0);
     let mut feedback = Vec::new();
     scene

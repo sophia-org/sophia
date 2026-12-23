@@ -14,6 +14,8 @@ mod presentation_instances;
 mod presentation_present;
 #[path = "presentation_retirement.rs"]
 mod presentation_retirement;
+#[path = "quiet_placement.rs"]
+mod quiet_placement;
 #[path = "session_lock_coverage.rs"]
 mod session_lock_coverage;
 #[path = "software_native_cycle.rs"]

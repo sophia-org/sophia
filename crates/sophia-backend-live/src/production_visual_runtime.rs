@@ -462,6 +462,9 @@ pub struct LiveProductionVisualRuntime {
     surface_outputs: BTreeMap<SurfaceId, OutputId>,
     geometry_routed_surfaces: BTreeSet<SurfaceId>,
     retained_projection_pending: bool,
+    /// Where the layout moved a surface while its own Present was in flight.
+    /// Applied when that Present retires.
+    in_flight_place: Option<(SurfaceId, Rect)>,
     ordinary_repaints_pending: BTreeSet<OutputId>,
     content_layout_generation: u64,
     /// Output-local shell candidates and the exact grant that owns each

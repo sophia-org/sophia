@@ -62,7 +62,17 @@ impl LiveProductionVisualRuntime {
                 self.surface_outputs.insert(layer.surface, output);
             }
         }
+        let in_flight = self.present_scheduler.in_flight_surface();
+        self.in_flight_place = None;
+        let mut moved = false;
         for layer in layout {
+            if in_flight == Some(layer.surface) {
+                self.in_flight_place = Some((layer.surface, layer.geometry));
+            } else {
+                moved |= self
+                    .production
+                    .move_committed_surface(layer.surface, layer.geometry);
+            }
             self.present_scheduler
                 .reproject_surface(layer.surface, layer.geometry);
             if let Some(displayed) = self.displayed_surfaces.get_mut(&layer.surface) {
@@ -73,7 +83,23 @@ impl LiveProductionVisualRuntime {
         // no animation deadline will repaint the pixels their old positions
         // occupied. Request the ordinary retained repaint even without a new
         // client frame; its existing admission barrier still owns retirement.
-        order_changed || routing_changed || translation_changed
+        order_changed || routing_changed || translation_changed || moved
+    }
+
+    /// Gives a retired Present's surface the place its layout chose meanwhile.
+    pub(super) fn settle_in_flight_place(&mut self, retired: SurfaceId) {
+        let Some((surface, place)) = self.in_flight_place.take() else {
+            return;
+        };
+        if surface != retired || !self.production.move_committed_surface(surface, place) {
+            return;
+        }
+        if let Some(displayed) = self.displayed_surfaces.get_mut(&surface) {
+            displayed.layer.reproject(place);
+        }
+        self.outputs
+            .project_committed(self.production.committed_surfaces());
+        self.retained_projection_pending = true;
     }
 
     fn set_chrome_surfaces(&mut self, surfaces: &[SurfaceId]) -> bool {
