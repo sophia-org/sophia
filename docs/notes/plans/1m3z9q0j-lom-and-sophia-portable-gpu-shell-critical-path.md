@@ -1030,6 +1030,10 @@ Frozen review and a new exact-source canonical run are pending for this successo
 
 ### t101
 
+The [installed component record for 2026-12-24](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#installed-component-evidence-on-2026-12-24)
+links the exact release, negotiated GPU grants, bar replacement, five
+rejection checks and the installation and rollback procedure.
+
 The daily component login exposed a
 [launch-reload provider capability regression](../investigations/c9di7qpg-independent-shell-providers-were-omitted-from-desktop-launch-reload-validation.md).
 Its deterministic repair preserves provider ownership during terminal changes;

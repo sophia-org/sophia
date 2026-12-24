@@ -409,3 +409,70 @@ It retains command vectors, logs, exits, source/peer identities, the explicit
 profile-check binary hash, and the default-suite reuse proof. The t018
 reference-capture mode is a separate, unmerged follow-up. No GPU proof, live
 install, reload, TTY takeover or task closure occurred.
+
+## Installed component evidence on 2026-12-24
+
+The [t101 package](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
+on Crunch is `niltempus-6d4478cbb9fc8c248593`. Integration `95ebc288e`
+selects Sophia `63632cfcb`, Hagia `3a3e0ecfd`, Lom `dd1f45adb` and
+Bemenu `c5c7be160`. The session build record pins the role binaries.
+The signed package record includes the source lock comparison and the
+two runtime features, `native-session` and `experimental-native-frame-readback`.
+Lom reads a separate user-owned mode 0600 KDL. Its contents remain mutable.
+
+All four running executables matched their installed paths in session
+`00000001798128906109-7dc77902-8596-4bba-bf0a-b2555bcfd0fc`. Both outputs
+were mapped by 2,188 ms. The launcher negotiated by 2,036 ms. The sample
+covered 974 subsequent retirements and no launcher failure.
+
+| Role | Revision | Connection / content grant | Requested GPU | Negotiated GPU |
+| --- | --- | --- | --- | --- |
+| Lom bar | 13 | 1 / 1 | direct | direct, grant 1 on device 226:128 |
+| Bemenu launcher | 10 | 2 / 2 | denied | denied, grant 0 |
+
+Each component had a distinct PID and mount namespace, separate from
+Session, and `NoNewPrivs=1`. These observations establish separation and
+negotiated permissions. They cannot establish GPU use or every admission
+rule. In six guest trials the bar exited before or after disconnection.
+The old endpoint retired and its replacement presented on both outputs.
+The guests used software graphics. Launcher loss, survivor identity,
+stale actions, catalog authority and focus still need their own evidence.
+
+On scratch copies the installed policy checker refused a wrong Hagia
+binary digest and a missing default KDL. Profile preflight refused a
+second bar, the retired GPU quota with migration guidance, and a
+group/world-writable profile. The first fixture lacked the C SDK manifest
+and failed before the mutations. Restoring the manifest made the baseline
+pass. Both baseline checks and all five diagnostic checks then passed.
+Bean passed 42 desktop profile tests, 10 component tests and 13 application
+diagnostics tests on the same Sophia source. The latter include private
+stderr, flood and blocked storage, launch accounting and a catalog spawn
+without display I/O. An installed application launch and a terminal change
+by reload with the original component connections remain unverified.
+
+### Install, normal login and rollback on Crunch
+
+In the signed package directory verify `./deploy --check-only`. With
+explicit approval and the desktop logged out, use
+`./deploy --install && ./verify-installed` in a local terminal. Select
+the normal desktop at login and check `./verify-live`. These steps passed.
+The initial timing run left two frames ambiguous. Full history resolved
+all 2,120 and the steady guest missed no slots over 2,000 intervals.
+
+To roll back this pair, log out and check `./integration-root/tools/desktop status`.
+Confirm the current ID above and previous ID `niltempus-2262cad91e7bbfa6aaf1`
+before authorizing `./integration-root/tools/desktop rollback`. Check status
+again for the swapped IDs, verify the active release's SHA256SUMS from its
+directory and use the normal login. Both packages use Lom and Bemenu.
+We verified both installations without switching back. A separate Narthex
+profile and run are still needed. The packaged artifact is `11eb03328`.
+Never select it alongside the two components.
+
+Signed evidence under `~/.local/state/t331` on Crunch
+
+| Directory | SHA256SUMS digest prefix | Scope |
+| --- | --- | --- |
+| `normal-63632cfcb-jJwUCQ81` | `a44f418ffbff` | Package, role hashes, rollback base, guest results |
+| `t101-startup.cY74wbYm` | `c43636318da3` | Installed paths and startup counts |
+| `t101-grants.KZFzFThK` | `2620deaf3b56` | GPU grants and namespace observations |
+| `t101-offline.PgZCFmRv` | `d1d1b516eee0` | Offline checker, diagnostics and Bean results |
