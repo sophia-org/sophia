@@ -174,6 +174,72 @@ and receiver in `iceoryx2-cal/src/zero_copy_connection/common.rs` and
 Keep custody checks and the loan record inside Session. Use these
 ideas without importing the library or trusting client bookkeeping.
 
+Read on 2026-12-24 at the same revision, by reading only:
+
+- On overflow the oldest unread sample returns to the sender from the
+  push itself. One compare-exchange on the read position decides
+  whether sender or receiver takes it
+  (`safely_overflowing_index_queue.rs:327-394`).
+- The return queue holds `buffer_size + max_borrowed_samples + 1`
+  entries and fails with `RetrieveBufferFull` when full
+  (`zero_copy_connection/common.rs:389-391, 1057-1060`). The error
+  `UsedChunkListFull` is declared and never produced.
+- Both queues, their positions, the loan bitset and the sample size sit
+  in one storage that both processes write (`common.rs:208-216`). The
+  sender checks the segment id and a double return in release builds.
+  The offset range and alignment are `debug_assert` only
+  (`common.rs:841-873`). The receiver checks no bounds on an offset it
+  is given (`resizable_shared_memory/dynamic.rs:405`). This is why the
+  library cannot face an untrusted application.
+- Memory grows by adding a segment. A reference is 64 bits: 8 for the
+  segment and 56 for the offset. Segment numbers are never reused and
+  stop at 254 (`pointer_offset.rs`, `dynamic.rs:54, 657-664`).
+- A connection opens only if the crate version and every setting are
+  equal. Nothing is negotiated, and nothing authenticates the peer
+  beyond file permissions (`common.rs:465-510`,
+  `dynamic_storage/posix_shared_memory.rs:80-87, 293, 381`).
+
+A second pass on 2026-12-24 read the drain, the permissions and the
+platform layer at `7c8439429`, whose cited files equal `013dc1447`:
+
+- The sender drains its whole return queue on every loan and every send
+  (`iceoryx2/src/port/details/sender.rs:400-523`). The queue's capacity
+  therefore suffices between honest peers. It overflows only if the
+  receiver returns a sample twice or one it never held, which `release`
+  does not check (`zero_copy_connection/common.rs:1041-1061`); the
+  sample then leaks. An idle sender reclaims nothing, even from a dead
+  receiver. Session must refuse a double release and must release on
+  its own schedule, whatever the application does.
+- A loan from an empty pool fails at once. Only a send without overflow
+  can block, and that wait has no timeout (`common.rs:767-806`).
+- Shared objects are owner-only files with predictable names in
+  `/dev/shm` and `/tmp`. Nothing checks ownership or peer credentials,
+  nothing is sealed, and a domain is only a name prefix. A reader maps
+  payload memory read-only, but any process of the same user can reopen
+  it for writing (`dynamic_storage/posix_shared_memory.rs:80-83`,
+  `port/details/data_segment.rs:271`). `FAQ.md:275-283` says access
+  rights management is not implemented. `ROADMAP.md` lists identity and
+  access management, `memfd`, `eventfd` and dmabuf as not done.
+- A listener is woken by one byte on a Unix datagram socket found by
+  path, on every platform (`event/recommended.rs:15`). Waiting on
+  several sources uses epoll on Linux and `select` elsewhere
+  (`reactor/recommended.rs:16-20`). No kqueue or futex path exists. On
+  macOS an unnamed semaphore is emulated by polling every 1 to 2 ms
+  (`iceoryx2-pal/posix/src/macos/semaphore.rs`), and shared memory needs
+  a name-translation file in `/tmp`. FreeBSD needs a marker file too.
+  This layer is no model for t377 or t378.
+- `README.md:84-136` rates Linux, FreeBSD, macOS and Windows tier 2 and
+  nothing tier 1. Its published latency is about 92 to 99 ns from 64
+  bytes to 4 MiB on an i7-13700H. That is a busy-wait handoff of a
+  reference: the receiver does not touch the payload and nothing
+  sleeps. It records no wake-up latency. It is a floor for a handoff,
+  not a figure for a frame.
+- An event deadline is advisory. The notifier learns of a miss after it
+  has delivered (`port/notifier.rs:718-754`).
+
+Not read: the lock-free queue internals, the release path of a
+still-referenced old segment, and the Windows and QNX backends.
+
 #### Performance gates
 
 On Linux, compare every eligible path with a native Wayland toplevel on
@@ -216,6 +282,73 @@ allocation or round trip from a [host substitution](../investigations/xq0jqjef-w
 and state what would remove it. A VM can establish correctness. A port
 remains unqualified for performance until measured on hardware.
 
+
+#### Measurement method, frozen 2026-12-24
+
+niltempus froze the quantities and both pass rules below on 2026-12-24,
+before any run. A change to either after a scored run makes that run an
+observation. The method reuses the panel work on crunch
+([iq4zf50w](../investigations/iq4zf50w-how-do-we-compare-sophia-xlibre-and-niri-with-matched-pixel-producers.md),
+[4rifczhw](4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md))
+and its sampler in `~/dev/niltempus/tools/cpu-window`.
+
+| Quantity | Frozen value |
+| --- | --- |
+| Sizes | 1920x1080 and 3840x2160, as above |
+| Output | One output, scale 1, variable refresh off, others off, at its native rate |
+| Baseline | niri 26.04 with an `xdg_toplevel` client on `wl_shm` and `wp_presentation` |
+| Candidates | Pixel ring with copy at acceptance, and a sealed buffer mapped without copy. DMA-BUF in separate GPU rows |
+| Buffers | Three on each stack |
+| Fill | `shade_mod128_a255`, from the same `fill.c` on each stack |
+| Workloads | Idle. Steady full-frame redraw at the refresh rate. One 64x64 change per frame. Overproduction at twice the rate with supersession on and off |
+| Window | 120 warm-up frames, then 2,000 intervals between kernel page-flip completions |
+| CPU | `cpuwin.py`, application and server separately and together |
+| Blocks | Six balanced same-boot blocks per comparison. Twelve where an interval contains zero and the decision depends on it |
+| Statistics | Mean and paired 95% interval of CPU per presented frame. Fill start to presentation and submission to presentation at p50, p95 and p99, one distribution per completion signal |
+
+Rules carried from the panel work:
+
+- A single run is a stage observation, never a bound.
+- The sampler resolves 20 microseconds per frame per process.
+  Differences under about 40 microseconds combined do not separate.
+- An interval that contains zero shows neither a saving nor equality.
+- Absolute cost never transfers between machines.
+- An unmatched run is inconclusive.
+- A window on the 1 Hz fake Present clock is excluded from latency.
+
+Pass rules:
+
+- One candidate beats another when the paired interval of CPU per
+  presented frame excludes zero and p99 from fill start to presentation
+  rises by at most 50 microseconds. The panel work promoted on this
+  rule. When CPU does not separate them, the candidate with the
+  stronger custody property wins.
+- A candidate is acceptable against niri when the upper end of the
+  paired interval, Sophia minus niri, is at most 10% of niri's mean,
+  for application and server together, at each size and workload.
+
+Machines: crunch first, then the x13 with the same frozen method before
+a path is accepted. bean-void cannot run it. It is Void under WSL2,
+with no kernel mode setting, so it has no page-flip completions to
+bound the window and no fixed refresh.
+
+What must exist before a run:
+
+- An application producer. `ApplicationExport` has an empty root, the
+  surface trial paints solid fills up to 1280x720, and the image
+  channel admits the shell and lock only.
+- A pixel ring slot above the shell's 4 MiB. A 1080p frame is 8.3 MB
+  and a 4K frame 33.2 MB.
+- A toplevel baseline client. `wl-panel.c` is fixed at 1920x24 on
+  layer-shell. `~/dev/wmbench/lib/win_wl.c` already has `xdg_toplevel`
+  on `wl_shm`.
+- `cpuplan.py` accepts only panel heights 24 and 512.
+- Test sessions on the x13, which t343 defers.
+
+Panel figures for scale only, in microseconds per presented frame at
+1920x24: Sophia 324.80 against niri 299.35 at 60 Hz on 2026-12-16, a
+paired gap of 25.45 (11.93 to 38.97). They cannot qualify an
+application.
 ### 2. Required 9P operations
 
 Use the [existing profile](../../sophia-9p-profile.md). On 2026-12-24
@@ -323,14 +456,9 @@ Support different languages and alternative keyboard layouts. Report
 the active XKB group in Focus and send a Layout transition on change.
 Modifier bit 5 is Num Lock, bit 6 is Level 3 and bit 7 stays reserved.
 
-The December 24 measurement decision is recorded in `acd684483` on
-`t379-native-app`. For each size and workload, the upper end of the
-paired interval for Sophia minus niri must be at most 10% of niri's
-mean for application and server CPU together. Prefer lower CPU per
-presented frame when the interval excludes zero and p99 from fill
-start to presentation rises by at most 50 µs. Use stronger custody
-when CPU does not separate the candidates. Measure on crunch first,
-then x13. Disposable Sophia and niri measurements over SSH on x13
+Use the [frozen measurement method](#measurement-method-frozen-2026-12-24)
+from `acd684483` on crunch first, then on x13. Disposable Sophia and
+niri measurements over SSH on x13
 are authorized only while the machine is idle. Check for an active
 user first and never interrupt a session.
 
@@ -342,7 +470,8 @@ initial acceptance client.
 ## Steps after the decision
 
 1. Draft the file contract and link its record tables in the
-   [frontend design](../../sophia-9p-authority.md).
+   [frontend design](../../sophia-9p-authority.md). A
+   [first draft](../../native-application-files.md) is open for review.
 2. Establish the shell checks, prototype replacement and measure the
    content formats before choosing one. Record the workload, cost and
    custody result for each candidate.
@@ -362,12 +491,59 @@ initial acceptance client.
    satisfy the input tests? Cover a keymap change, focus transfer during
    repeat and cancellation during a drag.
 
+## Examined on 2026-12-24
+
+Read at `dea4c444b`. No build or run.
+
+- **Desktop trial frame records.** [`frames-v1`](../../sophia-desktop-files.md#frames)
+  is a reader of completed output, not a producer path. A 48-byte header
+  pins the newest image: topology, scene epoch, output, a serial, width,
+  height, stride and `XR24`. Pixels are read in pieces of at most 4096
+  bytes at offset `(serial << 32) | index`, and a different serial gives
+  `ESTALE`. It carries pixels through 9P, so it is no model for
+  application content. Its pinned read fits small, rarely read data and
+  the [draft contract](../../native-application-files.md#the-keymap)
+  reuses it for the keymap.
+- **Presentation outcomes in the X authority.** Session sends
+  `AuthorityPresentRetirementClock` samples: a clock source, UST in
+  microseconds, MSC and a `historical` flag
+  (`crates/sophia-protocol/src/authority/present_clock.rs`). The
+  authority routes them in
+  `x11_socket/routing/registry/present_clock_completion.rs` and reports
+  each retired presentation to its client as Present CompleteNotify
+  with a mode of copy, flip, skip or suboptimal copy, then IdleNotify
+  for the buffer. It answers with `AuthorityPresentCompleteRouteOutcome`.
+  The draft's Outcome and Released records carry the same two facts.
+
+## Plan 9 prior art, 2026-12-24
+
+Read from the manual pages below. The 9front site refused automated
+access, so `kbdfs(8)` came from an unofficial mirror of the 9front tree.
+
+| Question | Plan 9 or 9front | Effect on the [draft](../../native-application-files.md) |
+| --- | --- | --- |
+| Key state at focus | Each `kbd` message, `k` for press and `K` for release, carries all keys currently down | Adopted for modifiers only. Held ordinary keys stay undisclosed |
+| Key repeat | A separate `c` message resent at the repeat rate | Already a flag on the key record |
+| Keymap | `kbmap`: text lines of layer, scancode and Unicode value over ten fixed layers | Confirms a table works but loses groups and compose. XKB text stays recommended |
+| Window creation | Write `new` to `wctl`, or mount the window service with an attach specifier | The write form matches Create. The attach form is excluded |
+| Resize and state | A `wctl` read returns the rectangle and state, and the next read blocks until they change. The mouse file sends `r` on resize | Matches Configure and Focus |
+| Pointer motion | A mouse read returns current position, buttons and a millisecond stamp, and blocks until they change | Adopted: motion and scroll are single cells without Ack |
+| Pixels | `draw(3)` carries image data as writes through 9P | Not taken. That path was rejected on per-frame cost |
+| Authority | Any process in the namespace can open `wsys/<id>/` of another window. No revocation | Not taken |
+
+Sources: [rio(4)](https://9p.io/magic/man2html/4/rio),
+[mouse(3)](https://9p.io/magic/man2html/3/mouse),
+[draw(3)](https://9p.io/magic/man2html/3/draw),
+[kbdfs(8), unofficial mirror](https://raw.githubusercontent.com/m-soweli/9front/front/sys/man/8/kbdfs)
+and plan9port's [drawfcall(3)](https://9fans.github.io/plan9port/man/man3/drawfcall.html),
+whose window protocol is "intentionally undocumented and may change".
+
 ## Not examined
 
-The frame records of the desktop trial, the pixel ring's cost per frame for
-application-sized windows, and how the X authority reports presentation
-outcomes to its clients. Portability of the pixel ring is tracked by
-t377 and t378.
+The pixel ring's cost per frame for application-sized windows. It needs
+builds and stays unmeasured. Portability of the pixel ring is tracked by
+t377 and t378. Drawterm, Inferno's window manager and the server test
+harness in the Go library `dotwaffle/ninep` were not read.
 
 ## t384
 
@@ -375,7 +551,12 @@ t377 and t378.
 
 On 2026-12-24 niltempus chose a launch request to Session. The parent
 requests a launch and Session gives the child a fresh admission.
-The child cannot reuse the parent's connection or authority.
+The new launch must refuse the parent's connection as proof of a
+child admission. This requirement applies to the launch operation.
+[Launch authentication](../../factotum-launch-authentication.md)
+does not prevent a cooperating parent from passing an existing
+descriptor. That descriptor still represents the parent's rights.
+See the [launch options](../investigations/t00in9om-how-a-program-started-by-another-application-gets-a-window.md).
 
 Design how a program launched by an application such as a terminal
 obtains its own native connection. This is outside version 1 of

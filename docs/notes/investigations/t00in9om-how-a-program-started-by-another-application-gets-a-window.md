@@ -10,9 +10,9 @@ tags: [investigation, 9p, launch, admission]
 ## Question
 
 Version 1 of the [native application contract](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#t384)
-covers applications that Session launches. A program run from a
-terminal, or a helper an application spawns, cannot open a window at
-all. Whose identity and rights should such a child get, and how does it
+covers applications that Session launches. A terminal command or a helper
+that an application spawns has no independent native admission in
+that draft. Whose identity and rights should such a child get, and how does it
 obtain a connection? This note is prior art and options for t384. It
 was read from documents and public sources. Nothing was built or run.
 Claims marked (unverified) came from memory or secondary sources.
