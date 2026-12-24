@@ -138,6 +138,13 @@ with warnings denied also passed. Logs and checksums are in
 `~/.local/state/sophia/t032-1088e72ab.Xl12Fglm`. The earlier workspace
 gate at `8e1ec957d` predates this fix.
 
+The integrated offline workspace check on Bean at `4e47ab7e3` exited zero
+with 894 passing result summaries and no failed summaries. Both new
+receipt controls ran. The log is
+`~/.local/state/sophia/integrated-4e47ab7e3.ldeeDEaN/full.log`, SHA-256
+`e259cb40500bf94bb56765b4fd18af1f3016f85dd64c62838c9c7e038c38443a`.
+Bean had no direct scanout device for pixel equivalence checks.
+
 ## Connections
 
 - [t328 audit exit](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t328).

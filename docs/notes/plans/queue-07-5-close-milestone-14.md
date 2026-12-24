@@ -29,6 +29,9 @@ comparability, recording gaps and the remaining workload/latency limits.
 The [December 24 review](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#retained-sessions-on-crunch-2026-12-24)
 found partial Present timings across several builds. Record clock
 source and check serial reuse before accepting a distribution.
+The [installed sample](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#transaction-joins-on-the-installed-release)
+had no joins in its middle two quarters. Link preparation to execution
+explicitly and check coverage in every phase before using percentiles.
 
 ### Workload checks
 

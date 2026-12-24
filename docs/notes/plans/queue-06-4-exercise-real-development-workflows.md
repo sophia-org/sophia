@@ -41,8 +41,9 @@ limitation; it does not claim the physical matrix was executed.
   The [disposable probe](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#disposable-tab-probe-2026-12-24)
   now shows membership and selection across a refused command. All four
   tab commands were rejected. Test actual switches via the WM shortcuts
-  in an isolated session. The single-application input grant ends when a
-  second window appears.
+  in an isolated session. The [four reference profiles](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#descriptor-negotiation-and-tab-profiles-on-2026-12-24)
+  passed policy and argument checks only. The single-application input
+  grant ends when a second window appears.
 - **Physical.** One agent-driven run on the installed signed release can
   cover both layouts. Capture results for each layout in the
   [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).

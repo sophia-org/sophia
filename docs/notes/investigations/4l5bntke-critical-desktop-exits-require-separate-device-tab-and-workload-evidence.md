@@ -302,6 +302,38 @@ two-field delay and 400–900 ms outliers. For acceptance, record the
 clock source, sample across workload phases on one candidate and
 verify the joins and terminal resource counters. Keep t020 open.
 
+### Transaction joins on the installed release
+
+For t020 I read the event segments of session
+`00000001798128906109-7dc77902-8596-4bba-bf0a-b2555bcfd0fc` on Sophia
+`63632cfcb`. The signed sample pins the length and hash of each prefix.
+The session was still running. Across 636 consecutive resource samples
+the refresh interval was 8,333 µs. RSS at the midpoint and end of this
+sample was 200,908 and 202,424 KiB. Peak counts were four leased frame
+slots, four live snapshots and 19 import-cache entries. No workload
+markers identify a warmed phase.
+
+Matching the transaction number across submission and completion gave
+zero pairs. [Timed Present execution](../../../crates/sophia-x-authority/src/x11_socket/connection/timed_present.rs)
+allocates a fresh transaction and transfers the reservation. Of 3,562
+matched pairs, 31 had numbers more than one apart. Adding one to the
+preparation number would misidentify them.
+
+I required a unique client, window token and serial tuple on each side,
+monotonic timestamps and exactly one retirement for the completion
+transaction. There were no repeated tuples in either retained stream.
+Of 22,952 accepted submissions and 3,563 ready completions, 3,562 paired.
+Observed submission-to-ready times had p50 6.007 ms, p95 16.247 ms,
+p99 23.558 ms and maximum 270.790 ms. No duration cutoff was applied.
+
+The four equal quarters of the submission time span yielded 1,794, zero,
+zero and 1,768 matches. Both record budgets ran out. Gaps can hide serial
+reuse, and the records lack the clock source. These server timings cannot
+establish visible latency or represent the whole workload. Collect paired
+samples across all phases and retain a link from preparation to execution.
+See `~/.local/state/t331/t020-transaction.PjCNANk3` on Crunch, signed
+manifest prefix `92b696acbcf2`.
+
 ## Evidence review is not milestone completion
 
 The [t020/t021 plan](../plans/queue-07-5-close-milestone-14.md) requires an evidence
@@ -435,8 +467,8 @@ Session, and `NoNewPrivs=1`. These observations establish separation and
 negotiated permissions. They cannot establish GPU use or every admission
 rule. In six guest trials the bar exited before or after disconnection.
 The old endpoint retired and its replacement presented on both outputs.
-The guests used software graphics. Launcher loss, survivor identity,
-stale actions, catalog authority and focus still need their own evidence.
+The guests used software graphics. The [launcher check](#launcher-replacement-on-2026-12-24)
+covers loss of the other component and tracks the surviving bar.
 
 On scratch copies the installed policy checker refused a wrong Hagia
 binary digest and a missing default KDL. Profile preflight refused a
@@ -513,7 +545,62 @@ standalone profile after omitting `--experimental-native-frame-transaction`,
 failed result are under `~/.local/state/t331/t101-narthex.69Bo789Q`,
 signed manifest prefix `55062fbe8110`. Use the descriptor settings only
 for a separate reference login. The daily component profile is unchanged.
-Narthex negotiation, presentation and recovery remain open.
+That run established no Narthex negotiation, presentation or recovery.
+
+### Descriptor negotiation and tab profiles on 2026-12-24
+
+One new guest omitted the three component flags. The seven program hashes,
+kernel, guest base and profile matched the failed run. Narthex negotiated
+revision 8 on protected connection 1 and Session returned zero with clean
+cleanup. **The presentation check failed.** Both native startup modesets
+preceded negotiation. Neither output had a visible descriptor candidate.
+The unchanged verifier rejected the empty set. No second boot followed.
+
+The fixture had no startup clients and only a logout binding. It never asked
+for a switcher. The [switcher action](../../../crates/sophia-session/src/live_session/owner_loop/policy_input_phase.rs)
+requests the initial candidate. The request in the
+[service loop](../../../crates/sophia-session/src/live_session/owner_loop/physical_input_loop.rs)
+follows an activation. A future check needs eligible windows, an explicit
+switcher action on each output and a fresh connection after shell loss.
+The signed records are in `~/.local/state/t331/t101-descriptor.XXL2gTJ8`
+on Crunch, manifest prefix `b12c4ac3dc89`.
+
+For t018, four scratch profiles declare two xterms, a switcher binding
+and the ordinary WM tab shortcuts. The installed Sophia and Hagia accepted
+`frame-tree`, `notion`, `i3` and `split-tree` in policy and argument checks.
+Hagia refused each copy with an unknown layout. The checks ran offline
+without starting a desktop. This leaves tab behavior, t039's installed
+recovery and the t101 rollback demonstration open. See
+`~/.local/state/t331/t018-profiles.D79hXWl9`, signed prefix `056cad4ff6d1`.
+
+### Launcher replacement on 2026-12-24
+
+A separate two-output guest ran the eight pinned component-trial binaries.
+After the first launcher presentation, the guest killed only its picker.
+Session recorded disconnection at the action stage and released the old
+endpoint. The replacement negotiated connection and content grant 3.
+A second open presented on that grant. The bar continued presenting on
+both outputs with its original connection and grant 1.
+
+The single catalog entry ran a marker once. It exited zero before window
+admission, which Session recorded as a failure. Dispatch was observed.
+Mapped-window focus and stale-action refusal were not exercised. Bemenu
+again reported a service error in the same 10 ms tick as bounded shutdown.
+Session returned zero and reported clean cleanup.
+
+The first checker failed because it expected a space where reduction left
+a newline after `bounded_complete`. A separate checker used the unchanged
+records, also required the disconnection and process start, and rejected
+six mutations. Both verdicts remain in
+`~/.local/state/t331/t101-launcher.EWmP1f0Z`, signed prefix `da87f9cdd23d`.
+
+The offline workspace check at `4e47ab7e3` passed the launcher controls
+for exact prepared and presented identity, superseded generations, and
+refusal of an old target after the launcher lost its output. The
+[coordination test](../../../crates/sophia-session/tests/support/component_reconnect/coordination.rs)
+also required a fresh press to reach the surviving panel. Its fixture
+supplies protection evidence. The guest tested actual peer processes.
+Neither establishes focus on a newly mapped catalog application.
 
 ## Protected role admission on 2026-12-24
 

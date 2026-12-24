@@ -1034,6 +1034,12 @@ The [installed component record for 2026-12-24](../investigations/4l5bntke-criti
 links the exact release, negotiated GPU grants, bar replacement, five
 rejection checks and the installation and rollback procedure.
 
+The [launcher replacement](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#launcher-replacement-on-2026-12-24)
+preserved the bar and dispatched a marker. Verify admission and focus with
+a mapped application. The [standalone Narthex run](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#descriptor-negotiation-and-tab-profiles-on-2026-12-24)
+negotiated but failed the presentation check. Exercise the switcher with
+eligible windows and retain the installed reload and rollback requirements.
+
 The daily component login exposed a
 [launch-reload provider capability regression](../investigations/c9di7qpg-independent-shell-providers-were-omitted-from-desktop-launch-reload-validation.md).
 Its deterministic repair preserves provider ownership during terminal changes;
