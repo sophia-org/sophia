@@ -47,6 +47,31 @@ Check that a held pointer handoff cannot replay. Keep a stale output action
 as the refusal control. Add an epoch only where a failing case shows the
 existing checks are insufficient.
 
+### Completed drag across output replacement on 2026-12-24
+
+At `fb5a6d4e9`, a window survived the loss of its output. Its finished
+drag was still queued. The next WM request named only the remaining
+output and carried the old Begin at x=1288. Moving the original output
+also left Begin, Update and End queued.
+
+At `41b92a17a` the common work-area update compares the original
+placement output’s bounds and generation before publishing the queue.
+A change discards Begin and Update. End becomes Cancel in case policy
+already received Begin. An existing Cancel survives. The other output’s
+gesture stays intact even when the changed output held focus.
+
+The two-output fixture supplies committed placements and captures the
+outgoing cycle. It also replaces an output with unchanged bounds.
+Removing the generation comparison broke that case. Seven focused tests
+passed, as did 132 related tests with five ignored. Signed evidence on
+Crunch is in `~/.local/state/t331/t031-queue.u4mgAufX`, manifest prefix
+`6d1c02a22b19`.
+
+The fixture enters at the common update. Exercise each owner path
+separately for a delayed configure, late acknowledgement and pending
+pointer handoff. The test supplies the transition and does not exercise
+a physical hotplug or a running WM.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
