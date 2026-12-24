@@ -133,6 +133,18 @@ Each retains its own exit.
 
 Add bounded target-resolved move, resize, drag, and scrolling interactions.
 
+The [capability map](../../native-desktop-capabilities.md) places this
+work in native shell content. As of `c2946c292`,
+[content capture](../../../crates/sophia-engine/src/input/content_capture.rs)
+checks the grant, output, transform and target before activating on a
+matching release. It consumes other events during capture. Floating WM
+gestures and X wheel delivery exercise different paths.
+
+Start with a named shell consumer and one gesture. Specify how motion
+can be replaced or scroll deltas accumulated without crossing button
+transitions. Bound the queue and test a stalled reader. Replacing the
+target, changing its transform or revoking the grant must end capture
+without activating the old target or passing the gesture to its neighbour.
 
 ## t041
 
@@ -189,6 +201,14 @@ actions for native consumers. Workspace indicators already exist in shell r6;
 their WM-owned tokens are not broker window metadata. The persistent app catalog
 does not identify running windows. Reuse descriptor/tab issuer/recipient scope
 instead of exposing raw XIDs, namespace/PID data or unrestricted inspection.
+
+Source review at `c2946c292`. [WM inspection](../../sophia-wm-inspection.md)
+requires administrator authority. [Indicators](../../../crates/sophia-session/src/live_session/metadata_shell/indicators.rs)
+expose workspace state and [tabs](../../../crates/sophia-session/src/live_session/metadata_shell/tabs.rs)
+use recipient-specific member slots. The [dock](../../sophia-shell-files.md)
+pins catalog entries. Before extending any of these, identify a consumer
+that cannot use the existing views and name the minimum extra fields,
+action and lifetime it needs.
 
 Exit: publication/disclosure policy, generation/revocation and action semantics
 documented; independent minimal consumer; denied/redacted/stale/foreign action,

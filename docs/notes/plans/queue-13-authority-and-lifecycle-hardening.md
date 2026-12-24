@@ -21,6 +21,31 @@ Historical candidate identities in the details require revalidation before use.
 Stamp geometry, interaction, pointer-handoff, and WM-policy work queued across
 an output-topology transition; revalidate it against typed authority epochs.
 
+### Topology audit on 2026-12-24
+
+Source review at `c2946c292`. The Session owner services controls on both
+sides of the topology and WM phases. A pending control identifies the
+client, transaction and surface. A surviving surface can keep all three
+while its output geometry changes. The WM policy path waits for layout
+and policy settlement. The hotplug path rebuilds the topology without
+that same wait. Both paths advance the input epoch, reset focus handoffs
+and cancel an active floating gesture.
+
+The WM checks an output action against the output generation. For an
+interaction it checks that the surface is still live. Cancellation removes
+queued work from the same source. The open question is what happens to a
+finished gesture or a delayed configure once the gesture is no longer
+active. See [control admission](../../../crates/sophia-session/src/session_control.rs),
+[the owner loop](../../../crates/sophia-session/src/live_session/owner_loop/physical_input_loop.rs)
+and [WM request selection](../../../crates/sophia-session/src/live_session/wm/public_policy/requests.rs).
+
+Block the recipient, keep the surface alive and change its rectangle. Run
+hotplug and WM policy changes separately. Cover queued begin, update and
+end, a cancelled gesture, a delayed configure and a late acknowledgement.
+Require either revalidation against the new geometry or explicit discard.
+Check that a held pointer handoff cannot replay. Keep a stale output action
+as the refusal control. Add an epoch only where a failing case shows the
+existing checks are insufficient.
 
 ## t032
 
