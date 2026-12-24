@@ -66,7 +66,7 @@ fn service_from(label: &str, first_epoch: u64) -> (LockFileService, std::path::P
     )
     .unwrap();
     transport
-        .authorize_supervised_pid(std::process::id())
+        .authorize_protected_peer(domain(std::process::id()))
         .unwrap();
     let path = transport.socket_path().to_owned();
     (
@@ -499,8 +499,8 @@ fn a_replacement_is_admitted_under_the_next_epoch_with_the_newest_lock() {
         .command(LockFileServiceCommand::PublishLock(locked(6)))
         .unwrap();
     service
-        .command(LockFileServiceCommand::ReplaceSupervisedPid(
-            std::process::id(),
+        .command(LockFileServiceCommand::ReplaceSupervisedProcess(
+            LockFileAssignee::from_evidence(domain(std::process::id())).unwrap(),
         ))
         .unwrap();
     match event(&service) {
@@ -544,8 +544,8 @@ fn a_retired_provider_is_followed_by_a_successor_under_the_next_epoch() {
     }
     drop(first);
     service
-        .command(LockFileServiceCommand::ReplaceSupervisedPid(
-            std::process::id(),
+        .command(LockFileServiceCommand::ReplaceSupervisedProcess(
+            LockFileAssignee::from_evidence(domain(std::process::id())).unwrap(),
         ))
         .unwrap();
     let mut second = raw_peer::Peer::connect(&path);
@@ -563,8 +563,8 @@ fn a_retirement_follows_earlier_reconnects_and_needs_no_connection() {
     let mut first = raw_peer::Peer::connect(&path);
     first.setup();
     service
-        .command(LockFileServiceCommand::ReplaceSupervisedPid(
-            std::process::id(),
+        .command(LockFileServiceCommand::ReplaceSupervisedProcess(
+            LockFileAssignee::from_evidence(domain(std::process::id())).unwrap(),
         ))
         .unwrap();
     assert!(matches!(
@@ -629,8 +629,8 @@ fn an_exhausted_connection_counter_refuses_the_successor() {
     }
     drop(first);
     service
-        .command(LockFileServiceCommand::ReplaceSupervisedPid(
-            std::process::id(),
+        .command(LockFileServiceCommand::ReplaceSupervisedProcess(
+            LockFileAssignee::from_evidence(domain(std::process::id())).unwrap(),
         ))
         .unwrap();
     match event(&service) {
@@ -856,4 +856,14 @@ fn sealed_source(pixels: &[u8]) -> std::os::fd::OwnedFd {
     )
     .unwrap();
     source.into()
+}
+
+/// A declared domain for a peer this test launched itself.
+fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+    sophia_runtime::ProtectionDomainEvidence {
+        backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+        supervisor_pid: std::process::id(),
+        peer_pid,
+        roles: [sophia_runtime::ProtectionDomainRole::LockProvider].into(),
+    }
 }

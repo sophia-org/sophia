@@ -136,7 +136,7 @@ fn exchange(upload: bool, replacement: bool) {
             .unwrap();
         service
             .command(LockFileServiceCommand::ReplaceSupervisedProcess(
-                LockFileAssignee::from_supervisor(&supervisor)
+                LockFileAssignee::from_evidence(domain(supervisor.peer_id().unwrap()))
                     .unwrap()
                     .with_authentication(Box::new(factory)),
             ))
@@ -207,5 +207,15 @@ fn exchange(upload: bool, replacement: bool) {
             }
         );
         assert_eq!(f.namespaces.lock().unwrap().admission_count(), 0);
+    }
+}
+
+/// A declared domain for a peer this test launched itself.
+fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+    sophia_runtime::ProtectionDomainEvidence {
+        backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+        supervisor_pid: std::process::id(),
+        peer_pid,
+        roles: [sophia_runtime::ProtectionDomainRole::LockProvider].into(),
     }
 }

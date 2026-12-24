@@ -106,7 +106,7 @@ impl Provider {
             .unwrap();
         transport
             .authorize_assignee(
-                LockFileAssignee::from_supervisor(&supervisor)
+                LockFileAssignee::from_evidence(super::domain(supervisor.peer_id().unwrap()))
                     .unwrap()
                     .with_authentication(Box::new(authority::Factory)),
             )

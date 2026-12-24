@@ -18,6 +18,7 @@ use super::{
     LockFileCustody, LockFileExport, LockFileQids, LockFileSettings, LockImageReadiness,
     LockInbound,
 };
+use crate::ProtectionDomainEvidence;
 use crate::authenticated_files::{
     AuthenticatedFiles, FileAuthentication, FileAuthenticationFactory,
 };
@@ -26,7 +27,7 @@ use crate::{PolicyRole, PolicyRoleEndpoint, PolicyRoleEndpointError};
 /// A supervisor-checked provider captured before a worker handoff. Private
 /// fields keep a numeric PID from being paired with an unrelated pidfd.
 pub struct LockFileAssignee {
-    pid: u32,
+    evidence: ProtectionDomainEvidence,
     pidfd: Option<OwnedFd>,
     authentication: Option<Box<dyn FileAuthenticationFactory>>,
 }
@@ -34,7 +35,7 @@ pub struct LockFileAssignee {
 impl std::fmt::Debug for LockFileAssignee {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LockFileAssignee")
-            .field("pid", &self.pid)
+            .field("pid", &self.evidence.peer_pid)
             .field("authenticated", &self.authentication.is_some())
             .finish_non_exhaustive()
     }
@@ -44,10 +45,37 @@ impl LockFileAssignee {
     pub fn from_supervisor(
         supervisor: &crate::ProcessSupervisor,
     ) -> Result<Self, LockFileTransportError> {
-        let pidfd = supervisor.peer_pidfd()?;
-        let pid = supervisor.peer_id().ok_or(Errno::EINVAL)?;
+        // No domain, no admission: a supervisor that launched this role
+        // unprotected has nothing to offer here.
+        let evidence = supervisor.protection_evidence().cloned().ok_or(
+            PolicyRoleEndpointError::ProtectionDomainRequired {
+                role: PolicyRole::Lock,
+                required: PolicyRole::Lock.domain_role(),
+            },
+        )?;
         Ok(Self {
-            pid,
+            evidence,
+            pidfd: supervisor.peer_pidfd()?,
+            authentication: None,
+        })
+    }
+
+    /// The caller declares the domain and must keep this direct child
+    /// unreaped through authorization.
+    pub fn from_evidence(
+        evidence: ProtectionDomainEvidence,
+    ) -> Result<Self, LockFileTransportError> {
+        let pid = rustix::process::Pid::from_raw(
+            i32::try_from(evidence.peer_pid).map_err(|_| Errno::EINVAL)?,
+        )
+        .ok_or(Errno::EINVAL)?;
+        let pidfd = match rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()) {
+            Ok(pidfd) => Some(pidfd),
+            Err(rustix::io::Errno::SRCH) => None,
+            Err(error) => return Err(std::io::Error::from(error).into()),
+        };
+        Ok(Self {
+            evidence,
             pidfd,
             authentication: None,
         })
@@ -198,23 +226,6 @@ impl LockFileTransport {
         self.next_epoch
     }
 
-    /// The caller must keep this direct child unreaped through authorization.
-    pub fn authorize_supervised_pid(&mut self, pid: u32) -> Result<(), LockFileTransportError> {
-        let pidfd = match rustix::process::pidfd_open(
-            rustix::process::Pid::from_raw(i32::try_from(pid).map_err(|_| Errno::EINVAL)?)
-                .ok_or(Errno::EINVAL)?,
-            rustix::process::PidfdFlags::empty(),
-        ) {
-            Ok(pidfd) => Some(pidfd),
-            Err(rustix::io::Errno::SRCH) => None,
-            Err(error) => return Err(std::io::Error::from(error).into()),
-        };
-        self.endpoint.authorize_supervised_pid(pid)?;
-        self.assignee = pidfd;
-        self.authentication = None;
-        Ok(())
-    }
-
     /// A protected provider requires the supervisor's checked parent
     /// relationship; a numeric PID alone cannot prove bubblewrap owns it.
     pub fn authorize_supervised_process(
@@ -224,11 +235,20 @@ impl LockFileTransport {
         self.authorize_assignee(LockFileAssignee::from_supervisor(supervisor)?)
     }
 
+    /// Admits the peer a declared protection domain names. There is no
+    /// admission on a PID alone.
+    pub fn authorize_protected_peer(
+        &mut self,
+        evidence: ProtectionDomainEvidence,
+    ) -> Result<(), LockFileTransportError> {
+        self.authorize_assignee(LockFileAssignee::from_evidence(evidence)?)
+    }
+
     pub fn authorize_assignee(
         &mut self,
         assignee: LockFileAssignee,
     ) -> Result<(), LockFileTransportError> {
-        self.endpoint.authorize_supervised_pid(assignee.pid)?;
+        self.endpoint.authorize_protected_peer(&assignee.evidence)?;
         self.assignee = assignee.pidfd;
         self.authentication = assignee.authentication;
         Ok(())

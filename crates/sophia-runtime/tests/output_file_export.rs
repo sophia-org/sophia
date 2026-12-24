@@ -356,7 +356,9 @@ fn protected_transport_serves_native_records_and_fresh_reconnect_identity() {
     // A real connecting process with the wrong supervised PID is refused
     // before it can attach, even though its UID matches.
     transport
-        .authorize_supervised_pid(rustix::process::getppid().unwrap().as_raw_pid() as u32)
+        .authorize_protected_peer(domain(
+            rustix::process::getppid().unwrap().as_raw_pid() as u32
+        ))
         .unwrap();
     let wrong = UnixStream::connect(transport.socket_path()).unwrap();
     assert!(matches!(
@@ -365,7 +367,7 @@ fn protected_transport_serves_native_records_and_fresh_reconnect_identity() {
     ));
     drop(wrong);
     transport
-        .authorize_supervised_pid(std::process::id())
+        .authorize_protected_peer(domain(std::process::id()))
         .unwrap();
     let mut last_qid = 0;
     for epoch in [7, 8] {
@@ -475,7 +477,7 @@ fn worker_delivers_once_settles_reserved_outcome_and_pauses_without_a_peer() {
     )
     .unwrap();
     transport
-        .authorize_supervised_pid(std::process::id())
+        .authorize_protected_peer(domain(std::process::id()))
         .unwrap();
     let path = transport.socket_path().to_owned();
     let service = OutputFileService::spawn(transport, snapshot(4)).unwrap();
@@ -710,7 +712,9 @@ fn output_sdk_exchange(binary: &std::path::Path, language: &str) {
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
-    transport.authorize_supervised_pid(peer.id()).unwrap();
+    transport
+        .authorize_protected_peer(domain(peer.id()))
+        .unwrap();
     let service = OutputFileService::spawn(transport, snapshot(4)).unwrap();
     peer.stdin.take().unwrap().write_all(b"G").unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
@@ -761,4 +765,14 @@ fn output_sdk_exchange(binary: &std::path::Path, language: &str) {
     assert_eq!(proposals, 1);
     drop(service);
     assert!(!directory.exists());
+}
+
+/// A declared domain for a peer this test launched itself.
+fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+    sophia_runtime::ProtectionDomainEvidence {
+        backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+        supervisor_pid: std::process::id(),
+        peer_pid,
+        roles: [sophia_runtime::ProtectionDomainRole::OutputAuthority].into(),
+    }
 }

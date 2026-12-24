@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use sophia_protocol::lock_files::*;
 use sophia_runtime::lock_files::*;
 use sophia_runtime::{
-    ProcessLaunchSpec, ProcessSupervisor, SupervisedProcessKind, SupervisorCommand,
+    ProcessLaunchSpec, ProcessSupervisor, ProtectionBackendKind, ProtectionDomainEvidence,
+    ProtectionDomainRole, SupervisedProcessKind, SupervisorCommand,
 };
 #[path = "support/image_test_authority.rs"]
 mod authority;
@@ -159,9 +160,14 @@ fn exchange(scratch: &Scratch, client: &Path, language: &str) {
     // Supplied afid admission isolates SDK interoperability from launch auth.
     transport
         .authorize_assignee(
-            LockFileAssignee::from_supervisor(&child)
-                .unwrap()
-                .with_authentication(Box::new(authority::Factory)),
+            LockFileAssignee::from_evidence(ProtectionDomainEvidence {
+                backend: ProtectionBackendKind::Bubblewrap,
+                supervisor_pid: std::process::id(),
+                peer_pid: child.peer_id().unwrap(),
+                roles: [ProtectionDomainRole::LockProvider].into(),
+            })
+            .unwrap()
+            .with_authentication(Box::new(authority::Factory)),
         )
         .unwrap();
     let service = LockFileService::spawn(transport, locked(), Vec::new()).unwrap();

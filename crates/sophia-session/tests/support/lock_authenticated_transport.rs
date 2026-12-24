@@ -212,7 +212,7 @@ fn run_kind(kind: PeerKind) {
         .endpoint()
         .bind(worker, b"lock".to_vec(), b"lock-provider".to_vec())
         .unwrap();
-    let assignee = LockFileAssignee::from_supervisor(&supervisor)
+    let assignee = LockFileAssignee::from_evidence(domain(supervisor.peer_id().unwrap()))
         .unwrap()
         .with_authentication(Box::new(factory));
     let mut admission_observation = Some(observation::Observation::start(&service));
@@ -303,4 +303,14 @@ fn run_kind(kind: PeerKind) {
         0,
         "retired lock transport must release its namespace admission"
     );
+}
+
+/// A declared domain for a peer this test launched itself.
+fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+    sophia_runtime::ProtectionDomainEvidence {
+        backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+        supervisor_pid: std::process::id(),
+        peer_pid,
+        roles: [sophia_runtime::ProtectionDomainRole::LockProvider].into(),
+    }
 }

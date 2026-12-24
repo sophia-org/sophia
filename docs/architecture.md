@@ -1398,10 +1398,9 @@ debugging. Blind WM policy may not share one with a metadata-bearing shell,
 metadata/portal broker, or application frontend. A desktop family may share
 source and executables only by launching separately supervised, sandboxed
 processes without such ambient channels. Exact UID/PID endpoint admission is
-authentication, not proof of that isolation, so the metadata-bearing role
-sockets refuse it outright: they admit only the peer their supervisor launched
-into a domain carrying that role, while the blind policy and output roles still
-admit on a supervised PID. Production public WM policy and the metadata
+authentication, not proof of that isolation, so every role socket refuses it
+outright: each admits only the peer its supervisor launched into a domain
+carrying that role, and a host without `bwrap` cannot run them. Production public WM policy and the metadata
 broker therefore run in separate Bubblewrap domains. A shell-enabled session
 launches each configured shell in a domain carrying only the metadata-shell role
 and its read-only socket path.

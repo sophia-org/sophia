@@ -119,7 +119,12 @@ fn a_held_role_does_not_offer_its_backlog() {
         "no peer is authorized, so nothing would accept"
     );
     endpoint
-        .authorize_supervised_pid(std::process::id())
+        .authorize_protected_peer(&ProtectionDomainEvidence {
+            backend: ProtectionBackendKind::Bubblewrap,
+            supervisor_pid: std::process::id(),
+            peer_pid: std::process::id(),
+            roles: [ProtectionDomainRole::SpatialPolicy].into(),
+        })
         .unwrap();
     assert!(
         waits_out(offered(&endpoint)),

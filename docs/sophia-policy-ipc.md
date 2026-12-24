@@ -263,14 +263,12 @@ installed, session supervision must also enforce the forbidden role
 compositions above, close unneeded inherited descriptors, and apply the
 project's chosen process-isolation mechanism.
 
-The role socket enforces the first of those. A metadata-bearing role -- shell or
-metadata broker -- refuses admission on a supervised PID alone and takes instead
-the launch evidence its supervisor produced, which must carry that role's
+The role socket enforces the first of those. Every role takes the launch
+evidence its supervisor produced, which must carry that role's
 protection-domain role. A supervisor that built no domain has no evidence to
-offer and cannot admit. Naming an expected PID at bind time is refused for the
-same reason, so the constructor is not a second door into the rule. The metadata
-broker transport publishes no PID-only call at all, which makes the omission a
-compile error rather than a quiet admission.
+offer and cannot admit. No constructor names an expected PID and no transport
+publishes a PID-only call, which makes the omission a compile error rather
+than a quiet admission.
 
 This requirement lives at the socket because the forbidden-composition check
 lives in `ProtectionDomainSpec`, where it fires only for a caller that builds a
@@ -280,10 +278,11 @@ Evidence is a passive record whose fields any caller can write. It is therefore 
 declaration the supervisor makes, not a proof the socket verifies: it closes
 silent omission, not deliberate misreporting.
 
-The blind spatial-policy and output roles still admit on a supervised PID.
-Requiring a domain for every role has to answer for hosts with no `bwrap`, and
-that decision stays separate from this rule rather than arriving as a side
-effect of it.
+The blind spatial-policy, output and lock roles follow the same rule (t033).
+No role admits on a supervised PID, and the socket publishes no PID-only
+call. Session launches each of them in a Bubblewrap domain, so a host
+without `bwrap` cannot run them: the launch fails and nothing is admitted
+unprotected.
 
 ## Versioning
 

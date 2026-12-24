@@ -7,6 +7,7 @@ use sophia_9p::{Errno, records::Limits, unix::Server};
 use sophia_protocol::output_files::OutputFileLimits;
 use sophia_protocol::{OutputAuthoritySnapshot, OutputV1Outcome, TransactionId};
 
+use crate::ProtectionDomainEvidence;
 use crate::authenticated_files::{
     AuthenticatedFiles, FileAuthentication, FileAuthenticationFactory,
 };
@@ -21,7 +22,7 @@ pub const SOPHIA_OUTPUT_9P_SOCKET_ENV: &str = "SOPHIA_OUTPUT_9P_SOCKET";
 /// prevent callers from pairing a numeric PID with an unrelated pidfd. A dead
 /// assignment is retained as such; consuming it never reopens the numeric PID.
 pub struct OutputFileAssignee {
-    pid: u32,
+    evidence: ProtectionDomainEvidence,
     pidfd: Option<OwnedFd>,
     authentication: Option<Box<dyn FileAuthenticationFactory>>,
 }
@@ -29,7 +30,7 @@ pub struct OutputFileAssignee {
 impl std::fmt::Debug for OutputFileAssignee {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OutputFileAssignee")
-            .field("pid", &self.pid)
+            .field("pid", &self.evidence.peer_pid)
             .field("authenticated", &self.authentication.is_some())
             .finish_non_exhaustive()
     }
@@ -39,10 +40,37 @@ impl OutputFileAssignee {
     pub fn from_supervisor(
         supervisor: &crate::ProcessSupervisor,
     ) -> Result<Self, OutputFileTransportError> {
-        let pidfd = supervisor.peer_pidfd()?;
-        let pid = supervisor.peer_id().ok_or(Errno::EINVAL)?;
+        // No domain, no admission: a supervisor that launched this role
+        // unprotected has nothing to offer here.
+        let evidence = supervisor.protection_evidence().cloned().ok_or(
+            PolicyRoleEndpointError::ProtectionDomainRequired {
+                role: PolicyRole::Output,
+                required: PolicyRole::Output.domain_role(),
+            },
+        )?;
         Ok(Self {
-            pid,
+            evidence,
+            pidfd: supervisor.peer_pidfd()?,
+            authentication: None,
+        })
+    }
+
+    /// The caller declares the domain and must keep this direct child
+    /// unreaped through authorization.
+    pub fn from_evidence(
+        evidence: ProtectionDomainEvidence,
+    ) -> Result<Self, OutputFileTransportError> {
+        let pid = rustix::process::Pid::from_raw(
+            i32::try_from(evidence.peer_pid).map_err(|_| Errno::EINVAL)?,
+        )
+        .ok_or(Errno::EINVAL)?;
+        let pidfd = match rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()) {
+            Ok(pidfd) => Some(pidfd),
+            Err(rustix::io::Errno::SRCH) => None,
+            Err(error) => return Err(std::io::Error::from(error).into()),
+        };
+        Ok(Self {
+            evidence,
             pidfd,
             authentication: None,
         })
@@ -133,24 +161,6 @@ impl OutputFileTransport {
         self.next_epoch
     }
 
-    /// The caller must retain this direct child unreaped through authorization.
-    /// Protected children must use authorize_supervised_process instead.
-    pub fn authorize_supervised_pid(&mut self, pid: u32) -> Result<(), OutputFileTransportError> {
-        let pidfd = match rustix::process::pidfd_open(
-            rustix::process::Pid::from_raw(i32::try_from(pid).map_err(|_| Errno::EINVAL)?)
-                .ok_or(Errno::EINVAL)?,
-            rustix::process::PidfdFlags::empty(),
-        ) {
-            Ok(pidfd) => Some(pidfd),
-            Err(rustix::io::Errno::SRCH) => None,
-            Err(error) => return Err(std::io::Error::from(error).into()),
-        };
-        self.endpoint.authorize_supervised_pid(pid)?;
-        self.assignee = pidfd;
-        self.authentication = None;
-        Ok(())
-    }
-
     /// Protected peers require the supervisor's checked parent relationship;
     /// opening a numeric PID alone cannot prove that bubblewrap still owns it.
     pub fn authorize_supervised_process(
@@ -160,11 +170,20 @@ impl OutputFileTransport {
         self.authorize_assignee(OutputFileAssignee::from_supervisor(supervisor)?)
     }
 
+    /// Admits the peer a declared protection domain names. There is no
+    /// admission on a PID alone.
+    pub fn authorize_protected_peer(
+        &mut self,
+        evidence: ProtectionDomainEvidence,
+    ) -> Result<(), OutputFileTransportError> {
+        self.authorize_assignee(OutputFileAssignee::from_evidence(evidence)?)
+    }
+
     pub(crate) fn authorize_assignee(
         &mut self,
         assignee: OutputFileAssignee,
     ) -> Result<(), OutputFileTransportError> {
-        self.endpoint.authorize_supervised_pid(assignee.pid)?;
+        self.endpoint.authorize_protected_peer(&assignee.evidence)?;
         self.assignee = assignee.pidfd;
         self.authentication = assignee.authentication;
         Ok(())
@@ -284,9 +303,18 @@ impl OutputFileTransport {
             .map(|server| server.export_mut().files_mut())
     }
 
+    /// Moves only the endpoint's expected PID, leaving the retained pidfd, so
+    /// a test can model a recycled numeric credential.
     #[cfg(test)]
     pub(crate) fn test_replace_expected_pid(&mut self, pid: u32) {
-        self.endpoint.authorize_supervised_pid(pid).unwrap();
+        self.endpoint
+            .authorize_protected_peer(&ProtectionDomainEvidence {
+                backend: crate::ProtectionBackendKind::Bubblewrap,
+                supervisor_pid: std::process::id(),
+                peer_pid: pid,
+                roles: [PolicyRole::Output.domain_role()].into(),
+            })
+            .unwrap();
     }
 
     /// No waiting and no unbounded queue. A false result asks the service to

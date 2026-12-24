@@ -144,7 +144,7 @@ fn protected_exchange(external: Option<PathBuf>) {
         .unwrap();
     service
         .command(OutputFileServiceCommand::ReplaceSupervisedProcess(
-            OutputFileAssignee::from_supervisor(&supervisor)
+            OutputFileAssignee::from_evidence(domain(supervisor.peer_id().unwrap()))
                 .unwrap()
                 .with_authentication(Box::new(factory)),
         ))
@@ -192,4 +192,14 @@ fn protected_exchange(external: Option<PathBuf>) {
     assert_eq!(connected, 1);
     assert_eq!(std::fs::read_to_string(&report).unwrap(), "revoked\n");
     assert_eq!(f.namespaces.lock().unwrap().admission_count(), 0);
+}
+
+/// A declared domain for a peer this test launched itself.
+fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+    sophia_runtime::ProtectionDomainEvidence {
+        backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+        supervisor_pid: std::process::id(),
+        peer_pid,
+        roles: [sophia_runtime::ProtectionDomainRole::OutputAuthority].into(),
+    }
 }
