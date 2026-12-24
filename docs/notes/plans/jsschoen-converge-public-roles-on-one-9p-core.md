@@ -1449,6 +1449,13 @@ Record which sign-in, pixel transport and reconnect rules still
 require reading an SDK or Sophia source. Link the evidence and any
 remaining work here. Track layout checks separately under t259.
 
+The [client investigation](../investigations/yd2tkc9r-what-a-desktop-client-can-build-from-the-documents-without-an-sdk.md)
+records the Python client, its admission boundary, the SDK comparison
+and outstanding contract gaps. The WM file guide and both SDK copies
+describe the same request identities and geometry rules. The layout
+checks cover WM and broker records only. Retain t259 for the remaining
+role and row coverage.
+
 ## Connections
 
 - [Serve every public role from one 9P core](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)

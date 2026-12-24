@@ -542,6 +542,33 @@ deadlines are unchanged. The ledger still names those command paths.
 
 Open work is tracked as t115, t130, t131 and t132 in `todo.md`.
 
+### Half-close and remaining timeouts, 2026-12-24
+
+The December 18 assessment missed a race. A delayed test thread can
+first poll after the 120 ms notification and return before observing
+the half-close. At `acc56efcc` the test first requires a deadline
+and the half-close latch with at most two polls. Only a wait that
+made zero polls can be armed again, at most eight attempts in all.
+A synchronous notification must then wake the same waiter. The test
+still reads the buffered data. Claude reported that disabling the
+latch exceeded the poll bound and that forcing the first deadline
+to expire before polling exercised the re-arm.
+
+The five-second deadlines in
+`crates/sophia-session/src/live_session/metadata_shell/launcher.rs`
+bound the worker, presentation and peer in a running desktop. Keep
+those timeouts. The external xterm smoke commands already check
+channel loss and child exit while waiting for pixels. In
+`crates/sophia-cli/src/commands/x_authority/xterm.rs`,
+`wait_for_two_xterm_change` and `wait_for_xterm_cpu_state` still
+report a pixel timeout without the last state. Retain a finite bound
+for the external process. Check a stalled client and one that exits
+early before closing the remaining diagnostics work.
+
+The half-close check passed in the full workspace run on crunch at
+`b097a794e`. The deliberate absence intervals and synchronous
+frozen-release steps retain their original meaning.
+
 ## Connections
 
 - [A full per-client control queue ends the whole private input service](1lv1gg5u-a-full-per-client-control-queue-ends-the-whole-private-input-service.md) --

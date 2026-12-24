@@ -153,8 +153,8 @@ The checks use synthetic input. The XI2 test does not cover wheel events or
 a toolkit. The conversion uses X window geometry, so it inherits any
 difference between that geometry and where Session places a window.
 
-Two related paths still report a point relative to the surface rather than
-the event window. A throwaway socket probe showed both at root `(75, 15)`,
+Before the December 24 fix, two related paths reported a point relative
+to the surface instead of the event window. A throwaway socket probe showed both at root `(75, 15)`,
 with a top-level window at `(60, 0)`:
 
 - A client that selects presses on another client's child window at
@@ -163,10 +163,19 @@ with a top-level window at `(60, 0)`:
   receives `(15, 15)` instead of `(75, 15)`.
 
 On December 24 Claude reported both controls failing at `cc56c2215`
-and passing at `a772c7af0` on `t060-event-local-point`. That branch
-also contains the t220 changes. Integration and review remain open.
+and passing at `a772c7af0` on `t060-event-local-point`. The combined
+candidate `b097a794e` includes these tests and the t220 mask changes.
 The tests leave wheel events, grabs on another client's non-root
 window and XI2 peer copies unverified.
+
+On crunch, `b097a794e` passed the workspace check and both socket
+controls. The headless menu check passed with two grabs and 26
+injected button events. Omitting the grab, painting or admission
+and misplacing the menu each failed for the expected reason.
+The logs are in `.artifacts/xtest-menu/b097a794-1798122412` and
+`.artifacts/xtest-menu/b097a794-self-test-1798122412`. XTEST targets
+its own events. Installed-session placement, physical input and
+scanout remain outside this result.
 
 ## Connections
 

@@ -22,7 +22,7 @@ The base is Sophia `dea4c444b`. Two checks were made (t382).
 `docs/`, `protocol/*.kdl` and `protocol/golden` in a separate folder. It was told
 to read nothing else: no Sophia source, SDK or existing WM. That limit was an
 instruction, not a sandbox. It wrote
-[`sophia_wm.py`](../../../examples/window-manager/sophia_wm.py) with the Python
+`examples/window-manager/sophia_wm.py` with the Python
 standard library and listed each fact it could not find. Its first version
 passed the placement and focus scenario that the C test WM passes, against the
 real WM file export and policy reducer.
@@ -100,6 +100,38 @@ physical desktop.
 `wm_file_schema` and `broker_file_schema` compare the codecs with the KDL. Row
 contents are generated from the KDL, so those tests check row sizes, kinds and
 limits rather than each row field.
+
+### Integration on crunch, 2026-12-24
+
+At `93470d103` the Python client answered a Cycle while the test
+advanced the scene generation. The real reducer refused the stale
+proposal and committed the next one. The client received both outcomes
+and exited cleanly when the harness closed the connection. The surfaces
+stayed the same. This used the private admitted test connection.
+The placement and focus scenario also passed.
+
+At `34de42605` an accepted value differing from the original sample
+could pass as a refusal. The corrected check at `2f7815223` requires
+a decoder error. Raising only the broker submit minimum from 40 to 41
+and the WM minimum from 32 to 33 in separate scratch copies now fails
+on 40 and 32 respectively. No real layout was changed.
+
+The first integration check stopped on C SDK contract drift. Signed
+C `12a0c7ff8c087cca84e1cd6a5361b8cc6dbc6c38` and Rust
+`317fad1c09845e135e90ac1060a352c06829ba0a` synchronize the two WM
+documents from `3ae1ec43f`. Both SDK suites passed. Sophia imported
+both snapshots in `f3d2e6658`. That tree passed the Rust tests and
+Clippy but failed the development seat bootstrap fixture under umask
+`0002`. The fixture made its bundle group writable. The isolated case
+reproduced that refusal with `0002` and passed with `0022`. The trust
+check and fixture are unchanged.
+
+The combined candidate `b097a794e` passed `cargo xtask check` on crunch
+with umask `0022`. It included the WM and broker schema suites, both
+Python WM scenarios and the C recovery test. The private client has no
+launch credentials. No production sign-in or client pixel path was
+tested by that example. The local logs are in
+`~/.local/state/sophia/development-evidence/t259-t382.um1BgGCI`.
 
 ## Connections
 

@@ -657,6 +657,22 @@ Report visibility from occlusion and crossing and keymap events from hierarchy c
 
 ## t220 history moved from the task queue (2026-10-13)
 
+**December 24 update.** In `21f452ff3` a window's core button
+do-not-propagate mask stops both owner and peer delivery and the
+implicit grab search. Either client can change or clear it. Destroy
+and reuse must drop the mask, including when a peer has a local
+selection for that window. This does not establish general cleanup
+of foreign table entries. The tests first settle motion so the owner
+has resolved the source window. Retain the stale-pointer limitation.
+
+On crunch `cargo xtask check` passed at `b097a794e`, including both
+setter directions, both clear directions and all three XID reuse tests.
+
+Keep t220 open for private key direction, motion propagation and XI2
+selection in the implicit grab decision. Claude's separate XI2 probe
+reported no peer delivery. Require a client trace before extending
+the served XI2 behavior.
+
 Retained verbatim from the task description; dates and remaining-work claims
 below describe that record, not a new validation run. Task state stays in
 [the queue](../../../todo.md).
