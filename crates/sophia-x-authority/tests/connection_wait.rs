@@ -1,7 +1,6 @@
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::io::Errno;
@@ -81,24 +80,45 @@ fn a_half_closed_peer_neither_ends_the_wait_nor_spins_it() {
     let notifier = ConnectionNotifier::new().expect("an eventfd");
     let mut registry = registry_with(&notifier);
 
-    let waker = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(120));
-        registry.notify_all();
-    });
     let mut wait = ConnectionWait::new(ours.as_fd(), &notifier);
-    let wake = wait
-        .wait_until(Some(Instant::now() + Duration::from_secs(5)))
-        .expect("the wait to complete");
-    waker.join().expect("the waking thread");
+    // No thread and no sleep: a wake raised by a timer could land before
+    // the first poll on a stalled machine and hide the half close.
+    // A thread preempted past the deadline before its first poll returns
+    // Deadline having looked at nothing, so the wait is armed again until
+    // it has polled.
+    let mut wake = ConnectionWake::Deadline;
+    for _ in 0..8 {
+        wake = wait
+            .wait_until(Some(Instant::now() + Duration::from_millis(50)))
+            .expect("the wait to complete");
+        if wait.poll_rounds() > 0 {
+            break;
+        }
+    }
 
     // Half-close is recorded, not treated as departure: the peer is still
     // owed replies for what it already sent.
-    assert_eq!(wake, ConnectionWake::Notified);
+    assert_eq!(wake, ConnectionWake::Deadline);
     assert!(wait.half_closed());
     // POLLRDHUP stays set once raised. Without dropping interest in it the
-    // loop would run for the whole 120ms at the speed of poll; with the
-    // latch it runs exactly twice, once per genuine event.
-    assert_eq!(wait.poll_rounds(), 2);
+    // loop would run for the whole deadline at the speed of poll; with the
+    // latch it runs at most twice, once to see it and once blocked.
+    assert!(
+        wait.poll_rounds() <= 2,
+        "spun {} rounds",
+        wait.poll_rounds()
+    );
+
+    registry.notify_all();
+    let wake = wait
+        .wait_until(Some(Instant::now() + Duration::from_secs(5)))
+        .expect("the wait to complete");
+    assert_eq!(wake, ConnectionWake::Notified);
+    assert!(
+        wait.poll_rounds() <= 3,
+        "spun {} rounds",
+        wait.poll_rounds()
+    );
 
     // And the half close discarded nothing the peer had already sent.
     let mut buffered = [0u8; 8];
