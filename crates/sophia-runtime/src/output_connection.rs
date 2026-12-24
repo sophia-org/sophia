@@ -210,6 +210,12 @@ impl OutputConnectionState {
         self.connection_epoch
     }
 
+    /// Whether this connection has negotiated. A selected mask alone cannot
+    /// say: it is zero before negotiation too.
+    pub const fn negotiated(&self) -> bool {
+        self.negotiated
+    }
+
     pub const fn selected_capabilities(&self) -> u64 {
         self.selected_capabilities
     }

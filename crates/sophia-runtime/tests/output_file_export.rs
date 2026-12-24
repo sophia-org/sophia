@@ -16,6 +16,9 @@ mod connection_retirement;
 #[path = "support/output_file_authentication.rs"]
 mod authentication;
 
+#[path = "support/output_file_status.rs"]
+mod status;
+
 fn snapshot(epoch: u64) -> OutputAuthoritySnapshot {
     OutputAuthoritySnapshot {
         topology_epoch: epoch,
