@@ -867,11 +867,7 @@ impl AuthenticatedSeat {
 
     pub fn cancel(&mut self) {
         let Some(p) = self.pending.take() else { return };
-        self.report_assistant(if Instant::now() >= p.deadline {
-            AssistantStage::Expired
-        } else {
-            AssistantStage::Cancelled
-        });
+        self.review_ended(Instant::now() >= p.deadline);
         if let Some(exchange) = p.exchange {
             if matches!(p.state, State::Beginning(_))
                 || (matches!(p.state, State::Verified)

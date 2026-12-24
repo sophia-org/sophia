@@ -76,6 +76,17 @@ impl OperatorHost for Seat {
     }
 
     fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
+        // Tell the supervisor why a review ended, by fixed name only.
+        if let Some(stage) = seat.take_trial_review() {
+            let name = match stage {
+                Stage::HoldTooShort => "hold-too-short",
+                Stage::HoldTooLong => "hold-too-long",
+                Stage::HoldStale => "hold-stale",
+                Stage::Expired => "expired",
+                _ => "input-interrupted",
+            };
+            let _ = writeln!(self.trial.console, "review {name}");
+        }
         if self.trial.phase == Phase::Stopped {
             self.ended.get_or_insert_with(Instant::now);
         } else if let Err(e) = self.turn(seat, scene) {

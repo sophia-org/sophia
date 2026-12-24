@@ -26,6 +26,7 @@ FILES.update({"manager": 0o700, "seat.py": 0o600, "desktop.kdl": 0o644})
 CASES = ("key-motion", "drag-motion", "key-lock", "drag-lock")
 # In the order the login reaches them. See docs/validation.md.
 MARKS = ("unfinished", "started", "supervisor", "session", "enroll", "admit", "active",
+         "why-hold-too-short", "why-hold-too-long", "why-hold-stale", "why-input-interrupted", "why-expired",
          "pending", "saw-interrupted", "saw-locked", "saw-expired", "cancelled", "expired")
 
 
