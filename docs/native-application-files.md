@@ -367,8 +367,8 @@ This table is the intended mapping, read from the records at
 | Create, Retire | Session allocates or removes a `SurfaceId`. Removal appears in `removed_surfaces` of `AuthorityObservedTransactionBatch` |
 | Offer | One observed transaction batch. With CPU pixels, `cpu_buffer_updates` and a `software_present_submissions` entry. **Open:** an accepted-buffer reference instead of owned bytes |
 | Configure | `AuthorityControlCommand::ConfigureSurface` |
-| RequestSize | A `SurfaceTransaction` in the observed batch, as the X authority reports a client's own resize |
-| Label write | `AuthorityClientMetadataCandidate` |
+| RequestSize | **Open.** `SurfaceTransaction` carries target geometry, content and presentation extent. It does not represent an advisory request that waits on WM policy |
+| Label write | **Open.** `AuthorityClientMetadataCandidate` carries a reduced label, its disclosure and a generation, with no separate class field |
 | Focus, Unfocus | `FocusSurface`, `ClearFocus` |
 | CloseRequested | `CloseSurface` |
 | Input | `AuthorityRoutedInput` with `InputEventKind::Key`, `PointerButton`, `PointerMotion` or `PointerAxis`. Mode `Repeat` sets the repeat flag |
@@ -415,7 +415,10 @@ has the sources.
    return several records.
 6. Authentication at attach and version negotiation.
 7. Window limit, and how often a label may change.
-8. Every record size and kind number above.
+8. How RequestSize and the label reach Engine. Neither has a verified
+   authority record. Both need checking through policy and metadata
+   reduction.
+9. Every record size and kind number above.
 
 ## Input proposal
 
