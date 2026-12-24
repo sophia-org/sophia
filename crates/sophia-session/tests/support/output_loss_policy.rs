@@ -1,9 +1,10 @@
 use super::*;
 use sophia_protocol::{
-    LayoutNodeCapabilities, LayoutNodeKind, OutputId, PolicyOutputProjection,
-    PolicyPresentationState, PolicyProjectionOutcome, PolicyProjectionProposal, PolicySurfaceKind,
-    PolicySurfacePlacement, PolicySurfaceSnapshot, PolicyTransform, SurfaceConstraints,
-    SurfacePlacementPreference, SurfacePresentationRole,
+    LayoutNodeCapabilities, LayoutNodeKind, OutputId, PolicyInteractionPhase as Phase,
+    PolicyOutputProjection, PolicyPresentationState, PolicyProjectionOutcome,
+    PolicyProjectionProposal, PolicyRequestCause, PolicySurfaceKind, PolicySurfacePlacement,
+    PolicySurfaceSnapshot, PolicyTransform, SurfaceConstraints, SurfacePlacementPreference,
+    SurfacePresentationRole,
 };
 
 // Supplied committed policy and authority facts; no card, WM process or pixel
@@ -278,4 +279,119 @@ fn output_return_does_not_restore_a_stale_placement_or_focus() {
         2,
         "the next policy chooses the returned placement"
     );
+}
+
+fn queue_drag(
+    wm: &mut LiveWmSession,
+    layout: &PersistentLiveLayout,
+    output: OutputId,
+    end: Phase,
+) -> SurfaceId {
+    let public = wm.public.as_ref().unwrap();
+    let surface = public
+        .reducer
+        .scene()
+        .surfaces
+        .iter()
+        .find(|s| s.current_output == Some(output))
+        .unwrap()
+        .surface;
+    let bounds = public.output_bounds[&output];
+    let start = sophia_protocol::WmPointerPosition {
+        x: bounds.x + 20,
+        y: bounds.y + 20,
+    };
+    for phase in [Phase::Begin, Phase::Update, end] {
+        let interaction = FloatingPointerPolicyInteraction {
+            surface,
+            mode: sophia_protocol::WmPointerGestureMode::Move,
+            phase,
+            start,
+            current: start,
+            geometry: Rect {
+                x: bounds.x + 10,
+                y: bounds.y + 10,
+                width: 80,
+                height: 80,
+            },
+        };
+        assert_eq!(
+            wm.enqueue_pointer_interaction(interaction, layout).unwrap(),
+            LiveWmRequestAdmission::Admitted
+        );
+    }
+    surface
+}
+
+#[test]
+fn a_finished_drag_cannot_replay_geometry_from_a_removed_output() {
+    let (mut fixture, mut layout, [left, right]) = occupied_outputs();
+    let (worker, commands, _events) = policy_transport_worker::worker_capture::capturing_worker();
+    let wm = &mut fixture.wm;
+    wm.public.as_mut().unwrap().worker = Some(worker);
+    let surface = queue_drag(wm, &layout, right.id, Phase::End);
+    assert_eq!(wm.public.as_ref().unwrap().queue.len(), 3);
+    wm.update_output_work_areas_at(&layout, &[left], &wm_output_bounds(&[left]), left)
+        .unwrap();
+    wm.poll_request(&mut layout, left, true).unwrap();
+    let policy_transport_worker::PolicyTransportCommand::Cycle { request, .. } =
+        commands.try_recv().unwrap()
+    else {
+        panic!("expected a policy cycle");
+    };
+    let public = wm.public.as_ref().unwrap();
+    let scene = public.reducer.scene();
+    assert_eq!(scene.surfaces[1].surface, surface);
+    assert_eq!(scene.surfaces[1].current_output, None);
+    assert_eq!(request.scene_generation, scene.generation);
+    assert_eq!(request.affected_outputs, vec![left.id]);
+    assert!(
+        matches!(request.cause, PolicyRequestCause::Interaction { phase: Phase::Cancel, target, .. } if target == surface),
+        "unexpected cause {:?}",
+        request.cause
+    );
+    assert_eq!(public.queue.len(), 1);
+    assert_eq!(public.queue[0].cause, PolicyRequestCause::SceneChanged);
+}
+
+#[test]
+fn moving_or_replacing_an_output_only_cancels_its_own_geometry() {
+    for (end, replace) in [
+        (Phase::End, false),
+        (Phase::Cancel, false),
+        (Phase::End, true),
+    ] {
+        let (mut fixture, layout, outputs @ [left, right]) = occupied_outputs();
+        let wm = &mut fixture.wm;
+        wm.public.as_mut().unwrap().active_output = right.id;
+        let a = queue_drag(wm, &layout, left.id, Phase::End);
+        let b = queue_drag(wm, &layout, right.id, end);
+        let mut bounds = wm_output_bounds(&outputs);
+        if replace {
+            let mut policy = super::output_realization_policy::moved_policy(right);
+            policy.bounds = bounds;
+            wm.update_output_work_areas_for_realization(&layout, &outputs, &policy)
+                .unwrap();
+            assert_eq!(wm.public.as_ref().unwrap().output_generations[&right.id], 2);
+        } else {
+            bounds[1].1.y += 20;
+            wm.update_output_work_areas_at(&layout, &outputs, &bounds, left)
+                .unwrap();
+        }
+        let public = wm.public.as_ref().unwrap();
+        let phases = |surface| {
+            public
+                .queue
+                .iter()
+                .filter_map(|item| match item.cause {
+                    PolicyRequestCause::Interaction { target, phase, .. } if target == surface => {
+                        Some(phase)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(phases(a), [Phase::Begin, Phase::Update, Phase::End]);
+        assert_eq!(phases(b), [Phase::Cancel]);
+    }
 }

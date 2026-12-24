@@ -112,6 +112,27 @@ impl LiveWmSession {
             affected_outputs,
         };
         let mut next_queue = public.queue.clone();
+        next_queue.retain_mut(|pending| {
+            use sophia_protocol::{PolicyInteractionPhase as Phase, PolicyRequestCause};
+            let PolicyRequestCause::Interaction { phase, .. } = &mut pending.cause else {
+                return true;
+            };
+            // Pointer interactions name the placement output last, after any focus hint.
+            if pending.affected_outputs.last().is_some_and(|id| {
+                public.output_bounds.get(id) == next_bounds.get(id)
+                    && public.output_generations.get(id) == next_generations.get(id)
+            }) {
+                return true;
+            }
+            // Policy may already have seen Begin. End the gesture without applying its geometry.
+            match phase {
+                Phase::Begin | Phase::Update => false,
+                Phase::End | Phase::Cancel => {
+                    *phase = Phase::Cancel;
+                    true
+                }
+            }
+        });
         let admission = enqueue_public_policy_cause(
             &mut next_queue,
             public.in_flight_source,

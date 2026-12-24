@@ -810,6 +810,7 @@ impl LiveWmSession {
             );
             return Ok(LiveWmRequestAdmission::Duplicate);
         };
+        // Topology changes revalidate the final entry as the placement output.
         let affected_outputs = if output == public.active_output {
             vec![output]
         } else {
