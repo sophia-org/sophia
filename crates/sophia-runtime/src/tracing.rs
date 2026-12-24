@@ -62,11 +62,16 @@ pub fn init_tracing_with_layer<L>(level: TraceLevel, layer: L) -> Result<(), Tra
 where
     L: tracing_subscriber::Layer<tracing_subscriber::Registry> + Send + Sync + 'static,
 {
-    use tracing_subscriber::prelude::*;
+    use tracing_subscriber::{filter::FilterExt, prelude::*};
 
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(level.filter()));
 
+    // RUST_LOG may enable debug independently of the CLI's explicit --verbose.
+    // Gate positions on the console only, leaving the recorder independent.
+    let filter = filter.and(tracing_subscriber::filter::filter_fn(move |metadata| {
+        level != TraceLevel::Info || metadata.target() != "verbose_pointer_route"
+    }));
     let registry = tracing_subscriber::registry().with(layer);
     #[cfg(target_os = "linux")]
     if std::env::var_os("SOPHIA_SESSION_CONSOLE_DISCARDED").as_deref()

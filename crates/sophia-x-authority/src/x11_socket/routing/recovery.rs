@@ -615,7 +615,12 @@ impl InputRecovery {
         }
         entry.ticket.client = Some(client);
         if entry.pointer {
-            tracing::debug!("verbose_x11_pointer_recipient delivery={} client={} revoked={revoked}", entry.ticket.delivery.raw(), client.raw());
+            tracing::debug!(
+                target: "verbose_pointer_route",
+                "verbose_x11_pointer_recipient delivery={} client={} revoked={revoked}",
+                entry.ticket.delivery.raw(),
+                client.raw(),
+            );
         }
         if revoked {
             self.terminal_locked(

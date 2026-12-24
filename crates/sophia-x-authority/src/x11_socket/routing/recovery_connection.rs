@@ -319,6 +319,7 @@ fn verbose_pointer_admission(
     if pointer {
         let (g, l) = (route.request.global_position, route.request.local_position);
         tracing::debug!(
+            target: "verbose_pointer_route",
             "verbose_x11_pointer_route status=admitted delivery={} origin={:?} surface={} global={:.1},{:.1} local={:.1},{:.1}",
             delivery.raw(),
             route.origin,

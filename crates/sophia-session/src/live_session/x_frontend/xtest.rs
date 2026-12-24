@@ -204,6 +204,7 @@ pub(crate) fn resolve_pointer_target(
     };
     // Debug level, so only under --verbose: positions and routing ids.
     tracing::debug!(
+        target: "verbose_pointer_route",
         "verbose_pointer_route origin=synthetic choice={choice} global={:.1},{:.1} surface={} local={:.1},{:.1}",
         global.x,
         global.y,

@@ -483,6 +483,7 @@
                 };
                 // Debug level, so only under --verbose: positions and routing ids.
                 tracing::debug!(
+                    target: "verbose_pointer_route",
                     "verbose_pointer_route origin=physical serial={} choice={} outcome={:?} global={} surface={} local={}",
                     event.serial,
                     if held_lease.is_some() { "grab" } else if pending_target.is_some() { "pending_press" } else { "hit" },

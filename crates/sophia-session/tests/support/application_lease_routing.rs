@@ -1201,12 +1201,12 @@ fn child_log(test: &str, level: &str) -> String {
 }
 
 fn log_child_to_stderr() {
-    let level = match std::env::var("SOPHIA_TEST_LOG_LEVEL").as_deref() {
-        Ok("debug") => tracing::Level::DEBUG,
-        _ => tracing::Level::INFO,
+    let filter = match std::env::var("SOPHIA_TEST_LOG_LEVEL").as_deref() {
+        Ok("debug") => "off,verbose_pointer_route=debug",
+        _ => "info",
     };
     tracing_subscriber::fmt()
-        .with_max_level(level)
+        .with_env_filter(filter)
         .with_ansi(false)
         .with_writer(std::io::stderr)
         .init();

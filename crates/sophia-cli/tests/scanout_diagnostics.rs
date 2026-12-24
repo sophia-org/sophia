@@ -250,6 +250,17 @@ fn scanout_records_reach_capture_independently_of_console_logging() {
             tracing::info!(target: "console_probe", field = ?MustNotFormat);
             return;
         }
+        Ok(mode @ ("quiet" | "verbose")) => {
+            let level = if mode == "verbose" {
+                TraceLevel::Debug
+            } else {
+                TraceLevel::Info
+            };
+            init_tracing_with_layer(level, scanout_diagnostics::layer()).unwrap();
+            tracing::debug!(target: "verbose_pointer_route", "route probe");
+            tracing::debug!(target: "other", "other probe");
+            return;
+        }
         Ok("formatter") => {
             init_tracing_with_layer(TraceLevel::Info, scanout_diagnostics::layer()).unwrap();
             tracing::info!(target: "unrelated_formatter_target", "{}", FORMATTER_MARKER);
@@ -257,6 +268,18 @@ fn scanout_records_reach_capture_independently_of_console_logging() {
         }
         Err(std::env::VarError::NotPresent) => {}
         mode => panic!("unexpected subprocess mode: {mode:?}"),
+    }
+
+    for mode in ["quiet", "verbose"] {
+        let output = child_command(mode, "debug").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("other probe"), "{stdout}");
+        assert_eq!(
+            stdout.contains("route probe"),
+            mode == "verbose",
+            "{stdout}"
+        );
     }
 
     let fixture = Fixture::new();
