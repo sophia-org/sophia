@@ -2,12 +2,12 @@
 id: gtdfc22g
 date: 2026-09-22
 kind: investigation
-status: investigating
+status: not-reproduced
 tags: [investigation, x11, input, focus]
 ---
 # A warm instance lets a later round take focus without admitting its own surface
 
-## Question
+## Original question
 
 On an instance that has already served a connection pair and seen it depart,
 a second pair takes the focus and receives injected keys without admitting
@@ -41,33 +41,28 @@ one. The difference is not the byte order and not the keycode: it is whether
 the instance had previously admitted a surface for a connection that has
 since departed.
 
-## Finding and resolution
+## Reproduction on crunch, 2026-12-23
 
-Not yet diagnosed. The candidates worth separating before anything is
-changed:
+Claude checked the committed witness on `8b39d9d04` and `99f3eff8c`
+for t152. A temporary switch omitted `admit_surface` in just one round.
+Each row gives the result at **each** revision.
 
-- The engine retains scene or output state from the first admission that
-  makes a later window viewable without an admission of its own, in which
-  case the second round is relying on something real but undeclared.
-- The focus path reads a different store from the one the admission writes,
-  so the second round's `SetInputFocus` succeeds against state the departed
-  round established. The focus work closed 2026-09-20 found exactly this
-  shape once already -- fixtures "announced a window as mapped to the core
-  event selection state, which is a different store from the one the focus
-  rules read".
+| Setup | Observed in 30 runs |
+| --- | --- |
+| Both rounds admitted | 30 passes |
+| First admission omitted | 30 refusals at `SetInputFocus` |
+| Second admission omitted after departure | 30 refusals at `SetInputFocus` |
 
-The second is the more likely and the more serious: it would mean a window's
-focusability outlives the connection whose admission granted it.
+Every refusal was `BadMatch` (error 8, request 42). Using little-endian
+order twice on `8b39d9d04` gave the same 30 second-round refusals.
+An extra probe at `99f3eff8c` saw map state 0 after mapping and sync
+in both rounds. Only admission made the window viewable (state 2).
+That agrees with the viewability check in `validate_input_focus`.
 
-## Validation and remaining work
-
-Open as t152 in [todo.md](../../../todo.md). This did not affect t134's
-result -- the round whose delivery t134 asserts admits its surface normally,
-and the witness passes with the documented sequence intact. What is unproven
-is whether the inherited state is benign retention or a window that stays
-focusable after its owner has gone. Reproduce first by narrowing the two
-candidates above; do not change `admit_surface` or the witness to suit
-either until one is established.
+Close t152 as unreproduced. The uncommitted draft from `428dfa51`
+is unavailable. These runs cannot explain that observation. Reopen
+if a witness can show a viewable second window before admission.
+The production focus rules and committed witness are unchanged.
 
 ## Connections
 
