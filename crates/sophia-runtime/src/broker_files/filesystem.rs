@@ -29,15 +29,17 @@ pub enum BrokerFileNode {
     Transaction,
     Submit,
     Ack,
+    Status,
 }
 use BrokerFileNode as Node;
-const ENTRIES: [(&[u8], Node); 6] = [
+const ENTRIES: [(&[u8], Node); 7] = [
     (b"api", Node::Api),
     (b"limits", Node::Limits),
     (b"events", Node::Events),
     (b"transaction", Node::Transaction),
     (b"submit", Node::Submit),
     (b"ack", Node::Ack),
+    (b"status", Node::Status),
 ];
 pub struct BrokerFileHandle {
     qid: u64,
@@ -78,8 +80,9 @@ impl<A: BrokerFileEffects> BrokerFileExport<A> {
         {
             return Err(Errno::EACCES);
         }
+        // Root and seven files; each staging file takes the next after them.
         let next_qid = base
-            .checked_add(7)
+            .checked_add(8)
             .filter(|_| base != 0)
             .ok_or(Errno::ENOSPC)?;
         Ok(Self {
@@ -156,6 +159,20 @@ impl<A: BrokerFileEffects> BrokerFileExport<A> {
         } else {
             Ok(())
         }
+    }
+    /// One line for the admitted broker: its epoch, whether it negotiated
+    /// (only revision 2 can be selected) and how much of its own journal is
+    /// unacknowledged. Every retained record is readable through `events`.
+    fn status(&self) -> Vec<u8> {
+        let journal = self.custody.journal.position();
+        format!(
+            "sophia-broker-status version=1 epoch={} revision={} journal_records={} journal_bytes={}\n",
+            self.custody.epoch,
+            if self.custody.negotiated() { "2" } else { "none" },
+            journal.records,
+            journal.bytes
+        )
+        .into_bytes()
     }
     fn submit(&mut self, data: &[u8]) -> Result<(), Errno> {
         let staged = &self.staging.as_ref().ok_or(Errno::EINVAL)?.bytes;
@@ -241,6 +258,10 @@ impl<A: BrokerFileEffects> Export for BrokerFileExport<A> {
             .len() as u64,
             Node::Limits => 72,
             Node::Events => self.custody.journal.size(),
+            // Pinned at open; the unopened file reports nothing.
+            Node::Status => handle
+                .and_then(|h| h.snapshot.as_ref())
+                .map_or(0, |line| line.len() as u64),
             Node::Transaction => self
                 .staging
                 .as_ref()
@@ -279,6 +300,7 @@ impl<A: BrokerFileEffects> Export for BrokerFileExport<A> {
         let snapshot=match node {
             Node::Api=>Some(format!("sophia-broker-files version=1 role=metadata-broker epoch={} fd_transfer=none\n",self.custody.epoch).into_bytes()),
             Node::Limits=>Some(self.custody.limits.encode(self.custody.epoch).map_err(|_|Errno::EINVAL)?.to_vec()),
+            Node::Status => Some(self.status()),
             Node::Transaction=>{
                 if self.custody.refusal.is_some() {return Err(Errno::EACCES);}
                 if self.staging.is_some() || self.custody.retained().is_some() {return Err(Errno(16));}
@@ -300,7 +322,7 @@ impl<A: BrokerFileEffects> Export for BrokerFileExport<A> {
     ) -> Result<ReadOutcome, Errno> {
         self.live()?;
         match node {
-            Node::Api | Node::Limits => Ok(ReadOutcome::Ready(slice(
+            Node::Api | Node::Limits | Node::Status => Ok(ReadOutcome::Ready(slice(
                 handle.snapshot.as_ref().ok_or(Errno::EINVAL)?,
                 offset,
                 count,
