@@ -171,6 +171,34 @@ and receiver in `iceoryx2-cal/src/zero_copy_connection/common.rs` and
 Keep custody checks and the loan record inside Session. Use these
 ideas without importing the library or trusting client bookkeeping.
 
+Read on 2026-12-24 at the same revision, by reading only:
+
+- On overflow the oldest unread sample returns to the sender from the
+  push itself. One compare-exchange on the read position decides
+  whether sender or receiver takes it
+  (`safely_overflowing_index_queue.rs:327-394`).
+- The return queue holds `buffer_size + max_borrowed_samples + 1`
+  entries and fails with `RetrieveBufferFull` when full
+  (`zero_copy_connection/common.rs:389-391, 1057-1060`). The error
+  `UsedChunkListFull` is declared and never produced.
+- Both queues, their positions, the loan bitset and the sample size sit
+  in one storage that both processes write (`common.rs:208-216`). The
+  sender checks the segment id and a double return in release builds.
+  The offset range and alignment are `debug_assert` only
+  (`common.rs:841-873`). The receiver checks no bounds on an offset it
+  is given (`resizable_shared_memory/dynamic.rs:405`). This is why the
+  library cannot face an untrusted application.
+- Memory grows by adding a segment. A reference is 64 bits: 8 for the
+  segment and 56 for the offset. Segment numbers are never reused and
+  stop at 254 (`pointer_offset.rs`, `dynamic.rs:54, 657-664`).
+- A connection opens only if the crate version and every setting are
+  equal. Nothing is negotiated, and nothing authenticates the peer
+  beyond file permissions (`common.rs:465-510`,
+  `dynamic_storage/posix_shared_memory.rs:80-87, 293, 381`).
+
+Not read: when the publisher drains the return queue, and the
+permission code of the shared storage.
+
 #### Performance gates
 
 On Linux, compare every eligible path with a native Wayland toplevel on

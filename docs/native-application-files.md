@@ -43,9 +43,14 @@ reused. `Treaddir` on `windows/` lists only this application's live
 windows. An unknown name answers `ENOENT`. A second open of any file
 while the first is held answers `EBUSY`.
 
-**Open:** version negotiation. The trials fix a version in the file
-name. The shell negotiates a revision and capability bits. This draft
-uses the file name and reserves the header flags.
+**Proposed, pending decision:** no negotiation. The file name carries
+the contract version, as the trials do. A Session that serves several
+versions exports several files, and an application opens the one it
+speaks. A version Session does not serve is a file that does not
+exist. Reserved header flags must be zero, and a record that sets one
+is refused. The version names this contract, never a build: iceoryx2
+compares its crate version for equality, so a patch release breaks its
+peers. The shell's revision and capability bits are the alternative.
 
 ## Records
 
@@ -249,6 +254,15 @@ satisfied.
 
 Session bounds unread Outcome and Released records per window. An
 Offer that would exceed the bound answers `EAGAIN` and admits nothing.
+
+**Proposed, pending decision:** the bound is the number of sources
+admitted for the window, and is not a separate setting. A source cannot
+be offered again until its Released is read, and its Outcome comes
+first in the same stream. So a window with N sources never has more
+than N unread Outcome and N unread Released records. Session reserves
+that much at admission. An application that keeps to the reuse rule
+never sees `EAGAIN`. A superseded offer's Outcome is queued at the
+moment a newer offer replaces it.
 No acknowledgement is written for these records. A read returns as many
 whole records as are ready and fit, so the Outcome of one frame and the
 Released of its source can arrive in one reply.
@@ -409,11 +423,13 @@ has the sources.
 2. Whether the frontend carries owned bytes or an accepted-buffer
    reference, and how the image channel authenticates the application
    grant.
-3. The bound on unread outcomes under newest-frame-wins pacing.
+3. The bound on unread outcomes under newest-frame-wins pacing. A
+   proposal ties it to the source count.
 4. Modifier bits beyond the text trial's five.
 5. Deadline and bounds for transitions, and whether an events read may
    return several records.
-6. Authentication at attach and version negotiation.
+6. Authentication at attach, and version negotiation. A proposal uses
+   the file name with no negotiation.
 7. Window limit, and how often a label may change.
 8. How RequestSize and the label reach Engine. Neither has a verified
    authority record. Both need checking through policy and metadata
