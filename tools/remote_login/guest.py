@@ -414,6 +414,10 @@ def seat_check():
     os.umask(0o077)
     keyboard, = [entry.name for entry in Path("/sys/class/input").glob("event*")
                  if "AT Translated" in (entry / "device/name").read_text()]
+    heads = sorted(entry.name.split("-", 1)[1] for entry in Path("/sys/class/drm").glob("card*-*")
+                   if (entry / "status").read_text() == "connected\n")
+    # The profile, never a missing connector, must be what leaves one head.
+    assert heads == (["Virtual-1", "Virtual-2"] if "sophia.heads=1" in flags else ["Virtual-1"]), heads
     for case in ("key-motion", "drag-motion", "key-lock", "drag-lock", "key-expire",
                  "startup", "emergency"):
         STATE.mkdir()

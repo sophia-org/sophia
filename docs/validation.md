@@ -748,6 +748,18 @@ after its checks, `session` once Session sent its key, then the
 approval stages. No error text leaves the guest. Virtual devices cannot qualify physical input,
 human consent, greeter fallback or the lock shortcut.
 
+The grant needs exactly one presented head. On a machine with several
+connected outputs, build the package with the output to use and every
+output to switch off:
+`seat-kit.sh ABSOLUTE_NEW_DIRECTORY ENABLED DISABLED...`. The names go
+into the package's desktop profile with strict availability, so Session
+refuses to start if a named connector is missing. Run
+`cargo-slot sophia tools/remote_login/check.sh --heads` for the same
+seven cases on a guest with two connected heads, `Virtual-1` enabled
+and `Virtual-2` disabled. The guest first requires both connectors to
+report connected. A pass shows one of two connected heads carrying the
+grant. It does not show held input on two heads or on a mirror.
+
 To inspect the inert package, run
 `cargo-slot sophia tools/remote_login/seat-kit.sh ABSOLUTE_NEW_DIRECTORY`
 as an ordinary user under a private directory. The package has no state,

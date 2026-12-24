@@ -5,14 +5,14 @@ umask 022
 cd "$(dirname "$0")/../.."
 : "${CARGO_TARGET_DIR:?run with cargo-slot sophia}"
 test "$(id -u)" -ne 0
-if [[ $# == 0 || ( $# == 1 && $1 =~ ^--(vt|seat)$ ) ]]; then
+if [[ $# == 0 || ( $# == 1 && $1 =~ ^--(vt|seat|heads)$ ) ]]; then
     unset DISPLAY WAYLAND_DISPLAY SSH_AUTH_SOCK XAUTHORITY DBUS_SESSION_BUS_ADDRESS
     exec timeout -k 5s 900s bwrap --die-with-parent --unshare-all --ro-bind / / \
         --proc /proc --dev /dev --dev-bind /dev/kvm /dev/kvm --tmpfs /tmp --tmpfs /run \
         --bind "$CARGO_TARGET_DIR" "$CARGO_TARGET_DIR" --chdir "$PWD" \
         -- bash tools/remote_login/check.sh --private "$@"
 fi
-[[ $1 == --private && ( $# == 1 || ( $# == 2 && $2 =~ ^--(vt|seat)$ ) ) ]]
+[[ $1 == --private && ( $# == 1 || ( $# == 2 && $2 =~ ^--(vt|seat|heads)$ ) ) ]]
 [[ -c /dev/kvm && ! -e /dev/dri && ! -e /dev/input ]]
 vm=$(mktemp -d /tmp/remote-login.XXXXXXXX)
 trap 'rm -rf "$vm"' EXIT
@@ -22,9 +22,13 @@ export SOPHIA_QEMU_PINNED_MANIFEST="$vm/manifest" SOPHIA_QEMU_GPU_MODE=software
 unset SOPHIA_QEMU_CPU_PGO SOPHIA_QEMU_KERNEL SOPHIA_QEMU_KERNEL_VERSION
 q="$vm/extra"
 mkdir -p "$q/opt" "$q/root" "$vm/stage"
-if [[ ${2:-} == --seat ]]; then
+seat=()
+if [[ ${2:-} == --seat ]]; then seat=(seat); fi
+# Two connected heads. The profile enables one and names the other disabled.
+if [[ ${2:-} == --heads ]]; then seat=(heads Virtual-1 Virtual-2); fi
+if [[ ${#seat[@]} != 0 ]]; then
     login="$q/opt/sophia-window-trial"
-    tools/remote_login/seat-kit.sh "$login"
+    tools/remote_login/seat-kit.sh "$login" "${seat[@]:1}"
     cp "$login"/{sophia,sophia-factotum,sophia-factotum-pam} "$vm/stage"
 else
     login="$q/opt/sophia-remote-login"
@@ -66,8 +70,8 @@ if [[ -d "$py/pathlib" ]]; then cp -r "$py/pathlib" "$q$py"; fi
 find "$q$py" -name __pycache__ -prune -exec rm -rf {} +
 install -m755 tools/remote_login/init.sh "$q/usr/bin/remote-init"
 install -m600 tools/remote_login/guest.py "$q/root/guest.py"
-if [[ ${2:-} == --seat ]]; then
-    modes=(seat)
+if [[ ${#seat[@]} != 0 ]]; then
+    modes=("${seat[0]}")
 else
     install -m755 "$vm/stage/sophia" "$login"
     install -s -m755 "$CARGO_TARGET_DIR/debug/sophia-remote-login" \
@@ -97,6 +101,6 @@ for mode in "${modes[@]}"; do
     runner=()
     if [[ $mode == attach ]]; then runner=(dbus-run-session --); fi
     limit=130s
-    if [[ $mode == seat ]]; then limit=160s; fi
+    if [[ $mode == seat || $mode == heads ]]; then limit=160s; fi
     timeout -k 5s "$limit" "${runner[@]}" /usr/bin/python3 -ISBu tools/remote_login/exercise.py "$vm/guest.img" "$mode"
 done

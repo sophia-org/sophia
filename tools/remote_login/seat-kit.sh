@@ -2,7 +2,9 @@
 # Build inert files only. No state, account, keyboard selection or service.
 set -euo pipefail
 : "${CARGO_TARGET_DIR:?run through cargo-slot sophia}"
-[[ $# == 1 && $1 == /* && $(id -u) != 0 ]]
+# KIT [ENABLED_OUTPUT DISABLED_OUTPUT...]. The grant needs exactly one head.
+[[ $# != 0 && $# != 2 && $1 == /* && $(id -u) != 0 ]]
+for name in "${@:2}"; do [[ $name =~ ^[A-Za-z0-9-]+$ ]]; done
 cd "$(dirname "$0")/../.."
 kit=$1
 mkdir -m755 "$kit"
@@ -15,6 +17,15 @@ install -s -m755 "$CARGO_TARGET_DIR"/debug/{sophia,sophia-factotum,sophia-factot
 install -s -m755 "$CARGO_TARGET_DIR/debug/examples/sophia-operator-agent" "$kit/operator-agent"
 install -m600 tools/remote_login/seat.py "$kit"
 sed 's@/usr/bin/sophia-qemu-generic-wm@/opt/sophia-window-trial/wm@' tools/remote_login/desktop.kdl >"$kit/desktop.kdl"
+if [[ $# -gt 2 ]]; then
+    # Strict availability: Session refuses to start unless every name exists.
+    {
+        echo 'output {'
+        echo "    named \"$2\" { enabled #true; }"
+        for name in "${@:3}"; do echo "    named \"$name\" { enabled #false; }"; done
+        echo '}'
+    } >>"$kit/desktop.kdl"
+fi
 chmod 644 "$kit/desktop.kdl"
 cc -O2 -Wall -Wextra -Werror -DSOPHIA_WINDOW_TRIAL tools/assistant_login/login.c \
     -lpam_misc -lpam -lelogind -o "$kit/manager"
