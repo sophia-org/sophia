@@ -572,6 +572,27 @@ marked phases for a refresh-relative review. Report coverage and clock
 classes separately. These timestamps end before the completion reaches the client.
 They do not measure display latency.
 
+The first workspace check at `2c2e5bdf0` failed. A protected
+notification peer reported unavailable where the test expected a grant.
+The same binary passed ten isolated runs. A separate control failed
+because the sender could start before the presenter reported ready.
+This demonstrates a missing ordering guarantee. The failed log cannot
+establish why the grant was unavailable.
+
+At `4422c2a9f` the test waits for the existing readiness marker within
+its original deadline. All seven notification cases passed. Neither
+admission nor the retry policy changed. The isolated workspace check
+at `02cad6c36` passed with 894 successful test summaries. The WM
+replacement child reported a connection reset in the test that
+deliberately withdraws its endpoint. The parent verified that it
+signalled and reaped the failed replacement.
+
+Signed records under `~/.local/state/t331/` on Crunch include the
+failed check `t020-gate.3GhpJ8zL` (`6fc1e3e4a83b`), the control and
+focused tests `t020-check.l7YBkORG` (`c655f5d7acd9`) and the passing
+check `t020-gate2.zCdfphtA` (`c832d2d947ee`). Each prefix identifies the
+SHA-256 digest of the corresponding manifest.
+
 ### Warmed tab workload on 2026-12-24
 
 Two guests used the [pointer test](#tab-clicks-through-narthex-on-2026-12-24)
