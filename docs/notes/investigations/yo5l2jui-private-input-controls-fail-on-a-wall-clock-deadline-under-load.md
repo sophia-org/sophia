@@ -569,6 +569,25 @@ The half-close check passed in the full workspace run on crunch at
 `b097a794e`. The deliberate absence intervals and synchronous
 frozen-release steps retain their original meaning.
 
+### Xterm wait audit, 2026-12-24
+
+At `3dfc40773` the two pixel timeouts now report buffer counts,
+generation and previous generation, plus route presence or client and
+route counts. The single-client wait also reports whether it saw pixels.
+Both waits retain the existing finite deadline, channel disconnect
+check and child exit check. A later generation alone cannot satisfy
+the changed-pixel test.
+
+On Bean the [new test](../../../crates/sophia-cli/tests/support/xterm_wait.rs)
+held a channel open without progress and kept two child processes waiting
+on pipes. It then closed their inputs and checked that both waits reported
+the exit. The initial test failed on the old timeout. The first layout
+run refused the test attribute in the source module. Moving the test
+condition to the support file kept the rule intact. The final six CLI
+binary tests, layout, format and CLI all-target Clippy with warnings
+denied passed. The children were stand-ins. This did not exercise a
+real terminal or change any external deadlines.
+
 ## Connections
 
 - [A full per-client control queue ends the whole private input service](1lv1gg5u-a-full-per-client-control-queue-ends-the-whole-private-input-service.md) --
