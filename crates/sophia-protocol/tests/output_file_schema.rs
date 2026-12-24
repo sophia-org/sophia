@@ -480,6 +480,7 @@ fn kinds_vocabulary_and_namespace_match_the_contract() {
             ("transaction", "read-write"),
             ("submit", "write"),
             ("ack", "write"),
+            ("status", "read"),
         ]
     );
 }

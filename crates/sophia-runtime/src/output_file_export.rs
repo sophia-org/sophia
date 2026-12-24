@@ -90,7 +90,7 @@ impl OutputFileExport {
             &encode_output_file_limits(limits).map_err(|_| Errno::EINVAL)?,
         )?;
         let bytes = topology_bytes(epoch, &snapshot)?;
-        let base = qids.allocate(9)?;
+        let base = qids.allocate(10)?;
         Ok(Self {
             epoch,
             qids,
@@ -102,7 +102,7 @@ impl OutputFileExport {
             attached: false,
             revoked: false,
             topology: Arc::new(Topology {
-                qid: base + 8,
+                qid: base + 9,
                 bytes,
                 snapshot,
             }),

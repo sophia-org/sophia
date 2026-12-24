@@ -119,7 +119,7 @@ export obligation; it is not implemented by this domain-ID bound.
 ## File lifecycle
 
 The root contains `api`, `limits`, `topology`, `events`, `transaction`,
-`submit` and `ack`. `api` reads `sophia-output-files version=1\n`, with an actual
+`submit`, `ack` and [`status`](#status). `api` reads `sophia-output-files version=1\n`, with an actual
 newline. `limits` and `topology` are complete Object records, including their
 32-byte headers. The limits header supplies the admitted epoch for candidates,
 submit controls and acknowledgements. Discovery uses `SOPHIA_OUTPUT_9P_SOCKET`;
@@ -199,6 +199,40 @@ leaves the worker available for later connections. An ESTALE owner error without
 export revocation remains an error. Disconnected cancels all physical work the
 owner observed for that epoch. An abandoned list accounts for transport custody
 and may also contain proposals that never reached the physical owner.
+
+### Status
+
+The admitted output process can open `status` before or after negotiation.
+It is the last root entry, mode 0400. Older servers return `ENOENT` on walk.
+The `api` line and every binary file are unchanged.
+
+Each open pins one ASCII line of at most 160 bytes, including the final LF.
+Fields have exactly this order and one space between them.
+
+```text
+sophia-output-status version=1 epoch=7 selected=none journal_records=0 journal_bytes=0
+```
+
+Numbers are unsigned decimal without leading zeros. `epoch` is the nonzero
+connection epoch. `selected` is `none` until this connection negotiates, then
+the selected capability mask. `journal_records` and `journal_bytes` count this
+connection's unacknowledged events and their complete encoded bytes, headers
+included; every one is already readable through `events`. They are occupancy
+when the file opened. They are not the room left, and a terminal outcome
+reserved for an outstanding proposal is not counted until it is recorded.
+The [journal limits](#journal-custody) apply.
+
+Reopen to refresh. The unopened file reports size zero. An open fid reports
+the pinned length and reads return EOF at or past it. Reading consumes no
+event, moves no acknowledgement and pins neither topology nor journal.
+Revocation fences an open status fid like any other file here. The line holds
+nothing about heads, modes, proposals or another connection.
+
+Discovery gap: `api` names the contract version only. The capabilities this
+server offers are not readable before negotiation; a client learns the
+granted mask from Welcome and, afterwards, from `selected`. Until a file
+states the offer, `api` and `status` together do not make this root
+self-describing.
 
 ## Explicit Session launch
 

@@ -16,11 +16,12 @@ pub enum OutputFileNode {
     Transaction,
     Submit,
     Ack,
+    Status,
 }
 
 use OutputFileNode as Node;
 
-const ENTRIES: [(&[u8], Node); 7] = [
+const ENTRIES: [(&[u8], Node); 8] = [
     (b"api", Node::Api),
     (b"limits", Node::Limits),
     (b"topology", Node::Topology),
@@ -28,6 +29,7 @@ const ENTRIES: [(&[u8], Node); 7] = [
     (b"transaction", Node::Transaction),
     (b"submit", Node::Submit),
     (b"ack", Node::Ack),
+    (b"status", Node::Status),
 ];
 
 pub struct OutputFileHandle(Handle);
@@ -40,6 +42,8 @@ enum Handle {
         unread: usize,
     },
     Transaction(u64),
+    /// The line as it stood when this fid opened.
+    Status(Box<str>),
 }
 
 fn slice(bytes: &[u8], offset: u64, count: u32) -> Vec<u8> {
@@ -47,6 +51,26 @@ fn slice(bytes: &[u8], offset: u64, count: u32) -> Vec<u8> {
         .unwrap_or(usize::MAX)
         .min(bytes.len());
     bytes[start..start.saturating_add(count as usize).min(bytes.len())].to_vec()
+}
+
+impl OutputFileExport {
+    /// One line for the admitted output process: its epoch, what it
+    /// negotiated and how much of its own journal is unacknowledged. Every
+    /// retained record is already readable through `events`.
+    fn status(&self) -> Box<str> {
+        let connection = self.admission.connection();
+        let selected = if connection.negotiated() {
+            connection.selected_capabilities().to_string()
+        } else {
+            "none".to_owned()
+        };
+        let journal = self.admission.journal().position();
+        format!(
+            "sophia-output-status version=1 epoch={} selected={selected} journal_records={} journal_bytes={}\n",
+            self.epoch, journal.records, journal.bytes
+        )
+        .into()
+    }
 }
 
 impl Export for OutputFileExport {
@@ -96,6 +120,7 @@ impl Export for OutputFileExport {
                 qid_path = self.topology.qid;
                 self.topology.bytes.len() as u64
             }
+            (Node::Status, Some(Handle::Status(line))) => line.len() as u64,
             (Node::Transaction, Some(Handle::Transaction(id))) => {
                 qid_path = *id;
                 self.staging
@@ -169,6 +194,7 @@ impl Export for OutputFileExport {
                 self.staged_submitted = false;
                 Handle::Transaction(id)
             }
+            Node::Status => Handle::Status(self.status()),
             _ => Handle::Plain,
         };
         Ok(OutputFileHandle(handle))
@@ -185,6 +211,7 @@ impl Export for OutputFileExport {
         let bytes = match (node, &mut handle.0) {
             (Node::Api, _) => slice(API, offset, count),
             (Node::Limits, _) => slice(&self.limits_bytes, offset, count),
+            (Node::Status, Handle::Status(line)) => slice(line.as_bytes(), offset, count),
             (Node::Events, _) => return self.reads.read(self.admission.journal(), offset, count),
             (
                 Node::Topology,
