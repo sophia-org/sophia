@@ -372,8 +372,9 @@ def login(case):
 
 
 if __name__ == "__main__":
-    assert sys.argv[2] in ("human", "pair", "vt", "credential", "attach", "seat")
-    seat = sys.argv[2] == "seat"
+    assert sys.argv[2] in ("human", "pair", "vt", "credential", "attach", "seat", "heads")
+    heads = sys.argv[2] == "heads"
+    seat = heads or sys.argv[2] == "seat"
     pair = sys.argv[2] == "pair"
     vt = sys.argv[2] == "vt"
     expire = sys.argv[2] == "credential"
@@ -386,11 +387,13 @@ if __name__ == "__main__":
             *(["-S", "-display", "dbus,gl=off"] if attach else ["-display", "none"]),
             "-monitor", "none", "-serial", "stdio",
             "-qmp", "unix:" + qmp + ",server=on,wait=off",
-            "-device", f"virtio-vga,id=guestgpu,max_outputs={2 if attach else 1},xres=1280,yres=720",
+            "-device", f"virtio-vga,id=guestgpu,max_outputs={2 if attach or heads else 1},xres=1280,yres=720",
             "-device", "virtio-mouse-pci", "-kernel", "/boot/vmlinuz-" + os.uname().release,
             "-initrd", sys.argv[1], "-append",
             f"console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1 "
-            f"sophia.seat_check={int(seat)} sophia.pair={int(pair)} sophia.vt={int(vt)} sophia.credential={int(expire)} sophia.attach={int(attach)}",
+            f"sophia.seat_check={int(seat)} sophia.pair={int(pair)} sophia.vt={int(vt)} sophia.credential={int(expire)} sophia.attach={int(attach)}"
+            # No display backend: force the second connector on.
+            + " sophia.heads=1 video=Virtual-2:1280x720@60e" * heads,
         ]
         process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)

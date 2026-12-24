@@ -25,10 +25,11 @@ if cause == "expire":
 env = dict(USER=account.pw_name, LOGNAME=account.pw_name, PATH="/usr/bin", HOME=account.pw_dir, LANG="C",
            XDG_SESSION_TYPE="tty", XDG_RUNTIME_DIR=f"/run/user/{account.pw_uid}", XDG_SESSION_ID=sys.argv[2],
            XDG_SEAT="seat0", XDG_VTNR="8", LIBSEAT_BACKEND="logind", SOPHIA_TRIAL_ACTIONS="[]",
-           SOPHIA_TRIAL_HOLD=kind, SEAT_CAUSE=cause, TRIAL_EXPIRES=str(int(time.time()) + 60),
+           SOPHIA_TRIAL_HOLD=kind, SEAT_CAUSE=cause, TRIAL_EXPIRES=str(int(time.time()) + 180),
            SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")
+Path("supervisor").touch(exist_ok=False)
 owner, child = socket.socketpair()
-owner.settimeout(20)
+owner.settimeout(40)  # Longer than one 30 s approval.
 assert owner.sendmsg([b"K"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, (3).to_bytes(4, sys.byteorder))]) == 1
 os.close(3)
 with child:
@@ -39,6 +40,7 @@ try:
     with owner, owner.makefile("rb") as stream:
         public = stream.read(32)
         assert len(public) == 32
+        Path("session").touch(exist_ok=False)
         # SSH public-key fingerprint, including the two wire lengths.
         blob = b"\0\0\0\x0bssh-ed25519\0\0\0\x20" + public
         fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
@@ -66,7 +68,11 @@ try:
         assert stream.readline(80) == b"pending\n"
         Path("pending").touch(exist_ok=False)
         result = dict(motion=b"interrupted\n", lock=b"locked\n", expire=b"expired\n")
-        assert stream.readline(80) == result[cause]
+        line = stream.readline(80)
+        # Record what Session reported before judging it, by fixed name only.
+        if line in result.values():
+            Path("saw-" + line.decode().strip()).touch(exist_ok=False)
+        assert line == result[cause]
         Path("expired" if cause == "expire" else "cancelled").touch(exist_ok=False)
         assert process.wait(timeout=24) == int(cause == "expire")
 finally:

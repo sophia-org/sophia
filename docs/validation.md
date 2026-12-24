@@ -722,7 +722,9 @@ Run `cargo-slot sophia tools/remote_login/check.sh --seat` with the
 same guest dependencies. The diskless image uses the tty8 PAM manager
 and the package built by `tools/remote_login/seat-kit.sh`. The manager
 pins the selected keyboard, checks the active local login, arms the
-emergency guard and starts the supervisor. Session checks its root
+emergency guard and starts the supervisor. The package builds `sophia`
+with `native-session`: without it the guard command does not exist, the
+guard never arms and the manager stops after PAM. Session checks its root
 parent and receives the pinned sysfs directory on their private socket.
 The supervisor checks the exact enrollment and grant, including the
 signed window and driver. Session also requires a fresh local F12 hold
@@ -738,8 +740,30 @@ released state twice. The no-motion control must reach the deadline and
 fail the trial. Require five clean logouts, each with fresh state.
 A missing startup case and an emergency chord during review must both
 restore tty8, leave the unfinished marker and block reuse. Expect one
-`guest complete` line. Virtual devices cannot qualify physical input,
+`guest complete` line. A login that stops early reports
+`stopped-before-STAGE after-MARK`. The mark is the last fixed name
+present in the state directory: `login` when PAM did not finish,
+`unfinished` after PAM, `started` after the guard armed, `supervisor`
+after its checks, `session` once Session sent its key, then the
+approval stages. When the grant ends the supervisor records which line
+Session sent as `saw-interrupted`, `saw-locked` or `saw-expired`, before
+checking that it is the expected one. An expiry can therefore never be
+read as an interruption. The run may last 90 seconds and each approval
+keeps the ordinary 30 seconds, so a person can give both F12 holds. The
+pending record still ends two seconds after the hold. No error text leaves the guest. Virtual devices cannot qualify physical input,
 human consent, greeter fallback or the lock shortcut.
+
+The grant needs exactly one presented head. On a machine with several
+connected outputs, build the package with the output to use and every
+output to switch off:
+`seat-kit.sh ABSOLUTE_NEW_DIRECTORY ENABLED DISABLED...`. The names go
+into the package's desktop profile with strict availability, so Session
+refuses to start if a named connector is missing. Run
+`cargo-slot sophia tools/remote_login/check.sh --heads` for the same
+seven cases on a guest with two connected heads, `Virtual-1` enabled
+and `Virtual-2` disabled. The guest first requires both connectors to
+report connected. A pass shows one of two connected heads carrying the
+grant. It does not show held input on two heads or on a mirror.
 
 To inspect the inert package, run
 `cargo-slot sophia tools/remote_login/seat-kit.sh ABSOLUTE_NEW_DIRECTORY`
@@ -749,6 +773,21 @@ expects root custody under `/opt/sophia-window-trial`, including a private
 state directory with a fixed account, selected keyboard and one case.
 A spent start must never be reset. The ordinary login has no entry to this
 grant. Stop before installation and obtain separate approval for any visit.
+
+[seat-install.py](../tools/remote_login/seat-install.py) is the only
+supported way to place the package on a machine. It runs as root and
+has four commands. `install` checks the ten files against a hash list,
+refuses any existing destination and registers a stopped runit service
+for tty8. It creates no state. `case` arms exactly one start for a
+held key or drag, with motion or lock as the cause. It keeps the
+previous state directory as `used.N`, and refuses to continue past a
+start that did not finish unless told `--after-unfinished`. `report`
+prints each start's case and the fixed marker names it reached.
+`remove` withdraws the service link and renames the installation.
+Nothing is deleted or reset, and tty7 is never touched. Run
+`tools/remote_login/seat-install-check.sh` to exercise all four as
+namespace root on private directories. That check does not start a
+login and shows nothing about a real seat.
 
 ## Session lock in QEMU
 

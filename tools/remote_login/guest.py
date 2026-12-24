@@ -414,6 +414,10 @@ def seat_check():
     os.umask(0o077)
     keyboard, = [entry.name for entry in Path("/sys/class/input").glob("event*")
                  if "AT Translated" in (entry / "device/name").read_text()]
+    heads = sorted(entry.name.split("-", 1)[1] for entry in Path("/sys/class/drm").glob("card*-*")
+                   if (entry / "status").read_text() == "connected\n")
+    # The profile, never a missing connector, must be what leaves one head.
+    assert heads == (["Virtual-1", "Virtual-2"] if "sophia.heads=1" in flags else ["Virtual-1"]), heads
     for case in ("key-motion", "drag-motion", "key-lock", "drag-lock", "key-expire",
                  "startup", "emergency"):
         STATE.mkdir()
@@ -446,7 +450,10 @@ def seat_check():
             deadline = time.monotonic() + (2 if stage == "cancelled" else 14)
             while not Path(stage).exists():
                 if os.waitpid(pid, os.WNOHANG)[0]:
-                    print("remote_test=stopped-before-" + stage)
+                    # Fixed names only. `unfinished` follows PAM and `started` the armed guard.
+                    reached = [name for name in ("unfinished", "started", "supervisor", "session",
+                                                 "enroll", "admit", "pending") if Path(name).exists()]
+                    print("remote_test=stopped-before-" + stage, "after-" + (reached[-1] if reached else "login"))
                     raise RuntimeError("test seat stopped")
                 assert time.monotonic() < deadline, stage
                 time.sleep(.005)
@@ -456,6 +463,9 @@ def seat_check():
             if stage in ("enroll", "admit"):
                 print("remote_test=" + stage)
                 continue
+            # The supervisor names the line Session sent. Exactly the expected one.
+            assert stage == "pending" or sorted(e.name for e in Path(".").glob("saw-*")) == [
+                "saw-" + dict(motion="interrupted", lock="locked", expire="expired")[cause]]
             if stage == "expired":
                 print("remote_test=expired")
                 break
