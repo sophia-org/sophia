@@ -94,6 +94,45 @@ manifest prefix `4fde015166fa`. The original seven focused tests passed
 again without the probe. The [combined workspace check](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#output-status-on-december-24)
 covered the queued gesture fix at the same revision.
 
+### Expired resize before dispatch on 2026-12-24
+
+At `1605eedc9`, a staged resize expired while dispatch was held. Releasing
+the queue sent the rejected 180 × 180 rectangle at x=1290 and then the
+committed 100 × 100 rectangle at x=1280. Removing the right output before
+expiry made no difference.
+
+At `25f99153e` the rollback withdraws the unsent configure for the same
+client, transaction and surface. Only the committed rectangle goes out.
+If dispatch already happened, the original acknowledgement still counts
+against its own transaction. It cannot finish the rollback. The queue
+accounts for withdrawn resizes separately when checking that it drained.
+
+The regression test failed before the change. Both staging cases then
+sent one rollback. The test supplies a proposal and a deadline, holds
+dispatch and calls the common work-area update for the removal case.
+The three focused groups passed 77, 17 and 10 tests with the ordinary
+sources. Signed evidence on Crunch is in
+`~/.local/state/t331/t031-staged.RLbnqTTj`, manifest prefix `01138a4b5938`.
+
+A separate X socket test replayed both command sequences after the root
+shrank from 2560 to 1280 pixels wide. The client’s `GetGeometry` saw each
+command, including the rollback at x=1280, just outside the remaining
+root. A supplied placement at x=40 moved the window back in both cases.
+The test supplied that move. It did not observe the WM choosing it.
+Signed evidence is in `~/.local/state/t331/t031-wire.HVcjWNE4`, manifest
+prefix `cbafc9c5ff92`.
+
+Formatting and the workspace check passed on `25f99153e` with 896
+successful test summaries. The replacement child reported a connection
+reset during the deliberate WM failure. Its parent passed. The signed
+log is in `~/.local/state/t331/t031-rollback-gate.BroLZy6s`, manifest
+prefix `994b153c2261`.
+
+Keep t031 open. Trace the next WM placement after size recovery in the
+running owner loop. Check that the surviving window returns to a live
+output and that held pointer work cannot replay. Exercise hotplug and
+policy changes separately. Neither probe exercised physical output loss.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
