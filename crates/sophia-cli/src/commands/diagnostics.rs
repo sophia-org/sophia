@@ -103,7 +103,10 @@ pub(super) fn try_run(args: &[String]) -> Result<bool, Error> {
             {
                 println!("{line}");
             }
-            print!("{}{}{}", result.identities, result.health, result.lifecycle);
+            print!(
+                "{}{}{}{}",
+                result.identities, result.notable, result.health, result.lifecycle
+            );
             println!(
                 "retained_boot_msec={:?}..{:?} requested_boot_msec={:?}..{:?}",
                 result.retained_first_msec,

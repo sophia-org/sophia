@@ -344,6 +344,9 @@ fn capture_is_bounded_redacted_and_survives_without_completion_records() {
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     let capture = Capture::start(&record.path).unwrap();
+    capture_line(
+        "sophia_shell_component schema=1 status=catalog_failed slot=1 stage=focus cause=wrong_activation reason=private",
+    );
     for sequence in 0..1700 {
         capture_line(&format!(
             "sophia_live_resource_sample schema=1 seq={sequence} rss_kib=123"
@@ -382,6 +385,10 @@ fn capture_is_bounded_redacted_and_survives_without_completion_records() {
     assert!(inspection.identities.contains("generation=6"));
     assert!(!inspection.identities.contains("private"));
     assert!(!inspection.identities.contains("peer_pid"));
+    assert!(inspection.notable.starts_with("1\t"));
+    assert!(inspection.notable.ends_with(
+        "\tsophia_shell_component schema=1 status=catalog_failed slot=1 stage=focus cause=wrong_activation\n"
+    ));
     let resources = inspection
         .events
         .iter()
@@ -948,11 +955,20 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_component schema=1 status=process_failed slot=1 connection_epoch=2 content_grant_epoch=2",
         "sophia_shell_component_catalog schema=1 status=built generation=1 entries=12",
         "sophia_native_launcher schema=1 status=process_started transaction=123",
-        "sophia_native_launcher schema=1 status=spawn_failed",
+        "sophia_native_launcher schema=1 status=spawn_failed cause=not_found",
         "sophia_shell_component schema=1 status=negotiated slot=2 role=dock connection_epoch=3 content_grant_epoch=3 revision=8 gpu_mode=direct gpu_grant_epoch=3 device_major=226 device_minor=128",
-        "sophia_shell_component schema=1 status=dock_failed slot=2",
+        "sophia_shell_component schema=1 status=dock_failed slot=2 cause=wrong_grant",
+        "sophia_shell_component schema=1 status=image_drain_failed slot=0 cause=transport",
+        "sophia_shell_component schema=1 status=catalog_failed slot=1 connection_epoch=2 content_grant_epoch=2 stage=open_request cause=output_unpublished",
+        "sophia_shell_component schema=1 status=catalog_failed slot=1 stage=focus cause=wrong_activation",
         "sophia_shell_component schema=1 status=negotiated slot=3 role=edge revision=10 gpu_mode=denied",
         "sophia_native_launcher schema=1 status=input_failed slot=3",
+        "sophia_native_launcher schema=1 status=open_requested output=2 opening=0",
+        "sophia_native_launcher schema=1 status=open_refused output=2 cause=pending",
+        "sophia_native_launcher schema=1 status=open_sent output=2 opening=7",
+        "sophia_native_launcher schema=1 status=open_retried output=2 opening=7",
+        "sophia_native_launcher schema=1 status=open_presented output=2 opening=7",
+        "sophia_native_launcher schema=1 status=open_dropped output=2 opening=7 cause=already_open",
         "sophia_catalog_launch schema=1 status=process_started transaction=42 cause=persistent connection_epoch=3 content_grant_epoch=3 output=2 event_id=1",
     ] {
         assert_eq!(

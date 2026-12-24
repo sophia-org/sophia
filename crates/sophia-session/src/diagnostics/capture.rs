@@ -151,6 +151,63 @@ fn identity_record(line: &str) -> bool {
     .any(|prefix| line.starts_with(prefix))
 }
 
+/// Sparse shell records that explain a failure hours later, kept beside the
+/// rotating segments. The vocabulary is closed by record and status: feedback
+/// and anything a service pass can repeat stay in the segments alone.
+pub(super) const NOTABLE: &str = "notable.log";
+
+fn notable_record(line: &str) -> bool {
+    let mut words = line.split(' ');
+    match words.next() {
+        Some("sophia_native_launcher" | "sophia_catalog_launch") => true,
+        Some("sophia_shell_component") => words
+            .find_map(|word| word.strip_prefix("status="))
+            .is_some_and(|status| {
+                matches!(
+                    status,
+                    "negotiated"
+                        | "negotiation_failed"
+                        | "process_exited"
+                        | "process_failed"
+                        | "stop_failed"
+                        | "start_refused"
+                        | "start_failed"
+                        | "start_backoff"
+                        | "catalog_failed"
+                        | "dock_failed"
+                        | "service_failed"
+                        | "input_failed"
+                )
+            }),
+        _ => false,
+    }
+}
+
+/// Keep one entry until the file is full, then say so once. A full file is
+/// not a storage failure: the segments still hold the record.
+fn append_notable(directory: &Directory, entry: &str, full: &mut bool) -> io::Result<()> {
+    const FULL: &str = "sophia_session_notable schema=1 status=full\n";
+    if *full {
+        return Ok(());
+    }
+    let used = match directory.stat(NOTABLE) {
+        Ok(stat) => u64::try_from(stat.st_size).unwrap_or(METADATA_LIMIT),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error),
+    };
+    // Room for the notice is reserved from the first entry on.
+    if used + (entry.len() + 64 + FULL.len()) as u64 <= METADATA_LIMIT {
+        return directory.append(NOTABLE, entry, METADATA_LIMIT);
+    }
+    *full = true;
+    // The notice stands where the refused entry would have: same stamps.
+    let stamps = entry
+        .match_indices('\t')
+        .nth(2)
+        .map_or("", |(end, _)| &entry[..=end]);
+    directory.append(NOTABLE, &format!("{stamps}{FULL}"), METADATA_LIMIT)
+}
+
 /// Why the session ended. These are the last records a failed login leaves,
 /// written as the owner is already returning, so they must not wait behind a
 /// burst of ordinary records or be dropped when that burst fills the queue.
@@ -277,6 +334,7 @@ impl Capture {
                 let mut sequence = 0u64;
                 let mut rotated = 0u64;
                 let mut errors = 0u64;
+                let mut notable_full = false;
                 let mut budget = SegmentBudget::default();
                 let mut synced = Instant::now();
                 loop {
@@ -321,9 +379,12 @@ impl Capture {
                             if identity {
                                 directory.append("identity.log", &entry, METADATA_LIMIT)?;
                             }
+                            if notable_record(&line) {
+                                append_notable(&directory, &entry, &mut notable_full)?;
+                            }
                         }
                         if synced.elapsed() >= Duration::from_secs(5) || (empty && stopping) {
-                            for name in ["events.0.log", "identity.log"] {
+                            for name in ["events.0.log", "identity.log", NOTABLE] {
                                 match directory.sync(name) {
                                     Ok(()) => {}
                                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}

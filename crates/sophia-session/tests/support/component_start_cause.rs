@@ -256,3 +256,108 @@ fn every_variant_appears_in_the_admitted_token_list() {
         );
     }
 }
+
+/// Every message the connected launcher, dock and panel paths raise as text.
+#[test]
+fn service_messages_carry_a_code_and_never_their_text() {
+    for (message, code) in [
+        (
+            "requested launcher output is not published",
+            "output_unpublished",
+        ),
+        (
+            "content candidate targets a removed output",
+            "output_removed",
+        ),
+        (
+            "content bundle targets stale output facts",
+            "output_removed",
+        ),
+        ("catalog submission output disappeared", "output_removed"),
+        ("native transaction exhausted", "exhausted"),
+        ("native opening exhausted", "exhausted"),
+        ("catalog transaction exhausted", "exhausted"),
+        ("catalog publication inventory exhausted", "exhausted"),
+        ("shell content permit identity exhausted", "exhausted"),
+        ("native input monotonic clock overflow", "exhausted"),
+        ("native component role mismatch", "role"),
+        ("catalog component role mismatch", "role"),
+        ("panel service role mismatch", "role"),
+        ("component service paused", "paused"),
+        ("native catalog has no connected grant", "wrong_grant"),
+        (
+            "catalog peer is not in the current connected inventory",
+            "wrong_grant",
+        ),
+        ("content grant vanished", "wrong_grant"),
+        ("native catalog absent", "catalog"),
+        ("native catalog clock absent", "catalog"),
+        ("catalog publication absent", "catalog"),
+        ("catalog FIFO incomplete", "catalog"),
+        ("content placement names an absent surface", "layout"),
+        ("content target names a lost allocation", "layout"),
+        ("content popout has no parent panel", "layout"),
+        ("content reservation lost its output", "layout"),
+        ("content candidate has no visible placements", "layout"),
+        (
+            "content output has no exact integer logical extent",
+            "layout",
+        ),
+        ("failed to wait for MetadataShell: private", "process"),
+        ("typed text slot=3 cause=disconnected", "other"),
+    ] {
+        assert_eq!(super::service_message(message), code, "{message}");
+    }
+}
+
+#[cfg(feature = "native-session")]
+#[test]
+fn boxed_service_failures_keep_their_typed_cause() {
+    use crate::shell_component_connections::ComponentConnectionError;
+    use sophia_runtime::ShellTransportError as Error;
+    for (error, code) in [
+        (Error::MissingCapability, "capability"),
+        (Error::InvalidConnectionEpoch, "wrong_epoch"),
+        (Error::WrongTransaction, "wrong_transaction"),
+        (Error::WrongCandidate, "wrong_candidate"),
+        (Error::WrongActivation, "wrong_activation"),
+        (Error::WrongContentRecord, "wrong_record"),
+        (Error::WrongContentGrant, "wrong_grant"),
+        (Error::ContentQueueSaturated, "queue_full"),
+        (Error::Io("private".into()), "wire_io"),
+    ] {
+        let direct: Box<dyn std::error::Error> = Box::new(error.clone());
+        let wrapped: Box<dyn std::error::Error> =
+            Box::new(ComponentConnectionError::Transport(error));
+        assert_eq!(super::service_error("launcher", direct.as_ref()), code);
+        assert_eq!(super::service_error("launcher", wrapped.as_ref()), code);
+    }
+    let text: Box<dyn std::error::Error> = "requested launcher output is not published".into();
+    assert_eq!(
+        super::service_error("launcher", text.as_ref()),
+        "output_unpublished"
+    );
+    let unknown: Box<dyn std::error::Error> = "typed text".into();
+    assert_eq!(super::service_error("launcher", unknown.as_ref()), "other");
+    assert_eq!(
+        super::spawn(&std::io::Error::other("private path")),
+        "other"
+    );
+}
+
+#[test]
+fn every_service_code_survives_reduction() {
+    for record in ["sophia_shell_component", "sophia_native_launcher"] {
+        for code in super::SERVICE_CAUSES.iter().chain(&StartCause::ALL) {
+            let line = format!("{record} schema=1 cause={code}");
+            assert_eq!(
+                crate::diagnostics::reduced_record(&format!("{line} reason=private")),
+                Some(line)
+            );
+        }
+        assert_eq!(
+            crate::diagnostics::reduced_record(&format!("{record} schema=1 cause=typed")),
+            Some(format!("{record} schema=1"))
+        );
+    }
+}
