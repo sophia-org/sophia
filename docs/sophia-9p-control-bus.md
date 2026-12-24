@@ -221,8 +221,13 @@ The admitted output authority can open its own
 [`status`](sophia-output-files.md#status) for the connection epoch,
 selected mask and unacknowledged journal counts. Before negotiation
 the mask reads `none`. The output root's `api` names the version.
-It does not yet publish the offered capabilities. Other roles still
-need review against their own disclosure rules.
+It does not yet publish the offered capabilities.
+
+The [metadata broker](sophia-broker-files.md#status) can read its own
+epoch, selected revision and unacknowledged journal counts. Reopen
+`status` to refresh them. The line omits requests, surface identities
+and the Session-wide request watermark. Other roles still need review
+against their own disclosure rules.
 
 Classic 9P2000 is a later audited target, not current support. Supporting `.L`
 does not make existing Plan 9 or plan9port applications work unchanged. Graphics,
