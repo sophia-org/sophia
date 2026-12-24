@@ -649,6 +649,22 @@ Each refused start must exit within three seconds with no pending login.
   expiry pass with the profile unchanged. The next login must be refused
   before local PAM. This case has no active grant.
 
+For device loss, agent loss and revocation, require the host to see
+`held` or `watching` and sample the activity line for at least 600 ms.
+The guest waits at most two seconds for the case name on the private
+serial console. This acknowledgement never passes through the desktop
+input path. The guest rechecks the witness and live processes before
+reporting `removing` and triggering the cut. Require `closed` within
+one second of sending the acknowledgement and before possible expiry.
+The forced VT case below uses the same exchange with 800 ms of samples
+and `switching` as its marker.
+
+A missing mode, black frame during active work, unexpected pixels,
+premature closure or missing acknowledgement fails the case. Keep
+the stage, sample count and elapsed time. Discard all screen dumps.
+Run the serial and scanout controls without QEMU using
+`python3 -ISB tools/tests/qemu_remote_observer_test.py`.
+
 For both registrations, withdraw the last grant with the local revoke
 command while the device is alive. Verify the protected record names
 the expected key. Disable and restore the policy, then require another

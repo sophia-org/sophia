@@ -114,6 +114,7 @@ fn all(repo: &Path) -> Result<Vec<String>, String> {
         "qemu_lock_provider_service_test.py",
         "qemu_evidence_barrier_test.py",
         "qemu_line_stamp_test.py",
+        "qemu_remote_observer_test.py",
         "qemu_image_identity_test.py",
         "render_node_runner_test.py",
         "sophia_tty_mode_test.py",

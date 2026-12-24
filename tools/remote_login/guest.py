@@ -175,6 +175,39 @@ def verify(verifier, device, cancel=False):
         os.close(master)
 
 
+def await_observer(case, stage, port="/dev/ttyS0"):
+    # Each case occurs once per boot. The serial console is separate from tty8.
+    fd = os.open(port, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        modes = termios.tcgetattr(fd)
+        modes[3] = (modes[3] | termios.ICANON) & ~termios.ECHO
+        termios.tcsetattr(fd, termios.TCSANOW, modes)
+        if select.select([fd], [], [], 0)[0]:
+            print("remote_test=observer-premature")
+            raise RuntimeError("premature acknowledgement")
+        print("remote_test=" + stage, flush=True)
+        if not select.select([fd], [], [], 2)[0]:
+            print("remote_test=observer-timeout")
+            raise RuntimeError("observer timeout")
+        if os.read(fd, 64) != (case + "\n").encode():
+            print("remote_test=observer-mismatch")
+            raise RuntimeError("wrong acknowledgement")
+    finally:
+        os.close(fd)
+
+
+def require_hold(device, peer=None, agent=None):
+    try:
+        assert device.poll() is None
+        if agent is not None:
+            assert witness() == "witness-0" and (agent / "comm").read_text().strip() == "frame-0"
+        else:
+            assert witness() == "witness-3" and peer.poll() is None
+    except (OSError, AssertionError, ValueError):
+        print("remote_test=observer-lost", flush=True)
+        raise
+
+
 def delegate(cmd, wire, agent_args, case, lease):
     verifier, ui = socket.socketpair()
     with ui, wire:
@@ -193,15 +226,17 @@ def delegate(cmd, wire, agent_args, case, lease):
         assert witness() == "witness-" + str(color) and device.poll() is None
         print("remote_test=paint", index)
         time.sleep(.2)
-    print("remote_test=watching")
     if case in ("agent-loss", "human-loss", "revoke"):
-        time.sleep(.6)
+        await_observer(case, "watching")
+        require_hold(device, agent=agent)
+        print("remote_test=removing")
+    else:
+        print("remote_test=watching")
     if case == "agent-loss":
         os.kill(int(agent.name), signal.SIGKILL)
     elif case == "human-loss":
         device.kill()
     elif case == "revoke":
-        assert device.poll() is None and (agent / "comm").read_text().strip() == "frame-0"
         revoke("agent")
     assert device.wait(timeout=8 if case == "expiry" else 3) == (-signal.SIGKILL if case == "human-loss" else 1)
     if case != "agent-loss":
@@ -244,19 +279,20 @@ def admission(cmd, wire, case, lease):
                         assert witness() == kind + "-3" and device.poll() is None
                         if case == "attach":
                             assert active_outputs() == 1
-                    print(line, end="")
-                    if line == "remote_test=held\n" and case == "forced":
+                    if line != "remote_test=held\n" or case not in ("forced", "human-loss", "revoke"):
+                        print(line, end="")
+                        continue
+                    await_observer(case, "held")
+                    require_hold(device, peer=probe)
+                    if case == "forced":
                         active = Path("/sys/class/tty/tty0/active")
-                        time.sleep(.8)
                         assert active.read_text().strip() == "tty8"
-                        assert witness() == "witness-3" and device.poll() is None and probe.poll() is None
                         print("remote_test=switching")
                         subprocess.run(["/usr/bin/chvt", "9"], timeout=3, check=True)
                         assert active.read_text().strip() == "tty9"
                         print("remote_test=away")
-                    if line == "remote_test=held\n" and case in ("human-loss", "revoke"):
-                        time.sleep(.6)
-                        assert witness() == "witness-3" and device.poll() is None
+                    else:
+                        print("remote_test=removing")
                         if case == "revoke":
                             revoke("device")
                         else:

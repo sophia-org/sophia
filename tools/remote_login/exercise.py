@@ -33,7 +33,10 @@ def event(timeout):
         if not line:
             raise RuntimeError("guest ended")
         if line.startswith(b"remote_test="):
-            return line.strip().decode().removeprefix("remote_test=")
+            stage = line.strip().decode().removeprefix("remote_test=")
+            if stage in ("observer-timeout", "observer-premature", "observer-mismatch", "observer-lost"):
+                raise RuntimeError(stage)
+            return stage
     return None
 
 
@@ -70,24 +73,49 @@ def capture(head=0):
     return pixels
 
 
-def locked(pixels):
+def locked(pixels, context=()):
     """Require the bare lock. Return whether it carries the activity line."""
     line = 40 * 1280 * 3  # One row of text and its padding.
-    assert pixels[line:] == bytes(len(pixels) - line), "not the bare lock"
+    assert pixels[line:] == bytes(len(pixels) - line), ("not the bare lock", *context)
     colors = Counter(pixels[i:i + 3] for i in range(0, line, 3))
     if set(colors) == {bytes(3)}:
         return False
-    assert colors[NOTICE] > 20000 and not any(colors[c] for c in (*WINDOW, STRIPE)), "not the notice"
+    assert colors[NOTICE] > 20000 and not any(colors[c] for c in (*WINDOW, STRIPE)), ("not the notice", *context)
     return True
+
+
+def active_sample(stage, count, start):
+    pixels = capture()
+    context = (stage, count, round((time.monotonic() - start) * 1000))
+    assert pixels is not None, ("wrong scanout mode", *context)
+    assert locked(pixels, context) or stage == "prompt", ("missing activity line", *context)
+
+
+def confirm_hold(case, stage):
+    # Keep sampling during the quiet period, including just before the cut.
+    start = time.monotonic()
+    duration = .8 if case == "forced" else .6
+    count = 0
+    while True:
+        active_sample(stage, count, start)
+        count += 1
+        assert event(0) is None, "premature end before acknowledgement"
+        elapsed = time.monotonic() - start
+        if count >= 2 and elapsed >= duration:
+            break
+    print("scanout active", count, "samples over", round(elapsed * 1000), "ms", flush=True)
+    ack = (case + "\n").encode()
+    if process.stdin.write(ack) != len(ack):
+        raise RuntimeError("short acknowledgement")
 
 
 def painted(stages):
     """Sample until each stage ends. One whole sample must fit inside each."""
     for stage, following in zip(stages, stages[1:]):
         inside = 0
+        start = time.monotonic()
         while True:
-            pixels = capture()
-            assert pixels and (locked(pixels) or stage == "prompt"), "no activity line"
+            active_sample(stage, inside, start)
             found = event(0)
             if found:
                 break
@@ -97,7 +125,7 @@ def painted(stages):
         print("guest", following, "after", inside, "locked samples", flush=True)
 
 
-def ending(timeout):
+def ending(timeout, removing=False):
     """Sample the bare lock until access ends. The activity line may go first."""
     deadline = time.monotonic() + timeout
     samples = 0
@@ -107,9 +135,13 @@ def ending(timeout):
         locked(pixels)
         samples += 1
         found = event(0)
-        if found:
-            break
         assert time.monotonic() < deadline, "access did not end"
+        if found:
+            if not removing:
+                break
+            assert found == "removing", "missing removal marker"
+            print("guest removing", flush=True)
+            removing = False
     assert found == "closed", found
     print("guest closed, locked samples", samples, flush=True)
 
@@ -211,15 +243,15 @@ def login(case):
         prompted = time.monotonic()
         if pair:
             painted(["prompt", *("paint %d" % n for n in range(6)), "watching"])
-            screen("active")
         elif case != "cancel":
             painted(["prompt", *("color %d" % n for n in range(4)), "held"])
-            screen("active")
+        removing = case in ("human-loss", "agent-loss", "revoke")
+        if removing or case == "forced":
+            confirm_hold(case, "watching" if pair else "held")
         else:
-            screen("covered")
-        # An access that ends by itself must not pass as a local takeover.
-        found = event(.3)
-        assert not found, found
+            screen("covered" if case == "cancel" else "active")
+            # An access that ends by itself must not pass as a local takeover.
+            assert event(.3) is None, "premature end"
         # The same first key must end access and reach the local locker.
         takeover = case in ("admit", "cancel", "delegate")
         if takeover:
@@ -246,13 +278,13 @@ def login(case):
         if takeover or case == "vt":
             expect("closed", 1)
         else:
-            ending(7 if case == "expiry" else 1)
+            ending(7 if case == "expiry" else 1, removing)
         closed = time.monotonic()
         if case == "expiry":
             # The six-second lease starts after the lock and before PAM.
             assert locking + 6 <= closed < prompted + 6.5, "outside lease window"
             print("closed in lease window", flush=True)
-        elif case in ("human-loss", "revoke", "attach", "drag"):
+        elif case in ("human-loss", "agent-loss", "revoke", "attach", "drag"):
             assert closed < locking + (6 if pair else 20), "the lease could have ended"
         if takeover:
             print("closed within", round((closed - pressed) * 1000), "ms", flush=True)
@@ -304,7 +336,7 @@ if __name__ == "__main__":
             f"console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1 "
             f"sophia.seat_check={int(seat)} sophia.pair={int(pair)} sophia.vt={int(vt)} sophia.credential={int(expire)} sophia.attach={int(attach)}",
         ]
-        process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
         try:
             if attach:
