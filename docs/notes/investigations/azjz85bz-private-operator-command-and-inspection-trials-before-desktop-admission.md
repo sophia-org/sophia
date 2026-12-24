@@ -52,6 +52,32 @@ open for the [grouped hardware visit](../plans/jsschoen-converge-public-roles-on
 [t381](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t381)
 owns real remote verification, physical privacy and recovery.
 
+## Hardware preflight on crunch, 2026-12-24
+
+**Stopped before a visit.** Session 68 on tty7 was still the ordinary
+`5ad5884a3` login. DP-2 and HDMI-A-2 were connected and enabled.
+Read-only 9P discovery matched the installed Session and input guard.
+The catalog offered 188 policy actions and three Session actions
+(`logout`, `reload-profile`, `restart-wm`). No action was invoked.
+
+The disposable launcher passed its hash checks. Its command and
+inspection grant returned one command, one output and two surfaces.
+The desktop stopped. My observer then tried to put structured surface
+IDs in a set. The comparison failed before reaching the candidate.
+An equality check passed three offline controls. No retry was made.
+
+The [attended package](../../sophia-operator-security.md#attended-focus-check)
+cannot hold a key or drag on a window. The [native seat check](../../validation.md#disposable-input-on-a-native-guest-seat)
+requires a dedicated test boot and privileged supervisor. Its automatic
+approval stays in the guest. No separate trial service was installed.
+Before requesting another visit, prove a consented disposable seat
+path with the same grant, interruption causes and release witness.
+Keep the ordinary login, spent entries and all four observations intact.
+
+The signed record is in
+`~/.local/state/t331/t364-seat-preflight.N6i4btaE`, manifest SHA-256
+prefix `59a87d521061`.
+
 ## Locked frame repaint on crunch, 2026-12-24
 
 **Reproduction.** A controlled 9P publication during the last color

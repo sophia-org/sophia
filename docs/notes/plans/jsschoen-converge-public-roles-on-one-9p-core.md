@@ -940,6 +940,11 @@ path and build it exercised.
 
 ##### Grouped hardware checklist
 
+The [December 24 preflight](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#hardware-preflight-on-crunch-2026-12-24)
+found no admitted physical path for held window input. First prove
+a disposable post-PAM entry with local consent and the same interruption
+and release checks as the guest. Keep automatic approval guest-only.
+
 Leave completed focus and Pause checks alone. The agent runs the
 disposable session and records the outcome. Ask the owner only for
 physical actions and observations unavailable over 9P.
