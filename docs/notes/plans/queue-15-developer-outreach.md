@@ -26,3 +26,5 @@ On 2026-12-23 the page had about 1,200 words and the checked-in guide about
 4,600. Close t044 once the live page renders the checked-in source. t258
 owns the 9P walkthrough. The [contribution rules](../../../CONTRIBUTING.md#docs)
 cover ongoing guide updates.
+
+[Publication check](../investigations/yd2tkc9r-what-a-desktop-client-can-build-from-the-documents-without-an-sdk.md#published-developer-guide-on-2026-12-24-t044)

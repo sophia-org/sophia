@@ -187,6 +187,16 @@ remain documented for decoding. The active r10 CPU path uses the ring.
 This closes the t259 layout audit. An independent pixel client and a
 supervised login by the Python example remain outside this evidence.
 
+## Published developer guide on 2026-12-24 (t044)
+
+Signed website commit `7547826` generated the
+[developer guide](https://sophia.gg/docs/building-on-sophia/) from Sophia
+`72b6499f9`. The Markdown bodies matched after replacing the title with site
+metadata and resolving relative links against the Sophia repository. The
+live HTML and the local Zola build both had SHA-256
+`cf8c28d3764f9cc49d6fde06755a70569b613966e5c01b1b1ebf5b297a796891`.
+Regenerate the site copy when the checked-in guide changes.
+
 ## Connections
 
 - [Authenticated attach, transport state and Factotum
