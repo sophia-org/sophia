@@ -1139,6 +1139,32 @@ seat. Continuing work alongside the owner requires a separate decision
 on pointer routing, focus and shortcuts. Whole-desktop scope and standing
 consent for input or frames also need explicit decisions.
 
+#### Continuous viewing proposal
+
+Start with a disposable, frames-only software test. The existing
+[frame file](../../sophia-desktop-files.md#frames) pins the latest
+completed image by serial. The [probe](../../../crates/sophia-session/examples/operator_agent/bridge.rs)
+ends after two images. A viewer could keep the file open for the grant,
+read only new serials and keep at most one completed frame waiting for
+the consumer. A slow consumer may miss intermediate frames. Its work must
+never block Session or delay revocation.
+
+Measure frame age at the consumer, skipped frames, CPU and bytes moved
+during motion and idle. At 1280 by 720, 30 full XR24 frames per second
+cost about 111 MB/s before framing. Start in memory on the same machine.
+Measure before choosing a shared buffer or encoder. Keep 9P responsible
+for authority and lifetime. A model needs an explicit streaming input
+interface before it can observe continuously.
+
+A personal trial also needs a source confined to the approved window.
+Cropping the desktop could expose an overlapping window. Stop on loss
+of identity or coverage, lock or revocation. Check that no queued image
+is sent after withdrawal and that the consumer discards its pending
+image. No grant can recall data already delivered. Record timing and
+counts only.
+
+#### Design exit
+
 Exit the design review with an agreed grant and disclosure contract and
 a guest test plan covering refusal, takeover, lock, revocation, expiry,
 window replacement, output loss, cleanup of held input and no replay.
