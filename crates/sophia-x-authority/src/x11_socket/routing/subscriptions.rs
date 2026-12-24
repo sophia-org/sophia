@@ -47,19 +47,32 @@ impl XServerFrontendRouteRegistry {
             .unwrap_or(0))
     }
 
+    /// `setter` has already written its own table and may hold its lock.
     fn set_core_do_not_propagate(
         &self,
+        setter: AuthorityClientId,
         window: XResourceId,
         mask: u32,
     ) -> Result<(), XServerFrontendRouteError> {
-        let mut masks = self
-            .core_do_not_propagate
-            .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-        if mask == 0 {
-            masks.remove(&window);
-        } else {
-            masks.insert(window, mask);
+        {
+            let mut masks = self
+                .core_do_not_propagate
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+            if mask == 0 {
+                masks.remove(&window);
+            } else {
+                masks.insert(window, mask);
+            }
+        }
+        let others = self.clients.lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .iter().filter(|(client, _)| **client != setter)
+            .filter_map(|(_, client)| client.connection_state.get()
+                .map(|state| state.selections.clone())).collect::<Vec<_>>();
+        for selections in others {
+            selections.lock().map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                .observe_do_not_propagate(window, mask);
         }
         Ok(())
     }

@@ -527,6 +527,150 @@ mod pointer_grab_delivery_socket {
         a_do_not_propagate_mask_stops_a_press_for(false);
     }
 
+    /// The mask is the window's, so whoever clears it clears it for
+    /// everyone: after one client sets it and the other clears it, the
+    /// owner selecting above is told of the next press (t220). Red before
+    /// the fix when the owner set it: its own table kept the stale mask.
+    fn a_do_not_propagate_mask_cleared_by_the_other_client_lets_the_press_through(setter_is_owner: bool) {
+        let mut fixture = XtestFixture::sharing_a_namespace();
+        let mut owner = fixture.connect();
+        let mut peer = fixture.connect();
+        let shell = owner.next;
+        let child = owner.next + 2;
+        owner.next += 4;
+        for client in [&mut owner, &mut peer] {
+            client.stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        }
+        owner.stream
+            .write_all(&create_window_request(owner.order, shell, 20, 0, 60, 60))
+            .unwrap();
+        owner.stream
+            .write_all(&change_window_event_mask_request(owner.order, shell, (1 << 2) | (1 << 6)))
+            .unwrap();
+        owner.stream.write_all(&map_window_request(owner.order, shell)).unwrap();
+        owner.stream
+            .write_all(&create_window_request_with_parent(owner.order, child, shell, 10, 10, 20, 20))
+            .unwrap();
+        owner.stream.write_all(&map_window_request(owner.order, child)).unwrap();
+        owner.settle();
+        // CWDontPropagate (bit 12) alone.
+        let set_mask = |client: &mut XtestClient, mask: u32| {
+            let mut request = vec![2u8, 0];
+            push_u16(&mut request, client.order, 4);
+            push_u32(&mut request, client.order, child);
+            push_u32(&mut request, client.order, 1 << 12);
+            push_u32(&mut request, client.order, mask);
+            client.stream.write_all(&request).unwrap();
+            client.settle();
+        };
+        // Into the child, whose root origin is (30, 10).
+        peer.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 35, 15);
+        peer.settle();
+        owner.next_event(6);
+        set_mask(if setter_is_owner { &mut owner } else { &mut peer }, 1 << 2);
+        peer.fake_input(4, 1);
+        peer.settle();
+        owner.assert_quiet("the press stopped at the child's do-not-propagate mask");
+        peer.fake_input(5, 1);
+        peer.settle();
+        set_mask(if setter_is_owner { &mut peer } else { &mut owner }, 0);
+        peer.fake_input(4, 1);
+        let pressed = owner.next_event(4);
+        assert_eq!(
+            u32::from_le_bytes([pressed[12], pressed[13], pressed[14], pressed[15]]),
+            shell,
+            "with the mask cleared the press propagates to the toplevel"
+        );
+        peer.fake_input(5, 1);
+    }
+
+    #[test]
+    fn a_peer_clears_the_owners_do_not_propagate_mask() {
+        a_do_not_propagate_mask_cleared_by_the_other_client_lets_the_press_through(true);
+    }
+
+    #[test]
+    fn the_owner_clears_a_peers_do_not_propagate_mask() {
+        a_do_not_propagate_mask_cleared_by_the_other_client_lets_the_press_through(false);
+    }
+
+    /// The mask goes with the window: a new window that takes the
+    /// destroyed one's id starts without it, whoever had set it (t220).
+    fn a_reused_window_id_does_not_inherit_the_do_not_propagate_mask(setter_is_owner: bool) {
+        let mut fixture = XtestFixture::sharing_a_namespace();
+        let mut owner = fixture.connect();
+        let mut peer = fixture.connect();
+        let shell = owner.next;
+        let child = owner.next + 2;
+        owner.next += 4;
+        for client in [&mut owner, &mut peer] {
+            client.stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        }
+        owner.stream
+            .write_all(&create_window_request(owner.order, shell, 20, 0, 60, 60))
+            .unwrap();
+        owner.stream
+            .write_all(&change_window_event_mask_request(owner.order, shell, (1 << 2) | (1 << 6)))
+            .unwrap();
+        owner.stream.write_all(&map_window_request(owner.order, shell)).unwrap();
+        let make_child = |owner: &mut XtestClient| {
+            owner.stream
+                .write_all(&create_window_request_with_parent(owner.order, child, shell, 10, 10, 20, 20))
+                .unwrap();
+            owner.stream.write_all(&map_window_request(owner.order, child)).unwrap();
+            owner.settle();
+        };
+        make_child(&mut owner);
+        // Into the child, whose root origin is (30, 10).
+        peer.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 35, 15);
+        peer.settle();
+        owner.next_event(6);
+        // CWDontPropagate (bit 12) alone, naming ButtonPress.
+        let setter = if setter_is_owner { &mut owner } else { &mut peer };
+        let mut mask = vec![2u8, 0];
+        push_u16(&mut mask, setter.order, 4);
+        push_u32(&mut mask, setter.order, child);
+        push_u32(&mut mask, setter.order, 1 << 12);
+        push_u32(&mut mask, setter.order, 1 << 2);
+        setter.stream.write_all(&mask).unwrap();
+        setter.settle();
+        peer.fake_input(4, 1);
+        peer.settle();
+        owner.assert_quiet("the press stopped at the child's do-not-propagate mask");
+        peer.fake_input(5, 1);
+        peer.settle();
+        // DestroyWindow, then the same id again.
+        let mut destroy = vec![4u8, 0];
+        push_u16(&mut destroy, owner.order, 2);
+        push_u32(&mut destroy, owner.order, child);
+        owner.stream.write_all(&destroy).unwrap();
+        owner.settle();
+        make_child(&mut owner);
+        // Out and back in, so the owner's writer resolves the new child.
+        peer.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 25, 5);
+        peer.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 35, 15);
+        peer.settle();
+        owner.settle();
+        peer.fake_input(4, 1);
+        let pressed = owner.next_event(4);
+        assert_eq!(
+            u32::from_le_bytes([pressed[12], pressed[13], pressed[14], pressed[15]]),
+            shell,
+            "the new window carries no mask, so the press propagates to the toplevel"
+        );
+        peer.fake_input(5, 1);
+    }
+
+    #[test]
+    fn a_reused_window_id_drops_the_owners_do_not_propagate_mask() {
+        a_reused_window_id_does_not_inherit_the_do_not_propagate_mask(true);
+    }
+
+    #[test]
+    fn a_reused_window_id_drops_a_peers_do_not_propagate_mask() {
+        a_reused_window_id_does_not_inherit_the_do_not_propagate_mask(false);
+    }
+
     /// Both selecting on the same window are both told there, as before.
     #[test]
     fn selectors_on_the_same_window_are_all_told_there() {

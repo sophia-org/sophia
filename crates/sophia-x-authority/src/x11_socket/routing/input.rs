@@ -615,10 +615,12 @@ impl XServerFrontendRouteRegistry {
                 peers = subscribers.into_iter().filter(|peer| *peer != owner).collect();
                 break;
             }
-            // Nobody selected it here and the window's mask says it goes no
-            // further. Motion carries crossings too and keeps each writer's
-            // own walk (t220).
-            if mask.count_ones() == 1 && self.core_do_not_propagate(window, mask)? {
+            // Nobody selected a button here and the window's mask says it
+            // goes no further. Keys and motion keep the walks they had
+            // (t220).
+            if mask & (BUTTON_PRESS | BUTTON_RELEASE) != 0
+                && self.core_do_not_propagate(window, mask)?
+            {
                 return Ok(());
             }
         }

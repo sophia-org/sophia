@@ -294,6 +294,20 @@ impl XCoreEventSelectionState {
         self.finish_applied_mutation(revision);
     }
 
+    /// Another client changed the window's do-not-propagate mask. A table
+    /// that already holds the window takes the new value, so its own walk
+    /// does not stop at a mask that is gone; one that does not is left
+    /// without an entry, and the registry's stop covers it.
+    pub(crate) fn observe_do_not_propagate(&mut self, window: XResourceId, mask: u32) {
+        if self
+            .windows
+            .get(&window)
+            .is_some_and(|selection| selection.do_not_propagate_mask != mask)
+        {
+            self.update(window, None, Some(mask));
+        }
+    }
+
     /// Whether the table holds the window's place in the tree, as it does
     /// for every window this client created; a window only selected on is
     /// known by id alone until registered.

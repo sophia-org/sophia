@@ -2446,7 +2446,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             if let Some(mask) = do_not_propagate_mask
                                 && let Some(routing) = protocol_routing.as_ref()
                             {
-                                routing.set_core_do_not_propagate(window, mask).map_err(
+                                routing.set_core_do_not_propagate(client, window, mask).map_err(
                                     |error| {
                                         X11SetupSocketError::new(format!(
                                             "failed to update core X11 do-not-propagate mask: {error}"
