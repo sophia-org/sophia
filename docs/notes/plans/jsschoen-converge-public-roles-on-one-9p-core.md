@@ -938,12 +938,48 @@ separate. Group the remaining seat checks at release. Require coverage before
 disclosure and fresh admission after loss. Keep each result tied to the
 path and build it exercised.
 
-##### Grouped hardware checklist
+##### Unblock physical window input
 
 The [December 24 preflight](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#hardware-preflight-on-crunch-2026-12-24)
-found no admitted physical path for held window input. First prove
-a disposable post-PAM entry with local consent and the same interruption
-and release checks as the guest. Keep automatic approval guest-only.
+found no admitted physical path for held window input. Signing out
+cannot grant that authority. Keep the ordinary login running during
+development. The failed read-only comparison is separate. Its corrected
+observer has only passed offline checks.
+
+1. **Prove the boundary first.** In an isolated test, require the
+   ordinary login, a missing local approval and a second window to
+   refuse control. The [driver turn](../../../crates/sophia-session/src/live_session/owner_loop/operator_turn.rs)
+   requires a disposable seat and exactly one input projection.
+   Test the refusal on two projections before changing any routing.
+2. **Add a disposable entry after PAM login.** Reuse the supervised
+   launch, trusted review, activity indicator and emergency guard.
+   Bind a short grant to one confined witness window and its driver.
+   The owner consents locally. Grant only window input. Keep automatic
+   approval in the [diskless guest](../../validation.md#disposable-input-on-a-native-guest-seat).
+   No host administration, XTEST, desktop capture or remote login.
+3. **Prove the hold and cleanup.** Exercise the new entry in a guest
+   with one input projection. Hold a key and a drag separately, each
+   with another write pending. Require the exact grant to record
+   `InputInterrupted` for local takeover or `SeatChanged` with no
+   driver scene for lock. Require `GrantEnded` for the pending write,
+   release at the witness before unlock and no replay afterwards.
+   Expiry, logout and lost coverage must never count as interruption.
+4. **Prove the release topology and recovery.** Test two outputs and
+   mirrors in software before using them on crunch. Require indicator
+   coverage on every head. Only admit a unique, committed target on a
+   verified route. Revoke on ambiguity, lost coverage or topology
+   change. Never pick an arbitrary head. Verify emergency exit,
+   interrupted-start fallback and fresh admission after replacement.
+   If only a single projection is supported, limit the hold result
+   to that configuration and leave multi-output claims open.
+5. **Stop before activation.** Record the tested revision, run the
+   workspace gate and check the changed paths on that revision.
+   Keep the earlier qualification tied to `dea4c444b`. Review the
+   inert package and rollback path. Get separate installation approval
+   and a fresh go for one grouped visit. Record only bounded, redacted
+   outcomes. No new physical login until these prerequisites pass.
+
+##### Grouped hardware checklist
 
 Leave completed focus and Pause checks alone. The agent runs the
 disposable session and records the outcome. Ask the owner only for
