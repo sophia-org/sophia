@@ -1246,3 +1246,44 @@ fn a_synthetic_pointer_route_is_logged_only_under_verbose() {
     ));
     assert!(!child_log(child, "info").contains("verbose_"));
 }
+
+#[test]
+#[ignore = "parent runs this child alone to capture its log"]
+fn physical_pointer_route_log_child() {
+    log_child_to_stderr();
+    // The fixture's pointer opens at x 150 over the second surface (100..200);
+    // +100 is past both surfaces.
+    route_pointer_batch(
+        vec![
+            event(1, InputEventKind::PointerMotion, 1.0),
+            event(2, InputEventKind::PointerMotion, 100.0),
+        ],
+        &mut sophia_engine::RoutedInputCoalescer::new(),
+        true,
+        &mut 1,
+    );
+}
+
+#[test]
+fn a_physical_pointer_route_is_logged_only_under_verbose() {
+    let child = "live_session::tests::application_lease_routing::physical_pointer_route_log_child";
+    let verbose = child_log(child, "debug");
+    let line = |serial: u32| {
+        let marker = format!("verbose_pointer_route origin=physical serial={serial} ");
+        verbose
+            .lines()
+            .find(|line| line.contains(&marker))
+            .unwrap_or_else(|| panic!("{verbose}"))
+            .to_owned()
+    };
+    let hit = line(1);
+    assert!(
+        hit.contains("choice=hit outcome=Routed global=151.0,"),
+        "{hit}"
+    );
+    assert!(hit.contains(" surface=202 local=51.0,"), "{hit}");
+    let miss = line(2);
+    assert!(miss.contains("choice=hit outcome=NoTarget "), "{miss}");
+    assert!(miss.ends_with("surface=- local=-"), "{miss}");
+    assert!(!child_log(child, "info").contains("verbose_"));
+}

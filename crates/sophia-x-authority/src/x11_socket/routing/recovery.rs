@@ -31,6 +31,8 @@ struct TrackedInputDelivery {
     completion: Arc<PrivateDeliveryCompletion>,
     observed: bool,
     routing_finished: bool,
+    /// A pointer event: only these are described under --verbose.
+    pointer: bool,
     /// An execution holds this delivery and its effect may already be under
     /// way.
     ///
@@ -240,6 +242,10 @@ impl InputRecovery {
         if state.tickets.len() >= self.capacity {
             return Err(RecoveryAdmissionRefusal::LedgerFull);
         }
+        let pointer = matches!(
+            route.request.kind,
+            InputEventKind::PointerMotion | InputEventKind::PointerButton { .. } | InputEventKind::PointerAxis { .. }
+        );
         let completion = Arc::new(PrivateDeliveryCompletion::default());
         state.tickets.insert(
             delivery,
@@ -259,11 +265,12 @@ impl InputRecovery {
                 completion: Arc::clone(&completion),
                 observed: false,
                 routing_finished: false,
+                pointer,
             },
         );
         // Debug level, so only under --verbose. Not named `sophia_`, so the
         // retained-evidence filter refuses the line.
-        if matches!(route.request.kind, InputEventKind::PointerMotion | InputEventKind::PointerButton { .. } | InputEventKind::PointerAxis { .. }) {
+        if pointer {
             let (g, l) = (route.request.global_position, route.request.local_position);
             tracing::debug!(
                 "verbose_x11_pointer_route status=admitted delivery={} origin={:?} surface={} global={:.1},{:.1} local={:.1},{:.1}",
@@ -619,7 +626,9 @@ impl InputRecovery {
             return Ok(false);
         }
         entry.ticket.client = Some(client);
-        tracing::debug!("verbose_x11_input_recipient delivery={} client={} revoked={revoked}", entry.ticket.delivery.raw(), client.raw());
+        if entry.pointer {
+            tracing::debug!("verbose_x11_pointer_recipient delivery={} client={} revoked={revoked}", entry.ticket.delivery.raw(), client.raw());
+        }
         if revoked {
             self.terminal_locked(
                 &mut state,

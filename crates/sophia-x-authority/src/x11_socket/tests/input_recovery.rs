@@ -612,8 +612,10 @@ fn pointer_route_log_child() {
     click.request.local_position = Point { x: 4.0, y: 3.0 };
     assert!(recovery.admit(&click, 1, Instant::now()));
     recovery.bind(click.delivery, client).unwrap();
-    // A key is admitted too and must not be described as a pointer route.
-    assert!(recovery.admit(&route(2, SurfaceId::new(11, 3)), 1, Instant::now()));
+    // A key is admitted and bound too, and neither line may describe it.
+    let key = route(2, SurfaceId::new(11, 3));
+    assert!(recovery.admit(&key, 1, Instant::now()));
+    recovery.bind(key.delivery, client).unwrap();
 }
 
 #[test]
@@ -626,7 +628,8 @@ fn pointer_route_and_recipient_are_logged_only_under_verbose() {
         ),
         "{verbose}"
     );
-    assert!(verbose.contains("verbose_x11_input_recipient delivery=1 client=7 revoked=false"));
+    assert!(verbose.contains("verbose_x11_pointer_recipient delivery=1 client=7 revoked=false"));
+    assert_eq!(verbose.matches("verbose_x11_pointer_recipient").count(), 1);
     assert_eq!(verbose.matches("verbose_x11_pointer_route").count(), 1);
     assert!(!child_log(child, "info").contains("verbose_"));
 }
