@@ -30,6 +30,29 @@ The [edge review](#edge-admission-december-20) confirms admission and
 replacement with the same four roles. The [conformance audit](#conformance-audit-december-20) covers
 progress during both crashes and the remaining service measurements.
 
+## Output status on December 24
+
+The [output status file](../../sophia-output-files.md#status) at
+`2541c65e4` pins the admitted process's epoch, selected mask and
+unacknowledged journal occupancy. The pre-negotiation value is
+`none`. The output API still needs a way to discover the offered
+capabilities before negotiation.
+
+The [C client](https://github.com/sophia-org/sophia-desktop-sdk-c/commit/64ef7f17d68dc78b1a22c1efa9e7897d014d7304)
+and [Rust client](https://github.com/sophia-org/sophia-desktop-sdk-rs/commit/456a1c872cd6863bbcfedc9e363a385b6935809b)
+each ran in a protected process against the production service. Both
+read epoch 7 and the observe mask after acknowledging topology event 3.
+Each saw zero unacknowledged records and bytes. Revocation ended the
+connection and the admission count returned to zero. The test supplies
+the topology. It does not exercise physical outputs or exhausted tags.
+
+The two protected tests use adapted peers in `~/.local/state/t331/t257-output.DpwzFME3`
+on Crunch, signed manifest prefix `0d026bb4fca1`. The official imports at
+`62b5906c8` pin both signed revisions. At `d844f36ce` formatting and the
+isolated workspace check passed with 896 successful summaries. A separate run supplied the external Rust
+peer and passed all 19 output export tests with no skips. The
+signed gate record is `~/.local/state/t331/t031-t257-gate.0Kgq3em8`, prefix `d99291fb5d1d`.
+
 ## Shell status on December 24
 
 At `e46d3fb8e` the [shell status file](../../sophia-shell-files.md#status)

@@ -72,6 +72,28 @@ separately for a delayed configure, late acknowledgement and pending
 pointer handoff. The test supplies the transition and does not exercise
 a physical hotplug or a running WM.
 
+### Delayed configure and acknowledgement on 2026-12-24
+
+At `d844f36ce` a probe supplied a rollback configure for the right
+window to `SessionControlQueue` with dispatch held. It then allowed
+dispatch after the work-area update. The queue sent the original x=1280
+both when the right output remained and when only the 1280-wide left
+output survived. A late acknowledgement for the first transaction did
+not clear the second recovery on the same surface. The matching
+acknowledgement did.
+
+The probe supplied both recovery requests. It did not run the owner
+loop or apply the command to a client. The queue alone cannot revalidate
+the rectangle. Follow a staged resize through hotplug, expiration and
+rollback before changing that queue. The WM policy path waits for
+settlement, so exercise it separately. A discarded recovery must not
+leave the owner waiting forever for its acknowledgement.
+
+The signed probe on Crunch is `~/.local/state/t331/t031-configure.ptqyntf3`,
+manifest prefix `4fde015166fa`. The original seven focused tests passed
+again without the probe. The [combined workspace check](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#output-status-on-december-24)
+covered the queued gesture fix at the same revision.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
