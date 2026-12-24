@@ -215,8 +215,14 @@ cover negotiated clients and revocation.
 Each shell component can open [`status`](sophia-shell-files.md#status)
 on its own attach. The line gives the connection epoch, selected
 capabilities and readable journal occupancy at open. It excludes
-events awaiting publication. Other roles still need review against
-their own disclosure rules.
+events awaiting publication.
+
+The admitted output authority can open its own
+[`status`](sophia-output-files.md#status) for the connection epoch,
+selected mask and unacknowledged journal counts. Before negotiation
+the mask reads `none`. The output root's `api` names the version.
+It does not yet publish the offered capabilities. Other roles still
+need review against their own disclosure rules.
 
 Classic 9P2000 is a later audited target, not current support. Supporting `.L`
 does not make existing Plan 9 or plan9port applications work unchanged. Graphics,
