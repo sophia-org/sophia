@@ -454,6 +454,29 @@ fn act(frames: &mut Peer, input: &mut Peer) -> Result<(), &'static str> {
     }
 }
 
+/// A missing pin cannot establish that the notice was absent.
+fn checked_lock_frame(frames: &mut Peer, f: Header) -> Result<Header, &'static str> {
+    const NOTICE: [u8; 4] = [0x25, 0x19, 0x7e, 0xff];
+    let total = 40 * f.width as usize * 4;
+    for index in (0..total).step_by(4096) {
+        let offset = u64::from(f.serial) << 32 | index as u64;
+        let data = match frames.read(offset, (total - index).min(4096))? {
+            Ok(data) => data,
+            Err(ESTALE) => return Err("withdrawn"),
+            Err(_) => return Err("pixels_refused"),
+        };
+        for pixel in data.chunks_exact(4) {
+            if pixel[3] != 255 {
+                return Err("alpha");
+            }
+            if pixel == NOTICE {
+                return Err("notice");
+            }
+        }
+    }
+    frames.pin()?.ok_or("withdrawn")
+}
+
 /// The locked login paints one color per accepted step. Hold the last key until
 /// the owner ends both streams. The virtual guest owns its topology number.
 fn locked_login(frames: &mut Peer, input: &mut Peer) -> Result<(), &'static str> {
@@ -463,8 +486,6 @@ fn locked_login(frames: &mut Peer, input: &mut Peer) -> Result<(), &'static str>
         [0x54, 0x99, 0x17, 0xff],
         [0xc3, 0x36, 0x91, 0xff],
     ];
-    // The activity line belongs only to the local lock, on its top rows.
-    const NOTICE: [u8; 4] = [0x25, 0x19, 0x7e, 0xff];
     frames.topology = 0;
     let mut last: Option<Header> = None;
     for (stage, color) in COLORS.into_iter().enumerate() {
@@ -500,12 +521,26 @@ fn locked_login(frames: &mut Peer, input: &mut Peer) -> Result<(), &'static str>
         input.apply(step)?;
     }
     let f = last.ok_or("no_frame")?;
-    if frames.scan(f, 0..40, NOTICE)?.is_some() {
-        return Err("notice");
-    }
-    // A withdrawn image would have ended that scan early.
-    if frames.pin()? != Some(f) {
-        return Err("changed_image");
+    // The host samples for 300 ms. A newer publication can be valid, but
+    // it must pass the same checks and remain current through the scan.
+    let latest = checked_lock_frame(frames, f)?;
+    if latest != f {
+        if latest.serial <= f.serial {
+            return Err("changed_image");
+        }
+        if latest
+            != (Header {
+                serial: latest.serial,
+                ..f
+            })
+        {
+            return Err("changed_route");
+        }
+        if frames.scan(latest, 0..8, COLORS[3])?.is_none()
+            || checked_lock_frame(frames, latest)? != latest
+        {
+            return Err("changed_image");
+        }
     }
     eprintln!("remote_test=held");
     input.closed(None)?;

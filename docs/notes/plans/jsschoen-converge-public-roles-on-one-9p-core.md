@@ -1063,7 +1063,7 @@ agent. Test local takeover, disconnect, expiry and revocation. Keep
 remote control disabled until physical privacy and recovery are proven.
 
 A preauthorized human must authenticate afresh through Factotum
-afresh with Factotum through PAM or a user-verified hardware credential.
+using PAM or a user-verified hardware credential.
 Bind the verdict to the connection, attempt and lock epoch. Keep all
 physical heads covered and physical input on the lock and takeover paths.
 Present ordinary applications separately offscreen. An explicitly enabled

@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import select
+import socket
 import sys
 import threading
 import unittest
@@ -25,7 +26,7 @@ class Observer(unittest.TestCase):
         self.addCleanup(os.close, slave)
         self.serial = os.fdopen(master, "wb", buffering=0)
         self.addCleanup(self.serial.close)
-        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
     def test_guest_waits_beyond_the_old_delay_for_a_confirmed_hold(self):
         ready = threading.Event()
@@ -89,7 +90,32 @@ class Observer(unittest.TestCase):
                 guest.await_observer("forced", "held", self.port)
             self.assertEqual(wait.call_args.args[-1], 2)
 
+    def test_peer_reason_is_bounded_and_fatal(self):
+        device = Mock(**{"poll.return_value": None})
+        peer = Mock(**{"poll.return_value": 1})
+        stream, other = socket.socketpair()
+        self.addCleanup(stream.close)
+        self.addCleanup(other.close)
+        for detail in ("changed_image", "notice", "withdrawn", "unexpected private data"):
+            if detail == "withdrawn":
+                other.close()
+            hangup = "hangup" if other.fileno() == -1 else "no-hangup"
+            with patch.object(guest, "witness", return_value="witness-4"), \
+                    contextlib.redirect_stdout(io.StringIO()) as console:
+                with self.assertRaises(RuntimeError):
+                    guest.peer_failure("desktop_peer fail reason=" + detail, device, peer, "witness", (stream,))
+            reason = "other" if detail.startswith("unexpected") else detail
+            self.assertEqual(console.getvalue(),
+                             f"remote_test=peer-failed {reason} device-up peer-down released {hangup}\n")
+            reader, writer = os.pipe()
+            with patch.object(host, "process", create=True) as qemu, \
+                    os.fdopen(reader, "rb", buffering=0) as qemu.stdout, os.fdopen(writer, "wb", buffering=0) as tx:
+                tx.write(console.getvalue().encode())
+                with self.assertRaisesRegex(RuntimeError, "peer-failed " + reason):
+                    host.event(0)
+
     def test_bad_sample_or_early_close_never_authorizes_removal(self):
+        self.enterContext(patch.object(host, "failed_sample_context"))
         for bad, reason in ((None, "wrong scanout mode"), (BLACK, "missing activity"),
                             (ACTIVE[:-1] + b"x", "not the bare lock"), (ACTIVE, "premature end")):
             with self.subTest(reason=reason), patch.object(host, "process", create=True) as qemu, \
@@ -100,9 +126,19 @@ class Observer(unittest.TestCase):
                 qemu.stdin.write.assert_not_called()
 
     def test_paint_must_remain_active_even_with_a_queued_hold(self):
-        with patch.object(host, "capture", return_value=BLACK), patch.object(host, "event", return_value="held"):
+        reader, writer = os.pipe()
+        with patch.object(host, "capture", return_value=BLACK), \
+                patch.object(host, "process", create=True) as qemu, \
+                os.fdopen(reader, "rb", buffering=0) as qemu.stdout:
+            with os.fdopen(writer, "wb") as tx:
+                tx.write(b"remote_test=held\nremote_test=peer-failed private data\n"
+                         b"remote_test=peer-failed notice device-up peer-down held hangup\r\n")
             with self.assertRaisesRegex(AssertionError, "missing activity"):
                 host.painted(["color 3", "held"])
+            qemu.stdin.write.assert_not_called()
+        self.assertIn("guest after failure held", self.output.getvalue())
+        self.assertIn("peer-failed notice", self.output.getvalue())
+        self.assertNotIn("private data", self.output.getvalue())
 
     def test_removal_must_precede_closure_exactly_once(self):
         for markers in (["closed"], ["removing", "removing"], ["removing", "closed"]):

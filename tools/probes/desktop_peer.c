@@ -397,6 +397,29 @@ static void open_stream(int link, int fd, const char *name, uint32_t flags) {
     file = files[link];
 }
 
+/* A missing pin cannot establish that the notice was absent. */
+static struct header checked_lock_frame(const struct header *f) {
+    static const uint8_t notice[4] = {0x25, 0x19, 0x7e, 0xff};
+    uint8_t data[4096];
+    uint32_t total = 40 * f->width * 4;
+    for (uint32_t i = 0; i < total; i += sizeof data) {
+        uint32_t n = total - i < sizeof data ? total - i : sizeof data;
+        uint32_t error = get((uint64_t)f->serial << 32 | i, data, n);
+        if (error)
+            die(error == E_STALE ? "withdrawn" : "pixels_refused");
+        for (uint32_t j = 0; j < n; j += 4) {
+            if (data[j + 3] != 255)
+                die("alpha");
+            if (!memcmp(data + j, notice, 4))
+                die("notice");
+        }
+    }
+    struct header latest;
+    if (!pin(&latest))
+        die("withdrawn");
+    return latest;
+}
+
 /* The single-window virtual KMS guest owns its topology number. Require
  * a client repaint at every step of the held key or drag. Pause at
  * each color so that the host can sample its scanout during the exchange. */
@@ -405,9 +428,7 @@ static void locked_login(int drag) {
         {0xce, 0x12, 0x6f, 0xff}, {0xde, 0x60, 0x23, 0xff},
         {0x54, 0x99, 0x17, 0xff}, {0xc3, 0x36, 0x91, 0xff},
     };
-    /* The activity line belongs only to the local lock, on its top rows. */
-    static const uint8_t notice[4] = {0x25, 0x19, 0x7e, 0xff};
-    struct header f, again, first = {0};
+    struct header f, first = {0};
     uint32_t serial = 0, x = 0, y = 0;
     int32_t px = 0, py = 0;
     end_ms = now_ms() + 12000;
@@ -443,11 +464,21 @@ static void locked_login(int drag) {
             apply(KEY, 1, 45, f.scene, f.output, 0, 0, 0);
     }
     use(0);
-    if (find(&f, 0, 40, notice, &x, &y))
-        die("notice");
-    /* A withdrawn image would have ended that scan early. */
-    if (!pin(&again) || !same(&f, &again))
-        die("changed_image");
+    /* A header read pins the latest publication. Validate one repaint
+     * during the host's sampling interval and require a stable final scan. */
+    struct header latest = checked_lock_frame(&f);
+    if (!same(&f, &latest)) {
+        if (latest.serial <= f.serial)
+            die("changed_image");
+        f.serial = latest.serial;
+        if (!same(&f, &latest))
+            die("changed_route");
+        if (!find(&latest, 0, 8, colors[3], &x, &y))
+            die("changed_image");
+        struct header end = checked_lock_frame(&latest);
+        if (!same(&latest, &end))
+            die("changed_image");
+    }
     fprintf(stderr, "remote_test=held\n");
     use(1);
     finish(NULL);

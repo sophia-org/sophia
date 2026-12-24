@@ -683,7 +683,18 @@ Sample scanout during each repaint. Below the top 40 rows every pixel
 must be black. In the top rows require the activity line while active
 and reject witness colors and stripes. Check the bare black cover after
 withdrawal. At the held key, both peers check that the exact notice color
-is absent from those rows in the offscreen view.
+is absent from those rows in the offscreen view. Check every pixel
+of the original pin. A header read pins the newest publication, which
+may have advanced during the 300 ms sampling interval. If so, require
+a newer serial on the same topology, scene, output and dimensions.
+Check the final witness color and absence of the notice again. Require
+a stable header across this second scan. Withdrawal fails either scan.
+
+On failure the guest reports only fixed categories for the peer error,
+process state, witness state and stream hangup. An open stream cannot
+prove grant liveness. After a bad sample the host keeps the failure
+and reads at most 8 KiB of serial diagnostics over half a second,
+reporting only recognized markers. It sends no acknowledgement.
 
 Run `cargo-slot sophia tools/remote_login/check.sh --vt` separately to
 exercise a managed terminal switch. This guest adds polkitd and the

@@ -252,6 +252,29 @@ def active_outputs():
                for p in Path("/sys/class/drm").glob("card*-*") if (p / "status").is_file())
 
 
+def peer_failure(line, device, probe, kind, streams):
+    # Never forward arbitrary peer stderr, even on the private console.
+    reason = line.strip().removeprefix("desktop_peer fail reason=")
+    if reason not in ("changed_image", "changed_route", "withdrawn", "notice", "alpha",
+                      "pixels_refused", "header_refused", "header_format", "transport",
+                      "timeout", "refused", "result_refused", "lost-hold", "exit"):
+        reason = "other"
+    try:
+        state = {kind + "-3": "held", kind + "-4": "released"}.get(witness(), "other")
+    except (OSError, AssertionError, ValueError):
+        state = "unknown"
+    # Stream hangup is observable here. An open socket alone cannot prove
+    # the Session grant was still live at the time of a scanout sample.
+    poll = select.poll()
+    for stream in streams:
+        poll.register(stream, select.POLLRDHUP)
+    print("remote_test=peer-failed", reason,
+          "device-up" if device.poll() is None else "device-down",
+          "peer-up" if probe.poll() is None else "peer-down", state,
+          "hangup" if poll.poll(0) else "no-hangup", flush=True)
+    raise RuntimeError("desktop peer failed")
+
+
 def admission(cmd, wire, case, lease):
     verifier, ui = socket.socketpair()
     frames, out = socket.socketpair()
@@ -275,12 +298,18 @@ def admission(cmd, wire, case, lease):
                                      stdout=events, stderr=subprocess.PIPE, text=True, **DEVICE)
             with probe:
                 for line in probe.stderr:
-                    if line == "remote_test=held\n":
-                        assert witness() == kind + "-3" and device.poll() is None
-                        if case == "attach":
-                            assert active_outputs() == 1
-                    if line != "remote_test=held\n" or case not in ("forced", "human-loss", "revoke"):
-                        print(line, end="")
+                    if line in ("remote_test=color 0\n", "remote_test=color 1\n",
+                                "remote_test=color 2\n", "remote_test=color 3\n"):
+                        print(line, end="", flush=True)
+                        continue
+                    if line != "remote_test=held\n":
+                        peer_failure(line, device, probe, kind, (frames, events))
+                    if witness() != kind + "-3" or device.poll() is not None:
+                        peer_failure("lost-hold", device, probe, kind, (frames, events))
+                    if case == "attach":
+                        assert active_outputs() == 1
+                    if case not in ("forced", "human-loss", "revoke"):
+                        print(line, end="", flush=True)
                         continue
                     await_observer(case, "held")
                     require_hold(device, peer=probe)
@@ -299,7 +328,8 @@ def admission(cmd, wire, case, lease):
                             # The kill also ends the peer's sockets. Only the
                             # witness and scanout show Session's withdrawal.
                             device.kill()
-            assert probe.returncode == 0
+            if probe.returncode != 0:
+                peer_failure("exit", device, probe, kind, (frames, events))
             print("remote_test=closed")
             # The owed release must arrive before the host sends the rest of
             # the password, since unlocking also resets application input.

@@ -1,6 +1,7 @@
 """Bounded QMP check on one software output. Retain no screen dumps."""
 from collections import Counter
 import os
+import re
 from pathlib import Path
 import select
 import subprocess
@@ -25,6 +26,33 @@ def press(*codes, duration=.045):
             time.sleep(duration if down else .055)
 
 
+PEER_FAILURE = re.compile(
+    rb"peer-failed (changed_image|changed_route|withdrawn|notice|alpha|pixels_refused|"
+    rb"header_refused|header_format|transport|timeout|refused|result_refused|lost-hold|exit|other) "
+    rb"device-(up|down) peer-(up|down) (held|released|other|unknown) (hangup|no-hangup)"
+)
+
+
+def failed_sample_context(stream):
+    """Only after failure. Limit both time and bytes, including incomplete lines."""
+    deadline = time.monotonic() + .5
+    data = bytearray()
+    while len(data) < 8192 and (left := deadline - time.monotonic()) > 0:
+        if not select.select([stream], [], [], left)[0]:
+            break
+        chunk = os.read(stream.fileno(), 8192 - len(data))
+        if not chunk:
+            break
+        data.extend(chunk)
+    for line in data.split(b"\n")[:-1]:
+        if line.startswith(b"remote_test="):
+            stage = line.strip().removeprefix(b"remote_test=")
+            if PEER_FAILURE.fullmatch(stage) or stage in (
+                    b"held", b"watching", b"closed", b"withdrawn", b"removing",
+                    b"switching", b"observer-lost", b"observer-timeout", b"ended"):
+                print("guest after failure", stage.decode("ascii"), flush=True)
+
+
 def event(timeout):
     """The next guest stage, or None after a quiet interval."""
     deadline = time.monotonic() + timeout
@@ -33,7 +61,11 @@ def event(timeout):
         if not line:
             raise RuntimeError("guest ended")
         if line.startswith(b"remote_test="):
-            stage = line.strip().decode().removeprefix("remote_test=")
+            marker = line.strip().removeprefix(b"remote_test=")
+            if marker.startswith(b"peer-failed"):
+                raise RuntimeError(marker.decode("ascii") if PEER_FAILURE.fullmatch(marker)
+                                   else "invalid peer failure")
+            stage = marker.decode()
             if stage in ("observer-timeout", "observer-premature", "observer-mismatch", "observer-lost"):
                 raise RuntimeError(stage)
             return stage
@@ -87,8 +119,15 @@ def locked(pixels, context=()):
 def active_sample(stage, count, start):
     pixels = capture()
     context = (stage, count, round((time.monotonic() - start) * 1000))
-    assert pixels is not None, ("wrong scanout mode", *context)
-    assert locked(pixels, context) or stage == "prompt", ("missing activity line", *context)
+    try:
+        assert pixels is not None, ("wrong scanout mode", *context)
+        assert locked(pixels, context) or stage == "prompt", ("missing activity line", *context)
+    except AssertionError:
+        try:
+            failed_sample_context(process.stdout)
+        except (OSError, ValueError):
+            pass  # Keep the original scanout verdict if the guest has gone.
+        raise
 
 
 def confirm_hold(case, stage):
