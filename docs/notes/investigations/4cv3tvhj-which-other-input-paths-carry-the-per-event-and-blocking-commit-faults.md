@@ -170,6 +170,19 @@ Check lock, device removal, seat loss and output loss for stale clicks
 after recovery. Forced seat release and output loss revoke the route
 immediately without a synthetic release, as [t390](#t390) records.
 
+### Panel mapping review on 2026-12-24
+
+The unmerged helpers at `2183441e4` track a primary contact and decline
+rotated or mirrored panels. The placement test uses matching aspect
+ratios. An unrotated single head alone does not guarantee that a fraction
+of the glass maps to the same fraction of the logical output.
+[Scene projection](../../../crates/sophia-engine/src/composition_plan/projection_geometry.rs)
+can add margins with Fit or crop content with Cover. Before connecting
+touch to input, require the projected image to fill the head exactly
+or account for its offset and extent. Test both mismatched modes and
+retain matching Fit as a control. This is a source finding. No touch
+event from this trial has driven a window.
+
 ## t389
 
 On 2026-12-24, four five-second windows on Crunch with no presented
