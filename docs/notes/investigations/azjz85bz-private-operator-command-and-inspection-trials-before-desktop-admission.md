@@ -88,6 +88,20 @@ These observations establish neither local interruption nor lock cleanup
 on hardware. They do not qualify two active outputs. No personal release
 was promoted.
 
+### Software exit and later diagnostics
+
+The owner moved remaining hardware acceptance to t387 and real remote
+verification to t381. The t364 software result uses the full qualification
+at `dea4c444b` and the separate window trial at `e9b3109a0`, integrated
+at `545f7ae3b`. The workspace check at `debc34180` also passed on Bean.
+No later build inherits a hardware result from these checks.
+
+A subsequent diagnostic change at `331225455` added a short-hold control
+and fixed review reasons. Both eight-case guest suites passed. The
+workspace gate failed because `admission.rs` grew to 1,004 lines.
+The signed bundle `t364-review-reason.Mq4ApfCS` verified. That result
+stays separate from the qualified trial and cannot explain a past start.
+
 ## Disposable window consent on crunch, 2026-12-24
 
 **Blocked before enrollment.** Signed revision `8fc274907` adds an

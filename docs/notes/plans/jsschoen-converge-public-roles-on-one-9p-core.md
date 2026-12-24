@@ -902,19 +902,17 @@ takeover in isolation before scheduling the physical privacy check.
 
 ##### t387
 
-The owner stopped the special tty8 visits on 2026-12-24. Collect these
-observations together at release. The owner chose agent-assisted observation during ordinary
-personal desktop use. [t388](#t388) must first establish the grant design.
-The grant must also be implemented and qualified before use. The ordinary login refuses the disposable window
-grant. Held input, lock cleanup and hotplug during that grant require an
-admitted release path before they can be observed. Leave those checks
-open while the path is missing. Never supply owner approval by automation.
+On 2026-12-24 the owner stopped special tty8 visits and chose
+agent-assisted observation during ordinary desktop use. The ordinary
+login refuses the disposable window grant. Qualify a personal grant
+after [t388](#t388) establishes its design. Until then, leave the
+grant-dependent checks open. Never supply owner approval by automation.
 
 An agent may close a hardware check with captured results from the real
 machine when they demonstrate the required behavior. Injected events
 only establish software behavior. Group physical keyboard, pointer,
 cable and display checks with human judgements in one short release
-checklist. For t364 retain only bounded, redacted outcomes.
+checklist. Retain only bounded, redacted outcomes.
 
 Discover the available 9P grants first. Observe events as they happen.
 Record only fixed outcome names. Do not disrupt the personal login to
@@ -940,7 +938,7 @@ The [guest seat](../../validation.md#disposable-input-on-a-native-guest-seat)
 now distinguishes interruption and lock from expiry for a confined
 input grant. Its automatic approvals are for a diskless guest only.
 Keep special visits stopped. Leave the spent entries alone.
-Before another visit, demonstrate in software that the exact grant can
+Before relying on ordinary use, demonstrate that the exact grant can
 exercise the outstanding behavior and that the observer can distinguish
 the intended cause from ordinary expiry or logout. Use the agent for
 the setup, action and verification. Leave physical consent and observations
@@ -964,17 +962,15 @@ interruption. Leave the trial stopped. Retain the requirements below
 for an admitted release path. Any disruptive use needs separate consent
 at the time.
 
-1. **Prove the boundary first.** In an isolated test, require the
-   ordinary login, a missing local approval and a second window to
-   refuse control. The [driver turn](../../../crates/sophia-session/src/live_session/owner_loop/operator_turn.rs)
-   requires a disposable seat and exactly one input projection.
-   Test the refusal on two projections before changing any routing.
-2. **Add a disposable entry after PAM login.** Reuse the supervised
-   launch, trusted review, activity indicator and emergency guard.
-   Bind a short grant to one confined witness window and its driver.
-   The owner consents locally. Grant only window input. Keep automatic
-   approval in the [diskless guest](../../validation.md#disposable-input-on-a-native-guest-seat).
-   No host administration, XTEST, desktop capture or remote login.
+1. **Prove the boundary first.** The [trial](../../../crates/sophia-session/src/live_session/owner_loop/operator_turn.rs)
+   requires a disposable seat and one projection. Preserve that refusal
+   on personal logins. Qualify the separate approved personal path on
+   a guest, including missing approval, wrong window and ambiguous routing.
+2. **Verify admission.** Require an authenticated launch, local owner
+   approval and a visible activity indicator. Keep automatic approval
+   in the [diskless guest](../../validation.md#disposable-input-on-a-native-guest-seat).
+   Demonstrate that the release grant exercises the intended path before
+   relying on observations from ordinary use.
 3. **Prove the hold and cleanup.** Exercise the new entry in a guest
    with one input projection. Hold a key and a drag separately, each
    with another write pending. Require the exact grant to record
@@ -990,12 +986,10 @@ at the time.
    interrupted-start fallback and fresh admission after replacement.
    If only a single projection is supported, limit the hold result
    to that configuration and leave multi-output claims open.
-5. **Stop before activation.** Record the tested revision, run the
-   workspace gate and check the changed paths on that revision.
-   Keep the earlier qualification tied to `dea4c444b`. Review the
-   inert package and rollback path. Get separate installation approval
-   and a fresh go for one grouped visit. Record only bounded, redacted
-   outcomes. No new physical login until these prerequisites pass.
+5. **Stop before activation.** Record the tested revision and run the
+   workspace and changed-path checks on it. Review the package and
+   rollback path. Require separate installation approval. Never reuse
+   a spent entry or schedule another special tty8 visit.
 
 ##### Grouped hardware checklist
 
