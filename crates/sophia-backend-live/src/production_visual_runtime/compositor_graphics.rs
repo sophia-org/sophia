@@ -680,10 +680,12 @@ impl LiveProductionVisualRuntime {
             return Ok(false);
         }
         let previous = std::mem::replace(&mut self.tab_bars, bars);
+        let was_presented = self.native_tabs_presented.replace(false);
         if let Some(native) = native_scanout {
             let queued = self.queue_retained_projection(scene, native);
             if let Err(e) = queued {
                 self.tab_bars = previous;
+                self.native_tabs_presented = was_presented;
                 return Err(e);
             }
         } else {
@@ -698,6 +700,9 @@ impl LiveProductionVisualRuntime {
                 !f.rects()
                     .any(|r| matches!(r.node, sophia_engine::CompositorNodeId::TabBar { .. }))
             });
+        }
+        if let Some(presented) = self.native_tabs_presented {
+            return presented && self.tab_bars == bars;
         }
         bars.iter().all(|bar| {
             let expected: sophia_engine::CompositorDamageList =

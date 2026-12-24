@@ -88,3 +88,51 @@ pub fn head_draws_policy_command(
         _ => true,
     }
 }
+
+impl crate::TabBarProjection {
+    /// Compare the exact projected rectangles and labels with the retired head.
+    /// The original bar stays in root coordinates for pointer routing.
+    pub fn presented_on_head(
+        &self,
+        viewport: Rect,
+        target: HeadRenderTarget,
+        frame: &OutputFrameDamageSnapshot,
+    ) -> bool {
+        if self.output != target.output
+            || frame.output.id != self.output
+            || frame.output.size != target.native_size
+        {
+            return false;
+        }
+        let Some((transform, painted)) = head_transform(viewport, target) else {
+            return false;
+        };
+        self.commands.iter().all(|command| {
+            let expected = match command {
+                CompositorDisplayCommand::Rect(rect) => {
+                    let projected = project_rect(*rect, viewport, transform, painted);
+                    if projected.geometry.is_empty() {
+                        return false;
+                    }
+                    CompositorDisplayCommand::Rect(CompositorRect {
+                        geometry: projected.geometry,
+                        ..*rect
+                    })
+                }
+                CompositorDisplayCommand::Text(text) => {
+                    let projected = project_text(text, viewport, transform, painted);
+                    CompositorDisplayCommand::Text(CompositorText {
+                        geometry: projected.geometry,
+                        font_size_millis: projected.font_size_millis,
+                        node: projected.node,
+                        generation: projected.generation,
+                        color: projected.color,
+                        text: projected.text,
+                    })
+                }
+                _ => return false,
+            };
+            frame.compositor_display_list.commands.contains(&expected)
+        })
+    }
+}

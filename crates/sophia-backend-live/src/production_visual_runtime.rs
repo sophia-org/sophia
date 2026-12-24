@@ -494,6 +494,7 @@ pub struct LiveProductionVisualRuntime {
     policy_presentation_revocation: Option<LivePolicyPresentationRevocation>,
     shell_content: BTreeMap<ShellContentKey, AdmittedShellContent>,
     tab_bars: Vec<sophia_engine::TabBarProjection>,
+    native_tabs_presented: Option<bool>,
     tab_frames: BTreeMap<OutputId, sophia_engine::CompositorDamageList>,
     pending_focus_ring_observation: Option<LiveFocusRingObservation>,
     last_focus_ring_observation: Option<LiveFocusRingObservation>,

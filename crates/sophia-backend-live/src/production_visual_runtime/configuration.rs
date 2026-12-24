@@ -84,6 +84,7 @@ impl LiveProductionVisualRuntime {
             policy_presentation_revocation: None,
             shell_content: BTreeMap::new(),
             tab_bars: Vec::new(),
+            native_tabs_presented: None,
             tab_frames: BTreeMap::new(),
             pending_focus_ring_observation: None,
             last_focus_ring_observation: None,

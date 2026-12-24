@@ -108,6 +108,7 @@ impl LiveProductionVisualRuntime {
         if self.native_suspended {
             return;
         }
+        self.native_tabs_presented = None;
         let input_layers = input_layer_snapshots(
             self.production.committed_surfaces(),
             &self.presentation_order,
@@ -168,6 +169,20 @@ impl LiveProductionVisualRuntime {
         native_scanout: &T,
     ) {
         self.recheck_session_notice(native_scanout);
+        // A single shell candidate covers every bar. A partial flip cannot
+        // make the first head clickable while the shell still awaits the rest.
+        self.native_tabs_presented = Some(self.tab_bars.iter().all(|bar| {
+            let Some(viewport) = self.outputs.logical_viewport(bar.output) else {
+                return false;
+            };
+            let targets = native_scanout.head_targets(bar.output);
+            let frames = native_scanout.presented_head_frames(bar.output);
+            !targets.is_empty()
+                && targets.len() == frames.len()
+                && targets.iter().zip(frames).all(|(target, frame)| {
+                    frame.is_some_and(|f| bar.presented_on_head(viewport, *target, f))
+                })
+        }));
         for index in 0..self.outputs.output_count() {
             let Some(output) = self.outputs.output_id(index) else {
                 continue;
@@ -303,21 +318,34 @@ impl LiveProductionVisualRuntime {
         if let Some(frame) = self.tab_frames.get(&output) {
             for rect in frame.rects() {
                 if let sophia_engine::CompositorNodeId::TabBar { group, .. } = rect.node {
-                    tab_occlusions.push(rect.geometry);
-                    if let Some(bar) = self.tab_bars.iter().find(|b| {
-                        b.output == output
-                            && b.group == group
-                            && b.generation == rect.generation
-                            && self
-                                .indicator_publication
-                                .as_ref()
-                                .is_some_and(|p| p.tab_groups.contains(&b.policy))
-                    }) {
+                    let bar = self.tab_bars.iter().find(|b| {
+                        b.output == output && b.group == group && b.generation == rect.generation
+                    });
+                    let geometry = bar
+                        .and_then(|b| {
+                            b.commands.iter().find_map(|c| match c {
+                                CompositorDisplayCommand::Rect(logical)
+                                    if logical.node == rect.node =>
+                                {
+                                    Some(logical.geometry)
+                                }
+                                _ => None,
+                            })
+                        })
+                        .unwrap_or(rect.geometry);
+                    tab_occlusions.push(geometry);
+                    if let Some(bar) = bar
+                        && self.native_tabs_presented != Some(false)
+                        && self
+                            .indicator_publication
+                            .as_ref()
+                            .is_some_and(|p| p.tab_groups.contains(&bar.policy))
+                    {
                         descriptor_targets.extend(
                             bar.targets
                                 .iter()
                                 .filter(|t| {
-                                    t.geometry == rect.geometry
+                                    t.geometry == geometry
                                         && !input_layers.iter().any(|l| {
                                             sophia_engine::tab_rects_overlap(l.geometry, t.geometry)
                                         })

@@ -424,3 +424,78 @@ fn retained_and_shell_admission_defer_a_recovering_nonrequired_output() {
     runtime.publish_presented_input_layers(&target);
     target.teardown();
 }
+
+#[test]
+fn tab_candidate_waits_for_both_heads_and_keeps_root_coordinates() {
+    use sophia_protocol::{
+        PolicyTabGroup, ShellTabGroup, ShellV1Descriptor, ToplevelActionCapabilityRef,
+    };
+    let outputs = outputs();
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let scene = LiveProductionCpuScene::new(outputs[0].size);
+    let mut target = Target::new(&outputs);
+    let groups = outputs.map(|output| PolicyTabGroup {
+        output: output.id,
+        group: output.id.raw(),
+        geometry: Rect {
+            height: 24,
+            ..runtime.outputs.logical_viewport(output.id).unwrap()
+        },
+        focused: true,
+        selected: Some(SurfaceId::new(1, 1)),
+        members: vec![SurfaceId::new(1, 1)],
+    });
+    assert_ne!(groups[1].geometry.x, 0);
+    let bars = groups
+        .iter()
+        .enumerate()
+        .map(|(i, group)| {
+            let slot = i as u16 + 1;
+            let entries = ShellTabGroup {
+                slot: slot.into(),
+                output: group.output,
+                focused: true,
+                selected_slot: Some(slot),
+                entries: vec![ShellV1Descriptor {
+                    slot,
+                    generation: 8,
+                    label: None,
+                    trust_level: sophia_protocol::TrustLevel::Trusted,
+                    attention: sophia_protocol::AttentionState::None,
+                    action: ToplevelActionCapabilityRef {
+                        token: slot.into(),
+                        issuer_epoch: 3,
+                        issuer_revocation_epoch: 4,
+                        recipient_epoch: 5,
+                        target_slot: slot,
+                        target_generation: 8,
+                    },
+                }],
+            };
+            sophia_engine::tab_bar_projection(group, (1 << 63) | 7, Some(&entries))
+        })
+        .collect::<Vec<_>>();
+    runtime.indicator_publication = Some(sophia_engine::PolicyIndicatorPublication {
+        tab_groups: groups.to_vec(),
+        generation: 1,
+        connection_epoch: Some(1),
+        indicators: Vec::new(),
+        output_statuses: Vec::new(),
+    });
+    runtime.tab_bars = bars.clone();
+    runtime
+        .queue_retained_projection(&scene, &mut target)
+        .unwrap();
+    target.complete(outputs[0].id);
+    runtime.publish_presented_input_layers(&target);
+    assert!(!runtime.tab_bars_presented(&bars));
+    assert!(runtime.input_projections[0].descriptor_targets.is_empty());
+    target.complete(outputs[1].id);
+    runtime.publish_presented_input_layers(&target);
+    assert!(runtime.tab_bars_presented(&bars));
+    for (projection, bar) in runtime.input_projections.iter().zip(&bars) {
+        assert_eq!(projection.descriptor_targets, bar.targets);
+        assert_eq!(projection.tab_occlusions, [bar.geometry]);
+    }
+    target.teardown();
+}
