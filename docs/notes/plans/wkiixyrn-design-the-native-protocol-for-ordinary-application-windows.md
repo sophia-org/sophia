@@ -323,8 +323,32 @@ Read at `dea4c444b`. No build or run.
   for the buffer. It answers with `AuthorityPresentCompleteRouteOutcome`.
   The draft's Outcome and Released records carry the same two facts.
 
+## Plan 9 prior art, 2026-12-24
+
+Read from the manual pages below. The 9front site refused automated
+access, so `kbdfs(8)` came from an unofficial mirror of the 9front tree.
+
+| Question | Plan 9 or 9front | Effect on the [draft](../../native-application-files.md) |
+| --- | --- | --- |
+| Key state at focus | Each `kbd` message, `k` for press and `K` for release, carries all keys currently down | Adopted for modifiers only. Held ordinary keys stay undisclosed |
+| Key repeat | A separate `c` message resent at the repeat rate | Already a flag on the key record |
+| Keymap | `kbmap`: text lines of layer, scancode and Unicode value over ten fixed layers | Confirms a table works but loses groups and compose. XKB text stays recommended |
+| Window creation | Write `new` to `wctl`, or mount the window service with an attach specifier | The write form matches Create. The attach form is excluded |
+| Resize and state | A `wctl` read returns the rectangle and state, and the next read blocks until they change. The mouse file sends `r` on resize | Matches Configure and Focus |
+| Pointer motion | A mouse read returns current position, buttons and a millisecond stamp, and blocks until they change | Adopted: motion and scroll are single cells without Ack |
+| Pixels | `draw(3)` carries image data as writes through 9P | Not taken. That path was rejected on per-frame cost |
+| Authority | Any process in the namespace can open `wsys/<id>/` of another window. No revocation | Not taken |
+
+Sources: [rio(4)](https://9p.io/magic/man2html/4/rio),
+[mouse(3)](https://9p.io/magic/man2html/3/mouse),
+[draw(3)](https://9p.io/magic/man2html/3/draw),
+[kbdfs(8), unofficial mirror](https://raw.githubusercontent.com/m-soweli/9front/front/sys/man/8/kbdfs)
+and plan9port's [drawfcall(3)](https://9fans.github.io/plan9port/man/man3/drawfcall.html),
+whose window protocol is "intentionally undocumented and may change".
+
 ## Not examined
 
 The pixel ring's cost per frame for application-sized windows. It needs
 builds and stays unmeasured. Portability of the pixel ring is tracked by
-t377 and t378.
+t377 and t378. Drawterm, Inferno's window manager and the server test
+harness in the Go library `dotwaffle/ninep` were not read.

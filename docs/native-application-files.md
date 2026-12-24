@@ -114,7 +114,7 @@ carry a title or class. Metadata is outside this draft.
 | Kind | Name | Direction | Lease | Body |
 | ---: | --- | --- | --- | --- |
 | 1 | Configure | Read | Zero | `u32` width, `u32` height in logical pixels, `u32` scale in 120ths, `u32` zero |
-| 2 | Focus | Read | New keyboard lease | `u32` keymap generation, then zero |
+| 2 | Focus | Read | New keyboard lease | `u32` keymap generation, `u32` modifier mask, then zero |
 | 3 | Unfocus | Read | The lease that ends | `u32` cause |
 | 4 | Input | Read | Keyboard or pointer lease | The 16-byte input body below |
 | 5 | Cancel | Read | The lease it applies to | `u32` scope: 1 keys, 2 pointer. `u32` cause |
@@ -122,14 +122,27 @@ carry a title or class. Metadata is outside this draft.
 | 7 | End | Read | Zero | `u32` cause. No reply |
 | 8 | Ack | Write | Zero | Empty. Serial of the record read |
 
-The application acknowledges every record it reads except End. Until
-then a repeated read returns the same record. At most one record is
-outstanding, as in the [surface](native-surface-files.md#sequence) and
-[text](native-text-files.md#routing-and-retirement) trials. An Ack when
-nothing is outstanding, or with another serial, answers `EINVAL`.
+Records are of two classes.
 
-**Open:** one acknowledgement per event is the starting rule only. Its
-cost per frame and under a stalled reader is unmeasured. See the
+- **Transitions** change state: Configure, Focus, Unfocus, Cancel,
+  CloseRequested and every Input except motion and scroll. The
+  application acknowledges each one. Until then a repeated read returns
+  the same record. At most one transition is outstanding, as in the
+  [surface](native-surface-files.md#sequence) and
+  [text](native-text-files.md#routing-and-retirement) trials.
+- **Motion and scroll** report state. Session keeps at most one unread
+  motion and one unread scroll per pointer lease. A newer motion
+  replaces the unread one in place. Unread scroll amounts add up. A read
+  hands the record over and nothing more is owed: no Ack is written.
+
+A pending motion or scroll is delivered before a later transition, so a
+button press never overtakes the motion that led to it. An Ack when no
+transition is outstanding, or with another serial, answers `EINVAL`.
+End needs no Ack. Every read waits when nothing is ready. An idle
+window causes no 9P traffic.
+
+**Open:** the deadline and bounds for transitions, and whether one read
+may return several records. See the
 [input proposal](#input-proposal-pending-decision).
 
 ### Configure and resize
@@ -151,7 +164,18 @@ interprets every key under it. A lease is never reused. Unfocus ends
 it. A new keymap means Cancel for held keys, Unfocus, then a new Focus
 with a new lease. A key never arrives outside a lease.
 
-**Open:** how the application learns modifier and lock state at Focus.
+The modifier mask uses the bits of the
+[text trial](native-text-files.md#routing-and-retirement): 0 Shift,
+1 Control, 2 Alt, 3 Logo, 4 Caps Lock. Focus states the mask in effect
+when the lease starts. Every key and button record states the mask in
+effect after that transition, in bits 8 to 15 of the header flags. A
+shift-click is therefore right even when Shift was pressed before the
+lease. An application never rebuilds modifier state from earlier
+records.
+
+Only modifiers are disclosed. A key that was already down when the
+lease started is never reported, and neither is its release. An
+application cannot learn what was typed before it had focus.
 
 ### Input body
 
@@ -169,7 +193,8 @@ Kinds 4 to 6 are proposed here and a driver cannot write them.
 | 8 | 4 | Signed x in window-local logical pixels. For scroll, the horizontal amount in 120ths of a step |
 | 12 | 4 | Signed y in the same units, increasing downward. For scroll, the vertical amount |
 
-Header flag bit 0 marks a key repeat. Enter starts a pointer lease and
+Header flag bit 0 marks a key repeat. Bits 8 to 15 carry the modifier
+mask on key and button records and are zero on others. Enter starts a pointer lease and
 gives the first position. Leave ends it. Buttons, motion and scroll
 carry that lease. A drag keeps its lease and its window until release
 or Cancel, and its positions may lie outside the window. Nothing in a
@@ -219,7 +244,9 @@ satisfied.
 
 Session bounds unread Outcome and Released records per window. An
 Offer that would exceed the bound answers `EAGAIN` and admits nothing.
-No acknowledgement is written for these records.
+No acknowledgement is written for these records. A read returns as many
+whole records as are ready and fit, so the Outcome of one frame and the
+Released of its source can arrive in one reply.
 
 **Open:** pacing. The shell uses a frame permit of at most 250 ms. The
 plan proposes testing supersession of unread offers instead. This draft
@@ -261,6 +288,39 @@ connection.
 | `ESTALE` | The window, lease or pin has ended |
 | `ENOENT` | No such name in this application's view |
 
+## Cost per frame and per event
+
+These are the control messages the contract requires. They are targets
+to confirm or reject by measurement. Nothing here is measured, and the
+cost of moving the pixels themselves depends on the open format.
+
+| Activity | 9P requests |
+| --- | --- |
+| Idle window | None. Every read is waiting |
+| One presented frame | One Offer write and one read that returns its Outcome and Released |
+| Pointer motion or scroll | One read per record the application takes, however many the device produced |
+| Key or button transition | One read and one Ack write |
+| Resize | One read and one Ack write, then the frame that satisfies it |
+| Keymap | One pinned read per generation, never per focus |
+
+## What an application can never do
+
+Each line is a rule above, restated as a check for the
+[acceptance](sophia-9p-authority.md#contract-and-acceptance-work).
+
+- See, list or open another application's windows. Its root holds only
+  its own.
+- Use a window name, lease, frame source or keymap pin after it ended,
+  or after reconnecting.
+- Learn a key pressed outside its keyboard lease, or a pointer position
+  outside its pointer lease.
+- Make Session hold more by not reading. Motion and scroll are single
+  cells, transitions have a bound and a deadline, and offers answer
+  `EAGAIN`.
+- Delay another window, the shell or the lock by stalling.
+- Tell whether an input event was injected.
+- Create, rename or remove a node, or choose an identity.
+
 ## How the records reach Engine
 
 Only `sophia_protocol::authority` records cross to Session and Engine.
@@ -275,7 +335,7 @@ This table is the intended mapping, read from the records at
 | Focus, Unfocus | `FocusSurface`, `ClearFocus` |
 | CloseRequested | `CloseSurface` |
 | Input | `AuthorityRoutedInput` with `InputEventKind::Key`, `PointerButton`, `PointerMotion` or `PointerAxis`. Mode `Repeat` sets the repeat flag |
-| Ack of Input | `AuthorityClientInputDelivery` with outcome `Flushed` |
+| Ack of a transition, or the read of a motion or scroll | `AuthorityClientInputDelivery` with outcome `Flushed` |
 | Outcome | `AuthorityPresentRetirementClock` supplies time and refresh count |
 
 `AuthorityRoutedInputMode::StateOnly` and `PointerCursorContext` have no
@@ -288,6 +348,24 @@ applications, menus, status items, maximize, minimize, fullscreen and
 text composition. The [text trial](native-text-files.md) remains the
 reference for composition.
 
+## Relation to Plan 9
+
+Compared with Rio and 9front on 2026-12-24. The
+[plan](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#plan-9-prior-art-2026-12-24)
+has the sources.
+
+- Creating a window by writing a request, learning of a resize from a
+  blocking read, and one directory of files per window all match Rio's
+  `wctl` and `wsys`. Rio can also create a window from a mount's attach
+  specifier. That form is excluded: an attach argument selects nothing
+  in Sophia.
+- Modifier state on every key record follows 9front's `kbd`, which
+  sends the set of keys held with each message. This draft discloses
+  modifiers only.
+- Motion as a state that a read collects follows `mouse(3)`.
+- Plan 9 sends pixels through 9P writes and has no grants, leases,
+  revocation or presentation feedback. None of that is taken.
+
 ## Unresolved choices
 
 1. Pixel format and source reference. Awaits measurement.
@@ -295,8 +373,9 @@ reference for composition.
    reference, and how the image channel authenticates the application
    grant.
 3. Pacing: permit, supersession or both.
-4. Keymap format, and modifier state at Focus.
-5. Acknowledgement rule and queue bounds for events.
+4. Keymap format, and modifier bits beyond the text trial's five.
+5. Deadline and bounds for transitions, and whether an events read may
+   return several records.
 6. Authentication at attach and version negotiation.
 7. Window limit, application-requested size, title and class.
 8. Every record size and kind number above.
@@ -315,21 +394,23 @@ These answer open decision 3 of the plan. None is decided.
 
 **Recommendation: A**, carried by the format field so C can be added
 later for hosts without the library. B fails the approved rule that an
-application never guesses the layout.
+application never guesses the layout. 9front's `kbmap` is a table of
+kind C over ten fixed layers. It works there, but has no groups, latches
+or compose.
 
-### Modifier state at Focus
+### Modifier state
 
-Send the held keys as ordinary press records right after Focus, marked
-with a second flag bit as "already held". Then the application derives
-modifiers from the keymap like any other key, and lock state needs one
-`u32` in the Focus body. The alternative is a separate modifiers record
-on every change, which duplicates what the keymap already determines.
+Adopted in the draft above: the mask travels in Focus and on every key
+and button record, and no other held key is disclosed. The alternatives were a
+separate modifiers record on each change, which costs an extra record
+and Ack, and replaying held keys at Focus, which reveals keys pressed
+before the lease.
 
 ### Three required cases
 
 | Case | Proposed sequence |
 | --- | --- |
-| Keymap change while keys are held | Cancel (keys) on the old lease, Unfocus, publish the new generation, Focus with a new lease. No release is sent for cancelled keys. Still-held keys follow as "already held" presses under the new map |
+| Keymap change while keys are held | Cancel (keys) on the old lease, Unfocus, publish the new generation, Focus with a new lease and the current modifier mask. No release is sent for cancelled keys and none is replayed |
 | Focus moves during a repeat | Engine stops the repeat. The old window gets Cancel then Unfocus, and both are acknowledged or time out before the new window gets Focus. The old window never sees the physical release. The new window sees it only if it also saw the press |
 | Cancellation during a drag | Cancel (pointer) on the pointer lease, with the cause. No button release follows. The lease ends, and a later Enter starts a new one |
 
@@ -341,17 +422,16 @@ key locally.
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. One outstanding record, acknowledged before the next | Matches both trials. Simple ordering proof | One round trip per event. Motion at 1,000 Hz is the worst case |
-| B. As A, but consecutive unread motions for one lease collapse into the newest | Bounded cost under fast pointers. Engine's `RoutedInputCoalescer` already does this per target surface | A motion already read is never replaced, so the stalled-reader case still needs a deadline |
-| C. Several records per read with one cumulative Ack | Fewest round trips | Larger parser and a new partial-delivery case |
+| A. Every record acknowledged before the next | Matches both trials. Simple ordering proof | One round trip per event. Motion at 1,000 Hz is the worst case |
+| B. Transitions acknowledged; motion and scroll are single cells that a read collects | No write per motion. A stalled reader holds one record. Engine's `RoutedInputCoalescer` already keeps one pending motion per target surface and flushes it before state-changing input | Two delivery rules in one file |
+| C. As B, and one read may return several records | Fewest round trips in a burst | Larger parser and a new partial-delivery case |
 
-**Recommendation: B**, with these bounds as starting values to measure:
-16 pending records per window, as the text trial uses per seat, and a
-2 second deadline per record on the monotonic clock. When the deadline
-passes or the queue is full, Session cancels held input for that
-window, clears its own producer state and stops routing to it until
-the application reads again. A stall never delays another window, the
-shell or the lock.
+**Recommendation: B**, which the draft above uses. Measure C before
+adding it. Starting bounds for transitions: 16 pending per window, as
+the text trial uses per seat, and a 2 second deadline per record on the
+monotonic clock. When the deadline passes or the bound is reached,
+Session cancels held input for that window, clears its own producer
+state and stops routing to it until the application reads again.
 
 Not measured: the CPU cost per frame and the input latency of any
 option. The plan requires both under normal load and a stalled reader
