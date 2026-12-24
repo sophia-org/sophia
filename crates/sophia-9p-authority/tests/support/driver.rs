@@ -818,6 +818,33 @@ fn key(keycode: u32, pressed: bool) -> InputEventKind {
     Key { keycode, pressed }
 }
 
+/// A touch contact is backend-to-session only (t122). Routed to a native
+/// window anyway, it is refused before the writer sees it and leaves no hold
+/// to release; a key on the same window is the control that both happen.
+#[test]
+fn a_touch_contact_routed_to_a_native_window_is_refused_and_holds_nothing() {
+    let (mut m, a, _b) = bound();
+    let contact = InputEventKind::TouchContact {
+        contact: 1,
+        phase: sophia_protocol::TouchPhase::Down,
+        x: 1,
+        y: 1,
+    };
+    assert_eq!(
+        m.deliver(target(), route(target(), 1, contact, 5.0), far()),
+        Some(Outcome::Unavailable)
+    );
+    assert!(a.lock().unwrap().submitted.is_empty());
+    // Releasing everything held writes nothing: the contact held nothing.
+    assert!(m.release(9));
+    assert!(a.lock().unwrap().released.is_empty());
+
+    assert_eq!(settle(&mut m, 2, key(30, true)), Outcome::Applied);
+    assert_eq!(a.lock().unwrap().submitted, [(target().surface, 2)]);
+    assert!(m.release(9));
+    assert_eq!(a.lock().unwrap().released, [(key(30, false), 9)]);
+}
+
 #[test]
 fn a_bound_ticket_stays_pinned_to_its_serial_target_and_point() {
     let (mut m, a, b) = bound();
