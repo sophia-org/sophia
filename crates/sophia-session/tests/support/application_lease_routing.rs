@@ -1179,3 +1179,111 @@ mod application_cursor_tests;
 
 #[path = "application_drag_targets.rs"]
 mod application_drag_targets;
+
+/// What one child test logs at `level`, run alone in its own process: tracing
+/// caches each call site's interest process-wide, so a capture that shares a
+/// process with other tests is not reliable. Debug is what `--verbose`
+/// selects; info is the normal session.
+fn child_log(test: &str, level: &str) -> String {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            test,
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("SOPHIA_TEST_LOG_LEVEL", level)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+fn log_child_to_stderr() {
+    let level = match std::env::var("SOPHIA_TEST_LOG_LEVEL").as_deref() {
+        Ok("debug") => tracing::Level::DEBUG,
+        _ => tracing::Level::INFO,
+    };
+    tracing_subscriber::fmt()
+        .with_max_level(level)
+        .with_ansi(false)
+        .with_writer(std::io::stderr)
+        .init();
+}
+
+#[test]
+#[ignore = "parent runs this child alone to capture its log"]
+fn synthetic_pointer_route_log_child() {
+    log_child_to_stderr();
+    let mut layout = PersistentLiveLayout::default();
+    let first = SurfaceId::new(201, 1);
+    let layers = vec![add_surface(&mut layout, first, admission(1, 4), 0)];
+    for x in [50.0, 250.0] {
+        crate::live_session::x_frontend::xtest::resolve_pointer_target(
+            &layers,
+            sophia_protocol::SeatId::from_raw(1),
+            sophia_protocol::DeviceId::from_raw(9),
+            first,
+            Point { x, y: 10.0 },
+            Point { x: 7.0, y: 8.0 },
+        );
+    }
+}
+
+#[test]
+fn a_synthetic_pointer_route_is_logged_only_under_verbose() {
+    let child = "live_session::tests::application_lease_routing::synthetic_pointer_route_log_child";
+    let verbose = child_log(child, "debug");
+    assert!(
+        verbose.contains(
+            "verbose_pointer_route origin=synthetic choice=hit global=50.0,10.0 surface=201 local=50.0,10.0"
+        ),
+        "{verbose}"
+    );
+    assert!(verbose.contains(
+        "verbose_pointer_route origin=synthetic choice=miss_planned_fallback global=250.0,10.0 surface=201 local=7.0,8.0"
+    ));
+    assert!(!child_log(child, "info").contains("verbose_"));
+}
+
+#[test]
+#[ignore = "parent runs this child alone to capture its log"]
+fn physical_pointer_route_log_child() {
+    log_child_to_stderr();
+    // The fixture's pointer opens at x 150 over the second surface (100..200);
+    // +100 is past both surfaces.
+    route_pointer_batch(
+        vec![
+            event(1, InputEventKind::PointerMotion, 1.0),
+            event(2, InputEventKind::PointerMotion, 100.0),
+        ],
+        &mut sophia_engine::RoutedInputCoalescer::new(),
+        true,
+        &mut 1,
+    );
+}
+
+#[test]
+fn a_physical_pointer_route_is_logged_only_under_verbose() {
+    let child = "live_session::tests::application_lease_routing::physical_pointer_route_log_child";
+    let verbose = child_log(child, "debug");
+    let line = |serial: u32| {
+        let marker = format!("verbose_pointer_route origin=physical serial={serial} ");
+        verbose
+            .lines()
+            .find(|line| line.contains(&marker))
+            .unwrap_or_else(|| panic!("{verbose}"))
+            .to_owned()
+    };
+    let hit = line(1);
+    assert!(
+        hit.contains("choice=hit outcome=Routed global=151.0,"),
+        "{hit}"
+    );
+    assert!(hit.contains(" surface=202 local=51.0,"), "{hit}");
+    let miss = line(2);
+    assert!(miss.contains("choice=hit outcome=NoTarget "), "{miss}");
+    assert!(miss.ends_with("surface=- local=-"), "{miss}");
+    assert!(!child_log(child, "info").contains("verbose_"));
+}

@@ -611,3 +611,73 @@ fn input_recovery_queue_rejection_answers_once_across_disconnect_and_resume() {
         assert!(recovery.begin_routing(request.delivery));
     }
 }
+
+/// What one child test logs at `level`, run alone in its own process: tracing
+/// caches each call site's interest process-wide, so a capture that shares a
+/// process with other tests is not reliable. Debug is what `--verbose`
+/// selects; info is the normal session.
+fn child_log(test: &str, level: &str) -> String {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            test,
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("SOPHIA_TEST_LOG_LEVEL", level)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+fn log_child_to_stderr() {
+    let level = match std::env::var("SOPHIA_TEST_LOG_LEVEL").as_deref() {
+        Ok("debug") => tracing::Level::DEBUG,
+        _ => tracing::Level::INFO,
+    };
+    tracing_subscriber::fmt()
+        .with_max_level(level)
+        .with_ansi(false)
+        .with_writer(std::io::stderr)
+        .init();
+}
+
+#[test]
+#[ignore = "parent runs this child alone to capture its log"]
+fn pointer_route_log_child() {
+    log_child_to_stderr();
+    let (recovery, _receipts) = ledger(2);
+    let client = AuthorityClientId::from_raw(7);
+    recovery.register(client, None).unwrap();
+    let mut click = route(1, SurfaceId::new(11, 3));
+    click.request.kind = InputEventKind::PointerButton {
+        button: 1,
+        pressed: true,
+    };
+    click.request.global_position = Point { x: 40.0, y: 30.0 };
+    click.request.local_position = Point { x: 4.0, y: 3.0 };
+    assert!(recovery.admit(&click, 1, Instant::now()));
+    recovery.bind(click.delivery, client).unwrap();
+    // A key is admitted and bound too, and neither line may describe it.
+    let key = route(2, SurfaceId::new(11, 3));
+    assert!(recovery.admit(&key, 1, Instant::now()));
+    recovery.bind(key.delivery, client).unwrap();
+}
+
+#[test]
+fn pointer_route_and_recipient_are_logged_only_under_verbose() {
+    let child = "x11_socket::input_recovery_tests::pointer_route_log_child";
+    let verbose = child_log(child, "debug");
+    assert!(
+        verbose.contains(
+            "verbose_x11_pointer_route status=admitted delivery=1 origin=Physical surface=11 global=40.0,30.0 local=4.0,3.0"
+        ),
+        "{verbose}"
+    );
+    assert!(verbose.contains("verbose_x11_pointer_recipient delivery=1 client=7 revoked=false"));
+    assert_eq!(verbose.matches("verbose_x11_pointer_recipient").count(), 1);
+    assert_eq!(verbose.matches("verbose_x11_pointer_route").count(), 1);
+    assert!(!child_log(child, "info").contains("verbose_"));
+}

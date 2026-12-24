@@ -198,10 +198,20 @@ pub(crate) fn resolve_pointer_target(
         local_position: None,
     };
     let route = sophia_engine::hit_test_scene_surface_for_input(&event, layers);
-    match (route.target_surface, route.local_position) {
-        (Some(surface), Some(position)) => (surface, position),
-        _ => (planned, local),
-    }
+    let (surface, position, choice) = match (route.target_surface, route.local_position) {
+        (Some(surface), Some(position)) => (surface, position, "hit"),
+        _ => (planned, local, "miss_planned_fallback"),
+    };
+    // Debug level, so only under --verbose: positions and routing ids.
+    tracing::debug!(
+        "verbose_pointer_route origin=synthetic choice={choice} global={:.1},{:.1} surface={} local={:.1},{:.1}",
+        global.x,
+        global.y,
+        surface.index(),
+        position.x,
+        position.y,
+    );
+    (surface, position)
 }
 
 /// Choose the seat owner once at startup. A switch alone admits neither

@@ -31,6 +31,8 @@ struct TrackedInputDelivery {
     completion: Arc<PrivateDeliveryCompletion>,
     observed: bool,
     routing_finished: bool,
+    /// A pointer event: only these are described under --verbose.
+    pointer: bool,
     /// An execution holds this delivery and its effect may already be under
     /// way.
     ///
@@ -240,6 +242,7 @@ impl InputRecovery {
         if state.tickets.len() >= self.capacity {
             return Err(RecoveryAdmissionRefusal::LedgerFull);
         }
+        let pointer = verbose_pointer_admission(route, delivery);
         let completion = Arc::new(PrivateDeliveryCompletion::default());
         state.tickets.insert(
             delivery,
@@ -259,6 +262,7 @@ impl InputRecovery {
                 completion: Arc::clone(&completion),
                 observed: false,
                 routing_finished: false,
+                pointer,
             },
         );
         Ok(Some(PrivateAcceptedInputCompletion {
@@ -610,6 +614,9 @@ impl InputRecovery {
             return Ok(false);
         }
         entry.ticket.client = Some(client);
+        if entry.pointer {
+            tracing::debug!("verbose_x11_pointer_recipient delivery={} client={} revoked={revoked}", entry.ticket.delivery.raw(), client.raw());
+        }
         if revoked {
             self.terminal_locked(
                 &mut state,

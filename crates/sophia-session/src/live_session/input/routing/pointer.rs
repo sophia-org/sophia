@@ -481,6 +481,16 @@
                 } else {
                     sophia_engine::hit_test_scene_surface_for_input(&event, input_layers)
                 };
+                // Debug level, so only under --verbose: positions and routing ids.
+                tracing::debug!(
+                    "verbose_pointer_route origin=physical serial={} choice={} outcome={:?} global={} surface={} local={}",
+                    event.serial,
+                    if held_lease.is_some() { "grab" } else if pending_target.is_some() { "pending_press" } else { "hit" },
+                    route.outcome,
+                    event.global_position.map_or("-".into(), |p| format!("{:.1},{:.1}", p.x, p.y)),
+                    route.target_surface.map_or("-".into(), |s| s.index().to_string()),
+                    route.local_position.map_or("-".into(), |p| format!("{:.1},{:.1}", p.x, p.y)),
+                );
                 if matches!(kind, sophia_protocol::InputEventKind::PointerMotion)
                     && held_lease.is_none() && pending_target.is_none()
                     && input_presentation_epoch != 0
