@@ -9,11 +9,12 @@ tags: [plan, architecture, 9p, applications, t379]
 
 ## Scope and exit
 
-t379 is on the critical path after t364. This note inventories what the
-native trials already provide and proposes answers to the five questions the
+t379 follows t364. On 2026-12-23 niltempus approved Session-assigned
+window identities, raw key codes with a stated keymap and a top-level
+window scope for version 1. The shared pixel path and performance goals
+stand. Measure before choosing a format. The
 [frontend design](../../sophia-9p-authority.md#contract-and-acceptance-work)
-leaves open. The shared pixel path and performance goals are agreed.
-The mechanism and version 1 scope still need approval.
+owns the contract. Detailed input rules remain proposals.
 
 The exit is the design's own. A real independent client creates content,
 responds to routed input, resizes, disconnects and reconnects through the
@@ -93,7 +94,7 @@ A **pixel ring** carries image slots. A [control ring](../decisions/y69ygle3-mak
 carries local 9P traffic on qualified hosts. This terminology leaves wire
 values and saved measurement formats intact.
 
-## Proposed answers
+## Decisions and open questions
 
 ### 1. First content format
 
@@ -226,23 +227,32 @@ new operation. One authenticated connection per application, as
 | Fixed numbered slots, as in the surface trial | A hard window limit in the wire format |
 | Request record; Session allocates and a directory appears | None found |
 
-**Recommendation:** the third. The client writes a create request to a
-control file. Session allocates the surface and buffer identities, as it
-does in the surface trial. The reply names a new directory under `windows/`
-with an opaque name in the driver trial's form. A name is never reused, and
-a retired window's fids are stale.
+**Accepted direction.** The application requests a window. Session
+allocates its identity. The proposed file API accepts a create record
+and returns an opaque name under `windows/`. Retiring a window makes
+its fids stale. A reconnect cannot revive the old name.
 
 ### 4. Input encoding
 
-**Recommendation:** reuse the two record shapes that exist.
+**Accepted direction.** Deliver raw key codes and identify the keymap
+that interprets them. Applications must not have to guess the layout.
 
-- Keys: the text trial's fields. Engine maps the key and schedules repeat,
-  and the record carries both the evdev code and the keysym. That answers
-  the keymap question without giving the application a keymap.
-- Pointer: the driver trial's window-local logical pixels, extended with
-  scroll, enter and leave.
-- Text entry and composition: the text trial unchanged, as its own file.
-- One event is outstanding until acknowledged, as in the trials.
+**Proposed rules for review**
+
+- Deliver the routed evdev code, direction and keymap generation.
+  Publish the keymap before its first event. Cancel held keys before
+  changing maps. Keep composition separate from key transitions.
+- Route presses to the committed focus. Complete cancellation for the
+  old focus before routing to the new one. Never transfer old releases.
+- Let Engine schedule repeat for eligible held keys. Mark repeats and
+  stop on release, focus loss, cancellation or revocation.
+- Send pointer enter, motion, button, scroll and leave in window-local
+  logical coordinates. Keep a drag bound to its press target through
+  release or cancellation.
+- Cancel held input on lock, lost authority, window retirement or a
+  stalled reader. Clear producer state even if the client cannot read
+  cancellation. Reconnection starts without held input or replay.
+- Begin with one outstanding event per stream until acknowledgement.
 
 Measure the CPU per frame and input latency of one acknowledgement
 per event under both normal load and a stalled reader.
@@ -256,16 +266,14 @@ held input if the reader stalls.
 
 ### 5. Scope of version 1
 
-**In:** toplevel windows; client CPU pixels with damage; resize with
-acknowledgement; close; focus; keyboard, pointer and text; presentation
-outcomes; title and class as metadata candidates for the broker.
+Version 1 covers top-level windows with content, resize, focus and close.
+The first pixel format awaits measurement. Resize acknowledgement,
+presentation outcomes and title or class metadata remain design proposals.
 
-**Later, each with its own decision:** maximize, minimize and fullscreen
-proposals; cursor images; popups and subsurfaces; DMA-BUF; selection and
-drag through a portal; menus and status items through a shell role.
-
-A toolkit such as PureDarwin's needs most of the later list. Version 1 is
-sized for the acceptance client, not for a toolkit port.
+Defer child windows, popups, cursor images, clipboard, drag and drop
+and menus. A drag within one window grants no cross-application transfer.
+Maximize, minimize, fullscreen and status items also remain outside the
+initial acceptance client.
 
 ## Steps after the decision
 
@@ -280,15 +288,15 @@ sized for the acceptance client, not for a toolkit port.
 5. Agree on Session integration after t364.
 6. Run the acceptance and its negative controls on an installed build.
 
-## Decisions for niltempus
+## Open decisions
 
-1. Which content paths meet the custody requirement and perform best
-   at both application sizes? Defer selection until measured.
+1. Which format meets the custody and performance goals at application
+   sizes? Compare measured results before selecting it.
 2. How should the image channel authenticate the application grant?
    Should the authority carry owned bytes or an accepted buffer reference?
-3. Allocation by request record with Session-assigned names?
-4. Input: the text and driver record shapes, with motion coalescing?
-5. Is the version 1 scope right, in particular leaving popups out?
+3. Which keymap representation, queue bounds and acknowledgement rules
+   satisfy the input tests? Cover a keymap change, focus transfer during
+   repeat and cancellation during a drag.
 
 ## Not examined
 

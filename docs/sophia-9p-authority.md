@@ -130,11 +130,10 @@ to the separately authorized implementation of the
 [injected input design](#injected-input-target), which is the first caller
 that would consume one.
 
-No keymap is named there, by intent. A routed key carries the original evdev
-event and each authority maps it with its own keymap. The Session reaches
-the X authority's mapper and its per-key repeat flag through Session-private
-X adapters; a keymap for 9P applications is a question for their
-routed-input encoding.
+The shared routed key carries the original evdev code. The X authority
+uses its own mapper and per-key repeat flag through Session-private
+adapters. The 9P application frontend must identify the keymap that
+interprets its raw codes. The wire representation remains open.
 
 ## File API design space
 
@@ -713,6 +712,11 @@ creating content, responding to routed input, resizing, disconnecting and
 reconnecting through the production owners. Negative controls must establish
 namespace exclusion, stale-identity refusal and resource retirement.
 
-The first content format, required 9P operation subset, object allocation API,
-input encoding and compatibility scope remain design questions. They are not
-an implementation schedule or a second task queue.
+For version 1, Session assigns window identities on application request.
+Start with top-level windows, resize, focus and close. Send raw key
+codes with a stated keymap. The
+[application design](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#4-input-encoding)
+proposes pointer, focus, repeat and cancellation rules. Child windows,
+cursor images, clipboard, drag and drop and menus follow later.
+The first pixel format awaits measurement. The exact records and
+required 9P operations still need specification.
