@@ -45,11 +45,74 @@ frames alone. Neither profile is part of the ordinary desktop login.
 
 The [managed VT switch](#remote-access-and-vt-return-2026-12-23)
 restored the locked guest. A forced switch interrupted the login.
-The [revocation candidate](#revocation-and-release-checks-on-crunch-2026-12-23)
-passed 83 matrix cases and 33 enrollment checks in separate runs.
+The [seat and terminal checks](#seat-and-terminal-checks-on-crunch-2026-12-23)
+at `29dd898c5` passed for local interruption and lock on a virtual seat.
+The remote device-loss case failed. Keep the independent matrix on hold.
+The next step is to establish when the device was removed relative to
+the last scanout sample. The candidate has not been installed.
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## Seat and terminal checks on crunch, 2026-12-23
+
+**Candidate.** Signed `29dd898c5` passed the full device-hidden
+`cargo xtask check`, the independent SDK contracts, 59 installed-kit
+regressions and the protected relay checks. The kit manifest starts
+with `507efc14502c`. It took an extra setup step to create the missing
+empty output directory for the pinned build. The kit was rechecked
+before building either peer. Neither the installed desktop nor the
+shared development launcher changed.
+
+**Diskless guests.** The [five seat logins](#native-held-input-on-crunch-2026-12-23)
+passed with both interruptions, both lock cases and the expiry control.
+The managed VT check returned to a locked screen. Forced removal to
+tty9 released the held key and ended the login with the unfinished
+marker. Use the managed switch for a return to the desktop.
+
+**Remote check failed.** The [remote guest](../../validation.md#private-remote-login-in-qemu)
+used the device account's dedicated terminal and `sophia-prompt`.
+Seven logouts completed across the first two boots. During
+`human-loss`, the observer received `color 3`, then failed with
+`no activity line` before it observed `held`. The rest did not run.
+The independent matrix was neither prepared nor started.
+
+The assertion at `exercise.py:90` combines a missing 1280×720 sample
+and an all-black top band. It checks the sample before reading the
+next marker. In `guest.py` the supervisor reports the hold and waits
+600 ms before ending the device, without waiting for the observer.
+The log cannot establish which happened first. It does not establish
+a privacy breach or a harmless timing race. Keep the failure and
+the activity check. Before another authorized run, separate the two
+failure messages and require observer confirmation of the active
+hold before triggering device loss. Record only stage order and
+bounded results. Do not store frames, credentials or typed input.
+
+**Failures kept.** Three earlier full checks stopped at different tests.
+
+- `59b33840b` lost the test stream before the owner finished pumping.
+  Returning the wire through the thread join keeps the last turn live.
+- `3003f2065` read the command list after the test dropped its peer.
+  Retaining a duplicate reproduced this result. The cause of the
+  original delay is uncertain. The test now requires a hangup within
+  two seconds before the single operation that must fail. A retained
+  duplicate still fails the test.
+- `fbc9a388b` dropped the new `seat_check` source from reduced lock
+  records. The reducer now admits that literal. All five lock
+  diagnostics tests passed.
+
+**Limits.** The checks supply no physical consent, lock shortcut or
+continuous scanout evidence. Visible recovery after suspend remains
+unresolved on virtio-gpu. The installed 6.18.68_1 and 6.18.70_1 modules
+lack the optional virtio freeze and restore callbacks that are present
+for virtio-input. That observation alone does not explain the failed
+wake. Keep the earlier QXL result separate. No visit, installation
+or remote entry was authorized by these results.
+
+**Evidence.** Under `~/.local/state/t331/t364-native-seat.1iEf8VcL`,
+see `seat-source/checks.md` and its signed manifest (SHA-256 prefix
+`9cd771a5ac66`). The failed checks are in `release`, `final` and
+`qualified` in that order. The corrected matrix runner stays on hold.
 
 ## Held input during interruption on crunch, 2026-12-23
 

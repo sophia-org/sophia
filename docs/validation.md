@@ -602,6 +602,15 @@ attachment case uses `dbus-run-session`, `busctl` and QEMU's D-Bus display.
 The image runs without a disk, network, host input or host display.
 The guest creates its accounts, keys and PAM files in memory.
 
+For human and delegated admission the guest starts
+[`sophia-prompt`](../tools/probes/operator_ssh/cmd/sophia-prompt)
+in the device account on a private terminal. Guest automation supplies
+the public test password only after echo is off. It checks the prompt
+result, the absence of the password from the terminal output and the
+restored modes. Local takeover during verification must dismiss the
+prompt without an answer. Only the subsequent stream and witness checks
+show that admission succeeded.
+
 The default check boots the same image four times. Require four
 `guest complete` records and 16 clean tty8 logins and logouts. Before
 enrollment a missing `remote.kdl` must refuse entry without input or
@@ -668,14 +677,34 @@ within one second and confirm that the witness has received the release
 while tty1 is active. The guest blanks tty1 so every sample across the return to
 tty8 must be black. Take 40 more black samples, then type the full local
 password. Require the release color twice after unlock and clean logout.
-Forcing a switch away from Sophia with an external `chvt` bypasses the
-managed handoff. This check makes no recovery claim for forced removal.
+The final login on this boot forces a switch to tty9 with `chvt`
+while input is held. Require the witness release on tty9, closed
+streams, manager exit 1 and an unfinished marker. The forced switch
+bypasses the managed handoff. This checks interrupted login cleanup.
+It does not exercise in-place recovery.
 
 These are samples of virtual outputs. A loss just after the
 quiet period could coincide with the key. The check cannot establish
 continuous privacy between samples, physical takeover, an outstanding
 request at the instant of takeover or the suitability of a real
 account's PAM policy. Supplied-input tests cover pending work separately.
+
+## Disposable input on a native guest seat
+
+Run `cargo-slot sophia tools/remote_login/check.sh --seat` with the
+same guest dependencies. The diskless image uses the tty8 PAM manager
+and a test supervisor with one private socket. The test entry requires
+the guest boot flag and a root peer. It approves input for one confined
+window without XTEST or a public control endpoint.
+
+Require both a held key and a held drag to reach the X witness. Leave
+the next record pending. Check the exact grant journal and cause for
+QMP pointer motion and Session lock entry. For each lock case require
+release before typing the guest unlock password. Sample the released
+state twice. The final no-motion case must reach the deadline and fail
+the trial. Expect five guest logouts and one `guest complete` line.
+This uses virtual devices and automatic approval. It cannot qualify
+physical input, human consent or the lock shortcut.
 
 ## Session lock in QEMU
 

@@ -729,11 +729,17 @@ logins returned to the ordinary greeter. Leave both entries spent.
 The [revocation candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#revocation-and-release-checks-on-crunch-2026-12-23)
 at `fa5fd6ed5` passed the full check and all 116 matrix cases across
 two runs. The first run failed enrollment setup. Only that group ran
-again. Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
+again. The [seat and terminal candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#seat-and-terminal-checks-on-crunch-2026-12-23)
+at `29dd898c5` passed the virtual seat and VT checks but failed
+the remote activity check during device loss. Establish the order of
+the hold, scanout and loss before proceeding to the matrix. Keep
+the candidate out of the installed desktop.
+Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
 The [private login](../../sophia-operator-security.md#private-remote-login)
 and its [guest checks](../../validation.md#private-remote-login-in-qemu)
-cover fixture verification, a frames-only dependent, loss, lease
-timing, revocation and local takeover on one virtual output.
+cover the dedicated terminal prompt with guest answers, a frames-only
+dependent, loss, lease timing, revocation and local takeover on one virtual
+output.
 Attaching a second output ended access. The
 [managed VT switch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#remote-access-and-vt-return-2026-12-23)
 returned to the lock. Forced removal closed access and interrupted
@@ -899,6 +905,11 @@ Sessions 55 and 61 completed the first three rows. The [physical
 recovery visit](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#physical-recovery-on-crunch-2026-12-23)
 recorded terminal restoration, but no interruption during the grant.
 The one-use menu cannot exercise fallback for a persistent registration.
+The [guest seat](../../validation.md#disposable-input-on-a-native-guest-seat)
+now distinguishes interruption and lock from expiry for a confined
+input grant. Its automatic approvals are for a diskless guest only.
+Require separate approval for installation and a fresh go at the time
+of the grouped hardware visit. Leave the spent entries alone.
 Before another visit, demonstrate in software that the exact grant can
 exercise the outstanding behavior and that the observer can distinguish
 the intended cause from ordinary expiry or logout. Use the agent for
