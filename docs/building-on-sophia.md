@@ -592,6 +592,19 @@ A read below the retention floor returns `ESTALE`. A revoked attach
 can return the same error. Check the epoch and stop on revocation.
 Journal offsets count bytes. Acknowledgements name event sequences.
 
+To inspect the journal, open [`status`](sophia-shell-files.md#status)
+on the same attach. The line reports readable, unacknowledged records
+and bytes at open. It includes reserved replies, so the totals alone
+cannot tell you how much credit remains. Reopen for fresh counts.
+Reading this file leaves the event and acknowledgement cursors alone.
+
+After negotiation, use `sophia_ss_request_status` and
+`sophia_ss_take_status` in C or `ShellConnection::request_status` and
+`take_status` in Rust. Keep servicing the connection while you wait.
+Set a caller deadline and close the connection if it expires. Older
+servers can lack the file. Both SDKs report that case separately when
+the walk returns `ENOENT`.
+
 ### Snapshot objects are pinned
 
 Read `limits` after negotiation. When an event announces a new generation

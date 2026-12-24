@@ -28,7 +28,7 @@ fn protected_shell_child() {
         auth.wait_for_io(Duration::from_millis(10)).unwrap();
     }
     let admitted = auth.into_authenticated().unwrap();
-    let connection = ShellConnection::from_attached(
+    let mut connection = ShellConnection::from_attached(
         admitted.role,
         admitted.root,
         ShellClientOptions {
@@ -39,6 +39,28 @@ fn protected_shell_child() {
         },
     )
     .expect("Rust SDK must continue on the authenticated shell root");
+    connection.request_status().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = connection.take_status() {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "shell status deadline"
+        );
+        connection.wait_for_io(Duration::from_millis(10)).unwrap();
+    };
+    let sophia_shell_client::ShellStatus::Available {
+        epoch,
+        selected_capabilities,
+        ..
+    } = status
+    else {
+        panic!("protected shell attach must expose status");
+    };
+    assert_eq!(epoch, connection.connection_epoch());
+    assert_eq!(selected_capabilities, connection.welcome().capabilities);
     let temporary = report.with_extension("tmp");
     std::fs::write(
         &temporary,

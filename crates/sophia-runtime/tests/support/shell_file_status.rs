@@ -18,7 +18,7 @@ fn line(files: &mut ShellFiles, handle: &mut Handle) -> String {
 
 #[test]
 fn status_is_one_pinned_read_only_line_for_every_role_profile() {
-    for role in ["bar", "launcher", "dock", "descriptor"] {
+    for role in ["bar", "launcher", "dock", "edge", "descriptor"] {
         let mut files = ShellFiles::awaiting_negotiation(
             EPOCH,
             role,

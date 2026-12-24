@@ -73,6 +73,18 @@ int main(int argc, char **argv) {
         struct timespec delay = {0, 1000000};
         nanosleep(&delay, NULL);
     }
+    struct sophia_sf_status status;
+    assert(!sophia_ss_request_status(&shell));
+    int result;
+    while ((result = sophia_ss_take_status(&shell, &status)) == SOPHIA_9P_AGAIN) {
+        assert(now_ms() < deadline);
+        assert(!sophia_ss_dispatch(&shell, POLLIN | POLLOUT, 65536, now_ms()));
+        struct timespec delay = {0, 1000000};
+        nanosleep(&delay, NULL);
+    }
+    assert(!result && status.available);
+    assert(status.epoch == sophia_ss_epoch(&shell));
+    assert(status.selected_capabilities == sophia_ss_welcome(&shell)->capabilities);
     char temporary[256];
     assert(snprintf(temporary, sizeof(temporary), "%s.tmp", argv[2]) > 0);
     assert(strlen(argv[2]) + 5 < sizeof(temporary));

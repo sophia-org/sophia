@@ -210,8 +210,13 @@ view. An observer can check output availability through
 [`output-status`](sophia-wm-inspection.md#files-and-records) on the
 separate inspection export. The
 [writer checks](notes/investigations/uf2wya88-typed-wm-driver-preserves-current-ipc-phase-and-shutdown-ownership.md#wm-writer-status)
-cover negotiated clients and revocation. Other roles still need review
-against their own disclosure rules.
+cover negotiated clients and revocation.
+
+Each shell component can open [`status`](sophia-shell-files.md#status)
+on its own attach. The line gives the connection epoch, selected
+capabilities and readable journal occupancy at open. It excludes
+events awaiting publication. Other roles still need review against
+their own disclosure rules.
 
 Classic 9P2000 is a later audited target, not current support. Supporting `.L`
 does not make existing Plan 9 or plan9port applications work unchanged. Graphics,
