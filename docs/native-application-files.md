@@ -433,6 +433,39 @@ applications, menus, status items, maximize, minimize, fullscreen and
 text composition. The [text trial](native-text-files.md) remains the
 reference for composition.
 
+## Starting values, proposed
+
+None of these is decided. Each is a starting value to test, with the
+reason for it.
+
+| Value | Proposal | Reason |
+| --- | --- | --- |
+| Sources per window | 3, fixed in version 1 | One Session reads, one queued, one being drawn. Newest-frame-wins returns a superseded source at once, so a fourth buys nothing. Three 4K BGRA sources cost 99,532,800 bytes |
+| Windows per application | 32 | A count only bounds the directory and Session's records. The pixel budget of the admission is the real limit and is reached first at large sizes |
+| Label changes | One per window per 100 ms, the latest kept | Each change is one synchronous request to the metadata broker. A terminal changes its title per command, far below ten a second. A cell needs no queue |
+| Pending transitions | 16 per window, 2 s deadline | Already stated above. The text and surface trials use the same deadline |
+
+## Remaining input choices, proposed
+
+None of these is decided.
+
+**The layout group is missing.** A key record carries a key code, and
+the application maps it with the XKB keymap. A keymap with two layouts
+has two groups, and nothing in this draft says which is active. An
+application would type the wrong alphabet after a layout switch. The
+proposal: Focus carries the active group beside the modifier mask, and
+a new transition, Layout, carries it when it changes during a focus
+lease. A group change is rare, so it costs nothing per key.
+
+**Modifier bits beyond five.** The proposal: bit 5 is Num Lock and
+bit 6 is Level 3, the AltGr level that most European layouts need.
+Bit 7 stays reserved. Without Num Lock an application cannot map the
+keypad. Without Level 3 it cannot map AltGr symbols.
+
+**The label under `Full` with an empty title.** The proposal: the
+class, as the X authority does, and no label when both are empty. One
+rule for both frontends.
+
 ## Relation to Plan 9
 
 Compared with Rio and 9front on 2026-12-24. The
@@ -459,7 +492,8 @@ has the sources.
    grant.
 3. The number of sources a window is admitted with. It fixes the bound
    on unread outcomes.
-4. Modifier bits beyond the text trial's five.
+4. Modifier bits beyond the text trial's five, and how the layout
+   group reaches the application.
 5. Deadline and bounds for transitions, and whether an events read may
    return several records.
 6. How an application started by another application connects (t384).
