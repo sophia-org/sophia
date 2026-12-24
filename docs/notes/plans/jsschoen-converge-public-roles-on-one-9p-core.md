@@ -699,12 +699,13 @@ The [private trial evidence](../investigations/azjz85bz-private-operator-command
 
 ### Critical path to agentic development and release
 
-On 2026-12-24 niltempus assigned interactive remote acceptance
-(milestone 6) to [t381](#t381). Close t364 after software qualification
-and the [grouped hardware visit](#grouped-hardware-checklist) pass.
-Keep the automation exit and scripted remote regressions in t364.
-The first four milestones enable routine disposable development.
+On 2026-12-24 niltempus separated the software exit from release
+acceptance. The t364 exit covers disposable development, local consent
+and revocation, scripted remote regressions and the guest seat checks.
+[t387](#t387) owns the outstanding physical parts of steps 5 and 7.
+[t381](#t381) owns interactive remote acceptance in step 6.
 Leave interactive remote access disabled until t381 passes.
+Software completion gives no installation or promotion approval.
 
 The [release candidate on crunch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#release-candidate-on-crunch-2026-12-22)
 qualifies steps 1–4 for disposable development on the supported targets.
@@ -744,8 +745,10 @@ authorized the forced switch. The earlier activity
 failures remain unexplained. The [repaint candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#locked-frame-repaint-on-crunch-2026-12-24)
 at `dea4c444b` passed the workspace gate, guest suites, installed-kit
 regressions, relay, contracts, 116 matrix cases and four pinned checks.
-Keep steps 5 and 7 open for the [grouped hardware visit](#grouped-hardware-checklist).
-Installation and the visit each need separate approval.
+The [window trial](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#window-trial-on-crunch-2026-12-24)
+at `e9b3109a0` passed the workspace gate and both guest topologies.
+Keep that evidence tied to the one-projection trial. Hardware
+acceptance remains open under [t387](#t387).
 
 The [private login](../../sophia-operator-security.md#private-remote-login)
 and its [guest checks](../../validation.md#private-remote-login-in-qemu)
@@ -897,6 +900,15 @@ takeover in isolation before scheduling the physical privacy check.
 
 #### Remaining release acceptance
 
+##### t387
+
+The owner stopped the special tty8 visits on 2026-12-24. Collect these
+observations together at release. Use ordinary sessions for the claims
+they can exercise. The ordinary login refuses the disposable window
+grant. Held input, lock cleanup and hotplug during that grant require an
+admitted release path before they can be observed. Leave those checks
+open while the path is missing. Never supply owner approval by automation.
+
 An agent may close a hardware check with captured results from the real
 machine when they demonstrate the required behavior. Injected events
 only establish software behavior. Group physical keyboard, pointer,
@@ -946,13 +958,11 @@ cannot grant that authority. Keep the ordinary login running during
 development. The failed read-only comparison is separate. Its corrected
 observer has only passed offline checks.
 
-**Status on December 24.** The [first consented entry](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-window-consent-on-crunch-2026-12-24)
-at `8fc274907` passed the modeled refusal checks and workspace gate.
-Its one guest attempt stopped before enrollment in step 3. Identify
-the failing startup stage before another attempt. This is the next
-critical-path item. Keep installation and the grouped visit on hold.
-When the grant is proved, describe the visit and duration and ask for
-a fresh go at that time.
+**Status on December 24.** The [four starts](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#window-trial-on-crunch-2026-12-24)
+established one grant with physical owner approval. None demonstrated
+interruption. Leave the trial stopped. Retain the requirements below
+for an admitted release path. Any disruptive use needs separate consent
+at the time.
 
 1. **Prove the boundary first.** In an isolated test, require the
    ordinary login, a missing local approval and a second window to

@@ -47,13 +47,46 @@ The [managed VT switch](#remote-access-and-vt-return-2026-12-23)
 restored the locked guest. A forced switch interrupted the login.
 The [repaint candidate](#locked-frame-repaint-on-crunch-2026-12-24)
 at `dea4c444b` passed software qualification. It remains uninstalled.
-Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
-open. The [one-use window trial](#disposable-window-consent-on-crunch-2026-12-24)
-at `8fc274907` passed the workspace gate but stopped before enrollment
-in its only guest run. Locate the startup failure before requesting
-the [grouped hardware visit](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#grouped-hardware-checklist).
-[t381](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t381)
+The [window trial](#window-trial-on-crunch-2026-12-24) reached a grant
+once on crunch. None of the four starts proved interruption. The owner
+stopped the special tty8 visits. [t387](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t387)
+owns the remaining release checks. [t381](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t381)
 owns real remote verification, physical privacy and recovery.
+
+## Window trial on crunch, 2026-12-24
+
+The [first guest failure](#disposable-window-consent-on-crunch-2026-12-24)
+came from packaging. Without `native-session`, the CLI lacked
+`session input-guard`. The guard could not arm after PAM. The fix in
+`3a628a084` enabled that feature. At `4a7b16228` both the single-head
+and two-connected-head guest suites passed with one projection enabled.
+The installer at `37bf6cbda` packaged this trial separately from the
+ordinary login.
+
+The owner installed the trial on crunch with DP-2 enabled and HDMI-A-2
+disabled across two GPUs. The guard armed. These are the four spent starts,
+in order, from signed bundles under `~/.local/state/t331`.
+
+| Start | Revision | Result | Evidence directory |
+| --- | --- | --- | --- |
+| 1 | `37bf6cbda` | The owner approved twice with F12. The witness held a key and saw release 2.04 s later. There was no pointer movement. Expiry fits the timing but the observer could not identify the reason. | `t364-hardware-window.wUQytphP` |
+| 2 | `37bf6cbda` | Enrollment was the last review marker. No grant. | `t364-hardware-window.wUQytphP` |
+| 3 | `37bf6cbda` with a one-off external launcher | The virtual keyboard attempt ended before the witness appeared. No input, approval or grant. The launcher was abandoned. The cause was unobserved. | `t364-agent-consent-refused.SnSXZFFq` |
+| 4 | `e9b3109a0` | After the owner replaced the package, enrollment was again the last review marker. The witness became invalid after 7.3 s. No grant or pointer motion. The reason was unobserved. | `t364-hardware-untimed.hluV2NKs` |
+
+For the fourth start the trial allowed 90 seconds overall, retaining the
+30-second review and two-second pending-input limits. It distinguished
+interruption, lock and expiry after admission. Both guest suites passed
+seven cases each on `5cf482a10`. Its workspace gate failed the broker wake
+test (`t364-consent-untimed.820GBnFn`). With the broker test correction,
+`e9b3109a0` passed both suites and the workspace gate
+(`t364-consent-untimed2.jo6QZrZA`). The signed manifests for these two
+runs and all four starts verified. Integration is `545f7ae3b`.
+
+The trial was stopped with unfinished state. Leave the entries spent.
+These observations establish neither local interruption nor lock cleanup
+on hardware. They do not qualify two active outputs. No personal release
+was promoted.
 
 ## Disposable window consent on crunch, 2026-12-24
 
