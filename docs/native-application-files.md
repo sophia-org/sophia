@@ -43,14 +43,14 @@ reused. `Treaddir` on `windows/` lists only this application's live
 windows. An unknown name answers `ENOENT`. A second open of any file
 while the first is held answers `EBUSY`.
 
-**Proposed, pending decision:** no negotiation. The file name carries
+niltempus chose this on 2026-12-24: no negotiation. The file name carries
 the contract version, as the trials do. A Session that serves several
 versions exports several files, and an application opens the one it
 speaks. A version Session does not serve is a file that does not
 exist. Reserved header flags must be zero, and a record that sets one
 is refused. The version names this contract, never a build: iceoryx2
 compares its crate version for equality, so a patch release breaks its
-peers. The shell's revision and capability bits are the alternative.
+peers.
 
 ## Records
 
@@ -255,7 +255,7 @@ satisfied.
 Session bounds unread Outcome and Released records per window. An
 Offer that would exceed the bound answers `EAGAIN` and admits nothing.
 
-**Proposed, pending decision:** the bound is the number of sources
+niltempus chose this on 2026-12-24: the bound is the number of sources
 admitted for the window, and is not a separate setting. A source cannot
 be offered again until its Released is read, and its Outcome comes
 first in the same stream. So a window with N sources never has more
@@ -423,13 +423,12 @@ has the sources.
 2. Whether the frontend carries owned bytes or an accepted-buffer
    reference, and how the image channel authenticates the application
    grant.
-3. The bound on unread outcomes under newest-frame-wins pacing. A
-   proposal ties it to the source count.
+3. The number of sources a window is admitted with. It fixes the bound
+   on unread outcomes.
 4. Modifier bits beyond the text trial's five.
 5. Deadline and bounds for transitions, and whether an events read may
    return several records.
-6. Authentication at attach, and version negotiation. A proposal uses
-   the file name with no negotiation.
+6. Authentication at attach.
 7. Window limit, and how often a label may change.
 8. How RequestSize and the label reach Engine. Neither has a verified
    authority record. Both need checking through policy and metadata
