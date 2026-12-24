@@ -48,7 +48,8 @@ limitation; it does not claim the physical matrix was executed.
   Use a release containing both `de56bd5fc` and `075e7aed3` for the
   installed check and exercise the other output and scale as well.
   The [held-press checks](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#holding-a-tab-press-across-replacement-on-2026-12-24)
-  covered a sibling title change and shell replacement on frame-tree.
+covered shell replacement and title changes on both the pressed tab
+and its sibling on frame-tree.
   The [fullscreen guests](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#fullscreen-tab-routing-on-2026-12-24)
   showed application clicks during fullscreen and tab clicks after
   restoration in all four layouts. Check the pixels on the release.

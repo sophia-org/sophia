@@ -336,6 +336,19 @@ keeps all three attempts. Manifest prefix `b213ca432d3c`. Run
 mutations. These runs did not test a title change on the pressed member,
 physical input, nested groups, fullscreen or floating occlusion.
 
+A separate run changed the title of Right itself while its tab was
+pressed. Both outputs presented. The broker committed a third redacted
+descriptor for Right between press and release. Left still received
+Enter after release. A fresh click at the same point moved focus to
+Right. The terminal acknowledgements were Right, Left, Left, Left,
+Right. Both the driver and the guest exited zero.
+
+The signed Crunch bundle `~/.local/state/t331/t018-member.mTs10MO6`
+uses the same `075e7aed3` binary and virtual input. Manifest prefix
+`f3737e7a4901`. Run `python3 -IB verify.py` for the order checks
+and 12 rejected mutations. This adds only the pressed-member case
+on frame-tree in the guest.
+
 ### Fullscreen tab routing on 2026-12-24
 
 Five two-output guests used the [pointer test](#tab-clicks-through-narthex-on-2026-12-24)
