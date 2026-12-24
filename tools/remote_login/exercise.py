@@ -266,7 +266,7 @@ def seat_check():
         time.sleep(.5)
         screen("released")
         expect("logout " + case)
-    for case in ("startup", "emergency"):
+    for case in ("startup", "emergency", "short"):
         expect("account " + case)
         for key in [*FIXTURE, "ret"]:
             press(key)
@@ -274,6 +274,10 @@ def seat_check():
             expect("enroll")
             screen("review")
             press("ctrl", "alt", "backspace")
+        if case == "short":
+            expect("enroll")
+            screen("review")
+            press("f12", duration=.3)
         expect("restored " + case, 6)
 
 

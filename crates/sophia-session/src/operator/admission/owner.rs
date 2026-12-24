@@ -388,6 +388,10 @@ impl AuthenticatedSeat {
             #[cfg(feature = "operator-trial")]
             if self.holder.is_some() {
                 self.trial_cut = Some(AssistantStage::InputInterrupted);
+            } else if self.reviewing_locally() {
+                // A refused gesture has already named itself in review_key.
+                self.trial_review
+                    .get_or_insert(AssistantStage::InputInterrupted);
             }
             self.report_assistant(AssistantStage::InputInterrupted);
         }
@@ -431,12 +435,19 @@ impl AuthenticatedSeat {
         let Some(reply) = self.pending.as_mut().and_then(|p| p.reply.as_mut()) else {
             return false;
         };
-        u32::try_from(time_msec).is_ok_and(|at| {
-            reply
-                .gesture
-                .advance(device, pressed, at, monotonic_ms())
-                .is_ok()
-        })
+        let result = u32::try_from(time_msec)
+            .map_err(|_| AssistantStage::HoldStale)
+            .and_then(|at| reply.gesture.advance(device, pressed, at, monotonic_ms()));
+        #[cfg(feature = "operator-trial")]
+        if let Err(stage) = &result {
+            self.trial_review = Some(match stage {
+                AssistantStage::HoldTooShort => AssistantStage::HoldTooShort,
+                AssistantStage::HoldTooLong => AssistantStage::HoldTooLong,
+                AssistantStage::HoldStale => AssistantStage::HoldStale,
+                _ => AssistantStage::InputInterrupted,
+            });
+        }
+        result.is_ok()
     }
 
     /// Dispatch an external challenge or advance the local signer exchange.

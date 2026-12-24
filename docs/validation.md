@@ -747,7 +747,12 @@ present in the state directory: `login` when PAM did not finish,
 after its checks, `session` once Session sent its key, then the
 approval stages. When the grant ends the supervisor records which line
 Session sent as `saw-interrupted`, `saw-locked` or `saw-expired`, before
-checking that it is the expected one. An expiry can therefore never be
+checking that it is the expected one. When a review ends without
+approval the supervisor records Session's own reason as `why-hold-too-short`,
+`why-hold-too-long`, `why-hold-stale`, `why-input-interrupted` or
+`why-expired`. A `short` case holds F12 for 0.3 seconds and requires
+the first of these. Marks are kept for the whole start, so `after-MARK`
+names the last stage really reached. An expiry can therefore never be
 read as an interruption. The run may last 90 seconds and each approval
 keeps the ordinary 30 seconds, so a person can give both F12 holds. The
 pending record still ends two seconds after the hold. No error text leaves the guest. Virtual devices cannot qualify physical input,

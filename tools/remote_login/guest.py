@@ -419,7 +419,7 @@ def seat_check():
     # The profile, never a missing connector, must be what leaves one head.
     assert heads == (["Virtual-1", "Virtual-2"] if "sophia.heads=1" in flags else ["Virtual-1"]), heads
     for case in ("key-motion", "drag-motion", "key-lock", "drag-lock", "key-expire",
-                 "startup", "emergency"):
+                 "startup", "emergency", "short"):
         STATE.mkdir()
         os.chdir(STATE)
         Path("account").write_text("fixture\n")
@@ -427,11 +427,11 @@ def seat_check():
         # Missing case refuses startup after PAM. The emergency case stops at review.
         before = tty_modes()
         if case != "startup":
-            Path("case").write_text("key-motion" if case == "emergency" else case)
+            Path("case").write_text("key-motion" if case in ("emergency", "short") else case)
         pid = start()
         print("remote_test=account", case)
-        if case in ("startup", "emergency"):
-            if case == "emergency":
+        if case in ("startup", "emergency", "short"):
+            if case != "startup":
                 deadline = time.monotonic() + 12
                 while not Path("enroll").exists():
                     assert time.monotonic() < deadline
@@ -441,6 +441,8 @@ def seat_check():
             assert tty_modes() == before
             assert Path("started").exists() and Path("unfinished").exists()
             assert not Path("admit").exists() and not Path("active").exists()
+            # A hold under one second is refused and Session names the reason.
+            assert [e.name for e in Path(".").glob("why-*")] == ["why-hold-too-short"] or case != "short"
             start(enabled=False, unfinished=True)
             STATE.rename(BASE / case)
             print("remote_test=restored", case)
@@ -451,13 +453,13 @@ def seat_check():
             while not Path(stage).exists():
                 if os.waitpid(pid, os.WNOHANG)[0]:
                     # Fixed names only. `unfinished` follows PAM and `started` the armed guard.
+                    # Marks are kept, so this is the last stage really reached.
                     reached = [name for name in ("unfinished", "started", "supervisor", "session",
-                                                 "enroll", "admit", "pending") if Path(name).exists()]
+                                                 "enroll", "admit", "active", "pending") if Path(name).exists()]
                     print("remote_test=stopped-before-" + stage, "after-" + (reached[-1] if reached else "login"))
                     raise RuntimeError("test seat stopped")
                 assert time.monotonic() < deadline, stage
                 time.sleep(.005)
-            Path(stage).unlink()
             if stage == "pending" and cause == "lock":
                 continue
             if stage in ("enroll", "admit"):

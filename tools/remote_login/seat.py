@@ -46,6 +46,12 @@ try:
         fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
         for index, (stage, reply) in enumerate([("enroll", b"E"), ("admit", b"A"), ("active", b"V")]):
             line = stream.readline(8192)
+            if line.startswith(b"review "):
+                # Session's own name for why this review ended without approval.
+                why = line[7:].strip().decode("ascii", "replace")
+                assert why in ("hold-too-short", "hold-too-long", "hold-stale", "input-interrupted", "expired")
+                Path("why-" + why).touch(exist_ok=False)
+                raise SystemExit(1)
             frame = json.loads(line.decode("utf-8"))
             assert frame["stage"] == stage and frame["principal"] == {"agent": 42}
             assert frame["source"] == dict(principal=42, namespace=2, audience=42)
