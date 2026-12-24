@@ -699,11 +699,12 @@ The [private trial evidence](../investigations/azjz85bz-private-operator-command
 
 ### Critical path to agentic development and release
 
-Keep one critical-path task in [the ledger](../../../todo.md).
-Use these seven milestones to qualify the existing delivery and exit
-requirements below. The first four enable routine development in
-disposable desktops. Personal and remote access stay disabled until
-their own checks pass.
+On 2026-12-24 niltempus assigned interactive remote acceptance
+(milestone 6) to [t381](#t381). Close t364 after software qualification
+and the [grouped hardware visit](#grouped-hardware-checklist) pass.
+Keep the automation exit and scripted remote regressions in t364.
+The first four milestones enable routine disposable development.
+Leave interactive remote access disabled until t381 passes.
 
 The [release candidate on crunch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#release-candidate-on-crunch-2026-12-22)
 qualifies steps 1–4 for disposable development on the supported targets.
@@ -742,7 +743,7 @@ and managed VT return. The activity line disappeared before the host
 authorized the forced switch. Establish whether access ended early
 or the indicator disappeared during live access. Keep the matrix on
 hold and the candidate out of the installed desktop.
-Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
+Keep steps 5 and 7 open for the [remaining seat observations](#remaining-release-acceptance).
 The [private login](../../sophia-operator-security.md#private-remote-login)
 and its [guest checks](../../validation.md#private-remote-login-in-qemu)
 cover the dedicated terminal prompt with guest answers, a frames-only
@@ -790,8 +791,8 @@ privacy checks and recovery on the release hardware.
    Pause, lock, cleanup of held input and cancellation of pending work.
    Verify hotplug, mirrors, multi-output input, suspend, resume and
    Session replacement without disclosure, stale authority or replay.
-6. **Remote operation.** Require fresh human verification, locked
-   physical outputs and an offscreen view. Check dependent agents,
+6. **Remote operation.** [t381](#t381) requires fresh human verification,
+   locked physical outputs and an offscreen view. Check dependent agents,
    disconnect, expiry, relock and local takeover.
 7. **Release acceptance.** Run the [admission matrix](../../sophia-operator-security.md#acceptance-checks)
    and automation exit below on one release candidate with vendor
@@ -951,13 +952,9 @@ physical actions and observations unavailable over 9P.
 
 ##### Separate remote acceptance
 
-Qualify step 6 separately once an administrator has approved the login
-and verification policy. Start with one logical output at the origin
-and CPU-backed windows from the primary confined X group, all in the
-current layout. Leave no windows hidden on other workspaces. Verify
-the locked physical heads and offscreen-only work by the dependent
-agent. Test local takeover, disconnect, expiry and revocation. Keep
-remote control disabled until physical privacy and recovery are proven.
+[t381](#t381) owns the administrator decision, real remote login and
+physical privacy checks. They need separate approval and do not block
+the personal desktop visit.
 
 ### Delivery order
 
@@ -992,13 +989,7 @@ remote control disabled until physical privacy and recovery are proven.
    discard queued effects on takeover. A stop remains in effect until
    explicit reauthorization. Exercise this with a slow stream and a drag
    in progress. Require no microphone or speech implementation in Sophia.
-5. Qualify remote-only access last. A preauthorized human must authenticate
-   afresh with Factotum through PAM or a user-verified hardware credential.
-   Bind the verdict to the connection, attempt and lock epoch. Keep all
-   physical heads covered and physical input on the lock and takeover paths.
-   Present ordinary applications separately offscreen. An explicitly enabled
-   agent depends on that human connection. Loss, expiry or revocation of the
-   holder relocks. Local authentication ends all remote authority first.
+5. Qualify interactive remote access under [t381](#t381).
 
 Keep each stage disabled by default until its checks pass. Exercise reconnect,
 hotplug, suspend, slow readers, authorization loss and trusted takeover on a
@@ -1053,6 +1044,36 @@ XTEST admission. Run the t320 controls for bounded queues, stale targets,
 timeouts and revocation. Revoke or lock during a held key and a drag. Clear
 the holds, refuse pending input and show that unlock, target replacement
 and reconnect cannot replay it or restore a grant.
+
+## t381
+
+### Interactive remote acceptance
+
+This successor owns milestone 6 from [t364](#t364). Keep the private
+entry disabled. Scripted guest answers establish software behavior only.
+Obtain fresh approval for a disposable physical visit and agree on
+a recovery and rollback procedure before testing.
+
+Qualify step 6 separately once an administrator has approved the login
+and verification policy. Start with one logical output at the origin
+and CPU-backed windows from the primary confined X group, all in the
+current layout. Leave no windows hidden on other workspaces. Verify
+the locked physical heads and offscreen-only work by the dependent
+agent. Test local takeover, disconnect, expiry and revocation. Keep
+remote control disabled until physical privacy and recovery are proven.
+
+A preauthorized human must authenticate afresh through Factotum
+afresh with Factotum through PAM or a user-verified hardware credential.
+Bind the verdict to the connection, attempt and lock epoch. Keep all
+physical heads covered and physical input on the lock and takeover paths.
+Present ordinary applications separately offscreen. An explicitly enabled
+agent depends on that human connection. Loss, expiry or revocation of the
+holder relocks. Local authentication ends all remote authority first.
+
+Record the approved scope, release revision and redacted outcomes
+against the [acceptance checks](../../sophia-operator-security.md#acceptance-checks).
+Require visible recovery after output changes and fresh verification
+on reconnect. A pass does not authorize installation or activation.
 
 ## t324
 

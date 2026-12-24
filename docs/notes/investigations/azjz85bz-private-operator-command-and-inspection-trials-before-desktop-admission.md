@@ -52,7 +52,8 @@ VT switch was authorized. Keep that failure open and the matrix on
 hold. Leave the candidate uninstalled.
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
-and an approved remote entry with real human verification.
+and software qualification. [t381](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t381)
+owns real remote verification, physical privacy and recovery.
 
 ## X11 retention on crunch, 2026-12-23
 
