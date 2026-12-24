@@ -1066,6 +1066,25 @@ fn motion_is_released_on_the_clock_when_no_repaint_is_requested() {
     );
 }
 
+/// The owner's wait is capped by the hold timestamp (t389), so a timestamp
+/// with nothing buffered behind it must end at the ordinary due flush.
+#[test]
+fn a_stale_motion_hold_is_cleared_by_the_due_flush() {
+    let mut coalescer = sophia_engine::RoutedInputCoalescer::new();
+    let mut held_since = Some(std::time::Instant::now());
+    let (report, delivered) = route_pointer_batch_paced(
+        Vec::new(),
+        &mut coalescer,
+        false,
+        &mut held_since,
+        std::time::Duration::ZERO,
+        &mut 1,
+    );
+    assert_eq!(report.pointer_routed, 0);
+    assert!(delivered.is_empty());
+    assert!(held_since.is_none());
+}
+
 /// An XTEST pointer event resolves to the surface under it, not to the focus.
 /// The authority's plan targets the focused window; left there, a synthetic
 /// pointer could only ever land in that window -- with no window manager, the

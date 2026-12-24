@@ -49,7 +49,7 @@ const NAMES: [&str; 19] = [
     "shell_authentication",
 ];
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct WaitPlan {
     pub timeout: Duration,
     pub reason: WaitReason,

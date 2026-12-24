@@ -3,7 +3,6 @@
 OwnerHeldWork {
     input: key_repeat.active_seats() != 0
         || client_keys.pending_len() != 0
-        || routed_input_motion_held_since.is_some()
         || keyboard_focus_handoff.target().is_some()
         || pointer_focus_handoff.target().is_some()
         || pending_lease_input.holds_input()

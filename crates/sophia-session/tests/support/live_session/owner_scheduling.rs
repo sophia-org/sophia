@@ -45,7 +45,7 @@ fn wait_attribution_preserves_all_existing_owner_budgets() {
         };
         let (physical, proof, cursor, control) = (flag(7), flag(8), flag(9), flag(10));
         assert_eq!(
-            authority_wait_plan(physical, proof, held, cursor, control).timeout,
+            authority_wait_plan(physical, proof, held, None, cursor, control).timeout,
             authority_wait_timeout(
                 owner_input_work_pending(physical, proof, held),
                 cursor,
@@ -74,6 +74,80 @@ fn held_owner_work_selects_the_low_latency_owner_wait_budget() {
         authority_wait_timeout(false, false, false),
         Duration::from_millis(25)
     );
+}
+
+fn motion_plan(
+    physical: bool,
+    proof: bool,
+    held: OwnerHeldWork,
+    until_due: Option<Duration>,
+) -> crate::live_session::owner_wake::WaitPlan {
+    authority_wait_plan(physical, proof, held, until_due, false, false)
+}
+
+#[test]
+fn held_motion_waits_for_its_frame_deadline_and_never_for_zero() {
+    use crate::live_session::owner_wake::WaitReason as R;
+    let ms = Duration::from_millis;
+    let idle = OwnerHeldWork::default();
+
+    // A lone held motion with no later event: one wait to its deadline.
+    let lone = motion_plan(true, false, idle, Some(ms(13)));
+    assert_eq!((lone.timeout, lone.reason), (ms(13), R::Input));
+
+    // Overdue, as when routing is suppressed and cannot deliver it: the
+    // 1 ms budget it had before, never a zero-length wait.
+    for overdue in [Duration::ZERO, Duration::from_micros(200)] {
+        let plan = motion_plan(true, false, idle, Some(overdue));
+        assert_eq!((plan.timeout, plan.reason), (ms(1), R::Input));
+    }
+
+    // No motion held: nothing changes.
+    let none = motion_plan(true, false, idle, None);
+    assert_eq!((none.timeout, none.reason), (ms(25), R::Maintenance));
+
+    // A deadline beyond the maintenance wait does not lengthen it.
+    assert_eq!(motion_plan(true, false, idle, Some(ms(40))).timeout, ms(25));
+}
+
+#[test]
+fn held_motion_composes_with_other_holders_and_earlier_deadlines() {
+    use crate::live_session::owner_wake::WaitReason as R;
+    let ms = Duration::from_millis;
+    let idle = OwnerHeldWork::default();
+
+    // Another input holder, with no deadline of its own, keeps 1 ms.
+    let mixed = motion_plan(true, false, OwnerHeldWork { input: true, ..idle }, Some(ms(13)));
+    assert_eq!((mixed.timeout, mixed.reason), (ms(1), R::Input));
+    let receipts = motion_plan(true, false, OwnerHeldWork { input_receipts: true, ..idle }, Some(ms(13)));
+    assert_eq!((receipts.timeout, receipts.reason), (ms(1), R::InputReceipts));
+
+    // Proof sessions keep polling.
+    let proof = motion_plan(true, true, idle, Some(ms(13)));
+    assert_eq!((proof.timeout, proof.reason), (ms(1), R::Proof));
+
+    // A seat without a poller gains no polling: counted pending, not capped.
+    let no_poller = motion_plan(false, false, idle, Some(Duration::ZERO));
+    assert_eq!((no_poller.timeout, no_poller.reason), (ms(25), R::Maintenance));
+    // Same wait and reason as with no motion; only the pending set differs.
+    assert_ne!(
+        no_poller,
+        authority_wait_plan(false, false, idle, None, false, false),
+        "held motion is still counted as pending input",
+    );
+
+    // An overdue motion beside receipts keeps the Input attribution.
+    let both = motion_plan(true, false, OwnerHeldWork { input_receipts: true, ..idle }, Some(Duration::ZERO));
+    assert_eq!((both.timeout, both.reason), (ms(1), R::Input));
+
+    // An earlier independent deadline (a due repaint, say) wins; a later
+    // one leaves the motion deadline in charge.
+    let mut early_repaint = motion_plan(true, false, idle, Some(ms(13)));
+    early_repaint.cap(ms(4), R::FrameDeadline);
+    assert_eq!((early_repaint.timeout, early_repaint.reason), (ms(4), R::FrameDeadline));
+    let mut late_repaint = motion_plan(true, false, idle, Some(ms(5)));
+    late_repaint.cap(ms(9), R::FrameDeadline);
+    assert_eq!((late_repaint.timeout, late_repaint.reason), (ms(5), R::Input));
 }
 
 #[test]

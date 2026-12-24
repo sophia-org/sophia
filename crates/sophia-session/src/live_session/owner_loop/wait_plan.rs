@@ -49,11 +49,25 @@ fn authority_wait_plan(
     physical_input: bool,
     proof_session: bool,
     held: OwnerHeldWork,
+    motion_until_due: Option<Duration>,
     cursor: bool,
     control: bool,
 ) -> owner_wake::WaitPlan {
     use owner_wake::{WaitPlan, WaitReason as R};
     let mut plan = WaitPlan::new(Duration::from_millis(25), R::Maintenance);
+    // Buffered motion is delivered at a deadline known when it is first held,
+    // so the owner waits for that deadline and does not poll for it (t389).
+    // An overdue deadline keeps the 1 ms budget motion had before and never
+    // gives a zero wait: routing can be suppressed while motion is held, and
+    // nothing delivers it or clears its timestamp until routing runs again.
+    // First, so an overdue motion keeps the Input attribution it always had.
+    if let Some(until_due) = motion_until_due {
+        plan.pending(R::Input);
+        // Without a poller no holder caps the wait; motion does not either.
+        if physical_input {
+            plan.cap(until_due.max(Duration::from_millis(1)), R::Input);
+        }
+    }
     // Record overlapping work independently of the one cap that wins. This
     // order is also the stable tie-break for equal 1 ms caps.
     for (pending, reason) in [
@@ -82,11 +96,12 @@ fn authority_wait_plan(
             plan.cap(Duration::from_millis(1), reason);
         }
     }
-    debug_assert_eq!(
-        plan.timeout,
-        authority_wait_timeout(
-            owner_input_work_pending(physical_input, proof_session, held), cursor, control,
-        ),
+    debug_assert!(
+        motion_until_due.is_some()
+            || plan.timeout
+                == authority_wait_timeout(
+                    owner_input_work_pending(physical_input, proof_session, held), cursor, control,
+                ),
     );
     plan
 }
