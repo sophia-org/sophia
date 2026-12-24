@@ -23,6 +23,19 @@ pub struct DriverScene<'a> {
 }
 
 impl DriverScene<'_> {
+    pub(crate) fn single_head(
+        heads: &[LivePresentedInputProjection],
+    ) -> Option<&LivePresentedInputProjection> {
+        let [head] = heads else { return None };
+        Some(head)
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn only_window(&self, seat: SeatId) -> Option<Target> {
+        let [window] = self.committed else { return None };
+        self.keyboard(seat).filter(|target| target.surface == window.surface)
+    }
+
     /// Only a fully exposed, focused window can share semantic state.
     pub(crate) fn semantic_target(&self, seat: SeatId) -> Option<Target> {
         let h = self.head;

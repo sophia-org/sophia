@@ -254,6 +254,7 @@ pub struct AuthenticatedSeat {
     #[cfg(feature = "operator-trial")]
     pub(crate) trial_cut: Option<AssistantStage>,
     checkpoint: Option<std::fs::File>,
+    local_review: bool,
     owner_keyboard_node: Option<std::fs::File>,
     return_receipt: Option<UnixStream>,
 }
@@ -304,6 +305,7 @@ impl AuthenticatedSeat {
             #[cfg(feature = "operator-trial")]
             trial_cut: None,
             checkpoint: None,
+            local_review: desktop == Desktop::Personal,
             owner_keyboard_node: None,
             return_receipt: None,
         })
@@ -417,8 +419,7 @@ impl AuthenticatedSeat {
         self.observe(lock, catalog.generation);
         if lock.holds_input()
             || self.console.as_mut().is_some_and(|c| {
-                !c.ready_for_attempt()
-                    || (self.grants.desktop == Desktop::Personal && c.keyboards.is_empty())
+                !c.ready_for_attempt() || (self.local_review && c.keyboards.is_empty())
             })
             || self.pending.is_some()
             || self.holder.is_some()

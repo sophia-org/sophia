@@ -23,6 +23,9 @@
 #include <termios.h>
 #include <unistd.h>
 
+#if defined(SOPHIA_WINDOW_TRIAL) && (defined(SOPHIA_REMOTE) || defined(SOPHIA_GREETD) || defined(SOPHIA_DESKTOP))
+#error "The window trial requires the independent local tty login"
+#endif
 #ifdef SOPHIA_REMOTE
 #if defined(SOPHIA_GREETD) || defined(SOPHIA_DESKTOP)
 #error "The remote trial uses the independent tty login only"
@@ -51,7 +54,11 @@ static bool remote_enabled(void) {
 }
 #else
 #define LAUNCHER "sophia-assistant-login"
+#ifdef SOPHIA_WINDOW_TRIAL
+#define TRIAL_NAME "Sophia disposable window input trial"
+#else
 #define TRIAL_NAME "Sophia Assistant trial"
+#endif
 #ifdef SOPHIA_GREETD
 #ifdef SOPHIA_DESKTOP
 #define BASE "/opt/sophia-assistant-desktop"
@@ -61,7 +68,11 @@ static bool remote_enabled(void) {
 #endif
 #define LOGIN_VT 7
 #else
+#ifdef SOPHIA_WINDOW_TRIAL
+#define BASE "/opt/sophia-window-trial"
+#else
 #define BASE "/opt/sophia-assistant-trial"
+#endif
 #define LOGIN_VT 8
 #endif
 #endif
@@ -151,7 +162,7 @@ static pid_t guard(const char *user, uid_t uid, gid_t gid, const char *owner) {
     return -1;
 }
 
-#if defined(SOPHIA_DESKTOP) || defined(SOPHIA_REMOTE)
+#if defined(SOPHIA_DESKTOP) || defined(SOPHIA_REMOTE) || defined(SOPHIA_WINDOW_TRIAL)
 // Exists from an authenticated start until a clean end. While it remains, the
 // entry refuses another start. Only an administrator clears it.
 #define MARKER STATE "/unfinished"
@@ -203,9 +214,18 @@ static bool supervise(int key, const char *user, uid_t uid, gid_t gid) {
     if (!child) {
         if (sigprocmask(SIG_SETMASK, &saved, NULL) || setpgid(0, 0) || dup2(key, 0) < 0 ||
             close_range(3, ~0U, 0)) _exit(1);
-        char *args[] = {LAUNCHER, first >= 0 ? "--create" : RESUME, parent, NULL};
         char *env[] = {NULL};
+#ifdef SOPHIA_WINDOW_TRIAL
+        // One use. Pass the PAM session and pinned directory, never a device fd.
+        char *session = NULL;
+        if (first < 0 || sd_pid_get_session(0, &session) < 0 || dup2(0, 3) < 0 ||
+            !freopen("/dev/null", "r", stdin)) _exit(1);
+        char *args[] = {"python3", "-ISBu", BASE "/seat.py", parent, session, NULL};
+        execve("/usr/bin/python3", args, env);
+#else
+        char *args[] = {LAUNCHER, first >= 0 ? "--create" : RESUME, parent, NULL};
         execve(BASE "/" LAUNCHER, args, env);
+#endif
         _exit(1);
     }
     bool ok = false;
@@ -256,6 +276,9 @@ static bool login_owner(const char *user, uid_t uid, gid_t gid, int key) {
         if (!remote_enabled() || lstat("transport", &carrier) || !S_ISSOCK(carrier.st_mode) ||
             carrier.st_uid || (carrier.st_mode & 077) || !begin()) goto cleanup;
 #endif
+#ifdef SOPHIA_WINDOW_TRIAL
+        if (!begin()) goto cleanup;
+#endif
         ok = supervise(key, user, uid, gid);
     }
 cleanup:
@@ -280,6 +303,11 @@ int main(int argc, char **argv) {
 #endif
     for (int i = 0; i < 3; i++)
         if (fstat(i, &st) || !S_ISCHR(st.st_mode) || st.st_rdev != makedev(4, LOGIN_VT)) return 1;
+#ifdef SOPHIA_WINDOW_TRIAL
+    if (stat(".", &st) || st.st_uid || (st.st_mode & 077) ||
+        lstat("started", &st) == 0 || errno != ENOENT ||
+        lstat(MARKER, &st) == 0 || errno != ENOENT) return 1;
+#endif
     FILE *file = fopen("account", "re");
     if (!file || fscanf(file, "%127s", user) != 1 || fclose(file)) return 1;
     struct passwd *pw = getpwnam(user);
@@ -319,7 +347,7 @@ int main(int argc, char **argv) {
     if (ioctl(0, KDSETMODE, display)) ok = false;
     if (ioctl(0, KDSKBMODE, mode)) ok = false;
     if (tcsetattr(0, TCSAFLUSH, &tty)) ok = false;
-#if defined(SOPHIA_DESKTOP) || defined(SOPHIA_REMOTE)
+#if defined(SOPHIA_DESKTOP) || defined(SOPHIA_REMOTE) || defined(SOPHIA_WINDOW_TRIAL)
     if (ok && !finish()) ok = false;
 #endif
     fprintf(stderr, "Sophia trial %s.\n", ok ? "ended" : "stopped");

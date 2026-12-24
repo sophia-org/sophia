@@ -1,32 +1,39 @@
-"""Diskless fixture only. Approve one isolated window after local PAM login."""
+"""Check the scope after PAM. Session separately requires both local gestures."""
 import base64
 import hashlib
 import json
 import os
 from pathlib import Path
+import pwd
 import socket
 import subprocess
 import sys
 import time
 
-base = Path("/opt/sophia-assistant-trial")
-assert os.getuid() == 0 and os.getppid() == int(sys.argv[2])
-assert "sophia.seat_check=1" in Path("/proc/cmdline").read_text().split()
-case = Path("case").read_text()
+if not __debug__:
+    raise SystemExit(1)
+base = Path("/opt/sophia-window-trial")
+assert os.getuid() == 0 and os.getppid() == int(sys.argv[1])
+assert Path.cwd() == base / "state" and sys.argv[2]
+account = pwd.getpwnam(Path("account").read_text().strip())
+assert account.pw_uid and account.pw_gid
+case = Path("case").read_text().strip()
 assert case in ("key-lock", "drag-lock", "key-motion", "drag-motion", "key-expire")
 kind, cause = case.split("-")
-session, = [p.name for p in Path("/run/systemd/sessions").iterdir()
-            if p.is_file() and not p.name.startswith(".") and "UID=1000" in p.read_text().splitlines()]
-env = dict(USER="fixture", LOGNAME="fixture", PATH="/usr/bin", HOME="/home/fixture", LANG="C",
-           XDG_SESSION_TYPE="tty", XDG_RUNTIME_DIR="/run/user/1000", XDG_SESSION_ID=session,
+if cause == "expire":
+    assert "sophia.seat_check=1" in Path("/proc/cmdline").read_text().split()
+env = dict(USER=account.pw_name, LOGNAME=account.pw_name, PATH="/usr/bin", HOME=account.pw_dir, LANG="C",
+           XDG_SESSION_TYPE="tty", XDG_RUNTIME_DIR=f"/run/user/{account.pw_uid}", XDG_SESSION_ID=sys.argv[2],
            XDG_SEAT="seat0", XDG_VTNR="8", LIBSEAT_BACKEND="logind", SOPHIA_TRIAL_ACTIONS="[]",
            SOPHIA_TRIAL_HOLD=kind, SEAT_CAUSE=cause, TRIAL_EXPIRES=str(int(time.time()) + 60),
            SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")
 owner, child = socket.socketpair()
-owner.settimeout(13)
+owner.settimeout(20)
+assert owner.sendmsg([b"K"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, (3).to_bytes(4, sys.byteorder))]) == 1
+os.close(3)
 with child:
-    process = subprocess.Popen([base / "sophia-operator-trial", "seat-check"], stdin=child,
-                               cwd="/home/fixture", user=1000, group=1000, extra_groups=[],
+    process = subprocess.Popen([base / "sophia-operator-trial", "attended-seat"], stdin=child,
+                               cwd=account.pw_dir, user=account.pw_uid, group=account.pw_gid, extra_groups=[],
                                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     with owner, owner.makefile("rb") as stream:
@@ -54,13 +61,14 @@ try:
                 driver=2, driver_namespace=2))
             assert frame["lease"] == (10000 if index else 0)
             owner.sendall(reply + bytes(frame["receipt"]))
+            Path(stage).touch(exist_ok=False)
         assert stream.readline(80) == b"active\n"
         assert stream.readline(80) == b"pending\n"
-        Path("pending").touch()
+        Path("pending").touch(exist_ok=False)
         result = dict(motion=b"interrupted\n", lock=b"locked\n", expire=b"expired\n")
         assert stream.readline(80) == result[cause]
-        Path("expired" if cause == "expire" else "cancelled").touch()
-        assert process.wait(timeout=20) == int(cause == "expire")
+        Path("expired" if cause == "expire" else "cancelled").touch(exist_ok=False)
+        assert process.wait(timeout=24) == int(cause == "expire")
 finally:
     if process.poll() is None:
         process.kill()

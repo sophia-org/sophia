@@ -8,7 +8,7 @@ if let (Some(host), Some(operator)) = (&mut scripting.operator_host, &mut script
         if session_lock.holds_input() || public.reducer.presentation_publication().is_some() {
             return None;
         }
-        let [head] = runtime.input_projections() else { return None };
+        let head = crate::operator::DriverScene::single_head(runtime.input_projections())?;
         Some(crate::operator::DriverScene {
             routes: &layout.client_routes,
             focused: &focus,

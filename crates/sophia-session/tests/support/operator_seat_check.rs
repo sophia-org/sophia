@@ -1,4 +1,4 @@
-//! One confined application on a diskless test login. Only the post-PAM
+//! One confined application on a supervised disposable login. Only the post-PAM
 //! supervisor owns the approval socket. There is no listener or enrollment store.
 use super::*;
 use crate::diagnostics::assistant::Stage;
@@ -6,6 +6,7 @@ use sophia_9p_authority::driver::Outcome;
 
 struct Seat {
     trial: Trial,
+    keyboard: Option<std::fs::File>,
     applied: u64,
     lock: bool,
     requested: bool,
@@ -37,9 +38,10 @@ impl OperatorHost for Seat {
         wake: sophia_wake::Notifier,
         bubblewrap: &std::path::Path,
     ) -> TrialResult<AuthenticatedSeat> {
-        let seat = self
+        let mut seat = self
             .trial
             .connect(launches, namespace, registry, wake, bubblewrap)?;
+        seat.require_trial_review(self.keyboard.take().ok_or("missing pinned keyboard")?)?;
         self.trial.windows.as_mut().ok_or("missing driver")?.single = true;
         Ok(seat)
     }
@@ -89,6 +91,14 @@ impl Seat {
     ) -> TrialResult {
         let t = &mut self.trial;
         let w = t.windows.as_mut().ok_or("missing driver")?;
+        if let Some(target) = w.target()
+            && (seat.needs_notice() || !self.requested)
+        {
+            require(
+                scene.as_ref().and_then(|s| s.only_window(w.service.seat())) == Some(target),
+                "lost exclusive window presentation",
+            )?;
+        }
         if let Some(deadline) = self.deadline {
             require(console_connected(&t.console), "lost supervisor")?;
             if Instant::now() >= deadline {
@@ -147,7 +157,7 @@ impl Seat {
 }
 
 fn serve(events: Receiver<Event>, replies: SyncSender<Reply>) -> TrialResult {
-    let next = || events.recv_timeout(Duration::from_secs(10));
+    let next = || events.recv_timeout(Duration::from_secs(20));
     let Event::Launched(supervisor, mut wire, launch) = next()? else {
         return Err("missing agent".into());
     };
@@ -167,16 +177,19 @@ fn serve(events: Receiver<Event>, replies: SyncSender<Reply>) -> TrialResult {
 }
 
 pub(super) fn run(console: UnixStream) -> TrialResult {
+    let peer = rustix::net::sockopt::socket_peercred(&console)?;
     require(
-        rustix::process::getuid().as_raw() == 1000
+        !rustix::process::getuid().is_root()
             && rustix::process::geteuid() == rustix::process::getuid()
-            && rustix::net::sockopt::socket_peercred(&console)?
-                .uid
-                .is_root()
-            && std::fs::read_to_string("/proc/cmdline")?
-                .split_whitespace()
-                .any(|arg| arg == "sophia.seat_check=1"),
-        "requires a dedicated test boot and supervisor",
+            && peer.uid.is_root()
+            && Some(peer.pid) == rustix::process::getppid(),
+        "requires the login supervisor",
+    )?;
+    let mut tag = [0];
+    let mut rights = sophia_linux_peer::receive_rights(console.as_fd(), &mut tag)?;
+    require(
+        tag == *b"K" && rights.bytes == 1 && rights.count == 1,
+        "missing keyboard handoff",
     )?;
     let applied = match hold::requested().as_str() {
         "key" => 1,
@@ -223,6 +236,7 @@ pub(super) fn run(console: UnixStream) -> TrialResult {
     };
     let host = Seat {
         trial,
+        keyboard: rights.descriptors[0].take().map(std::fs::File::from),
         applied,
         requested: false,
         lock: std::env::var("SEAT_CAUSE")? == "lock",
@@ -234,15 +248,15 @@ pub(super) fn run(console: UnixStream) -> TrialResult {
         "--native-scanout",
         "--input-seat=seat0",
         "--namespace-profile=confined",
-        "--desktop-profile=/opt/sophia-assistant-trial/desktop.kdl",
+        "--desktop-profile=/opt/sophia-window-trial/desktop.kdl",
         "--wm-interface=sophia_wm_v1",
         "--wm-transport=9p2000.L",
-        "--wm-process=/usr/bin/sophia-qemu-generic-wm",
-        "--factotum-agent=/usr/bin/sophia-factotum",
-        "--factotum-pam-helper=/usr/bin/sophia-factotum-pam",
-        "--session-app=witness=/usr/bin/seat-witness",
+        "--wm-process=/opt/sophia-window-trial/wm",
+        "--factotum-agent=/opt/sophia-window-trial/sophia-factotum",
+        "--factotum-pam-helper=/opt/sophia-window-trial/sophia-factotum-pam",
+        "--session-app=witness=/opt/sophia-window-trial/seat-witness",
         "--session-start=witness",
-        "--max-runtime-ms=14000",
+        "--max-runtime-ms=20000",
     ]
     .map(String::from);
     let worker = std::thread::spawn(move || serve(rx, tx).map_err(|e| e.to_string()));
@@ -252,7 +266,7 @@ pub(super) fn run(console: UnixStream) -> TrialResult {
         SessionEntry::Local(Some(Box::new(host))),
         |bubblewrap| {
             LiveMetadataBroker::start_executable(
-                std::path::Path::new("/opt/sophia-assistant-trial/sophia"),
+                std::path::Path::new("/opt/sophia-window-trial/sophia"),
                 bubblewrap,
             )
         },

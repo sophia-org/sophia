@@ -271,6 +271,24 @@ impl Desktop {
     }
 }
 
+#[cfg(feature = "operator-trial")]
+#[test]
+fn attended_window_input_requires_one_projection_and_one_committed_window() {
+    let mut d = Desktop::new(4);
+    assert!(DriverScene::single_head(&[]).is_none());
+    let mut heads = [d.head.clone(), d.head.clone()];
+    assert!(DriverScene::single_head(&heads).is_none());
+    heads[1].output = sophia_protocol::OutputId::from_raw(42);
+    assert!(DriverScene::single_head(&heads).is_none());
+    assert!(DriverScene::single_head(&heads[..1]).is_some());
+    assert!(d.scene().only_window(SEAT).is_none());
+    d.committed.truncate(1);
+    d.head.layers.truncate(1);
+    assert_eq!(d.scene().only_window(SEAT), Some(d.target));
+    d.head.frame_completed = false;
+    assert!(d.scene().only_window(SEAT).is_none());
+}
+
 #[test]
 fn same_namespace_is_insufficient_for_pointer_and_keyboard_delivery() {
     let mut d = Desktop::new(4);

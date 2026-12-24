@@ -262,6 +262,7 @@ impl OperatorHost for Trial {
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
         let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?
             .bubblewrap_path(bubblewrap);
+        let seat_trial = self.handoff.is_none();
         for peer in [
             "command-peer",
             "observe-peer",
@@ -275,11 +276,11 @@ impl OperatorHost for Trial {
             "launch-peer",
         ] {
             let path = format!("/build/{peer}");
-            if std::path::Path::new(&path).is_file() {
+            if !seat_trial && std::path::Path::new(&path).is_file() {
                 domain = domain.path(ProtectionPath::read_only_at(path, format!("/{peer}")))?;
             }
         }
-        let relay = std::path::Path::new("/build/ssh-relay").is_file();
+        let relay = !seat_trial && std::path::Path::new("/build/ssh-relay").is_file();
         if relay {
             domain = domain
                 .path(ProtectionPath::read_only_at(
@@ -288,14 +289,19 @@ impl OperatorHost for Trial {
                 ))?
                 .path(ProtectionPath::read_only_at("/probe/passwd", "/etc/passwd"))?;
         }
-        if !self.bridge.is_empty() && self.clients.is_none() {
+        if !seat_trial && !self.bridge.is_empty() && self.clients.is_none() {
             domain = domain.path(ProtectionPath::read_only_at("/build/intent", "/intent"))?;
         }
-        let pair = std::env::var("SOPHIA_TRIAL_TWO_AGENTS").as_deref() == Ok("1");
-        let spec = ProcessLaunchSpec::new("/build/operator-agent")
+        let pair = !seat_trial && std::env::var("SOPHIA_TRIAL_TWO_AGENTS").as_deref() == Ok("1");
+        let agent = if seat_trial {
+            "/opt/sophia-window-trial/operator-agent"
+        } else {
+            "/build/operator-agent"
+        };
+        let spec = ProcessLaunchSpec::new(agent)
             .env(
                 "TRIAL_AGENT",
-                if self.handoff.is_none() {
+                if seat_trial {
                     "seat-check"
                 } else if pair {
                     "reader"
@@ -870,7 +876,7 @@ pub fn run_operator_trial() -> TrialResult {
     let map = std::fs::read_to_string("/proc/self/uid_map")?;
     let ids: Vec<_> = map.split_whitespace().collect();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if matches!(args.as_slice(), [verb] if verb == "seat-check") {
+    if matches!(args.as_slice(), [verb] if verb == "attended-seat") {
         return seat_check::run(private_input()?);
     }
     let cwd = if matches!(args.as_slice(), [verb] if verb == "signer") {

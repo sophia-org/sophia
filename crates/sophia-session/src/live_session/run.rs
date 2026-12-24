@@ -254,17 +254,17 @@ fn run_session(
         &owner_wake.notifier(),
     )?;
     if let Some(operator) = scripting.operator.as_mut()
-        && !operator.is_disposable()
+        && operator.requires_local_review()
     {
         let Some(SessionPhysicalInput::Threaded(poller)) = physical_input.as_ref() else {
-            return Err("personal operator review requires native input".into());
+            return Err("operator review requires native input".into());
         };
         operator.select_owner_keyboard(
             device_map.seat,
             config.native_scanout,
             &poller.device_inventory(),
             |node| poller.owner_keyboards(node),
-        ).map_err(|_| "personal operator review requires a trusted display and keyboard")?;
+        ).map_err(|_| "operator review requires a trusted display and keyboard")?;
     }
     #[cfg(feature = "remote-login")]
     if let Some(owner) = &mut scripting.remote {

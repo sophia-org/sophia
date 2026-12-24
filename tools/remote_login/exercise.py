@@ -195,6 +195,8 @@ def screen(want, previous=None):
             window = [pixels.count(c) for c in WINDOW]
             if want in ("active", "covered"):
                 ready = locked(pixels) == (want == "active")
+            elif want in ("key-held", "drag-held"):
+                ready = 20000 < red < 100000 and window[1 if want == "key-held" else 3] > 100000
             elif want == "review":
                 ready = red > 100000 and pixels != previous
             else:
@@ -233,6 +235,11 @@ def seat_check():
         expect("account " + case)
         for key in [*FIXTURE, "ret"]:
             press(key)
+        first = None
+        for stage in ("enroll", "admit"):
+            expect(stage)
+            first = screen("review", previous=first)
+            press("f12", duration=1.45)
         if case == "key-expire":
             expect("pending")
             expect("expired", 13)
@@ -240,6 +247,7 @@ def seat_check():
             continue
         if case.endswith("motion"):
             expect("pending")
+            screen(case.split("-")[0] + "-held")
             assert event(.1) is None
             with QmpClient(qmp) as client:
                 client.execute("input-send-event", {"events": [
@@ -258,6 +266,15 @@ def seat_check():
         time.sleep(.5)
         screen("released")
         expect("logout " + case)
+    for case in ("startup", "emergency"):
+        expect("account " + case)
+        for key in [*FIXTURE, "ret"]:
+            press(key)
+        if case == "emergency":
+            expect("enroll")
+            screen("review")
+            press("ctrl", "alt", "backspace")
+        expect("restored " + case, 6)
 
 
 def login(case):

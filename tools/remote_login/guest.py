@@ -80,7 +80,7 @@ def provision(pair, lifetime):
     return pin.hex(), str(expiry), agent_args
 
 
-def start(*, enabled=True):
+def start(*, enabled=True, unfinished=False):
     pid = os.fork()
     if pid == 0:
         os.setsid()
@@ -96,7 +96,7 @@ def start(*, enabled=True):
             done, status = os.waitpid(pid, os.WNOHANG)
             if done:
                 assert not enabled and os.waitstatus_to_exitcode(status) == 1
-                assert not Path("unfinished").exists()
+                assert Path("unfinished").exists() == unfinished
                 return
             if fd is not None and not termios.tcgetattr(fd)[3] & termios.ECHO:
                 return pid
@@ -400,27 +400,61 @@ def login(case, pin, expiry, agent_args):
     print("remote_test=logout", case)
 
 
+def tty_modes():
+    fd = os.open("/dev/tty8", os.O_RDONLY | os.O_NOCTTY)
+    try:
+        # KDGETMODE, KDGKBMODE and terminal settings.
+        return (fcntl.ioctl(fd, 0x4B3B, bytes(4)), fcntl.ioctl(fd, 0x4B44, bytes(4)),
+                termios.tcgetattr(fd))
+    finally:
+        os.close(fd)
+
+
 def seat_check():
     os.umask(0o077)
-    STATE.mkdir()
-    os.chdir(STATE)
-    Path("account").write_text("fixture\n")
     keyboard, = [entry.name for entry in Path("/sys/class/input").glob("event*")
                  if "AT Translated" in (entry / "device/name").read_text()]
-    os.symlink("/dev/input/" + keyboard, "keyboard")
-    for case in ("key-motion", "drag-motion", "key-lock", "drag-lock", "key-expire"):
-        kind, cause = case.split("-")
-        Path("case").write_text(case)
+    for case in ("key-motion", "drag-motion", "key-lock", "drag-lock", "key-expire",
+                 "startup", "emergency"):
+        STATE.mkdir()
+        os.chdir(STATE)
+        Path("account").write_text("fixture\n")
+        os.symlink("/dev/input/" + keyboard, "keyboard")
+        # Missing case refuses startup after PAM. The emergency case stops at review.
+        before = tty_modes()
+        if case != "startup":
+            Path("case").write_text("key-motion" if case == "emergency" else case)
         pid = start()
         print("remote_test=account", case)
-        for stage in ("pending", "expired" if cause == "expire" else "cancelled"):
+        if case in ("startup", "emergency"):
+            if case == "emergency":
+                deadline = time.monotonic() + 12
+                while not Path("enroll").exists():
+                    assert time.monotonic() < deadline
+                    time.sleep(.01)
+                print("remote_test=enroll")
+            assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 1
+            assert tty_modes() == before
+            assert Path("started").exists() and Path("unfinished").exists()
+            assert not Path("admit").exists() and not Path("active").exists()
+            start(enabled=False, unfinished=True)
+            STATE.rename(BASE / case)
+            print("remote_test=restored", case)
+            continue
+        kind, cause = case.split("-")
+        for stage in ("enroll", "admit", "pending", "expired" if cause == "expire" else "cancelled"):
             deadline = time.monotonic() + (2 if stage == "cancelled" else 14)
             while not Path(stage).exists():
-                assert not os.waitpid(pid, os.WNOHANG)[0], "test seat stopped at " + stage
+                if os.waitpid(pid, os.WNOHANG)[0]:
+                    print("remote_test=stopped-before-" + stage)
+                    raise RuntimeError("test seat stopped")
                 assert time.monotonic() < deadline, stage
                 time.sleep(.005)
             Path(stage).unlink()
             if stage == "pending" and cause == "lock":
+                continue
+            if stage in ("enroll", "admit"):
+                print("remote_test=" + stage)
                 continue
             if stage == "expired":
                 print("remote_test=expired")
@@ -431,6 +465,9 @@ def seat_check():
                 time.sleep(.005)
             print("remote_test=" + stage)
         assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0
+        assert tty_modes() == before
+        assert Path("started").exists() and not Path("unfinished").exists()
+        STATE.rename(BASE / case)
         print("remote_test=logout", case)
     print("remote_test=complete")
 
@@ -439,9 +476,9 @@ if __name__ == "__main__":
     assert os.getppid() == 1 and "rdinit=/usr/bin/remote-init" in Path("/proc/cmdline").read_text()
     flags = Path("/proc/cmdline").read_text().split()
     if "sophia.seat_check=1" in flags:
-        BASE = Path("/opt/sophia-assistant-trial")
+        BASE = Path("/opt/sophia-window-trial")
         STATE = BASE / "state"
-        WITNESS = "/usr/bin/seat-witness"
+        WITNESS = str(BASE / "seat-witness")
         seat_check()
         raise SystemExit(0)
     pair = "sophia.pair=1" in flags

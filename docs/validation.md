@@ -720,18 +720,35 @@ account's PAM policy. Supplied-input tests cover pending work separately.
 
 Run `cargo-slot sophia tools/remote_login/check.sh --seat` with the
 same guest dependencies. The diskless image uses the tty8 PAM manager
-and a test supervisor with one private socket. The test entry requires
-the guest boot flag and a root peer. It approves input for one confined
-window without XTEST or a public control endpoint.
+and the package built by `tools/remote_login/seat-kit.sh`. The manager
+pins the selected keyboard, checks the active local login, arms the
+emergency guard and starts the supervisor. Session checks its root
+parent and receives the pinned sysfs directory on their private socket.
+The supervisor checks the exact enrollment and grant, including the
+signed window and driver. Session also requires a fresh local F12 hold
+and release at each presented review. Only the diskless guest automates
+the gestures, through QMP.
 
-Require both a held key and a held drag to reach the X witness. Leave
-the next record pending. Check the exact grant journal and cause for
-QMP pointer motion and Session lock entry. For each lock case require
-release before typing the guest unlock password. Sample the released
-state twice. The final no-motion case must reach the deadline and fail
-the trial. Expect five guest logouts and one `guest complete` line.
-This uses virtual devices and automatic approval. It cannot qualify
-physical input, human consent or the lock shortcut.
+Require both a held key and a held drag to reach the confined X witness.
+Leave the next record pending. Check the exact grant journal and cause
+for QMP pointer motion and Session lock entry. For each motion case
+observe the held state and activity line together. For each lock case
+require release before typing the guest unlock password. Sample the
+released state twice. The no-motion control must reach the deadline and
+fail the trial. Require five clean logouts, each with fresh state.
+A missing startup case and an emergency chord during review must both
+restore tty8, leave the unfinished marker and block reuse. Expect one
+`guest complete` line. Virtual devices cannot qualify physical input,
+human consent, greeter fallback or the lock shortcut.
+
+To inspect the inert package, run
+`cargo-slot sophia tools/remote_login/seat-kit.sh ABSOLUTE_NEW_DIRECTORY`
+as an ordinary user under a private directory. The package has no state,
+account selection, service or activation step. The separate tty8 trial
+expects root custody under `/opt/sophia-window-trial`, including a private
+state directory with a fixed account, selected keyboard and one case.
+A spent start must never be reset. The ordinary login has no entry to this
+grant. Stop before installation and obtain separate approval for any visit.
 
 ## Session lock in QEMU
 

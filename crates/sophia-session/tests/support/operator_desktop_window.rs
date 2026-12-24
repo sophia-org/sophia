@@ -153,10 +153,7 @@ impl Windows {
     }
 
     pub(super) fn composed(&mut self, heads: &[LivePresentedInputProjection]) {
-        self.frame = match heads {
-            [head] => Some(head.clone()),
-            _ => None,
-        };
+        self.frame = DriverScene::single_head(heads).cloned();
     }
 
     pub(super) fn turn(

@@ -251,7 +251,7 @@ impl AuthenticatedSeat {
                 for command in &policy.commands.commands {
                     lines.push(format!("{COMMAND_PREFIX}{}", command.name));
                 }
-                if s.desktop == Desktop::Personal && self.console.is_some() {
+                if self.local_review && self.console.is_some() {
                     let instruction = match (s.purpose, policy.consent) {
                         (Purpose::Admit, AssistantConsent::AlwaysAllowWhileUnlocked) => {
                             "Standing access can start without F12. For one use hold F12 1-5 s and release. Pause stops."

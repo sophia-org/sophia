@@ -310,6 +310,21 @@ impl AuthenticatedSeat {
         Ok(())
     }
 
+    pub(crate) fn requires_local_review(&self) -> bool {
+        self.local_review
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn require_trial_review(&mut self, node: std::fs::File) -> io::Result<()> {
+        if !self.is_disposable() || self.started || self.console.is_none() || self.local_review {
+            return Err(denied());
+        }
+        super::checkpoint::keyboard_directory(&node)?;
+        self.owner_keyboard_node = Some(node);
+        self.local_review = true;
+        Ok(())
+    }
+
     /// Startup only. Selection requires independent trust from the launcher.
     /// A device's presence in the native inventory cannot establish that trust.
     pub(crate) fn select_owner_keyboard(
@@ -326,6 +341,9 @@ impl AuthenticatedSeat {
             .map(|node| resolve(&node))
             .ok_or_else(denied)?;
         self.bind_owner_keyboards(seat, &selected, inventory)?;
+        if self.is_disposable() {
+            return Ok(());
+        }
         self.announce_owner_startup().inspect_err(|_| {
             for device in selected {
                 self.owner_device_removed(device);
@@ -344,7 +362,7 @@ impl AuthenticatedSeat {
         let console = self.console.as_mut().ok_or_else(denied)?;
         if !seat.is_valid()
             || self.started
-            || self.grants.desktop != Desktop::Personal
+            || !self.local_review
             || !console.keyboards.is_empty()
             || console.keyboard_lost
         {
@@ -390,7 +408,7 @@ impl AuthenticatedSeat {
     }
 
     pub(crate) fn reviewing_locally(&self) -> bool {
-        self.grants.desktop == Desktop::Personal
+        self.local_review
             && self.console.is_some()
             && self
                 .pending
@@ -505,14 +523,15 @@ impl AuthenticatedSeat {
         let decision = match answer {
             b'E' if p.statement.purpose == Purpose::Enroll => Decision::ConfirmEnrollment,
             b'A' if p.statement.purpose == Purpose::Admit => Decision::ApproveOnce,
-            b'S' if p.statement.purpose == Purpose::Admit
+            b'S' if p.statement.desktop == Desktop::Personal
+                && p.statement.purpose == Purpose::Admit
                 && matches!(reply.gesture, Gesture::Waiting(_)) =>
             {
                 Decision::InvokeStandingAssistant
             }
             _ => return Err(denied()),
         };
-        if p.statement.desktop == Desktop::Personal
+        if self.local_review
             && decision != Decision::InvokeStandingAssistant
             && !matches!(reply.gesture, Gesture::Confirmed)
         {

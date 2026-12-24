@@ -647,3 +647,54 @@ fn gesture_alone_cannot_enroll_or_cross_a_lost_display() {
     assert!(!seat.needs_notice());
     assert!(seat.begin(who.request(), who.peer(), &lock, &c).is_err());
 }
+
+#[cfg(feature = "operator-trial")]
+#[test]
+fn attended_window_input_requires_the_selected_keyboard_even_with_a_supervisor_reply() {
+    let (f, mut personal, lock, mut catalog) = fixture();
+    catalog.commands.clear();
+    let who = Signer::new(42);
+    let mut policy = who.policy(catalog.clone());
+    policy.consent = AssistantConsent::AskEveryTime;
+    policy.profile = sophia_runtime::OperatorProfile::Isolated;
+    policy.window_access = Some(WindowAccess::Input);
+    let enroll = || Request::Enroll(policy.clone());
+    assert!(
+        personal
+            .begin(enroll(), who.peer(), &lock, &catalog)
+            .is_err()
+    );
+    let mut seat = AuthenticatedSeat::new(Desktop::Disposable, &f.coordinator).unwrap();
+    let (session, mut owner) = UnixStream::pair().unwrap();
+    seat.bind_owner(session).unwrap();
+    use rustix::fs::{Mode, OFlags, open};
+    let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
+    seat.require_trial_review(node.into()).unwrap();
+    assert!(seat.begin(enroll(), who.peer(), &lock, &catalog).is_err());
+    pin_handoff(&mut seat);
+    who.prove(&mut seat, enroll(), &lock, &catalog);
+    let mut display = TrialDisplay::new();
+    let receipt = seat.present_on(&mut display).unwrap().unwrap();
+    assert!(
+        seat.poll_owner(receipt, None, &lock, &catalog)
+            .unwrap()
+            .is_none()
+    );
+    let mut line = String::new();
+    BufReader::new(&owner).read_line(&mut line).unwrap();
+    let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(frame["stage"], "enroll");
+    let proof: [u8; 16] = serde_json::from_value(frame["receipt"].clone()).unwrap();
+    owner.write_all(&[&b"E"[..], &proof].concat()).unwrap();
+    assert!(
+        seat.poll_owner(display.receipt(), None, &lock, &catalog)
+            .unwrap()
+            .is_none()
+    );
+    confirm(&mut seat);
+    assert!(matches!(
+        seat.poll_owner(display.receipt(), None, &lock, &catalog)
+            .unwrap(),
+        Some(OwnerEvent::Enrolled)
+    ));
+}

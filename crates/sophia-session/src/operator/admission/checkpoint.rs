@@ -140,7 +140,7 @@ pub struct CheckpointCustodian {
     instructions: Option<OwnedFd>,
 }
 
-fn keyboard_directory(node: &File) -> io::Result<()> {
+pub(super) fn keyboard_directory(node: &File) -> io::Result<()> {
     if !rustix::fs::fcntl_getfl(node)?.contains(OFlags::PATH) || !node.metadata()?.is_dir() {
         return Err(denied());
     }
