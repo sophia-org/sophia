@@ -225,7 +225,8 @@ It does not yet publish the offered capabilities.
 
 The [metadata broker](sophia-broker-files.md#status) can read its own
 epoch, selected revision and unacknowledged journal counts. Reopen
-`status` to refresh them. The line omits requests, surface identities
+`status` to refresh them. The [broker checks](notes/investigations/nux3zbsc-what-an-admitted-broker-can-read-from-its-status-file.md) cover both SDKs.
+The line omits requests, surface identities
 and the Session-wide request watermark. Other roles still need review
 against their own disclosure rules.
 
