@@ -747,8 +747,9 @@ built on this interface. Public interface changes land in both SDKs. See
 A launcher that draws its own menu, takes typed input and starts applications.
 The working code is the Sophia renderer in the
 [Bemenu fork](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia), about 1,900 lines of C on the C SDK, built with
-`make bemenu-sophia`. It shares no code with Session. Steps 5 to 9 of the bar
-apply unchanged and are not repeated.
+`make bemenu-sophia`. It shares no code with Session. The pixel ring, image
+offer, permit and candidate work as in bar steps 5 and 7 to 9 and are not
+repeated. The allocation does not: see step 5.
 
 | Step | What the launcher does | Expected result | Bemenu file |
 | --- | --- | --- | --- |
@@ -756,7 +757,7 @@ apply unchanged and are not repeated.
 | 2. Negotiate | Exactly revision 10 with bits 5, 7, 8, 11 and 15 | `Negotiated`, echoing that mask | [`files.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files.c) |
 | 3. Read the catalog | Fetch the pinned `catalog` object when it is announced | Rows for this epoch, generation 1 | [`catalog.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/catalog.c) |
 | 4. Wait to be opened | Handle the opening event; start a fresh query | Nothing is shown before this | [`files_events.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_events.c) |
-| 5. Present | Allocation, image, permit and candidate, as for the bar | Presented, then focus | [`files_frame.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_frame.c) |
+| 5. Allocate and present | One allocation for the opening's output, then image, permit and candidate | Presented, then focus | [`files_frame.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_frame.c) |
 | 6. Take input | Apply each `NativeInput` and acknowledge it | The next input | [`files_events.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_events.c) |
 | 7. Activate | Send `NativeActivate` for a row, after Enter or a row invocation | One activation outcome | [`files_events.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_events.c) |
 | 8. Be dismissed | Acknowledge the dismissal action | The opening closes | [`files_events.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_events.c) |
@@ -770,6 +771,11 @@ apply unchanged and are not repeated.
 - **Step 3.** Session publishes one catalog per grant and does not replace it
   during an opening. Bemenu refuses a catalog from another epoch or an older
   generation.
+- **Step 5.** A bar asks for space on an output edge once. A launcher has
+  no standing place: it allocates only while an opening is live, on the
+  output the opening names, and only once its output facts carry that
+  output's ID and generation. Bemenu asks once per opening and facts
+  generation. A rejection is not retried until one of the two changes.
 - **Step 6.** Every input must be acknowledged before its deadline. A missed
   one closes the opening with reason 6 (Timeout). Text is borrowed for the
   call; copy what you keep.
