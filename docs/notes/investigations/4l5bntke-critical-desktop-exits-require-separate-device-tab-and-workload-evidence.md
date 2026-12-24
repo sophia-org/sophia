@@ -336,6 +336,26 @@ keeps all three attempts. Manifest prefix `b213ca432d3c`. Run
 mutations. These runs did not test a title change on the pressed member,
 physical input, nested groups, fullscreen or floating occlusion.
 
+### Workspace checks for the tab fixes on 2026-12-24
+
+Crunch ran `cargo fmt --all --check` and `cargo xtask check` once on
+`e182c7fdc`. Both passed, including both Session grant-isolation tests.
+The production code and tests match `075e7aed3`. The sandbox hid the
+network, graphics and input devices. The signed Crunch bundle is
+`~/.local/state/t331/t018-gate.x8e0atrR`, manifest prefix `c2fb96970ba4`.
+
+Two earlier workspace checks on Bean failed in the Session library.
+At `de56bd5fc` the pending-grants test failed. At `075e7aed3` the
+second-issuer test failed. In both runs the first child expected a
+numeric grant at `sophia-session/tests/support/grant_isolation.rs`
+line 153. Its peers waited for coordination files and the parent timed
+out. The response was not captured. The cause remains unknown.
+
+The two tests passed together in a focused all-feature Session run
+on Bean at `075e7aed3`. The full Bean gates remain failed. The Crunch
+bundle records the verified Bean manifest hashes and outcomes in
+`bean-results`.
+
 ## A retained session supports a narrower t020 conclusion
 
 Stopped session `00000001790357699798-2dcc9871-919f-4d23-b98d-81a997a4d95b`
