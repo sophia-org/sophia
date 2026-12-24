@@ -563,3 +563,51 @@ fn input_recovery_stalled_receipt_consumer_is_bounded_and_owed_nothing_after_res
         assert_eq!(recovery.admit_typed(&route(id, surface), 2, late), Ok(()));
     }
 }
+
+#[test]
+fn input_recovery_queue_rejection_answers_once_across_disconnect_and_resume() {
+    for disconnect in [false, true] {
+        let (recovery, receipts) = ledger(1);
+        let client = AuthorityClientId::from_raw(1);
+        let occupant = Arc::default();
+        recovery.register(client, Some(&occupant)).unwrap();
+        let request = route(1, SurfaceId::new(11, 3));
+        assert!(recovery.admit(&request, 1, Instant::now()));
+        assert!(recovery.bind(request.delivery, client).unwrap());
+
+        if disconnect {
+            assert!(
+                recovery
+                    .disconnect_exact(
+                        client,
+                        &occupant,
+                        AuthorityInputDeliveryOutcome::ClientDisconnected,
+                        request.delivery,
+                    )
+                    .unwrap()
+            );
+        } else {
+            recovery
+                .reject_bound_route(client, request.delivery)
+                .unwrap();
+        }
+        let first = receipts.try_recv().unwrap();
+        assert_eq!(first.outcome, AuthorityInputDeliveryOutcome::RouteRejected);
+        assert_eq!(
+            recovery.observe_typed(first),
+            PrivateDeliveryObservation::Observed
+        );
+
+        // The route returns after observation, possibly after ID reuse.
+        recovery
+            .reject_bound_route(client, request.delivery)
+            .unwrap();
+        assert!(receipts.try_recv().is_err());
+        assert!(recovery.admit(&request, 2, Instant::now()));
+        recovery
+            .reject_bound_route(client, request.delivery)
+            .unwrap();
+        assert!(receipts.try_recv().is_err());
+        assert!(recovery.begin_routing(request.delivery));
+    }
+}

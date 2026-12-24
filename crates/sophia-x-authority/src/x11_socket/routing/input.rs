@@ -543,11 +543,17 @@ impl XServerFrontendRouteRegistry {
             Ok(()) => Ok(()),
             Err(error) => {
                 tracing::warn!("sophia_x11_input_route status=rejected reason={error:?} content=redacted");
-                self.send_input_delivery(
-                    client,
-                    delivery,
-                    AuthorityInputDeliveryOutcome::RouteRejected,
-                )?;
+                match error {
+                    XServerFrontendRouteError::ClientQueueFull { .. }
+                    | XServerFrontendRouteError::ClientQueueDisconnected { .. } => {
+                        self.input_recovery.reject_bound_route(client, delivery)?;
+                    }
+                    _ => self.send_input_delivery(
+                        client,
+                        delivery,
+                        AuthorityInputDeliveryOutcome::RouteRejected,
+                    )?,
+                }
                 Err(error)
             }
         }

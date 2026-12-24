@@ -116,6 +116,31 @@ impl InputRecovery {
         Ok(())
     }
 
+    /// A failed queue push follows bind. Disconnect may already have answered
+    /// and the observer may have freed the ticket before routing returns.
+    fn reject_bound_route(
+        &self,
+        client: AuthorityClientId,
+        id: Option<AuthorityInputDeliveryId>,
+    ) -> Result<(), XServerFrontendRouteError> {
+        let Some(delivery) = id else { return Ok(()) };
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+        if state.tickets.get(&delivery).is_some_and(|entry| entry.ticket.client == Some(client)) {
+            self.terminal_locked(
+                &mut state,
+                AuthorityClientInputDelivery {
+                    client,
+                    delivery,
+                    outcome: AuthorityInputDeliveryOutcome::RouteRejected,
+                },
+            );
+        }
+        Ok(())
+    }
+
     fn disconnect_locked(
         &self,
         state: &mut InputRecoveryState,
