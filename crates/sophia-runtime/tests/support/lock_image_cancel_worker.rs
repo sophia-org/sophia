@@ -250,7 +250,7 @@ impl Provider {
         ));
         transport
             .authorize_assignee(
-                LockFileAssignee::from_evidence(domain(supervisor.peer_id().unwrap()))
+                LockFileAssignee::from_evidence(unprotected_fixture(supervisor.peer_id().unwrap()))
                     .unwrap()
                     .with_authentication(Box::new(authority::Factory)),
             )
@@ -867,8 +867,9 @@ fn cancel_while_validating_settles_on_the_real_completion() {
     drop(provider);
 }
 
-/// A declared domain for a peer this test launched itself.
-fn domain(peer_pid: u32) -> crate::ProtectionDomainEvidence {
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> crate::ProtectionDomainEvidence {
     crate::ProtectionDomainEvidence {
         backend: crate::ProtectionBackendKind::Bubblewrap,
         supervisor_pid: std::process::id(),

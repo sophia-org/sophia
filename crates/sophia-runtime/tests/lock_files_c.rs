@@ -107,7 +107,7 @@ fn an_independent_c_provider_refuses_byte_uploads_without_custody() {
         .spawn()
         .unwrap();
     transport
-        .authorize_protected_peer(domain(child.id()))
+        .authorize_protected_peer(unprotected_fixture(child.id()))
         .unwrap();
     let service = LockFileService::spawn(transport, locked(), Vec::new()).unwrap();
     // Admitted: release the peer's gate.
@@ -169,8 +169,9 @@ fn an_independent_c_provider_refuses_byte_uploads_without_custody() {
     assert!(!ready, "retired byte records must not create a resource");
 }
 
-/// A declared domain for a peer this test launched itself.
-fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
     sophia_runtime::ProtectionDomainEvidence {
         backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
         supervisor_pid: std::process::id(),

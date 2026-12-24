@@ -322,7 +322,7 @@ fn rig(label: &str) -> Rig {
     .unwrap();
     // Test owner: the in-process peer thread carries this process's PID.
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     let socket = transport.socket_path().to_owned();
     let service = sophia_runtime::OutputFileService::spawn(transport, snapshot.clone()).unwrap();
@@ -844,8 +844,9 @@ fn commit_before_the_disconnect_is_observed_still_publishes() {
     rig.replacement(&committed, qid).close();
 }
 
-/// A declared domain for a peer this test launched itself.
-fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
     sophia_runtime::ProtectionDomainEvidence {
         backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
         supervisor_pid: std::process::id(),

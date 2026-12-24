@@ -120,7 +120,7 @@ impl Provider {
             .unwrap();
         transport
             .authorize_assignee(
-                LockFileAssignee::from_evidence(domain(supervisor.peer_id().unwrap()))
+                LockFileAssignee::from_evidence(unprotected_fixture(supervisor.peer_id().unwrap()))
                     .unwrap()
                     .with_authentication(Box::new(authority::Factory)),
             )
@@ -636,7 +636,7 @@ fn a_legacy_connection_never_gets_a_channel() {
     let (mut transport, directory) = transport("legacy");
     transport.enable_isb_images(policy(2000)).unwrap();
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     let path = transport.socket_path().to_owned();
     pump(
@@ -669,8 +669,9 @@ fn a_legacy_connection_never_gets_a_channel() {
     assert!(!directory.join("image.sock").exists());
 }
 
-/// A declared domain for a peer this test launched itself.
-fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
     sophia_runtime::ProtectionDomainEvidence {
         backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
         supervisor_pid: std::process::id(),

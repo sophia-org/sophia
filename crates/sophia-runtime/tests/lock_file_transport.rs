@@ -147,7 +147,7 @@ fn epoch_of(api: &[u8]) -> u64 {
 fn an_authorized_provider_negotiates_and_sees_the_lock_published() {
     let mut transport = transport("published", 1000);
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     let path = transport.socket_path().to_owned();
     let peer = std::thread::spawn(move || {
@@ -191,7 +191,7 @@ fn an_authorized_provider_negotiates_and_sees_the_lock_published() {
 fn a_replacement_connection_gets_a_fresh_epoch() {
     let mut transport = transport("replacement", 1000);
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     let path = transport.socket_path().to_owned();
     for expected in [7, 8] {
@@ -214,8 +214,8 @@ fn an_unauthorized_process_is_never_admitted() {
     let mut transport = transport("unauthorized", 1000);
     // The parent is alive but is not this connector.
     transport
-        .authorize_protected_peer(domain(
-            rustix::process::getppid().unwrap().as_raw_pid() as u32
+        .authorize_protected_peer(unprotected_fixture(
+            rustix::process::getppid().unwrap().as_raw_pid() as u32,
         ))
         .unwrap();
     let _stream = UnixStream::connect(transport.socket_path()).unwrap();
@@ -231,7 +231,7 @@ fn an_unauthorized_process_is_never_admitted() {
 fn a_provider_that_never_negotiates_loses_the_role() {
     let mut transport = transport("silent", 30);
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     // Silence is the condition under test. Performing a multi-RPC setup under
     // the same 30 ms deadline races correct revocation on a busy test host.
@@ -250,8 +250,9 @@ fn a_provider_that_never_negotiates_loses_the_role() {
     assert!(transport.export().unwrap().is_revoked());
 }
 
-/// A declared domain for a peer this test launched itself.
-fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
     sophia_runtime::ProtectionDomainEvidence {
         backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
         supervisor_pid: std::process::id(),

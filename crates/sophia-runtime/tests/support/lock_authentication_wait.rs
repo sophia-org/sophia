@@ -78,7 +78,7 @@ fn full_authentication_cleanup_does_not_spin_on_a_queued_connector() {
     let mut transport = transport("wait");
     let path = transport.socket_path().parent().unwrap().to_owned();
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     transport.retiring = (0..8)
         .map(|_| Box::new(Draining) as Box<dyn FileAuthentication>)
@@ -126,8 +126,8 @@ fn foreign_connectors_cannot_spend_authentication_capacity_while_locked() {
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     // Supplied assignee isolates the accept filter; no protected-spawn claim.
     transport
-        .authorize_protected_peer(domain(
-            rustix::process::getppid().unwrap().as_raw_pid() as u32
+        .authorize_protected_peer(unprotected_fixture(
+            rustix::process::getppid().unwrap().as_raw_pid() as u32,
         ))
         .unwrap();
     transport.authentication = Some(Box::new(RefuseAllocation(calls.clone())));
@@ -160,7 +160,7 @@ fn foreign_connectors_cannot_spend_authentication_capacity_while_locked() {
     );
 
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     transport.authentication = Some(Box::new(RefuseAllocation(calls.clone())));
     let _peer = std::os::unix::net::UnixStream::connect(transport.socket_path()).unwrap();
@@ -178,8 +178,9 @@ fn foreign_connectors_cannot_spend_authentication_capacity_while_locked() {
     let _ = std::fs::remove_dir_all(path);
 }
 
-/// A declared domain for a peer this test launched itself.
-fn domain(peer_pid: u32) -> crate::ProtectionDomainEvidence {
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> crate::ProtectionDomainEvidence {
     crate::ProtectionDomainEvidence {
         backend: crate::ProtectionBackendKind::Bubblewrap,
         supervisor_pid: std::process::id(),

@@ -14,7 +14,7 @@ fn service(label: &str) -> (OutputFileService, std::path::PathBuf) {
     )
     .unwrap();
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     let path = transport.socket_path().to_owned();
     (

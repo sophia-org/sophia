@@ -160,6 +160,7 @@ fn exchange(scratch: &Scratch, client: &Path, language: &str) {
     // Supplied afid admission isolates SDK interoperability from launch auth.
     transport
         .authorize_assignee(
+            // Declared, not real: this child is launched with no protection domain.
             LockFileAssignee::from_evidence(ProtectionDomainEvidence {
                 backend: ProtectionBackendKind::Bubblewrap,
                 supervisor_pid: std::process::id(),

@@ -651,7 +651,7 @@ pub fn run(
     // until the service runs, which is after authorization. No gate needed.
     let mut peer = PeerProcess::spawn(args, Some(transport.socket_path()));
     transport
-        .authorize_protected_peer(domain(peer.id()))
+        .authorize_protected_peer(unprotected_fixture(peer.id()))
         .expect("authorize proof peer");
     let service = OutputFileService::spawn(transport, initial).expect("spawn output service");
     let mut run = empty_run();
@@ -761,8 +761,9 @@ fn fixtures_are_valid_and_b_differs_verifiably() {
     );
 }
 
-/// A declared domain for a peer this test launched itself.
-fn domain(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
     sophia_runtime::ProtectionDomainEvidence {
         backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
         supervisor_pid: std::process::id(),

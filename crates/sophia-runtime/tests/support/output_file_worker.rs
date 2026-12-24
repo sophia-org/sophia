@@ -66,7 +66,7 @@ fn worker_with_limits(label: &str, limits: OutputFileLimits) -> Worker {
     )
     .unwrap();
     transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     Worker {
         transport,
@@ -324,7 +324,7 @@ fn reaped_assignee_cannot_be_admitted_again() {
         .unwrap();
     worker
         .transport
-        .authorize_protected_peer(domain(child.id()))
+        .authorize_protected_peer(unprotected_fixture(child.id()))
         .unwrap();
     child.stdin.take().unwrap().write_all(b"exit\n").unwrap();
     assert!(child.wait().unwrap().success());
@@ -385,7 +385,7 @@ fn queued_socket_from_a_dead_connector_is_not_the_live_assignee() {
     assert_eq!(worker.transport.next_epoch(), 7);
     worker
         .transport
-        .authorize_protected_peer(domain(std::process::id()))
+        .authorize_protected_peer(unprotected_fixture(std::process::id()))
         .unwrap();
     let _next = UnixStream::connect(&path).unwrap();
     assert!(worker.transport.poll_accept(&worker.snapshot).unwrap());
@@ -429,7 +429,8 @@ fn checked_reassignment_resumes_paused_worker_with_the_captured_peer() {
         ))
     ));
     let assignee =
-        OutputFileAssignee::from_evidence(domain(supervisor.peer_id().unwrap())).unwrap();
+        OutputFileAssignee::from_evidence(unprotected_fixture(supervisor.peer_id().unwrap()))
+            .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !path.with_extension("ready").exists() {
         assert!(Instant::now() < deadline, "supervised peer did not connect");
@@ -478,7 +479,8 @@ fn checked_assignment_that_dies_in_handoff_admits_nobody_and_spends_no_epoch() {
     let mut worker = worker("checked-dead-handoff");
     let mut supervisor = supervised(crate::ProcessLaunchSpec::new("/bin/sleep").arg("30"));
     let assignee =
-        OutputFileAssignee::from_evidence(domain(supervisor.peer_id().unwrap())).unwrap();
+        OutputFileAssignee::from_evidence(unprotected_fixture(supervisor.peer_id().unwrap()))
+            .unwrap();
     supervisor.terminate().unwrap();
     worker.paused = true;
     worker
@@ -510,8 +512,9 @@ fn missing_supervised_process_cannot_construct_a_worker_assignment() {
     assert!(OutputFileAssignee::from_supervisor(&supervisor).is_err());
 }
 
-/// A declared domain for a peer this test launched itself.
-fn domain(peer_pid: u32) -> crate::ProtectionDomainEvidence {
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> crate::ProtectionDomainEvidence {
     crate::ProtectionDomainEvidence {
         backend: crate::ProtectionBackendKind::Bubblewrap,
         supervisor_pid: std::process::id(),
