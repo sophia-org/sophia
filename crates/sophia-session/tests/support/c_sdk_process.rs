@@ -91,7 +91,8 @@ impl Process {
             child.wait().unwrap()
         })
     }
-    pub(super) fn finish(mut self, timeout: Duration) -> String {
+    /// Waits for the process to end by itself: its status and diagnostics.
+    pub(super) fn wait(mut self, timeout: Duration) -> (std::process::ExitStatus, String) {
         let until = Instant::now() + timeout;
         while !self.exited() {
             assert!(
@@ -102,14 +103,15 @@ impl Process {
             std::thread::sleep(Duration::from_millis(5));
         }
         let status = self.stop().unwrap();
-        self.check_output();
-        assert!(
-            status.success(),
-            "C WM fixture failed: {status}: {}",
-            self.diagnostic()
-        );
-        assert_eq!(self.diagnostic(), "", "strict compiler/peer diagnostics");
-        fs::read_to_string(&self.stdout).unwrap()
+        let log = self.diagnostic();
+        (status, log)
+    }
+    pub(super) fn finish(self, timeout: Duration) -> String {
+        let stdout = self.stdout.clone();
+        let (status, log) = self.wait(timeout);
+        assert!(status.success(), "C WM fixture failed: {status}: {log}");
+        assert_eq!(log, "", "strict compiler/peer diagnostics");
+        fs::read_to_string(stdout).unwrap()
     }
 }
 impl Drop for Process {

@@ -131,15 +131,36 @@ fn generic_test_wm_frame_option_configures_a_positive_clearance() {
     assert_eq!((framed.frame.width, framed.clearance()), (4, 4));
 }
 
-/// Starts the WM with `args`, answers its Configuration with a commit, and
-/// returns once it is ready for its first Cycle.
+/// The guests' C WM, started with `args`.
 fn launch(args: &[&str]) -> Launched {
     let scratch = process::Scratch::new();
     let binary = compile_unauthenticated(&scratch.0);
+    let launched = launch_program(scratch, &binary, args);
+    // This WM numbers its catalog after the activated profile. The contract
+    // leaves that number to the client.
+    assert_eq!(launched.configuration.generation, profile().generation);
+    launched
+}
+
+/// The Python example, written from the published files alone. It has no launch
+/// authentication, so like the C test build it can only meet this adapter.
+fn launch_python() -> Launched {
+    let example =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/window-manager/sophia_wm.py");
+    launch_program(
+        process::Scratch::new(),
+        Path::new("python3"),
+        &["-B", example.to_str().unwrap()],
+    )
+}
+
+/// Starts a WM, answers its Configuration with a commit, and returns once it
+/// is ready for its first Cycle.
+fn launch_program(scratch: process::Scratch, binary: &Path, args: &[&str]) -> Launched {
     let socket = scratch.0.join("wm.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     listener.set_nonblocking(true).unwrap();
-    let wm = spawn_wm(&binary, &socket, args, &scratch.0);
+    let wm = spawn_wm(binary, &socket, args, &scratch.0);
     let until = Instant::now() + Duration::from_secs(5);
     let stream = loop {
         match listener.accept() {
@@ -178,9 +199,7 @@ fn launch(args: &[&str]) -> Launched {
     else {
         panic!("configuration missing");
     };
-    // Configured for the profile Session activated.
     assert_eq!(configuration.connection_epoch, 9);
-    assert_eq!(configuration.generation, profile().generation);
     enqueue(
         &worker,
         PolicyTransportCommand::ConfigurationOutcome {
@@ -204,13 +223,28 @@ fn launch(args: &[&str]) -> Launched {
 
 #[test]
 fn generic_test_wm_places_and_focuses_from_session_geometry() {
+    places_and_focuses_from_session_geometry(
+        launch(&[]),
+        "sophia_qemu_wm schema=1 status=active generation=3",
+    );
+}
+
+#[test]
+fn python_example_wm_places_and_focuses_from_session_geometry() {
+    places_and_focuses_from_session_geometry(
+        launch_python(),
+        "sophia_wm_example status=active generation=3",
+    );
+}
+
+fn places_and_focuses_from_session_geometry(launched: Launched, active: &str) {
     let Launched {
         worker,
         wm,
         configuration,
         configured: transaction,
         _scratch,
-    } = launch(&[]);
+    } = launched;
     assert!(configuration.actions.is_empty());
 
     // Two outputs with offset work areas. Output 1 is active and holds two
@@ -314,10 +348,7 @@ fn generic_test_wm_places_and_focuses_from_session_geometry() {
     ));
     assert!(!wm.exited(), "the WM stops only with its session");
     let log = wm.diagnostic();
-    assert!(
-        log.contains("sophia_qemu_wm schema=1 status=active generation=3"),
-        "{log}"
-    );
+    assert!(log.contains(active), "{log}");
     assert!(!log.contains("status=failed"), "{log}");
     drop(worker);
 }
@@ -459,4 +490,90 @@ fn generic_test_wm_hold_shift_moves_placement_on_its_action() {
     assert!(!wm.exited(), "the WM stops only with its session");
     assert!(!wm.diagnostic().contains("status=failed"));
     drop(worker);
+}
+
+/// A stale outcome does not end the Python example: it answers the next Cycle
+/// with a newer transaction. When Session then closes the connection between
+/// requests, it exits successfully.
+#[test]
+fn python_example_wm_continues_after_a_stale_outcome_and_ends_with_its_session() {
+    let Launched {
+        worker,
+        wm,
+        configured,
+        _scratch,
+        ..
+    } = launch_python();
+    let mut scene = fixture::scene();
+    scene.session_operations.clear();
+    let output = scene.active_output;
+    let mut previous = configured;
+    for (step, outcome) in [
+        PolicyProjectionOutcome::RejectedStale,
+        PolicyProjectionOutcome::Committed,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let step = step as u64;
+        let mut snapshot = scene.clone();
+        snapshot.generation = 7 + step;
+        enqueue(
+            &worker,
+            PolicyTransportCommand::Cycle {
+                snapshot_transaction: TransactionId::from_raw(100 + 2 * step),
+                request_transaction: TransactionId::from_raw(101 + 2 * step),
+                scene: Box::new(snapshot),
+                actions: vec![],
+                classifications: vec![],
+                launch_origins: vec![],
+                request: PolicyProjectionRequest {
+                    connection_epoch: 9,
+                    request_id: 55 + step,
+                    scene_generation: 7 + step,
+                    policy_generation: profile().generation,
+                    affected_outputs: vec![output],
+                    cause: PolicyRequestCause::SceneChanged,
+                },
+            },
+        );
+        let PolicyTransportEvent::Projection(projection) = next(&worker, &wm) else {
+            panic!("projection missing at step {step}");
+        };
+        assert!(projection.transaction.raw() > previous.raw());
+        previous = projection.transaction;
+        assert_eq!(projection.request_id, 55 + step);
+        assert_eq!(projection.base_generation, 7 + step);
+        enqueue(
+            &worker,
+            PolicyTransportCommand::ProjectionOutcome {
+                transaction: projection.transaction,
+                request_id: 55 + step,
+                scene_generation: 7 + step,
+                outcome,
+                expect_session_operation: false,
+            },
+        );
+        assert!(matches!(
+            next(&worker, &wm),
+            PolicyTransportEvent::ReadyForCycle { .. }
+        ));
+    }
+    // ReadyForCycle can precede the WM reading its last outcome. Closing then
+    // would be a loss mid-request, so wait until the WM reports it settled.
+    let settled = "status=settled request=56 outcome=1";
+    let until = Instant::now() + Duration::from_secs(5);
+    while !wm.diagnostic().contains(settled) {
+        assert!(
+            !wm.exited() && Instant::now() < until,
+            "{}",
+            wm.diagnostic()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!wm.exited(), "the WM stops only with its session");
+    drop(worker);
+    let (status, log) = wm.wait(Duration::from_secs(10));
+    assert!(status.success(), "{status}: {log}");
+    assert!(!log.contains("status=failed"), "{log}");
 }

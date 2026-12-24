@@ -825,7 +825,7 @@ and each release's declared coverage before choosing an interface.
 
 | You want to build | Read next | Copy from |
 | --- | --- | --- |
-| A window manager | `docs/sophia-wm-api.md`, `docs/sophia-wm-files.md` | the C or Rust WM client, then Hagia |
+| A window manager | `docs/sophia-wm-api.md`, `docs/sophia-wm-files.md` | the C or Rust WM client, then Hagia. Without an SDK: [writing a client](sophia-wm-files.md#writing-a-client-from-these-files) and the test-only [`sophia_wm.py`](../examples/window-manager/sophia_wm.py) |
 | A shell | `docs/sophia-shell-files.md`, `protocol/sophia-shell-files-v1.kdl`, [paired plan](notes/plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md) | Narthex for descriptors; Lom for the developing content adapter |
 | A full desktop | this document, then both of the above | Hagia and Narthex, as the split to imitate |
 | Portal-using apps | `docs/namespaces-and-portals.md` | — |
