@@ -231,6 +231,9 @@ owner settlement, or fairness under live traffic.
 
 ## Endpoints And Admission
 
+This section describes the retired WM and shell sockets. Current clients use
+`SOPHIA_WM_9P_SOCKET` and `SOPHIA_SHELL_9P_SOCKET`.
+
 The Sophia session creates one socket per role beneath a mode-0700 session
 directory in `$XDG_RUNTIME_DIR`. The WM path is advertised as
 `SOPHIA_WM_SOCKET`; the experimental shell path uses `SOPHIA_SHELL_SOCKET`. Sockets
