@@ -1462,9 +1462,10 @@ remaining work here. Track layout checks separately under t259.
 The [client investigation](../investigations/yd2tkc9r-what-a-desktop-client-can-build-from-the-documents-without-an-sdk.md)
 records the Python client, its admission boundary, the SDK comparison
 and outstanding contract gaps. The WM file guide and both SDK copies
-describe the same request identities and geometry rules. The layout
-checks cover WM and broker records only. Retain t259 for the remaining
-role and row coverage.
+describe the same request identities and geometry rules. The [t259 layout audit](../investigations/yd2tkc9r-what-a-desktop-client-can-build-from-the-documents-without-an-sdk.md#final-role-layout-audit)
+covers all six binary file contracts and the admin token grammar.
+The [child sign-in guide](../../building-on-sophia.md#signing-in-a-supervised-child)
+covers a provisioned launch. The Python example still uses the test adapter.
 
 ## Connections
 

@@ -28,8 +28,9 @@ separate from physical acceptance.
   prose disagrees.
 - Each role's contract in `docs/` is normative, such as
   `docs/sophia-wm-files.md`. Some roles also have a wire layout in
-  `protocol/*.kdl` with golden fixtures in `protocol/golden/`. Others, such as
-  admin and developer launch, have no KDL. A contract change updates the
+  `protocol/*.kdl` with golden fixtures in `protocol/golden/`. Admin has a
+  variable-width token grammar in `protocol/sophia-admin-files-v1.kdl`.
+  Developer launch has no KDL. A contract change updates the
   contract and any matching layout and fixtures in the same patch. The
   [Protocols page](https://sophia.gg/docs/protocols/) lists the contracts.
 - Clients can use the

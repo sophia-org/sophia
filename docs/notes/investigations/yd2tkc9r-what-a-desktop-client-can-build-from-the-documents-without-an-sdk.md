@@ -154,6 +154,39 @@ to 38, both pin suites passed. All 13 WM, broker and admin schema tests
 passed on crunch and again on Bean. These checks leave child sign-in
 and an independent pixel client outside their evidence.
 
+### Final role layout audit
+
+At `debc34180` I counted every `field` declaration in the six binary
+`protocol/sophia-*-files-v1.kdl` files. Each gives a byte offset.
+The corresponding native suites passed on Bean. The shell codec lives
+in the pinned Rust SDK, whose own check ran on crunch.
+
+| Role | Field declarations | Conformance evidence |
+| --- | ---: | --- |
+| WM | 298 | 8 schema tests and 2 shared record corpus tests |
+| Broker | 78 | 4 schema tests |
+| Lock | 204 | 6 schema tests |
+| Output | 105 | 7 schema tests |
+| Portal | 72 | 5 schema tests |
+| Shell | 903 | 43 shell file and 5 image layout tests |
+| Admin | Variable width | 1 test of line order and bounds |
+
+The [WM generator tests](../../../tools/sophia-policy-protocol-gen/tests/support/wm_rows.rs)
+reject shifted and missing offsets. Generation checks the row codec and
+golden corpus for drift. The [record tests](../../../crates/sophia-protocol/tests/policy_record_corpus.rs)
+exercise the shared codec against that corpus. Generated rows and their
+examples share a source, so this alone cannot detect a coordinated mistake
+in the source and both regenerated files.
+
+The [shell checks](../../../vendor/rust-desktop-sdk/source/crates/sophia-shell-protocol/tests/shell_files_kdl.rs)
+read the declared positions and compare them with encoded fixture values.
+The SDK log at
+`~/.local/state/sophia/development-evidence/t385-t259-t018.C3ryVIUb/sdk-rs.log`
+also records the owned ring golden test. Historical shell upload records
+remain documented for decoding. The active r10 CPU path uses the ring.
+This closes the t259 layout audit. An independent pixel client and a
+supervised login by the Python example remain outside this evidence.
+
 ## Connections
 
 - [Authenticated attach, transport state and Factotum
