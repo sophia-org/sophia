@@ -19,7 +19,7 @@ pub(super) struct ComponentCatalog {
     started: Option<Instant>,
     publications: [Option<NativeCatalogPublication>; sophia_config::MAX_SHELL_COMPONENTS],
     next_transaction: u64,
-    queued_open: Option<(OutputId, Instant)>,
+    open_request: Option<opening::OpenRequest>,
     next_opening: u64,
     connected_grants: [Option<ContentGrant>; sophia_config::MAX_SHELL_COMPONENTS],
 }
@@ -214,16 +214,18 @@ impl ComponentCatalog {
                 launches.revoke_native_catalog_grant(*old);
             }
         }
+        let mut launcher_lost = false;
         for publication in &mut self.publications {
             if publication
                 .as_ref()
                 .is_some_and(|p| !current.contains(&p.grant()))
             {
-                if publication.as_ref().is_some_and(|p| !p.is_persistent()) {
-                    self.queued_open = None;
-                }
+                launcher_lost |= publication.as_ref().is_some_and(|p| !p.is_persistent());
                 *publication = None;
             }
+        }
+        if launcher_lost {
+            self.cancel_open_request("disconnected");
         }
         self.connected_grants = std::array::from_fn(|i| current.get(i).copied());
         Ok(())
@@ -240,6 +242,7 @@ impl ComponentCatalog {
     /// this actual service remains in the outer Session error carrier.
     pub(super) fn stop(&mut self, launches: &mut SessionLaunchQueue, failures: &mut Vec<String>) {
         self.stopped = true;
+        self.cancel_open_request("stopped");
         let Some(service) = self.service.as_mut() else {
             return;
         };

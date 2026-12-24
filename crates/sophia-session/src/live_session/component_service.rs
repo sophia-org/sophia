@@ -77,8 +77,9 @@ pub(super) fn service_components(
     let available = presentation != ComponentPresentation::Unavailable;
     // Hotplug and shutdown can still owe feedback on already submitted frames.
     let draining = presentation == ComponentPresentation::Draining;
+    catalog.settle_open_request(runtime);
     if !available {
-        catalog.cancel_open_request();
+        catalog.cancel_open_request("unavailable");
     }
     crate::combined_witness_check!(
         exit,
@@ -459,7 +460,7 @@ pub(super) fn service_components(
                     "error:role_loop",
                     components.stop_after_failure(key)
                 )?;
-                catalog.cancel_open_request();
+                catalog.cancel_open_request("failed");
             }
             continue;
         }

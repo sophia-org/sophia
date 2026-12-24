@@ -27,6 +27,15 @@ impl NativeLauncherContentService {
         true
     }
 
+    /// Whether this opening is still waiting to be published or presented.
+    pub fn holds_opening(&self, opening: u64) -> bool {
+        self.open_request
+            .as_ref()
+            .is_some_and(|request| request.id == opening)
+            || (self.closing.is_none()
+                && self.opening.is_some_and(|owned| owned.opening == opening))
+    }
+
     pub fn service_open_request(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,

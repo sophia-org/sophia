@@ -159,18 +159,33 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         ("sophia_shell_component_catalog", "generation" | "entries") => number(u64::MAX),
         ("sophia_native_launcher", "status") => matches!(
             value,
-            "open_expired"
+            "open_requested"
+                | "open_refused"
+                | "open_sent"
+                | "open_presented"
+                | "open_dropped"
+                | "open_expired"
                 | "process_started"
                 | "execution_rejected"
                 | "spawn_failed"
                 | "input_failed"
         ),
         ("sophia_native_launcher", "cause") => {
-            matches!(value, "not_found" | "denied")
-                || crate::component_start_cause::StartCause::ALL.contains(&value)
+            matches!(
+                value,
+                "not_found"
+                    | "denied"
+                    | "pending"
+                    | "stopped"
+                    | "invalid"
+                    | "already_open"
+                    | "unavailable"
+                    | "failed"
+                    | "closed"
+            ) || crate::component_start_cause::StartCause::ALL.contains(&value)
                 || crate::component_start_cause::SERVICE_CAUSES.contains(&value)
         }
-        ("sophia_native_launcher", "transaction") => number(u64::MAX),
+        ("sophia_native_launcher", "transaction" | "output" | "opening") => number(u64::MAX),
         ("sophia_catalog_launch", "status") => {
             matches!(value, "process_started" | "process_exited")
         }

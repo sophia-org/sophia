@@ -956,6 +956,11 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_component schema=1 status=catalog_failed slot=1 stage=focus cause=wrong_activation",
         "sophia_shell_component schema=1 status=negotiated slot=3 role=edge revision=10 gpu_mode=denied",
         "sophia_native_launcher schema=1 status=input_failed slot=3",
+        "sophia_native_launcher schema=1 status=open_requested output=2 opening=0",
+        "sophia_native_launcher schema=1 status=open_refused output=2 cause=pending",
+        "sophia_native_launcher schema=1 status=open_sent output=2 opening=7",
+        "sophia_native_launcher schema=1 status=open_presented output=2 opening=7",
+        "sophia_native_launcher schema=1 status=open_dropped output=2 opening=7 cause=already_open",
         "sophia_catalog_launch schema=1 status=process_started transaction=42 cause=persistent connection_epoch=3 content_grant_epoch=3 output=2 event_id=1",
     ] {
         assert_eq!(

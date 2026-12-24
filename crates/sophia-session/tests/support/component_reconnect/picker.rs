@@ -146,3 +146,213 @@ fn a_failure_after_presentation_names_the_input_step() {
     );
     assert!(!rows.concat().contains("synthetic"));
 }
+
+const NATIVE: &str = "sophia_native_launcher schema=1 ";
+
+/// The request trail alone, as `status=... output=... opening=... [cause=...]`.
+fn trail(rows: &[String]) -> Vec<&str> {
+    let trail: Vec<_> = rows
+        .iter()
+        .filter_map(|row| row.strip_prefix(NATIVE))
+        .filter(|row| row.starts_with("status=open_"))
+        .collect();
+    let count = |statuses: &[&str]| {
+        trail
+            .iter()
+            .filter(|row| statuses.contains(&row.split(' ').next().unwrap()))
+            .count()
+    };
+    assert_eq!(
+        count(&["status=open_requested"]),
+        count(&[
+            "status=open_presented",
+            "status=open_dropped",
+            "status=open_expired"
+        ]),
+        "every accepted request has one outcome: {trail:?}"
+    );
+    trail
+}
+
+fn opening(h: &mut Harness, key: ComponentConnectionKey) -> Option<u64> {
+    h.owner
+        .with_service(key, |_, t| t.native_launcher_state())
+        .unwrap()
+        .map(|(opening, _)| opening.opening)
+}
+
+/// Service until the connected picker has been told to open.
+fn open(h: &mut Harness, key: ComponentConnectionKey, peer: &mut ShellConnection) -> u64 {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        turn(h, ComponentPresentation::Active);
+        peer.poll_io().unwrap();
+        if let Some(opening) = opening(h, key) {
+            return opening;
+        }
+        assert!(Instant::now() < deadline, "opening not published");
+        std::thread::yield_now();
+    }
+}
+
+/// Put this picker's pixels on the simulated screen without another visit.
+fn show(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    opening: u64,
+) -> ContentResourceLease {
+    use sophia_protocol::shell_files::ShellFileNativeLauncherRecord;
+    use sophia_shell_client::NativeLauncherObservation;
+    peer.enqueue_native_launcher_tracked(&ShellFileNativeLauncherRecord {
+        transaction: TransactionId::from_raw(80),
+        record: ShellNativeLauncherRecord::AllocationRequest(NativeLauncherAllocationRequest {
+            grant: key.grant,
+            output: OUTPUT,
+            opening,
+            request_id: 1,
+            prior: ContentAllocationId::default(),
+            operation: 1,
+            edge: 1,
+            desired_width: 64,
+            desired_height: 16,
+            margins: ContentMargins::default(),
+        }),
+    })
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        turn(h, ComponentPresentation::Active);
+        peer.poll_io().unwrap();
+        if let Some(NativeLauncherObservation::Content(
+            _,
+            ShellContentRecord::AllocationResult(result),
+        )) = peer.take_native_launcher_observation().unwrap()
+        {
+            assert_eq!(result.status, 1, "{result:?}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "native allocation not granted");
+        std::thread::yield_now();
+    }
+    let lease = wire::upload(&mut wire::Component(&mut h.owner, key), peer);
+    h.backend
+        .admit(
+            neighbor_frame(lease.clone()),
+            LiveShellContentLayer::Launcher,
+        )
+        .unwrap();
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
+    lease
+}
+
+#[test]
+fn a_shown_picker_ends_its_request_once() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        let id = open(&mut h, key, &mut peer);
+        let _lease = show(&mut h, key, &mut peer, id);
+        for _ in 0..3 {
+            turn(&mut h, ComponentPresentation::Active);
+        }
+        // The picker is on screen, so another request has nothing to do.
+        assert!(h.catalog.queue_open(output().id));
+        turn(&mut h, ComponentPresentation::Active);
+        assert_eq!(opening(&mut h, key), Some(id));
+        drop(peer);
+        h.service_until_revoked(key);
+        turn(&mut h, ComponentPresentation::Active);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_presented output=1 opening=1",
+            "status=open_requested output=1 opening=0",
+            "status=open_dropped output=1 opening=2 cause=already_open",
+        ]
+    );
+}
+
+#[test]
+fn repeated_requests_are_refused_while_one_is_pending() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        assert!(h.catalog.queue_open(output().id));
+        for _ in 0..3 {
+            assert!(!h.catalog.queue_open(output().id));
+        }
+        turn(&mut h, ComponentPresentation::Unavailable);
+        turn(&mut h, ComponentPresentation::Unavailable);
+        assert!(!h.catalog.queue_open(OutputId::from_raw(0)));
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_refused output=1 cause=pending",
+            "status=open_refused output=1 cause=pending",
+            "status=open_refused output=1 cause=pending",
+            "status=open_dropped output=1 opening=0 cause=unavailable",
+            "status=open_refused output=0 cause=invalid",
+        ]
+    );
+}
+
+#[test]
+fn a_request_no_picker_collects_expires() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        assert!(h.catalog.queue_open(output().id));
+        h.catalog.age_open_request(Duration::from_secs(4));
+        turn(&mut h, ComponentPresentation::Active);
+        h.catalog.age_open_request(Duration::from_secs(1));
+        turn(&mut h, ComponentPresentation::Active);
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        for _ in 0..4 {
+            turn(&mut h, ComponentPresentation::Active);
+            peer.poll_io().unwrap();
+        }
+        assert_eq!(opening(&mut h, key), None);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_expired output=1 opening=0",
+        ]
+    );
+}
+
+#[test]
+fn shutdown_ends_a_pending_request() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        assert!(h.catalog.queue_open(output().id));
+        let mut failures = Vec::new();
+        h.catalog.stop(&mut h.launches, &mut failures);
+        h.catalog.stop(&mut h.launches, &mut failures);
+        assert!(failures.is_empty(), "{failures:?}");
+        assert!(!h.catalog.queue_open(output().id));
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_dropped output=1 opening=0 cause=stopped",
+            "status=open_refused output=1 cause=stopped",
+        ]
+    );
+}

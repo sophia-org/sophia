@@ -3,16 +3,122 @@ use super::*;
 use crate::live_session::metadata_shell::NativeLauncherContentService;
 use sophia_runtime::ShellTransportConnection;
 
+#[path = "../../../tests/support/component_reconnect/picker_clock.rs"]
+mod picker_clock;
+
+/// How long after the key press a picker may still be asked to open.
+const OPEN_DEADLINE: Duration = Duration::from_secs(5);
+
+/// One accepted request to open the picker. It is held until exactly one
+/// outcome is recorded: presented, dropped or expired.
+pub(super) struct OpenRequest {
+    output: OutputId,
+    since: Instant,
+    /// The connected picker holding the request, and its opening there.
+    opening: Option<(ContentGrant, u64)>,
+    sent: bool,
+}
+
+impl OpenRequest {
+    /// Only the action is recorded, never a key, query or application.
+    fn record(&self, status: &str) {
+        crate::session_println!(
+            "sophia_native_launcher schema=1 status={status} output={} opening={}",
+            self.output.raw(),
+            self.opening.map_or(0, |(_, opening)| opening),
+        );
+    }
+}
+
 impl ComponentCatalog {
     pub(in crate::live_session) fn queue_open(&mut self, output: OutputId) -> bool {
-        if self.stopped || self.queued_open.is_some() || !output.is_valid() {
-            return false;
-        }
-        self.queued_open = Some((output, Instant::now()));
-        true
+        let refusal = if self.stopped {
+            "stopped"
+        } else if self.open_request.is_some() {
+            "pending"
+        } else if !output.is_valid() {
+            "invalid"
+        } else {
+            let request = OpenRequest {
+                output,
+                since: Instant::now(),
+                opening: None,
+                sent: false,
+            };
+            request.record("open_requested");
+            self.open_request = Some(request);
+            return true;
+        };
+        crate::session_println!(
+            "sophia_native_launcher schema=1 status=open_refused output={} cause={refusal}",
+            output.raw(),
+        );
+        false
     }
-    pub(in crate::live_session) fn cancel_open_request(&mut self) {
-        self.queued_open = None;
+
+    pub(in crate::live_session) fn cancel_open_request(&mut self, cause: &'static str) {
+        if let Some(request) = self.open_request.take() {
+            crate::session_println!(
+                "sophia_native_launcher schema=1 status=open_dropped output={} opening={} cause={cause}",
+                request.output.raw(),
+                request.opening.map_or(0, |(_, opening)| opening),
+            );
+        }
+    }
+
+    /// Settle what happened since the last visit, before any service can fail:
+    /// a picker already on screen, or a request nothing collected in time.
+    pub(in crate::live_session) fn settle_open_request(
+        &mut self,
+        runtime: &LiveProductionVisualRuntime,
+    ) {
+        let status = match &self.open_request {
+            Some(OpenRequest {
+                opening: Some((grant, _)),
+                sent: true,
+                ..
+            }) if runtime
+                .input_projections()
+                .iter()
+                .any(|output| output.content.iter().any(|shown| shown.grant == *grant)) =>
+            {
+                "open_presented"
+            }
+            Some(request)
+                if request.opening.is_none() && request.since.elapsed() >= OPEN_DEADLINE =>
+            {
+                "open_expired"
+            }
+            _ => return,
+        };
+        if let Some(request) = self.open_request.take() {
+            request.record(status);
+        }
+    }
+
+    /// Hand the request to this picker once, and notice one it closed unseen.
+    fn offer_open(
+        &mut self,
+        content: &mut NativeLauncherContentService,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(request) = self.open_request.as_mut() else {
+            return Ok(());
+        };
+        if let Some((_, opening)) = request.opening {
+            if !content.holds_opening(opening) {
+                self.cancel_open_request("closed");
+            }
+            return Ok(());
+        }
+        self.next_opening = self
+            .next_opening
+            .checked_add(1)
+            .ok_or("native opening exhausted")?;
+        request.opening = Some((content.grant(), self.next_opening));
+        if !content.request_open(request.output, self.next_opening) {
+            self.cancel_open_request("already_open");
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -29,28 +135,19 @@ impl ComponentCatalog {
         stage: &mut &'static str,
     ) -> Result<(), Box<dyn std::error::Error>> {
         *stage = "open_request";
-        let Some(publication) = self
+        if self
+            .publication(content.grant())
+            .is_none_or(|publication| publication.published().is_none())
+        {
+            return Ok(());
+        }
+        self.offer_open(content)?;
+        let publication = self
             .publications
             .iter()
             .flatten()
             .find(|p| p.grant() == content.grant())
-        else {
-            return Ok(());
-        };
-        if publication.published().is_none() {
-            return Ok(());
-        }
-        if let Some((output, since)) = self.queued_open.take() {
-            if since.elapsed() < Duration::from_secs(5) {
-                self.next_opening = self
-                    .next_opening
-                    .checked_add(1)
-                    .ok_or("native opening exhausted")?;
-                content.request_open(output, self.next_opening);
-            } else {
-                crate::session_eprintln!("sophia_native_launcher schema=1 status=open_expired");
-            }
-        }
+            .ok_or("catalog publication absent")?;
         let next = &mut self.next_transaction;
         let mut transaction = || {
             *next = next.checked_add(1).ok_or("native transaction exhausted")?;
@@ -78,7 +175,12 @@ impl ComponentCatalog {
             return Err(error);
         }
         *stage = "open_request";
-        content.service_open_request(transport, publication, outputs, &mut transaction)?;
+        if content.service_open_request(transport, publication, outputs, &mut transaction)?
+            && let Some(request) = self.open_request.as_mut()
+        {
+            request.sent = true;
+            request.record("open_sent");
+        }
         if transport.native_launcher_state().is_none() {
             return Ok(());
         }
