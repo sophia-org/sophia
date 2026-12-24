@@ -77,7 +77,7 @@ impl OperatorHost for Seat {
 
     fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
         // Tell the supervisor why a review ended, by fixed name only.
-        if let Some(stage) = seat.trial_review.take() {
+        if let Some(stage) = seat.take_trial_review() {
             let name = match stage {
                 Stage::HoldTooShort => "hold-too-short",
                 Stage::HoldTooLong => "hold-too-long",

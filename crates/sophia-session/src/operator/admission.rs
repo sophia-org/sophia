@@ -253,9 +253,6 @@ pub struct AuthenticatedSeat {
     holder: Option<Holder>,
     #[cfg(feature = "operator-trial")]
     pub(crate) trial_cut: Option<AssistantStage>,
-    /// Observation only: why a local review ended without approval.
-    #[cfg(feature = "operator-trial")]
-    pub(crate) trial_review: Option<AssistantStage>,
     checkpoint: Option<std::fs::File>,
     local_review: bool,
     owner_keyboard_node: Option<std::fs::File>,
@@ -307,8 +304,6 @@ impl AuthenticatedSeat {
             holder: None,
             #[cfg(feature = "operator-trial")]
             trial_cut: None,
-            #[cfg(feature = "operator-trial")]
-            trial_review: None,
             checkpoint: None,
             local_review: desktop == Desktop::Personal,
             owner_keyboard_node: None,
@@ -872,15 +867,7 @@ impl AuthenticatedSeat {
 
     pub fn cancel(&mut self) {
         let Some(p) = self.pending.take() else { return };
-        #[cfg(feature = "operator-trial")]
-        if Instant::now() >= p.deadline {
-            self.trial_review.get_or_insert(AssistantStage::Expired);
-        }
-        self.report_assistant(if Instant::now() >= p.deadline {
-            AssistantStage::Expired
-        } else {
-            AssistantStage::Cancelled
-        });
+        self.review_ended(Instant::now() >= p.deadline);
         if let Some(exchange) = p.exchange {
             if matches!(p.state, State::Beginning(_))
                 || (matches!(p.state, State::Verified)

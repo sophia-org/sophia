@@ -32,6 +32,9 @@ pub(super) struct Console {
     pub(super) keyboards: Vec<(SeatId, DeviceId)>,
     keyboard_lost: bool,
     abandoned: Option<(Reply, u8)>,
+    /// Observation only: why a local review ended without approval.
+    #[cfg(feature = "operator-trial")]
+    trial_review: Option<AssistantStage>,
 }
 
 impl Console {
@@ -300,6 +303,8 @@ impl AuthenticatedSeat {
             keyboards: Vec::new(),
             keyboard_lost: false,
             abandoned: None,
+            #[cfg(feature = "operator-trial")]
+            trial_review: None,
         };
         if !console.available() {
             return Err(denied());
@@ -390,8 +395,7 @@ impl AuthenticatedSeat {
                 self.trial_cut = Some(AssistantStage::InputInterrupted);
             } else if self.reviewing_locally() {
                 // A refused gesture has already named itself in review_key.
-                self.trial_review
-                    .get_or_insert(AssistantStage::InputInterrupted);
+                self.note_trial_review(AssistantStage::InputInterrupted);
             }
             self.report_assistant(AssistantStage::InputInterrupted);
         }
@@ -409,6 +413,32 @@ impl AuthenticatedSeat {
             console.keyboards.swap_remove(i);
             console.keyboard_lost = true;
         }
+    }
+
+    /// The first reason stands: a refused gesture names itself before the cancel.
+    #[cfg(feature = "operator-trial")]
+    fn note_trial_review(&mut self, stage: AssistantStage) {
+        if let Some(console) = &mut self.console {
+            console.trial_review.get_or_insert(stage);
+        }
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn take_trial_review(&mut self) -> Option<AssistantStage> {
+        self.console.as_mut()?.trial_review.take()
+    }
+
+    /// One deadline sample decides the report and the trial's record.
+    pub(super) fn review_ended(&mut self, expired: bool) {
+        #[cfg(feature = "operator-trial")]
+        if expired {
+            self.note_trial_review(AssistantStage::Expired);
+        }
+        self.report_assistant(if expired {
+            AssistantStage::Expired
+        } else {
+            AssistantStage::Cancelled
+        });
     }
 
     pub(crate) fn reviewing_locally(&self) -> bool {
@@ -439,8 +469,8 @@ impl AuthenticatedSeat {
             .map_err(|_| AssistantStage::HoldStale)
             .and_then(|at| reply.gesture.advance(device, pressed, at, monotonic_ms()));
         #[cfg(feature = "operator-trial")]
-        if let Err(stage) = &result {
-            self.trial_review = Some(match stage {
+        if let (Err(stage), Some(console)) = (&result, &mut self.console) {
+            console.trial_review = Some(match stage {
                 AssistantStage::HoldTooShort => AssistantStage::HoldTooShort,
                 AssistantStage::HoldTooLong => AssistantStage::HoldTooLong,
                 AssistantStage::HoldStale => AssistantStage::HoldStale,
