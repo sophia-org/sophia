@@ -735,8 +735,12 @@ the remote activity check during device loss. The
 [observed loss candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#observed-loss-on-crunch-2026-12-23)
 at `3c6fb213f` passed all three guest suites with the host confirming
 active scanout before removal. The earlier failure remains unexplained.
-The workspace gate failed at `c_indeterminate_send`. Resolve the X11
-retention failure before a fresh qualification. Keep the matrix on
+After the workspace gate failed at `c_indeterminate_send`, the
+[X11 retention candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#x11-retention-on-crunch-2026-12-23)
+at `b0c3f4dd3` passed the full workspace check, remote and seat suites
+and managed VT return. The activity line disappeared before the host
+authorized the forced switch. Establish whether access ended early
+or the indicator disappeared during live access. Keep the matrix on
 hold and the candidate out of the installed desktop.
 Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
 The [private login](../../sophia-operator-security.md#private-remote-login)

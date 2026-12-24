@@ -45,14 +45,85 @@ frames alone. Neither profile is part of the ordinary desktop login.
 
 The [managed VT switch](#remote-access-and-vt-return-2026-12-23)
 restored the locked guest. A forced switch interrupted the login.
-The [observed loss checks](#observed-loss-on-crunch-2026-12-23) passed
-on signed `3c6fb213f`. The workspace check stopped at the X11
-`c_indeterminate_send` assertion. Establish who handled the timed-out
-delivery before another qualification attempt. The independent matrix
-remains on hold and the candidate remains uninstalled.
+The [X11 retention candidate](#x11-retention-on-crunch-2026-12-23)
+at `b0c3f4dd3` passed the workspace, remote guest, native seat and
+managed VT checks. The activity line disappeared before the forced
+VT switch was authorized. Keep that failure open and the matrix on
+hold. Leave the candidate uninstalled.
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## X11 retention on crunch, 2026-12-23
+
+**Controlled order.** On `d697ad771`, adding diagnostics and letting
+500 ms pass between the verified timeout and the stop reproduced the
+[earlier failure](#observed-loss-on-crunch-2026-12-23). The retained
+owner was present. Its close counted one already answered delivery,
+zero new answers and zero deferrals. That explains how the assertion
+can fail. The original log did not record the counts.
+
+**Two paths.** When no client worker is active, live reclamation can
+close a departed connection and consume an already answered delivery.
+The later charged output visit preserves an incomplete frame when no
+close has been established. The [M3 test](../milestones/nywg1vat-m3-integrated-acceptance-checkpoint-and-remaining-c-controls.md)
+needs to reach that visit with the second frame still in hand.
+Keeping another private connection open until stop prevents the idle
+reclaim. Both clients must finish. The same delayed case passed.
+The committed test has no added delay and leaves both production paths
+unchanged. It checks the committed first frame, the untouched second
+frame, a single timeout answer and no resend across the visit. It does
+not require live reclamation to preserve an already answered frame.
+
+**Build.** All 1,401 X11 library tests passed without the diagnostic
+delay. Signed `b0c3f4dd3` passed the ten standalone observer controls.
+A missing empty artifacts directory prevented the sandbox from
+starting the build. After creating it, the 20-file kit matched
+`507efc14502c` and both pinned peers built.
+
+**Qualification.** The full `cargo xtask check` passed including
+`c_indeterminate_send`. Four remote guest boots completed 16 logouts
+and 12 prompts. All five loss and revocation cases observed activity
+before removal. The native seat passed four interruptions and its
+expiry control. The managed switch released the key while away and
+returned locked, with 55 black samples before return and 40 after.
+
+**Forced case failed.** After the last color marker the host saw 35
+good samples. At 392 ms in that stage the 1280×720 display was entirely
+black. No application pixels were visible in that sample. The host
+had yet to read the held marker or acknowledge the hold, so the guest
+could not have requested the forced switch. A planned switch overtaking
+the observer cannot explain this failure.
+
+The C peer pauses 300 ms after that marker, checks the remote image
+for the local notice and reads its header again before reporting the
+hold. A new frame serial alone can cause the peer to exit with
+`changed_image`. The witness clears the window before drawing stripes
+below the rows the color check reads. Separate publications of those
+two steps could change the serial. The log does not show whether that
+happened. The host filters out the peer's failure reason and checks
+the display before reading the next marker.
+
+Keep the failure open. Before another authorized run, report only
+known peer failure categories, device and grant state and pending
+stage markers. Distinguish a peer exit from an early loss of authority
+or a missing indicator during live access. Keep the image and activity
+checks intact. Never record raw peer output, frames or input.
+
+**Scope.** The guest has no network adapter. The kit uses
+`bwrap --unshare-all` for the disposable desktop and enrollment verbs.
+The outer matrix drivers do not enforce that boundary. Local enrollment
+takes no external account identity. No external account switch was
+exercised. The prompt tests cover a missing request and short or zero bindings.
+Those controls cannot establish a hardware authenticator's behavior.
+The [acceptance checks](../../sophia-operator-security.md#acceptance-checks)
+retain two limits. A copied live stream does not identify its holder.
+Rolling back both policy and receipt together can evade detection.
+
+**Stopped.** The separate installed regressions, relay, contracts and
+independent matrix did not run. Keep the earlier results tied to their
+revisions. See `~/.local/state/t331/t364-retention.KXTw4Ie0/checks.md` and its
+signed manifest (SHA-256 prefix `016e51d04748`).
 
 ## Observed loss on crunch, 2026-12-23
 
