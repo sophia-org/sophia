@@ -903,8 +903,9 @@ takeover in isolation before scheduling the physical privacy check.
 ##### t387
 
 The owner stopped the special tty8 visits on 2026-12-24. Collect these
-observations together at release. Use ordinary sessions for the claims
-they can exercise. The ordinary login refuses the disposable window
+observations together at release. The owner chose agent-assisted observation during ordinary
+personal desktop use. [t388](#t388) must first establish the grant design.
+The grant must also be implemented and qualified before use. The ordinary login refuses the disposable window
 grant. Held input, lock cleanup and hotplug during that grant require an
 admitted release path before they can be observed. Leave those checks
 open while the path is missing. Never supply owner approval by automation.
@@ -915,9 +916,9 @@ only establish software behavior. Group physical keyboard, pointer,
 cable and display checks with human judgements in one short release
 checklist. For t364 retain only bounded, redacted outcomes.
 
-Use an explicitly opted-in test seat with a reviewed post-PAM entry
-and an administrator recovery path. Discover the available 9P grants
-first. Run disruptive checks on a disposable login. Keep one record
+Discover the available 9P grants first. Observe events as they happen.
+Record only fixed outcome names. Do not disrupt the personal login to
+provoke a result. Leave unobserved recovery cases open. Keep one record
 of the release revision, identity, scope, target and observed effect
 without recording typed text, credentials or screenshots.
 
@@ -938,8 +939,7 @@ The one-use menu cannot exercise fallback for a persistent registration.
 The [guest seat](../../validation.md#disposable-input-on-a-native-guest-seat)
 now distinguishes interruption and lock from expiry for a confined
 input grant. Its automatic approvals are for a diskless guest only.
-Require separate approval for installation and a fresh go at the time
-of the grouped hardware visit. Leave the spent entries alone.
+Keep special visits stopped. Leave the spent entries alone.
 Before another visit, demonstrate in software that the exact grant can
 exercise the outstanding behavior and that the observer can distinguish
 the intended cause from ordinary expiry or logout. Use the agent for
@@ -999,9 +999,11 @@ at the time.
 
 ##### Grouped hardware checklist
 
-Leave completed focus and Pause checks alone. The agent runs the
-disposable session and records the outcome. Ask the owner only for
-physical actions and observations unavailable over 9P.
+Leave the completed focus and Pause checks alone. Collect fixed outcomes
+during ordinary use under an approved grant. Only count what each record
+demonstrates. Keep injected events separate. Group observations requiring
+a person, including panel visibility and physical device behavior, in one
+untimed release checklist.
 
 - [ ] Interrupt a held key and drag with real local input. Check lock
   coverage, release and cancellation, then verify no replay on unlock.
