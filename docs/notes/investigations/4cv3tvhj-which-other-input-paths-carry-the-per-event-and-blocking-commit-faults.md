@@ -93,13 +93,44 @@ Touch is not routed at all, which is a capability gap rather than a
 performance one (t122), and should be built with frame-boundary coalescing
 rather than acquiring it later.
 
+## t389
+
+On 2026-12-24, four five-second windows on Crunch with no presented
+frames used about 2–3% of one CPU on the owner thread. Session attributed
+1,829–2,228 waits to input per window, including 1,605–1,984 expirations.
+The observation in `~/.local/state/t331/t121-live-scroll.wr5ka5mR` mixed
+wheel use and scrollbar drags. Its initial interpretation of the counts
+as packet wakes, and the resulting cost per wake, do not hold.
+
+With a physical seat, the [wait plan](../../../crates/sophia-session/src/live_session/owner_loop/wait_plan.rs)
+caps the wait at 1 ms for pending work. Input wins ties. `selected_input`
+counts turns assigned that cap, and `expired_input` counts waits that ran
+to the deadline. Any ring can end a wait early. The [held work](../../../crates/sophia-session/src/live_session/owner_loop/owner_held_work.rs)
+could be repeat, pending keys, buffered motion, a focus handoff, input
+held for a lease, policy work, a floating gesture or cursor enlargement.
+The retained records do not identify which.
+
+Use t121's normal-session guest as the baseline. Proof sessions with a
+physical seat impose their own 1 ms cap even when idle. Compare idle,
+motion and wheel separately at matched rates and duration. Record admitted
+events, selected and expired waits, owner CPU and frame timing. Identify
+the outstanding work before changing scheduling. Retain aggregate counts
+only.
+
+Show fewer unnecessary expirations for the identified case with the same
+workload. Verify prompt delivery, repeat, release, focus handoff and
+frame deadlines, including a held event with no subsequent input. Check
+for lost events and spinning. If a safe reduction cannot be demonstrated,
+keep the current wait and record the limiting case.
+
 ## Validation and remaining work
 
 - [ ] Measure scroll under a high-rate device the way the shake measures
       motion, before deciding whether summing axis deltas per frame is worth
       its semantic cost (t121).
-- [ ] Route touch, with per-contact latest-wins coalescing on the frame
-      boundary (t122).
+- [ ] Route one touch contact as the pointer. Keep the last motion per
+  contact at each frame boundary. Check release, cancellation and device
+  removal without transferring a press to another contact (t122).
 
 ## Connections
 
