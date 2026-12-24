@@ -414,3 +414,144 @@ fn input_recovery_frozen_cancellation_and_disconnect_release_their_queue_credit(
         assert!(receipts.try_recv().is_err());
     }
 }
+
+/// What a consumer that kept every receipt can prove: one terminal receipt
+/// for each admission, from the client it was bound to, and nothing else.
+fn account(
+    admitted: &std::collections::BTreeMap<AuthorityInputDeliveryId, AuthorityClientId>,
+    receipts: &[AuthorityClientInputDelivery],
+) -> Result<(), String> {
+    let mut owed = admitted.clone();
+    for receipt in receipts {
+        match owed.remove(&receipt.delivery) {
+            Some(client) if client == receipt.client => {}
+            Some(_) => {
+                return Err(format!(
+                    "{:?} answered for another client",
+                    receipt.delivery
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "{:?} answered twice or never admitted",
+                    receipt.delivery
+                ));
+            }
+        }
+    }
+    if owed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} admissions have no receipt", owed.len()))
+    }
+}
+
+#[test]
+fn input_recovery_stalled_receipt_consumer_is_bounded_and_owed_nothing_after_resume() {
+    const CAPACITY: usize = 6;
+    let (recovery, receipts) = ledger(CAPACITY);
+    let now = Instant::now();
+    let surface = SurfaceId::new(11, 3);
+    let clients = [1, 2, 3].map(AuthorityClientId::from_raw);
+    for client in clients {
+        recovery.register(client, None).unwrap();
+    }
+    // This producer's writer never reports; recovery has to answer for it.
+    let silent = clients[2];
+    let tickets = || recovery.state.lock().unwrap().tickets.len();
+
+    // The consumer stops here: nothing reads `receipts` until the resume.
+    let mut admitted = std::collections::BTreeMap::new();
+    let mut refused = 0;
+    for id in 1..=4 * CAPACITY as u64 {
+        let client = clients[id as usize % clients.len()];
+        let request = route(id, surface);
+        match recovery.admit_typed(&request, 1, now) {
+            Ok(()) => {
+                recovery.bind(request.delivery, client).unwrap();
+                admitted.insert(request.delivery.unwrap(), client);
+                if client != silent {
+                    recovery
+                        .finish(
+                            client,
+                            request.delivery,
+                            AuthorityInputDeliveryOutcome::Flushed,
+                        )
+                        .unwrap();
+                    // A repeated writer result must not queue a second receipt.
+                    recovery
+                        .finish(
+                            client,
+                            request.delivery,
+                            AuthorityInputDeliveryOutcome::WriteFailed,
+                        )
+                        .unwrap();
+                }
+            }
+            Err(refusal) => {
+                assert_eq!(refusal, RecoveryAdmissionRefusal::LedgerFull);
+                refused += 1;
+            }
+        }
+    }
+    assert_eq!(
+        (admitted.len(), refused, tickets()),
+        (CAPACITY, 3 * CAPACITY, CAPACITY)
+    );
+    // Recovery answers the silent producer once. Repeating or forcing the
+    // sweep under the same stall queues nothing more and frees nothing.
+    let late = now + Duration::from_secs(60);
+    assert_eq!(recovery.recover(late, false).unwrap().len(), CAPACITY / 3);
+    assert!(recovery.recover(late, false).unwrap().is_empty());
+    assert!(recovery.recover(late, true).unwrap().is_empty());
+    assert_eq!(
+        recovery.admit_typed(&route(999, surface), 1, late),
+        Err(RecoveryAdmissionRefusal::LedgerFull)
+    );
+    assert_eq!(tickets(), CAPACITY);
+
+    // Resume. The queue grew to one receipt per admission and no further.
+    let queued: Vec<_> = receipts.try_iter().collect();
+    assert_eq!(queued.len(), CAPACITY);
+    assert_eq!(account(&admitted, &queued), Ok(()));
+    // Negative controls: a dropped receipt and a repeated one both fail it.
+    assert!(account(&admitted, &queued[1..]).is_err());
+    assert!(account(&admitted, &[queued.as_slice(), &queued[..1]].concat()).is_err());
+
+    // The ledger shows the same loss: every observed receipt returns its
+    // credit, and the one nobody observed keeps its own.
+    let (dropped, kept) = queued.split_first().unwrap();
+    for receipt in kept {
+        assert_eq!(
+            recovery.observe_typed(*receipt),
+            PrivateDeliveryObservation::Observed
+        );
+    }
+    // The silent writer reports after recovery answered: nothing more queues.
+    for (delivery, _) in admitted.iter().filter(|(_, client)| **client == silent) {
+        recovery
+            .finish(
+                silent,
+                Some(*delivery),
+                AuthorityInputDeliveryOutcome::WriteFailed,
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        tickets(),
+        1,
+        "only the dropped receipt still holds a credit"
+    );
+    assert_eq!(
+        recovery.observe_typed(*dropped),
+        PrivateDeliveryObservation::Observed
+    );
+    assert_eq!(tickets(), 0);
+    assert!(
+        receipts.try_recv().is_err(),
+        "no discard and no second receipt"
+    );
+    for id in 1000..1000 + CAPACITY as u64 {
+        assert_eq!(recovery.admit_typed(&route(id, surface), 2, late), Ok(()));
+    }
+}
