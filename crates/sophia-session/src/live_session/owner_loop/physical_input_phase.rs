@@ -614,6 +614,28 @@ macro_rules! drain_physical_input {
                     if let Some(surface) = applied_client_focus {
                         flush_client_keys!(surface, "virtual_terminal");
                     }
+                    // A held button's release joins the keys' behind the drain
+                    // that precedes the switch; an epoch advance would
+                    // otherwise overtake it (t390).
+                    let mut button_release = Vec::new();
+                    release_held_pointer_button(
+                        None,
+                        seat,
+                        Some(&mut application_route_leases),
+                        pointer.position(),
+                        runtime.as_ref().map_or(&[][..], |runtime| runtime.input_layers()),
+                        runtime.as_ref().map(|runtime| runtime.input_projections()),
+                        input_sender,
+                        &mut routed_input_saturation,
+                        &mut input_delivery.next,
+                        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                        &mut button_release,
+                    )?;
+                    input_delivery.events_expected = input_delivery
+                        .events_expected
+                        .saturating_add(button_release.len());
+                    input_delivery.track(input_sender, button_release.iter().copied(), true)?;
+                    client_key_release_barrier.extend(button_release);
                     pending_virtual_terminal = Some((terminal, Instant::now()));
                     crate::session_println!(
                         "sophia_live_session_vt schema=5 status=queued target={terminal} trigger_keycode={} modifiers={:?} modifier_releases={}",

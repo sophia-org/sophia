@@ -4,7 +4,7 @@
 // Session now sends the press's client the release it is owed, inside the
 // press's lease, at the pointer's last position, as it already does for a
 // departed keyboard's keys (sophia-session live_session/input/
-// device_lifecycle.rs, release_departed_pointer_button). This file plays the
+// device_lifecycle.rs, release_held_pointer_button). This file plays the
 // authority's side of that sequence on the Xdnd fixture, which routes
 // physical input and holds a real route lease.
 
@@ -35,4 +35,25 @@ fn a_press_released_for_its_departed_device_reaches_its_client_and_clears_the_bu
     let motion = s.src.event(6);
     let state = read_u16(s.src.order, &motion[28..30]);
     assert_eq!(state & BUTTON1_MASK, 0, "button 1 still reported down (state {state:#06x})");
+}
+
+/// Why Session must drop the physical release that follows its own: the
+/// authority does not pair releases with presses. Once the lease has ended, a
+/// second release is delivered to whatever window it is routed to, the
+/// press's own client or another.
+#[test]
+fn a_second_release_after_the_lease_ended_is_delivered_wherever_it_is_routed() {
+    let mut s = Scene::new(Duration::from_secs(30));
+    let (w, sw, t1, s1) = (s.w, s.sw, s.t1, s.s1);
+    s.src.select(w, POINTER_SELECTION);
+    s.dst.select(t1, POINTER_SELECTION);
+
+    let lease = s.f.press_with_lease(sw, (10, 10));
+    s.f.route_physical(sw, RELEASE, (10, 10), (10, 10), Some(lease.identity));
+    assert_eq!(s.src.pointer_events(2), vec![(4, 10, 10), (5, 10, 10)]);
+
+    s.f.route_physical(sw, RELEASE, (10, 10), (10, 10), None);
+    assert_eq!(s.src.pointer_events(1), vec![(5, 10, 10)]);
+    s.f.route_physical(s1, RELEASE, (10, 10), (10, 10), None);
+    assert_eq!(s.dst.pointer_events(1), vec![(5, 10, 10)]);
 }

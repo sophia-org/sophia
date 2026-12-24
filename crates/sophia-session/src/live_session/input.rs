@@ -200,15 +200,6 @@ fn application_route_lease_for_request(
                 if lease.initiating_button == Some(button)
                     && lease.initiating_device == Some(request.device)
         );
-        // The physical release came; nothing is owed if its device now leaves.
-        if is_initiating_boundary
-            && matches!(
-                request.kind,
-                sophia_protocol::InputEventKind::PointerButton { pressed: false, .. }
-            )
-        {
-            state.boundary_released(request.seat);
-        }
         return Ok(is_initiating_boundary.then_some(lease.identity));
     }
     let sophia_protocol::InputEventKind::PointerButton {
@@ -244,6 +235,18 @@ fn application_route_lease_for_request(
         })
         .map_err(|error| format!("failed to begin application route lease: {error:?}"))?;
     Ok(Some(lease.identity))
+}
+
+/// The ingress accepted the physical release of a lease's initiating button:
+/// nothing more is owed its client if the device now leaves (t390).
+fn settle_physical_release(
+    state: Option<&mut ApplicationRouteLeaseState>,
+    route_lease: Option<sophia_protocol::ApplicationRouteLeaseIdentity>,
+    is_release: bool,
+) {
+    if let (Some(state), Some(identity), true) = (state, route_lease, is_release) {
+        state.settle_boundary(identity, false);
+    }
 }
 
 fn request_application_route_lease_release(
@@ -827,6 +830,10 @@ fn deliver_coalesced_inputs(
             request.kind,
             sophia_protocol::InputEventKind::PointerAxis { .. }
         );
+        let is_release = matches!(
+            request.kind,
+            sophia_protocol::InputEventKind::PointerButton { pressed: false, .. }
+        );
         let delivery = AuthorityInputDeliveryId::from_raw(*next_input_delivery);
         *next_input_delivery = next_input_delivery
             .checked_add(1)
@@ -855,6 +862,7 @@ fn deliver_coalesced_inputs(
         )? {
             continue;
         }
+        settle_physical_release(application_route_leases.as_deref_mut(), route_lease, is_release);
         report.pointer_routed = report.pointer_routed.saturating_add(1);
         if is_button {
             report.pointer_buttons_routed = report.pointer_buttons_routed.saturating_add(1);

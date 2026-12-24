@@ -403,6 +403,14 @@ pub(super) fn flush_held_lease_input<S: RoutedInputIngress>(
             )?;
             break;
         }
+        settle_physical_release(
+            Some(&mut *state),
+            route_lease,
+            matches!(
+                event.kind,
+                sophia_protocol::InputEventKind::PointerButton { pressed: false, .. }
+            ),
+        );
         report.pointer_routed += 1;
         match event.kind {
             sophia_protocol::InputEventKind::PointerButton { .. } => {

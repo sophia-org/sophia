@@ -221,6 +221,10 @@ fn route_input_events_with_launcher(
                 touch,
                 virtual_bus,
             } => {
+                // A new device may reuse a departed one's ID.
+                if let Some(state) = application_route_leases.as_deref_mut() {
+                    state.late_boundary_release(event.seat, event.device, None);
+                }
                 report.devices_added.push(DeviceArrival {
                     device: event.device,
                     keyboard,
@@ -239,13 +243,33 @@ fn route_input_events_with_launcher(
                     router.cancel_seat_chords(event.seat);
                 }
                 take_shortcut_outputs(shortcuts.as_deref_mut(), &mut report);
-                if release_departed_pointer_button(
-                    event.device,
+                // Motion still buffered precedes the release that ends it.
+                if application_route_leases.as_deref().is_some_and(|state| {
+                    state
+                        .lease(event.seat)
+                        .is_some_and(|lease| lease.initiating_device == Some(event.device))
+                }) && let Some(flush) = routed_input_coalescer
+                    .flush_barrier(sophia_engine::RoutedInputFlushReason::GrabChanged)
+                {
+                    *motion_held_since = None;
+                    deliver_coalesced_inputs(
+                        flush,
+                        input_sender,
+                        next_input_delivery,
+                        application_route_leases.as_deref_mut(),
+                        client_routes,
+                        input_output,
+                        input_presentation_epoch,
+                        &mut report,
+                    )?;
+                }
+                if release_held_pointer_button(
+                    Some(event.device),
                     event.seat,
-                    event.serial,
                     application_route_leases.as_deref_mut(),
                     pointer.position(),
                     input_layers,
+                    input_projections,
                     input_sender,
                     &mut report.ingress_saturation,
                     next_input_delivery,

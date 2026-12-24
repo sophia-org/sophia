@@ -62,23 +62,25 @@ pub(super) fn release_departed_device(
     Ok(DeviceRemoval { device, released })
 }
 
-/// A pointer device left with the button that began the seat's lease still
-/// down (t390). The client that took the press is owed its ButtonRelease, as
-/// a departed keyboard's client is owed its key releases: an ordinary release
+/// A button that began the seat's lease is still down and its device can no
+/// longer say so: the device left, or the session is about to switch away
+/// (t390). The client that took the press is owed its ButtonRelease, as a
+/// departed keyboard's client is owed its key releases: an ordinary release
 /// inside the lease, to the lease's own target, at the pointer's last
 /// position. It is not a cancel; over the pressed control it completes a click.
 ///
-/// Only the device that pressed, and only once: `boundary_released` ends the
-/// debt, as the physical release does when it arrives first.
+/// `device` limits it to the device that pressed; `None` is whichever did.
+/// Once per lease: `settle_boundary` ends the debt, as the physical release
+/// does when it arrives first, and makes a later physical release droppable.
 // shortcut: only the lease's initiating button is released, not another button the device also held; track held buttons per device if that shows up.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn release_departed_pointer_button(
-    device: DeviceId,
+pub(in crate::live_session) fn release_held_pointer_button(
+    device: Option<DeviceId>,
     seat: SeatId,
-    serial: u64,
     leases: Option<&mut ApplicationRouteLeaseState>,
     position: Option<sophia_protocol::Point>,
     input_layers: &[LayerSnapshot],
+    input_projections: Option<&[sophia_backend_live::LivePresentedInputProjection]>,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
     next_input_delivery: &mut u64,
@@ -91,14 +93,28 @@ pub(super) fn release_departed_pointer_button(
     let Some(lease) = state.lease(seat) else {
         return Ok(false);
     };
-    let (Some(button), Some(global)) = (lease.initiating_button, position) else {
+    let (Some(button), Some(held_by), Some(global)) =
+        (lease.initiating_button, lease.initiating_device, position)
+    else {
         return Ok(false);
     };
-    if lease.initiating_device != Some(device) {
+    if device.is_some_and(|device| device != held_by) || state.boundary_settled(lease.identity) {
         return Ok(false);
     }
+    let device = held_by;
+    // The lease's own output, which need not be the one the pointer is on.
+    let output = match lease.binding {
+        sophia_engine::ApplicationRouteLeaseBinding::Bound { output, .. } => Some(output),
+        sophia_engine::ApplicationRouteLeaseBinding::AwaitingPresentation {
+            pinned_output, ..
+        } => pinned_output,
+    };
+    let input_layers = input_projections
+        .and_then(|projections| projections.iter().find(|p| Some(p.output) == output))
+        .map_or(input_layers, |projection| projection.layers.as_slice());
     let event = sophia_protocol::InputEventPacket {
-        serial,
+        // As a synthesized key release does, here and in its capacity class.
+        serial: *next_input_delivery,
         seat,
         device,
         time_msec,
@@ -129,12 +145,12 @@ pub(super) fn release_departed_pointer_button(
             mode: AuthorityRoutedInputMode::Deliver,
             origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
         },
-        sophia_protocol::CapacityClass::Ordered,
+        sophia_protocol::CapacityClass::TerminatingBoundary,
         ingress_saturation,
     )? {
         return Ok(false);
     }
-    state.boundary_released(seat);
+    state.settle_boundary(lease.identity, true);
     deliveries.push(delivery);
     Ok(true)
 }
