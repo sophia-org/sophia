@@ -130,15 +130,14 @@ impl Window {
     }
 }
 
-fn observed_usec() -> u64 {
+pub(crate) fn observed_usec() -> u64 {
     let clock = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     (clock.tv_sec as u64)
         .saturating_mul(1_000_000)
         .saturating_add(clock.tv_nsec as u64 / 1_000)
 }
 
-fn observe(record: Record) {
-    let time = observed_usec();
+fn observe(record: Record, time: u64) {
     if AGGREGATE.load(Ordering::Relaxed) {
         let mut window = WINDOW.lock().unwrap_or_else(|error| error.into_inner());
         // Scope teardown disables aggregation before its final drain. An
@@ -219,15 +218,19 @@ pub(crate) fn accepted(
     pixmap: XResourceId,
     serial: u32,
     pending: usize,
+    time: u64,
 ) {
-    observe(Record::Accepted {
-        client,
-        transaction,
-        window,
-        pixmap,
-        serial,
-        pending,
-    });
+    observe(
+        Record::Accepted {
+            client,
+            transaction,
+            window,
+            pixmap,
+            serial,
+            pending,
+        },
+        time,
+    );
 }
 
 pub(crate) fn delivery(
@@ -274,7 +277,7 @@ pub(crate) fn delivery(
         status,
     };
     if matches!(status, "ready" | "queued" | "write_started" | "written") {
-        observe(record);
+        observe(record, observed_usec());
     } else {
         // Preserve all failure evidence and the recent successful correlation.
         flush_present_evidence();

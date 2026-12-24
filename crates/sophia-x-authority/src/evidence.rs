@@ -49,7 +49,9 @@ pub(crate) fn window_dispatch(
     }
 }
 
-pub(crate) use present::{accepted as present_accepted, delivery as present_event};
+pub(crate) use present::{
+    accepted as present_accepted, delivery as present_event, observed_usec as present_observed_usec,
+};
 
 mod present;
 pub use present::{PresentEvidenceScope, aggregate_present_evidence, flush_present_evidence};

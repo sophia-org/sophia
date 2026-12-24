@@ -7,11 +7,25 @@ pub(super) fn record(name: &str) -> bool {
             | "sophia_x_present_submission"
             | "sophia_x_present_delivery"
             | "sophia_x_present_work"
+            | "sophia_x_present_timing"
             | "sophia_x11_client_output"
     )
 }
 
 pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
+    if record == "sophia_x_present_timing" {
+        return match key {
+            "schema" => value == "1",
+            "clock" => matches!(value, "hardware" | "fake" | "unclocked"),
+            "request_transaction"
+            | "execution_transaction"
+            | "accepted_monotonic_usec"
+            | "ready_monotonic_usec" => {
+                value.bytes().all(|b| b.is_ascii_digit()) && value.parse::<u64>().is_ok()
+            }
+            _ => false,
+        };
+    }
     if record == "sophia_x_present_work" {
         return matches!(
             key,

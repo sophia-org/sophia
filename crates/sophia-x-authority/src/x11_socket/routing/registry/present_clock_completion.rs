@@ -1,5 +1,30 @@
 const X_PRESENT_COMPLETION_OBSERVATIONS: usize = 4;
 
+// The delivery guard serializes sampling. Keep background traffic from
+// consuming the hardware sample or spending the recorder's share early.
+#[derive(Default)]
+struct XPresentTiming {
+    hardware: u64,
+    fake: u64,
+    unclocked: u64,
+}
+
+impl XPresentTiming {
+    fn sample(&mut self, source: crate::AuthorityPresentClockSource, now: u64) -> Option<&'static str> {
+        use crate::AuthorityPresentClockSource::*;
+        let (next, label) = match source {
+            Hardware { .. } => (&mut self.hardware, "hardware"),
+            Fake => (&mut self.fake, "fake"),
+            Unclocked { .. } => (&mut self.unclocked, "unclocked"),
+        };
+        if now < *next {
+            return None;
+        }
+        *next = now.saturating_add(1_000_000);
+        Some(label)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct XPresentCompletionState {
     binding: crate::XPresentClockBinding,
@@ -65,7 +90,7 @@ impl XServerFrontendRouteRegistry {
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<(crate::AuthorityPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
-        let _delivery = self.pending_presentations.completion_delivery.lock()
+        let mut timing = self.pending_presentations.completion_delivery.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
         let (selected, reported) = {
             let pending = self.pending_presentations.entries.lock()
@@ -92,7 +117,7 @@ impl XServerFrontendRouteRegistry {
                 };
                 let reported = clock.binding.window_sample(selected)
                     .map_err(|_| XServerFrontendRouteError::PresentClockMismatch { transaction })?;
-                (XPresentCompletionClock::Bound(selected), reported)
+                (XPresentCompletionClock::Bound(selected, &mut timing), reported)
             } else {
                 let msc = retirement.1.ok_or(XServerFrontendRouteError::PresentClockMismatch { transaction })?;
                 (XPresentCompletionClock::Legacy { ust: retirement.0, msc }, (retirement.0, msc))

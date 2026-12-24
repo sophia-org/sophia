@@ -124,6 +124,9 @@ struct XPresentSubscription {
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
 struct XPendingPresent {
+    // This reservation follows the request when execution changes its transaction.
+    request_transaction: TransactionId,
+    accepted_usec: u64,
     client: AuthorityClientId,
     admission: Option<ClientAdmissionContext>,
     window: XResourceId,
@@ -146,7 +149,7 @@ struct XPendingPresentRegistry {
     // Clocked completion selection AND enqueue are serialized. Marking phases
     // under entries alone prevents duplicates but can still reorder events
     // after that lock is released. Never wait on runtime while holding this.
-    completion_delivery: Mutex<()>,
+    completion_delivery: Mutex<XPresentTiming>,
     capacity_changed: Condvar,
     capacity_waits: std::sync::atomic::AtomicU64,
     rejected_clock_samples: std::sync::atomic::AtomicU64,

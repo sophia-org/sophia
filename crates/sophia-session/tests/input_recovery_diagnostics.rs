@@ -35,6 +35,20 @@ fn unclocked_records_keep_the_failure_errno_and_only_scalar_counts() {
 }
 
 #[test]
+fn present_timing_excludes_unrelated_identifiers_and_free_text() {
+    for clock in ["hardware", "fake", "unclocked"] {
+        let line = format!(
+            "sophia_x_present_timing schema=1 request_transaction=7 execution_transaction=19 accepted_monotonic_usec=123 ready_monotonic_usec=456 clock={clock}"
+        );
+        let extra = "clock=private serial=17 client=4 title=private window_token=3 request_transaction=18446744073709551616 ready_monotonic_usec=-1";
+        assert_eq!(
+            reduced_record(&format!("{line} {extra}")).as_deref(),
+            Some(line.as_str())
+        );
+    }
+}
+
+#[test]
 fn timed_present_execution_retains_only_the_scalar_request_join() {
     let line = "sophia_x_present_execution schema=1 request_transaction=7 execution_transaction=19 client=2 accepted=1";
     assert_eq!(reduced_record(line).as_deref(), Some(line));

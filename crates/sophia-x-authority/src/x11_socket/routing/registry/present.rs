@@ -6,10 +6,9 @@
 // the other about the frames they are waiting on, and they change for
 // different reasons.
 
-#[derive(Clone, Copy)]
-enum XPresentCompletionClock {
+enum XPresentCompletionClock<'a> {
     Legacy { ust: u64, msc: u64 },
-    Bound(crate::AuthorityPresentClockSample),
+    Bound(crate::AuthorityPresentClockSample, &'a mut XPresentTiming),
 }
 
 #[cfg(unix)]
@@ -126,9 +125,12 @@ impl XServerFrontendRouteRegistry {
                 return Err(XServerFrontendRouteError::ClientQueueFull { client });
             }
         }
+        let accepted_usec = crate::evidence::present_observed_usec();
         pending.insert(
             transaction,
             XPendingPresent {
+                request_transaction: transaction,
+                accepted_usec,
                 client,
                 admission,
                 window,
@@ -148,6 +150,7 @@ impl XServerFrontendRouteRegistry {
             pixmap,
             serial,
             pending.len(),
+            accepted_usec,
         );
         Ok(())
     }
@@ -178,7 +181,7 @@ impl XServerFrontendRouteRegistry {
     fn route_present_complete_on_clock(
         &self,
         transaction: TransactionId,
-        clock: XPresentCompletionClock,
+        clock: XPresentCompletionClock<'_>,
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::AuthorityPresentCompleteRouteOutcome, XServerFrontendRouteError> {
@@ -205,10 +208,10 @@ impl XServerFrontendRouteRegistry {
                     layout_comparison: None,
                 });
             };
-            let (ust, msc) = match (presentation.clock.as_ref().map(|clock| clock.binding), clock) {
-                (None, XPresentCompletionClock::Legacy { ust, msc }) => (ust, msc),
-                (Some(binding), XPresentCompletionClock::Bound(sample)) => binding
-                    .window_sample(sample)
+            let (ust, msc) = match (presentation.clock.as_ref().map(|clock| clock.binding), &clock) {
+                (None, XPresentCompletionClock::Legacy { ust, msc }) => (*ust, *msc),
+                (Some(binding), XPresentCompletionClock::Bound(sample, _)) => binding
+                    .window_sample(*sample)
                     .map_err(|_| XServerFrontendRouteError::PresentClockMismatch { transaction })?,
                 _ => return Err(XServerFrontendRouteError::PresentClockMismatch { transaction }),
             };
@@ -295,6 +298,18 @@ impl XServerFrontendRouteRegistry {
                 mode,
                 layout_comparison,
             });
+        }
+        // One observation per presentation, before fan-out to subscribers.
+        if let XPresentCompletionClock::Bound(sample, timing) = clock
+            && mode != AuthorityPresentCompletionMode::Skip
+            && presentation.clock.is_some_and(|state| !state.lost)
+        {
+            let ready = crate::evidence::present_observed_usec();
+            if let Some(source) = timing.sample(sample.source, ready) {
+                tracing::debug!(target: "sophia_application_evidence",
+                    "sophia_x_present_timing schema=1 request_transaction={} execution_transaction={} accepted_monotonic_usec={} ready_monotonic_usec={ready} clock={source}",
+                    presentation.request_transaction.raw(), transaction.raw(), presentation.accepted_usec);
+            }
         }
         // A Present subscription belongs to whoever took it, not to
         // whoever presents. A browser subscribes from its GPU process for a

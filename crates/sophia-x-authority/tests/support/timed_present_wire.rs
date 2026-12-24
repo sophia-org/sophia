@@ -435,6 +435,27 @@ fn no_reservations(f: &WireFixture) -> bool {
 }
 
 #[test]
+fn present_timing_limits_each_clock_class_independently() {
+    use crate::AuthorityPresentClockSource;
+    let mut timing = XPresentTiming::default();
+    let unclocked = AuthorityPresentClockSource::Unclocked {
+        domain: 1,
+        incarnation: 1,
+        minimum_period_usec: 8_333,
+    };
+    for (source, label) in [
+        (AuthorityPresentClockSource::Fake, "fake"),
+        (hardware(10).source, "hardware"),
+        (unclocked, "unclocked"),
+    ] {
+        assert_eq!(timing.sample(source, 10), Some(label));
+        assert_eq!(timing.sample(source, 10), None);
+        assert_eq!(timing.sample(source, 1_000_009), None);
+        assert_eq!(timing.sample(source, 1_000_010), Some(label));
+    }
+}
+
+#[test]
 fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_publication() {
     let f = WireFixture::new(true);
     let mut client = Client::new(&f);
@@ -473,14 +494,9 @@ fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_pub
     let (id, _) = f.observed.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(!f.clock.bind_admission(id, hardware(10), None).unwrap());
     assert!(f.batches.try_recv().is_err());
-    assert!(
-        f.registry
-            .pending_presentations
-            .entries
-            .lock()
-            .unwrap()
-            .contains_key(&id)
-    );
+    let pending = &f.registry.pending_presentations;
+    let accepted = pending.entries.lock().unwrap()[&id].accepted_usec;
+    assert!(accepted > 0);
     f.release();
     published(&f, id);
     f.clock.bind_admission(id, hardware(10), None).unwrap();
@@ -521,14 +537,14 @@ fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_pub
         .collect::<Vec<_>>();
     assert_eq!(pixels.len(), 64);
     assert!(pixels.chunks_exact(4).all(|p| p[..3] == [0x55; 3]));
-    assert!(
-        !f.registry
-            .pending_presentations
-            .entries
-            .lock()
-            .unwrap()
-            .contains_key(&id)
-    );
+    {
+        let entries = pending.entries.lock().unwrap();
+        assert!(!entries.contains_key(&id));
+        let executed = &entries[&batch.transaction];
+        assert_eq!(executed.request_transaction, id);
+        assert_eq!(executed.accepted_usec, accepted);
+    }
+    assert_eq!(pending.completion_delivery.lock().unwrap().hardware, 0);
     client.silent(); // execution is not Complete or Idle permission
     f.clock.observe_source(hardware(12)).unwrap();
     assert!(
@@ -543,6 +559,10 @@ fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_pub
             .routed
     );
     client.complete(0, 81, 12);
+    let timing = pending.completion_delivery.lock().unwrap();
+    assert!(timing.hardware >= accepted + 1_000_000);
+    assert_eq!((timing.fake, timing.unclocked), (0, 0));
+    drop(timing);
     let stats = f.clock.wire_timing_statistics().unwrap();
     assert_eq!(
         (
