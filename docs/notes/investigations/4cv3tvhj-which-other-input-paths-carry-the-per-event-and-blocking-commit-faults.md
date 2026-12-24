@@ -237,6 +237,20 @@ of target. A new target must never receive the old release. Keep the
 existing drag behavior when a pointer simply leaves the lease scope.
 Record the limit for simultaneous buttons and run the workspace gate.
 
+### Delivery before a change of authority
+
+At `5237ca5b5` on `pointer-press-abandoned`, the proposed device removal
+path flushes buffered motion before the release. A requested VT switch
+can use the existing receipt drain before advancing the input epoch.
+Check the motion ordering at that call site too, and that settling
+a late physical release cannot create another release obligation.
+
+Forced seat release and output loss remain open. Advancing the epoch
+can overtake a queued release because the broker checks the current
+epoch before it takes the queued event. Enqueuing just before the
+advance cannot establish delivery. Keep immediate revocation and
+require a separate design and client observation for these transitions.
+
 ## Validation and remaining work
 
 - [x] Measure wheel delivery and decide whether to sum axis deltas (t121).
