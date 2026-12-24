@@ -232,6 +232,113 @@ fn component_profiles_enable_ring_from_negotiated_limits() {
     }
 }
 
+fn status_object(connection: &ShellConnection) -> Object {
+    Object {
+        qid: 90,
+        bytes: format!(
+            "sophia-shell-status version=1 epoch={EPOCH} selected={} journal_records=0 journal_bytes=0\n",
+            connection.welcome().capabilities
+        )
+        .into_bytes(),
+        chunk: usize::MAX,
+    }
+}
+
+fn taken_status(connection: &mut ShellConnection, peer: &mut Peer) -> ShellStatus {
+    let start = Instant::now();
+    loop {
+        connection.poll_io().unwrap();
+        peer.pump();
+        if let Some(status) = connection.take_status() {
+            return status;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "status timed out"
+        );
+    }
+}
+
+/// Status and image discovery take turns (Sophia t257), as in the C SDK:
+/// each waits for the other's read in flight, and a completed status nobody
+/// took blocks nothing.
+#[test]
+fn status_and_image_discovery_take_turns() {
+    // Discovery first: status is refused until the pass is over.
+    let (mut connection, mut peer, dir, _listener) = connect_image("status-after");
+    peer.objects
+        .insert("status".to_owned(), status_object(&connection));
+    assert_eq!(peer.walk_count("image-formats"), 0);
+    assert_eq!(
+        connection.request_status(),
+        Err(ShellClientError::QueueSaturated)
+    );
+    assert!(connection.take_status().is_none());
+    drive(&mut connection, &mut peer, |_, peer| {
+        peer.walk_count("image-formats") == 1
+    });
+    let start = Instant::now();
+    while connection.request_status() == Err(ShellClientError::QueueSaturated) {
+        connection.poll_io().unwrap();
+        peer.pump();
+        assert!(start.elapsed() < Duration::from_secs(10), "never admitted");
+    }
+    assert!(matches!(
+        taken_status(&mut connection, &mut peer),
+        ShellStatus::Available { .. }
+    ));
+    assert_eq!(peer.walk_count("status"), 1);
+    let _ = std::fs::remove_dir_all(dir);
+
+    // Status first: discovery waits for the read in flight, then runs while
+    // the completed result is still untaken.
+    let (mut connection, mut peer, dir, _listener) = connect_role_image_after(
+        "status-before",
+        4096,
+        Profile {
+            role: "dock",
+            revision: 10,
+            capabilities: 0x11a2 | OWNED,
+            limits_published: true,
+        },
+        true,
+        |connection, peer| {
+            peer.objects
+                .insert("status".to_owned(), status_object(connection));
+            connection.request_status().unwrap();
+        },
+    );
+    drive(&mut connection, &mut peer, |_, peer| {
+        peer.walk_count("image-formats") == 1
+    });
+    // The status read reached its end before discovery walked anything.
+    let ended = peer
+        .log
+        .iter()
+        .position(|entry| {
+            matches!(entry, file_wire_peer::Logged::ObjectRead { node, returned: 0 } if node == "status")
+        })
+        .unwrap();
+    let walked = peer
+        .log
+        .iter()
+        .position(
+            |entry| matches!(entry, file_wire_peer::Logged::Walk(name) if name == "image-channel"),
+        )
+        .unwrap();
+    assert!(ended < walked, "{ended} {walked}");
+    assert_eq!(
+        connection.request_status(),
+        Err(ShellClientError::QueueSaturated),
+        "the result is still untaken"
+    );
+    assert!(matches!(
+        connection.take_status(),
+        Some(ShellStatus::Available { .. })
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn absent_discovery_ends_image_admission_without_fallback() {
     let (mut connection, mut peer, dir, _listener) = connect_image("absent");

@@ -430,7 +430,7 @@ impl FileWire {
         let Some(fetch) = &mut self.image_fetch else {
             return Ok(false);
         };
-        if fetch.phase != Phase::NotStarted {
+        if fetch.phase != Phase::NotStarted || self.status_fetch.is_some() {
             return Ok(false);
         }
         let name = NAMES[fetch.index];

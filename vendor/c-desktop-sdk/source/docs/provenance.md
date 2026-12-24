@@ -1292,3 +1292,12 @@ wire, wake protocol or producer schedule.
 beside an outstanding permit, cancellation before renderer submission
 under lock and fresh input on a restored presentation. These Session rules
 use existing records and keep the original presentation identity.
+
+## Shell status, 2026-12-24
+
+`spec/sophia-shell-files.md` copies the shell contract from signed Sophia
+`dbb482bb399426d62b5fa043d4c3d938690462af` (branch `t257-shell-status`, not yet merged), including the optional
+read-only `status` file. The binary schema and `spec/sophia-shell-files-v1.kdl`
+are unchanged. See `spec/SHA256SUMS` for the exact bytes.
+
+c3aeb43404334d72ed5041f0194fb41aa29975c15a9f82ac8412647e5572a124  spec/sophia-shell-files.md

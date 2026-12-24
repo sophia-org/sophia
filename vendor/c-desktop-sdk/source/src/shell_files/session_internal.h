@@ -36,6 +36,7 @@ int sf_session_event_decode(const struct sophia_sf_client *, const uint8_t *, si
 int sf_session_file_read(struct sophia_sf_client *, const char *name, void *buf, size_t cap);
 int sf_session_file_result(struct sophia_sf_client *, size_t *bytes, uint32_t *error);
 int sf_session_file_drive(struct sophia_sf_client *);
+int sf_session_status_finish(struct sophia_sf_client *);
 int sf_session_file_reply(struct sophia_sf_client *, const struct sophia_9p_reply *);
 /* Shell r10 with the image adapter attached and owned rings granted. */
 int sf_session_image_r10(const struct sophia_sf_client *);

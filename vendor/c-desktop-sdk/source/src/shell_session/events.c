@@ -145,3 +145,23 @@ int sophia_ss_object_result(struct sophia_ss *s, const struct sophia_sf_record *
     *out = o;
     return 0;
 }
+int sophia_ss_request_status(struct sophia_ss *s)
+{
+    int r;
+    if (!s)
+        return SOPHIA_9P_ARGUMENT;
+    if (ss_final(s))
+        return ss_status(s);
+    if (s->state != SOPHIA_SS_READY)
+        return SOPHIA_9P_BUSY;
+    r = sophia_sf_client_request_status(&s->files);
+    return r ? r : ss_pump(s, 0);
+}
+int sophia_ss_take_status(struct sophia_ss *s, struct sophia_sf_status *out)
+{
+    if (!s || !out)
+        return SOPHIA_9P_ARGUMENT;
+    if (ss_final(s))
+        return ss_status(s);
+    return sophia_sf_client_take_status(&s->files, out);
+}

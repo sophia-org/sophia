@@ -18,6 +18,7 @@ mod descriptor;
 mod files;
 pub use descriptor::DescriptorObservation;
 pub use files::Connecting;
+pub use files::ShellStatus;
 pub use files::image_adapter::{
     IMAGE_CAPABILITY_DMA_BUF, IMAGE_CAPABILITY_OWNED_RING, IMAGE_CAPABILITY_SEALED, ImageAdapter,
     ImageAdapterError, ImageBeginAdmission, ImageBeginError, ShellImageConfig,

@@ -478,8 +478,10 @@ static int receive(struct sophia_sf_client *c, const struct sophia_9p_reply *r)
         return sf_session_object_reply(c, r);
     }
     if (sf_same(&c->file_op, r->handle)) {
+        int status;
         c->file_op.active = 0;
-        return sf_session_file_reply(c, r);
+        status = sf_session_file_reply(c, r);
+        return status || !c->status_pending ? status : sf_session_status_finish(c);
     }
     if (sf_same(&c->ctl_op, r->handle)) {
         c->ctl_op.active = 0;

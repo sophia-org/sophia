@@ -30,6 +30,8 @@ mod batch;
 mod frames;
 #[path = "support/file_wire_journal.rs"]
 mod journal;
+#[path = "support/file_wire_status.rs"]
+mod status;
 #[path = "support/transaction_reuse.rs"]
 mod transaction_reuse;
 const EINVAL: u32 = 22;

@@ -32,6 +32,14 @@ struct sophia_sf_buffers {
     void *transaction;
     size_t transaction_capacity;
 };
+/* The server's one-line view of this connection when status was opened.
+ * available == 0: the server has no status file. The counts are occupancy
+ * (unacknowledged events readable by this connection), not remaining credit. */
+struct sophia_sf_status {
+    uint64_t epoch, selected_capabilities;
+    uint32_t journal_records, journal_bytes;
+    uint8_t available;
+};
 struct sophia_sf_client {
     struct sophia_ss_image *control_image;
     struct sophia_9p_client *wire;
@@ -82,6 +90,8 @@ struct sophia_sf_client {
      * shell r9 events and the ImageBegin candidate, and one whole-file read
      * of an image discovery file at a time into adapter storage. */
     uint8_t image_mode, file_stage, file_ready, file_probe;
+    /* The read was refused at walk, before any fid existed. */
+    uint8_t file_walk_refused;
     int file_status;
     uint32_t file_fid, file_iounit, file_error;
     const char *file_name;
@@ -96,6 +106,12 @@ struct sophia_sf_client {
     size_t ctl_used;
     uint8_t ctl_bytes[152];
     struct sophia_sf_operation ctl_op;
+    /* Optional status line (Sophia t257): read through the shared file
+     * reader into this buffer, the contract's 160-byte ceiling. Service
+     * validates it as soon as the read completes and frees the reader; the
+     * verified value waits here until taken. */
+    uint8_t status_pending, status_ready, status_bytes[160];
+    struct sophia_sf_status status;
 };
 /* wire must be fresh and exclusively owned by this client until disposal.
  * The epoch is learned from api after attach. The caller supplies its offer.
@@ -171,4 +187,17 @@ int sophia_sf_client_ack_through(struct sophia_sf_client *, uint64_t sequence);
 int sophia_sf_client_object(struct sophia_sf_client *, uint16_t kind, uint64_t generation,
                             uint64_t qid);
 int sophia_sf_client_object_result(struct sophia_sf_client *, const struct sophia_sf_record **);
+/* Optional status on a negotiated client, read on the existing connection;
+ * it moves neither the event nor the acknowledgement cursor. request returns
+ * BUSY while a status read is in flight, a result is untaken, or an image
+ * discovery pass holds the shared file reader; discovery in turn waits for a
+ * status read in flight, never for an untaken result. Service normally; take
+ * returns AGAIN until complete, then copies the result once. Only ENOENT on
+ * walk means the server has no such file (available == 0). Any other refusal,
+ * a malformed line, or one that disagrees with the negotiated epoch or
+ * capabilities makes the client terminal during service, taken or not.
+ * There is no deadline: as with an object fetch, a server that never answers
+ * leaves the request in flight until the connection ends. No automatic request. */
+int sophia_sf_client_request_status(struct sophia_sf_client *);
+int sophia_sf_client_take_status(struct sophia_sf_client *, struct sophia_sf_status *);
 #endif

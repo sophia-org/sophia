@@ -162,6 +162,18 @@ pub(super) fn connect_role_image(
     profile: Profile,
     deferred: bool,
 ) -> (ShellConnection, Peer, PathBuf, OwnedFd) {
+    connect_role_image_after(name, formats_capacity, profile, deferred, |_, _| {})
+}
+
+/// As `connect_role_image`; a deferred setup runs `before_image` on the ready
+/// connection just before the image adapter is enabled.
+pub(super) fn connect_role_image_after(
+    name: &str,
+    formats_capacity: usize,
+    profile: Profile,
+    deferred: bool,
+    before_image: impl FnOnce(&mut ShellConnection, &mut Peer),
+) -> (ShellConnection, Peer, PathBuf, OwnedFd) {
     let dir = temp_dir(name);
     let socket_path = dir.join("shell.sock");
     let listener = UnixListener::bind(&socket_path).unwrap();
@@ -221,6 +233,7 @@ pub(super) fn connect_role_image(
         };
         config.transfer_timeout_ms = limits.transfer_timeout_ms;
         assert!(connection.image_adapter().is_none());
+        before_image(&mut connection, &mut peer);
         connection
             .enable_image(config.clone(), origin, 1_000)
             .unwrap();

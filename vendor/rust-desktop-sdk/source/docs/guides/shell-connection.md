@@ -130,3 +130,30 @@ disclosure; Sophia separately tests these clients against its production export.
 
 Experimental terminal-only SFT uses explicitly required r13 capability bit 19;
 no default changes. See [API parity](../parity/api.md#terminal-only-sft-2026-11-06).
+
+## Status
+
+`ShellConnection::request_status` asks the server for its one-line view of this
+connection: the epoch, the selected capabilities and how many unacknowledged
+events it holds readable for this connection. Keep dispatching and call
+`take_status` after each dispatch; it returns `None` until
+the read completes. An older server without the file gives `ShellStatus::Unsupported`.
+
+The counts are occupancy when the server opened the file. They are not
+remaining credit and do not say when a stalled reader is closed. Request
+again for a fresh count.
+
+The read uses the same connection and moves neither the event nor
+the acknowledgement cursor. It takes turns with image discovery:
+a request returns `QueueSaturated` while a status read is in flight, a result
+is untaken, or a discovery pass is running, and discovery waits for a status
+read in flight. A result nobody took blocks nothing but the next request.
+
+A malformed line, one that disagrees with the negotiated epoch or
+capabilities, or any refusal other than a missing name at walk ends the
+connection during dispatch, whether or not the result is taken.
+
+There is no deadline, as for an object fetch. A server that never answers
+leaves the request in flight. Bound the wait yourself and drop the connection
+if it expires; the journal acknowledgement timer is unrelated and must not be
+used for this.

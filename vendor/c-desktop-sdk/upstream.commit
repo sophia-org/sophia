@@ -1,14 +1,16 @@
-tree 4ba801cac67bda00d3126d824b2a657d39f75953
-parent 12a0c7ff8c087cca84e1cd6a5361b8cc6dbc6c38
-author Mason Green <mason@greenm01.net> 1798124560 -0500
-committer Mason Green <mason@greenm01.net> 1798124560 -0500
+tree 855ca6ea4c4573fd494614dfa09284f7646061f1
+parent 11a0dc889bdea11b41c4f9455bb3e71b9198cf8a
+author Mason Green <mason@greenm01.net> 1798141729 -0500
+committer Mason Green <mason@greenm01.net> 1798141729 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay00EBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJMUwD/RQkpZj0VeZ9Pu7pnSR5c
- oKbzjn8rRfATk7wvYK+W9k8A/jNCK4RKJiDscoNZEDvWRnkL8pne/qfHcCZdqjdp
- Nf4L
- =ATyT
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay13IRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGII+QEA8fjrkDTQDbw/VJZF6LqR
+ lXNdGwGYy/DvYJyfQfD1VewBAMnTi21aR1q+nA0VymIJsEvF9spCSbtcSsM0jktU
+ 6HsM
+ =6+vl
  -----END PGP SIGNATURE-----
 
-Pin explicit WM offsets and admin grammar alongside file contract examples (t259)
+Validate status at dispatch, recognise ENOENT only at walk and pin the contract (Sophia t257)
+
+Service validates the status line as soon as the shared reader completes and frees the reader at once, so a refused line ends the session untaken and a completed result nobody took never blocks image discovery. Discovery waits only for a status read in flight. The shared reader records a refusal at walk, so ENOENT from open or read is a fault, not an older server. spec/sophia-shell-files.md is the signed Sophia contract at dbb482bb3, with its checksum and provenance. The shell guide documents the call, including that the caller bounds its own wait.

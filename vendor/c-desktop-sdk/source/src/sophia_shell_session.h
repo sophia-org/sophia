@@ -212,6 +212,11 @@ int sophia_ss_obligations(const struct sophia_ss *, struct sophia_ss_obligations
  * verified is discharged at once, together with any older one it supersedes. */
 int sophia_ss_object(struct sophia_ss *, uint16_t kind, uint64_t generation, uint64_t qid);
 int sophia_ss_object_result(struct sophia_ss *, const struct sophia_sf_record **);
+/* Optional status on this Ready session, as sophia_sf_client_request_status.
+ * Dispatch normally; take returns AGAIN until complete. A malformed or
+ * mismatched line ends the session. */
+int sophia_ss_request_status(struct sophia_ss *);
+int sophia_ss_take_status(struct sophia_ss *, struct sophia_sf_status *);
 /* Ends the session locally without closing fd: queued records become
  * DROPPED_UNSENT, an issued submit without Submitted UNKNOWN_DISCONNECTED. */
 void sophia_ss_close(struct sophia_ss *);

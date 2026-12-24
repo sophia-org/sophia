@@ -341,6 +341,9 @@ impl FileWire {
             if self.on_image_fetch_reply(tag, &reply)? {
                 continue;
             }
+            if self.on_status_reply(tag, &reply)? {
+                continue;
+            }
             if self.on_control_reply(tag, &reply)? {
                 continue;
             }

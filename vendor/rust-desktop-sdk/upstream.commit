@@ -1,14 +1,16 @@
-tree 959ac8ea341f0a692836fec8ac92912666b59054
-parent 317fad1c09845e135e90ac1060a352c06829ba0a
-author Mason Green <mason@greenm01.net> 1798124560 -0500
-committer Mason Green <mason@greenm01.net> 1798124560 -0500
+tree 5137e83bd9489284be1ca5793a08b62d0cc153fb
+parent b31bda8d654e0c45191d88da7b502bf4fca76cf6
+author Mason Green <mason@greenm01.net> 1798141729 -0500
+committer Mason Green <mason@greenm01.net> 1798141729 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay00EBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKPewEAiaE1dQefwXnkkaKlGXIn
- AanmwE2BRDuxS3hP2vLG/noA/2xQw/yOQrluSr98/esTD8EGU2PZaZSo0kCIG6rQ
- 5FwK
- =5hOM
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay13IRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGK3XwD/XzwNFeTLKQa+4Hje3OpE
+ MLNRB5+zmdFWgpj7CRJY7agBAPnZuVvneUtDQKyobP2rk78gEdNZbc2v5e37Xild
+ TI0C
+ =JeP5
  -----END PGP SIGNATURE-----
 
-Pin explicit WM offsets and admin grammar alongside file contract examples (t259)
+Bound status reads by iounit, take turns with image discovery and pin the contract (Sophia t257)
+
+Every read of the status line stays within the open's iounit, the end-of-file read included. A request is refused while an image discovery pass is in flight, and discovery waits for a status read in flight but never for an untaken result, as in the C SDK. ENOENT is an older server only at walk; from open or read it ends the connection. spec/sophia-shell-files.md is the signed Sophia contract at dbb482bb3, with its checksum and provenance. The shell guide documents the call, including that the caller bounds its own wait.

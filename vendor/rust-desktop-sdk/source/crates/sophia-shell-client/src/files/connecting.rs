@@ -696,6 +696,8 @@ impl Handshake {
             folded_ack: false,
             ack_held_since: None,
             object_fetch: None,
+            status_fetch: None,
+            status: None,
             snapshot_failure: None,
             pending_objects: [None; super::FEEDS.len()],
             verified_objects: [None; super::FEEDS.len()],

@@ -15,7 +15,7 @@
 
 enum { F_NONE, F_ROOT, F_API, F_EVENTS, F_TX, F_SUBMIT, F_ACK, F_LIMITS, F_OUTPUTS, F_UPLOAD,
        F_CATALOG, F_INDICATORS, F_DESCRIPTORS, F_TABS, F_SHORTCUTS, F_IMAGE_CHANNEL,
-       F_IMAGE_LIMITS, F_IMAGE_FORMATS, F_OWNED_RING, F_FRAME_SUBMIT, F_CONTROL_RING };
+       F_IMAGE_LIMITS, F_IMAGE_FORMATS, F_STATUS, F_OWNED_RING, F_FRAME_SUBMIT, F_CONTROL_RING };
 /* ACCEPT: Rwrite then Submitted. SILENT: Rwrite only. HOLD: no reply.
  * ERROR: Rlerror. CUSTODY: Submitted journaled while the Rwrite is held. */
 enum { P_ACCEPT, P_SILENT, P_HOLD, P_ERROR, P_CUSTODY };
@@ -74,10 +74,13 @@ struct peer {
      * records (0: plain), and the three image discovery files with an
      * optional walk Rlerror each. */
     uint16_t revision;
-    const uint8_t *image_data[3];
-    size_t image_bytes[3];
-    uint32_t image_error[3];
-    unsigned image_walks[3];
+    /* Index 3 is the status line, served the same way. */
+    const uint8_t *image_data[4];
+    size_t image_bytes[4];
+    uint32_t image_error[4];
+    unsigned image_walks[4];
+    /* Rlerror for Tlopen or Tread of the status file, after a good walk. */
+    uint32_t status_open_error, status_read_error;
     /* owned-ring-v1: every write recorded; ring_error[i] answers write i
      * with Rlerror instead of Rwrite; ring_open_error refuses Tlopen. */
     uint8_t ring_bytes[16][152];
@@ -350,7 +353,7 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
     static const char *const names[] = {"",       "",       "api",  "events", "transaction",
                                         "submit", "ack",    "limits", "outputs", "upload",
                                         "catalog", "indicators", "descriptors", "tabs", "shortcuts",
-                                        "image-channel", "image-limits", "image-formats",
+                                        "image-channel", "image-limits", "image-formats", "status",
                                         "owned-ring-v1", "frame-submit", "control-ring-v1"};
     uint8_t type = m[4], b[16384], file;
     uint16_t tag = (uint16_t)peer_get(m + 5, 2);
@@ -410,7 +413,7 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
         }
         if (file == F_OWNED_RING)
             p->ring_walks++;
-        else if (file >= F_IMAGE_CHANNEL && file <= F_IMAGE_FORMATS) {
+        else if (file >= F_IMAGE_CHANNEL && file <= F_STATUS) {
             p->image_walks[file - F_IMAGE_CHANNEL]++;
             if (p->image_error[file - F_IMAGE_CHANNEL]) {
                 peer_error(p, tag, p->image_error[file - F_IMAGE_CHANNEL]);
@@ -437,6 +440,10 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
         file = peer_file(p, (uint32_t)peer_get(body, 4));
         if (file == F_OWNED_RING && p->ring_open_error) {
             peer_error(p, tag, p->ring_open_error);
+            return;
+        }
+        if (file == F_STATUS && p->status_open_error) {
+            peer_error(p, tag, p->status_open_error);
             return;
         }
         if (file == F_FRAME_SUBMIT && p->frame_open_error) {
@@ -494,7 +501,11 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             peer_answer_events(p);
             return;
         }
-        if (file >= F_IMAGE_CHANNEL && file <= F_IMAGE_FORMATS) {
+        if (file == F_STATUS && p->status_read_error) {
+            peer_error(p, tag, p->status_read_error);
+            return;
+        }
+        if (file >= F_IMAGE_CHANNEL && file <= F_STATUS) {
             unsigned i = file - F_IMAGE_CHANNEL;
             n = offset >= p->image_bytes[i] ? 0 : p->image_bytes[i] - (size_t)offset;
             if (n > count) n = count;

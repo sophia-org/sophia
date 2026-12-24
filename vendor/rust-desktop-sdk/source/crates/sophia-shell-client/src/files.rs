@@ -46,6 +46,8 @@ mod events;
 mod frames;
 mod native_launcher;
 mod opening;
+mod status;
+pub use status::ShellStatus;
 mod submission;
 
 use opening::Opening;
@@ -294,6 +296,8 @@ pub(crate) struct FileWire {
     /// Since when an automatic ACK has been held for a lean commit to carry.
     ack_held_since: Option<Instant>,
     object_fetch: Option<ObjectFetch>,
+    status_fetch: Option<status::StatusFetch>,
+    status: Option<status::ShellStatus>,
     snapshot_failure: Option<crate::SnapshotFetchFailure>,
     pending_objects: [Option<ShellFileObjectPublished>; FEEDS.len()],
     verified_objects: [Option<ShellFileObjectPublished>; FEEDS.len()],

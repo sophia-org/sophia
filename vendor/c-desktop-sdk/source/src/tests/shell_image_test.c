@@ -1114,6 +1114,67 @@ static void cancel_lost_with_session(void)
 #include "frame_image_fallback.h"
 #include "dma_buf_session.h"
 
+/* Status and image discovery share one file reader and take turns
+ * (Sophia t257). Each waits for the other's read in flight; a completed
+ * status nobody took blocks nothing. */
+static void status_line(struct image_rig *t, char *b, size_t n)
+{
+    snprintf(b, n, "sophia-shell-status version=1 epoch=%u selected=%llu journal_records=0 journal_bytes=0\n",
+             PEER_EPOCH, (unsigned long long)t->welcome.capabilities);
+    t->r.p.image_data[3] = (const uint8_t *)b;
+    t->r.p.image_bytes[3] = strlen(b);
+}
+static int discovered(const struct image_rig *t)
+{
+    return t->r.p.image_walks[0] == 1 && t->r.p.image_walks[1] == 1 && t->r.p.image_walks[2] == 1;
+}
+static void status_and_discovery_take_turns(void)
+{
+    struct image_rig t;
+    struct sophia_sf_status s;
+    char b[200];
+    unsigned i, base = fd_count();
+
+    /* Discovery first: status is refused as busy until the pass is over. */
+    image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
+    status_line(&t, b, sizeof(b));
+    rig_settle(&t.r);
+    for (i = 0; i < 32 && !t.r.s.files.file_stage; i++)
+        image_step(&t);
+    assert(t.r.s.files.file_stage && !discovered(&t));
+    assert(sophia_ss_request_status(&t.r.s) == SOPHIA_9P_BUSY);
+    assert(sophia_ss_take_status(&t.r.s, &s) == SOPHIA_9P_ARGUMENT);
+    for (i = 0; i < 64 && !discovered(&t); i++)
+        image_step(&t);
+    for (i = 0; i < 64 && sophia_ss_request_status(&t.r.s) == SOPHIA_9P_BUSY; i++)
+        image_step(&t);
+    assert(discovered(&t) && i < 64);
+    for (i = 0; i < 64 && sophia_ss_take_status(&t.r.s, &s) == SOPHIA_9P_AGAIN; i++)
+        image_step(&t);
+    assert(i < 64 && s.available && sophia_ss_state(&t.r.s) == SOPHIA_SS_READY);
+    image_close(&t);
+
+    /* Status first: discovery waits for the read in flight, then runs while
+     * the completed result is still untaken. */
+    image_start_role(&t, SOPHIA_IC_KIND_BIT_SEALED, SOPHIA_SF_DOCK, 1);
+    status_line(&t, b, sizeof(b));
+    assert(!t.r.s.files.file_stage && !t.r.p.image_walks[0]);
+    assert(!sophia_ss_request_status(&t.r.s));
+    for (i = 0; i < 64 && t.r.s.files.status_pending; i++) {
+        assert(!t.r.p.image_walks[0]);
+        image_step(&t);
+    }
+    assert(i < 64 && t.r.s.files.status_ready);
+    for (i = 0; i < 64 && !discovered(&t); i++)
+        image_step(&t);
+    assert(discovered(&t) && t.r.s.files.status_ready);
+    assert(sophia_ss_request_status(&t.r.s) == SOPHIA_9P_BUSY);
+    assert(!sophia_ss_take_status(&t.r.s, &s) && s.available);
+    assert(sophia_ss_state(&t.r.s) == SOPHIA_SS_READY);
+    image_close(&t);
+    assert(fd_count() == base);
+}
+
 int main(void)
 {
     unsigned base = fd_count();
@@ -1125,6 +1186,7 @@ int main(void)
     sealed_offer_end_to_end(SOPHIA_SF_LAUNCHER, 1);
     refusals_without_fallback();
     absent_and_denied_discovery();
+    status_and_discovery_take_turns();
     channel_closed_and_session_end();
     unattached_session_unchanged();
     status_routing();

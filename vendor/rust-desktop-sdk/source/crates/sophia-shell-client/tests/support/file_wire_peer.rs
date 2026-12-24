@@ -188,6 +188,11 @@ pub struct Peer {
     /// When set, object reads wait until [`Peer::release_object_reads`].
     pub hold_object_reads: bool,
     pub object_read_error: Option<u32>,
+    /// When set, object opens advertise this iounit and any larger object
+    /// read is refused with EINVAL rather than answered short.
+    pub object_iounit: Option<u32>,
+    /// Rlerror for a Tlopen of these nodes, after a good walk.
+    pub open_error_nodes: HashMap<String, u32>,
     held_object_reads: VecDeque<HeldRead>,
     pub object_reads: Vec<ObjectRead>,
     /// Every ack, walk, open and object read, in arrival order.
@@ -421,6 +426,8 @@ impl Peer {
             held_clunks: 0,
             hold_object_reads: false,
             object_read_error: None,
+            object_iounit: None,
+            open_error_nodes: HashMap::new(),
             held_object_reads: VecDeque::new(),
             object_reads: Vec::new(),
             log: Vec::new(),
@@ -737,6 +744,10 @@ impl Peer {
                         return;
                     }
                 }
+                if let Some(errno) = self.open_error_nodes.get(&node).copied() {
+                    self.answer_error(tag, errno);
+                    return;
+                }
                 let reported = self.qid_of(&node);
                 if let Some(object) = self.objects.get(&node) {
                     self.pins.insert(fid, object.clone());
@@ -752,6 +763,8 @@ impl Peer {
                     self.frame_submit.unwrap().iounit
                 } else if node.starts_with("upload/") {
                     self.upload_iounit
+                } else if self.objects.contains_key(&node) {
+                    self.object_iounit.unwrap_or(0)
                 } else {
                     0
                 };
@@ -804,6 +817,8 @@ impl Peer {
                         };
                         if let Some(errno) = self.object_read_error {
                             self.answer_error(tag, errno);
+                        } else if self.object_iounit.is_some_and(|iounit| count > iounit) {
+                            self.answer_error(tag, 22);
                         } else if self.hold_object_reads {
                             self.held_object_reads.push_back(read);
                         } else {

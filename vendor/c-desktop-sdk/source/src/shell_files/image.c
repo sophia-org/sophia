@@ -91,6 +91,7 @@ int sf_session_file_read(struct sophia_sf_client *c, const char *name, void *buf
     c->file_probe = 0;
     c->file_status = 0;
     c->file_error = 0;
+    c->file_walk_refused = 0;
     c->file_stage = 1;
     return 0;
 }
@@ -160,6 +161,7 @@ int sf_session_file_reply(struct sophia_sf_client *c, const struct sophia_9p_rep
         int status = error == 11 ? SOPHIA_9P_AGAIN : SOPHIA_9P_INVALID;
         if (c->file_stage == 1) {
             /* No fid was created; nothing to clunk. */
+            c->file_walk_refused = 1;
             c->file_stage = 0;
             c->file_ready = 1;
             c->file_status = status;

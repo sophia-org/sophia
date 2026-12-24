@@ -190,7 +190,8 @@ static void discovery(struct sophia_ss_image *img, uint64_t now)
     uint32_t error;
     int r, read_errno = 0;
     if (!img->file) {
-        if (now < img->retry_at)
+        /* A status read in flight holds the shared reader: wait for it. */
+        if (now < img->retry_at || c->status_pending)
             return;
         img->file = 1;
         img->read_error = 0;
