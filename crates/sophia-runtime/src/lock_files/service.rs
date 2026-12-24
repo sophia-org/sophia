@@ -37,8 +37,6 @@ pub enum LockFileServiceCommand {
     /// A replacement provider: the current connection ends and only this
     /// process may connect next, under a fresh epoch.
     ReplaceSupervisedProcess(LockFileAssignee),
-    /// Test-owner path for a direct child kept unreaped by the caller.
-    ReplaceSupervisedPid(u32),
     /// The provider is being retired while it may still run: the current
     /// connection ends, nobody may connect until the next replacement, and a
     /// `Retired` event follows everything the retired process sent.
@@ -346,10 +344,6 @@ impl Worker {
             LockFileServiceCommand::ReplaceSupervisedProcess(assignee) => {
                 self.retire_connection()?;
                 self.transport.authorize_assignee(assignee)?;
-            }
-            LockFileServiceCommand::ReplaceSupervisedPid(pid) => {
-                self.retire_connection()?;
-                self.transport.authorize_supervised_pid(pid)?;
             }
             LockFileServiceCommand::RetireSupervisedProcess => {
                 self.retire_connection()?;

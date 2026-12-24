@@ -100,7 +100,9 @@ fn external_provider_renders_both_outputs_and_prioritizes_feedback() {
         }
     }
     let mut provider = Provider(launch.spawn().unwrap());
-    transport.authorize_supervised_pid(provider.0.id()).unwrap();
+    transport
+        .authorize_protected_peer(unprotected_fixture(provider.0.id()))
+        .unwrap();
     let service = LockFileService::spawn(transport, lock, vec![]).unwrap();
     provider
         .0
@@ -256,4 +258,15 @@ fn external_provider_renders_both_outputs_and_prioritizes_feedback() {
     drop(provider);
     drop(service);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+    sophia_runtime::ProtectionDomainEvidence {
+        backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+        supervisor_pid: std::process::id(),
+        peer_pid,
+        roles: [sophia_runtime::ProtectionDomainRole::LockProvider].into(),
+    }
 }

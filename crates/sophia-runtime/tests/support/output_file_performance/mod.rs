@@ -181,7 +181,7 @@ fn workload(
     .map_err(|e| format!("bind: {e:?}"))?;
     let mut peer = process::Peer::spawn(binary, transport.socket_path(), mode, label)?;
     transport
-        .authorize_supervised_pid(peer.id())
+        .authorize_protected_peer(unprotected_fixture(peer.id()))
         .map_err(|e| format!("authorize: {e:?}"))?;
     let service =
         OutputFileService::spawn(transport, snapshot.clone()).map_err(|e| e.to_string())?;
@@ -479,4 +479,15 @@ fn evidence_bound_preserves_terminal_error_and_flushes() {
     assert!(text.contains("evidence_overflow"));
     drop(evidence);
     std::fs::remove_file(path).unwrap();
+}
+
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
+    sophia_runtime::ProtectionDomainEvidence {
+        backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+        supervisor_pid: std::process::id(),
+        peer_pid,
+        roles: [sophia_runtime::ProtectionDomainRole::OutputAuthority].into(),
+    }
 }

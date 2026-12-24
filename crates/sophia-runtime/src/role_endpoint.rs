@@ -63,27 +63,6 @@ impl PolicyRole {
             Self::Lock => ProtectionDomainRole::LockProvider,
         }
     }
-
-    /// Whether a peer holding this role can observe application metadata.
-    ///
-    /// `docs/architecture.md` forbids blind spatial policy from sharing a
-    /// protection domain with a metadata-bearing shell, broker, or application
-    /// frontend. `ProtectionDomainSpec` refuses to build such a domain, but that
-    /// check only fires for a caller that builds one: a caller that built none
-    /// got no boundary and no complaint. These roles therefore refuse admission
-    /// on a supervised PID alone and take `authorize_protected_peer` instead.
-    ///
-    /// The blind spatial-policy and output roles stay admissible without a
-    /// domain. Requiring one everywhere is the separate decision about hosts
-    /// with no `bwrap`, not a side effect of this rule.
-    pub const fn is_metadata_bearing(self) -> bool {
-        match self {
-            // A lock provider sees its own allocations and nothing about
-            // applications or windows.
-            Self::Wm | Self::Output | Self::Lock => false,
-            Self::Shell | Self::Broker => true,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -136,41 +115,14 @@ pub struct RoleEndpoint {
 }
 
 impl RoleEndpoint {
-    pub fn bind(
-        directory: impl AsRef<Path>,
-        expected_peer: PolicyPeerIdentity,
-    ) -> Result<Self, RoleEndpointError> {
-        Self::bind_role(directory, PolicyRole::Wm, expected_peer)
-    }
-
     /// Binds the owner-only listener for one role beneath a fresh mode-0700
     /// directory. The directory must not already exist, so two roles bind under
-    /// separate parents rather than sharing one.
-    ///
-    /// A metadata-bearing role is refused here rather than at accept time.
-    /// Naming an expected PID up front is admission on supervision alone, which
-    /// is the boundary those roles may not cross; they bind through
-    /// `bind_role_for_supervised_uid` and admit through
-    /// `authorize_protected_peer`.
-    pub fn bind_role(
-        directory: impl AsRef<Path>,
-        role: PolicyRole,
-        expected_peer: PolicyPeerIdentity,
-    ) -> Result<Self, RoleEndpointError> {
-        if role.is_metadata_bearing() {
-            return Err(RoleEndpointError::ProtectionDomainRequired {
-                role,
-                required: role.domain_role(),
-            });
-        }
-        Self::bind_role_inner(directory, role, expected_peer.uid, Some(expected_peer.pid))
-    }
-
+    /// separate parents rather than sharing one. No constructor names a PID:
+    /// that would be admission on supervision alone.
     fn bind_role_inner(
         directory: impl AsRef<Path>,
         role: PolicyRole,
         expected_uid: u32,
-        expected_pid: Option<u32>,
     ) -> Result<Self, RoleEndpointError> {
         let directory = directory.as_ref().to_path_buf();
         match fs::create_dir(&directory) {
@@ -211,7 +163,7 @@ impl RoleEndpoint {
             role,
             listener,
             expected_uid,
-            expected_pid,
+            expected_pid: None,
             active_peer: None,
         })
     }
@@ -233,22 +185,7 @@ impl RoleEndpoint {
         role: PolicyRole,
         expected_uid: u32,
     ) -> Result<Self, RoleEndpointError> {
-        Self::bind_role_inner(directory, role, expected_uid, None)
-    }
-
-    /// Admits a supervised peer by PID alone.
-    ///
-    /// Authentication, not isolation. A PID says which process connects, not what
-    /// it can reach through ambient IPC, shared memory, inherited descriptors, or
-    /// debugging. Metadata-bearing roles refuse this path.
-    pub fn authorize_supervised_pid(&mut self, pid: u32) -> Result<(), RoleEndpointError> {
-        if self.role.is_metadata_bearing() {
-            return Err(RoleEndpointError::ProtectionDomainRequired {
-                role: self.role,
-                required: self.role.domain_role(),
-            });
-        }
-        self.set_expected_pid(pid)
+        Self::bind_role_inner(directory, role, expected_uid)
     }
 
     /// Admits the peer a protection domain actually launched.

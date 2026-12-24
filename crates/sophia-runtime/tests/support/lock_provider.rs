@@ -106,9 +106,11 @@ impl Provider {
             .unwrap();
         transport
             .authorize_assignee(
-                LockFileAssignee::from_supervisor(&supervisor)
-                    .unwrap()
-                    .with_authentication(Box::new(authority::Factory)),
+                LockFileAssignee::from_evidence(super::unprotected_fixture(
+                    supervisor.peer_id().unwrap(),
+                ))
+                .unwrap()
+                .with_authentication(Box::new(authority::Factory)),
             )
             .unwrap();
         let (relay, _) = listener.accept().unwrap();

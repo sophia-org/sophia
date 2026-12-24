@@ -241,9 +241,16 @@ impl Provider {
                 delay: Duration::ZERO,
             })
             .unwrap();
+        // No domain, no assignment: a live child launched unprotected is refused.
+        assert!(matches!(
+            LockFileAssignee::from_supervisor(&supervisor),
+            Err(LockFileTransportError::Endpoint(
+                crate::PolicyRoleEndpointError::ProtectionDomainRequired { .. }
+            ))
+        ));
         transport
             .authorize_assignee(
-                LockFileAssignee::from_supervisor(&supervisor)
+                LockFileAssignee::from_evidence(unprotected_fixture(supervisor.peer_id().unwrap()))
                     .unwrap()
                     .with_authentication(Box::new(authority::Factory)),
             )
@@ -858,4 +865,15 @@ fn cancel_while_validating_settles_on_the_real_completion() {
     assert!(dispatched, "owner never dispatched before serve");
     assert_eq!(transport.image_jobs_pending(), 0);
     drop(provider);
+}
+
+/// Declared, not real: this test launches its peer with no protection
+/// domain. A test that launches a real domain uses `from_supervisor`.
+fn unprotected_fixture(peer_pid: u32) -> crate::ProtectionDomainEvidence {
+    crate::ProtectionDomainEvidence {
+        backend: crate::ProtectionBackendKind::Bubblewrap,
+        supervisor_pid: std::process::id(),
+        peer_pid,
+        roles: [crate::ProtectionDomainRole::LockProvider].into(),
+    }
 }

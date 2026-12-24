@@ -17,7 +17,7 @@ static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(1);
 fn endpoint_is_owner_only_and_admits_only_the_supervised_peer() {
     let directory = unique_directory("admission");
     let peer = current_peer();
-    let mut endpoint = PolicyRoleEndpoint::bind(&directory, peer).unwrap();
+    let mut endpoint = wm(&directory, peer);
     assert_eq!(SOPHIA_WM_9P_SOCKET_ENV, "SOPHIA_WM_9P_SOCKET");
     assert_eq!(
         fs::metadata(&directory).unwrap().permissions().mode() & 0o777,
@@ -59,46 +59,33 @@ fn broker_endpoint_uses_the_same_owner_only_admission_boundary() {
     assert!(!directory.exists());
 }
 
-/// A metadata-bearing role may not be handed a peer identity at bind time.
-///
-/// Naming a PID up front is admission on supervision alone, so refusing it here
-/// is the same rule as `authorize_supervised_pid`, applied at the other door.
-/// Without this the constructor stayed a way in for exactly what the admission
-/// call rejects.
+/// No role admits a peer whose launch carried no domain for it. A supervisor
+/// that built no domain has no evidence to offer, and evidence naming no role
+/// is refused, so there is no admission on a PID alone (t033).
 #[test]
-fn a_metadata_bearing_role_cannot_bind_against_a_bare_peer_identity() {
-    for role in [PolicyRole::Broker, PolicyRole::Shell] {
-        let directory = unique_directory("metadata-bind");
-        assert_eq!(
-            PolicyRoleEndpoint::bind_role(&directory, role, current_peer()).err(),
-            Some(PolicyRoleEndpointError::ProtectionDomainRequired {
-                role,
-                required: role.domain_role(),
-            })
-        );
-        // A refused bind leaves nothing behind to collide with the retry.
-        assert!(!directory.exists());
-    }
-}
-
-/// The gap this rule closes: a supervisor that builds no protection domain used
-/// to admit a metadata-bearing peer with no boundary and no complaint, because
-/// the forbidden-composition check only fires for a caller that builds a domain.
-#[test]
-fn a_metadata_bearing_role_refuses_a_bare_supervised_pid() {
-    for role in [PolicyRole::Broker, PolicyRole::Shell] {
-        let directory = unique_directory("metadata-pid");
+fn no_role_admits_a_peer_without_its_domain() {
+    for role in [
+        PolicyRole::Wm,
+        PolicyRole::Output,
+        PolicyRole::Lock,
+        PolicyRole::Broker,
+        PolicyRole::Shell,
+    ] {
+        let directory = unique_directory("no-domain");
+        let peer = current_peer();
         let mut endpoint =
-            PolicyRoleEndpoint::bind_role_for_supervised_uid(&directory, role, current_peer().uid)
-                .unwrap();
+            PolicyRoleEndpoint::bind_role_for_supervised_uid(&directory, role, peer.uid).unwrap();
         assert_eq!(
-            endpoint.authorize_supervised_pid(current_peer().pid).err(),
-            Some(PolicyRoleEndpointError::ProtectionDomainRequired {
-                role,
+            endpoint
+                .authorize_protected_peer(&evidence(peer.pid, []))
+                .err(),
+            Some(PolicyRoleEndpointError::ProtectionRoleMissing {
                 required: role.domain_role(),
+                observed: Default::default(),
             })
         );
         // Refused authorization leaves the endpoint unarmed rather than half-armed.
+        let _client = UnixStream::connect(endpoint.socket_path()).unwrap();
         assert_eq!(
             endpoint
                 .accept_expected_timeout(Duration::from_millis(20))
@@ -137,20 +124,30 @@ fn a_metadata_bearing_role_admits_only_evidence_carrying_its_role() {
     drop((client, accepted));
 }
 
-/// The blind roles keep admitting on supervision alone.
-///
-/// Requiring a domain everywhere is a separate decision that has to answer for
-/// hosts with no `bwrap`; this test is what keeps it from arriving as a side
-/// effect of the metadata-bearing rule.
+/// The blind roles follow the same rule as the metadata-bearing ones: another
+/// role's domain cannot stand in, and their own admits the exact peer.
 #[test]
-fn blind_roles_still_admit_a_supervised_pid_without_a_domain() {
-    for role in [PolicyRole::Wm, PolicyRole::Output] {
-        assert!(!role.is_metadata_bearing());
-        let directory = unique_directory("blind-pid");
+fn blind_roles_admit_only_evidence_carrying_their_role() {
+    for role in [PolicyRole::Wm, PolicyRole::Output, PolicyRole::Lock] {
+        let directory = unique_directory("blind-evidence");
         let peer = current_peer();
         let mut endpoint =
             PolicyRoleEndpoint::bind_role_for_supervised_uid(&directory, role, peer.uid).unwrap();
-        endpoint.authorize_supervised_pid(peer.pid).unwrap();
+        assert_eq!(
+            endpoint
+                .authorize_protected_peer(&evidence(
+                    peer.pid,
+                    [ProtectionDomainRole::MetadataShell]
+                ))
+                .err(),
+            Some(PolicyRoleEndpointError::ProtectionRoleMissing {
+                required: role.domain_role(),
+                observed: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
+            })
+        );
+        endpoint
+            .authorize_protected_peer(&evidence(peer.pid, [role.domain_role()]))
+            .unwrap();
         let client = UnixStream::connect(endpoint.socket_path()).unwrap();
         let accepted = endpoint.accept_expected().unwrap();
         assert_eq!(endpoint.active_peer(), Some(peer));
@@ -183,7 +180,7 @@ fn credential_mismatch_fails_without_claiming_the_role() {
     let directory = unique_directory("credentials");
     let mut expected = current_peer();
     expected.pid = expected.pid.saturating_add(1);
-    let mut endpoint = PolicyRoleEndpoint::bind(&directory, expected).unwrap();
+    let mut endpoint = wm(&directory, expected);
     let _client = UnixStream::connect(endpoint.socket_path()).unwrap();
 
     assert!(matches!(
@@ -205,7 +202,9 @@ fn supervised_endpoint_requires_authorization_before_accepting_the_exact_child()
         endpoint.accept_expected().unwrap_err(),
         PolicyRoleEndpointError::PeerNotAuthorized
     );
-    endpoint.authorize_supervised_pid(peer.pid).unwrap();
+    endpoint
+        .authorize_protected_peer(&evidence(peer.pid, [ProtectionDomainRole::SpatialPolicy]))
+        .unwrap();
     let accepted = endpoint.accept_expected().unwrap();
     assert_eq!(endpoint.active_peer(), Some(peer));
     drop((client, accepted));
@@ -217,7 +216,10 @@ fn supervised_endpoint_rejects_a_process_other_than_the_authorized_child() {
     let peer = current_peer();
     let mut endpoint = PolicyRoleEndpoint::bind_for_supervised_uid(&directory, peer.uid).unwrap();
     endpoint
-        .authorize_supervised_pid(peer.pid.saturating_add(1))
+        .authorize_protected_peer(&evidence(
+            peer.pid.saturating_add(1),
+            [ProtectionDomainRole::SpatialPolicy],
+        ))
         .unwrap();
     let _client = UnixStream::connect(endpoint.socket_path()).unwrap();
 
@@ -234,7 +236,7 @@ fn endpoint_never_reuses_an_existing_directory() {
     let directory = unique_directory("existing");
     fs::create_dir(&directory).unwrap();
     assert!(matches!(
-        PolicyRoleEndpoint::bind(&directory, current_peer()),
+        PolicyRoleEndpoint::bind_for_supervised_uid(&directory, current_peer().uid),
         Err(PolicyRoleEndpointError::PathAlreadyExists)
     ));
     fs::remove_dir(directory).unwrap();
@@ -243,7 +245,7 @@ fn endpoint_never_reuses_an_existing_directory() {
 #[test]
 fn expected_peer_accept_is_bounded_when_no_client_connects() {
     let directory = unique_directory("accept-timeout");
-    let mut endpoint = PolicyRoleEndpoint::bind(&directory, current_peer()).unwrap();
+    let mut endpoint = wm(&directory, current_peer());
     let started = Instant::now();
 
     assert_eq!(
@@ -254,6 +256,15 @@ fn expected_peer_accept_is_bounded_when_no_client_connects() {
     );
     assert!(started.elapsed() < Duration::from_secs(1));
     assert_eq!(endpoint.active_peer(), None);
+}
+
+/// A WM endpoint armed for `peer` through a declared spatial-policy domain.
+fn wm(directory: &std::path::Path, peer: PolicyPeerIdentity) -> PolicyRoleEndpoint {
+    let mut endpoint = PolicyRoleEndpoint::bind_for_supervised_uid(directory, peer.uid).unwrap();
+    endpoint
+        .authorize_protected_peer(&evidence(peer.pid, [ProtectionDomainRole::SpatialPolicy]))
+        .unwrap();
+    endpoint
 }
 
 fn evidence(
