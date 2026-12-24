@@ -274,3 +274,35 @@ impl InputRecovery {
         Ok(())
     }
 }
+
+/// Whether `route` is a pointer event, described at debug level when it is.
+///
+/// Debug level, so only under --verbose. Not named `sophia_`, so the
+/// retained-evidence filter refuses the line. Here rather than in the ledger
+/// file, which is at its size limit.
+#[cfg(unix)]
+fn verbose_pointer_admission(
+    route: &AuthorityRoutedInput,
+    delivery: AuthorityInputDeliveryId,
+) -> bool {
+    let pointer = matches!(
+        route.request.kind,
+        InputEventKind::PointerMotion
+            | InputEventKind::PointerButton { .. }
+            | InputEventKind::PointerAxis { .. }
+    );
+    if pointer {
+        let (g, l) = (route.request.global_position, route.request.local_position);
+        tracing::debug!(
+            "verbose_x11_pointer_route status=admitted delivery={} origin={:?} surface={} global={:.1},{:.1} local={:.1},{:.1}",
+            delivery.raw(),
+            route.origin,
+            route.request.target_surface.index(),
+            g.x,
+            g.y,
+            l.x,
+            l.y,
+        );
+    }
+    pointer
+}
