@@ -279,6 +279,34 @@ epoch before it takes the queued event. Enqueuing just before the
 advance cannot establish delivery. Keep immediate revocation and
 require a separate design and client observation for these transitions.
 
+## t391
+
+### Wait for the next key repeat
+
+On 2026-12-24 the owner placed this work after touch (t122) and held
+pointer buttons (t390). On Crunch release `niltempus-e0c40c629c30`,
+two five-second windows after scrolling recorded 1,703 and 1,394
+`expired_input` waits. The overlapping interval from 1,991 to 2,006
+seconds of uptime included 74 observed key events. Several kinds of
+pending input share that counter. The observations cannot attribute
+the waits to key repeat alone. Typing CPU cost was not measured.
+
+[Engine](../../../crates/sophia-engine/src/input/repeat.rs) tracks the
+next repeat time per seat. [Session](../../../crates/sophia-session/src/live_session/owner_loop/owner_held_work.rs)
+counts any armed repeat as pending input. With a physical input poller
+the [wait plan](../../../crates/sophia-session/src/live_session/owner_loop/wait_plan.rs)
+then caps each wait at 1 ms. Follow [t389](#t389) for repeat alone.
+Use the earliest armed deadline across seats and keep every shorter
+wait, including the maintenance limit and other pending input.
+
+Check the first delay, subsequent intervals, overdue repeats without
+spinning, and release or cancellation before the deadline. Verify that
+new input wakes the owner promptly and that proof sessions keep their
+existing wait. Compare idle, typing and a sustained repeat on matched
+builds before and after. Show fewer input timeouts during the hold,
+unchanged repeat timing and no repeats after release. Report owner
+CPU and wake counts without recording key values or text.
+
 ## Validation and remaining work
 
 - [x] Measure wheel delivery and decide whether to sum axis deltas (t121).
