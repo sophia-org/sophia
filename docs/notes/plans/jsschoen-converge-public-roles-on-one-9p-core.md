@@ -795,6 +795,11 @@ separately.
 
 #### One attended Assistant check
 
+**Completed in sessions 55 and 61.** This procedure explains those
+records. Do not use it as setup for another physical check. The single
+focus command cannot hold application input. Use the [remaining
+observations](#remaining-release-acceptance) to plan new work.
+
 Limit this part of step 5 to one build, one disposable physical login
 and five minutes from login. Get the owner's explicit go-ahead at
 the time of the check. Stop at the first mismatch. No retries, keyboard
@@ -884,12 +889,19 @@ without recording typed text, credentials or screenshots.
 | Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Confirmed in session 55. The owner pressed Pause after focus moved and before logout. Session recorded withdrawal after the grant ended. |
 | Active Pause | The short client fails the held-grant check. | Passed in session 61. One command, then withdrawal before grant end, logout and stock greeter recovery. |
 | Local interruption and lock | Guest motion and lock each ended the grant. Supplied commands, keys and drags exercise cancellation, release and replay checks. | Verify local interruption and lock with no held input, pending action or replay. |
-| Emergency chord, terminal restoration and restart | Guest emergency exit restored tty7. Interrupted startup restored the terminal and blocked reuse. Seven isolated startup cases restored the original greeter file. | Normal logout returned to the stock greeter. Verify emergency exit, terminal restoration and fallback after interrupted startup on hardware. |
+| Emergency chord, terminal restoration and restart | Guest emergency exit restored tty7. Interrupted startup restored the terminal and blocked reuse. Seven isolated startup cases restored the original greeter file. | Session 65 restored the stock greeter and tty7 modes. Verify the emergency trigger and fallback after interrupted startup on hardware. |
 | Scanout, mirrors, input across outputs and hotplug | The guest showed coverage on both mirrors. Removing a head ended the grant. Both heads returned. A replacement virtual keyboard reached the client. | Verify routing and mirrored coverage on physical outputs. Attach and detach a display during active work. |
 | Suspend, resume and Session replacement | Dual QXL recovered the desktop, lock and unlock after suspension ended the grant. A restart needed a fresh request. After withdrawal the next review expired without approval. Visible recovery on virtio-gpu remains unresolved. | Verify interruption, visible recovery and fresh admission on release hardware. |
 
-The two short logins completed the first three rows. Their one-use menu
-cannot exercise fallback for a persistent registration. Keep the
+Sessions 55 and 61 completed the first three rows. The [physical
+recovery visit](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#physical-recovery-on-crunch-2026-12-23)
+recorded terminal restoration, but no interruption during the grant.
+The one-use menu cannot exercise fallback for a persistent registration.
+Before another visit, demonstrate in software that the exact grant can
+exercise the outstanding behavior and that the observer can distinguish
+the intended cause from ordinary expiry or logout. Use the agent for
+the setup, action and verification. Leave physical consent and observations
+that the interface cannot supply to the owner. Keep the
 [seat and guest results](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#active-withdrawal-on-crunch-2026-12-23)
 separate. Group the remaining seat checks at release. Require coverage before
 disclosure and fresh admission after loss. Keep each result tied to the

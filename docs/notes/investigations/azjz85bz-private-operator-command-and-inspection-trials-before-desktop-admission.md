@@ -27,7 +27,9 @@ right to left. Session recorded withdrawal while the grant was active.
 covered idle withdrawal. Both returned to the original greeter.
 Leave both one-use entries spent. The
 [supervised withdrawal check](#supervised-withdrawal-on-crunch-2026-12-23)
-covers the separate restart requirement.
+covers the separate restart requirement. The [physical recovery visit](#physical-recovery-on-crunch-2026-12-23)
+verified terminal restoration. The interruption check remains open.
+Do not repeat the focus or Pause drills to test recovery.
 
 **Ordinary login.** The [installed desktop on crunch](#ordinary-login-on-crunch-2026-12-23)
 passed both installation and live checks on `5ad5884a3`. Use the
@@ -47,6 +49,48 @@ passed 83 matrix cases and 33 enrollment checks in separate runs.
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## Physical recovery on crunch, 2026-12-23
+
+**One physical visit.** Session 65 used the revocation candidate's
+personal package (`login.zip` SHA-256 prefix `12bb95afdc01`).
+The one-use greeter replaced session 63 with 64. The owner signed
+in on tty7. DP-2 and HDMI-A-2 were both enabled. Session recorded
+two reviews and an indicator covering both heads, one grant and
+one `CommandReceived` for the only permitted action,
+`focus-column-prev`. The owner reported another pass.
+
+**Interruption unconfirmed.** The observer saw `GrantEnded` about
+ten seconds after `CommandReceived`, followed by `End`. There was
+no `InputInterrupted` before grant end. The guide and the observer
+returned 1. The record supplies order and the observer supplies poll
+times. Neither identifies the cause of grant end or the exit chord.
+The test spent its single command on focus. It had no window input
+grant and could never observe the release of a held key or button.
+Leave all three visits spent.
+
+**Verified recovery.** The original greeter returned as session 67.
+The startup file kept its inode and digest. The manager had started
+and cleared its unfinished marker. No pending handoff or trial
+process remained. The greeter had the same tty7 text mode, Unicode
+keyboard mode, echo and canonical flags as before. These results
+establish terminal recovery on this exit. They leave emergency
+triggering and interrupted startup as separate observations.
+
+**Ordinary login.** The installed release and rollback passed their
+checks. Session 68 passed the live check at `5ad5884a3`. Both outputs
+were mapped. The input guard reported 19 devices and armed. The
+recovery log was empty. The release check identifies the supervisor
+first. The separate 9P check matched the private host-admin listener
+to the installed `session run` child. Read-only `msg api` and
+`msg commands` returned 188 policy actions and three Session actions
+(`logout`, `reload-profile` and `restart-wm`). None supported lock,
+suspend or physical takeover. No action was invoked on this login.
+
+The 35 files under `~/.local/state/t331/t364-physical.xWfofHER`
+have a `SHA256SUMS` digest starting `437aba75bfa4`. Run
+`python3 -ISB result.py` there to verify the saved observations and
+five altered controls without opening a session.
 
 ## Revocation and release checks on crunch, 2026-12-23
 
