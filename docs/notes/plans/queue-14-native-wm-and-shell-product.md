@@ -131,6 +131,51 @@ Each retains its own exit.
 
 ## t040
 
+**Scope review, 2026-12-24, at `ac174e802`.** This is a proposal. It
+promotes nothing and approves no wire change.
+
+| Original part | State | Evidence |
+| --- | --- | --- |
+| Move and resize | Done for floating application windows. | `live_session/input/floating_pointer.rs` captures the gesture and `wm/session.rs` sends Begin, Update, End and Cancel. Tests: `floating_pointer_gesture_is_captured_until_one_atomic_completion`, `public_pointer_updates_replace_only_the_latest_matching_update` and `public_security_cancel_purges_stale_values_and_preempts_unrelated_work`. |
+| Launcher scrolling | Done. The wheel becomes Next or Previous for the focused launcher. | `chrome/launcher_capture/native.rs`. Test: `pointer_targets_precede_modal_fallback_and_wheel_does_not_cross_focus`. |
+| Wheel delivery to applications | Not part of this task. [t121](../investigations/4cv3tvhj-which-other-input-paths-carry-the-per-event-and-blocking-commit-faults.md#t121) keeps individual deltas. | That trial's guest run. |
+| Drag inside shell content | No client asks for it. Provlita lists drag and drop as deferred. Lom has no draggable control. | Provlita `01035e6` `ARCHITECTURE.md`, Lom `dd1f45a` `src/config.rs`. |
+| Wheel over a bar, dock or edge provider | Missing. `content_capture.rs` consumes the event and the client receives nothing. | `resolve_content_pointer_event` returns `Consumed` for wheel events over shell content. |
+
+The WM wire also reserves Drag and Scroll interaction kinds. Session
+sends neither, and no WM has asked for them.
+
+**Remaining gap.** Only the last row is open. The nearest consumer is
+Lom's `workspaces` module, where a wheel step could select the next
+workspace. Lom has not requested it.
+
+**Exit if promoted.** One negotiated event reports whole wheel steps for
+an exact presented target. It carries no coordinates or raw deltas. Lom
+or a minimal independent client uses it. The contract, both SDKs and the
+fixtures change together. Tests cover:
+
+- Partial steps accumulate for one target and clear when its identity,
+  transform, grant or presentation changes.
+- A step never crosses a button press or release.
+- A stalled reader holds one bounded pending count per seat. It cannot
+  delay button events or a neighbouring component.
+- Reversing direction is preserved in the count.
+- Revocation sends nothing further, and the application underneath
+  never receives the wheel event.
+
+**Smallest first test.** In `crates/sophia-engine/tests/content_capture.rs`,
+send two half steps over one target and expect one step. Repeat with the
+target replaced between them and expect none. This needs no wire change.
+Do not copy the launcher's accumulator as it stands: it discards any
+remainder and emits at most one step per event.
+
+**Owner decision.** Should the wheel act on bar content? If yes, narrow
+this task to that one gesture. If no, retire it as t038 was retired and
+give any later request a fresh ID. The recommendation is to retire it
+until a client asks.
+
+### Original scope
+
 Add bounded target-resolved move, resize, drag, and scrolling interactions.
 
 The [capability map](../../native-desktop-capabilities.md) places this
@@ -195,6 +240,60 @@ this reconciliation retires the obsolete implementation proposal only.
 
 
 ## t043
+
+**Scope review, 2026-12-24, at `ac174e802`.** This is a proposal. It
+promotes nothing and approves no disclosure or wire change.
+
+| Original part | State | Evidence |
+| --- | --- | --- |
+| Layout feed | Done in r6. Each output status carries the WM's layout name. | `ShellOutputStatus`. Test: `output_status_fields_are_carried_verbatim`. |
+| Output focus | Done in r6. The snapshot names the active output and says whether each output has a focused window. | `ShellIndicatorSnapshot`. Test: `an_active_output_survives_with_no_indicators`. |
+| Window list and activation | Done for the descriptor component through the switcher and tabs. | `metadata_shell.rs` and `metadata_shell/tabs.rs`. Test: `descriptor_generation_change_revokes_an_old_presented_action`. |
+| Focused-window label for a bar | Missing. A bar receives none of the descriptor feeds, and a descriptor component cannot run beside a bar. | `shell_transport/negotiation_policy.rs`, `select_legacy_negotiation`. |
+| Running windows for a dock | Missing, and no client asks for it. Provlita puts it outside its first milestone. | Provlita `01035e6` `ARCHITECTURE.md`. |
+
+**Driving client.** Lom's `focused` module uses fixture text "until an
+authorized feed exists" (`dd1f45a`, `src/config.rs`). Lom t011 owns the
+client work.
+
+**Proposed scope.** Give an admitted bar one optional read-only label for
+each output. The minimum fields are the connection epoch, publication
+generation, output and output generation, and the label or its absence.
+Take the window from that output's committed `PolicyOutputProjection`
+focus and the label from its current broker descriptor. Send no window
+identity, list, icon, trust level or action. Lom needs none of them.
+
+The broker's production default is `ClassOnly`, so Lom would show the
+application's class rather than its window title. No profile setting
+raises that rule today.
+
+**Exit.** The shell contract states who may receive the label, when it
+clears and what `None`, `ClassOnly` and `Full` each allow. The bit needs
+an operator grant and is denied by default. Contract, both SDKs and
+fixtures change together. Lom and one minimal client in another language
+read it. Tests cover a denied bar, a redacted label, a lowered rule,
+focus moving to another window or to none, a closed window, output
+replacement, broker and bar restart, and a stalled reader keeping only
+the latest label. The WM receives no label.
+
+**Smallest first test.** A Session test with two windows on one output
+and a synthetic broker view. Move focus to the window whose descriptor
+has not arrived. The projection must clear the label instead of keeping
+the previous one. Then supply the descriptor and expect its label once.
+
+**Owner decisions.**
+
+1. May a bar receive the focused window's label at all? The
+   recommendation is yes, by explicit grant.
+2. Is the application class enough? The recommendation is yes. Allowing
+   full titles is a separate privacy decision.
+3. May the dock feed leave this task? The recommendation is yes. Open it
+   under a fresh ID when Provlita schedules running windows.
+
+Labels drawn over WM previews are separate work under
+[t282](kgo1ugnz-held-capture-and-blind-wm-capabilities-for-niri-parity.md#t282).
+
+### Original scope
 
 Specify the remaining bounded redacted window/layout/focus feed and authorized
 actions for native consumers. Workspace indicators already exist in shell r6;
