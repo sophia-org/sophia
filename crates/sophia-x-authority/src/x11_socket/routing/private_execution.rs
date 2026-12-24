@@ -214,7 +214,7 @@ fn execute_owned(
                 horizontal_v120: 0,
                 vertical_v120: 0,
             } | InputEventKind::DeviceAdded { .. }
-                | InputEventKind::DeviceRemoved
+                | InputEventKind::DeviceRemoved | InputEventKind::TouchContact { .. }
         ) {
             // A device announcement is not an input. The session consumes it
             // on its physical turn; one arriving here names nothing to apply.
@@ -327,7 +327,7 @@ fn execute_owned(
                     ),
                     // Refused as unmappable before the transaction; kept whole
                     // here so no announcement can ever be applied as an input.
-                    InputEventKind::DeviceAdded { .. } | InputEventKind::DeviceRemoved =>
+                    InputEventKind::DeviceAdded { .. } | InputEventKind::DeviceRemoved | InputEventKind::TouchContact { .. } =>
                         Err(sophia_input_authority::RegistrationError::ConsumerRefused),
                 };
                 outcome.map(|()| if notes.deferred {

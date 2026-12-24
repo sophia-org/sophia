@@ -629,6 +629,8 @@ fn window_event(
                     | XCoreEventSelectionState::BUTTON_RELEASE_MASK,
             ))
         }
-        InputEventKind::DeviceAdded { .. } | InputEventKind::DeviceRemoved => None,
+        InputEventKind::DeviceAdded { .. }
+        | InputEventKind::DeviceRemoved
+        | InputEventKind::TouchContact { .. } => None,
     }
 }

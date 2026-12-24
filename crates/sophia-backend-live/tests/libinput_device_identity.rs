@@ -191,6 +191,75 @@ fn without_a_class_identity_an_unmet_device_produces_nothing() {
     assert_eq!(reader.policy_report().identity_fallbacks, 0);
 }
 
+/// A touch contact travels as its own kind, stamped with its device and
+/// naming no position on the output union and no surface; it does not move
+/// the pointer, and one from a device the roster never met is nothing (t122).
+#[test]
+fn a_touch_contact_is_its_own_kind_and_never_a_pointer_event() {
+    use sophia_protocol::TouchPhase;
+    let mut reader = reader();
+    let panel = announced(&mut reader, &keyboard("event11"));
+    let touch = |device, phase, at| NativeObservation::Touch {
+        device,
+        contact: 3,
+        phase,
+        at,
+        time_msec: 30,
+    };
+
+    let down = reader
+        .reduce_observation(touch(Some(panel), TouchPhase::Down, Some((32768, 65535))))
+        .expect("a contact from a rostered device");
+    assert_eq!(down.device, panel);
+    assert_eq!(
+        down.kind,
+        InputEventKind::TouchContact {
+            contact: 3,
+            phase: TouchPhase::Down,
+            x: 32768,
+            y: 65535,
+        }
+    );
+    assert_eq!(
+        (
+            down.global_position,
+            down.target_surface,
+            down.local_position
+        ),
+        (None, None, None)
+    );
+    let up = reader
+        .reduce_observation(touch(Some(panel), TouchPhase::Up, None))
+        .unwrap();
+    assert!(matches!(
+        up.kind,
+        InputEventKind::TouchContact {
+            phase: TouchPhase::Up,
+            x: 0,
+            y: 0,
+            ..
+        }
+    ));
+    assert_eq!(
+        reader.reduce_observation(touch(None, TouchPhase::Down, Some((1, 1)))),
+        None
+    );
+    // The pointer is where it was: the next relative motion starts from zero.
+    let moved = reader
+        .reduce_observation(NativeObservation::Motion {
+            device: None,
+            dx: 1.0,
+            dy: 2.0,
+            time_msec: 31,
+        })
+        .unwrap();
+    assert_eq!(
+        moved.global_position,
+        Some(sophia_protocol::Point { x: 1.0, y: 2.0 })
+    );
+    assert_eq!(reader.policy_report().identity_fallbacks, 1);
+}
+
 #[test]
 fn a_departure_of_a_device_the_roster_never_met_is_nothing() {
     let mut reader = reader();

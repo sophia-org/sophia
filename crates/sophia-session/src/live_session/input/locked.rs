@@ -84,6 +84,8 @@ pub(super) fn route_locked_input(
                 touch,
                 virtual_bus,
             }),
+            // Not while locked.
+            sophia_protocol::InputEventKind::TouchContact { .. } => {}
             sophia_protocol::InputEventKind::DeviceRemoved => {
                 let removal = release_departed_device(
                     event.device,

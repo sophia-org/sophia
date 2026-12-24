@@ -221,6 +221,9 @@ fn route_input_events_with_launcher(
                     virtual_bus,
                 });
             }
+            // Dropped until the session places a contact (t122): no surface,
+            // no client, no pointer movement.
+            sophia_protocol::InputEventKind::TouchContact { .. } => {}
             sophia_protocol::InputEventKind::DeviceRemoved => {
                 if let Some(policy) = policy_presentation.as_mut() { policy.capture.remove_device(event.device); }
                 // The seat's chords end cancelled even when this keyboard has

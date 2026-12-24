@@ -718,7 +718,7 @@ impl XServerFrontendRouteRegistry {
             // turn and never routed. One that reaches a client route is
             // rejected the way an unmappable button is, so the sender hears
             // that nothing was delivered.
-            InputEventKind::DeviceAdded { .. } | InputEventKind::DeviceRemoved => {
+            InputEventKind::DeviceAdded { .. } | InputEventKind::DeviceRemoved | InputEventKind::TouchContact { .. } => {
                 tracing::warn!("sophia_x11_input_route status=rejected reason=device_announcement client={} content=redacted", client.raw());
                 return self.send_input_delivery(
                     client,

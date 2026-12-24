@@ -51,6 +51,30 @@ pub enum InputEventKind {
     /// The device left the seat. Every key it still held is owed a release,
     /// which the session issues on seeing this.
     DeviceRemoved,
+    /// One contact on a touch device, as the backend observed it (t122).
+    /// Backend-to-session only: it names no surface and is never routed to a
+    /// client. The session decides what, if anything, a contact becomes.
+    ///
+    /// `x` and `y` are the contact's position as a fraction of the device's
+    /// own extent, in 1/65535ths; which output that extent covers is the
+    /// session's to decide. They are zero for `Up` and `Cancel`, which
+    /// libinput reports without a position.
+    TouchContact {
+        contact: u32,
+        phase: TouchPhase,
+        x: u16,
+        y: u16,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TouchPhase {
+    Down,
+    Motion,
+    Up,
+    /// The contact ended without being a touch: a palm, or the device
+    /// withdrew it. Whatever it began must not complete.
+    Cancel,
 }
 
 #[derive(Clone, Debug, PartialEq)]

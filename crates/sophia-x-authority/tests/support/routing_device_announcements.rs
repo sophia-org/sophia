@@ -56,6 +56,16 @@ fn a_device_announcement_routed_to_a_client_is_rejected_and_delivers_nothing() {
             },
         ),
         (62, InputEventKind::DeviceRemoved),
+        // A touch contact is backend-to-session only (t122).
+        (
+            63,
+            InputEventKind::TouchContact {
+                contact: 1,
+                phase: sophia_protocol::TouchPhase::Down,
+                x: 1,
+                y: 1,
+            },
+        ),
     ] {
         let delivery = AuthorityInputDeliveryId::from_raw(raw);
         sender

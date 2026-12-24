@@ -718,3 +718,46 @@ fn a_click_replayed_on_focus_is_owed_no_release_when_its_device_leaves() {
         .collect();
     assert_eq!(kinds, vec![press, release]);
 }
+
+/// A touch contact reaches no client and moves no pointer until the session
+/// places contacts (t122), with or without a lease on the seat.
+#[test]
+fn a_touch_contact_is_dropped_at_the_session_boundary() {
+    let contact = |serial, phase| InputEventPacket {
+        global_position: None,
+        ..event(
+            serial,
+            InputEventKind::TouchContact {
+                contact: 1,
+                phase,
+                x: 40000,
+                y: 40000,
+            },
+            0.0,
+        )
+    };
+    let mut pointer = SessionPointerPlacement::default();
+    let at = pointer.center_on_primary_output(Size {
+        width: 100,
+        height: 100,
+    });
+    let mut state = ApplicationRouteLeaseState::default();
+    let (sender, receiver) = sync_channel(8);
+    let report = route_with_lease_on(
+        vec![
+            contact(1, sophia_protocol::TouchPhase::Down),
+            contact(2, sophia_protocol::TouchPhase::Motion),
+            contact(3, sophia_protocol::TouchPhase::Up),
+        ],
+        &mut state,
+        &mut pointer,
+        &mut 1,
+        &sender,
+        None,
+        true,
+    );
+    assert_eq!(receiver.try_iter().count(), 0);
+    assert_eq!((report.pointer_events, report.pointer_routed), (0, 0));
+    assert_eq!(pointer.position(), Some(at));
+    assert_eq!(state.lease(SeatId::from_raw(1)), None);
+}

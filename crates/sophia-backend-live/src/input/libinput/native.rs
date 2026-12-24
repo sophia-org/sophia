@@ -11,8 +11,9 @@ use input::event::{
     device::DeviceEvent,
     keyboard::{KeyState, KeyboardEvent, KeyboardEventTrait},
     pointer::{Axis, ButtonState, PointerEvent, PointerEventTrait, PointerScrollEvent},
+    touch::{TouchEvent, TouchEventPosition, TouchEventSlot, TouchEventTrait},
 };
-use sophia_protocol::{InputEventKind, Point};
+use sophia_protocol::{InputEventKind, Point, TouchPhase};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -67,6 +68,15 @@ pub enum NativeObservation {
         device: Option<DeviceId>,
         keycode: u32,
         pressed: bool,
+        time_msec: u64,
+    },
+    /// One touch contact. `at` is its fraction of the device's extent in
+    /// 1/65535ths, absent for a lift or a cancel.
+    Touch {
+        device: Option<DeviceId>,
+        contact: u32,
+        phase: TouchPhase,
+        at: Option<(u16, u16)>,
         time_msec: u64,
     },
 }
@@ -325,6 +335,38 @@ impl NativeLibinputEventReader {
                     time_msec: u64::from(event.time()),
                 })
             }
+            NativeLibinputEvent::Touch(event) => {
+                // Truncation is the intent: the transform is to 0..65536.
+                let at = |x: f64, y: f64| {
+                    let unit = |v: f64| v.clamp(0.0, 65535.0) as u16;
+                    Some((unit(x), unit(y)))
+                };
+                let (phase, contact, at, time) = match &event {
+                    TouchEvent::Down(e) => (
+                        TouchPhase::Down,
+                        e.seat_slot(),
+                        at(e.x_transformed(65536), e.y_transformed(65536)),
+                        e.time(),
+                    ),
+                    TouchEvent::Motion(e) => (
+                        TouchPhase::Motion,
+                        e.seat_slot(),
+                        at(e.x_transformed(65536), e.y_transformed(65536)),
+                        e.time(),
+                    ),
+                    TouchEvent::Up(e) => (TouchPhase::Up, e.seat_slot(), None, e.time()),
+                    TouchEvent::Cancel(e) => (TouchPhase::Cancel, e.seat_slot(), None, e.time()),
+                    // A frame groups contacts; one contact at a time needs none.
+                    _ => return None,
+                };
+                Some(NativeObservation::Touch {
+                    device: self.known(&event.device()),
+                    contact,
+                    phase,
+                    at,
+                    time_msec: u64::from(time),
+                })
+            }
             _ => None,
         }
     }
@@ -424,6 +466,28 @@ impl NativeLibinputEventReader {
                     device,
                     time_msec,
                     InputEventKind::Key { keycode, pressed },
+                    None,
+                ))
+            }
+            NativeObservation::Touch {
+                device,
+                contact,
+                phase,
+                at,
+                time_msec,
+            } => {
+                // No class fallback: a contact from a device the roster does
+                // not know cannot be pinned to a panel, so it is dropped.
+                let (x, y) = at.unwrap_or_default();
+                Some(self.event_packet(
+                    device?,
+                    time_msec,
+                    InputEventKind::TouchContact {
+                        contact,
+                        phase,
+                        x,
+                        y,
+                    },
                     None,
                 ))
             }
