@@ -43,11 +43,15 @@ limitation; it does not claim the physical matrix was executed.
   tab commands were rejected. The [guest shortcut checks](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#tab-switches-through-hagia-on-2026-12-24)
   showed keyboard switching and delivery to each selected terminal on
   all four layouts after dismissal of the startup reference sheet.
-  Check pointer activation and stale actions separately.
-  The single-application input
-  grant ends when a second window appears.
+  The [pointer guests](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#tab-clicks-through-narthex-on-2026-12-24)
+  exercised hidden-member clicks in all four layouts on the first output.
+  Use a release containing both `de56bd5fc` and `075e7aed3` for the
+  installed check and exercise the other output and scale as well.
+  The [held-press checks](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#holding-a-tab-press-across-replacement-on-2026-12-24)
+  covered a sibling title change and shell replacement on frame-tree.
+  The single-application input grant ends when a second window appears.
 - **Physical.** One agent-driven run on the installed signed release can
-  cover both layouts. Capture results for each layout in the
+  cover all four layouts. Capture results for each layout in the
   [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
   Check bar pixels, pointer alignment with tabs, both outputs and scales,
   floating occlusion, native retirement and logout. Use the installed

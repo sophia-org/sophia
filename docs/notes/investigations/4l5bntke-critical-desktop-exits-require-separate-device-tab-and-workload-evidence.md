@@ -265,6 +265,77 @@ tab pixels, membership snapshots in the guest, pointer activation,
 empty and nested groups, shell restart, title changes, fullscreen,
 floating occlusion and physical acceptance open.
 
+### Tab clicks through Narthex on 2026-12-24
+
+A click on a hidden member exposed two faults in the reference desktop.
+The [shortcut checks](#tab-switches-through-hagia-on-2026-12-24) bypassed
+both. The first guest used the installed release at `eb3bf797c`.
+The following guests kept its Hagia, Narthex, two 1280 × 800 outputs
+and two xterm readers. Only the guest ran the rebuilt Sophia.
+
+* The first press ended Session with `InvalidCandidate`. The tab bar
+  used its presentation generation where capture checked the descriptor
+  named by the broker grant. Commit `de56bd5fc` carries both identities.
+  Replacing the bar still cancels a press against its predecessor.
+* On that revision the press succeeded. Release went to the switcher
+  and failed its presentation check. Session also timed out at teardown.
+  A diagnostic build showed the action matched the pending tab candidate.
+  All four commands matched the first head. Neither the rectangle nor the
+  label for the empty group matched the second head.
+* Commit `075e7aed3` compares rectangles and labels in each head's pixel
+  coordinates. It waits for all the bars before enabling input and keeps
+  hit testing in desktop coordinates. The simulated flip test holds back
+  the second output. The Engine test covers an offset, scaled viewport,
+  a stale generation and a changed label.
+* The next guest changed focus. The driver then blocked opening a second
+  QMP connection for Enter. The final four guests used the existing
+  connection. The Sophia binary stayed the same across those five runs.
+
+| Layout | First click | Second click | Terminal receiving each empty line |
+| --- | --- | --- | --- |
+| frame-tree, notion | Left | Right | Right, Left, Right |
+| i3, split-tree | Right | Left | Left, Right, Left |
+
+Each guest dismissed the reference sheet. The split layouts entered
+tabbed mode with Super+w. All four button edges went to chrome. Focus
+moved to the other surface and back before the corresponding reads.
+All four sessions reported clean teardown and returned zero. Frame-tree
+reported tabs unavailable at shutdown after the final read.
+
+The signed Crunch bundle `~/.local/state/t331/t018-clicks-eb3.3CfiUGvH`
+contains all eight attempts. Manifest prefix `b1b69f91d6e1`.
+Run `python3 -IB verify.py` there to check the four completed runs and
+64 rejected mutations. The production diff matched `075e7aed3`. The
+build used no PGO profile. These clicks exercised the first head with
+the second enabled. Installed acceptance and physical alignment remain
+open. The ordinary Lom/Bemenu desktop used neither of these Narthex
+click paths.
+
+### Holding a tab press across replacement on 2026-12-24
+
+Three frame-tree guests used the same program hashes as the completed
+[pointer checks](#tab-clicks-through-narthex-on-2026-12-24). After a
+click on Left, the driver pressed Right and held the button down.
+
+| Change while held | Evidence before release | Who received Enter after release | Who received Enter after a fresh click at the same point |
+| --- | --- | --- | --- |
+| The focused terminal changed its title | The broker committed a new redacted descriptor for Left | Left | Right |
+| The guest stopped Narthex | A protected replacement connected at epoch 2 | Left | Right |
+
+The title change replaced a sibling descriptor in the same group.
+The first restart attempt saw the new connection but waited for
+`ready` instead of `reconnected`. The guest returned zero without
+the release. That attempt is incomplete. The next driver required
+`reconnected` with the same revision, protection and epoch checks.
+
+Both completed runs consumed all six button edges in chrome, changed
+focus only on the first and final pair, cleaned up and exited zero.
+The signed Crunch bundle `~/.local/state/t331/t018-stale-075.f6EHtpSm`
+keeps all three attempts. Manifest prefix `b213ca432d3c`. Run
+`python3 -IB verify.py` there for both outcomes and 24 rejected
+mutations. These runs did not test a title change on the pressed member,
+physical input, nested groups, fullscreen or floating occlusion.
+
 ## A retained session supports a narrower t020 conclusion
 
 Stopped session `00000001790357699798-2dcc9871-919f-4d23-b98d-81a997a4d95b`
