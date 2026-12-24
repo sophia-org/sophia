@@ -459,6 +459,17 @@ fn a_surface_withdrawn_mid_cycle_is_skipped_rather_than_fatal() {
 
 #[test]
 fn resize_timeout_restores_the_complete_committed_rectangle() {
+    for dispatched in [false, true] {
+        check_resize_timeout(dispatched);
+    }
+}
+
+fn check_resize_timeout(dispatched: bool) {
+    use sophia_protocol::{
+        AuthorityClientControlAck, AuthorityControlAck, AuthorityControlCommand,
+        AuthorityControlOutcome,
+    };
+    use std::sync::mpsc::sync_channel;
     let surface = SurfaceId::new(6, 1);
     let committed = Rect {
         x: 647,
@@ -475,7 +486,9 @@ fn resize_timeout_restores_the_complete_committed_rectangle() {
     let transaction = TransactionId::from_raw(12);
     let mut layout = PersistentLiveLayout::default();
     register_test_routes(&mut layout, &[surface]);
-    layout.layers.insert(surface, test_layer(surface, committed));
+    layout
+        .layers
+        .insert(surface, test_layer(surface, committed));
     layout.layout_epochs.record_committed(
         surface,
         Size {
@@ -483,7 +496,7 @@ fn resize_timeout_restores_the_complete_committed_rectangle() {
             height: committed.height,
         },
     );
-    layout.pending = Some(PendingLiveWmLayout {
+    let proposal = LiveWmProposal {
         transaction,
         layers: vec![test_layer(surface, rejected)],
         requested_sizes: BTreeMap::from([(
@@ -494,10 +507,9 @@ fn resize_timeout_restores_the_complete_committed_rectangle() {
             },
         )]),
         presentation_states: BTreeMap::new(),
-        presentation_settlements: BTreeSet::new(),
-        configure_deliveries: 1,
+        configure_deliveries: 0,
         focus: Some(surface),
-        deadline: Instant::now(),
+        timeout: Duration::from_millis(150),
         update: sophia_engine::WmTransactionUpdate {
             commit: TransactionCommit {
                 transaction,
@@ -505,26 +517,75 @@ fn resize_timeout_restores_the_complete_committed_rectangle() {
                 applied_surfaces: vec![surface],
             },
         },
-        moved_surfaces: 1,
-        staged_transactions: BTreeMap::new(),
-        admission_surfaces: BTreeSet::new(),
+        moved_surfaces: 0,
         source: Some(LiveWmProposalSource::Action(WmActionId::from_raw(3))),
         policy_settlement: None,
-    });
+    };
     let mut controls = crate::session_control::SessionControlQueue::default();
 
+    let (sender, commands) = sync_channel(2);
+    let (acks, receiver) = sync_channel(2);
+    let mut completions = Vec::new();
+    assert!(layout.stage(proposal, &mut controls).unwrap().is_none());
+    assert_eq!(controls.pending_len(), 1);
+    controls
+        .service_when(
+            &sender,
+            &receiver,
+            Instant::now(),
+            &mut completions,
+            dispatched,
+        )
+        .unwrap();
+    assert!(layout.force_pending_timeout());
     let result = layout.expire_pending(&mut controls).unwrap().unwrap();
     assert_eq!(result.update.commit.outcome, TransactionOutcome::TimedOut);
-    let commands = drain_test_controls(&mut controls);
-    assert_eq!(commands.len(), 1);
+    controls
+        .service(&sender, &receiver, Instant::now(), &mut completions)
+        .unwrap();
+    let sent: Vec<_> = commands.try_iter().collect();
     assert_eq!(
-        commands[0].command,
-        sophia_protocol::AuthorityControlCommand::ConfigureSurface {
-            transaction: commands[0].command.transaction(),
-            surface,
-            geometry: committed,
-        }
+        sent.len(),
+        1 + usize::from(dispatched),
+        "only a resize already sent may precede rollback"
     );
+    for (index, command) in sent.iter().enumerate() {
+        let original = dispatched && index == 0;
+        let id = command.command.transaction();
+        assert_eq!(id == transaction, original);
+        assert_eq!(
+            command.command,
+            AuthorityControlCommand::ConfigureSurface {
+                transaction: id,
+                surface,
+                geometry: if original { rejected } else { committed },
+            }
+        );
+        acks.send(AuthorityClientControlAck {
+            client: command.client,
+            acknowledgement: AuthorityControlAck {
+                kind: command.command.kind(),
+                transaction: id,
+                surface,
+                outcome: AuthorityControlOutcome::Delivered,
+            },
+        })
+        .unwrap();
+        controls
+            .service(&sender, &receiver, Instant::now(), &mut completions)
+            .unwrap();
+        let key = completions.pop().unwrap().key;
+        assert_eq!(
+            layout
+                .layout_epochs
+                .acknowledge_recovery_configure(key.transaction, key.surface),
+            !original
+        );
+    }
+    assert!(!layout.layout_epochs.rollback_pending(surface));
+    assert_eq!(controls.metrics().superseded_resizes, usize::from(!dispatched));
+    assert!(controls.metrics().is_settled(controls.pending_len()));
+    assert!(controls.metrics().is_drained(controls.pending_len()));
 }
 
 #[test]

@@ -800,6 +800,12 @@
         control_metrics.max_queue_dwell.as_millis(),
         control_metrics.max_acknowledgement_latency.as_millis(),
     );
+    if control_metrics.superseded_resizes > 0 {
+        crate::session_println!(
+            "sophia_live_session_control schema=1 status=resize_superseded before_dispatch={}",
+            control_metrics.superseded_resizes,
+        );
+    }
     if control_metrics.quiesced_before_dispatch + control_metrics.quiesced_in_flight > 0 {
         crate::session_println!(
             "sophia_live_session_control schema=1 status=quiesced before_dispatch={} in_flight={}",

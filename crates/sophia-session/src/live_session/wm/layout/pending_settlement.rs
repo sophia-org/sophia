@@ -206,6 +206,7 @@ impl PersistentLiveLayout {
                 rollback_withdrawn += 1;
                 continue;
             };
+            session_controls.supersede_queued_resize(client, pending.transaction, surface);
             session_controls.enqueue(AuthorityClientControlCommand {
                 client,
                 command: AuthorityControlCommand::ConfigureSurface {

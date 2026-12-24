@@ -137,6 +137,8 @@ pub struct SessionControlMetrics {
     pub quiesced_before_dispatch: usize,
     /// Controls in flight when quiescence began (t187).
     pub quiesced_in_flight: usize,
+    /// A rollback replaced this queued configure before it reached the frontend.
+    pub superseded_resizes: usize,
     pub peak_depth: usize,
     pub max_queue_dwell: Duration,
     pub max_acknowledgement_latency: Duration,
@@ -157,11 +159,13 @@ impl SessionControlMetrics {
                     + self.timed_out
                     + self.quiesced_before_dispatch
                     + self.quiesced_in_flight
+                    + self.superseded_resizes
     }
 
     pub const fn is_drained(self, pending: usize) -> bool {
         pending == 0
-            && self.enqueued == self.dispatched + self.quiesced_before_dispatch
+            && self.enqueued
+                == self.dispatched + self.quiesced_before_dispatch + self.superseded_resizes
             && self.dispatched
                 == self
                     .delivered
@@ -252,6 +256,30 @@ impl SessionControlQueue {
         self.metrics.enqueued += 1;
         self.metrics.peak_depth = self.metrics.peak_depth.max(self.pending.len());
         Ok(key)
+    }
+
+    /// A dispatched configure still owns its acknowledgement, even after rollback.
+    #[cfg(feature = "native-session")]
+    pub(crate) fn supersede_queued_resize(
+        &mut self,
+        client: AuthorityClientId,
+        transaction: TransactionId,
+        surface: SurfaceId,
+    ) {
+        let key = SessionControlKey {
+            client,
+            transaction,
+            surface,
+            kind: AuthorityControlKind::ConfigureSurface,
+        };
+        if let Some(index) = self
+            .pending
+            .iter()
+            .position(|pending| pending.key == key && pending.dispatched_at.is_none())
+        {
+            self.pending.remove(index);
+            self.metrics.superseded_resizes += 1;
+        }
     }
 
     pub fn service(
