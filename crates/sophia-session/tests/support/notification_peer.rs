@@ -116,10 +116,21 @@ fn paired(external: Option<&str>, case: &str) {
         loop {
             assert!(Instant::now() < until, "notification issuer start");
             f.auth.tick();
-            if let Some(process) = pending
+            if let Some(mut process) = pending
                 .poll(&mut f.auth.coordinator, f.wake.notifier(), Instant::now())
                 .unwrap()
             {
+                // A new launch and an independent grant can contend for the
+                // same nonblocking generation allocator. Finish setup in order.
+                while mode == "presenter" && !display.join("ready").exists() {
+                    assert!(Instant::now() < until, "presenter readiness for {case}");
+                    f.auth.tick();
+                    let supervisor = process.supervisor.as_mut().unwrap();
+                    supervisor.poll().unwrap();
+                    if let Some(status) = supervisor.take_exit_status() {
+                        panic!("presenter exited before readiness for {case}: {status}");
+                    }
+                }
                 running.push(process);
                 break;
             }
