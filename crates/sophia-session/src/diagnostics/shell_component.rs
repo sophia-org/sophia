@@ -162,6 +162,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
             "open_requested"
                 | "open_refused"
                 | "open_sent"
+                | "open_retried"
                 | "open_presented"
                 | "open_dropped"
                 | "open_expired"

@@ -1,5 +1,6 @@
 //! Join WM requests with the exact borrowed native content service.
 use super::*;
+use crate::live_session::component_service::ComponentPresentation;
 use crate::live_session::metadata_shell::NativeLauncherContentService;
 use sophia_runtime::ShellTransportConnection;
 
@@ -17,6 +18,8 @@ pub(super) struct OpenRequest {
     /// The connected picker holding the request, and its opening there.
     opening: Option<(ContentGrant, u64)>,
     sent: bool,
+    /// Set by the one retry, and by any loss of the active desktop.
+    retry_spent: bool,
 }
 
 impl OpenRequest {
@@ -44,6 +47,7 @@ impl ComponentCatalog {
                 since: Instant::now(),
                 opening: None,
                 sent: false,
+                retry_spent: false,
             };
             request.record("open_requested");
             self.open_request = Some(request);
@@ -66,11 +70,41 @@ impl ComponentCatalog {
         }
     }
 
+    /// The picker holding the request was lost before it was seen. Offer the
+    /// request to one replacement, under the deadline of the original press.
+    /// Nothing typed exists yet: focus follows presentation.
+    pub(in crate::live_session) fn retry_open_request(
+        &mut self,
+        lost: ContentGrant,
+        cause: &'static str,
+    ) {
+        let Some(request) = self
+            .open_request
+            .as_mut()
+            .filter(|request| request.opening.is_some_and(|(grant, _)| grant == lost))
+        else {
+            return;
+        };
+        if request.retry_spent {
+            self.cancel_open_request(cause);
+        } else if request.since.elapsed() >= OPEN_DEADLINE {
+            request.record("open_expired");
+            self.open_request = None;
+        } else {
+            request.record("open_retried");
+            request.opening = None;
+            request.sent = false;
+            request.retry_spent = true;
+        }
+    }
+
     /// Settle what happened since the last visit, before any service can fail:
-    /// a picker already on screen, or a request nothing collected in time.
+    /// a picker already on screen, a request nothing collected in time, or a
+    /// desktop that may no longer open one.
     pub(in crate::live_session) fn settle_open_request(
         &mut self,
         runtime: &LiveProductionVisualRuntime,
+        presentation: ComponentPresentation,
     ) {
         let status = match &self.open_request {
             Some(OpenRequest {
@@ -89,10 +123,32 @@ impl ComponentCatalog {
             {
                 "open_expired"
             }
-            _ => return,
+            Some(_) => {
+                self.limit_open_request(presentation);
+                return;
+            }
+            None => return,
         };
         if let Some(request) = self.open_request.take() {
             request.record(status);
+        }
+    }
+
+    /// A locked, draining or paused desktop withdraws permission to try again.
+    fn limit_open_request(&mut self, presentation: ComponentPresentation) {
+        let Some(request) = self.open_request.as_mut() else {
+            return;
+        };
+        let withdrawn = match presentation {
+            ComponentPresentation::Active => return,
+            ComponentPresentation::Unavailable => true,
+            ComponentPresentation::Covered => request.opening.is_none(),
+            // Fresh requests wait out a hotplug, as they did before.
+            ComponentPresentation::Draining => request.opening.is_none() && request.retry_spent,
+        };
+        request.retry_spent |= request.opening.is_some();
+        if withdrawn {
+            self.cancel_open_request("unavailable");
         }
     }
 

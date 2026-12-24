@@ -356,3 +356,263 @@ fn shutdown_ends_a_pending_request() {
         ]
     );
 }
+
+#[test]
+fn a_request_survives_one_picker_restart() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let (first, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        open(&mut h, first, &mut peer);
+        drop(peer);
+        h.service_until_revoked(first);
+        turn(&mut h, ComponentPresentation::Active);
+        let (second, mut peer) = wire::connect(&mut h.owner, 1);
+        let id = open(&mut h, second, &mut peer);
+        let _lease = show(&mut h, second, &mut peer, id);
+        turn(&mut h, ComponentPresentation::Active);
+        // Presented is final: a later failure asks nobody else to open.
+        drop(peer);
+        h.service_until_revoked(second);
+        assert_closed_replacement(&mut h);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_retried output=1 opening=1",
+            "status=open_sent output=1 opening=2",
+            "status=open_presented output=1 opening=2",
+        ]
+    );
+}
+
+/// A replacement picker is served normally and never told to open.
+fn assert_closed_replacement(h: &mut Harness) {
+    let (key, mut peer) = wire::connect(&mut h.owner, 1);
+    for _ in 0..8 {
+        turn(h, ComponentPresentation::Active);
+        peer.poll_io().unwrap();
+    }
+    assert_eq!(opening(h, key), None);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+}
+
+#[test]
+fn a_second_picker_failure_ends_the_request() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        assert!(h.catalog.queue_open(output().id));
+        for _ in 0..2 {
+            let (key, mut peer) = wire::connect(&mut h.owner, 1);
+            open(&mut h, key, &mut peer);
+            drop(peer);
+            h.service_until_revoked(key);
+            turn(&mut h, ComponentPresentation::Active);
+        }
+        assert_closed_replacement(&mut h);
+    }) else {
+        return;
+    };
+    let rows = trail(&rows);
+    let (last, rest) = rows.split_last().unwrap();
+    assert_eq!(
+        rest,
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_retried output=1 opening=1",
+            "status=open_sent output=1 opening=2",
+        ]
+    );
+    // The wire or the service may notice the departure first.
+    assert!(
+        [
+            "status=open_dropped output=1 opening=2 cause=disconnected",
+            "status=open_dropped output=1 opening=2 cause=failed",
+        ]
+        .contains(last),
+        "{last}"
+    );
+}
+
+#[test]
+fn a_retry_keeps_the_deadline_of_the_key_press() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        // Lost inside the deadline, then the deadline passes with no picker.
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        open(&mut h, key, &mut peer);
+        h.catalog.age_open_request(Duration::from_secs(3));
+        drop(peer);
+        h.service_until_revoked(key);
+        turn(&mut h, ComponentPresentation::Active);
+        h.catalog.age_open_request(Duration::from_secs(2));
+        turn(&mut h, ComponentPresentation::Active);
+        assert_closed_replacement(&mut h);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_retried output=1 opening=1",
+            "status=open_expired output=1 opening=0",
+        ]
+    );
+}
+
+#[test]
+fn a_picker_lost_after_the_deadline_is_not_retried() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        open(&mut h, key, &mut peer);
+        h.catalog.age_open_request(Duration::from_secs(5));
+        drop(peer);
+        h.service_until_revoked(key);
+        assert_closed_replacement(&mut h);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_expired output=1 opening=1",
+        ]
+    );
+}
+
+#[test]
+fn a_covered_or_unavailable_screen_ends_the_retry() {
+    let Some(rows) = records(|| {
+        for presentation in [
+            ComponentPresentation::Covered,
+            ComponentPresentation::Unavailable,
+            ComponentPresentation::Draining,
+        ] {
+            // Lost first, then covered, and covered first, then lost.
+            for covered_first in [false, true] {
+                let mut h = picker();
+                let (key, mut peer) = wire::connect(&mut h.owner, 1);
+                assert!(h.catalog.queue_open(output().id));
+                open(&mut h, key, &mut peer);
+                if covered_first {
+                    turn(&mut h, presentation);
+                }
+                drop(peer);
+                if h.owner.phase(key).unwrap() != ComponentConnectionPhase::Revoked {
+                    h.service_until_revoked(key);
+                }
+                turn(&mut h, ComponentPresentation::Active);
+                turn(&mut h, presentation);
+                turn(&mut h, ComponentPresentation::Active);
+                assert_closed_replacement(&mut h);
+            }
+        }
+    }) else {
+        return;
+    };
+    let rows = trail(&rows);
+    let count = |status: &str| rows.iter().filter(|row| row.starts_with(status)).count();
+    assert_eq!(count("status=open_sent"), 6, "{rows:?}");
+    assert_eq!(count("status=open_dropped"), 6, "{rows:?}");
+    assert_eq!(count("status=open_retried"), 3, "{rows:?}");
+}
+
+#[test]
+fn a_fresh_request_waits_out_a_hotplug_but_not_a_lock() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        for _ in 0..3 {
+            turn(&mut h, ComponentPresentation::Draining);
+        }
+        let id = open(&mut h, key, &mut peer);
+        let _lease = show(&mut h, key, &mut peer, id);
+        turn(&mut h, ComponentPresentation::Active);
+
+        let mut h = picker();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        turn(&mut h, ComponentPresentation::Covered);
+        for _ in 0..8 {
+            turn(&mut h, ComponentPresentation::Active);
+            peer.poll_io().unwrap();
+        }
+        assert_eq!(opening(&mut h, key), None);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_presented output=1 opening=1",
+            "status=open_requested output=1 opening=0",
+            "status=open_dropped output=1 opening=0 cause=unavailable",
+        ]
+    );
+}
+
+#[test]
+fn a_picker_seen_only_by_the_display_is_not_opened_twice() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        let id = open(&mut h, key, &mut peer);
+        // It reached the screen and died before the next service visit.
+        let _lease = show(&mut h, key, &mut peer, id);
+        drop(peer);
+        h.service_until_revoked(key);
+        assert_closed_replacement(&mut h);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_presented output=1 opening=1",
+        ]
+    );
+}
+
+#[test]
+fn a_request_for_a_missing_output_fails_one_picker_only() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(OutputId::from_raw(9)));
+        while h.owner.phase(key).unwrap() == ComponentConnectionPhase::Connected {
+            turn(&mut h, ComponentPresentation::Active);
+            let _ = peer.poll_io();
+        }
+        assert_closed_replacement(&mut h);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=9 opening=0",
+            "status=open_dropped output=9 opening=1 cause=failed",
+        ]
+    );
+}

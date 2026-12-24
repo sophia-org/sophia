@@ -45,11 +45,6 @@ impl NativeCatalogPublication {
         self.grant
     }
 
-    #[cfg(feature = "native-session")]
-    pub(crate) const fn is_persistent(&self) -> bool {
-        self.persistent
-    }
-
     /// Available once the transport has taken custody of the whole
     /// publication, not on peer receipt. Queue an Opening on the same wire
     /// only after this becomes available.

@@ -214,18 +214,18 @@ impl ComponentCatalog {
                 launches.revoke_native_catalog_grant(*old);
             }
         }
-        let mut launcher_lost = false;
         for publication in &mut self.publications {
             if publication
                 .as_ref()
                 .is_some_and(|p| !current.contains(&p.grant()))
             {
-                launcher_lost |= publication.as_ref().is_some_and(|p| !p.is_persistent());
                 *publication = None;
             }
         }
-        if launcher_lost {
-            self.cancel_open_request("disconnected");
+        for lost in self.connected_grants.into_iter().flatten() {
+            if !current.contains(&lost) {
+                self.retry_open_request(lost, "disconnected");
+            }
         }
         self.connected_grants = std::array::from_fn(|i| current.get(i).copied());
         Ok(())

@@ -77,10 +77,7 @@ pub(super) fn service_components(
     let available = presentation != ComponentPresentation::Unavailable;
     // Hotplug and shutdown can still owe feedback on already submitted frames.
     let draining = presentation == ComponentPresentation::Draining;
-    catalog.settle_open_request(runtime);
-    if !available {
-        catalog.cancel_open_request("unavailable");
-    }
+    catalog.settle_open_request(runtime, presentation);
     crate::combined_witness_check!(
         exit,
         "error:presentation_available",
@@ -447,12 +444,12 @@ pub(super) fn service_components(
                 })
             )?;
             if let Err(error) = result {
+                let cause = crate::component_start_cause::service_error("launcher", error.as_ref());
                 crate::session_eprintln!(
-                    "sophia_shell_component schema=1 status=catalog_failed slot={} connection_epoch={} content_grant_epoch={} stage={stage} cause={} reason={error}",
+                    "sophia_shell_component schema=1 status=catalog_failed slot={} connection_epoch={} content_grant_epoch={} stage={stage} cause={cause} reason={error}",
                     key.slot,
                     key.grant.connection_epoch,
                     key.grant.content_grant_epoch,
-                    crate::component_start_cause::service_error("launcher", error.as_ref()),
                 );
                 launches.revoke_native_catalog_grant(key.grant);
                 crate::combined_witness_check!(
@@ -460,7 +457,12 @@ pub(super) fn service_components(
                     "error:role_loop",
                     components.stop_after_failure(key)
                 )?;
-                catalog.cancel_open_request("failed");
+                if cause == "output_unpublished" {
+                    // The request is at fault. Another picker would fail too.
+                    catalog.cancel_open_request("failed");
+                } else {
+                    catalog.retry_open_request(key.grant, "failed");
+                }
             }
             continue;
         }

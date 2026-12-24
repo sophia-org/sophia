@@ -959,6 +959,7 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_native_launcher schema=1 status=open_requested output=2 opening=0",
         "sophia_native_launcher schema=1 status=open_refused output=2 cause=pending",
         "sophia_native_launcher schema=1 status=open_sent output=2 opening=7",
+        "sophia_native_launcher schema=1 status=open_retried output=2 opening=7",
         "sophia_native_launcher schema=1 status=open_presented output=2 opening=7",
         "sophia_native_launcher schema=1 status=open_dropped output=2 opening=7 cause=already_open",
         "sophia_catalog_launch schema=1 status=process_started transaction=42 cause=persistent connection_epoch=3 content_grant_epoch=3 output=2 event_id=1",
