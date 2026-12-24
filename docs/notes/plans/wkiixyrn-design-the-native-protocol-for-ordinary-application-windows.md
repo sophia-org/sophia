@@ -196,8 +196,46 @@ Read on 2026-12-24 at the same revision, by reading only:
   beyond file permissions (`common.rs:465-510`,
   `dynamic_storage/posix_shared_memory.rs:80-87, 293, 381`).
 
-Not read: when the publisher drains the return queue, and the
-permission code of the shared storage.
+A second pass on 2026-12-24 read the drain, the permissions and the
+platform layer at `7c8439429`, whose cited files equal `013dc1447`:
+
+- The sender drains its whole return queue on every loan and every send
+  (`iceoryx2/src/port/details/sender.rs:400-523`). The queue's capacity
+  therefore suffices between honest peers. It overflows only if the
+  receiver returns a sample twice or one it never held, which `release`
+  does not check (`zero_copy_connection/common.rs:1041-1061`); the
+  sample then leaks. An idle sender reclaims nothing, even from a dead
+  receiver. Session must refuse a double release and must release on
+  its own schedule, whatever the application does.
+- A loan from an empty pool fails at once. Only a send without overflow
+  can block, and that wait has no timeout (`common.rs:767-806`).
+- Shared objects are owner-only files with predictable names in
+  `/dev/shm` and `/tmp`. Nothing checks ownership or peer credentials,
+  nothing is sealed, and a domain is only a name prefix. A reader maps
+  payload memory read-only, but any process of the same user can reopen
+  it for writing (`dynamic_storage/posix_shared_memory.rs:80-83`,
+  `port/details/data_segment.rs:271`). `FAQ.md:275-283` says access
+  rights management is not implemented. `ROADMAP.md` lists identity and
+  access management, `memfd`, `eventfd` and dmabuf as not done.
+- A listener is woken by one byte on a Unix datagram socket found by
+  path, on every platform (`event/recommended.rs:15`). Waiting on
+  several sources uses epoll on Linux and `select` elsewhere
+  (`reactor/recommended.rs:16-20`). No kqueue or futex path exists. On
+  macOS an unnamed semaphore is emulated by polling every 1 to 2 ms
+  (`iceoryx2-pal/posix/src/macos/semaphore.rs`), and shared memory needs
+  a name-translation file in `/tmp`. FreeBSD needs a marker file too.
+  This layer is no model for t377 or t378.
+- `README.md:84-136` rates Linux, FreeBSD, macOS and Windows tier 2 and
+  nothing tier 1. Its published latency is about 92 to 99 ns from 64
+  bytes to 4 MiB on an i7-13700H. That is a busy-wait handoff of a
+  reference: the receiver does not touch the payload and nothing
+  sleeps. It records no wake-up latency. It is a floor for a handoff,
+  not a figure for a frame.
+- An event deadline is advisory. The notifier learns of a miss after it
+  has delivered (`port/notifier.rs:718-754`).
+
+Not read: the lock-free queue internals, the release path of a
+still-referenced old segment, and the Windows and QNX backends.
 
 #### Performance gates
 
