@@ -53,6 +53,12 @@ temporary change to the peer.
 The signed bundle on Crunch is
 `~/.local/state/t331/t257-broker.jlP9DsBm`, manifest prefix
 `016a8a4ac3de`. It contains the peers, checks, logs and upstream pins.
+The full workspace check and formatting passed on `bbd9378be` with
+896 successful test summaries. The deliberately interrupted WM child
+logged a connection reset and the parent verified cleanup. The signed
+gate log is in `~/.local/state/t331/t257-broker-gate.DF2sIs4c`, manifest
+prefix `cdeec3751ec0`.
+
 The [role survey](../../sophia-9p-control-bus.md#dialect-transport-and-api-identity)
 tracks the wider t257 scope. The broker result leaves portal and lock
 disclosure and capability discovery open.

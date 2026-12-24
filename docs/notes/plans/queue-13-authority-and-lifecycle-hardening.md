@@ -133,6 +133,29 @@ running owner loop. Check that the surviving window returns to a live
 output and that held pointer work cannot replay. Exercise hotplug and
 policy changes separately. Neither probe exercised physical output loss.
 
+### The next policy cycle after expiry on 2026-12-24
+
+A Session fixture at `bbd9378be` staged a resize on the right output,
+held dispatch, removed that output and expired the proposal. The reducer
+returned `RejectedStale`. Only the recovery configure went out. Its
+acknowledgement cleared the recovery and the control queue drained.
+When the worker signalled readiness, Session issued a generation 4
+cycle for the surviving output. The fixture supplied an outer placement
+at x=120. Session committed that placement and queued the content
+configure at x=122, replacing the recovery position at x=1282.
+
+The first fixture used outer sizes for the content and unexpectedly
+resized both windows. The second omitted the worker readiness event.
+The corrected fixture included the two-pixel inset and readiness.
+All five original output-loss tests passed after removing the overlay.
+The signed bundle on Crunch is `~/.local/state/t331/t031-follow.XYU4r1zK`,
+manifest prefix `4f67cc87a381`.
+
+This exercises Session's policy and control methods with supplied
+messages. It leaves two checks for a running owner and WM. Confirm that
+the WM actually chooses a visible placement and that the handoff cannot
+replay. No recovery message was discarded in this test.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
