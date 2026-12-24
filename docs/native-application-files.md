@@ -30,11 +30,13 @@ conversation and attaches with the verified afid, under
 [launch authentication](factotum-launch-authentication.md). An attach
 without a verified afid is refused. A socket pair handed over by
 Session is a test fixture only: its holder is the whole credential.
-Wiring `ApplicationExport` into Session is separate work under t317.
+`ApplicationExport` reuses the attach and custody model that t317
+delivered. No Session owner wires the native frontend yet.
 
 Version 1 covers applications that Session launches. An application
 started by another application, such as a program run in a terminal,
-has no way to obtain a connection. That needs its own design and row.
+has no way to obtain a connection. That needs its own design, under
+t384.
 
 The root holds these nodes. The application can never create one.
 
@@ -336,14 +338,16 @@ keeps the old label. niltempus approved a bounded class and title on
 The label is a claim. It never grants anything and never identifies
 the application: identity comes from the admission.
 
-It follows the rule X windows already follow. niltempus chose this on
+It uses the metadata path X windows use. niltempus chose this on
 2026-12-24. The frontend keeps the class and title to itself and emits
 one label in an `AuthorityClientMetadataCandidate`. The metadata
 broker's disclosure rule for the window decides which: the title under
 `Full`, the class under `ClassOnly`, nothing under `None`. The
 production default is `ClassOnly`. The class never crosses as a field
 of its own. The shell receives the sanitised label. The window manager
-receives none.
+receives none. Under `Full` the X authority falls back to the class
+when a window has no title. **Open:** whether the native frontend does
+the same.
 
 Session bounds how often a label may change. **Open:** that rate. The
 existing path orders candidates by generation and has no rate bound.
@@ -458,8 +462,9 @@ has the sources.
 4. Modifier bits beyond the text trial's five.
 5. Deadline and bounds for transitions, and whether an events read may
    return several records.
-6. How an application started by another application connects.
-7. Window limit, and how often a label may change.
+6. How an application started by another application connects (t384).
+7. Window limit, how often a label may change, and the label under
+   `Full` when the title is empty.
 8. The record and snapshot field for RequestSize, after version 1.
 9. Every record size and kind number above.
 
