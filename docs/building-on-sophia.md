@@ -479,6 +479,217 @@ multiple native shell clients. See [Content Shells](content-shell.md) for the
 behavioral contract and [desktop composition](desktop-composition.md) for the
 user's component choices.
 
+## Writing a Component over 9P
+
+This section is the walk-through for a shell component: a bar, dock, launcher
+or edge provider. A window manager follows the same pattern against
+[WM files](sophia-wm-files.md). The rules below are summaries. The
+[shell files contract](sophia-shell-files.md) and
+[`sophia-shell-files-v1.kdl`](../protocol/sophia-shell-files-v1.kdl) own every
+number and byte, and they win where this text and they differ.
+
+You need a 9P2000.L client and nothing else. The server speaks the
+[Sophia 9P profile](sophia-9p-profile.md). It never creates, makes directories
+or removes on your behalf: `Tlcreate`, `Tmkdir` and `Tunlinkat` answer
+`EOPNOTSUPP`. Every file you use already exists in your root.
+
+### Admission and your namespace
+
+Session decides what you are before you connect. You do not ask for a role.
+
+- Session launches each component in its own confined namespace and gives it
+  one private endpoint. Nothing in that namespace reaches another component's
+  endpoint.
+- You authenticate through Factotum with `uname="shell"` and the `aname` of
+  your role: `bar`, `dock`, `launcher` or `edge`. See
+  [launch authentication](factotum-launch-authentication.md).
+- One attach is admitted per connection epoch. A restarted process gets a new
+  epoch and starts again from the beginning.
+- A path, attach name, UID, fid or qid grants nothing. Authority is the
+  admitted peer plus the role profile Session fixed for it.
+
+After attaching, read `api`. It is one line:
+
+```
+sophia-shell-files version=<api> role=<profile> epoch=<connection epoch> fd_transfer=none
+```
+
+Keep the epoch. Every record you write carries it in its header.
+
+Then list the root with `Treaddir`. What you see is your whole interface. A
+name appears only when your role may see it and you negotiated its capability.
+The full table is under
+[root vocabulary](sophia-shell-files.md#root-vocabulary); the names a content
+component works with are:
+
+| Name | You | For |
+| --- | --- | --- |
+| `api` | read | The line above |
+| `transaction` | write | Staging one record |
+| `submit` | write | Submitting the staged record |
+| `events` | read | Everything Session tells you |
+| `ack` | write | Releasing events you have handled |
+| `limits`, `outputs` | read | Your grant's limits; output facts |
+| `upload/0` .. `upload/N-1` | write | Pixel transfers |
+
+### Records, submit and what success means
+
+Every binary file holds complete records with one 32-byte little-endian
+header: total bytes, API version, record kind, connection epoch, submission ID
+and event sequence. The layout is in
+[WM files](sophia-wm-files.md#binary-envelope-and-payload-ownership) and applies unchanged here.
+
+To send anything:
+
+1. Walk to `transaction` and open it. Wait for both the walk and the open to
+   succeed before writing; an early successful open does not authorize data.
+2. Write one complete record. Its submission ID must be higher than your last.
+3. Write to `submit`, naming the epoch, the submission ID and the exact
+   length.
+
+A successful `submit` means Session has custody of the record. It does not
+mean the request was granted. The outcome arrives later as its own event.
+This holds for every request in the interface, and treating a successful
+write as a result is the commonest mistake a new client makes.
+
+Submitting the same record again before its acknowledgement succeeds without
+doing the work twice. A replay at or below the watermark answers `EALREADY`.
+`EAGAIN` means nothing was transferred, so the same submit may be tried again.
+
+Your first record is `Negotiate`: a minimum and maximum revision and the
+capabilities you require. A capability you require and Session cannot give is
+a refusal, never a silent downgrade. The answer is one `Negotiated` event, or
+`Refused` followed by revocation. There is one negotiation per epoch. Never
+retry as a different role.
+
+### Events are reads
+
+There is no callback and no second socket. Session writes ordered records to
+`events` and you read them.
+
+- A read at the tail blocks until the next record. Keep one read outstanding.
+- Sequences rise strictly. Records arrive whole.
+- Match replies by tag. A pending `events` read does not hold up your other
+  requests, and replies may arrive in a different order from the requests.
+- Write the highest sequence you have handled to `ack`. Acknowledging
+  releases Session's copy and nothing else: it accepts nothing and grants
+  nothing.
+
+Acknowledge as you go. The journal holds 256 records. If it fills and you
+make no acknowledgement progress for 2000 ms, Session closes and revokes your
+component alone. A reader that keeps acknowledging is never closed by this
+rule.
+
+`ESTALE` on `events` means you fell below the retention floor. Re-read every
+snapshot object you are shown and resume from the newest sequence.
+
+### Snapshot objects are pinned
+
+Larger facts are not sent in events. An event names an object by generation
+and qid, and you open the file to read it: `outputs`, `limits`, and for the
+roles that have them `catalog` and `indicators`.
+
+- Opening pins the object that is current at that moment. It will not change
+  under you, however long you read.
+- Session keeps the current object and at most one older one that is still
+  pinned. You may hold one pin per file; a second open answers `EBUSY`.
+- An object not yet published answers `EAGAIN`.
+- `getattr` reports the generation and qid you actually opened. If they do
+  not match the event you are handling, clunk, reopen and continue from the
+  newest event.
+
+A stale pin is never authority. Every request names the exact generation it
+acts on and Session checks it against current state.
+
+### Upload slots
+
+You cannot create a file, so pixels go through fixed slots. The count is
+`max_open_transfers` in your `limits`.
+
+1. Submit `ResourceBegin` with a resource ID, a slot index and the image's
+   size, stride and scale. Wait for the `transfer_admitted` event.
+2. Open `upload/<slot>` for writing. The first writer on a bound slot is its
+   only writer.
+3. Write the bytes in order from offset zero. Pixels are premultiplied BGRA.
+   A write may be accepted short: advance by the count in the reply, not by
+   what you sent.
+4. Submit `ResourceEnd`. The `accepted` or `rejected` status is an event.
+
+Two results are easy to confuse. A successful write proves Session holds the
+bytes. Only a successful End proves the resource is valid. Malformed pixels
+abort the transfer even though the earlier writes succeeded.
+
+A transfer that stalls expires: 2000 ms overall and 500 ms idle in the
+prototype limits, and only a completed chunk resets the idle clock. Clunking
+the writer before End cancels the transfer. When you no longer need a
+resource, submit `ResourceRetire`. `ResourceReleased` arrives once, when the
+last consumer has let go; your storage is charged until then.
+
+The limits are small on purpose. Read them from `limits` and do not assume
+the prototype values in the [content limits](sophia-shell-files.md#content-limits)
+table. A component that redraws continuously should also read the
+[owned-ring contract](sophia-owned-ring.md) (the pixel ring, revision 10),
+which reuses a few slots in place of a transfer per frame.
+
+### Revocation
+
+Session can end your grant at any time, for example on a restart, a failed
+launch or a stalled reader. You will see it as `ESTALE` on every held fid and on
+any waiting read, and then the socket closes.
+
+- Stop. Do not retry on the same connection, and do not reconnect as another
+  role.
+- Nothing you held survives: fids, pins, slot bindings and submission IDs
+  belong to the old epoch.
+- A presentation of yours that is still on screen may keep its storage after
+  you are gone. That is Session's to clean up, not yours.
+- If Session relaunches you, you get a fresh epoch and negotiate again.
+
+Write the revoked path first and test it. It is the one every component takes
+eventually.
+
+### A worked bar
+
+A bar that draws its own pixels on one edge of an output, start to finish.
+Each step names the file and the contract section that owns the detail.
+
+| Step | File operation | You then wait for |
+| --- | --- | --- |
+| 1. Attach | Authenticate as `shell` / `bar`, attach, read `api` | The epoch |
+| 2. Listen | Open `events`, start one read | Records, from now on |
+| 3. Negotiate | `Negotiate` through `transaction` and `submit` | `Negotiated` |
+| 4. Learn the grant | Read `limits` and `outputs` | Nothing; they are pinned objects |
+| 5. Ask for space | Allocation record for one output edge | Allocation result: granted or rejected |
+| 6. Upload | `ResourceBegin`, write `upload/0`, `ResourceEnd` | `transfer_admitted`, then `accepted` |
+| 7. Ask to draw | Frame demand record | A frame permit |
+| 8. Present | One candidate record naming the resource and its placement | Candidate outcome: prepared, then presented |
+| 9. Retire | `ResourceRetire` for the image the new one replaced | `ResourceReleased`, once |
+| 10. React | Read content action events; answer each with an ack record | The next event |
+
+Notes on the steps that catch people:
+
+- **Step 3.** The bar's revision range and capability mask are fixed per
+  profile in the [admission table](sophia-shell-files.md#admission-and-grants).
+  Ask for exactly what your role is given.
+- **Step 5.** An allocation can later be released or invalidated by an
+  event. Treat the grant as revocable and handle both.
+- **Step 7.** A permit lasts 250 ms and permits are paced at 120 Hz. Submit
+  the candidate while the permit is live; a candidate needs one.
+- **Step 8.** `presented` means that exact candidate was shown on its output.
+  `prepared` does not. A candidate may also end `rejected` or `superseded`.
+- **Step 10.** Input arrives as actions on targets you declared in a
+  presented candidate. No coordinates cross.
+- **Throughout.** Acknowledge events as you handle them, and keep exactly one
+  `events` read outstanding.
+
+To redraw, repeat steps 6 to 9 with a new resource ID. Step 9 matters: an
+image you never retire stays charged against your resident limit.
+
+For working code, the Rust and C SDKs under `vendor/` carry the record codecs
+and client crates, and [Lom](https://github.com/sophia-org/lom) is a shell
+built on this interface. Public interface changes land in both SDKs; see
+[SDK choice and API parity](#sdk-choice-and-api-parity).
+
 ## Verification Culture
 
 Anything that claims conformance can prove it, and nobody has to trust
