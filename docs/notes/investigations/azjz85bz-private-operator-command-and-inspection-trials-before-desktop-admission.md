@@ -45,14 +45,63 @@ frames alone. Neither profile is part of the ordinary desktop login.
 
 The [managed VT switch](#remote-access-and-vt-return-2026-12-23)
 restored the locked guest. A forced switch interrupted the login.
-The [seat and terminal checks](#seat-and-terminal-checks-on-crunch-2026-12-23)
-at `29dd898c5` passed for local interruption and lock on a virtual seat.
-The remote device-loss case failed. Keep the independent matrix on hold.
-The next step is to establish when the device was removed relative to
-the last scanout sample. The candidate has not been installed.
+The [observed loss checks](#observed-loss-on-crunch-2026-12-23) passed
+on signed `3c6fb213f`. The workspace check stopped at the X11
+`c_indeterminate_send` assertion. Establish who handled the timed-out
+delivery before another qualification attempt. The independent matrix
+remains on hold and the candidate remains uninstalled.
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## Observed loss on crunch, 2026-12-23
+
+**Guest ordering.** On signed `3c6fb213f` the guest waited for the host
+to see the held key or watching agent and confirm active scanout over
+the serial console. Only then did the guest check its witness and peers
+again and trigger the requested loss. For human device loss the host
+recorded 58 active samples over 601 ms before removal. All five loss
+and revocation cases followed this order. The [earlier failure](#seat-and-terminal-checks-on-crunch-2026-12-23)
+remains unexplained. The acknowledgement prevents a planned removal
+from overtaking the observer. Samples cannot rule out a flicker between them.
+
+Ten standalone controls passed. They cover the wait, stale or missing
+confirmation, wrong answers, bad samples, premature loss, short writes
+and marker order. During development a stale line leaked into the next
+check on a shared test terminal. Each control now uses a fresh terminal.
+
+**Virtual devices.** The [remote guest](../../validation.md#private-remote-login-in-qemu)
+completed four boots, 16 logouts and 12 prompt checks. The native
+seat completed four interrupted holds and an expiry control. Managed
+VT return stayed locked. The forced switch followed 78 samples over
+805 ms and ended with release on tty9 and an unfinished login.
+Forced return in place and visible recovery after virtio-gpu suspend
+remain unresolved.
+
+**Workspace failure.** The device-hidden `cargo xtask check` stopped
+at `sophia-x-authority --lib` with 1400 passes and one failure.
+The labelled interruption in `c_indeterminate_send` was deliberate.
+In `focus-notification-left-unread` the test verified the delivery's
+`TimedOut` receipt and the answer in its completion cell. After stop
+and close, `held_capsule` returned `None` at
+`m3_acceptance_c_handover.rs:1048`, before the charged output visit.
+An empty home and a serving owner with no in-flight or unanswered
+delivery produce the same result.
+
+Live idle reclaim may have handled the already answered delivery
+before the stop took effect. The log cannot confirm that order.
+First distinguish the two missing states and record the close counts.
+Then control the order of reclaim and stop in a separate test, keeping
+the retained-frame and no-resend assertions. X11 code had not changed
+since `29dd898c5`. Its earlier pass cannot qualify this build.
+
+**Stopped after one attempt.** The fresh 20-file kit matched the
+previous manifest (`507efc14502c`). The pinned peers built and their
+hashes checked. The kit regressions, protected relay, contracts and
+independent matrix including the separate pinned cases did not run.
+Neither the installed desktop nor the shared development launcher changed.
+See `~/.local/state/t331/t364-observer.DY6ALdNM/checks.md` and its signed manifest
+(SHA-256 prefix `98b560ceb4d3`).
 
 ## Seat and terminal checks on crunch, 2026-12-23
 

@@ -731,9 +731,13 @@ at `fa5fd6ed5` passed the full check and all 116 matrix cases across
 two runs. The first run failed enrollment setup. Only that group ran
 again. The [seat and terminal candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#seat-and-terminal-checks-on-crunch-2026-12-23)
 at `29dd898c5` passed the virtual seat and VT checks but failed
-the remote activity check during device loss. Establish the order of
-the hold, scanout and loss before proceeding to the matrix. Keep
-the candidate out of the installed desktop.
+the remote activity check during device loss. The
+[observed loss candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#observed-loss-on-crunch-2026-12-23)
+at `3c6fb213f` passed all three guest suites with the host confirming
+active scanout before removal. The earlier failure remains unexplained.
+The workspace gate failed at `c_indeterminate_send`. Resolve the X11
+retention failure before a fresh qualification. Keep the matrix on
+hold and the candidate out of the installed desktop.
 Keep steps 5–7 open for the [remaining seat observations](#remaining-release-acceptance).
 The [private login](../../sophia-operator-security.md#private-remote-login)
 and its [guest checks](../../validation.md#private-remote-login-in-qemu)
@@ -925,6 +929,23 @@ that the interface cannot supply to the owner. Keep the
 separate. Group the remaining seat checks at release. Require coverage before
 disclosure and fresh admission after loss. Keep each result tied to the
 path and build it exercised.
+
+##### Grouped hardware checklist
+
+Leave completed focus and Pause checks alone. The agent runs the
+disposable session and records the outcome. Ask the owner only for
+physical actions and observations unavailable over 9P.
+
+- [ ] Interrupt a held key and drag with real local input. Check lock
+  coverage, release and cancellation, then verify no replay on unlock.
+- [ ] Verify the emergency chord, terminal restoration and fallback
+  after interrupted startup with a reviewed recovery path.
+- [ ] Check both outputs, mirrors and input routing. Attach and detach
+  a display during active work and check coverage before reuse.
+- [ ] Suspend and resume, verify visible recovery and replace Session.
+  Confirm access requires fresh admission.
+
+##### Separate remote acceptance
 
 Qualify step 6 separately once an administrator has approved the login
 and verification policy. Start with one logical output at the origin
