@@ -36,7 +36,9 @@ delivered. No Session owner wires the native frontend yet.
 Version 1 covers applications that Session launches. An application
 started by another application, such as a program run in a terminal,
 has no way to obtain a connection. That needs its own design, under
-t384.
+t384. niltempus chose the direction on 2026-12-24: the parent asks
+Session to launch the program, Session gives it a fresh admission, and
+the parent learns only whether it started.
 
 The root holds these nodes. The application can never create one.
 
@@ -345,9 +347,8 @@ broker's disclosure rule for the window decides which: the title under
 `Full`, the class under `ClassOnly`, nothing under `None`. The
 production default is `ClassOnly`. The class never crosses as a field
 of its own. The shell receives the sanitised label. The window manager
-receives none. Under `Full` the X authority falls back to the class
-when a window has no title. **Open:** whether the native frontend does
-the same.
+receives none. Under `Full` a window with no title shows its class, as
+the X authority does, and no label when both are empty.
 
 Session bounds how often a label may change. **Open:** that rate. The
 existing path orders candidates by generation and has no rate bound.
@@ -433,10 +434,10 @@ applications, menus, status items, maximize, minimize, fullscreen and
 text composition. The [text trial](native-text-files.md) remains the
 reference for composition.
 
-## Starting values, proposed
+## Starting values
 
-None of these is decided. Each is a starting value to test, with the
-reason for it.
+niltempus accepted these on 2026-12-24 as the values to build and
+measure against. Any of them may change once measured.
 
 | Value | Proposal | Reason |
 | --- | --- | --- |
@@ -450,8 +451,9 @@ reason for it.
 niltempus set the requirement on 2026-12-24: people must be able to
 configure their keyboards with different languages and alternative
 layouts. The layout group and the Level 3 bit below follow from it and
-are accepted as the direction. The record layout, Num Lock and the
-empty-title rule remain proposals.
+are accepted as the direction. niltempus also accepted Num Lock and
+the empty-title rule the same day. The record layout remains a
+proposal.
 
 What the requirement needs from this contract:
 
@@ -476,12 +478,12 @@ proposal: Focus carries the active group beside the modifier mask, and
 a new transition, Layout, carries it when it changes during a focus
 lease. A group change is rare, so it costs nothing per key.
 
-**Modifier bits beyond five.** The proposal: bit 5 is Num Lock and
+**Modifier bits beyond five.** Bit 5 is Num Lock and
 bit 6 is Level 3, the AltGr level that most European layouts need.
 Bit 7 stays reserved. Without Num Lock an application cannot map the
 keypad. Without Level 3 it cannot map AltGr symbols.
 
-**The label under `Full` with an empty title.** The proposal: the
+**The label under `Full` with an empty title.** The
 class, as the X authority does, and no label when both are empty. One
 rule for both frontends.
 
@@ -509,15 +511,12 @@ has the sources.
 2. Whether the frontend carries owned bytes or an accepted-buffer
    reference, and how the image channel authenticates the application
    grant.
-3. The number of sources a window is admitted with. It fixes the bound
-   on unread outcomes.
-4. Modifier bits beyond the text trial's five, and how the layout
-   group reaches the application.
+3. Whether three sources per window holds under measurement.
+4. The record layout for the layout group.
 5. Deadline and bounds for transitions, and whether an events read may
    return several records.
 6. How an application started by another application connects (t384).
-7. Window limit, how often a label may change, and the label under
-   `Full` when the title is empty.
+7. Whether the window limit and label rate hold in use.
 8. The record and snapshot field for RequestSize, after version 1.
 9. Every record size and kind number above.
 

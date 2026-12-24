@@ -279,6 +279,65 @@ allocation or round trip from a [host substitution](../investigations/xq0jqjef-w
 and state what would remove it. A VM can establish correctness. A port
 remains unqualified for performance until measured on hardware.
 
+
+#### Measurement method, proposed 2026-12-24
+
+Nothing here is frozen. niltempus freezes the quantities before any
+scoring. The method reuses the panel work on crunch
+([iq4zf50w](../investigations/iq4zf50w-how-do-we-compare-sophia-xlibre-and-niri-with-matched-pixel-producers.md),
+[4rifczhw](4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md))
+and its sampler in `~/dev/niltempus/tools/cpu-window`.
+
+| Quantity | Proposal |
+| --- | --- |
+| Sizes | 1920x1080 and 3840x2160, as above |
+| Output | One output, scale 1, variable refresh off, others off, at its native rate |
+| Baseline | niri 26.04 with an `xdg_toplevel` client on `wl_shm` and `wp_presentation` |
+| Candidates | Pixel ring with copy at acceptance, and a sealed buffer mapped without copy. DMA-BUF in separate GPU rows |
+| Buffers | Three on each stack |
+| Fill | `shade_mod128_a255`, from the same `fill.c` on each stack |
+| Workloads | Idle. Steady full-frame redraw at the refresh rate. One 64x64 change per frame. Overproduction at twice the rate with supersession on and off |
+| Window | 120 warm-up frames, then 2,000 intervals between kernel page-flip completions |
+| CPU | `cpuwin.py`, application and server separately and together |
+| Blocks | Six balanced same-boot blocks per comparison. Twelve where an interval contains zero and the decision depends on it |
+| Statistics | Mean and paired 95% interval of CPU per presented frame. Fill start to presentation and submission to presentation at p50, p95 and p99, one distribution per completion signal |
+
+Rules carried from the panel work:
+
+- A single run is a stage observation, never a bound.
+- The sampler resolves 20 microseconds per frame per process.
+  Differences under about 40 microseconds combined do not separate.
+- An interval that contains zero shows neither a saving nor equality.
+- Absolute cost never transfers between machines.
+- An unmatched run is inconclusive.
+- A window on the 1 Hz fake Present clock is excluded from latency.
+
+Proposed pass rules, both to be frozen:
+
+- One candidate beats another when the paired interval excludes zero
+  and p99 from fill start to presentation rises by at most 50
+  microseconds. The panel work promoted on this rule.
+- A candidate is acceptable against niri when the upper end of the
+  paired interval, Sophia minus niri, stays under a limit niltempus
+  chooses. No limit is chosen.
+
+What must exist before a run:
+
+- An application producer. `ApplicationExport` has an empty root, the
+  surface trial paints solid fills up to 1280x720, and the image
+  channel admits the shell and lock only.
+- A pixel ring slot above the shell's 4 MiB. A 1080p frame is 8.3 MB
+  and a 4K frame 33.2 MB.
+- A toplevel baseline client. `wl-panel.c` is fixed at 1920x24 on
+  layer-shell. `~/dev/wmbench/lib/win_wl.c` already has `xdg_toplevel`
+  on `wl_shm`.
+- `cpuplan.py` accepts only panel heights 24 and 512.
+- A second, slower machine. None is named. The x13 is deferred to t343.
+
+Panel figures for scale only, in microseconds per presented frame at
+1920x24: Sophia 324.80 against niri 299.35 at 60 Hz on 2026-12-16, a
+paired gap of 25.45 (11.93 to 38.97). They cannot qualify an
+application.
 ### 2. Required 9P operations
 
 **Recommendation:** the [existing profile](../../sophia-9p-profile.md) and no
