@@ -531,6 +531,47 @@ On Crunch, `~/.local/state/t331/t020-completed.miakuO52` has signed
 manifest prefix `f284bbdec5de`. Run `python3 -IB finish.py` and
 `python3 -IB strict.py` while the pinned records remain available.
 
+### Paired Present samples on 2026-12-24
+
+The daily recorder allowed the fields of `sophia_x_present_execution`,
+but the CLI did not forward that debug event. Even a third full-rate
+stream could lose the link when one record name spent its share of a
+segment. At `7f3867e0f` the pending reservation carries the original
+transaction and acceptance time through execution.
+
+`sophia_x_present_timing` records both transaction IDs, both monotonic
+timestamps in microseconds and the bound clock class. Subtract
+`accepted_monotonic_usec` from `ready_monotonic_usec` for the interval
+from acceptance to the point just before subscriber delivery. Each X
+registry samples at most once per second per class. The first eligible
+completion after that interval wins. Skips, lost bindings, legacy
+completions and presentations without a completion subscriber do not
+qualify. A clock class describes the binding. A hardware binding can
+still use a retained observation.
+
+Two software Present clients in one guest exercised the binary journal
+and its text reader. The first boot ran out of space unpacking the image.
+The same image booted with 8 GiB instead of 2 GiB. Both Session and the
+export returned zero. The recorder reported zero discarded records,
+suppressions and storage errors. Of 240 accepted and 240 ready events,
+22 pairs were sampled across 21.85 seconds, all `unclocked`. Each pair
+matched its original acceptance time and the new execution transaction.
+The full records agreed on client, window token and serial. Eight changed
+traces failed verification.
+
+The launcher printed two GPUs for one virtual card driving two outputs.
+The captured argument was `virtio-vga,max_outputs=2`. At `2c2e5bdf0` the
+launcher and verifier distinguish the selected card count. Argument
+checks and verifier fixtures exercised both configurations.
+
+On Crunch the signed bundle `~/.local/state/t331/t020-timing.CkE4B5I8`
+has manifest prefix `e70cd404e1ac`. Run `python3 -IB verify.py` there.
+This guest checks the correlation and sampling path. The sample favours
+the first completion in each interval. Use a named installed mode and
+marked phases for a refresh-relative review. Report coverage and clock
+classes separately. These timestamps end before the completion reaches the client.
+They do not measure display latency.
+
 ### Warmed tab workload on 2026-12-24
 
 Two guests used the [pointer test](#tab-clicks-through-narthex-on-2026-12-24)

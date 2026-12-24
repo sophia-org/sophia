@@ -40,6 +40,12 @@ well as totals. The [marked guest workload](../investigations/4l5bntke-critical-
 covers one short two-terminal run across shell replacement. Keep
 the installed and guest builds separate in the candidate review.
 
+Use [paired Present samples](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#paired-present-samples-on-2026-12-24)
+on a release containing `7f3867e0f`. Keep clock classes separate and
+check each phase for gaps. One eligible completion per second per class
+can show how server timing changes during the run. It cannot establish
+percentiles for all frames or input-to-display latency.
+
 ### Workload checks
 
 - **Software.** Use an identified build and mark workload phases. Check
