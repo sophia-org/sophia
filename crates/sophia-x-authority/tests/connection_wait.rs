@@ -83,9 +83,18 @@ fn a_half_closed_peer_neither_ends_the_wait_nor_spins_it() {
     let mut wait = ConnectionWait::new(ours.as_fd(), &notifier);
     // No thread and no sleep: a wake raised by a timer could land before
     // the first poll on a stalled machine and hide the half close.
-    let wake = wait
-        .wait_until(Some(Instant::now() + Duration::from_millis(50)))
-        .expect("the wait to complete");
+    // A thread preempted past the deadline before its first poll returns
+    // Deadline having looked at nothing, so the wait is armed again until
+    // it has polled.
+    let mut wake = ConnectionWake::Deadline;
+    for _ in 0..8 {
+        wake = wait
+            .wait_until(Some(Instant::now() + Duration::from_millis(50)))
+            .expect("the wait to complete");
+        if wait.poll_rounds() > 0 {
+            break;
+        }
+    }
 
     // Half-close is recorded, not treated as departure: the peer is still
     // owed replies for what it already sent.
