@@ -392,6 +392,25 @@ impl XServerFrontendRouteRegistry {
         self.input_authority.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .observe_query_input(namespace, surface_window, event);
+        // A grab's client that does not own the surface is told of the
+        // event on the grab window (t060).
+        let event = match (event, target_window) {
+            (XAuthorityInputEvent::Pointer(pointer), Some(window)) => {
+                let owner = self
+                    .surfaces
+                    .lock()
+                    .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                    .get(&pointer.surface)
+                    .map(|surface| surface.client);
+                match owner {
+                    Some(owner) if owner != client => {
+                        self.point_relative_to(owner, surface_window, window, event)?
+                    }
+                    _ => event,
+                }
+            }
+            _ => event,
+        };
         let (xi_device, selected_type) = match event {
             XAuthorityInputEvent::Key(key) => (3, Some(if key.pressed { 2 } else { 3 })),
             XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
@@ -534,6 +553,41 @@ impl XServerFrontendRouteRegistry {
         }
     }
 
+    /// The event with its point made relative to `window`. A recipient that
+    /// does not own the surface holds no geometry for it, and its writer
+    /// reads the point against the window it is told of, so the conversion
+    /// is made here from the surface owner's table (t060). Without that
+    /// table, or a window it does not know, the point is left as it came.
+    fn point_relative_to(
+        &self,
+        tree_owner: AuthorityClientId,
+        surface_window: XResourceId,
+        window: XResourceId,
+        event: XAuthorityInputEvent,
+    ) -> Result<XAuthorityInputEvent, XServerFrontendRouteError> {
+        let XAuthorityInputEvent::Pointer(mut pointer) = event else {
+            return Ok(event);
+        };
+        if window == surface_window {
+            return Ok(event);
+        }
+        // The clients lock is released before the table is taken.
+        let selections = self
+            .clients
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .get(&tree_owner)
+            .and_then(|senders| senders.connection_state.get())
+            .map(|state| state.selections.clone());
+        if let Some(selections) = selections {
+            (pointer.event_x, pointer.event_y) = selections
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                .pointer_event_coordinates(surface_window, window, pointer.event_x, pointer.event_y);
+        }
+        Ok(XAuthorityInputEvent::Pointer(pointer))
+    }
+
     /// A core device event reaches every client that selected it on the
     /// event window or an ancestor, not only the surface's owner (t220):
     /// each peer's writer resolves the window it selected on, propagation
@@ -629,6 +683,7 @@ impl XServerFrontendRouteRegistry {
         };
         peers.sort_unstable();
         peers.dedup();
+        let event = self.point_relative_to(tree_owner, surface_window, propagated_to, event)?;
         for peer in peers {
             let route = XAuthorityClientInputEvent {
                 client: peer,

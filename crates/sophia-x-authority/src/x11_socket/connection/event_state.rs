@@ -774,7 +774,7 @@ impl XCoreEventSelectionState {
         }
     }
 
-    fn pointer_event_coordinates(
+    pub(crate) fn pointer_event_coordinates(
         &self,
         surface_window: XResourceId,
         delivered_window: XResourceId,
