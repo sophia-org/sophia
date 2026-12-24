@@ -11,7 +11,7 @@ and layout below can change before acceptance.
 
 Each choice that is still open is marked **Open** where it occurs and
 collected under [Unresolved choices](#unresolved-choices). The
-[input proposal](#input-proposal-pending-decision) gives options and a
+[input proposal](#input-proposal) gives options and a
 recommendation for the input questions.
 
 ## Connection and discovery
@@ -143,7 +143,7 @@ window causes no 9P traffic.
 
 **Open:** the deadline and bounds for transitions, and whether one read
 may return several records. See the
-[input proposal](#input-proposal-pending-decision).
+[input proposal](#input-proposal).
 
 ### Configure and resize
 
@@ -269,7 +269,8 @@ Read the bytes with offset `(generation << 32) | index`. A different
 generation answers `ESTALE`. Session publishes a generation before the
 first Focus that names it.
 
-**Open:** the format. See the proposal below.
+Format 1 is XKB keymap text, as libxkbcommon compiles it. niltempus
+chose it on 2026-12-24. The field leaves room for another format later.
 
 ## Loss and reconnection
 
@@ -373,16 +374,19 @@ has the sources.
    reference, and how the image channel authenticates the application
    grant.
 3. Pacing: permit, supersession or both.
-4. Keymap format, and modifier bits beyond the text trial's five.
+4. Modifier bits beyond the text trial's five.
 5. Deadline and bounds for transitions, and whether an events read may
    return several records.
 6. Authentication at attach and version negotiation.
 7. Window limit, application-requested size, title and class.
 8. Every record size and kind number above.
 
-## Input proposal, pending decision
+## Input proposal
 
-These answer open decision 3 of the plan. None is decided.
+These answer open decision 3 of the plan. On 2026-12-24 niltempus
+accepted three as the design direction: XKB keymap text, modifier-only
+disclosure, and motion and scroll without acknowledgement. The bounds,
+the deadline and several records per read remain to be measured.
 
 ### Keymap format
 
@@ -392,7 +396,7 @@ These answer open decision 3 of the plan. None is decided.
 | B. Rules, model, layout, variant and options by name | A few bytes | The client must hold the same XKB data files, so it can still guess wrongly |
 | C. A Sophia table from key code and level to keysym | Small, no library, the same on every host | A new format. Loses groups, latches and compose unless it grows |
 
-**Recommendation: A**, carried by the format field so C can be added
+**Chosen: A**, carried by the format field so C can be added
 later for hosts without the library. B fails the approved rule that an
 application never guesses the layout. 9front's `kbmap` is a table of
 kind C over ten fixed layers. It works there, but has no groups, latches
@@ -426,7 +430,7 @@ key locally.
 | B. Transitions acknowledged; motion and scroll are single cells that a read collects | No write per motion. A stalled reader holds one record. Engine's `RoutedInputCoalescer` already keeps one pending motion per target surface and flushes it before state-changing input | Two delivery rules in one file |
 | C. As B, and one read may return several records | Fewest round trips in a burst | Larger parser and a new partial-delivery case |
 
-**Recommendation: B**, which the draft above uses. Measure C before
+**Accepted direction: B**, which the draft above uses. Measure C before
 adding it. Starting bounds for transitions: 16 pending per window, as
 the text trial uses per seat, and a 2 second deadline per record on the
 monotonic clock. When the deadline passes or the bound is reached,
