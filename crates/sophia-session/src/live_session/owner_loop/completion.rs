@@ -29,6 +29,7 @@
         physical_pointer_events,
         physical_pointer_routed,
         physical_pointer_buttons_routed,
+        physical_pointer_axes_routed: _,
         session_ticks,
         max_compose,
         max_child_reap,

@@ -249,14 +249,20 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             // the session and not attributable from within it. Running totals
             // rather than per-interval deltas, because two consecutive samples
             // give the rate and a delta would lose the history.
+            // The pointer counts are routed events by kind, totals only: motion
+            // is routed minus buttons minus axes. They are here and not on a
+            // per-batch record so a fast wheel adds no record of its own.
             crate::session_println!(
-                "sophia_live_cadence_sample schema=1 uptime_msec={} frame_interval_usec={} cadence_repaints={} cadence_deferred_batches={} merged_batches={} max_input_phase_msec={}",
+                "sophia_live_cadence_sample schema=2 uptime_msec={} frame_interval_usec={} cadence_repaints={} cadence_deferred_batches={} merged_batches={} max_input_phase_msec={} pointer_routed_count={} pointer_button_count={} pointer_axis_count={}",
                 u64::try_from(sample_now.duration_since(started).as_millis()).unwrap_or(u64::MAX),
                 primary_frame_interval.as_micros(),
                 metrics.cadence_repaints,
                 metrics.cadence_deferred_batches,
                 metrics.merged_batches,
                 metrics.max_input_phase.as_millis(),
+                metrics.physical_pointer_routed,
+                metrics.physical_pointer_buttons_routed,
+                metrics.physical_pointer_axes_routed,
             );
             if let Some(shell) = metadata_shell.as_ref() {
                 shell.record_content_accounting();

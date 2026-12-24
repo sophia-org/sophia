@@ -1056,13 +1056,16 @@ fn the_periodic_cadence_sample_survives_reduction_whole() {
     // answers the same question only once the session has ended, which is no
     // use while a client is visibly halving in front of you.
     let sample = concat!(
-        "sophia_live_cadence_sample schema=1 uptime_msec=30000 frame_interval_usec=8333 ",
+        "sophia_live_cadence_sample schema=2 uptime_msec=30000 frame_interval_usec=8333 ",
         "cadence_repaints=3400 cadence_deferred_batches=120 merged_batches=88 ",
-        "max_input_phase_msec=4"
+        "max_input_phase_msec=4 pointer_routed_count=900 pointer_button_count=12 ",
+        "pointer_axis_count=310"
     );
     assert_eq!(reduced_record(sample), Some(sample.into()));
     assert_eq!(
-        reduced_record(&format!("{sample} title=secret xid=7")),
+        reduced_record(&format!(
+            "{sample} title=secret xid=7 pointer_x=10 axis_delta=120 surface_title=secret"
+        )),
         Some(sample.into())
     );
 }
