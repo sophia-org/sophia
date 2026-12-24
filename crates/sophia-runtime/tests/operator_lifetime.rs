@@ -22,6 +22,23 @@ fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(10)
 }
 
+// A concurrent child() may retain a copy until exec. Establish socket hangup
+// without touching the grant or retrying the operation under test.
+fn disconnect(peer: UnixStream, observed: UnixStream) {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    drop(peer);
+    let mut fds = [PollFd::new(&observed, PollFlags::IN)];
+    let limit = Timespec {
+        tv_sec: 2,
+        tv_nsec: 0,
+    };
+    poll(&mut fds, Some(&limit)).unwrap();
+    assert!(
+        fds[0].revents().contains(PollFlags::HUP),
+        "peer did not disconnect"
+    );
+}
+
 fn child() -> (Child, OwnedFd) {
     let child = Command::new("sleep")
         .arg("30")
@@ -72,17 +89,18 @@ fn only_a_live_input_lease_ends_by_expiry() {
     let expires = Instant::now() + Duration::from_millis(300);
     let grant = || {
         let (watch, peer) = UnixStream::pair().unwrap();
+        let observed = watch.try_clone().unwrap();
         let custody = Arc::new(OperatorCustody::Relay(watch));
         let input =
             OperatorInput::bound(identity(), expires, pidfd.try_clone().unwrap(), custody).unwrap();
         input.check_active().unwrap();
-        (input, peer)
+        (input, peer, observed)
     };
-    let (live, _peer) = grant();
-    let (revoked, _peer2) = grant();
-    let (lost, relay) = grant();
+    let (live, _peer, _) = grant();
+    let (revoked, _peer2, _) = grant();
+    let (lost, relay, observed) = grant();
     revoked.revoke();
-    drop(relay);
+    disconnect(relay, observed);
     std::thread::sleep(expires.saturating_duration_since(Instant::now()));
     assert_eq!(live.check_active().unwrap_err().kind(), TimedOut);
     assert_eq!(revoked.check_active().unwrap_err().kind(), PermissionDenied);
@@ -98,11 +116,12 @@ fn display_disconnect_fences_the_next_read_without_an_owner_poll() {
     let (owner, peer) = std::os::unix::net::UnixStream::pair().unwrap();
     let (coverage, _presenter) = std::os::unix::net::UnixStream::pair().unwrap();
     display.watch(coverage).unwrap();
+    let observed = owner.try_clone().unwrap();
     display.watch(owner).unwrap();
     assert!(display.watch(peer.try_clone().unwrap()).is_err());
     let mut client = sophia_runtime::AdminClient::over(stream).unwrap();
     assert_eq!(client.commands().unwrap(), catalog(7));
-    drop(peer);
+    disconnect(peer, observed);
     assert!(client.commands().is_err());
     assert!(!service.active());
 }
@@ -155,6 +174,7 @@ fn lost_transport_fences_pending_commands_and_both_kinds_of_inspection() {
         .issue(identity(), expires, Some(&service))
         .unwrap();
     let (transport, watch) = UnixStream::pair().unwrap();
+    let observed = watch.try_clone().unwrap();
     let custody = Arc::new(OperatorCustody::Relay(watch));
     service.bind_custody(custody.clone()).unwrap();
     assert!(reader.bind_custody(custody).is_err());
@@ -168,7 +188,7 @@ fn lost_transport_fences_pending_commands_and_both_kinds_of_inspection() {
     let prepared = ticket(&service);
     claim(&prepared);
     assert!(reader.active());
-    drop(transport);
+    disconnect(transport, observed);
     assert!(!prepared.commit_operator(7, || panic!("relay lost")));
     assert!(!reader.active() && !service.active());
 
