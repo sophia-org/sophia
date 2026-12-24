@@ -9,6 +9,9 @@ tags: [plan, architecture, 9p, applications, t379]
 
 ## Scope and exit
 
+The keyboard part of t379 depends on [shared seat state](#t386). The
+window lifecycle and pixel measurements can proceed independently.
+
 t379 follows t364. On 2026-12-23 niltempus approved Session-assigned
 window identities, raw key codes with a stated keymap and a top-level
 window scope for version 1. The shared pixel path and performance goals
@@ -559,6 +562,42 @@ applications, launcher and lock observe it. Check two languages, an
 alternative layout, Level 3, group changes while a key is held and a
 focus change during repeat. Verify that the keymap and group agree
 across clients and that a new focus lease discloses no earlier keys.
+
+#### Source review on 2026-12-24
+
+At `63632cfcb`, Session's `live_session/input/routing/key.rs` updates the
+launcher's text keyboard before shortcut handling. The X worker sees
+routed events. `owner_loop/session_lock_phase.rs` creates a fresh lock
+keyboard from the configuration. In the Engine, `SessionLockKeyboard::reset_keys`
+creates another fresh XKB state. A language change while the launcher
+owns input could therefore leave X or the lock using a different group.
+This is a source finding. No login or password entry was tested.
+
+Start with a two-layout fixture. Switch from US to German in the launcher,
+enter lock and reset the keyboard. Compare the selected group and the
+mapping of physical key 21 at each step. Check that neither a held Shift
+nor an incomplete compose sequence crosses the boundary. Preserve the
+existing single-layout case. Keep test strings synthetic.
+
+The proposed seat owner counts each device's held keys, updates XKB only
+on first press and final release, and releases the departing device's share
+on removal. Capture the state before and after each transition. X event
+state needs the former and native input needs the latter. Preserve both
+through deferred focus changes. Check toggles with no focus, during
+launcher capture and in consumed shortcuts. A replay must not advance the
+seat twice. Keep compose state private to each input destination.
+
+Test the X map and notifications separately with an independent reader.
+The snapshot in `sophia-x-authority/src/keyboard.rs` reads only group
+zero, levels zero and one. Check multi-group replies, AltGr and a pure
+group change with unchanged modifiers. Native keymap publication and
+Focus/Layout require a consistent seat snapshot even before the X wire
+changes land.
+
+Open decisions include which layout and lock changes survive unlock,
+how to indicate Caps Lock, whether Level 3 also invokes Alt shortcuts,
+Level 5 representation and whether synthetic input changes seat state.
+Keep the current unlock boundary and emergency bindings pending review.
 
 ## t384
 
