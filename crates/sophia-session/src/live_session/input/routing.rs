@@ -172,26 +172,14 @@ fn route_input_events_with_launcher(
                 *next_input_delivery = next_input_delivery
                     .checked_add(1)
                     .ok_or("live-session input delivery ID exhausted")?;
-                let route_lease = match application_route_leases.as_deref_mut() {
-                    Some(state) => application_route_lease_for_request(
-                        &request,
-                        client_routes,
-                        state,
-                        input_output,
-                        input_presentation_epoch,
-                    )?,
-                    None => None,
-                };
-                if !route_bounded_input(
+                if !route_leased_input(
                     input_sender,
-                    AuthorityRoutedInput {
-                        request,
-                        route_lease,
-                        delivery: Some(delivery),
-                        mode: AuthorityRoutedInputMode::Deliver,
-                        origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
-                    },
-                    sophia_protocol::CapacityClass::Ordered,
+                    request,
+                    delivery,
+                    application_route_leases.as_deref_mut(),
+                    client_routes,
+                    input_output,
+                    input_presentation_epoch,
                     &mut report.ingress_saturation,
                 )? {
                     continue;
@@ -263,7 +251,8 @@ fn route_input_events_with_launcher(
                         &mut report,
                     )?;
                 }
-                if release_held_pointer_button(
+                // Not counted as a routed physical button: the device sent none.
+                release_held_pointer_button(
                     Some(event.device),
                     event.seat,
                     application_route_leases.as_deref_mut(),
@@ -275,9 +264,7 @@ fn route_input_events_with_launcher(
                     next_input_delivery,
                     now_msec,
                     &mut report.device_release_deliveries,
-                )? {
-                    report.pointer_buttons_routed = report.pointer_buttons_routed.saturating_add(1);
-                }
+                )?;
                 let removal = release_departed_device(
                     event.device,
                     client_keys,

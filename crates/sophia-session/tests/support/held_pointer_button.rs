@@ -20,6 +20,21 @@ fn route_with_lease_bounded(
     next_delivery: &mut u64,
     capacity: usize,
 ) -> Vec<AuthorityRoutedInput> {
+    let (sender, receiver) = sync_channel(capacity);
+    route_with_lease_on(events, state, pointer, next_delivery, &sender, None, true);
+    receiver.try_iter().collect()
+}
+
+/// As `route_with_lease`, on the caller's authority queue, with the report.
+fn route_with_lease_on(
+    events: Vec<InputEventPacket>,
+    state: &mut ApplicationRouteLeaseState,
+    pointer: &mut SessionPointerPlacement,
+    next_delivery: &mut u64,
+    sender: &SyncSender<AuthorityRoutedInput>,
+    handoff: Option<&mut PointerFocusHandoffState>,
+    focused: bool,
+) -> PhysicalInputRouteReport {
     let mut layout = PersistentLiveLayout::default();
     let target = SurfaceId::new(201, 1);
     let layer = add_surface(&mut layout, target, admission(1, 4), 0);
@@ -28,7 +43,6 @@ fn route_with_lease_bounded(
         sophia_protocol::SurfacePresentationRole::PolicyManaged,
     );
     let scene = projection(vec![layer]);
-    let (sender, receiver) = sync_channel(capacity);
     let (release_sender, _release_receiver) = sync_channel(8);
     let (mut repeat, keymap) = super::test_key_repeat_parts();
     route_input_events_with_launcher(
@@ -38,7 +52,7 @@ fn route_with_lease_bounded(
         &scene.layers,
         &layout.presentation_roles,
         &layout.client_routes,
-        &sender,
+        sender,
         &mut FrontendKeyMapper::new(),
         &mut repeat,
         &keymap,
@@ -56,8 +70,8 @@ fn route_with_lease_bounded(
         10,
         None,
         None,
-        None,
-        Some(target),
+        handoff,
+        focused.then_some(target),
         None,
         Some(state),
         None,
@@ -77,8 +91,7 @@ fn route_with_lease_bounded(
         std::time::Duration::ZERO,
         None,
     )
-    .unwrap();
-    receiver.try_iter().collect()
+    .unwrap()
 }
 
 /// A mouse unplugged with its button down: the client that took the press
@@ -303,11 +316,30 @@ fn a_departed_pointer_releases_the_button_its_lease_still_holds() {
         event(13, InputEventKind::PointerMotion, 60.0),
         removed(14, presser),
     ];
-    let kinds: Vec<_> = route_with_lease(moved, &mut state, &mut pointer, &mut next_delivery)
-        .into_iter()
+    let (sender, receiver) = sync_channel(8);
+    let report = route_with_lease_on(
+        moved,
+        &mut state,
+        &mut pointer,
+        &mut next_delivery,
+        &sender,
+        None,
+        true,
+    );
+    let kinds: Vec<_> = receiver
+        .try_iter()
         .map(|input| input.request.kind)
         .collect();
     assert_eq!(kinds, vec![InputEventKind::PointerMotion, release]);
+    // The synthetic release is a device release, not a routed physical button.
+    assert_eq!(
+        (
+            report.pointer_routed,
+            report.pointer_buttons_routed,
+            report.device_release_deliveries.len()
+        ),
+        (1, 0, 1)
+    );
 
     // A physical release the full queue refused was never delivered, so it
     // is still owed when the device leaves.
@@ -585,4 +617,104 @@ fn a_requested_switch_delivers_buffered_motion_then_the_release_behind_the_barri
     assert_eq!((delivery.next, delivery.events_expected), (72, 2));
     switch(&mut state, &mut delivery, &mut barrier);
     assert_eq!(delivery.next, 72, "a second request owes nothing");
+}
+
+/// A press the full queue refused never reached its client, so a device that
+/// leaves in the same batch owes that client no release, then or once the
+/// queue has room again (t390).
+#[test]
+fn a_refused_press_is_owed_no_release_when_its_device_leaves() {
+    let press = InputEventKind::PointerButton {
+        button: 272,
+        pressed: true,
+    };
+    let batch = vec![
+        event(1, InputEventKind::PointerMotion, 50.0),
+        event(2, press, 50.0),
+        InputEventPacket {
+            global_position: None,
+            ..event(3, InputEventKind::DeviceRemoved, 0.0)
+        },
+    ];
+    let mut pointer = SessionPointerPlacement::default();
+    pointer.center_on_primary_output(Size {
+        width: 100,
+        height: 100,
+    });
+    let mut state = ApplicationRouteLeaseState::default();
+    // A queue of one, left full: it takes the motion and refuses the press.
+    // A synthetic release would be offered next and discarded as a boundary.
+    let (sender, receiver) = sync_channel(1);
+    let report = route_with_lease_on(batch, &mut state, &mut pointer, &mut 1, &sender, None, true);
+    assert_eq!(
+        (
+            report.ingress_saturation.ordered_discarded,
+            report.ingress_saturation.boundary_discarded
+        ),
+        (1, 0)
+    );
+    assert_eq!(state.lease(SeatId::from_raw(1)), None);
+    let kinds: Vec<_> = receiver.try_iter().map(|input| input.request.kind).collect();
+    assert_eq!(kinds, vec![InputEventKind::PointerMotion]);
+    // With room again, the device leaving still owes nothing.
+    let removed = InputEventPacket {
+        global_position: None,
+        ..event(4, InputEventKind::DeviceRemoved, 0.0)
+    };
+    route_with_lease_on(vec![removed], &mut state, &mut pointer, &mut 5, &sender, None, true);
+    assert_eq!(receiver.try_iter().count(), 0);
+}
+
+/// A click held for click-to-focus and replayed when the focus applies: its
+/// own release settles the lease its press began, so the device leaving in
+/// that same pass owes no second release (t390).
+#[test]
+fn a_click_replayed_on_focus_is_owed_no_release_when_its_device_leaves() {
+    let (press, release) = (
+        InputEventKind::PointerButton {
+            button: 272,
+            pressed: true,
+        },
+        InputEventKind::PointerButton {
+            button: 272,
+            pressed: false,
+        },
+    );
+    let mut pointer = SessionPointerPlacement::default();
+    pointer.center_on_primary_output(Size {
+        width: 100,
+        height: 100,
+    });
+    let mut state = ApplicationRouteLeaseState::default();
+    let mut handoff = PointerFocusHandoffState::default();
+    let (sender, receiver) = sync_channel(8);
+    let mut next = 1;
+    route_with_lease_on(
+        vec![event(1, press, 50.0), event(2, release, 50.0)],
+        &mut state,
+        &mut pointer,
+        &mut next,
+        &sender,
+        Some(&mut handoff),
+        false,
+    );
+    assert_eq!(receiver.try_iter().count(), 0, "held until the focus applies");
+    let removed = InputEventPacket {
+        global_position: None,
+        ..event(3, InputEventKind::DeviceRemoved, 0.0)
+    };
+    route_with_lease_on(
+        vec![removed],
+        &mut state,
+        &mut pointer,
+        &mut next,
+        &sender,
+        Some(&mut handoff),
+        true,
+    );
+    let kinds: Vec<_> = receiver
+        .try_iter()
+        .map(|input| input.request.kind)
+        .collect();
+    assert_eq!(kinds, vec![press, release]);
 }
