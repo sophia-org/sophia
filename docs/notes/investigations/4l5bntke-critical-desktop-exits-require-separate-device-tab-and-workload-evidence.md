@@ -230,6 +230,29 @@ Application stderr was not read or copied. The installed `session list` returned
 these records before encountering an unrelated directory-permission refusal;
 this audit selected and validated the explicit stopped record directly.
 
+## Retained sessions on crunch, 2026-12-24
+
+Claude reviewed 21 sessions across 11 builds. Eighteen recorded clean
+handoff, one returned 143 and two lacked a terminal record, including
+the running session. In a 62-minute session on `5ad5884a`, RSS was
+246,416 KiB at the midpoint and 245,912 KiB at the end. The maxima
+were four frame slots, five snapshots and 32 import-cache entries.
+No markers identify a warmed workload.
+
+Sixteen sessions had accepted X Present submissions and ready Complete
+deliveries that could be paired by client, window token and serial.
+At an 8,333 µs refresh interval, typical observed server-side p50 was
+5.0–6.6 ms and p95 about 9 ms. These figures describe partial records.
+Delivery budgets generally ran out early, and serial reuse could
+produce a false match. The records cannot establish physical latency.
+
+The cluster near two seconds is consistent with the 1 Hz background
+clock. The records lack clock source and visibility, so the exploratory
+900 ms cutoff cannot establish which windows were hidden. Check the
+two-field delay and 400–900 ms outliers. For acceptance, record the
+clock source, sample across workload phases on one candidate and
+verify the joins and terminal resource counters. Keep t020 open.
+
 ## Evidence review is not milestone completion
 
 The [t020/t021 plan](../plans/queue-07-5-close-milestone-14.md) requires an evidence

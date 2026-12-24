@@ -162,6 +162,12 @@ with a top-level window at `(60, 0)`:
 - A client whose passive root grab activates over another client's window
   receives `(15, 15)` instead of `(75, 15)`.
 
+On December 24 Claude reported both controls failing at `cc56c2215`
+and passing at `a772c7af0` on `t060-event-local-point`. That branch
+also contains the t220 changes. Integration and review remain open.
+The tests leave wheel events, grabs on another client's non-root
+window and XI2 peer copies unverified.
+
 ## Connections
 
 - [t060](../plans/queue-11-parallel-production-readiness.md#t060) owns the exit;

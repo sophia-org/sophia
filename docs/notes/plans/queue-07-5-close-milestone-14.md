@@ -26,6 +26,10 @@ The [September 25 review](../investigations/4l5bntke-critical-desktop-exits-requ
 pins one completed session's teardown and resource samples, source-owner
 comparability, recording gaps and the remaining workload/latency limits.
 
+The [December 24 review](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#retained-sessions-on-crunch-2026-12-24)
+found partial Present timings across several builds. Record clock
+source and check serial reuse before accepting a distribution.
+
 ### Workload checks
 
 - **Software.** Use an identified build and mark workload phases. Check
