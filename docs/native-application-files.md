@@ -34,6 +34,7 @@ The root holds these nodes. The application can never create one.
 | `windows/` | Directory | One directory per live window of this application |
 | `windows/<name>/events` | Read/write, one open | Configuration, focus, input and close for that window |
 | `windows/<name>/frames` | Read/write, one open | Content offers and their outcomes |
+| `windows/<name>/label` | Write, one open | The class and title the application claims |
 
 A window name is 16 lowercase hexadecimal digits, never all zeroes, as
 in the [driver trial](sophia-driver-files.md). Treat it as opaque. It
@@ -97,8 +98,7 @@ requires.
 
 At most one Create is outstanding. A second answers `EAGAIN`.
 
-**Open:** the window limit per application and whether Create should
-carry a title or class. Metadata is outside this draft.
+**Open:** the window limit per application.
 
 ## Window events
 
@@ -121,6 +121,7 @@ carry a title or class. Metadata is outside this draft.
 | 6 | CloseRequested | Read | Zero | Empty |
 | 7 | End | Read | Zero | `u32` cause. No reply |
 | 8 | Ack | Write | Zero | Empty. Serial of the record read |
+| 9 | RequestSize | Write | Zero | `u32` width, `u32` height in logical pixels, both nonzero |
 
 Records are of two classes.
 
@@ -154,8 +155,12 @@ old one is satisfied. Only the newest needs a frame. Session never
 skips presenting an acknowledged resize in favour of a newer offer at
 the old size.
 
-**Open:** whether the application can ask for a size after creation.
-This draft has no such record.
+The application may write RequestSize to propose a size, for example a
+terminal that wants 80 columns. It is a request only. The window manager
+decides, and the answer is the next Configure, which may repeat the old
+size. Nothing tells the application that a request was declined. A
+second request replaces an unanswered one, so requests never queue.
+niltempus approved the request on 2026-12-24.
 
 ### Focus
 
@@ -248,9 +253,22 @@ No acknowledgement is written for these records. A read returns as many
 whole records as are ready and fit, so the Outcome of one frame and the
 Released of its source can arrive in one reply.
 
-**Open:** pacing. The shell uses a frame permit of at most 250 ms. The
-plan proposes testing supersession of unread offers instead. This draft
-states the outcome of both and requires neither.
+### Pacing
+
+The newest frame wins. niltempus chose this on 2026-12-24. An
+application may offer whenever it holds a free source. No permit is
+needed. If a newer offer arrives before Session has read an older one
+of the same size and configuration, the older one is superseded and
+its Outcome says so. Session never skips a frame that answers a
+Configure, and never reclaims a source a reader has taken. The
+[plan](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#when-the-producer-outruns-the-display)
+gives the damage rule: the displayed result includes every accepted
+change, so damage accumulates from the last presented frame.
+
+An application that wants to draw once per refresh waits for the
+Outcome of its last frame before drawing the next. That costs no extra
+record. The bound on unread outcomes above is the only brake on one
+that does not wait.
 
 ## The keymap
 
@@ -271,6 +289,21 @@ first Focus that names it.
 
 Format 1 is XKB keymap text, as libxkbcommon compiles it. niltempus
 chose it on 2026-12-24. The field leaves room for another format later.
+
+## Class and title
+
+`label` takes one write at offset zero that replaces the whole label:
+the class, a newline, then the title. Both are UTF-8 without NUL or
+control characters. The class is at most 64 bytes and the title at most
+256. An empty write clears both. Anything else answers `EINVAL` and
+keeps the old label. niltempus approved a bounded class and title on
+2026-12-24.
+
+The label is a claim. Session shows it in window lists and tab bars and
+may pass it to the window manager under the existing metadata
+disclosure rules. It never grants anything and never identifies the
+application: identity comes from the admission. Session bounds how
+often a label may change. **Open:** that rate.
 
 ## Loss and reconnection
 
@@ -321,6 +354,7 @@ Each line is a rule above, restated as a check for the
 - Delay another window, the shell or the lock by stalling.
 - Tell whether an input event was injected.
 - Create, rename or remove a node, or choose an identity.
+- Set its own size, or gain anything by the class or title it claims.
 
 ## How the records reach Engine
 
@@ -333,6 +367,8 @@ This table is the intended mapping, read from the records at
 | Create, Retire | Session allocates or removes a `SurfaceId`. Removal appears in `removed_surfaces` of `AuthorityObservedTransactionBatch` |
 | Offer | One observed transaction batch. With CPU pixels, `cpu_buffer_updates` and a `software_present_submissions` entry. **Open:** an accepted-buffer reference instead of owned bytes |
 | Configure | `AuthorityControlCommand::ConfigureSurface` |
+| RequestSize | A `SurfaceTransaction` in the observed batch, as the X authority reports a client's own resize |
+| Label write | `AuthorityClientMetadataCandidate` |
 | Focus, Unfocus | `FocusSurface`, `ClearFocus` |
 | CloseRequested | `CloseSurface` |
 | Input | `AuthorityRoutedInput` with `InputEventKind::Key`, `PointerButton`, `PointerMotion` or `PointerAxis`. Mode `Repeat` sets the repeat flag |
@@ -373,12 +409,12 @@ has the sources.
 2. Whether the frontend carries owned bytes or an accepted-buffer
    reference, and how the image channel authenticates the application
    grant.
-3. Pacing: permit, supersession or both.
+3. The bound on unread outcomes under newest-frame-wins pacing.
 4. Modifier bits beyond the text trial's five.
 5. Deadline and bounds for transitions, and whether an events read may
    return several records.
 6. Authentication at attach and version negotiation.
-7. Window limit, application-requested size, title and class.
+7. Window limit, and how often a label may change.
 8. Every record size and kind number above.
 
 ## Input proposal
