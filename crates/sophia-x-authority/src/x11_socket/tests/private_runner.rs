@@ -145,6 +145,20 @@ fn a_prepared_runner_owns_state_before_exposing_its_real_producer() {
             true,
         ))
         .unwrap();
+    // Count starts in a single accounting window even if this thread is
+    // descheduled. Keep the production start limits and cleanup reservation.
+    use sophia_input_authority::{ServiceBudget, ServiceLimits};
+    let limits = runner.service.limits();
+    assert_eq!(limits, ServiceLimits::PLANNED);
+    runner.service = ServiceBudget::new(
+        runner.service_origin.elapsed(),
+        ServiceLimits {
+            interval: std::time::Duration::MAX,
+            charge: std::time::Duration::MAX,
+            ..limits
+        },
+    )
+    .unwrap();
     let first = runner.service_turn(&durable.lease()).unwrap();
     assert_eq!(first.taken, 1);
     assert_eq!(
