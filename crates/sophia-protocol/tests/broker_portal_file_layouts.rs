@@ -1,5 +1,5 @@
-//! Design checks only: these layouts have no implemented file codecs/export.
-//! Check their actual KDL, including field coverage and custody arithmetic.
+//! Checks the KDL itself: field coverage and custody arithmetic. The codecs
+//! are bound to it in `broker_file_schema.rs` and `portal_file_schema.rs`.
 use std::collections::{BTreeMap, BTreeSet};
 
 use kdl::{KdlDocument, KdlNode};

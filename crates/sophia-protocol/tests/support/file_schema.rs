@@ -44,6 +44,7 @@ impl Field {
             || self.max.is_some()
             || self.mask.is_some()
             || self.nonzero
+            || matches!(self.ty.as_str(), "surface" | "optional-surface")
     }
 }
 
@@ -70,7 +71,9 @@ impl Schema {
                 let key = match class {
                     "row" if pass == 0 => name(node).to_owned(),
                     "body" | "body-prefix" if pass == 1 => name(node).to_owned(),
-                    "header" | "submit" | "ack" if pass == 1 => class.to_owned(),
+                    // A cause may share its name with a record body.
+                    "cause" if pass == 1 => format!("cause {}", name(node)),
+                    "header" | "submit" | "ack" | "section-header" if pass == 1 => class.to_owned(),
                     _ => continue,
                 };
                 let size = integer(node, "size").unwrap() as usize;
@@ -180,7 +183,7 @@ pub fn fields(
     let mut covered = vec![false; size];
     let mut names = BTreeSet::new();
     let mut fields = Vec::new();
-    for field in node.children().unwrap().nodes() {
+    for field in node.children().map_or(&[][..], |children| children.nodes()) {
         assert_eq!(field.name().value(), "field");
         let label = name(field);
         assert!(names.insert(label.to_owned()), "repeated {label}");
@@ -190,7 +193,7 @@ pub fn fields(
             "u8" => 1,
             "u16" => 2,
             "u32" | "i32" => 4,
-            "u64" => 8,
+            "u64" | "surface" | "optional-surface" => 8,
             "bytes" => integer(field, "size").unwrap() as usize,
             other => {
                 let target = other.strip_prefix("row:").expect("known type");
@@ -229,6 +232,11 @@ pub fn fields(
 }
 
 pub fn put(bytes: &mut [u8], at: usize, field: &Field, value: i128) {
+    // Zero bytes are zero throughout; other values change the first byte.
+    if field.ty == "bytes" && value == 0 {
+        bytes[at..at + field.width].fill(0);
+        return;
+    }
     let width = if field.ty == "bytes" { 1 } else { field.width };
     let raw = value.to_le_bytes();
     bytes[at..at + width].copy_from_slice(&raw[..width]);
@@ -253,8 +261,21 @@ pub fn fits(field: &Field, value: i128) -> bool {
     }
 }
 
+/// A surface is index:u32,generation:u32. A present one has a real index and a
+/// nonzero generation; only an optional one may be absent, as (0, 0).
+fn surface_satisfies(field: &Field, value: i128) -> bool {
+    match field.ty.as_str() {
+        "optional-surface" if value == 0 => true,
+        "surface" | "optional-surface" => {
+            value as u64 as u32 != u32::MAX && (value as u64) >> 32 != 0
+        }
+        _ => true,
+    }
+}
+
 pub fn satisfies(field: &Field, value: i128) -> bool {
-    field.value.is_none_or(|expected| value == expected)
+    surface_satisfies(field, value)
+        && field.value.is_none_or(|expected| value == expected)
         && field.min.is_none_or(|min| value >= min)
         && field.max.is_none_or(|max| value <= max)
         && field.mask.is_none_or(|mask| value & !mask == 0)
@@ -270,8 +291,11 @@ pub fn violations(field: &Field) -> Vec<i128> {
     if let Some(value) = field.value {
         values.push(value + 1);
     }
-    if field.nonzero {
+    if field.nonzero || field.ty == "surface" {
         values.push(0);
+    }
+    if matches!(field.ty.as_str(), "surface" | "optional-surface") {
+        values.extend([3, (1 << 32) | i128::from(u32::MAX)]);
     }
     if let Some(min) = field.min {
         values.push(min - 1);

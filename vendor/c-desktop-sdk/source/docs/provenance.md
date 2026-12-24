@@ -1,5 +1,12 @@
 # Extraction and contract provenance
 
+## WM client reference, 2026-12-24
+
+Sophia `3ae1ec43f82b86ed85faa336f0caabe1f521329c` supplies
+`spec/sophia-wm-files.md` and `spec/sophia-wm-api.md`. The reference
+explains startup, request IDs and placement outside the work area.
+The wire format is unchanged. See `spec/SHA256SUMS` for the exact bytes.
+
 ## WM status, 2026-12-23
 
 Sophia `a212e57ccea460e27c77707a165b792d0cb58ea2` supplies

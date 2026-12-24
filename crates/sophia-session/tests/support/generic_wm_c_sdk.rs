@@ -131,15 +131,36 @@ fn generic_test_wm_frame_option_configures_a_positive_clearance() {
     assert_eq!((framed.frame.width, framed.clearance()), (4, 4));
 }
 
-/// Starts the WM with `args`, answers its Configuration with a commit, and
-/// returns once it is ready for its first Cycle.
+/// The guests' C WM, started with `args`.
 fn launch(args: &[&str]) -> Launched {
     let scratch = process::Scratch::new();
     let binary = compile_unauthenticated(&scratch.0);
+    let launched = launch_program(scratch, &binary, args);
+    // This WM numbers its catalog after the activated profile. The contract
+    // leaves that number to the client.
+    assert_eq!(launched.configuration.generation, profile().generation);
+    launched
+}
+
+/// The Python example, written from the published files alone. It has no launch
+/// authentication, so like the C test build it can only meet this adapter.
+fn launch_python() -> Launched {
+    let example =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/window-manager/sophia_wm.py");
+    launch_program(
+        process::Scratch::new(),
+        Path::new("python3"),
+        &["-B", example.to_str().unwrap()],
+    )
+}
+
+/// Starts a WM, answers its Configuration with a commit, and returns once it
+/// is ready for its first Cycle.
+fn launch_program(scratch: process::Scratch, binary: &Path, args: &[&str]) -> Launched {
     let socket = scratch.0.join("wm.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     listener.set_nonblocking(true).unwrap();
-    let wm = spawn_wm(&binary, &socket, args, &scratch.0);
+    let wm = spawn_wm(binary, &socket, args, &scratch.0);
     let until = Instant::now() + Duration::from_secs(5);
     let stream = loop {
         match listener.accept() {
@@ -178,9 +199,7 @@ fn launch(args: &[&str]) -> Launched {
     else {
         panic!("configuration missing");
     };
-    // Configured for the profile Session activated.
     assert_eq!(configuration.connection_epoch, 9);
-    assert_eq!(configuration.generation, profile().generation);
     enqueue(
         &worker,
         PolicyTransportCommand::ConfigurationOutcome {
@@ -204,13 +223,28 @@ fn launch(args: &[&str]) -> Launched {
 
 #[test]
 fn generic_test_wm_places_and_focuses_from_session_geometry() {
+    places_and_focuses_from_session_geometry(
+        launch(&[]),
+        "sophia_qemu_wm schema=1 status=active generation=3",
+    );
+}
+
+#[test]
+fn python_example_wm_places_and_focuses_from_session_geometry() {
+    places_and_focuses_from_session_geometry(
+        launch_python(),
+        "sophia_wm_example status=active generation=3",
+    );
+}
+
+fn places_and_focuses_from_session_geometry(launched: Launched, active: &str) {
     let Launched {
         worker,
         wm,
         configuration,
         configured: transaction,
         _scratch,
-    } = launch(&[]);
+    } = launched;
     assert!(configuration.actions.is_empty());
 
     // Two outputs with offset work areas. Output 1 is active and holds two
@@ -314,10 +348,7 @@ fn generic_test_wm_places_and_focuses_from_session_geometry() {
     ));
     assert!(!wm.exited(), "the WM stops only with its session");
     let log = wm.diagnostic();
-    assert!(
-        log.contains("sophia_qemu_wm schema=1 status=active generation=3"),
-        "{log}"
-    );
+    assert!(log.contains(active), "{log}");
     assert!(!log.contains("status=failed"), "{log}");
     drop(worker);
 }
@@ -459,4 +490,92 @@ fn generic_test_wm_hold_shift_moves_placement_on_its_action() {
     assert!(!wm.exited(), "the WM stops only with its session");
     assert!(!wm.diagnostic().contains("status=failed"));
     drop(worker);
+}
+
+/// The reducer refuses a projection whose scene has moved. That does not end
+/// the Python example: it answers the next Cycle with a newer transaction. When Session then closes the connection between
+/// requests, it exits successfully.
+#[test]
+fn python_example_wm_continues_after_a_stale_outcome_and_ends_with_its_session() {
+    let Launched {
+        worker,
+        wm,
+        configured,
+        _scratch,
+        ..
+    } = launch_python();
+    let mut scene = fixture::scene();
+    scene.session_operations.clear();
+    let output = scene.active_output;
+    let mut reducer = sophia_engine::PolicyProjectionReducer::new(scene).unwrap();
+    reducer.connect(9).unwrap();
+    let mut previous = configured;
+    let mut last_request = 0;
+    for expected in [
+        PolicyProjectionOutcome::RejectedStale,
+        PolicyProjectionOutcome::Committed,
+    ] {
+        let request = reducer.issue_request(vec![output]).unwrap();
+        let (request_id, generation) = (request.request_id, request.scene_generation);
+        enqueue(
+            &worker,
+            PolicyTransportCommand::Cycle {
+                snapshot_transaction: TransactionId::from_raw(100 + 2 * request_id),
+                request_transaction: TransactionId::from_raw(101 + 2 * request_id),
+                scene: Box::new(reducer.scene().clone()),
+                actions: vec![],
+                classifications: vec![],
+                launch_origins: vec![],
+                request,
+            },
+        );
+        let PolicyTransportEvent::Projection(projection) = next(&worker, &wm) else {
+            panic!("projection missing for request {request_id}");
+        };
+        assert!(projection.transaction.raw() > previous.raw());
+        previous = projection.transaction;
+        assert_eq!(projection.request_id, request_id);
+        assert_eq!(projection.base_generation, generation);
+        if expected == PolicyProjectionOutcome::RejectedStale {
+            // The scene moves while the answer is in flight. Only that makes
+            // the same valid projection stale.
+            let mut moved = reducer.scene().clone();
+            moved.generation += 1;
+            reducer.observe_scene(moved).unwrap();
+        }
+        let outcome = reducer.apply_proposal(&projection);
+        assert_eq!(outcome, expected);
+        enqueue(
+            &worker,
+            PolicyTransportCommand::ProjectionOutcome {
+                transaction: projection.transaction,
+                request_id,
+                scene_generation: generation,
+                outcome,
+                expect_session_operation: false,
+            },
+        );
+        assert!(matches!(
+            next(&worker, &wm),
+            PolicyTransportEvent::ReadyForCycle { .. }
+        ));
+        last_request = request_id;
+    }
+    // ReadyForCycle can precede the WM reading its last outcome. Closing then
+    // would be a loss mid-request, so wait until the WM reports it settled.
+    let settled = format!("status=settled request={last_request} outcome=1");
+    let until = Instant::now() + Duration::from_secs(5);
+    while !wm.diagnostic().contains(&settled) {
+        assert!(
+            !wm.exited() && Instant::now() < until,
+            "{}",
+            wm.diagnostic()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!wm.exited(), "the WM stops only with its session");
+    drop(worker);
+    let (status, log) = wm.wait(Duration::from_secs(10));
+    assert!(status.success(), "{status}: {log}");
+    assert!(!log.contains("status=failed"), "{log}");
 }

@@ -18,6 +18,11 @@ language-neutral `sophia_wm_v1` IPC protocol. It is neither an application
 authority nor an alternate compositor. Legacy X11 WMs must be ported; Sophia
 does not provide a synthetic X server or compatibility adapter for policy.
 
+This document defines policy meaning. Its ClientHello, ServerWelcome, chunk and
+begin/end wording describes the retired socket. Current clients use the
+[WM files](sophia-wm-files.md), which own the transport, negotiation and
+identities. Start with [writing a client](sophia-wm-files.md#writing-a-client-from-these-files).
+
 The common endpoint, framing, negotiation, transaction, versioning, recovery,
 and stability rules are in the [Sophia Native Protocol
 Family](sophia-policy-ipc.md). This document is the `sophia_wm_v1`
@@ -196,8 +201,9 @@ but it cannot publish them through `sophia_wm_v1`.
 ## Projection Proposal
 
 A request repeats the latest strictly admitted private policy generation. A
-response repeats the connection epoch, transaction ID, and base snapshot
-generation, and explicitly selects one live active output. It lists every
+response repeats the connection epoch, request ID, and base snapshot
+generation, and explicitly selects one live active output. Its transaction ID
+is the client's own. It lists every
 output affected by the decision. Each listed output contains a complete ordered
 projection; list order is bottom-to-top stacking order.
 
@@ -231,8 +237,9 @@ Engine validates the complete candidate before mutation:
 
 Changing the active output requires both the old and new output in the
 affected set. Fullscreen geometry must equal the full output rectangle.
-Ordinary, maximized, and minimized geometry must remain inside the work area,
-and a minimized placement cannot hold focus. A minimized placement remains in
+Other geometry must be nonempty and may extend outside the work area, so a
+scrolling layout can keep columns off screen. A minimized placement cannot hold
+focus. A minimized placement remains in
 the semantic projection but is omitted from the renderer's layer candidate.
 
 Success commits all affected outputs as one logical scene transaction.

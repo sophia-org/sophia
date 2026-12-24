@@ -1,14 +1,14 @@
-tree 1a27ecdd5faf01a7f4da834f5af7229e996370b8
-parent 90266cb217c05117dfc027ffb71f465ca5971365
-author Mason Green <mason@greenm01.net> 1798028361 -0500
-committer Mason Green <mason@greenm01.net> 1798028361 -0500
+tree ec0130eb52d829dd4bcc202f796ccc26dcbae2ff
+parent fb4b23756adee17c7d2b1987fee080359b2a0fda
+author Mason Green <mason@greenm01.net> 1798120058 -0500
+committer Mason Green <mason@greenm01.net> 1798120058 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayu8SRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJPMgD8CXYzIBf9mVcE961HOaup
- nL435jwZWsdwYarhmIlmdP8BAI7R6Jww9e47jA8js+sqYjLcOxlQn4LJ2A2E9hV4
- tvcC
- =ayG3
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay0iehsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGISLwEApGK0WyvV+Y1ZDxEylhvm
+ wEmttQz/X/UU1y0UvsPAGC0A/1MfPTtt9Ds/PRnYhZNLczEHeRR/pdAlvLcZG5hg
+ DPkF
+ =FTI6
  -----END PGP SIGNATURE-----
 
-Read and verify optional status on the admitted WM connection (t257)
+Sync the window manager client reference with Sophia (t382)

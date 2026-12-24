@@ -342,8 +342,9 @@ component grants with Narthex as the descriptor reference; then migrate output
 and retire old transports per accepted role. Administrative command migration
 can proceed independently after the WM development exit.
 Portals and application interfaces retain their subsequent contract gates.
-This sequence does not claim those later services are implemented. Current IPC
-is still the installed default, and the output role still uses current IPC.
+This sequence does not claim those later services are implemented. The WM, shell
+and output roles now use 9P2000.L files, and the WM and shell IPC sources are
+retired.
 
 Before an old interface is retired, demonstrate:
 

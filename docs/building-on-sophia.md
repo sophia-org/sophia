@@ -66,14 +66,21 @@ Engine renders its fixed chrome from sanitized descriptors.
 
 ## Bring Your Own Language
 
-WM and shell roles expose 9P2000.L files containing bounded binary records:
-explicit lengths, epochs, identities, field widths and reserved bytes. A client
-can implement the published file contract in any language. The independent
+The published 9P files are Sophia's interface. WM and shell roles expose
+9P2000.L files containing bounded binary records: explicit lengths, epochs,
+identities, field widths and reserved bytes. A client can implement the
+published file contract in any language, with or without an SDK. The independent
 [C](https://github.com/sophia-org/sophia-desktop-sdk-c) and
-[Rust](https://github.com/sophia-org/sophia-desktop-sdk-rs) desktop SDKs provide
-clients and codecs without requiring Sophia's implementation crates.
-Both include a 9P client and sessions for the WM, shell, output and
-administration roles.
+[Rust](https://github.com/sophia-org/sophia-desktop-sdk-rs) desktop SDKs are
+optional helpers. They provide clients and codecs without requiring Sophia's
+implementation crates. Both include a 9P client and sessions for the WM, shell,
+output and administration roles. [SDK choice](#sdk-choice-and-api-parity) says
+when one is worth using.
+
+An optional SDK does not make admission optional. Session admits every client,
+and a supervised role must complete
+[launch authentication](factotum-launch-authentication.md) whether or not it
+uses an SDK.
 
 Hagia and Narthex are separate Nim clients. Sophia's conformance gates also
 compile independent C peers and exercise them against its file exports,
@@ -775,8 +782,37 @@ See [Validation](validation.md) for the test catalog.
 
 ## SDK choice and API parity
 
-Use the native Rust SDK directly, or bind to the native C SDK from another
-language. Both are required to provide equivalent public desktop capabilities,
+The published 9P files are the interface. The SDKs are optional helpers.
+
+Nothing may be possible only through an SDK. If a client needs a fact that
+appears only in SDK or Sophia source, that is a documentation bug. Report it
+and fix the document.
+
+An SDK saves you from writing these parts yourself:
+
+- encoding, decoding and checking the binary records;
+- the launch authentication conversation;
+- reconnect, submission and acknowledgement state;
+- the pixel path.
+
+Some work uses a channel beside the role's 9P stream, so a 9P client alone
+does not cover it. An implementation without an SDK must provide the ones its
+role needs:
+
+| Channel | Needed by | Contract |
+| --- | --- | --- |
+| Launch channel, inherited as the descriptor named by `SOPHIA_LAUNCH_AUTH_FD` | Every supervised role: WM, lock, output and shell components | [Launch authentication](factotum-launch-authentication.md) |
+| Image channel, a separate local socket that carries file descriptors | Shell components and lock providers that supply pixels | [Image channel](sophia-image-channel.md), and the [pixel ring](sophia-owned-ring.md) for shell CPU pixels |
+| Portal file channel, the granted directory's `transport` socket | Portal clients that open or save files. This trial is off by default. | [File and URI handoff](portal-handoff-files.md#file-channel) |
+| Control ring, set up over the image channel | Nobody. It is an optional faster path for a bar. | [Control ring](sophia-control-ring.md) |
+
+A script that only watches or runs permitted commands needs none of them,
+but Session still decides whether to admit it. See
+[scripting](scripting.md#scripts-in-other-languages).
+
+Sophia does not plan an SDK for each language. From another language, bind to
+the C SDK or write to the files. Rust programs can use the Rust SDK directly.
+Both SDKs are required to provide equivalent public desktop capabilities,
 including lifecycle, errors and recovery. Their naming and memory management
 can follow each language's conventions.
 
@@ -789,10 +825,11 @@ and each release's declared coverage before choosing an interface.
 
 | You want to build | Read next | Copy from |
 | --- | --- | --- |
-| A window manager | `docs/sophia-wm-api.md`, `docs/sophia-wm-files.md` | the C or Rust WM client, then Hagia |
+| A window manager | `docs/sophia-wm-api.md`, `docs/sophia-wm-files.md` | the C or Rust WM client, then Hagia. Without an SDK: [writing a client](sophia-wm-files.md#writing-a-client-from-these-files) and the test-only [`sophia_wm.py`](../examples/window-manager/sophia_wm.py) |
 | A shell | `docs/sophia-shell-files.md`, `protocol/sophia-shell-files-v1.kdl`, [paired plan](notes/plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md) | Narthex for descriptors; Lom for the developing content adapter |
 | A full desktop | this document, then both of the above | Hagia and Narthex, as the split to imitate |
 | Portal-using apps | `docs/namespaces-and-portals.md` | — |
+| A script that watches or runs commands | `docs/scripting.md` | [`examples/scripting`](../examples/scripting/README.md), in Python and Go without an SDK |
 
 The shell interface remains experimental. Revision 1 provides a switcher and
 bounded reservations; revision 2 adds tabs, 3 reference sheets, 4 the launcher,
