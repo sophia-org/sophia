@@ -104,3 +104,7 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-24 Track Chromium device selection before submission and verify accelerated playback without a device override on a two-GPU release. +candidate +x11 @planning id:t383 order:383 [details](docs/notes/plans/6tewvlbh-universal-device-negotiation-across-sophia-clients.md#t383)
 
 2026-12-24 Design how a parent application requests a launch from Session and the child receives a fresh admission, including terminal launches. +candidate +9p @planning id:t384 order:384 [details](docs/notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#t384)
+
+(B) 2026-12-24 Diagnose picker failures, retain bounded redacted records and keep an authorized open through one restart within the original deadline. +parallel +shell @development id:t385 order:385 [details](docs/notes/plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t385)
+
+2026-12-24 Define shared seat keyboard state and verify multiple layouts, active groups and Level 3 in X and native frontends. +candidate +input @planning id:t386 order:386 [details](docs/notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#t386)

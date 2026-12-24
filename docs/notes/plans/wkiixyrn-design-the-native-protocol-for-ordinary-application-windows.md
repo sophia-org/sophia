@@ -545,6 +545,21 @@ builds and stays unmeasured. Portability of the pixel ring is tracked by
 t377 and t378. Drawterm, Inferno's window manager and the server test
 harness in the Go library `dotwaffle/ninep` were not read.
 
+## t386
+
+### Keyboard layouts across frontends
+
+The [keyboard review](../../native-application-files.md#what-the-keyboard-requirement-needs-first)
+found that the X keymap exposes group zero and two levels. A refreshed
+modifier mask alone cannot describe the active layout. This is a source
+finding. No live layout change was tested.
+
+Specify one keyboard state per seat and how the X frontend, native
+applications, launcher and lock observe it. Check two languages, an
+alternative layout, Level 3, group changes while a key is held and a
+focus change during repeat. Verify that the keymap and group agree
+across clients and that a new focus lease discloses no earlier keys.
+
 ## t384
 
 ### Applications launched by other applications

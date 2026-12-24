@@ -174,6 +174,23 @@ directory-only `.git` checks reject worktrees. No unused launcher was repaired
 or run during this review. The final launch command must be prepared and checked
 before asking for the physical session.
 
+## Disposable tab probe, 2026-12-24
+
+Claude reported a software run on `sophia-release.9uzZ8jXd` with Hagia
+from `niltempus-22323d2dc94f5acfaffd`, a 1280×720 output and commands,
+inspect and invoke grants. All four layouts started. Frame-tree and Notion
+showed one visible and one parked window. The scroller focus control
+worked. The tab and grouping commands returned `refused_or_unconfirmed`.
+The snapshot exposed no group identity or selection.
+
+On `c4d726d5a` the bridge in `crates/sophia-session/examples/operator_agent/bridge.rs`
+returns a positive result only for a committed command. This reading
+cannot establish the outcome on the pinned release. Capture the actual
+outcome and inspect membership and selection after a command before
+claiming a switch. Hidden-member activation, title changes, shell restart,
+fullscreen and floating occlusion remain unverified. No physical device
+or installed release claim follows.
+
 ## A retained session supports a narrower t020 conclusion
 
 Stopped session `00000001790357699798-2dcc9871-919f-4d23-b98d-81a997a4d95b`

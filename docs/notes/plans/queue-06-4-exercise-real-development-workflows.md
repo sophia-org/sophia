@@ -28,18 +28,20 @@ navigation, and both monitors.
 Complete the [physical tab acceptance](../../tabbed-layouts.md#verification-and-operator-acceptance)
 for frame-tree/Notion and i3/split-tree: empty/nested groups, hidden-member
 activation, shell recovery, title changes, fullscreen, and floating occlusion.
-Implementation and offline verification are already complete.
+The layout fixtures cover the tab implementation. The operator checks below remain open.
 The [September 25 evidence review](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#tabs-reference-shell-and-component-desktop)
 maps the separate Narthex reference run and the current component-desktop
 limitation; it does not claim the physical matrix was executed.
 
 ### Tab checks
 
-- **Software.** A script can record group membership, focus, presented tab
-  actions, rejection of stale actions after title changes or shell restart,
-  and bar suppression in fullscreen. Use the same frozen Sophia, Hagia and
-  Narthex builds for both layouts. No such run is recorded here. The
-  single-application 9P input grant ends when a second window appears.
+- **Software.** Record group membership, focus, presented tab actions,
+  refusal of stale actions after title changes or shell restart, and bar
+  suppression in fullscreen. Freeze Sophia, Hagia and Narthex across layouts.
+  In the [disposable probe](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#disposable-tab-probe-2026-12-24)
+  the inspection snapshot lacked group state and the command result could
+  not establish whether the tab changed. The single-application input
+  grant ends when a second window appears.
 - **Physical.** One agent-driven run on the installed signed release can
   cover both layouts. Capture results for each layout in the
   [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).

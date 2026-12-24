@@ -1129,6 +1129,25 @@ Opaque commands, a process boundary or one job at a time do not establish hard
 GPU-memory isolation. No custom kernel, mandatory Vello API or new display
 server is admitted by this candidate row.
 
+### t385
+
+#### Picker diagnostics and one bounded restart
+
+On December 24 a picker failed to open on `5ad5884a3`. The service
+reported `catalog_failed` and its replacement negotiated about 3.3 s
+later. The retained record cannot identify the cause.
+
+Record fixed stages and causes for component failures. Account for
+each accepted open through presentation, drop or expiry. Keep a pending
+open through at most one restart within its original five seconds.
+Cancel on lock, loss of authority or presentation, or shutdown. Never
+replay typed input. Retain reduced notable records within 1 MiB and
+exclude keys, text, names and free-form errors.
+
+Check reduction, rotation, cancellation, expiry and a second failure.
+Demonstrate a single presentation after a restart in a private desktop.
+Keep the original incident unexplained until there is direct evidence.
+
 ## Connections
 
 The [implementation record](../../lom-content-implementation.md) owns historical
