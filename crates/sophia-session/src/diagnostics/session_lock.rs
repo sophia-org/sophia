@@ -68,7 +68,10 @@ fn field_allowed(key: &str, value: &str) -> bool {
         "schema" => value == "1",
         "status" => status(value),
         // The literals `begin_session_lock!` is invoked with.
-        "source" => matches!(value, "shortcut" | "proof" | "unlock_repaint_failed"),
+        "source" => matches!(
+            value,
+            "shortcut" | "proof" | "seat_check" | "unlock_repaint_failed"
+        ),
         // Fixed refusal words, and `SessionLockError`'s Debug name.
         "reason" => matches!(
             value,
