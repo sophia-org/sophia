@@ -514,6 +514,14 @@ fn input_recovery_stalled_receipt_consumer_is_bounded_and_owed_nothing_after_res
     let queued: Vec<_> = receipts.try_iter().collect();
     assert_eq!(queued.len(), CAPACITY);
     assert_eq!(account(&admitted, &queued), Ok(()));
+    for receipt in &queued {
+        let expected = if receipt.client == silent {
+            AuthorityInputDeliveryOutcome::TimedOut
+        } else {
+            AuthorityInputDeliveryOutcome::Flushed
+        };
+        assert_eq!(receipt.outcome, expected);
+    }
     // Negative controls: a dropped receipt and a repeated one both fail it.
     assert!(account(&admitted, &queued[1..]).is_err());
     assert!(account(&admitted, &[queued.as_slice(), &queued[..1]].concat()).is_err());
