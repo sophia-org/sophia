@@ -335,17 +335,21 @@ a path is accepted. bean-void cannot run it. It is Void under WSL2,
 with no kernel mode setting, so it has no page-flip completions to
 bound the window and no fixed refresh.
 
-What must exist before a run:
+The [toplevel reference client](../investigations/iq4zf50w-how-do-we-compare-sophia-xlibre-and-niri-with-matched-pixel-producers.md#application-reference-client-on-december-24)
+passed short headless protocol checks at both sizes. Use the strict
+`wl-app` build on niri. Count kernel presentation intervals separately
+from submissions, especially when overproducing.
+
+What remains before a scored run:
 
 - An application producer. `ApplicationExport` has an empty root, the
   surface trial paints solid fills up to 1280x720, and the image
   channel admits the shell and lock only.
 - A pixel ring slot above the shell's 4 MiB. A 1080p frame is 8.3 MB
   and a 4K frame 33.2 MB.
-- A toplevel baseline client. `wl-panel.c` is fixed at 1920x24 on
-  layer-shell. `~/dev/wmbench/lib/win_wl.c` already has `xdg_toplevel`
-  on `wl_shm`.
-- `cpuplan.py` accepts only panel heights 24 and 512.
+- An application plan for the sampler. `cpuplan.py` expects a panel
+  descriptor and heights of 24 or 512. Bind the application, server
+  and presentation window to the same run before comparing CPU.
 - Test sessions on the x13, which t343 defers.
 
 Panel figures for scale only, in microseconds per presented frame at

@@ -294,6 +294,45 @@ the two-slot CPU reference and cannot isolate GPU production cost by subtraction
 W2's identifier decision is now closed by the shell allocation ledger; parity,
 public SDK pins and production qualification remain open.
 
+## Application reference client on December 24
+
+The [t379 method](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#measurement-method-frozen-2026-12-24)
+needs a toplevel client at application sizes. The
+[reference client](https://github.com/sophia-org/niltempus/blob/2eabb1ae4ea90c6a0eedf4ff61efc77f666afdb4/tools/external-bar/wl-app/wl-app.c)
+uses `xdg_toplevel`, three reusable shared-memory buffers in these trials,
+the panel fill routine and presentation feedback. It rejects a
+presentation clock other than `CLOCK_MONOTONIC`.
+
+On Crunch, isolated Weston 15.0.1 reported clock ID 4. The strict
+client refused to write a journal at both 1920×1080 and 3840×2160.
+The separate smoke client exercised full frames, 64×64 damage,
+timer-driven overproduction and idle at each size. In the short
+overproduction runs, only four of six submissions at 1080p and one
+of six at 4K had positive presentation timestamps. Rows without a
+timestamp cannot count toward the 2,000 presentation intervals.
+
+At `c39a10d`, the smoke marker called the clock unchecked but the
+header claimed verification. The reporter accepted a control with the
+smoke arm. At `2eabb1a` both labels identify unchecked output. The
+reporter rejects either smoke marker on its own. It refused all
+sixteen original and corrected smoke journals.
+
+The two signed Crunch bundles are under `~/.local/state/t331/`.
+
+| Bundle | Manifest prefix | Scope |
+| --- | --- | --- |
+| `t379-wl.1eDDNLZ3` | `b0b83af80864` | Original label conflict and accounting control |
+| `t379-clock.fy6Mj1WV` | `a9c580d8e68a` | Corrected headers, workload checks and offline gate |
+
+Run `python3 -IB verify.py` in the second directory. With both bundles
+present, `python3 -IB refuse.py ~/dev/niltempus` checks both sets of
+journals. The first workspace attempt lacked a private runtime directory.
+With one provided, the offline workspace tests, Clippy and formatting
+passed. The extra standalone verifier needed the two built helper paths.
+It passed with them. The desktop repository documents the command at
+`eb1c3a1`. Neither headless run measured CPU cost, latency, kernel
+page flips or niri. The frozen comparison remains open.
+
 ## Connections
 
 - [CPU critical path](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md): owns ordering and optimization decisions.
