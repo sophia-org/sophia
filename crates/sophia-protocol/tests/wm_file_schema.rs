@@ -64,6 +64,7 @@ fn sample(
         name,
         bytes,
         decode: Some(decode),
+        matches: None,
         blocks,
     }
 }
@@ -677,7 +678,8 @@ fn samples(schema: &Schema) -> Vec<Sample> {
     samples.push(Sample {
         name: "submit",
         bytes: words(&[3, 101, 48]),
-        decode: Some(|bytes| {
+        decode: Some(|bytes| decode_wm_file_submit(bytes).is_ok()),
+        matches: Some(|bytes| {
             decode_wm_file_submit(bytes)
                 == Ok(WmFileSubmit {
                     connection_epoch: 3,
@@ -698,7 +700,8 @@ fn samples(schema: &Schema) -> Vec<Sample> {
     samples.push(Sample {
         name: "ack",
         bytes: words(&[3, 203]),
-        decode: Some(|bytes| {
+        decode: Some(|bytes| decode_wm_file_ack(bytes).is_ok()),
+        matches: Some(|bytes| {
             decode_wm_file_ack(bytes)
                 == Ok(WmFileAck {
                     connection_epoch: 3,

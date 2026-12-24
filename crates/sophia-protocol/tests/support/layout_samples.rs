@@ -24,8 +24,12 @@ pub struct Sample {
     pub name: &'static str,
     pub bytes: Vec<u8>,
     pub blocks: Vec<Block>,
+    /// Whether the native decoder accepts the bytes at all, whatever they say.
     /// Absent for records Sophia only writes.
     pub decode: Option<Decode>,
+    /// Whether the decoded values are the sample's own. Never evidence of a
+    /// refusal: an accepted record with another value does not match either.
+    pub matches: Option<Decode>,
 }
 
 fn check_block(bytes: &[u8], block: &Block, fields: &[Field]) -> Result<(), String> {
@@ -106,6 +110,9 @@ pub fn check_constraints_refused(schema: &Schema, samples: &[Sample]) {
             continue;
         };
         assert!(decode(&sample.bytes), "{} sample", sample.name);
+        if let Some(matches) = sample.matches {
+            assert!(matches(&sample.bytes), "{} values", sample.name);
+        }
         for block in &sample.blocks {
             for field in &schema.blocks[&block.name].1 {
                 for bad in violations(field) {

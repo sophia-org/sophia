@@ -50,15 +50,23 @@ fn sample(
         name,
         bytes,
         decode,
+        matches: None,
         blocks,
     }
 }
 
 /// A broker-written record. Sophia has no encoder for these, so the test
 /// writes them by declared offset and the native decoder reads them back.
-fn written(schema: &Schema, name: &'static str, body: Vec<Block>, decode: Decode) -> Sample {
+fn written(
+    schema: &Schema,
+    name: &'static str,
+    body: Vec<Block>,
+    decode: Decode,
+    matches: Decode,
+) -> Sample {
     let bytes = vec![0; schema.size("header") + schema.size(name)];
     let mut sample = sample(schema, name, bytes, Some(decode), body);
+    sample.matches = Some(matches);
     for block in &sample.blocks {
         for field in &schema.blocks[&block.name].1 {
             let listed = block.values.iter().find(|(name, _)| *name == field.name);
@@ -92,17 +100,22 @@ fn admitted() -> BrokerFileRequest<'static> {
     }
 }
 
+fn accepts_admitted(bytes: &[u8]) -> bool {
+    decode_broker_file_response(bytes, 41, admitted()).is_ok()
+}
+
+fn accepts_candidate(bytes: &[u8]) -> bool {
+    decode_broker_file_response(bytes, 41, candidate()).is_ok()
+}
+
 /// Rule and descriptor rows, as answers to an admitted surface.
-fn decode_admitted(bytes: &[u8]) -> bool {
-    let Ok(set) = decode_broker_file_response(bytes, 41, admitted()) else {
-        return false;
-    };
+fn matches_admitted(bytes: &[u8]) -> bool {
+    let set = decode_broker_file_response(bytes, 41, admitted()).unwrap();
     let rows: Vec<_> = set.rows().collect();
     assert_eq!((set.epoch, set.submission, set.request), (7, 101, 41));
     let [rule, descriptor] = rows[..] else {
         return false;
     };
-    // Mutated records reach this decoder too, so compare only the sample.
     rule.kind == 1
         && (rule.surface, rule.disclosure, rule.trust) == (TARGET, 2, 4)
         && (rule.icon, rule.generation) == (Some(51), 53)
@@ -113,14 +126,14 @@ fn decode_admitted(bytes: &[u8]) -> bool {
 }
 
 /// One labelled descriptor, as the answer to a reduced candidate.
-fn decode_labelled(bytes: &[u8]) -> bool {
+fn matches_labelled(bytes: &[u8]) -> bool {
     decode_broker_file_response(bytes, 41, candidate()).is_ok_and(|set| {
         set.rows()
             .all(|row| row.label.is_some_and(|label| label.len() == 128) && row.generation == 61)
     })
 }
 
-fn decode_rejected(bytes: &[u8]) -> bool {
+fn matches_rejected(bytes: &[u8]) -> bool {
     decode_broker_file_response(bytes, 41, candidate())
         .is_ok_and(|set| set.rows().all(|row| (row.kind, row.value) == (4, 2)))
 }
@@ -179,25 +192,29 @@ fn responses(schema: &Schema) -> Vec<Sample> {
             schema,
             "ResponseSet",
             vec![set(1, 2), row(0, rule), row(1, described)],
-            decode_admitted,
+            accepts_admitted,
+            matches_admitted,
         ),
         written(
             schema,
             "ResponseSet",
             vec![set(2, 1), row(0, plain)],
-            decode_labelled,
+            accepts_candidate,
+            matches_labelled,
         ),
         written(
             schema,
             "ResponseSet",
             vec![set(2, 1), row(0, labelled)],
-            decode_labelled,
+            accepts_candidate,
+            matches_labelled,
         ),
         written(
             schema,
             "ResponseSet",
             vec![set(2, 1), row(0, vec![("row_kind", 4), ("value", 2)])],
-            decode_rejected,
+            accepts_candidate,
+            matches_rejected,
         ),
     ]
 }
@@ -322,6 +339,7 @@ fn samples(schema: &Schema) -> Vec<Sample> {
                 0,
                 vec![("minimum_revision", 1), ("maximum_revision", 2)],
             )],
+            |bytes| decode_broker_file_negotiate(bytes).is_ok(),
             |bytes| {
                 decode_broker_file_negotiate(bytes)
                     == Ok(BrokerFileNegotiate {
@@ -338,7 +356,8 @@ fn samples(schema: &Schema) -> Vec<Sample> {
                 .iter()
                 .flat_map(|v| v.to_le_bytes())
                 .collect(),
-            decode: Some(|bytes| {
+            decode: Some(|bytes| decode_broker_file_submit(bytes).is_ok()),
+            matches: Some(|bytes| {
                 decode_broker_file_submit(bytes)
                     == Ok(BrokerFileSubmit {
                         epoch: 7,
@@ -359,7 +378,8 @@ fn samples(schema: &Schema) -> Vec<Sample> {
         Sample {
             name: "ack",
             bytes: [7u64, 103].iter().flat_map(|v| v.to_le_bytes()).collect(),
-            decode: Some(|bytes| {
+            decode: Some(|bytes| decode_broker_file_ack(bytes).is_ok()),
+            matches: Some(|bytes| {
                 decode_broker_file_ack(bytes)
                     == Ok(BrokerFileAck {
                         epoch: 7,
