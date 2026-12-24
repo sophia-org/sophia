@@ -134,7 +134,7 @@ At most one Create is outstanding. A second answers `EAGAIN`.
 | Kind | Name | Direction | Lease | Body |
 | ---: | --- | --- | --- | --- |
 | 1 | Configure | Read | Zero | `u32` width, `u32` height in logical pixels, `u32` scale in 120ths, `u32` zero |
-| 2 | Focus | Read | New keyboard lease | `u32` keymap generation, `u32` modifier mask, then zero |
+| 2 | Focus | Read | New keyboard lease | `u32` keymap generation, `u32` modifier mask, `u32` layout group, `u32` zero |
 | 3 | Unfocus | Read | The lease that ends | `u32` cause |
 | 4 | Input | Read | Keyboard or pointer lease | The 16-byte input body below |
 | 5 | Cancel | Read | The lease it applies to | `u32` scope: 1 keys, 2 pointer. `u32` cause |
@@ -142,11 +142,12 @@ At most one Create is outstanding. A second answers `EAGAIN`.
 | 7 | End | Read | Zero | `u32` cause. No reply |
 | 8 | Ack | Write | Zero | Empty. Serial of the record read |
 | 9 | RequestSize | Write | Zero | Not in version 1. `u32` width, `u32` height in logical pixels, both nonzero |
+| 10 | Layout | Read | The keyboard lease | `u32` layout group, then zero |
 
 Records are of two classes.
 
 - **Transitions** change state: Configure, Focus, Unfocus, Cancel,
-  CloseRequested and every Input except motion and scroll. The
+  CloseRequested, Layout and every Input except motion and scroll. The
   application acknowledges each one. Until then a repeated read returns
   the same record. At most one transition is outstanding, as in the
   [surface](native-surface-files.md#sequence) and
@@ -200,14 +201,20 @@ with a new lease. A key never arrives outside a lease.
 
 The modifier mask uses the bits of the
 [text trial](native-text-files.md#routing-and-retirement): 0 Shift,
-1 Control, 2 Alt, 3 Logo, 4 Caps Lock. Focus states the mask in effect
+1 Control, 2 Alt, 3 Logo, 4 Caps Lock. It adds bit 5 Num Lock and
+bit 6 Level 3. Bit 7 is reserved. Focus states the mask in effect
 when the lease starts. Every key and button record states the mask in
 effect after that transition, in bits 8 to 15 of the header flags. A
 shift-click is therefore right even when Shift was pressed before the
 lease. An application never rebuilds modifier state from earlier
 records.
 
-Only modifiers are disclosed. A key that was already down when the
+The layout group is the index of the active layout among the groups of
+the keymap. Focus states it, and Layout states a change during the
+lease. An application maps a key code with the keymap, the group and
+the mask, and needs nothing else.
+
+Only modifiers and the group are disclosed. A key that was already down when the
 lease started is never reported, and neither is its release. An
 application cannot learn what was typed before it had focus.
 
@@ -419,6 +426,7 @@ This table is the intended mapping, read from the records at
 | RequestSize | None exists. Deferred past version 1 |
 | Label write | `AuthorityClientMetadataCandidate`, one label chosen by the disclosure rule |
 | Focus, Unfocus | `FocusSurface`, `ClearFocus` |
+| Layout, and the group in Focus | **Open.** No authority record was checked for the active group |
 | CloseRequested | `CloseSurface` |
 | Input | `AuthorityRoutedInput` with `InputEventKind::Key`, `PointerButton`, `PointerMotion` or `PointerAxis`. Mode `Repeat` sets the repeat flag |
 | Ack of a transition, or the read of a motion or scroll | `AuthorityClientInputDelivery` with outcome `Flushed` |
@@ -470,13 +478,14 @@ What the requirement needs from this contract:
   and Korean, need composed text and not key codes. That is the
   [text contract](native-text-files.md), not this file.
 
-**The layout group is missing.** A key record carries a key code, and
+**The layout group.** A key record carries a key code, and
 the application maps it with the XKB keymap. A keymap with two layouts
-has two groups, and nothing in this draft says which is active. An
-application would type the wrong alphabet after a layout switch. The
-proposal: Focus carries the active group beside the modifier mask, and
-a new transition, Layout, carries it when it changes during a focus
-lease. A group change is rare, so it costs nothing per key.
+has two groups. Without the active group an application would type the
+wrong alphabet after a layout switch. Focus carries the group beside
+the modifier mask, and a transition, Layout, carries it when it changes
+during a focus lease. A group change is rare, so it costs nothing per
+key. The tables above show this layout. Its field positions and the
+kind number remain a proposal.
 
 **Modifier bits beyond five.** Bit 5 is Num Lock and
 bit 6 is Level 3, the AltGr level that most European layouts need.
