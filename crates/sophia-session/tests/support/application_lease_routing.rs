@@ -752,6 +752,8 @@ fn a_bound_grab_routes_physical_motion_and_release_after_a_scene_change() {
     );
 }
 
+include!("held_pointer_button.rs");
+
 #[test]
 fn client_ungrab_joins_an_engine_release_without_extending_it() {
     let mut fixture = GrabFixture::new();

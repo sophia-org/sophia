@@ -237,6 +237,63 @@ fn application_route_lease_for_request(
     Ok(Some(lease.identity))
 }
 
+/// Stamps a physical request with the lease boundary it is, offers it to the
+/// authority, and keeps the lease honest about the answer (t390): an accepted
+/// release of the initiating button settles the lease, so nothing more is
+/// owed its client if the device then leaves; a refused press that had just
+/// begun a lease takes that lease back, since its client never saw a press to
+/// release. Returns whether the ingress accepted the request.
+#[allow(clippy::too_many_arguments)]
+fn route_leased_input(
+    sender: &impl RoutedInputIngress,
+    request: sophia_protocol::RoutedInputRequest,
+    delivery: AuthorityInputDeliveryId,
+    mut state: Option<&mut ApplicationRouteLeaseState>,
+    client_routes: &AuthorityClientSurfaceRoutes,
+    input_output: Option<sophia_protocol::OutputId>,
+    input_presentation_epoch: u64,
+    saturation: &mut RoutedInputIngressSaturation,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let (seat, kind) = (request.seat, request.kind);
+    let began_lease = state.as_deref().is_some_and(|state| state.lease(seat).is_none());
+    let route_lease = match state.as_deref_mut() {
+        Some(state) => application_route_lease_for_request(
+            &request,
+            client_routes,
+            state,
+            input_output,
+            input_presentation_epoch,
+        )?,
+        None => None,
+    };
+    let accepted = route_bounded_input(
+        sender,
+        AuthorityRoutedInput {
+            request,
+            route_lease,
+            delivery: Some(delivery),
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
+        },
+        sophia_protocol::CapacityClass::Ordered,
+        saturation,
+    )?;
+    if let (Some(state), Some(identity)) = (state, route_lease) {
+        match kind {
+            sophia_protocol::InputEventKind::PointerButton { pressed: false, .. } if accepted => {
+                state.settle_boundary(identity, false);
+            }
+            sophia_protocol::InputEventKind::PointerButton { pressed: true, .. }
+                if !accepted && began_lease =>
+            {
+                let _ = state.reject(identity);
+            }
+            _ => {}
+        }
+    }
+    Ok(accepted)
+}
+
 fn request_application_route_lease_release(
     state: &mut ApplicationRouteLeaseState,
     client_routes: &AuthorityClientSurfaceRoutes,
@@ -822,26 +879,14 @@ fn deliver_coalesced_inputs(
         *next_input_delivery = next_input_delivery
             .checked_add(1)
             .ok_or("live-session input delivery ID exhausted")?;
-        let route_lease = match application_route_leases.as_deref_mut() {
-            Some(state) => application_route_lease_for_request(
-                &request,
-                client_routes,
-                state,
-                input_output,
-                input_presentation_epoch,
-            )?,
-            None => None,
-        };
-        if !route_bounded_input(
+        if !route_leased_input(
             input_sender,
-            AuthorityRoutedInput {
-                request,
-                route_lease,
-                delivery: Some(delivery),
-                mode: AuthorityRoutedInputMode::Deliver,
-                origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
-            },
-            sophia_protocol::CapacityClass::Ordered,
+            request,
+            delivery,
+            application_route_leases.as_deref_mut(),
+            client_routes,
+            input_output,
+            input_presentation_epoch,
             &mut report.ingress_saturation,
         )? {
             continue;

@@ -3,6 +3,18 @@
                     matches!(kind, sophia_protocol::InputEventKind::PointerButton { .. });
                 let is_axis =
                     matches!(kind, sophia_protocol::InputEventKind::PointerAxis { .. });
+                // The physical release of a press whose client was already
+                // sent one on the device's behalf (t390).
+                if let sophia_protocol::InputEventKind::PointerButton { button, pressed } = kind
+                    && let Some(state) = application_route_leases.as_deref_mut()
+                    && state.late_boundary_release(
+                        event.seat,
+                        event.device,
+                        Some((button, pressed)),
+                    )
+                {
+                    continue;
+                }
                 // Modal capture prevents application delivery, but the owner
                 // still needs observed motion to update the visible cursor.
                 report.pointer_events = report.pointer_events.saturating_add(1);

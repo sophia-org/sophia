@@ -172,26 +172,14 @@ fn route_input_events_with_launcher(
                 *next_input_delivery = next_input_delivery
                     .checked_add(1)
                     .ok_or("live-session input delivery ID exhausted")?;
-                let route_lease = match application_route_leases.as_deref_mut() {
-                    Some(state) => application_route_lease_for_request(
-                        &request,
-                        client_routes,
-                        state,
-                        input_output,
-                        input_presentation_epoch,
-                    )?,
-                    None => None,
-                };
-                if !route_bounded_input(
+                if !route_leased_input(
                     input_sender,
-                    AuthorityRoutedInput {
-                        request,
-                        route_lease,
-                        delivery: Some(delivery),
-                        mode: AuthorityRoutedInputMode::Deliver,
-                        origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
-                    },
-                    sophia_protocol::CapacityClass::Ordered,
+                    request,
+                    delivery,
+                    application_route_leases.as_deref_mut(),
+                    client_routes,
+                    input_output,
+                    input_presentation_epoch,
                     &mut report.ingress_saturation,
                 )? {
                     continue;
@@ -221,6 +209,10 @@ fn route_input_events_with_launcher(
                 touch,
                 virtual_bus,
             } => {
+                // A new device may reuse a departed one's ID.
+                if let Some(state) = application_route_leases.as_deref_mut() {
+                    state.late_boundary_release(event.seat, event.device, None);
+                }
                 report.devices_added.push(DeviceArrival {
                     device: event.device,
                     keyboard,
@@ -239,6 +231,40 @@ fn route_input_events_with_launcher(
                     router.cancel_seat_chords(event.seat);
                 }
                 take_shortcut_outputs(shortcuts.as_deref_mut(), &mut report);
+                // Motion still buffered precedes the release that ends it.
+                if application_route_leases.as_deref().is_some_and(|state| {
+                    state
+                        .lease(event.seat)
+                        .is_some_and(|lease| lease.initiating_device == Some(event.device))
+                }) && let Some(flush) = routed_input_coalescer
+                    .flush_barrier(sophia_engine::RoutedInputFlushReason::GrabChanged)
+                {
+                    *motion_held_since = None;
+                    deliver_coalesced_inputs(
+                        flush,
+                        input_sender,
+                        next_input_delivery,
+                        application_route_leases.as_deref_mut(),
+                        client_routes,
+                        input_output,
+                        input_presentation_epoch,
+                        &mut report,
+                    )?;
+                }
+                // Not counted as a routed physical button: the device sent none.
+                release_held_pointer_button(
+                    Some(event.device),
+                    event.seat,
+                    application_route_leases.as_deref_mut(),
+                    pointer.position(),
+                    input_layers,
+                    input_projections,
+                    input_sender,
+                    &mut report.ingress_saturation,
+                    next_input_delivery,
+                    now_msec,
+                    &mut report.device_release_deliveries,
+                )?;
                 let removal = release_departed_device(
                     event.device,
                     client_keys,

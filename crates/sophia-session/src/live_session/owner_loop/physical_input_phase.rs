@@ -614,6 +614,23 @@ macro_rules! drain_physical_input {
                     if let Some(surface) = applied_client_focus {
                         flush_client_keys!(surface, "virtual_terminal");
                     }
+                    release_held_pointer_button_before_switch(
+                        seat,
+                        &mut application_route_leases,
+                        pointer.position(),
+                        runtime.as_ref().map_or(&[][..], |runtime| runtime.input_layers()),
+                        runtime.as_ref().map(|runtime| runtime.input_projections()),
+                        $routed_input_coalescer,
+                        $motion_held_since,
+                        &layout.client_routes,
+                        input_output,
+                        input_presentation_epoch,
+                        input_sender,
+                        &mut routed_input_saturation,
+                        &mut input_delivery,
+                        &mut client_key_release_barrier,
+                        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    )?;
                     pending_virtual_terminal = Some((terminal, Instant::now()));
                     crate::session_println!(
                         "sophia_live_session_vt schema=5 status=queued target={terminal} trigger_keycode={} modifiers={:?} modifier_releases={}",

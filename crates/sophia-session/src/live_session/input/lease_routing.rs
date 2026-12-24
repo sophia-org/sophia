@@ -370,27 +370,18 @@ pub(super) fn flush_held_lease_input<S: RoutedInputIngress>(
             local_position,
             kind: event.kind,
         };
-        let route_lease = application_route_lease_for_request(
-            &request,
-            client_routes,
-            state,
-            Some(projection.output),
-            projection.epoch,
-        )?;
         let delivery = AuthorityInputDeliveryId::from_raw(*next_delivery);
         *next_delivery = next_delivery
             .checked_add(1)
             .ok_or("live-session input delivery ID exhausted")?;
-        if !route_bounded_input(
+        if !route_leased_input(
             sender,
-            AuthorityRoutedInput {
-                request,
-                route_lease,
-                delivery: Some(delivery),
-                mode: AuthorityRoutedInputMode::Deliver,
-                origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
-            },
-            sophia_protocol::CapacityClass::Ordered,
+            request,
+            delivery,
+            Some(&mut *state),
+            client_routes,
+            Some(projection.output),
+            projection.epoch,
             &mut report.ingress_saturation,
         )? {
             cancel_application_lease(
