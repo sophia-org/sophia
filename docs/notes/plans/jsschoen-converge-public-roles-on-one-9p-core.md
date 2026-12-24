@@ -946,6 +946,14 @@ cannot grant that authority. Keep the ordinary login running during
 development. The failed read-only comparison is separate. Its corrected
 observer has only passed offline checks.
 
+**Status on December 24.** The [first consented entry](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-window-consent-on-crunch-2026-12-24)
+at `8fc274907` passed the modeled refusal checks and workspace gate.
+Its one guest attempt stopped before enrollment in step 3. Identify
+the failing startup stage before another attempt. This is the next
+critical-path item. Keep installation and the grouped visit on hold.
+When the grant is proved, describe the visit and duration and ask for
+a fresh go at that time.
+
 1. **Prove the boundary first.** In an isolated test, require the
    ordinary login, a missing local approval and a second window to
    refuse control. The [driver turn](../../../crates/sophia-session/src/live_session/owner_loop/operator_turn.rs)

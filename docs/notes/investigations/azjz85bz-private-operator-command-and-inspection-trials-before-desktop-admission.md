@@ -48,9 +48,62 @@ restored the locked guest. A forced switch interrupted the login.
 The [repaint candidate](#locked-frame-repaint-on-crunch-2026-12-24)
 at `dea4c444b` passed software qualification. It remains uninstalled.
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
-open for the [grouped hardware visit](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#grouped-hardware-checklist).
+open. The [one-use window trial](#disposable-window-consent-on-crunch-2026-12-24)
+at `8fc274907` passed the workspace gate but stopped before enrollment
+in its only guest run. Locate the startup failure before requesting
+the [grouped hardware visit](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#grouped-hardware-checklist).
 [t381](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t381)
 owns real remote verification, physical privacy and recovery.
+
+## Disposable window consent on crunch, 2026-12-24
+
+**Blocked before enrollment.** Signed revision `8fc274907` adds an
+independent one-use tty8 trial. The single diskless run reached the
+first account prompt for `key-motion`. The manager exited before the
+supervisor recorded `enroll`. The observer reported
+`stopped-before-enroll` and exited 1. It cannot distinguish a failure
+of PAM or guard startup from a handoff, Session, presentation or
+supervisor failure. The host sent no F12 confirmation. No grant, interruption, lock, expiry or
+recovery result follows from this run. There was no retry.
+
+The next diagnostic needs fixed startup milestones from the manager,
+supervisor and Session. Distinguish PAM completion, guard arming,
+keyboard handoff and selection, witness presentation and review.
+Keep all frame contents, input, credentials and free-form errors out
+of evidence. Do not relax the scope or approve on behalf of the owner.
+
+The first modeled test failed because a disposable seat could not
+bind the keyboard. The new entry requires a root parent on a private
+socket and a pinned keyboard directory. The unprivileged Session
+checks the chosen device and requires a fresh local F12 hold and
+release at enrollment and admission. A supervisor reply alone cannot
+approve. The ordinary login still refuses window input. The two
+focused tests passed. The projection check refuses zero or two heads,
+including duplicate projections. A second committed window or an
+unretired frame also fails the exclusive target check. Keep multiple
+outputs and mirrors outside the admitted scope.
+
+The [package builder](../../../tools/remote_login/seat-kit.sh) produced
+ten files. All ten hashes matched the guest overlay. The package has
+no state, credentials, account, keyboard selection or service. It is
+held outside the repository under the build path in the evidence.
+No installation or rollback was performed. Discarding the inert build
+requires no host change. Any later installation needs its own review
+of the tty8 launch and return to the existing greeter. Leave tty7,
+the ordinary login, prior one-use entries and remote policy unchanged.
+
+The workspace suite included passing checks for notice coverage on
+every retired mirror, loss on change, window substitution, withdrawal,
+retirement and refusal to revive a grant on reopen. Those tests do
+not demonstrate a replacement Session on this entry or any operation
+on release hardware. The earlier software qualification remains tied
+to `dea4c444b`.
+
+`cargo xtask check` exited 0. The sandbox exposed no render device.
+Buffer-age pixel equivalence, GLX/EGL first-frame pixels and pixmap
+export remain unproved. The signed evidence is in
+`~/.local/state/t331/t364-consent.MnSQXjiw`, manifest SHA-256
+`21e2c1f35e389cb8acc5d9e31c80a92d5abee0cf1e90977d132fe45ad5d771b3`.
 
 ## Hardware preflight on crunch, 2026-12-24
 
