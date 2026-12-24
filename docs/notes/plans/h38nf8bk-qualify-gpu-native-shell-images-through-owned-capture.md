@@ -6,7 +6,18 @@ tags: [plan, rendering, gpu, 9p, performance, t339]
 ---
 # Qualify GPU native shell images through owned capture
 
-## Current resumption — October 24, 2026
+## Decision, 2026-12-23
+
+Close t339 as built and measured. Keep the pixel ring as the default.
+In profile 15, managed destinations saved 126.25 µs per frame against
+the exported arm, or 7.63% of combined Session and producer CPU.
+That missed the predeclared 10% threshold. Profile 16 compared refresh
+rates and does not change the choice of image path. Managed capture
+remains experimental. Revisit GPU images in the
+[shared pixel path](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#one-pixel-path-for-native-9p-clients).
+The implementation steps below document the experiment.
+
+## Measurement record — October 24, 2026
 
 The managed implementation is signed at `27c06c19c`; the matched profile15
 R/E/M/M/E/R package completed all six captures with exact joins and clean
