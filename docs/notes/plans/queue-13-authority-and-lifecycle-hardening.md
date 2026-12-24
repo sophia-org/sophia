@@ -156,6 +156,36 @@ messages. It leaves two checks for a running owner and WM. Confirm that
 the WM actually chooses a visible placement and that the handoff cannot
 replay. No recovery message was discarded in this test.
 
+### A click waiting for focus across seat changes on 2026-12-24
+
+The original hotplug and policy paths cleared the pointer handoff.
+The requested VT switch and forced seat release advanced the input
+epoch and cleared the keyboard handoff alone. When the seat returned,
+the rebuild skipped the reset because the epoch had already advanced.
+A click held for focus has no lease yet. Revoking leases cannot cancel
+that click.
+
+With the target still present and focus applied before timeout, the
+Session routing fixture delivered both button edges after the epoch
+change. At `4be741912` the shared epoch transition drops that handoff.
+With no change of epoch the same click still produces one press and
+one release. This leaves t390's treatment of a press already delivered
+to an application unchanged. The test observes the routing queue and
+does not switch a real seat.
+
+At `24e831593` an in-flight reply to the start of a drag stages when
+bounds stay the same. Moving the output without changing its identity
+advances the scene and makes the same reply stale. A separate test
+fills the policy queue. A refused update preserves the old scene and
+output facts. The test makes room for one cause and retries successfully.
+It does not establish whether the rollback caller retries a refused
+work-area update when reservations change during quarantine.
+
+The combined focused run passed 71 tests with 10 ignored. Signed evidence
+on Crunch is in `~/.local/state/t331/t031-handoff.2y5408Jv`, manifest prefix
+`f8f064ad8972`. The running WM's choice of replacement placement and
+the rollback caller's handling of a full queue remain open.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
