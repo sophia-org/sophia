@@ -476,3 +476,38 @@ Signed evidence under `~/.local/state/t331` on Crunch
 | `t101-startup.cY74wbYm` | `c43636318da3` | Installed paths and startup counts |
 | `t101-grants.KZFzFThK` | `2620deaf3b56` | GPU grants and namespace observations |
 | `t101-offline.PgZCFmRv` | `d1d1b516eee0` | Offline checker, diagnostics and Bean results |
+
+### Terminal change and descriptor startup on 2026-12-24
+
+One isolated two-output guest booted the installed component binaries.
+Two guest profiles differed only in the executable for the terminal
+binding. The first command wrote a marker and installed the second
+profile. After the reload shortcut, Session reported profile and launch
+generation 2. The terminal shortcut then ran the second marker program.
+The original bar presented on both outputs and the original launcher
+presented on one without a second negotiation. Four altered records
+failed verification. This covers command selection with synthetic input
+and guest programs. The installed login still needs a real terminal
+change. Its configuration stayed untouched.
+
+Session returned zero and recorded clean cleanup. Bemenu reported a
+service failure at 20.81 seconds, the timestamp of bounded shutdown.
+The no-reload guest had the same line at its own deadline. The cause
+remains unconfirmed. See `~/.local/state/t331/t101-reload.8fYAujNG`
+on Crunch, signed manifest prefix `f2575040bf52`.
+
+The separate Narthex profile passed policy preflight. Its guest failed
+at startup because the test command retained the daily component frame
+options. [Frame transaction validation](../../../crates/sophia-session/src/live_session/config/frame_transactions.rs)
+requires an independent bar and excludes descriptor clients in that mode.
+The guest process returned 1 even though QEMU returned zero. The original
+check failed on the missing negotiation. No second boot was attempted.
+
+The argument-only check reproduced the refusal. It accepted the same
+standalone profile after omitting `--experimental-native-frame-transaction`,
+`--experimental-native-frame-terminal-only` and
+`--experimental-native-frame-lean` together. The profile, checker and
+failed result are under `~/.local/state/t331/t101-narthex.69Bo789Q`,
+signed manifest prefix `55062fbe8110`. Use the descriptor settings only
+for a separate reference login. The daily component profile is unchanged.
+Narthex negotiation, presentation and recovery remain open.

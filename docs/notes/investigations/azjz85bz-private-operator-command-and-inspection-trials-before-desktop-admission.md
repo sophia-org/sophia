@@ -6512,3 +6512,13 @@ or input content was retained. The signed counters, command and binary
 pins are in `~/.local/state/t331/t388-pair.0Wol5zSi` on Crunch,
 manifest prefix `0176d3c4df8b`. This is the two-frame baseline for the
 [t388 design](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t388).
+
+### Integration check on Bean
+
+At `f53058138` the offline workspace gate on Bean returned zero with
+894 passing test summaries and no failed summary. This includes the
+component and Narthex terminal reload controls and the refusal of
+activation by a retired launcher. The device-hidden gate cannot establish
+native pixel equivalence. The log on Bean is
+`~/.local/state/sophia/integrated-f53058138.yleyr9zJ/full.log`, SHA-256
+`b6305b58180b427e53ac2c0f2f1a4f0769be439197e272bb744a4a95e819e01c`.
