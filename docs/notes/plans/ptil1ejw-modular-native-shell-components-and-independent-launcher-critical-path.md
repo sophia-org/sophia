@@ -240,9 +240,17 @@ The public C foundation now includes atomic typed application-catalog assembly
 (kinds 114–116) and typed native-launcher records (six inbound kinds and five
 outbound encoders), plus immutable resource transfer/reply codecs (kinds 165–171),
 checked against independent Rust golden bytes. Native input
-text is borrowed; encoding/decoding grants no lifecycle authority. Content/focus
-lifecycle and live independent admission/Bemenu integration remain open; isolated
-protected component supervision has separate headless coverage.
+text is borrowed. Encoding and decoding grant no lifecycle authority.
+The [worked launcher](../../building-on-sophia.md#a-worked-launcher)
+uses Bemenu. The [two-output guests](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#installed-desktop-and-reference-guests-at-eb3bf797c)
+exercised replacement and delivery to the launched terminal.
+
+The [mixed backlog](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#work-per-round-and-component-loss-december-24)
+exceeded the 32-record service target. Count the total for each connected
+component across all classes in one round. Check that waiting classes
+make progress under sustained load, deferred work settles exactly once
+and the next component still gets a turn. Distinguish incoming bytes
+from processed payload and count each whole submission once.
 
 Provide a minimal independent non-Rust launcher client and optional Rust lifecycle
 helpers using the same schema. Document admission, supported/denied capabilities,
