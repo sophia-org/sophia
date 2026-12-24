@@ -1034,13 +1034,13 @@ The [installed component record for 2026-12-24](../investigations/4l5bntke-criti
 links the exact release, negotiated GPU grants, bar replacement, five
 rejection checks and the installation and rollback procedure.
 
-The [launcher replacement](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#launcher-replacement-on-2026-12-24)
-preserved the bar and dispatched a marker. Verify admission and focus with
-a mapped application. The [standalone Narthex run](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#descriptor-negotiation-and-tab-profiles-on-2026-12-24)
-negotiated but failed the presentation check. With two xterms, the
-[switcher recovered](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#narthex-switcher-recovery-on-2026-12-24)
-on output 1 only. Verify the second output with an explicit change of
-target. Installed reload and rollback remain open.
+The [current desktop and guest checks](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#installed-desktop-and-reference-guests-at-eb3bf797c)
+cover mapped application focus after launcher replacement, two terminal
+commands across reload, and Narthex recovery on each selected primary
+output in separate guests. The original early launcher failure remains
+unexplained. Installed terminal reload and a separate installed Narthex
+rollback remain open. Do not change a running personal login for these
+guest checks.
 
 The daily component login exposed a
 [launch-reload provider capability regression](../investigations/c9di7qpg-independent-shell-providers-were-omitted-from-desktop-launch-reload-validation.md).

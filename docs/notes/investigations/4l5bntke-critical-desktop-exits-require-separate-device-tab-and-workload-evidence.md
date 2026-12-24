@@ -632,6 +632,77 @@ also required a fresh press to reach the surviving panel. Its fixture
 supplies protection evidence. The guest tested actual peer processes.
 Neither establishes focus on a newly mapped catalog application.
 
+### Installed desktop and reference guests at eb3bf797c
+
+On 2026-12-24 Crunch ran `niltempus-e0c40c629c30d0563944` with Sophia
+`eb3bf797c` and integration `41f5b4e7b`. The running Sophia, Hagia, Lom
+and Bemenu executables matched the package. Both outputs committed.
+Lom negotiated direct GPU access at grant 1, device 226:128. Bemenu
+negotiated at grant 2 with GPU access denied. The live check saw 267
+retirements after launcher negotiation. It did not observe a launcher
+opening. The preceding release matched its rollback store.
+
+**Launcher startup remains unexplained.** In the first package guest
+Session recorded the WM action at 4.79 s, both bars at 4.80 s and no
+launcher frame. Its filter omitted `sophia_native_launcher`. A separate
+guest waited for both bars and saw a launcher frame 10 ms after the action.
+In three original panel loss cases, launch revocation preceded process
+exit. The wire case failed its required disconnect ordering. All three
+retired their endpoint and the new bar drew on both heads. A separate
+suite killed the panel only after the launcher drew. It passed the
+unchanged exit and lock checks, including 32 altered logs. The forced
+process-first case required two attempts within its four-attempt bound.
+
+Four diagnostic boots retained launcher outcomes. One sent the shortcut
+on negotiation, three at scheduled offsets of 0, 15 and 30 ms after
+negotiation and both initial bar preparations. The WM action preceded
+both bar presentations every time. Each request had one send, one
+`open_presented` and a corresponding launcher frame, 30–60 ms after
+the action at 10 ms clock resolution. The checker rejected 16 mutations.
+This rules out requiring both bars to have drawn. Keep the original
+failure open and retain the fixed launcher outcomes on future trials.
+
+**Focus after replacement passed.** A separate guest killed Bemenu after
+its first presentation. Session retired the endpoint, kept Lom on grant 1
+and presented the replacement on grant 3. The only catalog entry started
+an xterm with a line reader. After a surface focus commit, a virtual Enter
+produced two routed key edges and one empty line inside that terminal.
+Both bars continued presenting. Ten altered records were refused.
+
+**Terminal reload passed in the guest.** The terminal command started an
+xterm on each side of the reload. The two child programs reported distinct
+markers in order across profile and launch generation 2. Both original
+connections persisted. Both bars and the launcher presented after reload.
+Four changed logs failed. The host preflight needed host copies of the
+paths to the roles and their configuration files. The guest retained its
+own paths. Offline checks on this release also rejected the five package
+and profile mutations listed above.
+
+**Narthex followed the selected head.** Two separate i3 guests started
+two xterms with Narthex as the only shell. Their profiles differed only
+in which output set `focus-at-startup`. On each head, a protected revision
+8 peer presented, was replaced, then a different process on epoch 2
+presented on that same head. Each verifier refused seven altered logs.
+The intervening click produced no activation. Its position does not
+establish a hit. This covers each startup selection separately. It leaves
+a change of target within one session untested.
+
+The following signed bundles are under `~/.local/state/t331/` on Crunch.
+
+| Evidence | Directory | SHA256SUMS prefix |
+| --- | --- | --- |
+| Release and original failures | `normal-eb3bf797c-6aho3pFL` | `edbdcf6a00de` |
+| Live login | `live-eb3bf797c.tdfr5tv4` | `07e214bcdf19` |
+| Startup diagnostics | `t101-startup-eb3.xuZC0kEp` | `8f59652adb96` |
+| Replacement and focus | `t101-focus-eb3.XUJUZZt6` | `ce6198d856fe` |
+| Reload and offline checks | `t101-reload-eb3.8Qc1mmRt` | `875a7773b112` |
+| Virtual-1 | `t101-target1-eb3.S814EUu4` | `d71b0210d175` |
+| Virtual-2 | `t101-target-eb3.1A64nIyp` | `50c3135a13d6` |
+
+The guest runs used virtual input and software graphics. The installed
+login still needs a real terminal reload and a separate Narthex rollback
+demonstration. Its profile and active components were left untouched.
+
 ## Protected role admission on 2026-12-24
 
 The first t033 gate at `cc72658bc` failed to compile three protected
