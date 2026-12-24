@@ -1120,18 +1120,34 @@ isolated disposable profile. The [trusted launch path](../../../crates/sophia-se
 can already authorize an Assistant for commands and structured inspection.
 Keep the existing grants unchanged during design.
 
-Propose one explicit local approval for a bounded task on one pinned
-window, with viewing and input granted separately. Decide how to bind
-the client identity, window lifetime and indicator coverage on each
-output. Establish what the agent can see when another application,
-a password prompt or the lock covers that window. Exclude reviews and
-credential surfaces from both frame delivery and agent input. Require
-a visible stop control and prevent agent self-approval.
+#### Owner decisions on 2026-12-24
 
-For the first design, prefer ending access on any local input on the
-seat. Continuing work alongside the owner requires a separate decision
-on pointer routing, focus and shortcuts. Whole-desktop scope and standing
-consent for input or frames also need explicit decisions.
+These rules describe a future personal grant. The disposable trial keeps
+its rule that any local input interrupts it. Existing command and inspection
+permissions give no right to view or drive a window.
+
+- Start with an empty application allow-list. An entry makes a window
+  eligible for review. Each task still requires fresh physical approval
+  on the trusted surface. Both rights start off. The owner may decline,
+  grant viewing alone or grant viewing with input.
+  No agent can answer the review. No standing preference can answer it.
+- Start the clock at approval. Offer 15 minutes by default, let the owner
+  shorten the interval and enforce a 60-minute ceiling. An earlier
+  underlying expiry wins. There is no automatic renewal.
+- Mark the granted window and show activity on every head. Require
+  presentation evidence before either right becomes usable. Exclude
+  titles from metadata. Text the application draws can be visible in its
+  own pixels. Explain that delivered pixels cannot be recalled.
+- The window's own content may remain visible to the agent while covered,
+  minimised or off-screen. Suspend input whenever the owner cannot see
+  the target. Drop requests during that interval. Never replay them.
+- Owner input directed at the target, including pointer entry, ends the
+  task before the agent's next action. Activity clearly directed elsewhere
+  can continue. Stop, Pause and the emergency chord work everywhere.
+  Pause ends this task and leaves enrollment unchanged.
+- Keep one bounded record per task with release revision, agent and
+  window identities, rights, start, end and a fixed end reason. Exclude
+  keys, coordinates, text, titles, credentials and pictures.
 
 #### Continuous viewing proposal
 
@@ -1167,73 +1183,68 @@ the same serial. Collect only counts, elapsed times, bytes and peak queue
 depth. Separate idle, motion and deliberately stalled consumption. Do not
 infer frame age from serial gaps or include boot time in the rate.
 
-#### Proposed single-window grant for review
+#### Proposed contract for the guest
 
-Session offers the owner the authenticated client identity, the selected
-window, requested operations and a finite end time on a trusted review
-surface. The owner may decline, grant viewing alone, grant input alone,
-or grant both if requested. Keep enrollment separate. Bind approval to
-the current login, client launch, application admission, window lifetime,
-seat and selected rights. A new connection, a replacement window or
-additional rights require another review. A title or reused numeric ID
-cannot select the target. A command or inspection grant conveys neither
-right.
+Session owns the chooser. Bind the approved target to the authenticated
+agent launch, login, seat, application admission, window lifetime, rights
+and deadline. A new connection, second window or changed identity needs
+fresh review. Reused IDs, titles and client-supplied labels confer no
+rights. Keep the personal permission separate from existing Assistant
+enrollment. Refuse an unlisted application or an unverifiable identity.
 
-Publish the activity indication on every affected output before enabling
-either right. Require current presentation evidence for the indication.
-Read only an eligible window buffer. If the source cannot distinguish
-ordinary content from private content, withhold the grant. A visible
-rectangle cut from scanout is insufficient. For this first trial, end
-access if another surface covers the target or if the target loses focus.
-An application drawing its own password prompt inside an ordinary window
-is an unresolved boundary. Restrict the proposed guest trial to a known
-fixture with explicit private-state transitions until that boundary is
-resolved. Do not infer sensitivity from window titles or pixels.
+Start with a confined, cooperating fixture. Require an ordinary-content
+generation that the fixture withdraws before showing private content.
+It must wait for Session to confirm revocation. A missing, changed or
+ambiguous privacy signal ends the task. Lock, trusted review or credential
+entry must block delivery before the first sensitive frame. An application
+that draws credentials without a reliable signal remains outside this
+trial. Keep dialogs, popups, input methods, autofill, selections,
+clipboard transfers and cross-window drags outside the grant.
 
-The first local input, owner stop, lock or loss of coverage ends both
-rights. Recheck lifetime before input commit and frame delivery. Settle
-pending actions once, release held input to its original destination,
-discard pending images and invalidate the old streams. Previously
-delivered data cannot be recalled. Never redirect cleanup to a replacement.
+Use window-local input. Do not move the seat pointer, change the owner's
+focus or invoke seat shortcuts. Resolve local takeover before committing
+agent input, including when both arrive in one batch. If the destination
+is ambiguous, stop. A grab or child surface must never redirect an action.
+On ordinary uncover, recheck identity, visibility and coverage before
+accepting new input. End the task if those checks cannot be made.
 
-| Proposed guest case | Required observation |
+End both rights on takeover, explicit stop, lock, expiry, disconnect,
+target loss, revocation, Session replacement, suspend, output change or
+loss of indication. Discard queued images, invalidate streams and settle
+each pending action once. Release held input to the original target while
+the route is still valid. Forced seat and output loss retain immediate
+revocation under [t390](../investigations/4cv3tvhj-which-other-input-paths-carry-the-per-event-and-blocking-commit-faults.md#t390). Do not wait for a synthetic release.
+Recovery never resumes the grant.
+
+Keep the agent's result limited to the existing disclosure rules. The
+trusted observer needs distinct reasons for takeover, lock, stop, loss
+of coverage, expiry and ordinary logout. A generic end result alone
+cannot establish the cause for [t387](#t387).
+
+#### Guest checks before personal use
+
+Use a 60-second test deadline to exercise the same expiry rule as the
+full duration. Presentation delays consume the same interval. Check
+the instant before expiry and the deadline itself with work pending.
+Compare synthetic content in memory and retain only counts
+and fixed outcomes. Include a failing control for each observation.
+
+| Case | Required observation |
 | --- | --- |
-| Absent owner review, self-approval or changed client | No live grant or data before approval and indication on every head |
-| View only, input only, second window | Each unauthorized operation fails and the other window receives nothing |
-| Slow reader with a newer frame available | At most one complete frame waiting, one pinned read and no producer stall |
-| Local takeover or stop during a held key and drag | Named cause, one release per hold, queued input cancelled and no replay |
-| Cover, credential transition, lock, output removal or missed indication | No further delivery, including a queued read, with fresh review after recovery |
-| Expiry, revocation, disconnect or reused window ID | Old streams unusable and pending work settled exactly once |
+| Missing review, automated approval, unlisted target or changed principal | No access |
+| View only, input without viewing, second window or reused ID | No unauthorized action or delivery |
+| Ordinary cover and uncover | Only target content visible, input refused while covered, no replay |
+| Private transition with stalled reader | No private pixels or later delivery from the old grant |
+| Slow reader | At most one waiting image and one pinned read, no producer stall |
+| Owner typing elsewhere, then entering the target during a held key or drag | Other work continues until takeover, then the pending action ends and each held input releases once |
+| Pause, emergency stop, lock, expiry and disconnect | Distinguishable local outcomes, old streams unusable after recovery |
+| Mirrored heads, missed indication, unplug, suspend or Session replacement | No access before coverage or after loss, fresh approval required |
 
-Use synthetic canaries in the guest to distinguish target, occluder and
-private content. Compare in memory and retain only pass counts and fixed
-outcomes. Include a negative control for each observation. The grant
-lifetime, private-state signal and owner-facing review still need agreement.
-
-#### Decisions proposed for the first guest trial
-
-Use a 60-second maximum starting at local approval. An earlier expiry
-on any underlying permission wins. Presentation delays consume the same
-minute. Do not renew automatically or restore a grant on unlock. Test
-expiry with the owner clock just before and at the deadline, including
-a frame read and input delivery already waiting.
-
-Have the owner select a window on Session's trusted surface and review
-the authenticated agent, the selected application, each requested right
-and the maximum duration. Default both rights to off. Allow the owner to
-stop from the activity indicator. A remembered Assistant preference must
-never answer this review. The existing [window rights](../../../crates/sophia-session/src/operator/admission/binding.rs)
-do not include frames. A window viewer needs its own reviewed right.
-Combining desktop frames with a window input grant would expose other
-applications.
-
-Use a cooperative fixture with a generation identifying its ordinary
-content. Require the fixture to withdraw that generation and wait for
-Session to confirm revocation before presenting private content. Missing,
-stale or contradictory state ends the grant. Verify this with the reader
-stalled across the transition. This test assumes a cooperating application.
-It cannot authorize personal use with arbitrary applications that draw
-their own credential prompts.
+Still to establish are the trusted identity source for an allow-list
+entry, reliable sensitivity and visibility signals, independent pointer
+and focus routing, and the cost and provenance of a window-only image.
+The test fixture cannot establish those properties for arbitrary
+personal applications.
 
 #### Design exit
 
