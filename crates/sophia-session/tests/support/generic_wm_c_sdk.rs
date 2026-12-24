@@ -492,8 +492,8 @@ fn generic_test_wm_hold_shift_moves_placement_on_its_action() {
     drop(worker);
 }
 
-/// A stale outcome does not end the Python example: it answers the next Cycle
-/// with a newer transaction. When Session then closes the connection between
+/// The reducer refuses a projection whose scene has moved. That does not end
+/// the Python example: it answers the next Cycle with a newer transaction. When Session then closes the connection between
 /// requests, it exits successfully.
 #[test]
 fn python_example_wm_continues_after_a_stale_outcome_and_ends_with_its_session() {
@@ -507,49 +507,50 @@ fn python_example_wm_continues_after_a_stale_outcome_and_ends_with_its_session()
     let mut scene = fixture::scene();
     scene.session_operations.clear();
     let output = scene.active_output;
+    let mut reducer = sophia_engine::PolicyProjectionReducer::new(scene).unwrap();
+    reducer.connect(9).unwrap();
     let mut previous = configured;
-    for (step, outcome) in [
+    let mut last_request = 0;
+    for expected in [
         PolicyProjectionOutcome::RejectedStale,
         PolicyProjectionOutcome::Committed,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let step = step as u64;
-        let mut snapshot = scene.clone();
-        snapshot.generation = 7 + step;
+    ] {
+        let request = reducer.issue_request(vec![output]).unwrap();
+        let (request_id, generation) = (request.request_id, request.scene_generation);
         enqueue(
             &worker,
             PolicyTransportCommand::Cycle {
-                snapshot_transaction: TransactionId::from_raw(100 + 2 * step),
-                request_transaction: TransactionId::from_raw(101 + 2 * step),
-                scene: Box::new(snapshot),
+                snapshot_transaction: TransactionId::from_raw(100 + 2 * request_id),
+                request_transaction: TransactionId::from_raw(101 + 2 * request_id),
+                scene: Box::new(reducer.scene().clone()),
                 actions: vec![],
                 classifications: vec![],
                 launch_origins: vec![],
-                request: PolicyProjectionRequest {
-                    connection_epoch: 9,
-                    request_id: 55 + step,
-                    scene_generation: 7 + step,
-                    policy_generation: profile().generation,
-                    affected_outputs: vec![output],
-                    cause: PolicyRequestCause::SceneChanged,
-                },
+                request,
             },
         );
         let PolicyTransportEvent::Projection(projection) = next(&worker, &wm) else {
-            panic!("projection missing at step {step}");
+            panic!("projection missing for request {request_id}");
         };
         assert!(projection.transaction.raw() > previous.raw());
         previous = projection.transaction;
-        assert_eq!(projection.request_id, 55 + step);
-        assert_eq!(projection.base_generation, 7 + step);
+        assert_eq!(projection.request_id, request_id);
+        assert_eq!(projection.base_generation, generation);
+        if expected == PolicyProjectionOutcome::RejectedStale {
+            // The scene moves while the answer is in flight. Only that makes
+            // the same valid projection stale.
+            let mut moved = reducer.scene().clone();
+            moved.generation += 1;
+            reducer.observe_scene(moved).unwrap();
+        }
+        let outcome = reducer.apply_proposal(&projection);
+        assert_eq!(outcome, expected);
         enqueue(
             &worker,
             PolicyTransportCommand::ProjectionOutcome {
                 transaction: projection.transaction,
-                request_id: 55 + step,
-                scene_generation: 7 + step,
+                request_id,
+                scene_generation: generation,
                 outcome,
                 expect_session_operation: false,
             },
@@ -558,12 +559,13 @@ fn python_example_wm_continues_after_a_stale_outcome_and_ends_with_its_session()
             next(&worker, &wm),
             PolicyTransportEvent::ReadyForCycle { .. }
         ));
+        last_request = request_id;
     }
     // ReadyForCycle can precede the WM reading its last outcome. Closing then
     // would be a loss mid-request, so wait until the WM reports it settled.
-    let settled = "status=settled request=56 outcome=1";
+    let settled = format!("status=settled request={last_request} outcome=1");
     let until = Instant::now() + Duration::from_secs(5);
-    while !wm.diagnostic().contains(settled) {
+    while !wm.diagnostic().contains(&settled) {
         assert!(
             !wm.exited() && Instant::now() < until,
             "{}",
