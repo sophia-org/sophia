@@ -133,6 +133,23 @@ launch credentials. No production sign-in or client pixel path was
 tested by that example. The local logs are in
 `~/.local/state/sophia/development-evidence/t259-t382.um1BgGCI`.
 
+## File contracts on December 24 (t259)
+
+Items 2, 3 and 4 above landed in `ca51da154` and `2d11c972a`. The WM
+layout now names the three decoder rules and gives offsets for 167
+fields across 23 row layouts. The [record examples](../../../protocol/golden/sophia-wm-files-v1.records)
+cover Limits, Negotiate, submit, Negotiated and ack. The generator checks
+the offsets and reproduced the existing codec. The broker layout now
+describes its existing export. The [admin grammar](../../../protocol/sophia-admin-files-v1.kdl)
+uses token positions because its lines have variable width.
+
+Both SDKs passed their own checks. The C and Rust imports pin
+`d9d1ca3f6` and `c38c6641d` respectively. The first pin check caught
+a stale test count of 34 Rust contract pairs. With the count corrected
+to 38, both pin suites passed. All 13 WM, broker and admin schema tests
+passed on crunch and again on Bean. These checks leave child sign-in
+and an independent pixel client outside their evidence.
+
 ## Connections
 
 - [Authenticated attach, transport state and Factotum

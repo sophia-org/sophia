@@ -1148,6 +1148,13 @@ Check reduction, rotation, cancellation, expiry and a second failure.
 Demonstrate a single presentation after a restart in a private desktop.
 Keep the original incident unexplained until there is direct evidence.
 
+The [picker investigation](../investigations/sfjyfkbd-why-a-failed-picker-left-no-reason-and-lost-its-key-press.md#t385)
+records the integrated changes at `20de8638e`. The tests drive the real
+queue and service with simulated page flips. They cover an unsent open
+held by queue saturation or an unfinished close. The private desktop
+check remains open. The disposable operator refuses native scanout,
+which Session currently requires to start the picker process.
+
 ## Connections
 
 The [implementation record](../../lom-content-implementation.md) owns historical
