@@ -532,7 +532,7 @@ fn stalled_reader(interruption: Interruption) {
     assert!(pressed);
     match interruption {
         Interruption::StopDrag => assert!(owner.seat.stop_current()),
-        _ => owner.lock_round_trip(&indicator),
+        _ => owner.lock_round_trip(&indicator, || {}),
     }
     assert!(control.commit(&scenes).is_err());
     let (target, up) = control.take().unwrap();

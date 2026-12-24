@@ -28,7 +28,8 @@ covered idle withdrawal. Both returned to the original greeter.
 Leave both one-use entries spent. The
 [supervised withdrawal check](#supervised-withdrawal-on-crunch-2026-12-23)
 covers the separate restart requirement. The [physical recovery visit](#physical-recovery-on-crunch-2026-12-23)
-verified terminal restoration. The interruption check remains open.
+verified terminal restoration. [Held input during interruption](#held-input-during-interruption-on-crunch-2026-12-23)
+passed on a disposable seat. Physical interruption remains open.
 Do not repeat the focus or Pause drills to test recovery.
 
 **Ordinary login.** The [installed desktop on crunch](#ordinary-login-on-crunch-2026-12-23)
@@ -49,6 +50,33 @@ passed 83 matrix cases and 33 enrollment checks in separate runs.
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 and an approved remote entry with real human verification.
+
+## Held input during interruption on crunch, 2026-12-23
+
+The [window driver](../../../crates/sophia-session/tests/support/window_driver.rs)
+gave each independent C and Rust client a 9P input grant for one
+window. The [X11 client](../../../crates/sophia-session/tests/support/x_fixture.rs)
+observed a held key with release pending or a held button with motion
+pending. Each client was still running when Session received a supplied
+local pointer motion or entered lock. Local motion remained available
+for routing. The lock case simulated cover on both outputs and rejected
+one unlock attempt.
+
+In each case the target received exactly one cleanup release before
+the original deadline. In the lock case the application observed it
+while Session still held input. The journal recorded `GrantEnded` for
+the pending action. The sibling received nothing. A successful unlock
+and fresh approval did not replay input. The mailbox control delayed
+its next commit until after unlock. The separate expiry case required
+`Expired`.
+
+Both clients passed the mailbox and socket tests. The stalled frame
+reader test also passed. See `~/.local/state/t331/t364-lock-hold.JHlGhaGq`
+on crunch (manifest prefix `f69956bf8844`). The `preemption` directory
+identifies the four test files over `a1828acff` and the test executable
+(`bd7fc9907903`). These checks supplied the input, presentation and
+unlock verdicts. They exercised no physical device, login or personal
+Assistant grant.
 
 ## Physical recovery on crunch, 2026-12-23
 

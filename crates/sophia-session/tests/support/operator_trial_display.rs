@@ -97,15 +97,21 @@ impl TrialDisplay {
         &mut self,
         epoch: sophia_engine::SessionLockEpoch,
     ) -> crate::operator::remote::Cover {
+        self.retire_cover(Some(epoch));
+        self.coverage()
+    }
+
+    #[cfg(test)]
+    pub(super) fn retire_cover(&mut self, epoch: Option<sophia_engine::SessionLockEpoch>) {
         let fill = sophia_engine::CompositorRgb8 {
             red: 16,
             green: 32,
             blue: 48,
         };
-        let cover = sophia_engine::SessionLockCover::fill(epoch, fill);
+        let cover = epoch.map(|e| sophia_engine::SessionLockCover::fill(e, fill));
         assert!(
             self.screen
-                .lock(&mut self.runtime, &self.scene, Some(cover))
+                .lock(&mut self.runtime, &self.scene, cover)
                 .unwrap()
         );
         for out in self.outputs {
@@ -115,7 +121,12 @@ impl TrialDisplay {
             assert!(self.screen.lock_coverage(&self.runtime).is_none());
             self.complete_mirror(out.id);
         }
-        self.coverage()
+        assert_eq!(
+            self.screen
+                .lock_coverage(&self.runtime)
+                .map(|(_, c)| c.epoch),
+            epoch
+        );
     }
 
     #[cfg(all(test, feature = "operator-trial"))]

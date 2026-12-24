@@ -189,21 +189,23 @@ fn independent_window_driver_x_socket() {
         let window =
             op::register_x_window(&mut service, target, app.ingress.take().unwrap()).unwrap();
         let hidden = service.register(other).unwrap();
-        exercise(case, &mut desktop, &mut service, window);
+        exercise(case, &mut desktop, &mut service, window, Some(&app));
         assert!(!service.pending());
         assert!(service.next_event(window).is_none() && service.next_event(hidden).is_none());
         app.verify(case);
     }
 }
 
-const CASES: [Case; 9] = [
+const CASES: [Case; 11] = [
     Case::Success,
     Case::Grab,
     Case::Covered,
     Case::WithdrawKey,
     Case::LockDrag,
-    Case::SessionLockKey,
-    Case::SessionLockDrag,
+    Case::InterruptKey(Trigger::Lock),
+    Case::InterruptDrag(Trigger::Lock),
+    Case::InterruptKey(Trigger::Motion),
+    Case::InterruptDrag(Trigger::Motion),
     Case::DisplayLost,
     Case::Expire,
 ];
@@ -324,10 +326,16 @@ fn independent_window_driver() {
         s.allow(ns, true).unwrap();
         let w = s.register(desktop.target).unwrap();
         let hidden = s.register(desktop.other).unwrap();
-        let applied = exercise(case, &mut desktop, &mut s, w);
+        let applied = exercise(case, &mut desktop, &mut s, w, None);
         verify_mailbox(case, &mut s, w, applied);
         assert!(s.next_event(hidden).is_none() && !s.pending());
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Trigger {
+    Lock,
+    Motion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,8 +345,8 @@ enum Case {
     Covered,
     WithdrawKey,
     LockDrag,
-    SessionLockKey,
-    SessionLockDrag,
+    InterruptKey(Trigger),
+    InterruptDrag(Trigger),
     DisplayLost,
     Expire,
 }
@@ -356,14 +364,27 @@ struct Approval {
 }
 
 impl Approval {
-    fn lock_round_trip(&mut self, indicator: &op::Indicator) {
-        use crate::session_lock::SessionUnlockVerdict;
+    fn lock_round_trip(&mut self, indicator: &op::Indicator, while_locked: impl FnOnce()) {
+        use crate::session_lock::{SessionUnlockVerdict, SessionVerdictOutcome};
         self.lock.lock().unwrap();
         self.seat.observe(&self.lock, self.catalog.generation);
         assert!(!self.seat.needs_notice());
+        let epoch = self.lock.cover_epoch().unwrap();
+        self.display.retire_cover(Some(epoch));
+        assert!(!self.lock.observe_covered(Some(epoch), false));
+        assert!(self.lock.observe_covered(Some(epoch), true));
+        let rejected = self.lock.begin_attempt().unwrap();
+        assert_eq!(
+            self.lock.settle(rejected, SessionUnlockVerdict::Rejected),
+            SessionVerdictOutcome::Failed(rejected, SessionUnlockVerdict::Rejected)
+        );
+        assert!(self.lock.holds_input());
+        while_locked();
         let attempt = self.lock.begin_attempt().unwrap();
         self.lock.settle(attempt, SessionUnlockVerdict::Accepted);
+        assert!(!self.lock.observe_unlocked(false));
         assert!(self.lock.observe_unlocked(true));
+        self.display.retire_cover(None);
         self.seat.observe(&self.lock, self.catalog.generation);
         assert!(!self.seat.needs_notice());
         assert!(
@@ -680,6 +701,7 @@ fn exercise(
     desktop: &mut Desktop,
     s: &mut DriverService,
     w: sophia_9p_authority::driver::Window,
+    app: Option<&x_fixture::Fixture>,
 ) -> usize {
     let mut owner = Approval::new();
     let mut request = scope(w);
@@ -703,10 +725,43 @@ fn exercise(
             count += 1;
             match (case, count) {
                 (Case::WithdrawKey, 2) => owner.seat.stop(owner.signer.principal()),
-                (Case::SessionLockKey, 2) | (Case::SessionLockDrag, 4) => {
-                    // Only Session sees the lock. The driver must honor the ended fence
-                    // even when the next commit runs after unlock.
-                    owner.lock_round_trip(&indicator);
+                (Case::InterruptKey(trigger), 2) | (Case::InterruptDrag(trigger), 4) => {
+                    let key = matches!(case, Case::InterruptKey(_));
+                    let deadline = s.deadline().unwrap();
+                    if let Some(app) = app {
+                        app.verify_held(key);
+                    }
+                    assert!(peer.try_wait().unwrap().is_none());
+                    let mut check_release = || {
+                        // Leave the mailbox untouched until the next commit, even across unlock.
+                        if let Some(app) = app {
+                            while s.pending() {
+                                assert!(Instant::now() < deadline, "release stalled");
+                                s.turn().unwrap();
+                            }
+                            assert!(s.deadline().is_none());
+                            app.verify_release(key);
+                            assert!(Instant::now() < deadline, "release missed the deadline");
+                        }
+                    };
+                    match trigger {
+                        Trigger::Lock => owner.lock_round_trip(&indicator, check_release),
+                        Trigger::Motion => {
+                            let motion = sophia_protocol::InputEventPacket {
+                                kind: InputEventKind::PointerMotion,
+                                ..crate::live_session::operator_trial_display::pause(2, false)
+                            };
+                            let mut events = vec![motion.clone()];
+                            crate::live_session::preempt_operator(
+                                Some(&mut owner.seat),
+                                &mut Default::default(),
+                                &mut events,
+                            );
+                            assert_eq!(events, [motion]);
+                            assert!(!owner.seat.needs_notice());
+                            check_release();
+                        }
+                    }
                 }
                 (Case::DisplayLost, 4) => owner.display.clear(),
                 (Case::LockDrag, 4) => {
@@ -756,8 +811,8 @@ fn exercise(
         Case::Success => (5, None),
         Case::Grab => (0, Some(Outcome::NotTargetable)),
         Case::Covered => (2, Some(Outcome::NotTargetable)),
-        Case::WithdrawKey | Case::SessionLockKey => (1, Some(Outcome::GrantEnded)),
-        Case::DisplayLost | Case::SessionLockDrag => (3, Some(Outcome::GrantEnded)),
+        Case::WithdrawKey | Case::InterruptKey(_) => (1, Some(Outcome::GrantEnded)),
+        Case::DisplayLost | Case::InterruptDrag(_) => (3, Some(Outcome::GrantEnded)),
         Case::LockDrag => (3, Some(Outcome::EpochChanged)),
         Case::Expire => (1, Some(Outcome::Expired)),
     };
@@ -784,7 +839,7 @@ fn exercise(
             }
         );
     }
-    if matches!(case, Case::SessionLockKey | Case::SessionLockDrag) {
+    if matches!(case, Case::InterruptKey(_) | Case::InterruptDrag(_)) {
         assert!(s.deadline().is_none() && !s.pending());
         let (_fresh_indicator, fresh) = owner.approve(request);
         let (next, _stream) = fresh.open(s, admission(3, 6)).unwrap();
@@ -856,8 +911,8 @@ fn verify_mailbox(
                 Case::WithdrawKey
                     | Case::LockDrag
                     | Case::DisplayLost
-                    | Case::SessionLockKey
-                    | Case::SessionLockDrag
+                    | Case::InterruptKey(_)
+                    | Case::InterruptDrag(_)
                     | Case::Expire
             ))
     );

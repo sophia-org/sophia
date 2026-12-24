@@ -247,9 +247,10 @@ impl Fixture {
     pub(super) fn verify(&self, case: Case) {
         let expected = match case {
             Case::Success => &EVENTS[..],
-            Case::Grab => &[],
-            Case::Covered | Case::WithdrawKey | Case::SessionLockKey | Case::Expire => &EVENTS[..2],
-            Case::LockDrag | Case::DisplayLost | Case::SessionLockDrag => {
+            // The interruption cases already checked the cleanup release.
+            Case::Grab | Case::InterruptKey(_) | Case::InterruptDrag(_) => &[],
+            Case::Covered | Case::WithdrawKey | Case::Expire => &EVENTS[..2],
+            Case::LockDrag | Case::DisplayLost => {
                 &[EVENTS[0], EVENTS[1], EVENTS[2], (5, 1, 12, 34, 256)][..]
             }
         };
@@ -261,9 +262,17 @@ impl Fixture {
         self.verify_events(&EVENTS[..2]);
     }
 
+    pub(super) fn verify_held(&self, key: bool) {
+        self.verify_events(&EVENTS[..if key { 1 } else { 3 }]);
+    }
+
+    pub(super) fn verify_release(&self, key: bool) {
+        let up = if key { EVENTS[1] } else { (5, 1, 12, 34, 256) };
+        self.verify_events(&[up]);
+    }
+
     fn verify_events(&self, expected: &[(u8, u8, i16, i16, u16)]) {
-        // Round trip after the peer exits so the writer must drain before
-        // we check for unexpected input, including events on the sibling.
+        // Drain the writer at each checkpoint, including events on the sibling.
         let mapping = self.x.get_keyboard_mapping(38, 1).unwrap().reply().unwrap();
         let mut seen = Vec::new();
         let mut text = String::new();
@@ -301,6 +310,11 @@ impl Fixture {
             seen.push(row);
         }
         assert!(seen == expected, "unexpected core events");
-        assert!(text == if expected.is_empty() { "" } else { "a" });
+        let expected_text = if expected.contains(&EVENTS[0]) {
+            "a"
+        } else {
+            ""
+        };
+        assert!(text == expected_text);
     }
 }
