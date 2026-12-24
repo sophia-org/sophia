@@ -30,6 +30,28 @@ The [edge review](#edge-admission-december-20) confirms admission and
 replacement with the same four roles. The [conformance audit](#conformance-audit-december-20) covers
 progress during both crashes and the remaining service measurements.
 
+## Shell status on December 24
+
+At `e46d3fb8e` the [shell status file](../../sophia-shell-files.md#status)
+pins a view of one attach when opened. The file checks cover a read
+across acknowledgement, reopen, revocation and a deferred event
+that becomes readable only after publication.
+
+The [C client](https://github.com/sophia-org/sophia-desktop-sdk-c/commit/f0ad47267e45226fcc6b29b883e7cec5b5176ce2)
+and [Rust client](https://github.com/sophia-org/sophia-desktop-sdk-rs/commit/a9c054e5d266adfb5c85455a908a7c76396ee253)
+read the file over the production transport before reporting ready.
+Each ran as bar, launcher, dock, edge and descriptor, first at launch
+and again after replacement. Both checked the connection epoch and
+selected capabilities. The first Rust check failed because it compared
+the result to the requested minimum. The descriptor required 1 and
+negotiated 3. The corrected check compares with the welcome.
+
+All four protected launch tests passed, along with 104 file tests,
+38 wire tests and 11 journal tests. Crunch passed formatting and the
+full workspace check with the network and devices hidden. The signed
+record is `~/.local/state/t331/t257-shell.9G0ymbkA`, manifest prefix
+`11dfd4dc8012`. These checks cover the shell portion of t257.
+
 ## Edge admission, December 20
 
 The [t109 trial](../../sophia-shell-files.md#edge-provider-trial-t109)
