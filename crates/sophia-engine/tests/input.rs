@@ -1276,3 +1276,46 @@ fn an_empty_input_region_is_click_through_and_an_absent_one_is_not() {
         "a window that never shaped its input answers everywhere"
     );
 }
+
+/// A touch is absolute: it lands at its place on one output, and the mouse
+/// then carries on from there instead of jumping back (t122).
+#[test]
+fn an_absolute_placement_lands_on_its_output_and_relative_motion_continues_from_it() {
+    let left = Rect {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 80,
+    };
+    let right = Rect {
+        x: 100,
+        y: 0,
+        width: 200,
+        height: 80,
+    };
+    let mut pointer = OutputUnionPointerState::default();
+    pointer.set_output_bounds(vec![left, right]);
+    let mouse = pointer.place(Point { x: 5.0, y: 5.0 }, Some(left));
+    assert_eq!(mouse.output_index, Some(0));
+
+    let touch = pointer.place_at_fraction(Point { x: 0.5, y: 0.5 }, right);
+    assert_eq!(touch.position, Point { x: 199.5, y: 39.5 });
+    assert_eq!(touch.output_index, Some(1));
+    assert!(touch.transition.is_some(), "the pointer changed output");
+
+    // The same raw position plus a 3 px mouse delta: 3 px from the touch.
+    let after = pointer.place(Point { x: 8.0, y: 5.0 }, None);
+    assert_eq!(after.position, Point { x: 202.5, y: 39.5 });
+
+    // Out-of-range and non-finite fractions stay inside the output.
+    let far = pointer.place_at_fraction(Point { x: 2.0, y: -1.0 }, right);
+    assert_eq!(far.position, Point { x: 299.0, y: 0.0 });
+    let bad = pointer.place_at_fraction(
+        Point {
+            x: f64::NAN,
+            y: 1.0,
+        },
+        left,
+    );
+    assert_eq!(bad.position, Point { x: 0.0, y: 79.0 });
+}
