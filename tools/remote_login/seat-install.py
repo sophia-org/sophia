@@ -26,7 +26,7 @@ FILES.update({"manager": 0o700, "seat.py": 0o600, "desktop.kdl": 0o644})
 CASES = ("key-motion", "drag-motion", "key-lock", "drag-lock")
 # In the order the login reaches them. See docs/validation.md.
 MARKS = ("unfinished", "started", "supervisor", "session", "enroll", "admit", "active",
-         "pending", "cancelled", "expired")
+         "pending", "saw-interrupted", "saw-locked", "saw-expired", "cancelled", "expired")
 
 
 def write(path, data, mode=0o600):

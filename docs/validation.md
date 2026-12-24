@@ -745,7 +745,12 @@ restore tty8, leave the unfinished marker and block reuse. Expect one
 present in the state directory: `login` when PAM did not finish,
 `unfinished` after PAM, `started` after the guard armed, `supervisor`
 after its checks, `session` once Session sent its key, then the
-approval stages. No error text leaves the guest. Virtual devices cannot qualify physical input,
+approval stages. When the grant ends the supervisor records which line
+Session sent as `saw-interrupted`, `saw-locked` or `saw-expired`, before
+checking that it is the expected one. An expiry can therefore never be
+read as an interruption. The run may last 90 seconds and each approval
+keeps the ordinary 30 seconds, so a person can give both F12 holds. The
+pending record still ends two seconds after the hold. No error text leaves the guest. Virtual devices cannot qualify physical input,
 human consent, greeter fallback or the lock shortcut.
 
 The grant needs exactly one presented head. On a machine with several

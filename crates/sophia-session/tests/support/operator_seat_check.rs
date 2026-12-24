@@ -11,6 +11,7 @@ struct Seat {
     lock: bool,
     requested: bool,
     deadline: Option<Instant>,
+    ended: Option<Instant>,
 }
 
 impl OperatorHost for Seat {
@@ -24,7 +25,7 @@ impl OperatorHost for Seat {
                 && c.namespace_profile == sophia_protocol::NamespaceProfile::Confined
                 && c.control_access != sophia_config::DesktopControlAccess::HostAdmin
                 && c.inspection_access != sophia_config::DesktopInspectionAccess::HostAdmin
-                && c.max_runtime.is_some_and(|d| d <= Duration::from_secs(30)),
+                && c.max_runtime.is_some_and(|d| d <= Duration::from_secs(90)),
             "unsafe test seat",
         )?;
         Ok(())
@@ -75,11 +76,18 @@ impl OperatorHost for Seat {
     }
 
     fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
-        if self.trial.phase != Phase::Stopped
-            && let Err(e) = self.turn(seat, scene)
-        {
+        if self.trial.phase == Phase::Stopped {
+            self.ended.get_or_insert_with(Instant::now);
+        } else if let Err(e) = self.turn(seat, scene) {
             self.trial.failed(seat, e);
         }
+    }
+
+    // The run limit now leaves room for a person's approvals. Leave time to
+    // unlock and to sample the released witness, then log out.
+    fn disposable_complete(&self) -> bool {
+        self.ended
+            .is_some_and(|ended| ended.elapsed() >= Duration::from_secs(12))
     }
 }
 
@@ -157,7 +165,8 @@ impl Seat {
 }
 
 fn serve(events: Receiver<Event>, replies: SyncSender<Reply>) -> TrialResult {
-    let next = || events.recv_timeout(Duration::from_secs(20));
+    // Longer than one 30 s approval, so a person can give each F12 hold.
+    let next = || events.recv_timeout(Duration::from_secs(40));
     let Event::Launched(supervisor, mut wire, launch) = next()? else {
         return Err("missing agent".into());
     };
@@ -241,6 +250,7 @@ pub(super) fn run(console: UnixStream) -> TrialResult {
         requested: false,
         lock: std::env::var("SEAT_CAUSE")? == "lock",
         deadline: None,
+        ended: None,
     };
     let args = [
         "--session-mode=normal",
@@ -256,7 +266,7 @@ pub(super) fn run(console: UnixStream) -> TrialResult {
         "--factotum-pam-helper=/opt/sophia-window-trial/sophia-factotum-pam",
         "--session-app=witness=/opt/sophia-window-trial/seat-witness",
         "--session-start=witness",
-        "--max-runtime-ms=20000",
+        "--max-runtime-ms=90000",
     ]
     .map(String::from);
     let worker = std::thread::spawn(move || serve(rx, tx).map_err(|e| e.to_string()));

@@ -463,6 +463,9 @@ def seat_check():
             if stage in ("enroll", "admit"):
                 print("remote_test=" + stage)
                 continue
+            # The supervisor names the line Session sent. Exactly the expected one.
+            assert stage == "pending" or sorted(e.name for e in Path(".").glob("saw-*")) == [
+                "saw-" + dict(motion="interrupted", lock="locked", expire="expired")[cause]]
             if stage == "expired":
                 print("remote_test=expired")
                 break
