@@ -311,3 +311,86 @@ fn worker_revocation_discards_unsent_reply_before_another_core_turn() {
         "the remaining unsent response was discarded, not recalled"
     );
 }
+
+#[test]
+fn disposable_tab_selection_and_scene_share_a_single_loss_fenced_pin() {
+    use crate::{OperatorIdentity, OperatorPrincipal, OperatorProfile, control::operator::Lease};
+    let (shared, publisher, _wake) = setup();
+    let id = OperatorIdentity {
+        principal: OperatorPrincipal::ConfinedAgent(std::num::NonZeroU64::MIN),
+        generation: std::num::NonZeroU64::MIN,
+        profile: OperatorProfile::Isolated,
+    };
+    let lease = Arc::new(Lease::unbound(
+        id,
+        std::time::Instant::now() + Duration::from_secs(5),
+    ));
+    let mut owner = InspectionExport::operator(shared.clone(), 2, lease).unwrap();
+    let node = Node::TrialSnapshot;
+    assert!(matches!(
+        owner.open(&node, OpenFlags(0)),
+        Err(sophia_9p::Errno::ENOENT)
+    ));
+    let mut scene = value();
+    let geometry = InspectionRect {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+    };
+    let members = [3, 1].map(|index| InspectionSurfaceId {
+        index,
+        generation: 1,
+    });
+    scene.outputs.push(InspectionOutput {
+        id: 1,
+        generation: 1,
+        geometry,
+        work_area: geometry,
+        focus: None,
+    });
+    scene.surfaces.extend(members.map(|id| InspectionSurface {
+        id,
+        state_generation: 1,
+        output: Some(1),
+        geometry,
+    }));
+    let publish = |selected| {
+        let group = InspectionTabGroup {
+            output: 1,
+            geometry,
+            focused: true,
+            selected: Some(selected),
+            members: members.to_vec(),
+        };
+        publisher
+            .publish_with_tabs(scene.clone(), None, Some(vec![group]))
+            .unwrap()
+    };
+    assert_eq!(
+        publish(members[0]),
+        PublishOutcome::Published { sequence: 2 }
+    );
+    let mut pin = owner.open(&node, OpenFlags(0)).unwrap();
+    assert!(matches!(
+        owner.open(&Node::Snapshot, OpenFlags(0)),
+        Err(sophia_9p::Errno(16))
+    ));
+    assert_eq!(publish(members[0]), PublishOutcome::Unchanged);
+    assert_eq!(
+        publish(members[1]),
+        PublishOutcome::Published { sequence: 3 }
+    );
+    let ReadOutcome::Ready(bytes) = owner.read(&node, &mut pin, 0, 4096).unwrap() else {
+        panic!()
+    };
+    let old = TrialSnapshot::decode(&bytes).unwrap();
+    assert_eq!(old.record.sequence, 2);
+    assert_eq!(old.tab_groups[0].members, members);
+    assert_eq!(old.tab_groups[0].selected, Some(members[0]));
+    shared.loss().unwrap();
+    assert_eq!(
+        owner.read(&node, &mut pin, 0, 4096),
+        Err(sophia_9p::Errno::ESTALE)
+    );
+}

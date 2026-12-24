@@ -9,6 +9,7 @@ use sophia_runtime::inspection::{
 struct LivePolicyInspection {
     service: InspectionService,
     publisher: InspectionPublisher,
+    disposable: bool,
     session_generation: u64,
     epoch: u64,
     excluded_pid: Option<u32>,
@@ -40,13 +41,13 @@ impl LiveWmSession {
         &mut self,
         config: &mut PersistentXtermSessionConfig,
         session_generation: u64,
-        operator: bool,
+        operator: Option<&crate::operator::AuthenticatedSeat>,
     ) {
         config.inspection_socket = None;
         let host = config.inspection_access == sophia_config::DesktopInspectionAccess::HostAdmin;
         let observer = config.core_config_state.active().session.namespace_policy.recipes.values()
             .any(|recipe| recipe.profile == sophia_config::namespace_policy::NamespaceRecipeProfile::Observer);
-        if !host && !observer && !operator {
+        if !host && !observer && operator.is_none() {
             return;
         }
         let Some(public) = self.public.as_mut() else {
@@ -70,6 +71,7 @@ impl LiveWmSession {
         config.inspection_socket = service.socket_path().map(std::path::Path::to_path_buf);
         public.inspection = Some(LivePolicyInspection {
             publisher: service.publisher(),
+            disposable: operator.is_some_and(|seat| seat.is_disposable()),
             service,
             session_generation,
             epoch: public.connection_epoch,
@@ -172,10 +174,24 @@ impl LivePublicPolicyState {
             return;
         }
         let snapshot = inspection_snapshot(self, inspection.session_generation, inspection.epoch);
+        let groups = inspection.disposable.then(|| {
+            if snapshot.state != InspectionState::Ready {
+                return Vec::new();
+            }
+            self.reducer.indicator_publication().tab_groups.into_iter().map(|group| {
+                sophia_protocol::inspection::InspectionTabGroup {
+                    output: group.output.raw(),
+                    geometry: inspection_rect(group.geometry),
+                    focused: group.focused,
+                    selected: group.selected.map(inspection_surface_id),
+                    members: group.members.into_iter().map(inspection_surface_id).collect(),
+                }
+            }).collect()
+        });
         let inspection = self.inspection.as_mut().expect("inspection owner retained");
         let event = inspection.pending_event.take();
         inspection.refused = None;
-        let result = inspection.publisher.publish(snapshot, event);
+        let result = inspection.publisher.publish_with_tabs(snapshot, event, groups);
         if inspection.record_publication(signature, event, result) {
             self.inspection.take();
         }

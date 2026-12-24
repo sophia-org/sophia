@@ -17,7 +17,7 @@ fn observer_recipe_uses_private_inspection_and_refreshes_after_fencing() {
         })]), applications: BTreeMap::from([("registered:probe".into(), "observer".into())]),
     };
     config.core_config_state = sophia_config::CoreConfigState::from_snapshot(snapshot);
-    fixture.wm.start_inspection(config, 31, false);
+    fixture.wm.start_inspection(config, 31, None);
     assert!(config.inspection_socket.is_none(), "observer recipe must not create a host inspection endpoint");
     let inspection = fixture.wm.public.as_ref().unwrap().inspection.as_ref().unwrap();
     assert!(inspection.service.socket_path().is_none());

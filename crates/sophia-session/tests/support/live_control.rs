@@ -80,8 +80,6 @@ fn owner_run(delegated: bool) {
         (!delegated).then(|| config.control_transport.bind(root).unwrap()),
     );
     if delegated {
-        wm.start_inspection(&mut config, 1, true);
-        assert!(config.inspection_socket.is_none());
         scripting.operator = Some(
             crate::operator::AuthenticatedSeat::new(
                 crate::operator::Desktop::Disposable,
@@ -89,6 +87,8 @@ fn owner_run(delegated: bool) {
             )
             .unwrap(),
         );
+        wm.start_inspection(&mut config, 1, scripting.operator.as_ref());
+        assert!(config.inspection_socket.is_none());
         seed_windows(&mut layout);
     }
     let deadline = Instant::now() + Duration::from_secs(5);

@@ -10,22 +10,29 @@ mod agent_watch;
 #[test]
 fn disposable_watch_flushes_resynchronizes_and_stops_at_a_fence() {
     use agent_watch::{Update, View, deadline};
-    use std::os::unix::net::UnixStream;
+    use sophia_runtime::{OperatorIdentity, OperatorPrincipal, OperatorProfile};
 
     let mut fixture = ReloadFixture::new();
     install(&mut fixture);
     let public = fixture.wm.public.as_mut().unwrap();
+    public.inspection.as_mut().unwrap().disposable = true;
     flush_observation(public);
     let (mut witness, root) = attach(public);
     let first = snapshot(&mut witness, &root);
-    let path = public
-        .inspection
-        .as_ref()
-        .unwrap()
-        .service
-        .socket_path()
-        .unwrap();
-    let mut view = View::open(UnixStream::connect(path).unwrap(), first.generation).unwrap();
+    // The host sees the ordinary scene even when a trial publication exists.
+    assert!(matches!(
+        witness.walk(&root, &[b"trial-snapshot"]),
+        Err(sophia_9p_client::client::ClientError::Remote(sophia_9p_client::records::Errno::ENOENT))
+    ));
+    let id = OperatorIdentity {
+        principal: OperatorPrincipal::ConfinedAgent(std::num::NonZeroU64::MIN),
+        generation: std::num::NonZeroU64::MIN,
+        profile: OperatorProfile::Isolated,
+    };
+    let (_lease, stream) = public.inspection.as_ref().unwrap().service
+        .operator_source().unwrap().issue(id, Instant::now() + Duration::from_secs(10), None).unwrap();
+    let mut view = View::open(stream, first.generation).unwrap();
+    assert_eq!(view.snapshot(deadline()).unwrap(), first);
     let mut caller = None;
     assert!(view.wait(&mut caller, deadline()).is_none());
     let start = view.inspect(&mut caller, deadline()).unwrap();
@@ -45,7 +52,7 @@ fn disposable_watch_flushes_resynchronizes_and_stops_at_a_fence() {
         let Some(Update::Changed(next)) = view.wait(watch, deadline()) else {
             panic!("missing independent change");
         };
-        assert_eq!(next.sequence, start.sequence + 1);
+        assert_eq!(next.record.sequence, start.record.sequence + 1);
     }
     view.close(&mut internal).unwrap();
     for _ in 0..=INSPECTION_MAX_EVENTS {
@@ -55,15 +62,15 @@ fn disposable_watch_flushes_resynchronizes_and_stops_at_a_fence() {
     let Some(Update::Gap(after)) = view.wait(&mut caller, deadline()) else {
         panic!("retention gap was hidden");
     };
-    assert_eq!(after, snapshot(&mut witness, &root));
+    assert_eq!(after.record, snapshot(&mut witness, &root));
     public.note_inspection_event(Some(InspectionEvent::ProjectionCommitted));
     flush_observation(public);
     assert!(
-        matches!(view.wait(&mut caller, deadline()), Some(Update::Changed(next)) if next.sequence == after.sequence + 1)
+        matches!(view.wait(&mut caller, deadline()), Some(Update::Changed(next)) if next.record.sequence == after.record.sequence + 1)
     );
     // Loss wakes the reader before the next coherent publication exists.
     let publisher = public.inspection.as_ref().unwrap().service.publisher();
-    let mut invalid = after.snapshot.clone();
+    let mut invalid = after.record.snapshot.clone();
     invalid.surfaces.push(InspectionSurface {
         id: InspectionSurfaceId {
             index: 0,
@@ -88,7 +95,7 @@ fn disposable_watch_flushes_resynchronizes_and_stops_at_a_fence() {
         public.note_inspection_event(Some(InspectionEvent::ProjectionCommitted));
         flush_observation(public);
         assert!(
-            matches!(waiting.join().unwrap(), Some(Update::Gap(next)) if next.loss_generation > after.loss_generation)
+            matches!(waiting.join().unwrap(), Some(Update::Gap(next)) if next.record.loss_generation > after.record.loss_generation)
         );
     });
     public
@@ -145,6 +152,7 @@ fn install(fixture: &mut ReloadFixture) {
     service.fence(1, None).unwrap();
     fixture.wm.public.as_mut().unwrap().inspection = Some(LivePolicyInspection {
         publisher: service.publisher(),
+        disposable: false,
         service,
         session_generation: 91,
         epoch: 1,

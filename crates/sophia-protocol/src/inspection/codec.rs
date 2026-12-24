@@ -238,3 +238,77 @@ pub fn decode_inspection_status(bytes: &[u8]) -> Result<InspectionStatus, Inspec
     }
     Ok(value)
 }
+
+/// Private disposable trial only. Membership is ordered and names only
+/// surfaces from this publication. No group token or action is exported.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InspectionTabGroup {
+    #[serde(with = "decimal")]
+    pub output: u64,
+    pub geometry: InspectionRect,
+    pub focused: bool,
+    pub selected: Option<InspectionSurfaceId>,
+    #[serde(deserialize_with = "tab_members")]
+    pub members: Vec<InspectionSurfaceId>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrialSnapshot {
+    #[serde(flatten)]
+    pub record: InspectionSnapshotRecord,
+    #[serde(deserialize_with = "tab_groups")]
+    pub tab_groups: Vec<InspectionTabGroup>,
+}
+
+fn tab_members<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<InspectionSurfaceId>, D::Error> {
+    bounded::<D, _, { crate::POLICY_MAX_TAB_MEMBERS }>(d)
+}
+
+fn tab_groups<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<InspectionTabGroup>, D::Error> {
+    bounded::<D, _, { crate::POLICY_MAX_TAB_GROUPS }>(d)
+}
+
+impl TrialSnapshot {
+    fn validate(&self) -> Result<(), InspectionRecordError> {
+        let record = &self.record;
+        schema(record.schema)?;
+        identity(record.generation, record.sequence)?;
+        let scene = &record.snapshot;
+        validate_inspection_snapshot(scene)?;
+        if self.tab_groups.len() > crate::POLICY_MAX_TAB_GROUPS {
+            return Err(InspectionRecordError::Bounds);
+        }
+        let known: BTreeSet<_> = scene.surfaces.iter().map(|s| s.id).collect();
+        let mut seen = BTreeSet::new();
+        for group in &self.tab_groups {
+            if scene.state != InspectionState::Ready
+                || !scene.outputs.iter().any(|o| o.id == group.output)
+                || group
+                    .selected
+                    .is_some_and(|id| !group.members.contains(&id))
+                || group
+                    .members
+                    .iter()
+                    .any(|id| !known.contains(id) || !seen.insert(*id))
+            {
+                return Err(InspectionRecordError::Identity);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>, InspectionRecordError> {
+        self.validate()?;
+        encode(self)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, InspectionRecordError> {
+        let value: Self = decode(bytes)?;
+        value.validate()?;
+        Ok(value)
+    }
+}

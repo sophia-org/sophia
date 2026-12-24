@@ -432,6 +432,17 @@ includes the independent X11 focus history and request count. Require
 `stopped=true` and exit status zero. An error after a commit cannot
 undo the action.
 
+A disposable WM session reads `trial-snapshot` through its inspection
+grant. Its `inspect` and `wait` replies put `tab_groups` beside the
+record's `sequence` and `snapshot`. Each group names the output,
+geometry, focus flag, ordered member surface identities and a selected
+member or null. An empty array means the WM published no groups.
+A parked window alone does not establish membership. The trial omits
+group tokens, action identities and titles. The scene and groups share
+one snapshot pin, sequence, loss fence and 1 MiB limit. The ordinary
+`snapshot` file is unchanged. Host, authenticated observer and personal
+operator views do not export `trial-snapshot`.
+
 In a WM session, a definitive refusal returns `committed=false` and the
 admin `outcome` name. It omits `focus_changed`. The caller can inspect
 again within the same grant. A missing or indeterminate result ends

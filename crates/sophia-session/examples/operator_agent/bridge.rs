@@ -295,12 +295,11 @@ pub(super) fn session(
             }
             _ if i == 8 => return Err(invalid()),
             1 => command(&mut client, grant, None),
-            2 => encode_inspection_snapshot(
-                &view
-                    .inspect(&mut caller, watch::deadline())
-                    .ok_or_else(invalid)?,
-            )
-            .ok(),
+            2 => view
+                .inspect(&mut caller, watch::deadline())
+                .ok_or_else(invalid)?
+                .encode()
+                .ok(),
             12 => serde_json::to_vec(
                 &view
                     .wait(&mut caller, watch::deadline())
@@ -319,7 +318,7 @@ pub(super) fn session(
                 while reply == b"committed" && Instant::now() < end {
                     match view.wait(&mut witness, end).ok_or_else(invalid)? {
                         watch::Update::Changed(after) => {
-                            if switched_focus(&before.snapshot, &after.snapshot) {
+                            if switched_focus(&before.record.snapshot, &after.record.snapshot) {
                                 reply = b"switched".to_vec();
                                 break;
                             }

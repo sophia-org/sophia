@@ -22,6 +22,7 @@ pub(super) enum Node {
     Api,
     Status,
     Snapshot,
+    TrialSnapshot,
     Events,
     OutputStatus,
     #[cfg(all(
@@ -101,11 +102,7 @@ impl InspectionExport {
         if !shared.valid(generation) {
             return Err(InspectionError::Fenced);
         }
-        let base_qid = shared.qids(if cfg!(feature = "observer-transport") {
-            7
-        } else {
-            6
-        })?;
+        let base_qid = shared.qids(8)?;
         Ok(Self {
             shared,
             admission,
@@ -148,6 +145,10 @@ impl InspectionExport {
             .cloned()
             .ok_or(Errno::EAGAIN)
     }
+    fn trial_available(&self) -> bool {
+        matches!(self.admission, Admission::Operator(_))
+            && self.current().is_ok_and(|s| s.trial.is_some())
+    }
     fn qid(&self, node: Node) -> u64 {
         self.base_qid
             + match node {
@@ -155,6 +156,7 @@ impl InspectionExport {
                 Node::Api => 1,
                 Node::Status => 2,
                 Node::Snapshot => 3,
+                Node::TrialSnapshot => 7,
                 Node::Events => 4,
                 Node::OutputStatus => 5,
                 #[cfg(all(
@@ -271,6 +273,7 @@ impl Export for InspectionExport {
             WalkName::Child(b"api") => Ok(Node::Api),
             WalkName::Child(b"status") => Ok(Node::Status),
             WalkName::Child(b"snapshot") => Ok(Node::Snapshot),
+            WalkName::Child(b"trial-snapshot") if self.trial_available() => Ok(Node::TrialSnapshot),
             WalkName::Child(b"events") => Ok(Node::Events),
             WalkName::Child(b"output-status") => Ok(Node::OutputStatus),
             #[cfg(all(
@@ -292,6 +295,10 @@ impl Export for InspectionExport {
     fn describe(&self, node: &Node, handle: Option<&Handle>) -> Entry {
         let (qid_path, size) = match handle {
             Some(Handle::Bytes { qid, bytes }) => (*qid, bytes.len() as u64),
+            Some(Handle::Snapshot(s)) if *node == Node::TrialSnapshot => (
+                s.qid + 1,
+                s.trial.as_ref().expect("pinned trial").bytes.len() as u64,
+            ),
             Some(Handle::Snapshot(s)) => (s.qid, s.bytes.len() as u64),
             #[cfg(all(
                 feature = "observer-transport",
@@ -349,11 +356,17 @@ impl Export for InspectionExport {
                 let qid = self.shared.qids(1).map_err(|_| Errno::ENOSPC)?;
                 Ok(Handle::Bytes { qid, bytes })
             }
-            Node::Snapshot => {
+            Node::Snapshot | Node::TrialSnapshot => {
                 if self.pinned {
                     return Err(Errno(16));
                 }
                 let snapshot = self.current()?;
+                if *node == Node::TrialSnapshot
+                    && (!matches!(self.admission, Admission::Operator(_))
+                        || snapshot.trial.is_none())
+                {
+                    return Err(Errno::ENOENT);
+                }
                 self.coherent = Some((
                     snapshot.record.loss_generation,
                     snapshot.record.event_offset,
@@ -412,7 +425,11 @@ impl Export for InspectionExport {
                 if snapshot.record.loss_generation != loss {
                     return Err(Errno::ESTALE);
                 }
-                &snapshot.bytes
+                if *node == Node::TrialSnapshot {
+                    &snapshot.trial.as_ref().ok_or(Errno::ESTALE)?.bytes
+                } else {
+                    &snapshot.bytes
+                }
             }
             Handle::Events {
                 loss: observed,
@@ -458,7 +475,6 @@ impl Export for InspectionExport {
                 return Ok(ReadOutcome::Ready(bytes));
             }
         };
-        let _ = node;
         let offset = usize::try_from(offset)
             .unwrap_or(usize::MAX)
             .min(bytes.len());
@@ -478,13 +494,15 @@ impl Export for InspectionExport {
         if *directory != Node::Root || !matches!(handle, Handle::Directory) {
             return Err(Errno::ENOTDIR);
         }
-        let children: [(&[u8], Node); 5] = [
+        let children: [(&[u8], Node); 6] = [
             (b"api", Node::Api),
             (b"status", Node::Status),
             (b"snapshot", Node::Snapshot),
             (b"events", Node::Events),
             (b"output-status", Node::OutputStatus),
+            (b"trial-snapshot", Node::TrialSnapshot),
         ];
+        let children = &children[..5 + usize::from(self.trial_available())];
         let start = usize::try_from(cookie).map_err(|_| Errno::EINVAL)?;
         if start > children.len() {
             return Err(Errno::EINVAL);

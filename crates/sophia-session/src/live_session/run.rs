@@ -349,7 +349,7 @@ fn run_session(
     // tool names, and reaches this through the link made above.
     let server_path = bound_socket_path.clone();
     if let Some(wm) = wm_session.as_mut() {
-        wm.start_inspection(&mut config, session_generation, scripting.operator.is_some());
+        wm.start_inspection(&mut config, session_generation, scripting.operator.as_ref());
     }
     let xtest_namespace = *x_namespaces.get(&xtest_listener)
         .ok_or("XTEST group lost its namespace")?;

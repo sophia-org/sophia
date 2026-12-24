@@ -224,3 +224,44 @@ fn sanitizer_preserves_unknown_capabilities_and_sorts_only_safe_rows() {
     );
     assert_eq!(sanitized.selected_capabilities, u64::MAX);
 }
+
+#[test]
+fn trial_tabs_are_confined_to_one_publication_and_leave_host_v1_strict() {
+    let record = snapshot();
+    let output = &record.snapshot.outputs[0];
+    let id = output.focus.unwrap();
+    let group = InspectionTabGroup {
+        output: output.id,
+        geometry: output.geometry,
+        focused: true,
+        selected: Some(id),
+        members: vec![id],
+    };
+    let mut trial = TrialSnapshot {
+        record,
+        tab_groups: vec![group.clone()],
+    };
+    let bytes = trial.encode().unwrap();
+    assert_eq!(TrialSnapshot::decode(&bytes).unwrap(), trial);
+    assert!(decode_inspection_snapshot(&bytes).is_err());
+    for pointer in ["", "/tab_groups/0", "/snapshot"] {
+        let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        value.pointer_mut(pointer).unwrap()["token"] = 17.into();
+        assert!(TrialSnapshot::decode(&serde_json::to_vec(&value).unwrap()).is_err());
+    }
+    trial.tab_groups.push(group);
+    assert!(trial.encode().is_err());
+    trial.tab_groups.pop();
+    trial.tab_groups[0].members.clear();
+    assert!(trial.encode().is_err());
+    trial.tab_groups[0].selected = None;
+    assert!(trial.encode().is_ok());
+    trial.tab_groups[0].members.push(InspectionSurfaceId {
+        generation: 10,
+        ..id
+    });
+    assert!(trial.encode().is_err());
+    trial.tab_groups[0].members.clear();
+    trial.tab_groups[0].output = 2;
+    assert!(trial.encode().is_err());
+}

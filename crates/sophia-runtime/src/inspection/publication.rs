@@ -38,6 +38,12 @@ pub(super) struct Snapshot {
     pub qid: u64,
     pub bytes: Arc<[u8]>,
     pub record: InspectionSnapshotRecord,
+    pub trial: Option<TrialView>,
+}
+
+pub(super) struct TrialView {
+    groups: Vec<InspectionTabGroup>,
+    pub bytes: Vec<u8>,
 }
 pub(super) struct Event {
     pub offset: u64,
@@ -183,7 +189,17 @@ impl InspectionPublisher {
         snapshot: InspectionSnapshot,
         event: Option<InspectionEvent>,
     ) -> Result<PublishOutcome, InspectionError> {
-        let result = self.publish_inner(snapshot, event);
+        self.publish_with_tabs(snapshot, event, None)
+    }
+
+    /// Only a disposable seat supplies the optional operator view.
+    pub fn publish_with_tabs(
+        &self,
+        snapshot: InspectionSnapshot,
+        event: Option<InspectionEvent>,
+        groups: Option<Vec<InspectionTabGroup>>,
+    ) -> Result<PublishOutcome, InspectionError> {
+        let result = self.publish_inner(snapshot, event, groups);
         if matches!(
             result,
             Err(InspectionError::Record(_)
@@ -201,6 +217,7 @@ impl InspectionPublisher {
         &self,
         snapshot: InspectionSnapshot,
         event: Option<InspectionEvent>,
+        groups: Option<Vec<InspectionTabGroup>>,
     ) -> Result<PublishOutcome, InspectionError> {
         let generation = self.shared.generation.load(Ordering::SeqCst);
         if self.shared.stopped.load(Ordering::SeqCst) {
@@ -233,6 +250,7 @@ impl InspectionPublisher {
                 old.record.generation == generation
                     && old.record.loss_generation == loss_generation
                     && old.record.snapshot == snapshot
+                    && old.trial.as_ref().map(|t| &t.groups) == groups.as_ref()
             })
         {
             if !self.shared.valid(generation) {
@@ -274,7 +292,19 @@ impl InspectionPublisher {
             snapshot,
         };
         let bytes = encode_inspection_snapshot(&record)?;
-        let qid = self.shared.qids(1)?;
+        let trial = if let Some(tab_groups) = groups {
+            let view = TrialSnapshot {
+                record: record.clone(),
+                tab_groups,
+            };
+            Some(TrialView {
+                bytes: view.encode()?,
+                groups: view.tab_groups,
+            })
+        } else {
+            None
+        };
+        let qid = self.shared.qids(1 + u64::from(trial.is_some()))?;
         let mut store = old.as_ref().clone();
         if store.snapshot.as_ref().is_some_and(|s| {
             s.record.generation != generation || s.record.loss_generation != loss_generation
@@ -302,6 +332,7 @@ impl InspectionPublisher {
             qid,
             bytes: bytes.into(),
             record,
+            trial,
         }));
         let outcome = self.handoff(&old, Arc::new(store), generation, loss_generation)?;
         if matches!(outcome, PublishOutcome::Published { .. }) {
