@@ -467,7 +467,15 @@ fn wait_for_two_xterm_change(
         ensure_xterm_two_client_alive(first, "first")?;
         ensure_xterm_two_client_alive(second, "second")?;
     }
-    Err("timed out waiting for targeted xterm input to change CPU pixels".into())
+    Err(format!(
+        "timed out waiting for targeted xterm input to change CPU pixels: clients={} routes={} buffers={} generation={} previous={}",
+        state.clients.len(),
+        state.routes.len(),
+        state.buffers.len(),
+        state.buffers.values().map(|b| b.generation).max().unwrap_or(0),
+        previous.0,
+    )
+    .into())
 }
 
 fn ensure_xterm_two_client_alive(
@@ -637,7 +645,15 @@ fn wait_for_xterm_cpu_state(
             return Err(format!("xterm input client exited before pixel proof: {status}").into());
         }
     }
-    Err("timed out waiting for xterm input to change CPU pixels".into())
+    Err(format!(
+        "timed out waiting for xterm input to change CPU pixels: route={} buffers={} generation={} previous={:?} saw_pixels={}",
+        route.is_some(),
+        latest.len(),
+        latest.values().map(|b| b.generation).max().unwrap_or(0),
+        previous.map(|(generation, _)| generation),
+        candidate.is_some(),
+    )
+    .into())
 }
 
 pub(crate) fn x11_keycode_for_ascii(byte: u8) -> Option<u8> {

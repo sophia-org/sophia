@@ -342,3 +342,6 @@ include!("x_authority/xterm.rs");
 include!("x_authority/external_probe.rs");
 include!("x_authority/runtime_proofs.rs");
 include!("x_authority/wire_helpers.rs");
+
+#[path = "../../tests/support/xterm_wait.rs"]
+mod xterm_wait;
