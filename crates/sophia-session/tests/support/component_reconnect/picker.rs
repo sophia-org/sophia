@@ -3,6 +3,9 @@
 use super::*;
 use crate::live_session::{PreparedSessionProfile, SessionApplicationSpec};
 
+#[path = "picker_deferral.rs"]
+mod deferral;
+
 const CHILD: &str = "SOPHIA_TEST_PICKER_RECORDS";
 
 /// Run `scenario` in a child, whose output owner is process-wide, and return
@@ -195,8 +198,8 @@ fn open(h: &mut Harness, key: ComponentConnectionKey, peer: &mut ShellConnection
     }
 }
 
-/// Put this picker's pixels on the simulated screen without another visit.
-fn show(
+/// Give this picker an allocation and one uploaded image, not yet shown.
+fn draw(
     h: &mut Harness,
     key: ComponentConnectionKey,
     peer: &mut ShellConnection,
@@ -235,7 +238,17 @@ fn show(
         assert!(Instant::now() < deadline, "native allocation not granted");
         std::thread::yield_now();
     }
-    let lease = wire::upload(&mut wire::Component(&mut h.owner, key), peer);
+    wire::upload(&mut wire::Component(&mut h.owner, key), peer)
+}
+
+/// Put this picker's pixels on the simulated screen without another visit.
+fn show(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    opening: u64,
+) -> ContentResourceLease {
+    let lease = draw(h, key, peer, opening);
     h.backend
         .admit(
             neighbor_frame(lease.clone()),

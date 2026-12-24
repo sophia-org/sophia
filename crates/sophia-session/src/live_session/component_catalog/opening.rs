@@ -17,12 +17,18 @@ pub(super) struct OpenRequest {
     since: Instant,
     /// The connected picker holding the request, and its opening there.
     opening: Option<(ContentGrant, u64)>,
+    /// The picker has been told. Until then the opening is only reserved: a
+    /// pending close or a full queue can hold it, so it can still be withdrawn.
     sent: bool,
     /// Set by the one retry, and by any loss of the active desktop.
     retry_spent: bool,
 }
 
 impl OpenRequest {
+    fn expired_unsent(&self) -> bool {
+        !self.sent && self.since.elapsed() >= OPEN_DEADLINE
+    }
+
     /// Only the action is recorded, never a key, query or application.
     fn record(&self, status: &str) {
         crate::session_println!(
@@ -118,11 +124,7 @@ impl ComponentCatalog {
             {
                 "open_presented"
             }
-            Some(request)
-                if request.opening.is_none() && request.since.elapsed() >= OPEN_DEADLINE =>
-            {
-                "open_expired"
-            }
+            Some(request) if request.expired_unsent() => "open_expired",
             Some(_) => {
                 self.limit_open_request(presentation);
                 return;
@@ -142,26 +144,30 @@ impl ComponentCatalog {
         let withdrawn = match presentation {
             ComponentPresentation::Active => return,
             ComponentPresentation::Unavailable => true,
-            ComponentPresentation::Covered => request.opening.is_none(),
+            ComponentPresentation::Covered => !request.sent,
             // Fresh requests wait out a hotplug, as they did before.
-            ComponentPresentation::Draining => request.opening.is_none() && request.retry_spent,
+            ComponentPresentation::Draining => !request.sent && request.retry_spent,
         };
-        request.retry_spent |= request.opening.is_some();
+        request.retry_spent |= request.sent;
         if withdrawn {
             self.cancel_open_request("unavailable");
         }
     }
 
     /// Hand the request to this picker once, and notice one it closed unseen.
+    /// An opening the picker still holds for a request that has since ended
+    /// is withdrawn here, before anything on this visit can publish it.
     fn offer_open(
         &mut self,
         content: &mut NativeLauncherContentService,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let held = self.open_request.as_ref().and_then(|r| r.opening);
+        content.withdraw_unsent_except(held);
         let Some(request) = self.open_request.as_mut() else {
             return Ok(());
         };
-        if let Some((_, opening)) = request.opening {
-            if !content.holds_opening(opening) {
+        if let Some((grant, opening)) = request.opening {
+            if grant == content.grant() && !content.holds_opening(opening) {
                 self.cancel_open_request("closed");
             }
             return Ok(());
@@ -231,6 +237,16 @@ impl ComponentCatalog {
             return Err(error);
         }
         *stage = "open_request";
+        // Earlier steps of this visit take time. Look again before publishing.
+        if self
+            .open_request
+            .as_ref()
+            .is_some_and(OpenRequest::expired_unsent)
+            && let Some(request) = self.open_request.take()
+        {
+            request.record("open_expired");
+            content.withdraw_unsent_except(None);
+        }
         if content.service_open_request(transport, publication, outputs, &mut transaction)?
             && let Some(request) = self.open_request.as_mut()
         {

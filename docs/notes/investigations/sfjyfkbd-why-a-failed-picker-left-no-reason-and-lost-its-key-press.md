@@ -61,7 +61,17 @@ The retry has these limits:
 - None after a lock, output drain or pause, even if the desktop returns.
 - None when the request named an output that is not published. A new picker
   would fail the same way.
+- None after a second loss, even if that picker was never told to open.
 - Typed input is never repeated. Focus follows presentation, so none exists.
+
+An opening is only reserved until the picker has been told. A full queue or an
+unfinished close can hold it there. The first version of this change treated a
+reserved opening as sent, so it could arrive after the deadline or after a
+lock. Review found this. A reserved opening now ends at the deadline, at a lock,
+or at an output drain if it was already retried. A fresh one may wait out a
+drain within its deadline. Ending it also withdraws the copy the picker service
+holds, matched by grant and opening. The deadline is checked again immediately
+before publication.
 
 No protocol, grant, focus, lock or permission check changed.
 
@@ -83,6 +93,20 @@ Nine of the ten first-run failures came from running the test program outside
 missed a wall-clock deadline while another workspace gate was running. It is
 unrelated to this change. The full `cargo xtask check` was not run.
 
+The reserved-opening correction has seven more tests. They fill the real
+transport queue, or leave a real close unfinished, then end the request and let
+the picker catch up. They check that nothing arrives later, that each request
+has one outcome, and that the next request works.
+
+| Check of the correction | Result |
+| --- | --- |
+| All 21 picker tests, 40 repeats | Passed each time |
+| Same tests with the earlier code | 5 failed. Four reported "an ended request reached the picker" |
+| Without withdrawing the held copy | 5 failed |
+| Without the check before publication | Its one test failed |
+| All `sophia-session` and `sophia-cli` suites, all features | 2205 passed, none failed |
+| Workspace clippy, format and layout | Passed |
+
 The retry tests failed before the retry existed. Disabling the `notable.log`
 copy and inverting the presented check each failed the matching tests.
 
@@ -97,8 +121,8 @@ Remaining limits:
 
 - Only the `open_request` and `input` stages have a failure test. The other
   stage names are checked by reading the code and by the reduction test.
-- A request already handed to a picker before a lock can still appear after
-  unlock, as before this change.
+- A picker already told to open before a lock can still appear after unlock, as
+  before this change. An opening that was only reserved cannot.
 - `poll_failed` and `image_drain_failed` can repeat on every pass, so they stay
   out of `notable.log`.
 - A picker's own output still goes to `/dev/null`, because it could contain
