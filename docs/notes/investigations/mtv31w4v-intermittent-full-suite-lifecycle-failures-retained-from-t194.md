@@ -30,6 +30,41 @@ recurs, name the blocked test and give its wait a deadline that fails the
 test. Keep the bounded wire reader. An existing `MappingNotify` timeout
 under load is a different observation.
 
+### Prepared runner on 2026-12-24
+
+The Bean workspace check of `cd4f080ae` failed in
+`a_prepared_runner_owns_state_before_exposing_its_real_producer`.
+One press was taken but the first turn reported one start instead of
+three. Bean retained `~/.local/state/sophia/integrated-cd4f080ae.qwCEljt1/full.log`
+(SHA-256 prefix `6f18d3bb89dc`). It did not record elapsed time for
+that turn.
+
+The runner stops a turn on overrun. The service budget allows 2 ms
+of charged work in a 16 ms interval. Descheduling inside a step counts
+against the allowance. Rolling into a new interval also resets usage.
+Neither event is a failure to account for a press.
+
+On the same source, a temporary 4 ms delay before execution accounting
+finished reproduced one start, zero terminal steps and 2.506 ms overrun.
+With the same delay and the fixture change, the turn charged 4.835 ms
+and reported three starts, two terminal steps and one enqueue. These
+isolated controls demonstrate a sufficient cause. The original delay
+cannot be reconstructed. Bean retains both patches and results under
+`~/.local/state/sophia/runner-charge.tqsl0VMR`.
+
+The [fixture](../../../crates/sophia-x-authority/src/x11_socket/tests/private_runner.rs)
+checks the planned budget before giving this accounting test a single
+window that cannot expire during the turn. The start limits, cleanup
+reservation, exact counts, recipient and idle next turn remain checked.
+The production budget, watchdog and separate exhaustion test are unchanged.
+
+The unmodified fixture also passed in the full Crunch check of
+`a73535021`. On Bean the test-only change `904169073` passed the
+X authority library with all features (1,404 passed, one ignored),
+the input authority suite, formatting and layout. See
+`~/.local/state/sophia/runner-fixture-904169073.zCebt9Hz` on Bean.
+That was a focused check. The other five patterns remain open.
+
 ## t194 history moved from the task queue (2026-10-13)
 
 Retained verbatim from the task description; dates and remaining-work claims

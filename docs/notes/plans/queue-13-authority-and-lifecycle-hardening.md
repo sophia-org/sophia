@@ -88,3 +88,6 @@ and final recipient for each routed pointer event. Verify both injected
 and physical routing paths. Use only positions and routing identifiers,
 with no window content or typed text. Keep the detail out of retained
 evidence and normal logs. Check the quiet and verbose modes separately.
+
+The [route logging checks](../investigations/4m65c17q-primary-selection-does-not-reach-another-client-from-xterm.md#pointer-routing-under-verbose-logging-on-2026-12-24)
+cover both routes and the console filter when `RUST_LOG=debug` is set.

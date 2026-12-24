@@ -320,6 +320,37 @@ against, a synthetic drag and paste work. Only the physical drag itself is
 left, and it is the operator's to try: a text drag that ends inside xterm's
 text area, and one that runs off the window's edge.
 
+## Pointer routing under verbose logging on 2026-12-24
+
+For [t157](../plans/queue-13-authority-and-lifecycle-hardening.md#t157),
+`2c9bb2dd9` integrated the route diagnostics. Session reports the seat
+routing decision or XTEST hit and fallback. The X authority reports
+the admitted pointer route and the client bound to its delivery ID.
+Binding does not prove that the application read the event. Key
+deliveries do not produce these records.
+
+A CLI subprocess with `RUST_LOG=debug` printed the route probe without
+`--verbose`. An initial global filter broke the unrelated debug check.
+`cd4f080ae` restricts the pointer target at the console. The same probe
+stays quiet without the flag while ordinary debug output still works.
+The evidence reducer drops all four messages.
+
+Isolated tests covered a hit and miss through the seat path, XTEST hit
+and fallback, and a pointer and key through the delivery ledger. The
+seat fixture uses synthetic motion. No hardware, grab or pending-press
+claim follows. The earlier `bb7d1157b` failed layout and omitted its
+lockfile update. `3c4fbc421` corrected both before integration.
+
+
+The offline workspace check on Bean passed at `2c9bb2dd9`. The next
+check on Bean at `cd4f080ae` failed in the
+[prepared runner test](mtv31w4v-intermittent-full-suite-lifecycle-failures-retained-from-t194.md#prepared-runner-on-2026-12-24).
+The integrated t121 and t157 check on Crunch at `a73535021` passed
+formatting and `cargo xtask check` with 895 successful test result
+lines. The signed bundle `~/.local/state/t331/t121-t157.mdrwO7Xs`
+has manifest prefix `c999ebc14a31`. Network and host devices were
+hidden. Device pixel equivalence was outside this check.
+
 ## Connections
 
 - [A kitty window waits out a four-second layout budget before it opens](cnbxdj48-a-kitty-window-waits-out-a-four-second-layout-budget-before-it-opens.md) --

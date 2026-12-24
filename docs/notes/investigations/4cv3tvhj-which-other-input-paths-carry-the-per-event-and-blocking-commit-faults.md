@@ -50,9 +50,7 @@ them means *summing* within a frame, which is a different operation with its
 own semantics -- discrete notches versus continuous motion, and `v120`
 fractions that clients accumulate themselves.
 
-Unmeasured. No run here has driven a high-rate scroll device the way the
-synthetic shake drives motion, so whether this costs anything is unknown
-rather than answered. Tracked as t121.
+The [December comparison](#t121) measures axis delivery separately from motion.
 
 ### Touch and tablet: not routed at all
 
@@ -85,13 +83,55 @@ the only one that cost frames.
 ## Finding and resolution
 
 **Answered.** The keyboard is not exposed. The blocking-commit fault has no
-sibling: every other blocking commit is a modeset or a probe. Scroll carries
-the per-event shape at roughly a tenth the rate and cannot take the same
-repair, because axis packets are deltas that would have to be summed rather
-than superseded -- unmeasured, and worth measuring before changing (t121).
+sibling: every other blocking commit is a modeset or a probe. Scroll deltas keep their original order
+after the [guest comparison](#t121).
 Touch is not routed at all, which is a capability gap rather than a
 performance one (t122), and should be built with frame-boundary coalescing
 rather than acquiring it later.
+
+## t121
+
+**Keep individual scroll deltas.** The measured wheel rate reached
+Session without a backlog of expired input waits. Combining notches
+could erase direction changes. This trial gives no reason to change
+that behavior.
+
+One normal-mode guest on Crunch ran Hagia with i3 and one xterm on
+2026-12-24. The pointer stayed over the terminal. After idle, QMP sent
+alternating relative motion and then alternating wheel notches, 3,750
+commands in about 30 seconds per active phase. The guest had a seat
+and a 13.33 ms frame interval. Six periodic samples bracketed about
+25 seconds within each phase.
+
+| Phase | Routed events | Input waits selected | Input waits expired | Owner CPU, one core |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 0 | 0 | 0 | 0.23% |
+| Motion | 1,557 | 20,453 | 18,893 | 3.24% |
+| Wheel | 3,127 | 0 | 0 | 1.34% |
+
+Each five-second wheel interval counted 625 or 626 axis events. Motion
+had 311 to 313 routed events per interval. The totals count routes
+accepted by Session. They do not confirm delivery to the application.
+Input receipt waits are separate. None expired. No cadence repaints
+were counted in these windows, so the comparison cannot establish frame
+cost, physical device performance or a cost per wake.
+
+The signed bundle `~/.local/state/t331/t121-guest.erS1hkVo` on Crunch
+has manifest prefix `bc2924463f26`. Its analysis reproduced byte for
+byte. One predeclared boot completed with clean teardown. The plan
+names `cc3cb12f7`, which added the sender to the actual Session build
+`7962a29e9`. A development image failure, a missed readiness marker
+and a successful rehearsal are separate. The original sender skipped
+the lateness check after sleeping. Disregard its zero lateness claim.
+The counts and elapsed times still give about 125 Hz on average.
+`5e6b3868e` fixes timing for future runs and includes three clock
+tests. The guest was not repeated.
+
+
+The integrated workspace check of `a73535021` passed on Crunch.
+The [t157 record](4m65c17q-primary-selection-does-not-reach-another-client-from-xterm.md#pointer-routing-under-verbose-logging-on-2026-12-24)
+identifies the shared gate and its limits. [t389](#t389) owns the
+excess motion waits.
 
 ## t389
 
@@ -125,9 +165,7 @@ keep the current wait and record the limiting case.
 
 ## Validation and remaining work
 
-- [ ] Measure scroll under a high-rate device the way the shake measures
-      motion, before deciding whether summing axis deltas per frame is worth
-      its semantic cost (t121).
+- [x] Measure wheel delivery and decide whether to sum axis deltas (t121).
 - [ ] Route one touch contact as the pointer. Keep the last motion per
   contact at each frame boundary. Check release, cancellation and device
   removal without transferring a press to another contact (t122).
