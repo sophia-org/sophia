@@ -1178,3 +1178,18 @@ fn preview_recovery_failures_keep_compiler_owned_codes_without_image_text() {
     let private = std::io::Error::other("preview recovery /private/client-title");
     assert_eq!(failure_code(&private), "unclassified");
 }
+
+/// The `--verbose` pointer route lines are for the terminal. Retained evidence
+/// must keep none of it.
+#[test]
+fn verbose_pointer_route_lines_leave_nothing_in_retained_evidence() {
+    for record in [
+        "verbose_pointer_route origin=physical serial=9 choice=hit outcome=Routed global=40.0,30.0 surface=11 local=4.0,3.0",
+        "verbose_pointer_route origin=synthetic choice=miss_planned_fallback global=250.0,10.0 surface=201 local=7.0,8.0",
+        "verbose_x11_pointer_route status=admitted delivery=1 origin=Physical surface=11 global=40.0,30.0 local=4.0,3.0",
+        "verbose_x11_input_recipient delivery=1 client=7 revoked=false",
+    ] {
+        // Not a `sophia_` record, so the filter refuses the whole line.
+        assert_eq!(reduced_record(record), None);
+    }
+}

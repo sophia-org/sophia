@@ -261,6 +261,15 @@ impl InputRecovery {
                 routing_finished: false,
             },
         );
+        // Debug level, so only under --verbose. Not named `sophia_`, so the
+        // retained-evidence filter refuses the line.
+        if matches!(route.request.kind, InputEventKind::PointerMotion | InputEventKind::PointerButton { .. } | InputEventKind::PointerAxis { .. }) {
+            let (g, l) = (route.request.global_position, route.request.local_position);
+            tracing::debug!(
+                "verbose_x11_pointer_route status=admitted delivery={} origin={:?} surface={} global={:.1},{:.1} local={:.1},{:.1}",
+                delivery.raw(), route.origin, route.request.target_surface.index(), g.x, g.y, l.x, l.y,
+            );
+        }
         Ok(Some(PrivateAcceptedInputCompletion {
             delivery,
             cell: completion,
@@ -610,6 +619,7 @@ impl InputRecovery {
             return Ok(false);
         }
         entry.ticket.client = Some(client);
+        tracing::debug!("verbose_x11_input_recipient delivery={} client={} revoked={revoked}", entry.ticket.delivery.raw(), client.raw());
         if revoked {
             self.terminal_locked(
                 &mut state,
