@@ -52,8 +52,9 @@ pub(in crate::live_session) fn dispatch_native_input(
         Ok(accepted) => Ok(accepted),
         Err(error) => {
             crate::session_eprintln!(
-                "sophia_native_launcher schema=1 status=input_failed slot={} reason={error}",
-                key.slot
+                "sophia_native_launcher schema=1 status=input_failed slot={} cause={} reason={error}",
+                key.slot,
+                crate::component_start_cause::service("input", Some(&error)),
             );
             components.stop_after_failure(key)?;
             Ok(false)

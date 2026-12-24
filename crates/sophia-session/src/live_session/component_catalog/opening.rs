@@ -26,7 +26,9 @@ impl ComponentCatalog {
         outputs: &[sophia_engine::HeadlessOutput],
         bounds: &[(OutputId, Rect)],
         root: Rect,
+        stage: &mut &'static str,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        *stage = "open_request";
         let Some(publication) = self
             .publications
             .iter()
@@ -54,6 +56,7 @@ impl ComponentCatalog {
             *next = next.checked_add(1).ok_or("native transaction exhausted")?;
             Ok(TransactionId::from_raw(*next))
         };
+        *stage = "close";
         if content.service_close_if_requested(
             transport,
             runtime,
@@ -64,6 +67,7 @@ impl ComponentCatalog {
         {
             return Ok(());
         }
+        *stage = "outputs";
         if let Err(error) = content.publish_outputs(transport, outputs, &mut transaction) {
             if matches!(
                 error.downcast_ref::<sophia_runtime::ShellTransportError>(),
@@ -73,10 +77,12 @@ impl ComponentCatalog {
             }
             return Err(error);
         }
+        *stage = "open_request";
         content.service_open_request(transport, publication, outputs, &mut transaction)?;
         if transport.native_launcher_state().is_none() {
             return Ok(());
         }
+        *stage = "input";
         let clock = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
         let now_usec = u64::try_from(clock.tv_sec)?
             .checked_mul(1_000_000)
@@ -86,6 +92,7 @@ impl ComponentCatalog {
         if content.service_input_deadlines(transport, transaction()?, now_usec)? {
             return Ok(());
         }
+        *stage = "content";
         content.service_open(
             transport,
             publication
@@ -100,7 +107,9 @@ impl ComponentCatalog {
             root,
             &mut transaction,
         )?;
+        *stage = "presentation";
         content.observe_presentation(transport, runtime)?;
+        *stage = "focus";
         content.service_focus(transport, transaction()?)?;
         Ok(())
     }

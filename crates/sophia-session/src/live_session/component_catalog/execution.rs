@@ -89,7 +89,8 @@ impl ComponentCatalog {
                 crate::session_println!("sophia_native_launcher schema=1 status=execution_rejected")
             }
             NativeCatalogServiceEvent::SpawnFailed(error) => crate::session_eprintln!(
-                "sophia_native_launcher schema=1 status=spawn_failed reason={error}"
+                "sophia_native_launcher schema=1 status=spawn_failed cause={} reason={error}",
+                crate::component_start_cause::spawn(&error),
             ),
             _ => return Err("unexpected connected catalog worker result".into()),
         }

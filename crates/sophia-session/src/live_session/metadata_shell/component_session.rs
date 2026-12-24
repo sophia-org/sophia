@@ -441,7 +441,7 @@ impl ShellComponentSession {
         error: &(dyn std::error::Error + 'static),
     ) -> Result<()> {
         let transport = error.downcast_ref::<ShellTransportError>();
-        let cause = crate::component_start_cause::service(source, transport);
+        let cause = crate::component_start_cause::service_error(source, error);
         let stage = if let Some(ready) = self.ready.get(key.slot).and_then(Option::as_ref)
             && ready.key == key
             && let ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar) =

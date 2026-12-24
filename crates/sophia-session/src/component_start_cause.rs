@@ -123,6 +123,99 @@ pub(crate) fn negotiation(error: &sophia_runtime::ShellTransportError) -> StartC
     }
 }
 
+/// Codes a connected component's failure can carry beyond `StartCause::ALL`.
+pub(crate) const SERVICE_CAUSES: [&str; 23] = [
+    "disconnected",
+    "candidate_stale",
+    "candidate",
+    "allocation",
+    "store",
+    "queue_full",
+    "codec",
+    "transport",
+    "capability",
+    "admission",
+    "wrong_epoch",
+    "wrong_transaction",
+    "wrong_candidate",
+    "wrong_activation",
+    "wrong_record",
+    "wrong_grant",
+    "output_unpublished",
+    "output_removed",
+    "layout",
+    "exhausted",
+    "catalog",
+    "role",
+    "paused",
+];
+
+/// Classify a boxed service failure. The text only selects a code; it is
+/// never returned.
+#[cfg(feature = "native-session")]
+pub(crate) fn service_error(
+    source: &str,
+    error: &(dyn std::error::Error + 'static),
+) -> &'static str {
+    use crate::shell_component_connections::ComponentConnectionError;
+    let transport = error.downcast_ref().or_else(|| {
+        error
+            .downcast_ref::<ComponentConnectionError>()
+            .and_then(|error| match error {
+                ComponentConnectionError::Transport(error) => Some(error),
+                _ => None,
+            })
+    });
+    if transport.is_some() {
+        return service(source, transport);
+    }
+    match service_message(&error.to_string()) {
+        "other" => service(source, None),
+        code => code,
+    }
+}
+
+/// The fixed messages a component service raises itself.
+pub(crate) fn service_message(message: &str) -> &'static str {
+    const PHRASES: &[(&str, &str)] = &[
+        ("launcher output is not published", "output_unpublished"),
+        ("targets a removed output", "output_removed"),
+        ("targets stale output facts", "output_removed"),
+        ("submission output disappeared", "output_removed"),
+        ("exhausted", "exhausted"),
+        ("overflow", "exhausted"),
+        ("component role mismatch", "role"),
+        ("panel service role mismatch", "role"),
+        ("component service paused", "paused"),
+        ("no connected grant", "wrong_grant"),
+        ("current connected inventory", "wrong_grant"),
+        ("content grant vanished", "wrong_grant"),
+        ("native catalog", "catalog"),
+        ("catalog publication absent", "catalog"),
+        ("catalog FIFO incomplete", "catalog"),
+        ("content placement", "layout"),
+        ("content target", "layout"),
+        ("content popout", "layout"),
+        ("content reservation", "layout"),
+        ("content candidate has no visible placements", "layout"),
+        ("no exact integer logical extent", "layout"),
+    ];
+    PHRASES
+        .iter()
+        .find(|(phrase, _)| message.contains(phrase))
+        .map_or_else(|| classify(message).as_str(), |(_, code)| *code)
+}
+
+/// The operating system's reason a catalog application did not start.
+#[cfg(feature = "native-session")]
+pub(crate) fn spawn(error: &std::io::Error) -> &'static str {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => "not_found",
+        std::io::ErrorKind::PermissionDenied => "denied",
+        _ => "other",
+    }
+}
+
 /// Keep the classification independent of the error's display text.
 #[cfg(feature = "native-session")]
 pub(crate) fn service(
@@ -143,6 +236,14 @@ pub(crate) fn service(
             "queue_full"
         }
         Some(Transport::Codec(_)) => "codec",
+        Some(Transport::UnsupportedRevision | Transport::MissingCapability) => "capability",
+        Some(Transport::ContentAdmissionRefused(_)) => "admission",
+        Some(Transport::InvalidConnectionEpoch) => "wrong_epoch",
+        Some(Transport::WrongTransaction) => "wrong_transaction",
+        Some(Transport::WrongCandidate) => "wrong_candidate",
+        Some(Transport::WrongActivation) => "wrong_activation",
+        Some(Transport::WrongContentRecord) => "wrong_record",
+        Some(Transport::WrongContentGrant) => "wrong_grant",
         Some(_) => "transport",
         None if source == "gpu_binding" => "evidence",
         None => "other",
@@ -215,6 +316,10 @@ pub(crate) fn classify(message: &str) -> StartCause {
         || message.contains("component protection evidence")
         || message.contains("stale component process")
         || message.contains("unknown component")
+        // The supervisor's own failures to start, isolate or reap the child.
+        || message.contains("failed to spawn")
+        || message.contains("failed to isolate")
+        || message.contains("failed to wait for")
     {
         return StartCause::Process;
     }

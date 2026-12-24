@@ -224,24 +224,27 @@ pub(super) fn service_components(
                         result.is_ok(),
                     ),
                     ComponentProcessEvent::Failed(key, error) => crate::session_eprintln!(
-                        "sophia_shell_component schema=1 status=process_failed slot={} connection_epoch={} content_grant_epoch={} reason={error}",
+                        "sophia_shell_component schema=1 status=process_failed slot={} connection_epoch={} content_grant_epoch={} cause={} reason={error}",
                         key.slot,
                         key.grant.connection_epoch,
                         key.grant.content_grant_epoch,
+                        crate::component_start_cause::service_message(&error),
                     ),
                 }
             }
             for (key, error) in visit.stop_errors.into_iter().flatten() {
                 crate::session_eprintln!(
-                    "sophia_shell_component schema=1 status=stop_failed slot={} reason={error}",
-                    key.slot
+                    "sophia_shell_component schema=1 status=stop_failed slot={} cause={} reason={error}",
+                    key.slot,
+                    crate::component_start_cause::service_message(&error),
                 );
             }
         }
         Err(error) => {
             crate::combined_witness!(exit.poll_failed(););
             crate::session_eprintln!(
-                "sophia_shell_component schema=1 status=poll_failed reason={error}"
+                "sophia_shell_component schema=1 status=poll_failed cause={} reason={error}",
+                crate::component_start_cause::service_error("poll", error.as_ref()),
             );
         }
     }
@@ -318,8 +321,9 @@ pub(super) fn service_components(
                 .flatten()
             {
                 crate::session_eprintln!(
-                    "sophia_shell_component schema=1 status=image_drain_failed slot={} reason={error}",
-                    key.slot
+                    "sophia_shell_component schema=1 status=image_drain_failed slot={} cause={} reason={error}",
+                    key.slot,
+                    crate::component_start_cause::service("image_drain", Some(&error)),
                 );
             }
         }
@@ -384,8 +388,9 @@ pub(super) fn service_components(
             )?;
             if let Err(error) = result {
                 crate::session_eprintln!(
-                    "sophia_shell_component schema=1 status=dock_failed slot={} reason={error}",
-                    key.slot
+                    "sophia_shell_component schema=1 status=dock_failed slot={} cause={} reason={error}",
+                    key.slot,
+                    crate::component_start_cause::service_error("dock", error.as_ref()),
                 );
                 launches.revoke_native_catalog_grant(key.grant);
                 crate::combined_witness_check!(
@@ -397,6 +402,8 @@ pub(super) fn service_components(
             continue;
         }
         if role == sophia_config::ShellComponentRole::ApplicationLauncher {
+            // The step in progress, so a failure says where it happened.
+            let mut stage = "publish";
             let result = crate::combined_witness_check!(
                 exit,
                 "error:role_loop",
@@ -405,12 +412,15 @@ pub(super) fn service_components(
                         return Err("native component role mismatch".into());
                     };
                     if draining {
+                        stage = "presentation";
                         while content.observe_presentation(transport, runtime)? {}
                         return Ok(false);
                     }
                     let complete = catalog.publish(transport)?;
+                    stage = "poll";
                     transport.poll_io()?;
                     if complete {
+                        stage = "actions";
                         catalog.service_actions(
                             actions,
                             transport,
@@ -418,6 +428,7 @@ pub(super) fn service_components(
                             launches,
                             children.len(),
                         )?;
+                        stage = "close";
                         content.close_admitted(transport, catalog.mint_transaction()?)?;
                         catalog.service_open_content(
                             content,
@@ -428,6 +439,7 @@ pub(super) fn service_components(
                             outputs,
                             bounds,
                             root,
+                            &mut stage,
                         )?;
                     }
                     Ok::<_, Box<dyn std::error::Error>>(complete)
@@ -435,8 +447,11 @@ pub(super) fn service_components(
             )?;
             if let Err(error) = result {
                 crate::session_eprintln!(
-                    "sophia_shell_component schema=1 status=catalog_failed slot={} reason={error}",
-                    key.slot
+                    "sophia_shell_component schema=1 status=catalog_failed slot={} connection_epoch={} content_grant_epoch={} stage={stage} cause={} reason={error}",
+                    key.slot,
+                    key.grant.connection_epoch,
+                    key.grant.content_grant_epoch,
+                    crate::component_start_cause::service_error("launcher", error.as_ref()),
                 );
                 launches.revoke_native_catalog_grant(key.grant);
                 crate::combined_witness_check!(
@@ -728,8 +743,9 @@ pub(super) fn issue_component_activation(
         Ok(event) => Ok(event),
         Err(error) => {
             crate::session_eprintln!(
-                "sophia_shell_component schema=1 status=input_failed slot={} reason={error}",
-                key.slot
+                "sophia_shell_component schema=1 status=input_failed slot={} cause={} reason={error}",
+                key.slot,
+                crate::component_start_cause::service_error("activation", error.as_ref()),
             );
             components.stop_after_failure(key)?;
             Ok(None)

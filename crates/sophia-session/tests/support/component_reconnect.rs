@@ -36,6 +36,8 @@ pub(crate) use edge::PortalEdge;
 mod gpu;
 #[path = "component_reconnect/lock.rs"]
 mod lock;
+#[path = "component_reconnect/picker.rs"]
+mod picker;
 #[path = "component_reconnect/reservations.rs"]
 mod reservations;
 #[path = "component_reconnect/scale.rs"]

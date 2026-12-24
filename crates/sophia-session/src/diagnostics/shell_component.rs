@@ -27,6 +27,13 @@ pub(super) fn content_stage(value: &str) -> bool {
             | "presentation"
     )
 }
+/// Steps of one launcher service visit, named when `catalog_failed` is recorded.
+fn catalog_stage(value: &str) -> bool {
+    matches!(
+        value,
+        "publish" | "poll" | "actions" | "close" | "open_request" | "input" | "content" | "focus"
+    )
+}
 pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
     let number = |maximum: u64| {
         !value.is_empty()
@@ -83,11 +90,14 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "retired_presentation"
                 | "input_failed"
                 | "input_rejected"
+                | "image_drain_failed"
         ),
         ("sophia_shell_component", "source") => {
             matches!(value, "wire" | "bar" | "edge" | "combined" | "gpu_binding")
         }
-        ("sophia_shell_component", "stage") => value == "unavailable" || content_stage(value),
+        ("sophia_shell_component", "stage") => {
+            value == "unavailable" || content_stage(value) || catalog_stage(value)
+        }
         ("sophia_shell_component", "exit") => {
             matches!(value, "success" | "failure" | "signal" | "unknown")
         }
@@ -97,17 +107,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         ) => number(u64::MAX),
         ("sophia_shell_component", "cause") => {
             crate::component_start_cause::StartCause::ALL.contains(&value)
-                || matches!(
-                    value,
-                    "disconnected"
-                        | "candidate_stale"
-                        | "candidate"
-                        | "allocation"
-                        | "store"
-                        | "queue_full"
-                        | "codec"
-                        | "transport"
-                )
+                || crate::component_start_cause::SERVICE_CAUSES.contains(&value)
         }
         ("sophia_shell_component", "role") => {
             matches!(value, "bar" | "application_launcher" | "dock" | "edge")
@@ -165,6 +165,11 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "spawn_failed"
                 | "input_failed"
         ),
+        ("sophia_native_launcher", "cause") => {
+            matches!(value, "not_found" | "denied")
+                || crate::component_start_cause::StartCause::ALL.contains(&value)
+                || crate::component_start_cause::SERVICE_CAUSES.contains(&value)
+        }
         ("sophia_native_launcher", "transaction") => number(u64::MAX),
         ("sophia_catalog_launch", "status") => {
             matches!(value, "process_started" | "process_exited")
