@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+unset SOPHIA_QEMU_SINGLE_CARD
 FIXTURE_DIR="$ROOT_DIR/tools/fixtures"
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
@@ -110,6 +111,13 @@ if "$ROOT_DIR/tools/verify_live_session_milestone3_evidence.sh" \
 fi
 
 expect_pass tools/verify_qemu_session_evidence.sh qemu_session_evidence_pass.log
+sed 's/gpu_devices=2/gpu_devices=1/' "$FIXTURE_DIR/qemu_session_evidence_pass.log" > "$TEMP_DIR/single-card.log"
+SOPHIA_QEMU_SINGLE_CARD=1 "$ROOT_DIR/tools/verify_qemu_session_evidence.sh" "$TEMP_DIR/single-card.log" >/dev/null
+SOPHIA_QEMU_SINGLE_CARD=1 expect_fail tools/verify_qemu_session_evidence.sh qemu_session_evidence_pass.log
+if "$ROOT_DIR/tools/verify_qemu_session_evidence.sh" "$TEMP_DIR/single-card.log" >/dev/null 2>&1; then
+    echo "QEMU verifier accepted one card for a two-card run" >&2
+    exit 1
+fi
 sed -e "s/native_target_creations=2/native_target_creations=0/" \
     -e "s/native_pipeline_creations=2/native_pipeline_creations=0/" \
     "$FIXTURE_DIR/qemu_session_evidence_pass.log" > "$TEMP_DIR/qemu-direct-write.log"

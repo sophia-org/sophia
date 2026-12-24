@@ -6,7 +6,13 @@ EVIDENCE_FILE="${1:-${SOPHIA_QEMU_EVIDENCE:-/tmp/sophia-qemu-session.log}}"
 
 "$ROOT_DIR/tools/verify_live_session_persistent_evidence.sh" "$EVIDENCE_FILE"
 
-if [[ "$(grep -c '^sophia_qemu_session schema=3 status=starting isolation=headless display_sink=vnc-unix control=qmp-unix host_drm=none host_vt=none guest_network=none storage=none gpu=virtio-gpu gpu_devices=2 gpu_heads=2 keyboard=virtio mouse=virtio ticks=300$' "$EVIDENCE_FILE" || true)" -ne 1 ]]; then
+case "${SOPHIA_QEMU_SINGLE_CARD:-0}" in
+    0) gpu_devices=2 ;;
+    1) gpu_devices=1 ;;
+    *) echo "SOPHIA_QEMU_SINGLE_CARD must be 0 or 1" >&2; exit 1 ;;
+esac
+start="sophia_qemu_session schema=3 status=starting isolation=headless display_sink=vnc-unix control=qmp-unix host_drm=none host_vt=none guest_network=none storage=none gpu=virtio-gpu gpu_devices=$gpu_devices gpu_heads=2 keyboard=virtio mouse=virtio ticks=300"
+if [[ "$(grep -Fxc "$start" "$EVIDENCE_FILE" || true)" -ne 1 ]]; then
     echo "QEMU evidence is missing the isolated start marker" >&2
     exit 1
 fi

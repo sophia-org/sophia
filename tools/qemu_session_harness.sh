@@ -381,7 +381,7 @@ case "$SCENARIO" in
         if [[ "$CPU_PGO" == panel ]]; then
             echo "sophia_qemu_cpu schema=1 status=starting workload=authenticated_panel host_drm=none gpu_devices=1 gpu_heads=1" | tee -a "$EVIDENCE_FILE"
         else
-            echo "sophia_qemu_session schema=3 status=starting isolation=headless display_sink=vnc-unix control=qmp-unix host_drm=none host_vt=none guest_network=none storage=none gpu=virtio-gpu gpu_devices=2 gpu_heads=2 keyboard=virtio mouse=virtio ticks=300" | tee -a "$EVIDENCE_FILE"
+            echo "sophia_qemu_session schema=3 status=starting isolation=headless display_sink=vnc-unix control=qmp-unix host_drm=none host_vt=none guest_network=none storage=none gpu=virtio-gpu gpu_devices=$((2 - SINGLE_CARD)) gpu_heads=2 keyboard=virtio mouse=virtio ticks=300" | tee -a "$EVIDENCE_FILE"
         fi
         ;;
 esac
