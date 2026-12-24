@@ -90,6 +90,12 @@ completes it. Revision-1 connections are unchanged.
 
 ## t038
 
+Retired by owner decision on 2026-12-24. [t106](ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
+owns the existing lifecycle checks. The review at `63632cfcb` identified
+no remaining failing transition for this conditional task. This retirement
+adds no evidence about stale issuers or physical acceptance. Track any
+future reproduction under a fresh ID.
+
 Harden the implemented issuer-scoped action checks and reservation/work-area
 coordination only against a named remaining lifecycle gap; preserve existing
 offline conformance and distinguish it from signed physical acceptance.

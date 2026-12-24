@@ -24,16 +24,36 @@ an output-topology transition; revalidate it against typed authority epochs.
 
 ## t032
 
-Bound the page-flip callback read without losing retirement, then close the
-broker swallow points, unbounded input delivery, route-lease send, and
-config-bound publication silent drops. Evidence gates must assert zero
-discards.
+On 2026-12-24 the input receipt path remained the testable question at
+`63632cfcb`. Stop receipt consumption, fill the configured recovery capacity
+and account for every producer. Show that admitted tickets and queued
+terminal receipts stop growing at the bound. Resume consumption and require
+exactly one terminal outcome per admission, zero discards and all credit
+returned. A control that drops one receipt must fail the evidence check.
+
+Session still uses `channel()` in `live_session/run.rs`. The X authority's
+`routing/recovery.rs` publishes the completion before sending the receipt.
+This establishes custody at that point. It leaves the bound under a
+stalled consumer to prove.
+
+The [delivery audit](../investigations/jxcqbd04-audit-remaining-topology-and-delivery-obligations-before-architecture-acceptance.md)
+traced the page-flip reader's retained batch. Commit `5e717c73d` (t330)
+added the bounded route-lease outbox. The historical broker and
+configuration entries have no identified current drop site. Reopen those
+questions on a named path with a reproducible loss.
 
 
 ## t033
 
-Decide whether blind spatial/output roles require Bubblewrap protection by
-default and define fail-closed behavior on hosts without `bwrap`.
+On 2026-12-24 the owner chose to require a protection domain at admission
+as well as launch for the window manager, output policy and lock provider.
+A host without Bubblewrap must refuse these launches. A supervised PID
+alone cannot authorize a connection.
+
+Carry the supervisor's protection evidence through assignment and transport.
+Check that a missing domain or a domain for another role leaves the endpoint
+unarmed. Verify correct-role admission, replacement and recycled PID refusal
+through the same production path. Keep the blind roles' disclosure rules.
 
 
 ## t034
