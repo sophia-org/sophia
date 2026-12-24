@@ -38,10 +38,11 @@ limitation; it does not claim the physical matrix was executed.
 - **Software.** Record group membership, focus, presented tab actions,
   refusal of stale actions after title changes or shell restart, and bar
   suppression in fullscreen. Freeze Sophia, Hagia and Narthex across layouts.
-  In the [disposable probe](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#disposable-tab-probe-2026-12-24)
-  the inspection snapshot lacked group state and the command result could
-  not establish whether the tab changed. The single-application input
-  grant ends when a second window appears.
+  The [disposable probe](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#disposable-tab-probe-2026-12-24)
+  now shows membership and selection across a refused command. All four
+  tab commands were rejected. Test actual switches via the WM shortcuts
+  in an isolated session. The single-application input grant ends when a
+  second window appears.
 - **Physical.** One agent-driven run on the installed signed release can
   cover both layouts. Capture results for each layout in the
   [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).

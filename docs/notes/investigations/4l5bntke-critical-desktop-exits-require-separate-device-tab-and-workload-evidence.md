@@ -183,13 +183,39 @@ showed one visible and one parked window. The scroller focus control
 worked. The tab and grouping commands returned `refused_or_unconfirmed`.
 The snapshot exposed no group identity or selection.
 
-On `c4d726d5a` the bridge in `crates/sophia-session/examples/operator_agent/bridge.rs`
-returns a positive result only for a committed command. This reading
-cannot establish the outcome on the pinned release. Capture the actual
-outcome and inspect membership and selection after a command before
-claiming a switch. Hidden-member activation, title changes, shell restart,
-fullscreen and floating occlusion remain unverified. No physical device
-or installed release claim follows.
+I repeated the installed baseline with those pins. The scroller control
+committed. All four tab commands ended observation with
+`refused_or_unconfirmed`. The baseline cannot establish their effects.
+
+At `debc34180` the disposable session reports membership and selection
+with the scene in one pinned read. A definitive rejection leaves the
+observer connected. I ran five fresh desktops on crunch with the same
+Hagia and the kit built on Bean. Each had two windows and one allowed
+command. All five stopped cleanly.
+
+| Layout | Command | Result and next snapshot |
+| --- | --- | --- |
+| scroller | `focus-column-prev` | Committed, focus changed |
+| frame-tree | `frame-tab-next` | Rejected, same two members and selection |
+| notion | `focus-next-in-group` | Rejected, same two members and selection |
+| i3 | `group-windows` | Rejected, no group before or after |
+| split-tree | `split-tree-layout-tabbed` | Rejected, no group before or after |
+
+All five sequences advanced. Only the first focus changed. For a delegated
+command, [stage_policy](../../../crates/sophia-session/src/live_session/wm/commit.rs)
+requires synchronous settlement with unchanged geometry, requested sizes
+and presentation states. Switching a parked member into view changes
+geometry. The rejection record combines several causes, so it cannot
+identify which check fired in any individual case.
+
+Keep t018 open. Exercise the layout actions through the WM's normal
+shortcut path in an isolated session with a shell, preserving the
+delegated command boundary. Hidden-member activation, stale actions after
+title changes or shell restart, fullscreen and floating occlusion remain
+unverified. These observations cover software only. Reduced records, pins
+and the comparison are in
+`~/.local/state/sophia/development-evidence/t018-bean.YYd5B8j5`
+(`layouts.sha256`, `verify_layouts.py`).
 
 ## A retained session supports a narrower t020 conclusion
 
