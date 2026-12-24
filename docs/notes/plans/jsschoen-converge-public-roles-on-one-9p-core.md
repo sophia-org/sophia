@@ -868,7 +868,9 @@ contains public test keys and cannot fill that role.
 
 Use the [transport report](../../sophia-operator-security.md#remote-relay)
 and a dedicated verifier for the real account. Both ends now require
-a bound response. The installed trial supplies test data. Require
+a bound response. The [terminal prompt](../../sophia-operator-security.md#protected-relay-process)
+uses the device account’s dedicated terminal. Only the guest supplies
+synthetic answers there. Require
 fresh human verification before serving any stream. A
 separate locked owner must observe the native cover and local input
 before it serves each offscreen turn. Keep ordinary desktop grants
@@ -888,7 +890,7 @@ without recording typed text, credentials or screenshots.
 | Enrollment, standing consent and one focus command | Session must wait for indicator coverage on every head. Standing consent excludes broader access. | Passed in session 61. The owner saw the indicator on both screens before focus moved from right to left. |
 | Idle Pause | The supervised restart requires new approval after withdrawal. Without F12 the review expires. | Confirmed in session 55. The owner pressed Pause after focus moved and before logout. Session recorded withdrawal after the grant ended. |
 | Active Pause | The short client fails the held-grant check. | Passed in session 61. One command, then withdrawal before grant end, logout and stock greeter recovery. |
-| Local interruption and lock | Guest motion and lock each ended the grant. [X11 checks with both SDKs](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#held-input-during-interruption-on-crunch-2026-12-23) confirmed release before the deadline and during lock, with no replay. | Verify local interruption and lock with no held input, pending action or replay. |
+| Local interruption and lock | The [diskless seat check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#native-held-input-on-crunch-2026-12-23) distinguishes motion and lock from expiry. [X11 checks with both SDKs](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#held-input-during-interruption-on-crunch-2026-12-23) confirmed release before the deadline and during lock, with no replay. | Verify local interruption and lock with no held input, pending action or replay. |
 | Emergency chord, terminal restoration and restart | Guest emergency exit restored tty7. Interrupted startup restored the terminal and blocked reuse. Seven isolated startup cases restored the original greeter file. | Session 65 restored the stock greeter and tty7 modes. Verify the emergency trigger and fallback after interrupted startup on hardware. |
 | Scanout, mirrors, input across outputs and hotplug | The guest showed coverage on both mirrors. Removing a head ended the grant. Both heads returned. A replacement virtual keyboard reached the client. | Verify routing and mirrored coverage on physical outputs. Attach and detach a display during active work. |
 | Suspend, resume and Session replacement | Dual QXL recovered the desktop, lock and unlock after suspension ended the grant. A restart needed a fresh request. After withdrawal the next review expired without approval. Visible recovery on virtio-gpu remains unresolved. | Verify interruption, visible recovery and fresh admission on release hardware. |

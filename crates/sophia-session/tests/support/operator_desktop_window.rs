@@ -507,7 +507,7 @@ impl Windows {
     }
 
     /// Exactly these results under this grant, then GrantEnded if it was cut.
-    fn delivered(&self, applied: u64) -> TrialResult {
+    pub(super) fn delivered(&self, applied: u64) -> TrialResult {
         let window = self.scope().ok_or("missing window")?.window;
         let mut entries = self.service.journal().1.skip(self.journal_start);
         for sequence in 1..=applied + u64::from(self.revoked) {
@@ -532,7 +532,7 @@ impl Windows {
         Ok(())
     }
 
-    fn retire(&mut self) -> TrialResult {
+    pub(super) fn retire(&mut self) -> TrialResult {
         self.journal_start = self.service.journal().1.count();
         self.service
             .close_grant(self.grant.take().ok_or("missing grant")?)?;

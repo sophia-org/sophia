@@ -365,6 +365,21 @@ impl AuthenticatedSeat {
             .is_some_and(|c| c.keyboards.contains(&(seat, device)))
     }
 
+    pub(crate) fn interrupt_for_input(&mut self, reason: AssistantStage) {
+        if self.pending.is_some() || self.button_pending() || self.holder.is_some() {
+            #[cfg(feature = "operator-trial")]
+            if self.holder.is_some() {
+                self.trial_cut = Some(AssistantStage::InputInterrupted);
+            }
+            self.report_assistant(AssistantStage::InputInterrupted);
+        }
+        // Keep the status readable while the user moves the pointer.
+        if !self.unavailable_notice() {
+            self.cancel_button(reason);
+        }
+        self.interrupt_access();
+    }
+
     pub(crate) fn owner_device_removed(&mut self, device: DeviceId) {
         if let Some(console) = &mut self.console
             && let Some(i) = console.keyboards.iter().position(|&(_, id)| id == device)

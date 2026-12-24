@@ -334,8 +334,10 @@ repeatable VT check. Samples cannot establish continuous privacy.
 bypassed the managed switch. The streams closed and the witness reported
 release. Returning quickly did not recover the desktop. A diagnostic
 build recorded forced detach followed by an invalid libseat transition.
-Delaying dispatch during release still produced a native plane submission
-failure. No workaround shipped. A separate forced removal without return
+In the runs with a plane submission failure, no release-pending event
+was recorded first. Those runs cannot tell us whether delaying dispatch
+during release would help. The logs did not preserve the kernel error
+number. No workaround shipped. A separate forced removal without return
 confirmed manager exit 1 with the unfinished marker. This verifies an
 interrupted login only. Recovery with unresolved
 [display ownership](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100)
@@ -6095,3 +6097,29 @@ Rust implementation refines the model or that physical outputs stay covered.
 The [trial contract](../../sophia-operator-files.md) grants no synthetic input
 or pixels. Application delivery, trusted UI, media, remote authentication
 and physical acceptance remain open.
+
+## Native held input on crunch, 2026-12-23
+
+Run `cargo-slot sophia tools/remote_login/check.sh --seat` in the
+checkout. This boots a diskless guest with one virtual output. The
+post-PAM test supervisor checks the launch, public fingerprint, Session,
+lock epoch, credential, lease and single window before answering the
+review. Approval is automatic. Neither human consent nor a physical
+shortcut is under test.
+
+On the development build, each key and drag case reached an applied
+hold with another 9P record pending on the same grant. Guest pointer
+motion ended access with `InputInterrupted`. Session lock entry ended
+access with `SeatChanged` and no driver scene. Both paths required
+`GrantEnded` for the queued record before the deadline. The X client
+reported release before unlock. The scanout showed the released state
+twice after unlock. With no motion the check reported expiry and the
+trial exited unsuccessfully as required.
+
+Development logs are in `~/.local/state/t331/t364-native-seat.1iEf8VcL`.
+Early runs failed during fixture packaging, supervisor startup or the
+approval exchange. The supervisor now redirects the inherited directory
+descriptor, excludes session FIFOs and consumes the public identity
+before reading review frames. `seat-10.log` lacked a cause check.
+`seat-11.log` includes the cause and expiry control. These guest results
+do not qualify hardware or authorize a visit.

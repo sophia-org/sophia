@@ -111,13 +111,27 @@ fn expected_window() -> WindowInput {
         .unwrap()
         .parse::<bool>()
         .unwrap();
+    // The guest has only its primary X group, followed by the driver.
+    let seat_check = std::env::var("TRIAL_AGENT").as_deref() == Ok("seat-check");
     WindowInput {
         application_session: NonZeroU64::MIN,
         seat: sophia_protocol::SeatId::from_raw(1),
         window: sophia_9p_authority::driver::Window::parse(b"0000000000000001").unwrap(),
-        namespace: sophia_protocol::NamespaceId::from_raw(if native { 4 } else { 2 }),
+        namespace: sophia_protocol::NamespaceId::from_raw(if seat_check {
+            1
+        } else if native {
+            4
+        } else {
+            2
+        }),
         driver: sophia_protocol::ClientAdmissionId::from_raw(2),
-        driver_namespace: sophia_protocol::NamespaceId::from_raw(if native { 3 } else { 4 }),
+        driver_namespace: sophia_protocol::NamespaceId::from_raw(if seat_check {
+            2
+        } else if native {
+            3
+        } else {
+            4
+        }),
     }
 }
 

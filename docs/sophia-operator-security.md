@@ -3240,7 +3240,8 @@ key out of Session, the application and the device. Use a dedicated
 `RemoteOnly` checkpoint. Neither a personal nor a disposable checkpoint
 can be used here. An interrupted checkpoint stays unavailable.
 
-Build the [device](../tools/probes/operator_ssh/cmd/sophia-device)
+Build the [device](../tools/probes/operator_ssh/cmd/sophia-device),
+[terminal prompt](../tools/probes/operator_ssh/cmd/sophia-prompt)
 and relay together. The launcher selects `SOPHRP02` for enrollment and
 human admission, and `SOPHRP03A` for delegated admission.
 The older `SOPHRP01` exchange belongs to the isolated trials. The
@@ -3253,6 +3254,7 @@ the device account to this role. The file supplies both the SSH key
 and the independent OpenSSH signature. Never copy it to the desktop.
 
 ```text
+sophia-prompt VERIFIER_FD
 sophia-device enroll KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD
 sophia-device admit  KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD LEASE_MS VERIFIER_FD
 sophia-device delegate KEY HOST_SHA256 DEVICE EXPIRY TRANSPORT_FD LEASE_MS VERIFIER_FD AGENT AGENT_KEY APP NAMESPACE AUDIENCE
@@ -3270,6 +3272,22 @@ the answer or on SSH loss, even while waiting for the answer.
 Do not pass a response through arguments, the environment or a file.
 Both endpoints and the protected relay handle the response in memory.
 Clearing staging buffers cannot remove every copy in SSH or Go.
+
+For a terminal prompt, the trusted caller creates a private Unix
+stream pair. Give one end to the device and the other to
+`sophia-prompt`. Close the caller's copies immediately so that
+disconnects reach both ends. Start the prompt as a non-root session
+leader in the foreground of a dedicated controlling terminal. Keep
+other readers out of the device account and terminal. The prompt
+reads only `/dev/tty`.
+
+Wait for the prompt before typing the Sophia desktop account password.
+It disables echo and asks once, with a 30-second limit. Enter alone
+cancels. A successful exit means it sent the answer. Factotum and PAM
+decide whether to accept it. Stop typing on cancellation because echo
+returns. Retire the terminal after use without handing it to a shell.
+The supervisor must restore or discard the terminal after an uncatchable
+stop or kill. Terminal buffers and swap may retain data.
 
 For `enroll` and `admit` the challenge carries `SOPHRC02`, the operation, a 32-byte seat,
 four little-endian 64-bit values (Session, catalog, attempt and lock

@@ -1,6 +1,7 @@
 // Disposable driver work after indicator and revocation checks in wm_phase.
-if trial_display.is_some()
-    && let (Some(host), Some(operator)) = (&mut scripting.operator_host, &mut scripting.operator)
+if let (Some(host), Some(operator)) = (&mut scripting.operator_host, &mut scripting.operator)
+    && operator.is_disposable()
+    && (trial_display.is_some() || native_scanout.is_some())
 {
     let driver_scene = runtime.as_ref().and_then(|runtime| {
         let public = wm_session.as_ref()?.public.as_ref()?;
@@ -18,7 +19,7 @@ if trial_display.is_some()
         })
     });
     #[cfg(feature = "operator-trial")]
-    if operator.is_disposable() && operator.needs_notice() && host.needs_disposable_capture()
+    if operator.needs_notice() && host.needs_disposable_capture()
         && driver_scene.is_some() && native_scanout.is_none()
         && let (Some(runtime), [output]) = (runtime.as_ref(), outputs.as_slice())
     {
@@ -27,7 +28,9 @@ if trial_display.is_some()
     }
     host.window_turn(operator, driver_scene);
     #[cfg(feature = "operator-trial")]
-    if operator.is_disposable() && host.disposable_complete() {
+    if host.disposable_complete() {
         logout_requested = true;
+    } else if native_scanout.is_some() && host.take_trial_lock() {
+        begin_session_lock!("seat_check");
     }
 }

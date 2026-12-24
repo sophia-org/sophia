@@ -5,6 +5,8 @@ mod application;
 mod choice;
 #[path = "operator_desktop_exchange.rs"]
 mod exchange;
+#[path = "operator_seat_check.rs"]
+mod seat_check;
 use exchange::*;
 #[path = "operator_desktop_frame.rs"]
 mod frame;
@@ -293,7 +295,9 @@ impl OperatorHost for Trial {
         let spec = ProcessLaunchSpec::new("/build/operator-agent")
             .env(
                 "TRIAL_AGENT",
-                if pair {
+                if self.handoff.is_none() {
+                    "seat-check"
+                } else if pair {
                     "reader"
                 } else if self.clients.is_some() {
                     "chosen"
@@ -362,11 +366,14 @@ impl OperatorHost for Trial {
             let pam = self.remote_pam.take().ok_or("missing remote verifier")?;
             self.locked = Some(Box::new(locked::Entry::new(launches, pam)?));
         }
-        let mut seat = self
-            .handoff
-            .take()
-            .ok_or("missing operator handoff")?
-            .open(Desktop::Disposable, launches)?;
+        let mut seat = if let Some(handoff) = self.handoff.take() {
+            handoff.open(Desktop::Disposable, launches)?
+        } else {
+            // Diskless fixture. The post-PAM parent holds the console, with no persistent enrollment.
+            let mut seat = AuthenticatedSeat::new(Desktop::Disposable, launches)?;
+            seat.bind_owner(self.console.try_clone()?)?;
+            seat
+        };
         if !self.bridge.is_empty() {
             seat.command_budget = Some(match self.bridge.as_str() {
                 "invoke" => 1,
@@ -863,6 +870,9 @@ pub fn run_operator_trial() -> TrialResult {
     let map = std::fs::read_to_string("/proc/self/uid_map")?;
     let ids: Vec<_> = map.split_whitespace().collect();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if matches!(args.as_slice(), [verb] if verb == "seat-check") {
+        return seat_check::run(private_input()?);
+    }
     let cwd = if matches!(args.as_slice(), [verb] if verb == "signer") {
         "/tmp/key"
     } else {

@@ -251,6 +251,8 @@ pub struct AuthenticatedSeat {
     transports: Vec<Vec<u8>>,
     pending: Option<Pending>,
     holder: Option<Holder>,
+    #[cfg(feature = "operator-trial")]
+    pub(crate) trial_cut: Option<AssistantStage>,
     checkpoint: Option<std::fs::File>,
     owner_keyboard_node: Option<std::fs::File>,
     return_receipt: Option<UnixStream>,
@@ -299,6 +301,8 @@ impl AuthenticatedSeat {
             transports: Vec::new(),
             pending: None,
             holder: None,
+            #[cfg(feature = "operator-trial")]
+            trial_cut: None,
             checkpoint: None,
             owner_keyboard_node: None,
             return_receipt: None,
@@ -778,6 +782,10 @@ impl AuthenticatedSeat {
             }
             streams
         };
+        #[cfg(feature = "operator-trial")]
+        {
+            self.trial_cut = None;
+        }
         self.holder = Some(Holder {
             peer: p.peer,
             lock_epoch: approved.lock_epoch,
@@ -909,18 +917,11 @@ impl AuthenticatedSeat {
     }
 
     pub(crate) fn interrupt_with(&mut self, reason: AssistantStage) {
+        #[cfg(feature = "operator-trial")]
+        if self.holder.is_some() && matches!(reason, AssistantStage::SeatChanged) {
+            self.trial_cut = Some(AssistantStage::SeatChanged);
+        }
         self.cancel_button(reason);
-        self.interrupt_access();
-    }
-
-    pub(crate) fn interrupt_for_input(&mut self, reason: AssistantStage) {
-        if self.pending.is_some() || self.button_pending() || self.holder.is_some() {
-            self.report_assistant(AssistantStage::InputInterrupted);
-        }
-        // Keep the status readable while the user moves the pointer.
-        if !self.unavailable_notice() {
-            self.cancel_button(reason);
-        }
         self.interrupt_access();
     }
 

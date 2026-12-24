@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import signal
 import socket
-import struct
+import select
 import subprocess
 import termios
 import time
@@ -144,22 +144,46 @@ def until(process, step):
         time.sleep(.01)
 
 
+def verify(verifier, device, cancel=False):
+    """The device account owns a separate, single-use terminal in the guest."""
+    master, slave = os.openpty()
+    before = termios.tcgetattr(slave)
+    try:
+        with verifier:
+            prompt = subprocess.Popen(
+                ["/usr/bin/sophia-prompt", str(verifier.fileno())], pass_fds=(verifier.fileno(),),
+                stdin=subprocess.DEVNULL, stdout=slave, start_new_session=True,
+                preexec_fn=lambda: fcntl.ioctl(1, termios.TIOCSCTTY, 0), **DEVICE)
+        text = b""
+        while not text.endswith(b"Enter alone cancels): "):
+            assert len(text) < 256 and select.select([master], [], [], 13)[0]
+            text += os.read(master, 256)
+        assert not termios.tcgetattr(slave)[3] & termios.ECHO
+        assert witness() == "witness-0" and device.poll() is None
+        print("remote_test=prompt")
+        if not cancel:
+            # Public guest fixture, also used by the local lock.
+            os.write(master, b"sophialock\n")
+        assert prompt.wait(timeout=3) == int(cancel)
+        assert termios.tcgetattr(slave) == before
+        assert select.select([master], [], [], 1)[0]
+        status = os.read(master, 512)
+        assert b"sophialock" not in status
+        assert (b"Cancelled." if cancel else b"Sent for checking.") in status
+    finally:
+        os.close(slave)
+        os.close(master)
+
+
 def delegate(cmd, wire, agent_args, case, lease):
     verifier, ui = socket.socketpair()
     with ui, wire:
         device = subprocess.Popen(cmd + [str(lease), str(ui.fileno()), *agent_args],
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   pass_fds=(wire.fileno(), ui.fileno()), **DEVICE)
-    with verifier:
-        verifier.settimeout(13)
-        prompt = verifier.recv(33, socket.MSG_WAITALL)
-        assert len(prompt) == 33 and prompt[:1] == b"P" and any(prompt[1:])
-        agent = fixture(AGENT)
-        window = fixture(WITNESS)
-        assert witness() == "witness-0" and device.poll() is None
-        print("remote_test=prompt")
-        answer = b"sophialock"
-        verifier.sendall(prompt[1:] + struct.pack("<H", len(answer)) + answer)
+    verify(verifier, device)
+    agent = fixture(AGENT)
+    window = fixture(WITNESS)
     # The agent can observe the order only from newer frames on its F stream.
     colors = sorted(range(1, 5), key=lambda _: os.urandom(8))
     for index, color in enumerate([0, *colors, 0]):
@@ -201,22 +225,14 @@ def admission(cmd, wire, case, lease):
         device = subprocess.Popen(cmd + [str(lease), str(ui.fileno())],
                                   stdin=out, stdout=inp, pass_fds=(wire.fileno(), ui.fileno()),
                                   **DEVICE)
-    with verifier, frames, events:
-        verifier.settimeout(13)
-        prompt = verifier.recv(33, socket.MSG_WAITALL)
-        assert len(prompt) == 33 and prompt[:1] == b"P" and any(prompt[1:])
-        assert witness() == "witness-0" and device.poll() is None
-        print("remote_test=prompt")
+    with frames, events:
+        verify(verifier, device, case == "cancel")
         if case == "cancel":
-            verifier.settimeout(3)
-            assert not verifier.recv(1) and device.wait(timeout=2) == 1
+            assert device.wait(timeout=2) == 1
             assert not frames.recv(1) and not events.recv(1)
             print("remote_test=closed")
             assert witness() == "witness-0"
         else:
-            # The same public test account as the local lock fixture.
-            answer = b"sophialock"
-            verifier.sendall(prompt[1:] + struct.pack("<H", len(answer)) + answer)
             peer = "/usr/bin/remote-probe-rust" if case == "expiry" else "/usr/bin/remote-probe"
             kind = "drag" if case == "drag" else "witness"
             mode = "locked-drag" if case == "drag" else "locked-login"
@@ -229,6 +245,15 @@ def admission(cmd, wire, case, lease):
                         if case == "attach":
                             assert active_outputs() == 1
                     print(line, end="")
+                    if line == "remote_test=held\n" and case == "forced":
+                        active = Path("/sys/class/tty/tty0/active")
+                        time.sleep(.8)
+                        assert active.read_text().strip() == "tty8"
+                        assert witness() == "witness-3" and device.poll() is None and probe.poll() is None
+                        print("remote_test=switching")
+                        subprocess.run(["/usr/bin/chvt", "9"], timeout=3, check=True)
+                        assert active.read_text().strip() == "tty9"
+                        print("remote_test=away")
                     if line == "remote_test=held\n" and case in ("human-loss", "revoke"):
                         time.sleep(.6)
                         assert witness() == "witness-3" and device.poll() is None
@@ -253,6 +278,9 @@ def admission(cmd, wire, case, lease):
                     assert time.monotonic() < deadline, "second head did not appear"
                     time.sleep(.025)
                 print("remote_test=two-enabled")
+            if case == "forced":
+                assert active.read_text().strip() == "tty9"
+                print("remote_test=released-away")
             if case == "vt":
                 active = Path("/sys/class/tty/tty0/active")
                 deadline = time.monotonic() + 3
@@ -298,13 +326,58 @@ def login(case, pin, expiry, agent_args):
         admission(cmd, wire, case, lease)
     # The bounded desktop exits through its own shutdown and PAM teardown.
     status = os.waitpid(pid, 0)[1]
+    if case == "forced":
+        assert os.waitstatus_to_exitcode(status) == 1 and Path("unfinished").is_file()
+        print("remote_test=interrupted")
+        return
     assert os.waitstatus_to_exitcode(status) == 0 and not Path("unfinished").exists()
     print("remote_test=logout", case)
+
+
+def seat_check():
+    os.umask(0o077)
+    STATE.mkdir()
+    os.chdir(STATE)
+    Path("account").write_text("fixture\n")
+    keyboard, = [entry.name for entry in Path("/sys/class/input").glob("event*")
+                 if "AT Translated" in (entry / "device/name").read_text()]
+    os.symlink("/dev/input/" + keyboard, "keyboard")
+    for case in ("key-motion", "drag-motion", "key-lock", "drag-lock", "key-expire"):
+        kind, cause = case.split("-")
+        Path("case").write_text(case)
+        pid = start()
+        print("remote_test=account", case)
+        for stage in ("pending", "expired" if cause == "expire" else "cancelled"):
+            deadline = time.monotonic() + (2 if stage == "cancelled" else 14)
+            while not Path(stage).exists():
+                assert not os.waitpid(pid, os.WNOHANG)[0], "test seat stopped at " + stage
+                assert time.monotonic() < deadline, stage
+                time.sleep(.005)
+            Path(stage).unlink()
+            if stage == "pending" and cause == "lock":
+                continue
+            if stage == "expired":
+                print("remote_test=expired")
+                break
+            expected = kind + ("-held" if stage == "pending" else "-up")
+            while witness() != expected:
+                assert time.monotonic() < deadline, (stage, witness())
+                time.sleep(.005)
+            print("remote_test=" + stage)
+        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0
+        print("remote_test=logout", case)
+    print("remote_test=complete")
 
 
 if __name__ == "__main__":
     assert os.getppid() == 1 and "rdinit=/usr/bin/remote-init" in Path("/proc/cmdline").read_text()
     flags = Path("/proc/cmdline").read_text().split()
+    if "sophia.seat_check=1" in flags:
+        BASE = Path("/opt/sophia-assistant-trial")
+        STATE = BASE / "state"
+        WITNESS = "/usr/bin/seat-witness"
+        seat_check()
+        raise SystemExit(0)
     pair = "sophia.pair=1" in flags
     expire = "sophia.credential=1" in flags
     registration = provision(pair, 45 if expire else 1800)
@@ -314,7 +387,7 @@ if __name__ == "__main__":
     if expire:
         operations = ("enroll",)
     elif "sophia.vt=1" in flags:
-        operations = ("enroll", "vt")
+        operations = ("enroll", "vt", "forced")
     elif "sophia.attach=1" in flags:
         operations = ("enroll", "drag", "attach")
     elif pair:

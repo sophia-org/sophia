@@ -157,6 +157,38 @@ def check_vt_return():
     print("black samples before and after VT return", before, 40, flush=True)
 
 
+def seat_check():
+    for case in ("key-motion", "drag-motion", "key-lock", "drag-lock", "key-expire"):
+        expect("account " + case)
+        for key in [*FIXTURE, "ret"]:
+            press(key)
+        if case == "key-expire":
+            expect("pending")
+            expect("expired", 13)
+            expect("logout " + case)
+            continue
+        if case.endswith("motion"):
+            expect("pending")
+            assert event(.1) is None
+            with QmpClient(qmp) as client:
+                client.execute("input-send-event", {"events": [
+                    {"type": "rel", "data": {"axis": "x", "value": 6}}
+                ]})
+            expect("cancelled", 1)
+        else:
+            expect("cancelled")
+            deadline = time.monotonic() + 2
+            while not (pixels := capture()) or any(pixels):
+                assert time.monotonic() < deadline, "no lock cover"
+            screen("covered")
+            for key in [*FIXTURE, "ret"]:
+                press(key)
+        screen("released")
+        time.sleep(.5)
+        screen("released")
+        expect("logout " + case)
+
+
 def login(case):
     expect("account " + case)
     for k in [*FIXTURE, "ret"]:
@@ -202,6 +234,15 @@ def login(case):
                 client.execute("input-send-event", {"events": [
                     {"type": "rel", "data": {"axis": "x", "value": 6}}
                 ]})
+        if case == "forced":
+            expect("switching", 2)
+            expect("away", 2)
+            expect("closed", 1)
+            expect("released-away", 1)
+            assert time.monotonic() < locking + 20, "lease could have ended"
+            expect("withdrawn")
+            expect("interrupted", 10)
+            return
         if takeover or case == "vt":
             expect("closed", 1)
         else:
@@ -243,7 +284,8 @@ def login(case):
 
 
 if __name__ == "__main__":
-    assert sys.argv[2] in ("human", "pair", "vt", "credential", "attach")
+    assert sys.argv[2] in ("human", "pair", "vt", "credential", "attach", "seat")
+    seat = sys.argv[2] == "seat"
     pair = sys.argv[2] == "pair"
     vt = sys.argv[2] == "vt"
     expire = sys.argv[2] == "credential"
@@ -260,7 +302,7 @@ if __name__ == "__main__":
             "-device", "virtio-mouse-pci", "-kernel", "/boot/vmlinuz-" + os.uname().release,
             "-initrd", sys.argv[1], "-append",
             f"console=ttyS0 quiet loglevel=3 rdinit=/usr/bin/remote-init panic=-1 "
-            f"sophia.pair={int(pair)} sophia.vt={int(vt)} sophia.credential={int(expire)} sophia.attach={int(attach)}",
+            f"sophia.seat_check={int(seat)} sophia.pair={int(pair)} sophia.vt={int(vt)} sophia.credential={int(expire)} sophia.attach={int(attach)}",
         ]
         process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, bufsize=0)
@@ -269,11 +311,15 @@ if __name__ == "__main__":
                 connect_head(0)
                 with QmpClient(qmp) as monitor:
                     monitor.execute("cont")
-            login("enroll")
-            if expire:
+            if not seat:
+                login("enroll")
+            if seat:
+                seat_check()
+            elif expire:
                 expect("credential-expired", 50)
             elif vt:
                 login("vt")
+                login("forced")
             elif attach:
                 login("drag")
                 login("attach")
