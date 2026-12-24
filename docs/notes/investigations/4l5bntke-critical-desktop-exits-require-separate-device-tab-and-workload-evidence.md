@@ -217,6 +217,12 @@ and the comparison are in
 `~/.local/state/sophia/development-evidence/t018-bean.YYd5B8j5`
 (`layouts.sha256`, `verify_layouts.py`).
 
+The offline workspace gate on Bean passed at `debc34180` with no
+graphics or input device exposed. Log `~/.local/state/sophia/gate-debc34180.kwGDEq`
+on Bean has SHA-256
+`603bdbb95ce00ab3cccd43581cd2a6af180b997b3ee22e2856a4cd28ec9702aa`.
+The gate leaves device-dependent pixel checks open.
+
 ## A retained session supports a narrower t020 conclusion
 
 Stopped session `00000001790357699798-2dcc9871-919f-4d23-b98d-81a997a4d95b`

@@ -1151,7 +1151,10 @@ never block Session or delay revocation.
 
 Measure frame age at the consumer, skipped frames, CPU and bytes moved
 during motion and idle. At 1280 by 720, 30 full XR24 frames per second
-cost about 111 MB/s before framing. Start in memory on the same machine.
+cost about 111 MB/s before framing. Test 1080p and 1440p as well.
+The probe's 13,000,000-byte batch limit fits two 1080p PPM images but
+cannot fit two 1440p images. Deliver each frame independently and keep
+the memory bound explicit. Start in memory on the same machine.
 Measure before choosing a shared buffer or encoder. Keep 9P responsible
 for authority and lifetime. A model needs an explicit streaming input
 interface before it can observe continuously.
