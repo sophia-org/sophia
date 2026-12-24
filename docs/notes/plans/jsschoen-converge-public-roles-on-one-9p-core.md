@@ -1160,6 +1160,56 @@ is sent after withdrawal and that the consumer discards its pending
 image. No grant can recall data already delivered. Record timing and
 counts only.
 
+The [disposable baseline](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-frame-pair-on-2026-12-24)
+measured the whole two-frame response. For a sustained test, use a
+monotonic timestamp at publication and another when the consumer takes
+the same serial. Collect only counts, elapsed times, bytes and peak queue
+depth. Separate idle, motion and deliberately stalled consumption. Do not
+infer frame age from serial gaps or include boot time in the rate.
+
+#### Proposed single-window grant for review
+
+Session offers the owner the authenticated client identity, the selected
+window, requested operations and a finite end time on a trusted review
+surface. The owner may decline, grant viewing alone, grant input alone,
+or grant both if requested. Keep enrollment separate. Bind approval to
+the current login, client launch, application admission, window lifetime,
+seat and selected rights. A new connection, a replacement window or
+additional rights require another review. A title or reused numeric ID
+cannot select the target. A command or inspection grant conveys neither
+right.
+
+Publish the activity indication on every affected output before enabling
+either right. Require current presentation evidence for the indication.
+Read only an eligible window buffer. If the source cannot distinguish
+ordinary content from private content, withhold the grant. A visible
+rectangle cut from scanout is insufficient. For this first trial, end
+access if another surface covers the target or if the target loses focus.
+An application drawing its own password prompt inside an ordinary window
+is an unresolved boundary. Restrict the proposed guest trial to a known
+fixture with explicit private-state transitions until that boundary is
+resolved. Do not infer sensitivity from window titles or pixels.
+
+The first local input, owner stop, lock or loss of coverage ends both
+rights. Recheck lifetime before input commit and frame delivery. Settle
+pending actions once, release held input to its original destination,
+discard pending images and invalidate the old streams. Previously
+delivered data cannot be recalled. Never redirect cleanup to a replacement.
+
+| Proposed guest case | Required observation |
+| --- | --- |
+| Absent owner review, self-approval or changed client | No live grant or data before approval and indication on every head |
+| View only, input only, second window | Each unauthorized operation fails and the other window receives nothing |
+| Slow reader with a newer frame available | At most one complete frame waiting, one pinned read and no producer stall |
+| Local takeover or stop during a held key and drag | Named cause, one release per hold, queued input cancelled and no replay |
+| Cover, credential transition, lock, output removal or missed indication | No further delivery, including a queued read, with fresh review after recovery |
+| Expiry, revocation, disconnect or reused window ID | Old streams unusable and pending work settled exactly once |
+
+Use synthetic canaries in the guest to distinguish target, occluder and
+private content. Compare in memory and retain only pass counts and fixed
+outcomes. Include a negative control for each observation. The grant
+lifetime, private-state signal and owner-facing review still need agreement.
+
 #### Design exit
 
 Exit the design review with an agreed grant and disclosure contract and

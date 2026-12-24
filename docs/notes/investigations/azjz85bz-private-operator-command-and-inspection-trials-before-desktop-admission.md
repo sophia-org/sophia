@@ -6482,3 +6482,33 @@ descriptor, excludes session FIFOs and consumes the public identity
 before reading review frames. `seat-10.log` lacked a cause check.
 `seat-11.log` includes the cause and expiry control. These guest results
 do not qualify hardware or authorize a visit.
+
+## Guest review outcome on 2026-12-24
+
+At `8fbc84fff`, a 300 ms guest approval hold ended before admission.
+Session reported `why-hold-too-short`. The guest checks the terminal
+modes and refuses a later approval stage in this case. This observation
+adds no explanation for the earlier physical starts.
+
+The one-head and two-head cases passed, eight cases each. The first
+two-head attempt was interrupted without a recorded exit. Its result
+is unknown. The workspace check passed on the same signed revision,
+with 895 passing result summaries. The earlier layout failure on
+`331225455` remains recorded. Signed evidence under `~/.local/state/t331`
+on Crunch includes `t364-review-reason.Mq4ApfCS` for the failure,
+`t364-review-reason2.1EpUF9RC` for the seat and interruption, and
+`t364-review-reason3.IffBZAEi` for the two-head run and gate.
+The merge at `f53058138` leaves the installed desktop at `63632cfcb`.
+No further dedicated hardware visit is planned.
+
+## Disposable frame pair on 2026-12-24
+
+The pinned development launcher produced one stopped inspection session
+and one stopped frames-only session. The latter returned serials 2 and 3
+at 1280 by 720. Its entire JSON response measured 7,373,082 bytes.
+The 6,309 ms elapsed time includes startup and shutdown. It cannot give
+frame age, a sustainable rate or time between presentations. No frame
+or input content was retained. The signed counters, command and binary
+pins are in `~/.local/state/t331/t388-pair.0Wol5zSi` on Crunch,
+manifest prefix `0176d3c4df8b`. This is the two-frame baseline for the
+[t388 design](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t388).
