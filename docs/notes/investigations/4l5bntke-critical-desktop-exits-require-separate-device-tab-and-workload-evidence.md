@@ -208,9 +208,9 @@ and presentation states. Switching a parked member into view changes
 geometry. The rejection record combines several causes, so it cannot
 identify which check fired in any individual case.
 
-Keep t018 open. Exercise the layout actions through the WM's normal
-shortcut path in an isolated session with a shell, preserving the
-delegated command boundary. Hidden-member activation, stale actions after
+The [guest shortcut checks](#tab-switches-through-hagia-on-2026-12-24)
+exercise the normal WM path with the delegated command boundary intact.
+Hidden-member activation, stale actions after
 title changes or shell restart, fullscreen and floating occlusion remain
 unverified. These observations cover software only. Reduced records, pins
 and the comparison are in
@@ -222,6 +222,48 @@ graphics or input device exposed. Log `~/.local/state/sophia/gate-debc34180.kwGD
 on Bean has SHA-256
 `603bdbb95ce00ab3cccd43581cd2a6af180b997b3ee22e2856a4cd28ec9702aa`.
 The gate leaves device-dependent pixel checks open.
+
+### Tab switches through Hagia on 2026-12-24
+
+Three series of four isolated two-output guests ran Sophia, Hagia and Narthex
+binaries from `niltempus-e0c40c629c30d0563944` at `eb3bf797c`. Each
+started two xterms. Their readers wrote fixed identifiers and guest
+times on receiving an empty line. Both outputs presented startup
+frames. Each guest confirmed two redacted surface descriptors and
+a protected revision 8 shell.
+
+The first four attempts missed the initial input. Frame-tree and Notion
+delivered only the second and third lines. On i3 and split-tree the
+tabbed layout command never committed. Focus moved with two placements,
+so those runs cannot prove a tab switch. A second series waited longer
+and sent one extra Enter before the sequence. All four then passed.
+
+The [reference sheet](../../../crates/sophia-engine/src/chrome/reference_capture.rs)
+consumes a dismissal key and its release. In the final four boots the
+driver waited for a visible sheet, sent Escape and required confirmed
+withdrawal before testing the shortcuts. The first two series did not
+retain sheet outcomes, so the cause of the original misses is inferred.
+
+| Layouts | Committed actions after dismissal | Terminal receiving each line |
+| --- | --- | --- |
+| frame-tree, notion | Next tab, previous tab | Right, Left, Right |
+| i3, split-tree | Tabbed layout, focus next twice | Left, Right, Left |
+
+Each switch committed one placement. Applied focus moved to the other
+surface and back before the corresponding reads. The split layouts
+started with two placements and changed to one on the tabbed command.
+All twelve guests ended cleanly. The checker initially used the first
+layout, which can be empty before the applications arrive. It now checks
+the last layout before the first action. Both versions and the original
+records remain in the signed Crunch bundle
+`~/.local/state/t331/t018-keys-eb3.hz5OSFLy`, manifest prefix
+`45e17d05d508`. Run `python3 -IB verify.py` there to check the results
+and 60 refused mutations.
+
+These runs establish keyboard switching and focus delivery. They leave
+tab pixels, membership snapshots in the guest, pointer activation,
+empty and nested groups, shell restart, title changes, fullscreen,
+floating occlusion and physical acceptance open.
 
 ## A retained session supports a narrower t020 conclusion
 
