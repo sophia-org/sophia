@@ -218,9 +218,16 @@ remains unqualified for performance until measured on hardware.
 
 ### 2. Required 9P operations
 
-**Recommendation:** the [existing profile](../../sophia-9p-profile.md) and no
-new operation. One authenticated connection per application, as
-`ApplicationExport` already binds it.
+Use the [existing profile](../../sophia-9p-profile.md). On 2026-12-24
+niltempus chose the [launch authentication](../../factotum-launch-authentication.md)
+used by the WM and shell. A Session-launched application discovers
+its endpoint through [namespace discovery](../../namespace-discovery.md)
+and attaches with a verified afid. Refuse an attach without one.
+A handed socket pair is a test fixture only.
+
+Use one authenticated connection per application. Session still needs
+to wire `ApplicationExport` to the [t317 attach and custody model](jsschoen-converge-public-roles-on-one-9p-core.md#t317).
+[t384](#t384) covers programs launched by other applications.
 
 ### 3. Object allocation
 
@@ -284,11 +291,18 @@ On 2026-12-24 niltempus approved these window rules.
 - **Pacing.** Offers need no permit. For the same size and configuration,
   a newer frame supersedes an unread older offer. Report that outcome
   for the older offer. Never skip a frame that answers a Configure.
-- **Size.** An application may request a size. A new request replaces
-  an unanswered request. The window manager decides and replies with
-  the normal Configure.
-- **Labels.** Accept bounded title and class strings as untrusted
-  claims. They grant no rights. Admission establishes identity.
+- **Size.** Create may suggest initial geometry through
+  `SurfacePresentationIntent.geometry`. The WM decides and issues
+  Configure. Later on December 24 niltempus deferred application
+  resize requests. Version 1 refuses `RequestSize` (kind 9) with
+  `EINVAL`. A later version needs an advisory request carrying the
+  surface, size and generation and a corresponding WM snapshot field.
+- **Labels.** Keep untrusted class and title private to the frontend.
+  Limit the title to 128 bytes. Admission establishes identity. Emit
+  at most one label in `AuthorityClientMetadataCandidate` according
+  to the broker's disclosure rule. Use title for `Full`, class for
+  `ClassOnly` and no label for `None`. The WM receives neither string.
+  The empty-title case under `Full` and the change rate remain open.
 
 The same decision sets two interface rules.
 
@@ -299,10 +313,9 @@ The same decision sets two interface rules.
   supported version without negotiating versions. Reserved flags
   must be zero.
 
-The pixel format, source count, record sizes and label change rate
-remain open. Verify how a size proposal reaches the window manager
-and how the metadata path handles a separate class before fixing
-the record mappings.
+Measure the pixel format, source and window counts, record sizes,
+transition limits and label change rate. Modifier bits beyond the
+first five remain open.
 
 Defer child windows, popups, cursor images, clipboard, drag and drop
 and menus. A drag within one window grants no cross-application transfer.
@@ -338,3 +351,19 @@ The frame records of the desktop trial, the pixel ring's cost per frame for
 application-sized windows, and how the X authority reports presentation
 outcomes to its clients. Portability of the pixel ring is tracked by
 t377 and t378.
+
+## t384
+
+### Applications launched by other applications
+
+Design how a program launched by an application such as a terminal
+obtains its own native connection. This is outside version 1 of
+[t379](../investigations/ks8kqzcr-how-puredarwin-applications-would-reach-sophia.md#t379).
+Keep this separate from child windows within one application.
+
+Trace discovery, launch custody, authentication and the new admission.
+Specify which rights a launcher may request, who approves them and
+what happens when either process exits, reconnects or loses access.
+Show one terminal launch and the refusal of an unapproved launch,
+a stale handoff and an attempt to reuse the parent's authority.
+Record the design decision and the checks needed before implementation.

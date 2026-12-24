@@ -83,9 +83,11 @@ and accumulate unread scroll before the next transition.
 Measure transition queue bounds, the acknowledgement deadline and
 multiple records per read before fixing them. The pixel format is still open.
 The [version 1 decisions](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#5-scope-of-version-1)
-also cover frame replacement, requested sizes, untrusted labels,
+also cover frame replacement, initial size preferences, untrusted labels,
 the per-window outcome limit and file versioning.
-Implementation and acceptance follow t364.
+Require an authenticated attach for each Session launch. Defer
+`RequestSize` beyond version 1. Track [launches from another application](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#t384)
+separately. Implementation and acceptance follow t364.
 
 Develop Sophia's native protocol for ordinary application windows.
 
