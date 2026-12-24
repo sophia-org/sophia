@@ -228,6 +228,12 @@ event, moves no acknowledgement and pins neither topology nor journal.
 Revocation fences an open status fid like any other file here. The line holds
 nothing about heads, modes, proposals or another connection.
 
+Discovery gap: `api` names the contract version only. The capabilities this
+server offers are not readable before negotiation; a client learns the
+granted mask from Welcome and, afterwards, from `selected`. Until a file
+states the offer, `api` and `status` together do not make this root
+self-describing.
+
 ## Explicit Session launch
 
 `--output-process=/absolute/path` selects an independent file-role process on

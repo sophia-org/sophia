@@ -384,6 +384,21 @@ fn protected_transport_serves_native_records_and_fresh_reconnect_identity() {
             let record = decode_output_file_record(&limits, OutputFileClass::Object).unwrap();
             assert_eq!(record.header.connection_epoch, epoch);
             assert_eq!(limits.len(), 72);
+            // The status line over the wire, before negotiation (t257).
+            let fresh = format!(
+                "sophia-output-status version=1 epoch={epoch} selected=none journal_records=0 journal_bytes=0\n"
+            );
+            peer.open(20, b"status", 0);
+            assert_eq!(peer.read(20, 0), fresh.as_bytes());
+            for (fid, mode) in [(21, 1), (22, 2)] {
+                peer.walk(fid, b"status");
+                let refused = peer
+                    .rpc(12, &[fid.to_le_bytes(), u32::to_le_bytes(mode)].concat())
+                    .unwrap();
+                assert_eq!(refused.0, 7);
+                assert_eq!(u32::from_le_bytes(refused.1.try_into().unwrap()), 13);
+                peer.clunk(fid);
+            }
             peer.open(5, b"transaction", 2);
             let candidate = encode_output_file_record(
                 OutputFileHeader {
@@ -409,6 +424,22 @@ fn protected_transport_serves_native_records_and_fresh_reconnect_identity() {
             assert_eq!(peer.write(3, &submit).0, 119);
             let events = peer.read(2, 0);
             assert_eq!(events.len(), 160);
+            // A new open counts exactly what `events` just returned; the
+            // open from before negotiation keeps its line at every offset.
+            let (mut at, mut records) = (0, 0);
+            while at < events.len() {
+                at += u32::from_le_bytes(events[at..at + 4].try_into().unwrap()) as usize;
+                records += 1;
+            }
+            let held = format!(
+                "sophia-output-status version=1 epoch={epoch} selected=1 journal_records={records} journal_bytes=160\n"
+            );
+            peer.open(23, b"status", 0);
+            assert_eq!(peer.read(23, 0), held.as_bytes());
+            assert_eq!(peer.read(23, 7), held.as_bytes()[7..].to_vec());
+            assert!(peer.read(23, held.len() as u64).is_empty());
+            assert!(peer.read(23, u64::MAX).is_empty());
+            assert_eq!(peer.read(20, 0), fresh.as_bytes());
             let publication =
                 decode_output_file_record(&events[104..], OutputFileClass::Event).unwrap();
             let publication = decode_output_file_publication(publication.body).unwrap();
@@ -438,6 +469,20 @@ fn protected_transport_serves_native_records_and_fresh_reconnect_identity() {
                 snapshot(4)
             );
             assert_eq!(peer.write(4, &ack).0, 119);
+            // After the acknowledgement a reopen is empty again; the open
+            // from before it is not rewritten.
+            peer.open(24, b"status", 0);
+            assert_eq!(
+                peer.read(24, 0),
+                format!(
+                    "sophia-output-status version=1 epoch={epoch} selected=1 journal_records=0 journal_bytes=0\n"
+                )
+                .as_bytes()
+            );
+            assert_eq!(peer.read(23, 0), held.as_bytes());
+            for fid in [20, 23, 24] {
+                peer.clunk(fid);
+            }
             peer.clunk(5);
             peer.clunk(7);
             publication.qid_path
