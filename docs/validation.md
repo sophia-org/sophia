@@ -769,6 +769,21 @@ state directory with a fixed account, selected keyboard and one case.
 A spent start must never be reset. The ordinary login has no entry to this
 grant. Stop before installation and obtain separate approval for any visit.
 
+[seat-install.py](../tools/remote_login/seat-install.py) is the only
+supported way to place the package on a machine. It runs as root and
+has four commands. `install` checks the ten files against a hash list,
+refuses any existing destination and registers a stopped runit service
+for tty8. It creates no state. `case` arms exactly one start for a
+held key or drag, with motion or lock as the cause. It keeps the
+previous state directory as `used.N`, and refuses to continue past a
+start that did not finish unless told `--after-unfinished`. `report`
+prints each start's case and the fixed marker names it reached.
+`remove` withdraws the service link and renames the installation.
+Nothing is deleted or reset, and tty7 is never touched. Run
+`tools/remote_login/seat-install-check.sh` to exercise all four as
+namespace root on private directories. That check does not start a
+login and shows nothing about a real seat.
+
 ## Session lock in QEMU
 
 The `session-lock` scenario exercises the native lock input path with
