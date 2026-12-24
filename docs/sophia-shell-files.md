@@ -253,6 +253,7 @@ component's metadata audience.
 | `transaction-reuse` | read/write | all, when supported | Optional reusable writer for the same single candidate buffer; shares exclusion with `transaction` |
 | `submit` | write | all | Submits the attach's staged candidate by epoch, submission ID and exact length; it names no fid |
 | `ack` | write | all | Acknowledges events through a sequence number |
+| `status` | read | all | One pinned text line about this attach; see [Status](#status) |
 | `outputs` | read | content profiles | Pinned output facts object |
 | `catalog` | read | launcher, dock; legacy descriptor when r4 and bit 5 are selected | Pinned catalog object, with r8 identities for the dock |
 | `descriptors`, `tabs`, `shortcuts` | read | legacy descriptor | Pinned feed objects |
@@ -503,6 +504,37 @@ does today. A reader that keeps acknowledging is never closed by this rule.
 Credited records never wait. There is no fake acknowledgement, overwrite,
 invented outcome or dropped owed record.
 
+### Status
+
+An attached component can open `status` before or after negotiation. It is
+listed after `ack`. Older servers may return `ENOENT` on walk. The `api`
+line and the binary files are unchanged. Do not attach a second client for
+monitoring.
+
+Each open pins one ASCII line of at most 160 bytes, including the final LF.
+Fields have exactly this order and one space between them.
+
+```text
+sophia-shell-status version=1 epoch=9 selected=none journal_records=0 journal_bytes=0
+```
+
+Numbers are unsigned decimal without leading zeros. `epoch` is the nonzero
+connection epoch, as in `api`. `selected` is `none` until negotiation
+completes, then the selected capability mask, which may be zero.
+`journal_records` and `journal_bytes` are occupancy: the unacknowledged
+events this attach can read from `events` at the moment of the open, and
+their complete encoded bytes, including headers. Credited and unsolicited
+records are counted together. A record Session has journaled but not yet
+made readable is not counted. The numbers are not remaining credit and do
+not say when a stalled reader is closed. The line names no other component,
+grant, output or resource, and is the same for every role profile.
+
+Reopen to refresh. The unopened file reports size zero. An open fid reports
+the pinned length and reads return EOF at or past it. Reading neither
+consumes nor acknowledges an event. The file is mode 0400; a write, create,
+truncate or append open is refused with `EACCES`. Revocation fences open
+status fids in the same way as other shell files.
+
 ### Per-role disclosure bounds
 
 The table gives the feeds for each role family. Revision 10 adds
@@ -515,10 +547,10 @@ Every role below also discloses `transaction-reuse` when the extension is suppor
 
 | Role profile | Root names | Snapshot feeds and caps | Largest S-to-C record (file framing) | Journal bytes | Terminal reserve | Snapshot bound |
 | --- | --- | --- | --- | --- | --- | --- |
-| Bar (r6) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`; `indicators` with bit 9 | outputs 1 KiB; indicators 32 KiB | AllocationResult, 200 B (32-byte header + 168-byte body) | 65,536 (256 x 200 = 51,200, rounded) | 12,800 | 4,261,888 |
-| Launcher (r7) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`, `catalog` | outputs 1 KiB; catalog 4 MiB | NativeInput, 430 B (32-byte header + 398-byte body) | 131,072 (256 x 430 = 110,080, rounded) | 27,520 | 12,584,960 |
-| Dock (r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`, `catalog` | outputs 1 KiB; catalog 4 MiB with r8 identities | AllocationResult, 200 B | 65,536 | 12,800 | 12,584,960 |
-| Descriptor (r1-r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`; selected `descriptors`, `tabs`, `shortcuts`, `catalog`, `indicators` feeds | descriptors 4 KiB; tabs 1 MiB; shortcuts 128 KiB; catalog 4 MiB; indicators 32 KiB | LauncherRequest, 352 B | 131,072 (256 x 352 = 90,112, rounded) | 22,528 | 6,561,792 with descriptors, tabs and shortcuts; add 8,388,608 for catalog and 65,536 for indicators |
+| Bar (r6) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`, `outputs`; `indicators` with bit 9 | outputs 1 KiB; indicators 32 KiB | AllocationResult, 200 B (32-byte header + 168-byte body) | 65,536 (256 x 200 = 51,200, rounded) | 12,800 | 4,261,888 |
+| Launcher (r7) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`, `outputs`, `catalog` | outputs 1 KiB; catalog 4 MiB | NativeInput, 430 B (32-byte header + 398-byte body) | 131,072 (256 x 430 = 110,080, rounded) | 27,520 | 12,584,960 |
+| Dock (r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`, `outputs`, `catalog` | outputs 1 KiB; catalog 4 MiB with r8 identities | AllocationResult, 200 B | 65,536 | 12,800 | 12,584,960 |
+| Descriptor (r1-r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`; selected `descriptors`, `tabs`, `shortcuts`, `catalog`, `indicators` feeds | descriptors 4 KiB; tabs 1 MiB; shortcuts 128 KiB; catalog 4 MiB; indicators 32 KiB | LauncherRequest, 352 B | 131,072 (256 x 352 = 90,112, rounded) | 22,528 | 6,561,792 with descriptors, tabs and shortcuts; add 8,388,608 for catalog and 65,536 for indicators |
 
 All rows use native file record sizes. Descriptor feed disclosure, selected-feed
 accounting and combined descriptor/content grants follow

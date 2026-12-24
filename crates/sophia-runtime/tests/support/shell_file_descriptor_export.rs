@@ -9,6 +9,9 @@ mod authentication;
 #[path = "shell_file_transaction_reuse.rs"]
 mod transaction_reuse;
 
+#[path = "shell_file_status.rs"]
+mod status;
+
 #[cfg(feature = "experimental-draw")]
 #[path = "shell_draw_export.rs"]
 mod draw;

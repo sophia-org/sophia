@@ -352,6 +352,12 @@ impl Journal {
         self.custody.position().records
     }
 
+    /// Unacknowledged records a read can reach now, and their bytes. A
+    /// deferred run is journaled but not counted until it is published.
+    pub(in crate::shell_transport) fn readable(&self) -> (usize, usize) {
+        self.custody.retained_before(self.visible())
+    }
+
     /// The journal file's size: the end of what reads may see.
     pub(in crate::shell_transport) fn size(&self) -> u64 {
         self.visible()

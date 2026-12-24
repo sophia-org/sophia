@@ -283,6 +283,17 @@ impl Journal {
         Ok(true)
     }
 
+    /// Retained records that start before `end`, and their bytes: what a
+    /// reader bounded at `end` can still read.
+    pub fn retained_before(&self, end: u64) -> (usize, usize) {
+        self.records
+            .iter()
+            .take_while(|record| record.start < end)
+            .fold((0, 0), |(records, bytes), record| {
+                (records + 1, bytes + record.bytes.len())
+            })
+    }
+
     /// The journal file's size: the end offset.
     pub fn size(&self) -> u64 {
         self.tail
