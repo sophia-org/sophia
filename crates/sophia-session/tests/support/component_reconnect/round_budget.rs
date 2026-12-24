@@ -1,6 +1,7 @@
 //! t107: a valid panel's mixed backlog, collected while the desktop is covered,
 //! beside a neighbor that asks for one frame.
 use super::*;
+use std::collections::BTreeSet;
 
 const EDGE: usize = 3;
 const OUTPUTS: u64 = 16;
@@ -119,26 +120,60 @@ fn a_mixed_panel_backlog_leaves_the_neighbor_its_turn_and_settles_exactly() {
         })
         .unwrap();
 
-    // However many visits it takes, every record settles once.
-    let mut settled = [0; 3];
+    // However many visits it takes, every record settles once. Compare identities:
+    // a total could hide one missing reply behind one repeated reply.
+    let resources: BTreeSet<_> = (1..=OUTPUTS)
+        .map(|id| ContentResourceId { id, ..RESOURCE })
+        .collect();
+    let outputs: BTreeSet<_> = facts
+        .outputs
+        .iter()
+        .map(|f| (f.output, f.output.id))
+        .collect();
+    let requests: BTreeSet<_> = facts.outputs[1..allocations as usize]
+        .iter()
+        .map(|f| (f.output, f.output.id))
+        .collect();
+    let (mut released, mut allocated, mut permitted) =
+        (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let mut permits = BTreeSet::new();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while settled != [OUTPUTS, allocations - 1, OUTPUTS] {
+    // A few further visits after the last reply, for a late repeat.
+    let mut settled = 0;
+    while settled < 8 {
         h.service_on(&heads);
         while let Some((_, record)) = peer.poll_content().unwrap() {
             match record {
-                ShellContentRecord::ResourceReleased(_) => settled[0] += 1,
-                ShellContentRecord::AllocationResult(result) => {
-                    assert_eq!(result.status, 1, "{result:?}");
-                    settled[1] += 1;
+                ShellContentRecord::ResourceReleased(release) => {
+                    assert_eq!(release.grant, key.grant);
+                    assert!(released.insert(release.resource), "repeated {release:?}");
                 }
-                // A grant this fixture leaves unanswered also expires.
+                ShellContentRecord::AllocationResult(result) => {
+                    assert_eq!((result.grant, result.status), (key.grant, 1), "{result:?}");
+                    let id = (result.output, result.allocation_request_id);
+                    assert!(allocated.insert(id), "repeated {result:?}");
+                }
                 ShellContentRecord::FramePermit(permit) => {
-                    settled[2] += u64::from(permit.state == 1);
+                    assert_eq!(permit.grant, key.grant);
+                    let id = (permit.output, permit.demand_id);
+                    if permit.state == 1 {
+                        assert!(permitted.insert(id), "repeated {permit:?}");
+                        assert!(permits.insert(permit.permit_id), "reused {permit:?}");
+                    } else {
+                        // A grant this fixture leaves unanswered expires once.
+                        assert!(permits.remove(&permit.permit_id), "unknown {permit:?}");
+                    }
                 }
                 other => panic!("unexpected reply: {other:?}"),
             }
         }
-        assert!(Instant::now() < deadline, "backlog unsettled: {settled:?}");
+        if (&released, &allocated, &permitted) == (&resources, &requests, &outputs) {
+            settled += 1;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "backlog unsettled: {released:?} {allocated:?} {permitted:?}"
+        );
         std::thread::yield_now();
     }
     let after = h.owner.accounting();

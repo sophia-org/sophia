@@ -1,8 +1,10 @@
-//! t107: input bytes per owner round. One component keeps its socket full
-//! while its neighbor sends one small request a round.
+//! t107: one component keeps its socket full while its neighbor sends one small
+//! request a round. Only answers are visible here. They bound the bytes read from
+//! below, so this does not measure the bytes read in any one round.
 use super::component_files::Harness;
 use super::raw_files;
 use std::io::{ErrorKind, Read, Write};
+use std::time::Duration;
 
 const ROUNDS: usize = 64;
 const BUDGET: usize = 65536;
@@ -20,7 +22,7 @@ fn request(kind: u8, tag: u16, body: &[&[u8]]) -> Vec<u8> {
 }
 
 #[test]
-fn a_component_with_a_full_socket_keeps_its_byte_budget_and_its_neighbors_turn() {
+fn a_component_with_a_full_socket_leaves_its_neighbor_a_turn_every_round() {
     let mut h = Harness::new();
     let bar = h.owner.reserve_attempt(0).unwrap();
     let mut busy = raw_files::connect(&mut h, bar, false);
@@ -34,6 +36,10 @@ fn a_component_with_a_full_socket_keeps_its_byte_budget_and_its_neighbors_turn()
         |_| {},
     );
     let (mut busy, mut neighbor) = (busy.into_stream(), neighbor.into_stream());
+    // The first writes precede any owner turn. A socket too small to hold them
+    // must fail here, not block forever.
+    busy.set_write_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
 
     // The start of one unfinished record. Repeating a staged range is valid.
     let mut payload = vec![0; PAYLOAD];
@@ -99,15 +105,21 @@ fn a_component_with_a_full_socket_keeps_its_byte_budget_and_its_neighbors_turn()
                 Err(error) => panic!("{error}"),
             }
         }
-        // Each Rwrite is 11 bytes.
+        // Each Rwrite is 11 bytes and accepts the whole payload.
         let answered = replies.len() / 11;
         assert_eq!(replies.len() % 11, 0);
-        assert!(replies.chunks(11).all(|reply| reply[4] == 119));
+        for reply in replies.chunks(11) {
+            assert_eq!(reply[4], 119);
+            assert_eq!(
+                u32::from_le_bytes(reply[7..].try_into().unwrap()),
+                PAYLOAD as u32
+            );
+        }
         replies.clear();
         assert!(answered > 0, "a busy component must also progress");
         completed += answered;
-        // A round may finish a write whose first bytes an earlier round read,
-        // so the budget holds for bytes read, not for the writes it answers.
+        // A cumulative check on answers only. Slack from earlier rounds could
+        // hide one round that read too much, and unanswered bytes are not seen.
         assert!(completed * frame <= round * BUDGET, "round {round}");
         for _ in 0..answered {
             write(&mut busy);
