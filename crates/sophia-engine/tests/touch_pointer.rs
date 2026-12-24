@@ -1,5 +1,8 @@
-use sophia_engine::{TOUCH_DRAG_THRESHOLD, TouchPointer, TouchPointerStep as Step};
-use sophia_protocol::{DeviceId, Point};
+use sophia_engine::{
+    HeadRenderTarget, RenderHeadId, TOUCH_DRAG_THRESHOLD, TouchPointer, TouchPointerStep as Step,
+    touch_panel_geometry,
+};
+use sophia_protocol::{DeviceId, OutputHeadMapping, OutputId, OutputTransform, Point, Rect, Size};
 
 const PANEL: DeviceId = DeviceId::from_raw(7);
 
@@ -112,4 +115,74 @@ fn forgetting_sends_nothing_and_says_whether_a_drag_was_in_progress() {
     touch.motion(PANEL, 1, at(120.0, 100.0));
     assert!(touch.forget(None));
     assert_eq!(touch, TouchPointer::default());
+}
+
+fn head(raw: u64, output: OutputId, transform: OutputTransform) -> HeadRenderTarget {
+    HeadRenderTarget {
+        head: RenderHeadId::from_raw(raw),
+        output,
+        target_generation: 1,
+        native_size: Size {
+            width: 1920,
+            height: 1200,
+        },
+        scale: 1,
+        refresh_millihz: 60_000,
+        transform,
+        mapping: OutputHeadMapping::Fit,
+    }
+}
+
+#[test]
+fn the_touch_panel_maps_to_its_own_output_or_to_nothing() {
+    let (panel, other) = (OutputId::from_raw(2), OutputId::from_raw(1));
+    let rect = |x| Rect {
+        x,
+        y: 0,
+        width: 1920,
+        height: 1200,
+    };
+    let heads = [
+        head(1, other, OutputTransform::Normal),
+        head(2, panel, OutputTransform::Normal),
+    ];
+    let outputs = [(other, rect(0)), (panel, rect(1920))];
+
+    // The panel's own geometry, though it is neither first nor at the origin.
+    assert_eq!(
+        touch_panel_geometry(Some(panel), &heads, &outputs),
+        Some(rect(1920))
+    );
+
+    // No panel known, no head for it, or no geometry for it: nothing, and
+    // never the other output.
+    assert_eq!(touch_panel_geometry(None, &heads, &outputs), None);
+    assert_eq!(
+        touch_panel_geometry(Some(panel), &heads[..1], &outputs),
+        None
+    );
+    assert_eq!(
+        touch_panel_geometry(Some(panel), &heads, &outputs[..1]),
+        None
+    );
+
+    // Rotated: a fraction of the glass is no longer that fraction of the output.
+    let rotated = [heads[0], head(2, panel, OutputTransform::Rotate90)];
+    assert_eq!(touch_panel_geometry(Some(panel), &rotated, &outputs), None);
+
+    // Mirrored onto a second head, or placed twice: ambiguous.
+    let mirrored = [heads[0], heads[1], head(3, panel, OutputTransform::Normal)];
+    assert_eq!(touch_panel_geometry(Some(panel), &mirrored, &outputs), None);
+    let twice = [outputs[0], outputs[1], (panel, rect(0))];
+    assert_eq!(touch_panel_geometry(Some(panel), &heads, &twice), None);
+
+    // An output with no area.
+    let empty = [(
+        panel,
+        Rect {
+            width: 0,
+            ..rect(0)
+        },
+    )];
+    assert_eq!(touch_panel_geometry(Some(panel), &heads, &empty), None);
 }

@@ -71,3 +71,33 @@ fn native_output_vrr_requires_complete_properties() {
         LibdrmNativeVrrPropertyDiscoveryStatus::MissingEnableProperty
     );
 }
+
+#[test]
+fn the_internal_panel_is_the_one_built_in_connector_or_none() {
+    let mode = LibdrmNativeOutputTiming::new(1920, 1200, 60_000);
+    let on = |output, connector, name: &str| {
+        LibdrmNativeOutputCapability::new(
+            OutputId::from_raw(output),
+            connector,
+            name,
+            [mode],
+            Some(mode),
+            mode,
+            LibdrmNativeVrrPropertyDiscoveryStatus::Unsupported,
+        )
+        .unwrap()
+    };
+    let (external, panel) = (on(1, 10, "DP-1"), on(2, 11, "eDP-1"));
+
+    // Not the first output, and not one whose name merely contains the kind.
+    assert_eq!(
+        internal_panel_output(&[external.clone(), panel.clone()]),
+        Some(OutputId::from_raw(2))
+    );
+    assert_eq!(internal_panel_output(&[external.clone()]), None);
+    assert_eq!(internal_panel_output(&[on(3, 12, "HDMI-A-eDP-1")]), None);
+    assert_eq!(internal_panel_output(&[]), None);
+
+    // Two built-in connectors: which one carries the touch layer is unknown.
+    assert_eq!(internal_panel_output(&[panel, on(3, 12, "LVDS-1")]), None);
+}

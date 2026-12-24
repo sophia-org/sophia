@@ -1,4 +1,6 @@
-use sophia_protocol::{DeviceId, Point};
+use sophia_protocol::{DeviceId, OutputId, OutputTransform, Point, Rect};
+
+use crate::HeadRenderTarget;
 
 /// How far, in logical pixels, a contact may move from where it landed and
 /// still be a tap. Strictly more starts a drag.
@@ -121,4 +123,32 @@ impl TouchPointer {
         self.tracked(device, contact)?;
         self.primary.take()
     }
+}
+
+/// Where the built-in touch panel's contacts land: the logical geometry of
+/// `panel`, or `None` when that cannot be said exactly.
+///
+/// A contact is a fraction of the panel's own glass. That is a fraction of
+/// the output's geometry only when one unrotated head shows the whole output
+/// and the output is placed exactly once. Anything else is declined, and
+/// there is no fallback to another output: a touch that lands somewhere it
+/// was not aimed is worse than one that does nothing.
+// shortcut: rotated and mirrored panels are declined, not mapped; add the transform when a rotated panel is in use.
+pub fn touch_panel_geometry(
+    panel: Option<OutputId>,
+    heads: &[HeadRenderTarget],
+    outputs: &[(OutputId, Rect)],
+) -> Option<Rect> {
+    let panel = panel?;
+    let mut on_panel = heads.iter().filter(|head| head.output == panel);
+    let head = on_panel.next()?;
+    if on_panel.next().is_some() || head.transform != OutputTransform::Normal {
+        return None;
+    }
+    let mut placed = outputs.iter().filter(|(output, _)| *output == panel);
+    let (_, geometry) = placed.next()?;
+    if placed.next().is_some() || geometry.width <= 0 || geometry.height <= 0 {
+        return None;
+    }
+    Some(*geometry)
 }

@@ -82,7 +82,7 @@ use sophia_backend_live::{
     create_native_primary_plane_resources, create_native_primary_plane_resources_from_dma_bufs,
     decode_native_page_flip_batch, destroy_native_primary_plane_resources, discover_live_backend,
     discover_native_primary_plane_property_handles, discover_native_vrr_properties,
-    libdrm_dependency_admission_report, libdrm_fd_authority_report,
+    internal_panel_output, libdrm_dependency_admission_report, libdrm_fd_authority_report,
     native_libdrm_event_adapter_report, native_libdrm_event_adapter_report_for_authority,
     prepare_native_primary_plane_scanout_from_selection_and_renderer_descriptor_with_policy,
     prepare_rendered_primary_plane_scanout_from_target_and_selection_with,

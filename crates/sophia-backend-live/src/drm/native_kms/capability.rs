@@ -112,6 +112,21 @@ pub struct LibdrmNativeOutputCapability {
     vrr_status: LibdrmNativeVrrPropertyDiscoveryStatus,
 }
 
+/// The output behind the machine's one built-in panel, for mapping its touch
+/// layer. `None` when there is no built-in connector or more than one: the
+/// caller declines rather than guess.
+///
+/// The connector name stays on this side; only the opaque output leaves.
+pub fn internal_panel_output(capabilities: &[LibdrmNativeOutputCapability]) -> Option<OutputId> {
+    let mut panels = capabilities.iter().filter(|capability| {
+        ["eDP-", "LVDS-", "DSI-"]
+            .iter()
+            .any(|kind| capability.connector_name.starts_with(kind))
+    });
+    let panel = panels.next()?;
+    panels.next().is_none().then_some(panel.output)
+}
+
 impl LibdrmNativeOutputCapability {
     pub fn new(
         output: OutputId,
