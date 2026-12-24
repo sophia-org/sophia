@@ -34,12 +34,16 @@ mod edge;
 pub(crate) use edge::PortalEdge;
 #[path = "component_reconnect/gpu.rs"]
 mod gpu;
+#[path = "component_reconnect/idle_neighbor.rs"]
+mod idle_neighbor;
 #[path = "component_reconnect/lock.rs"]
 mod lock;
 #[path = "component_reconnect/picker.rs"]
 mod picker;
 #[path = "component_reconnect/reservations.rs"]
 mod reservations;
+#[path = "component_reconnect/round_budget.rs"]
+mod round_budget;
 #[path = "component_reconnect/scale.rs"]
 mod scale;
 use crate::test_sdk_image as sdk_image;

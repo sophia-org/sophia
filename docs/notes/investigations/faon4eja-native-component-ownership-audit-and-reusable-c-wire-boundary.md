@@ -137,6 +137,83 @@ the first pass. See `~/.local/state/t331/t151-153-kgrQ7c8c/` for
 `check.log`, `expanded.log`, `missing.log` and `per-output.py`. The
 replay reads the earlier guest logs below.
 
+## Work per round and component loss, December 24
+
+These headless checks start from `182cb673b`. Page flips are simulated and the
+service calls are the ones Session makes. They say nothing about latency or a
+physical display.
+
+**The 32-record target is not met.** The target is 32 inbound records in
+aggregate for each connected component in a service round. Session has no
+aggregate limit. A panel that stayed inside its granted limits collected a
+backlog while the desktop was covered. The first visit afterwards is a
+counterexample:
+
+| Class | Records | File record bytes each | Total bytes |
+| --- | ---: | ---: | ---: |
+| Image retire | 16 | 72 | 1,152 |
+| Allocation request | 8 | 160 | 1,280 |
+| Frame demand | 16 | 98 | 1,568 |
+| Total | 40 | | 4,000 |
+
+The panel's limits were 16 frames per service tick, 8 pending allocation
+requests, 16 allocations, 16 outputs, 64 live resources, 64 control records and
+8,192 candidate bytes. The tick limit applies to each class separately.
+
+A presented launcher consumed 32 records in one visit, 16 input acknowledgements
+and 16 image retires. Those two limits are also separate. From reading the code,
+action acknowledgements and activations add to both totals.
+
+The [service target](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-decision-december-17)
+stays at 32 in aggregate. No limit changed here. Connected components are visited
+in a fixed order. Only the handshake rotates its first visit, as the December
+decision says.
+
+**The bytes read in each round were not measured.** No counter exists for them.
+From reading the code, each server turn stops reading at the negotiated message
+size, at most 65,536 bytes. The test sees only answers, which gives three
+different quantities:
+
+- Bytes read: answers are a lower bound. Over 64 rounds with one socket kept
+  full, the framed requests answered never exceeded 65,536 bytes for each round
+  so far. Slack from earlier rounds could hide one round that read too much.
+- Framed request bytes: one round answered 65,628. That alone is no breach,
+  because an earlier round may have read part of a request.
+- Payload work: that same round carried four writes of 16,384 bytes, exactly
+  65,536. The other 92 bytes are 9P headers.
+
+The 40 records above were accepted in earlier rounds. Their 4,000 bytes are
+payload work, not bytes read in that visit.
+
+New tests cover what the December 20 audit left open:
+
+- [Idle neighbor](../../../crates/sophia-session/tests/support/component_reconnect/idle_neighbor.rs):
+  eight frames on one output leave the other's displayed frame, allocation and
+  image unchanged, with no new permit or submission. The idle output can then
+  update while the busy one waits for its flip.
+- [Mixed backlog](../../../crates/sophia-session/tests/support/component_reconnect/round_budget.rs):
+  a later component is served in the same visit as the panel's backlog, and
+  each queued record settles once, matched by identity. The test does not assert
+  the total of 40.
+- [Bytes per round](../../../crates/sophia-session/tests/support/component_round_bytes.rs):
+  the launcher's request is answered in every round while the panel's socket is
+  full. It does not prove a limit on the bytes read in one round.
+- [Protected loss](../../../crates/sophia-session/tests/support/authenticated_component_custody.rs):
+  a bar and launcher run in separate protection domains. With the launcher
+  frozen, then killed, the bar keeps its process and connection and uploads
+  three more images each time. Only the launcher is reaped. Its remaining bytes
+  are freed when their last reader ends.
+
+Each test failed under a matching fault: an extra submission on the idle output,
+a skipped role visit, a skipped input turn and a frozen bar. The
+[component script](../../../tools/check_native_components.sh) now runs all four.
+The tests are commits `7f499e0ba` and `25da6d088`. The assertion that fails at
+40 records is `panel-over-32.patch`, which applies to `25da6d088`, in
+`~/.local/state/t331/t107-round-2avSwWyR/`.
+
+The [t107 exit](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t107)
+stays open for the aggregate record limit and the full check.
+
 ## Repeating the four roles, December 19
 
 The [component checks](../../../tools/check_native_components.sh)

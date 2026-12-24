@@ -43,7 +43,13 @@ impl Bootstrap {
         let target = PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("cargo-slot"));
         let temporary = target.join("tmp");
         std::fs::create_dir_all(&temporary).unwrap();
-        let binary = temporary.join(format!("t331-component-custody-{}", std::process::id()));
+        // Tests in this process run together, and each removes its own copy.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let binary = temporary.join(format!(
+            "t331-component-custody-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         assert!(
             std::process::Command::new("/usr/bin/cc")
                 .env_clear()
@@ -214,6 +220,11 @@ const MIB: u64 = 1024 * 1024;
 
 impl Fixture {
     fn visit(&mut self) -> ComponentProcessVisit {
+        self.visit_beside(None)
+    }
+
+    /// One owner pass in which only `lost` may fail its turn.
+    fn visit_beside(&mut self, lost: Option<ComponentConnectionKey>) -> ComponentProcessVisit {
         self.auth.tick();
         let visit = self.owner.visit_authenticated(
             65536,
@@ -223,10 +234,39 @@ impl Fixture {
         );
         let failures = self.owner.turn_connected();
         assert!(
-            failures.iter().all(Option::is_none),
+            failures.iter().flatten().all(|(key, _)| Some(*key) == lost),
             "shell turn failed: {failures:?}"
         );
         visit
+    }
+
+    /// Ask the bar's child for one more image and serve it until accepted.
+    fn upload_another(
+        &mut self,
+        bar: ComponentConnectionKey,
+        lost: Option<ComponentConnectionKey>,
+        reports: &Path,
+        id: u64,
+    ) {
+        let report = reports.join(bar.grant.connection_epoch.to_string());
+        std::fs::write(report.with_extension(id.to_string()), b"").unwrap();
+        let resource = ContentResourceId { id, ..RESOURCE };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            self.visit_beside(lost);
+            let accepted = self
+                .owner
+                .with_connection(bar, |t| {
+                    serve(t, false, &mut true);
+                    t.lease_content_resource(bar.grant, resource).is_ok()
+                })
+                .unwrap();
+            if accepted {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the bar made no progress");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// Drive the actual owner until the child's sealed image is accepted.
@@ -292,78 +332,187 @@ impl Fixture {
     }
 }
 
-#[test]
-#[ignore = "requires nested user namespaces; run explicitly inside the device-hidden fixture"]
-fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
-    let bootstrap = Bootstrap::build();
-    let executable = std::env::current_exe().unwrap();
-    let directory = std::env::temp_dir().join(format!(
-        "protected-component-custody-{}",
-        std::process::id()
-    ));
-    let reports = directory.join("reports");
-    std::fs::create_dir_all(&reports).unwrap();
-    let auth = factotum::Fixture::new();
-    let mut owner = ShellComponentProcesses::new().unwrap();
-    for (name, role, audience) in [
-        ("bar", ShellComponentRole::Bar, 4),
-        ("launcher", ShellComponentRole::ApplicationLauncher, 6),
-    ] {
-        let slot = owner
-            .add(
-                name,
-                role,
-                &directory.join(name),
-                rustix::process::geteuid().as_raw(),
-            )
-            .unwrap();
-        owner
-            .authenticate(
-                slot,
-                LaunchPolicy {
-                    principal: audience,
-                    namespace: 2,
-                    audience,
-                    role: ProtectionDomainRole::MetadataShell,
-                },
-                name,
-                auth.coordinator.endpoint(),
-            )
-            .unwrap();
+/// Files shared by a bar and a launcher, each in its own protection domain.
+struct Launch {
+    bootstrap: Bootstrap,
+    executable: PathBuf,
+    directory: PathBuf,
+    reports: PathBuf,
+}
+
+impl Launch {
+    fn new(name: &str) -> (Self, Fixture) {
+        let directory = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        let reports = directory.join("reports");
+        std::fs::create_dir_all(&reports).unwrap();
+        let auth = factotum::Fixture::new();
+        let mut owner = ShellComponentProcesses::new().unwrap();
+        for (name, role, audience) in [
+            ("bar", ShellComponentRole::Bar, 4),
+            ("launcher", ShellComponentRole::ApplicationLauncher, 6),
+        ] {
+            let slot = owner
+                .add(
+                    name,
+                    role,
+                    &directory.join(name),
+                    rustix::process::geteuid().as_raw(),
+                )
+                .unwrap();
+            owner
+                .authenticate(
+                    slot,
+                    LaunchPolicy {
+                        principal: audience,
+                        namespace: 2,
+                        audience,
+                        role: ProtectionDomainRole::MetadataShell,
+                    },
+                    name,
+                    auth.coordinator.endpoint(),
+                )
+                .unwrap();
+        }
+        let launch = Self {
+            bootstrap: Bootstrap::build(),
+            executable: std::env::current_exe().unwrap(),
+            directory,
+            reports,
+        };
+        let fixture = Fixture {
+            auth,
+            wake: sophia_wake::Wake::new().unwrap(),
+            owner,
+        };
+        (launch, fixture)
     }
-    let mut f = Fixture {
-        auth,
-        wake: sophia_wake::Wake::new().unwrap(),
-        owner,
-    };
-    let prepare = |key: ComponentConnectionKey, socket: &Path| {
+
+    fn prepare(
+        &self,
+        key: ComponentConnectionKey,
+        socket: &Path,
+    ) -> Result<ProcessLaunchSpec, String> {
         let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
             .map_err(|e| e.to_string())?
             .path(ProtectionPath::read_only(socket.parent().unwrap()))
             .map_err(|e| e.to_string())?
-            .path(ProtectionPath::read_only(&executable))
+            .path(ProtectionPath::read_only(&self.executable))
             .map_err(|e| e.to_string())?
-            .path(ProtectionPath::read_write(&reports))
+            .path(ProtectionPath::read_write(&self.reports))
             .map_err(|e| e.to_string())?;
-        let mut spec = ProcessLaunchSpec::new(&bootstrap.0)
+        let mut spec = ProcessLaunchSpec::new(&self.bootstrap.0)
             .env("SOPHIA_FIXTURE_ROLE", key.slot.to_string())
             .env("SOPHIA_SHELL_SOCKET", "/wrong/retired-endpoint")
             .env("SOPHIA_SHELL_9P_SOCKET", "/wrong/file-endpoint")
             .protection_domain(domain);
         spec.args = vec![
-            executable.clone().into_os_string(),
+            self.executable.clone().into_os_string(),
             socket.as_os_str().to_owned(),
-            reports
+            self.reports
                 .join(key.grant.connection_epoch.to_string())
                 .into_os_string(),
         ];
         Ok(spec)
+    }
+}
+
+const POLICY: ShellContentAdmissionPolicy = ShellContentAdmissionPolicy::Granted {
+    discrete_input: true,
+};
+
+#[test]
+fn a_frozen_then_killed_launcher_leaves_the_protected_bar_in_service() {
+    use rustix::process::{Pid, Signal, kill_process};
+    let (launch, mut f) = Launch::new("protected-component-loss");
+    let prepare = |key: ComponentConnectionKey, socket: &Path| launch.prepare(key, socket);
+    let bar = f.owner.start(0, prepare, POLICY).unwrap();
+    let menu = f.owner.start(1, prepare, POLICY).unwrap();
+    let bar_pixels = f.receive_resource(bar, &launch.reports);
+    let menu_pixels = f.receive_resource(menu, &launch.reports);
+    let peer = |f: &Fixture, key| {
+        let supervisor = f.owner.authenticated_supervisor(key).unwrap();
+        assert!(supervisor.protection_evidence().is_some());
+        supervisor.peer_id().unwrap()
     };
-    let policy = ShellContentAdmissionPolicy::Granted {
-        discrete_input: true,
-    };
-    let bar = f.owner.start(0, prepare, policy).unwrap();
-    let menu = f.owner.start(1, prepare, policy).unwrap();
+    let (bar_peer, menu_peer) = (peer(&f, bar), peer(&f, menu));
+    assert_ne!(bar_peer, menu_peer);
+    let launcher = Pid::from_raw(menu_peer as i32).unwrap();
+
+    kill_process(launcher, Signal::STOP).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !std::fs::read_to_string(format!("/proc/{menu_peer}/stat"))
+        .unwrap()
+        .rsplit_once(") ")
+        .unwrap()
+        .1
+        .starts_with('T')
+    {
+        assert!(Instant::now() < deadline, "launcher did not freeze");
+        std::thread::yield_now();
+    }
+    for id in 2..=4 {
+        f.upload_another(bar, None, &launch.reports, id);
+    }
+    // Slow is not lost: a frozen component keeps its connection and grant.
+    assert!(f.owner.process_retained(menu));
+    assert_eq!(
+        f.owner.phase(menu).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+
+    kill_process(launcher, Signal::KILL).unwrap();
+    let mut events = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while f.owner.process_retained(menu) {
+        let visit = f.visit_beside(Some(menu));
+        events.extend(visit.processes.into_iter().flatten());
+        assert!(Instant::now() < deadline, "killed launcher not reaped");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(!events.is_empty(), "the launcher's loss was not reported");
+    assert!(events.iter().all(|event| matches!(event,
+        ComponentProcessEvent::Failed(key, _) | ComponentProcessEvent::ProcessRetired(key, _)
+            if *key == menu)));
+    assert_eq!(
+        f.owner.phase(menu).unwrap(),
+        ComponentConnectionPhase::Revoked
+    );
+    assert!(f.owner.with_connection(menu, |_| ()).is_err());
+    for id in 5..=7 {
+        f.upload_another(bar, None, &launch.reports, id);
+    }
+    assert_eq!(peer(&f, bar), bar_peer, "the bar was restarted");
+    assert_eq!(
+        f.owner.phase(bar).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+
+    // Only the bytes a consumer still holds outlive the launcher.
+    let bar_source = image_source_bytes() + BAR_CONTROL_BYTES;
+    let held = f.owner.collect();
+    assert_eq!((held.active_epochs, held.retired_epochs), (1, 1));
+    assert_eq!(held.source_bytes, bar_source);
+    assert_eq!(held.reserved_bytes, 24 * MIB + 4 + bar_source);
+    assert_eq!(menu_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
+    drop(menu_pixels);
+    let released = f.owner.collect();
+    assert_eq!((released.active_epochs, released.retired_epochs), (1, 0));
+    assert_eq!(released.reserved_bytes, 24 * MIB + bar_source);
+
+    f.owner.request_stop(bar).unwrap();
+    f.until_released(&[bar]);
+    drop(bar_pixels);
+    assert!(f.owner.finish_after_backend_drop(()).unwrap().1.quiescent());
+    std::fs::remove_dir_all(&launch.directory).unwrap();
+}
+
+#[test]
+#[ignore = "requires nested user namespaces; run explicitly inside the device-hidden fixture"]
+fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
+    let (launch, mut f) = Launch::new("protected-component-custody");
+    let prepare = |key: ComponentConnectionKey, socket: &Path| launch.prepare(key, socket);
+    let bar = f.owner.start(0, prepare, POLICY).unwrap();
+    let menu = f.owner.start(1, prepare, POLICY).unwrap();
     assert!(f.owner.authenticated_supervisor(bar).is_none());
     assert_ne!(bar.grant, menu.grant);
     assert!(f.owner.process_retained(bar) && f.owner.process_retained(menu));
@@ -373,8 +522,8 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
         ComponentConnectionPhase::Connected
     );
     assert_eq!(f.owner.steady_supervisors().count(), 0);
-    let bar_pixels = f.receive_resource(bar, &reports);
-    let menu_pixels = f.receive_resource(menu, &reports);
+    let bar_pixels = f.receive_resource(bar, &launch.reports);
+    let menu_pixels = f.receive_resource(menu, &launch.reports);
     let supervisor = f.owner.authenticated_supervisor(bar).unwrap();
     assert!(supervisor.protection_evidence().is_some());
     let mut wrong = bar;
@@ -392,7 +541,7 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     assert!(f.owner.authenticated_supervisor(menu).is_none());
     // The stopped component leaves steady service before it has exited.
     assert_eq!(f.owner.steady_supervisors().count(), 1);
-    assert!(f.owner.start(1, prepare, policy).is_err());
+    assert!(f.owner.start(1, prepare, POLICY).is_err());
     f.until_released(&[menu]);
     assert!(f.owner.process_retained(bar));
     assert_eq!(
@@ -409,9 +558,9 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     assert_eq!(retained.reserved_bytes, 24 * MIB + 4 + bar_source);
     assert_eq!(menu_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
     assert!(f.owner.process_retained(bar));
-    let replacement = f.owner.start(1, prepare, policy).unwrap();
+    let replacement = f.owner.start(1, prepare, POLICY).unwrap();
     assert_ne!(replacement.grant, menu.grant);
-    let replacement_pixels = f.receive_resource(replacement, &reports);
+    let replacement_pixels = f.receive_resource(replacement, &launch.reports);
     assert!(f.owner.authenticated_supervisor(menu).is_none());
     assert!(f.owner.authenticated_supervisor(replacement).is_some());
     assert_eq!(replacement_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
@@ -470,7 +619,7 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     assert_eq!((dropped.source_bytes, dropped.reserved_bytes), (0, 0));
     assert!(f.owner.finish_after_backend_drop(()).unwrap().1.quiescent());
     drop(f);
-    std::fs::remove_dir_all(directory).unwrap();
+    std::fs::remove_dir_all(&launch.directory).unwrap();
 }
 
 #[test]
@@ -845,8 +994,21 @@ fn protected_custody_child() {
     }
     // Only a settled and forgotten offer is reported; the parent's lease waits.
     std::fs::write(&report, b"settled").unwrap();
-    // Preserve both owners until Session revokes and reaps this process.
-    std::thread::sleep(Duration::from_secs(10));
+    // Preserve both owners until Session revokes and reaps this process. The
+    // bar meanwhile uploads each further image its parent asks for.
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut next = RESOURCE.id + 1;
+    while Instant::now() < end {
+        if !native && report.with_extension(next.to_string()).exists() {
+            let another = RingUpload {
+                resource: next,
+                ..metadata
+            };
+            sdk_image::upload(&mut client, another, &[1, 2, 3, 255]);
+            next += 1;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
     drop(client);
     drop(admitted.relay);
 }

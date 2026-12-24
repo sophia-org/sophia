@@ -713,9 +713,6 @@ pub(super) fn queue_target(
     resource: ContentResourceId,
     (target_id, target_generation, action_id): (u64, u64, u64),
 ) -> u64 {
-    let grant = transport.content_grant().unwrap();
-    let allocations = transport.content_allocation_snapshots();
-    let panel = allocations.iter().find(|a| a.output == output).unwrap();
     let issued = content_now_msec();
     transport
         .grant_content_permit(
@@ -734,6 +731,31 @@ pub(super) fn queue_target(
         (permit.output, permit.permit_id, permit.state),
         (output, generation, 1)
     );
+    send_target(
+        transport,
+        peer,
+        generation,
+        output,
+        facts_generation,
+        resource,
+        (target_id, target_generation, action_id),
+    );
+    issued + u64::from(permit.ttl_ms)
+}
+
+/// Answer the permit numbered `generation`, already held for this output.
+pub(super) fn send_target(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+    generation: u64,
+    output: ContentOutputId,
+    facts_generation: u64,
+    resource: ContentResourceId,
+    (target_id, target_generation, action_id): (u64, u64, u64),
+) {
+    let grant = transport.content_grant().unwrap();
+    let allocations = transport.content_allocation_snapshots();
+    let panel = allocations.iter().find(|a| a.output == output).unwrap();
     let records = [
         ShellContentRecord::CandidateBegin(ContentCandidateBegin {
             grant,
@@ -792,7 +814,6 @@ pub(super) fn queue_target(
         .enqueue_content_group_tracked(TransactionId::from_raw(10), &records)
         .unwrap();
     flush(transport, peer, admission);
-    issued + u64::from(permit.ttl_ms)
 }
 
 pub(super) fn outcome(
