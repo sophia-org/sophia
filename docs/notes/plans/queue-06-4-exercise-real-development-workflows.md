@@ -49,6 +49,9 @@ limitation; it does not claim the physical matrix was executed.
   installed check and exercise the other output and scale as well.
   The [held-press checks](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#holding-a-tab-press-across-replacement-on-2026-12-24)
   covered a sibling title change and shell replacement on frame-tree.
+  The [fullscreen guests](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#fullscreen-tab-routing-on-2026-12-24)
+  showed application clicks during fullscreen and tab clicks after
+  restoration in all four layouts. Check the pixels on the release.
   The single-application input grant ends when a second window appears.
 - **Physical.** One agent-driven run on the installed signed release can
   cover all four layouts. Capture results for each layout in the

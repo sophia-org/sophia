@@ -336,6 +336,31 @@ keeps all three attempts. Manifest prefix `b213ca432d3c`. Run
 mutations. These runs did not test a title change on the pressed member,
 physical input, nested groups, fullscreen or floating occlusion.
 
+### Fullscreen tab routing on 2026-12-24
+
+Five two-output guests used the [pointer test](#tab-clicks-through-narthex-on-2026-12-24)
+build at `075e7aed3` and the same Hagia and Narthex. In fullscreen,
+the application received both button edges at the tab position. Enter
+still reached the same terminal. After the second fullscreen toggle,
+the tab bar received both edges at the same point.
+
+| Layout | Terminal before fullscreen | After each fullscreen click | After each restored click |
+| --- | --- | --- | --- |
+| frame-tree, notion | Right | Right | Left |
+| i3 | Left | Left | Right |
+| split-tree, paired positions | Left | Left, Left | Left, Right |
+
+The first split-tree check failed. It assumed Left had focus. Right
+received all three lines, so the driver could not show a focus change.
+A separate guest exercised both positions in each phase regardless
+of initial focus. All five guests and drivers returned zero.
+
+On Crunch, `~/.local/state/t331/t018-fullscreen.WemLaOgA` has signed
+manifest prefix `d28f84cd618b`. The first checker keeps the failed
+expectation. Run `python3 -IB verify.py` for the four completed sequences
+and 58 rejected omissions. These records establish hit testing on the
+first output. Bar pixels and physical alignment still need inspection.
+
 ### Workspace checks for the tab fixes on 2026-12-24
 
 Crunch ran `cargo fmt --all --check` and `cargo xtask check` once on
