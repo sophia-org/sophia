@@ -885,6 +885,12 @@ takeover in isolation before scheduling the physical privacy check.
 
 #### Remaining release acceptance
 
+An agent may close a hardware check with captured results from the real
+machine when they demonstrate the required behavior. Injected events
+only establish software behavior. Group physical keyboard, pointer,
+cable and display checks with human judgements in one short release
+checklist. For t364 retain only bounded, redacted outcomes.
+
 Use an explicitly opted-in test seat with a reviewed post-PAM entry
 and an administrator recovery path. Discover the available 9P grants
 first. Run disruptive checks on a disposable login. Keep one record

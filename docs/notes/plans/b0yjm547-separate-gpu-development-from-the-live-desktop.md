@@ -102,6 +102,10 @@ does not clear t306/t307 or establish the independent visible Session in t312.
 
 ## t312
 
+On 2026-12-23 niltempus held t312 until t364 lands. Leave the dedicated
+account, PAM, polkit and udev seat rules on crunch unchanged while
+login and seat integration is in progress.
+
 An independent visible native development Session needs more than output
 profile exclusion. Current scanout selection enumerates all primary nodes;
 construction compares owned heads with global sysfs connectors. The normal

@@ -50,6 +50,11 @@ frames. Remote input and access policy need their own explicit design.
 
 ### t303
 
+On 2026-12-23 niltempus approved loading `vkms` on crunch for this
+work. The approval covers module loading. The candidate still needs the
+isolated setup and composed-output checks below. Virtual output cannot
+establish physical display behavior.
+
 Scope and exit criteria for the candidate:
 
 1. Inventory the virtual card's modes, pixel formats, clock/completion behavior

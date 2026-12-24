@@ -111,6 +111,9 @@ Candidates:
 
 ### t377
 
+On 2026-12-23 niltempus deferred promotion until after t364.
+Keep this row a candidate pending a separate promotion decision.
+
 FreeBSD side channels. Set `MSG_EOR` on every side-channel sender in the
 runtime, Session, portal and CLI crates; the receivers already refuse unmarked
 records (t376). Support the producer ring with a rights-limited reader handle,
