@@ -302,7 +302,7 @@ On 2026-12-24 niltempus approved these window rules.
   at most one label in `AuthorityClientMetadataCandidate` according
   to the broker's disclosure rule. Use title for `Full`, class for
   `ClassOnly` and no label for `None`. The WM receives neither string.
-  The empty-title case under `Full` and the change rate remain open.
+  Under `Full`, use the class when the title is empty.
 
 The same decision sets two interface rules.
 
@@ -313,9 +313,26 @@ The same decision sets two interface rules.
   supported version without negotiating versions. Reserved flags
   must be zero.
 
-Measure the pixel format, source and window counts, record sizes,
-transition limits and label change rate. Modifier bits beyond the
-first five remain open.
+On 2026-12-24 niltempus chose starting values for measurement. Use
+three sources per window, 32 windows per application, one label change
+per window per 100 ms and 16 pending transitions per window with a
+two-second deadline. Measure these limits and record sizes. Pixel
+format remains open.
+
+Support different languages and alternative keyboard layouts. Report
+the active XKB group in Focus and send a Layout transition on change.
+Modifier bit 5 is Num Lock, bit 6 is Level 3 and bit 7 stays reserved.
+
+The December 24 measurement decision is recorded in `acd684483` on
+`t379-native-app`. For each size and workload, the upper end of the
+paired interval for Sophia minus niri must be at most 10% of niri's
+mean for application and server CPU together. Prefer lower CPU per
+presented frame when the interval excludes zero and p99 from fill
+start to presentation rises by at most 50 µs. Use stronger custody
+when CPU does not separate the candidates. Measure on crunch first,
+then x13. Disposable Sophia and niri measurements over SSH on x13
+are authorized only while the machine is idle. Check for an active
+user first and never interrupt a session.
 
 Defer child windows, popups, cursor images, clipboard, drag and drop
 and menus. A drag within one window grants no cross-application transfer.
@@ -355,6 +372,10 @@ t377 and t378.
 ## t384
 
 ### Applications launched by other applications
+
+On 2026-12-24 niltempus chose a launch request to Session. The parent
+requests a launch and Session gives the child a fresh admission.
+The child cannot reuse the parent's connection or authority.
 
 Design how a program launched by an application such as a terminal
 obtains its own native connection. This is outside version 1 of
