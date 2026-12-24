@@ -2443,17 +2443,6 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             {
                                 selections.seed_pointer_window(toplevel, root_x, root_y, event_x, event_y);
                             }
-                            if let Some(mask) = do_not_propagate_mask
-                                && let Some(routing) = protocol_routing.as_ref()
-                            {
-                                routing.set_core_do_not_propagate(client, window, mask).map_err(
-                                    |error| {
-                                        X11SetupSocketError::new(format!(
-                                            "failed to update core X11 do-not-propagate mask: {error}"
-                                        ))
-                                    },
-                                )?;
-                            }
                             if let Some(mask) = event_mask
                                 && let Some(routing) = protocol_routing.as_ref()
                             {
@@ -2588,6 +2577,19 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                 &xkb_state_details, affect_which, clear, select_all, state,
                             );
                         }
+                    }
+                    // After this connection's own table is released: the
+                    // registry takes its clients before any table, as the
+                    // private focus path does.
+                    if dispatch_succeeded
+                        && let Some((window, _, Some(mask))) = event_selection
+                        && let Some(routing) = protocol_routing.as_ref()
+                    {
+                        routing.set_core_do_not_propagate(client, window, mask).map_err(|error| {
+                            X11SetupSocketError::new(format!(
+                                "failed to update core X11 do-not-propagate mask: {error}"
+                            ))
+                        })?;
                     }
                     if dispatch_succeeded && timed_present
                         && (pending_present.is_some() || present_msc_notify.is_some())

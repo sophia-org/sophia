@@ -47,7 +47,7 @@ impl XServerFrontendRouteRegistry {
             .unwrap_or(0))
     }
 
-    /// `setter` has already written its own table and may hold its lock.
+    /// `setter` has already written its own table and released it.
     fn set_core_do_not_propagate(
         &self,
         setter: AuthorityClientId,
