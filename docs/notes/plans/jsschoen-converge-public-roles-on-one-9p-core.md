@@ -1107,6 +1107,42 @@ timeouts and revocation. Revoke or lock during a held key and a drag. Clear
 the holds, refuse pending input and show that unlock, target replacement
 and reconnect cannot replay it or restore a grant.
 
+## t388
+
+### Agent control in the ordinary personal session
+
+On 2026-12-24 niltempus asked for a confined agent to see and operate
+applications in the user's own session. The same capability could
+support release observations for [t387](#t387). The user experience in
+[Skydive](https://openai.com/index/meet-skydive/) is a reference. That
+announcement identifies the ChatGPT desktop apps for macOS and Windows.
+It documents no Sophia integration.
+
+At `545f7ae3b`, [binding eligibility](../../../crates/sophia-session/src/operator/admission/binding.rs)
+excludes personal desktop frames and input. Window access requires the
+isolated disposable profile. The [trusted launch path](../../../crates/sophia-session/src/operator.rs)
+can already authorize an Assistant for commands and structured inspection.
+Keep the existing grants unchanged during design.
+
+Propose one explicit local approval for a bounded task on one pinned
+window, with viewing and input granted separately. Decide how to bind
+the client identity, window lifetime and indicator coverage on each
+output. Establish what the agent can see when another application,
+a password prompt or the lock covers that window. Exclude reviews and
+credential surfaces from both frame delivery and agent input. Require
+a visible stop control and prevent agent self-approval.
+
+For the first design, prefer ending access on any local input on the
+seat. Continuing work alongside the owner requires a separate decision
+on pointer routing, focus and shortcuts. Whole-desktop scope and standing
+consent for input or frames also need explicit decisions.
+
+Exit the design review with an agreed grant and disclosure contract and
+a guest test plan covering refusal, takeover, lock, revocation, expiry,
+window replacement, output loss, cleanup of held input and no replay.
+The current personal login must continue to refuse unsupported requests.
+No implementation, installation or hardware use is authorized by this row.
+
 ## t381
 
 ### Interactive remote acceptance
