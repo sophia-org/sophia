@@ -93,6 +93,51 @@ topology/completion facts do not prove physical hotplug or general configure
 freshness. No build, runtime test, hardware access or new quiet window was needed
 for this audit. Existing tests are source evidence, not newly passing results.
 
+## Stalled input receipts on 2026-12-24 (t032)
+
+At `f6076a937`, the X authority's `input_recovery` test stopped reading
+receipts and offered 24 deliveries from three clients against six credits.
+Six entered and 18 returned `LedgerFull`. Four deliveries flushed. The
+third writer stayed silent and the deadline sweep answered its two with
+`TimedOut`. Repeated reports and sweeps added nothing. On resume all six
+receipts matched their delivery and client and returned `Observed`. Leaving
+one unobserved kept one credit. Observing it restored all six. The accounting
+check rejected both a missing receipt and a repeated one.
+
+The test drives the ledger and channel directly. The link to Session is
+from source inspection. Session creates the channel in `live_session/run.rs`
+and uses `XAuthorityRoutedInputSender` through `input_delivery/x_frontend.rs`.
+In the X authority's `routing/broker_input_sender.rs`, the routed sender
+reserves a ticket before publishing work with a delivery ID. Refused
+enqueues return their reservations. While the reader is stopped, each
+terminal receipt holds its ticket. A second answer for that ticket cannot
+add a receipt. The raw client-addressed test ingress lacks this guarantee.
+
+### A duplicate when the reader resumes
+
+A separate one-credit control at `f6076a937` called `disconnect_exact`
+for a bound delivery, then offered the outer route's `RouteRejected`.
+When the observer waited until both calls finished, it received one answer.
+When it observed the first between calls, it freed the ticket. The second
+call then queued the same receipt again and observation returned
+`UnknownDelivery`. The no-duplicate assertion failed. Bean retains
+`reject.patch` and `reject.log` in
+`~/.local/state/sophia/t032-f6076a937.S7MINeRf`.
+
+At `1088e72ab`, the routed queue failure checks the bound ticket and
+reports any outstanding rejection under the same ledger lock. The fallback
+cannot answer a missing ticket or an unbound replacement with the same ID.
+The test covers disconnect and direct rejection, observation before the
+fallback, and ID reuse before a new bind. This exercises a controlled
+ordering in the recovery code. No live Session stall was induced.
+
+On Bean at `1088e72ab`, all ten recovery tests passed. The all-feature
+X authority suite passed 2,424 tests with three ignored. The three
+Session `input_delivery` tests, formatting, layout and X authority Clippy
+with warnings denied also passed. Logs and checksums are in
+`~/.local/state/sophia/t032-1088e72ab.Xl12Fglm`. The earlier workspace
+gate at `8e1ec957d` predates this fix.
+
 ## Connections
 
 - [t328 audit exit](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t328).

@@ -31,10 +31,10 @@ terminal receipts stop growing at the bound. Resume consumption and require
 exactly one terminal outcome per admission, zero discards and all credit
 returned. A control that drops one receipt must fail the evidence check.
 
-Session still uses `channel()` in `live_session/run.rs`. The X authority's
-`routing/recovery.rs` publishes the completion before sending the receipt.
-This establishes custody at that point. It leaves the bound under a
-stalled consumer to prove.
+The [stalled reader check](../investigations/jxcqbd04-audit-remaining-topology-and-delivery-obligations-before-architecture-acceptance.md#stalled-input-receipts-on-2026-12-24-t032)
+exercises the ledger and receipt channel, including the rejection race
+fixed at `1088e72ab`. Session's routed input path relies on its ticket
+limit. The channel itself has no capacity limit.
 
 The [delivery audit](../investigations/jxcqbd04-audit-remaining-topology-and-delivery-obligations-before-architecture-acceptance.md)
 traced the page-flip reader's retained batch. Commit `5e717c73d` (t330)
