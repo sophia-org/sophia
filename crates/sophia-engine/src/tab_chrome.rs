@@ -132,7 +132,8 @@ pub fn tab_bar_projection(
                 id: PresentedChromeTargetId {
                     authority_session_epoch: d.action.recipient_epoch,
                     slot: d.slot,
-                    generation,
+                    generation: d.generation,
+                    tab_generation: Some(generation),
                 },
                 output: group.output,
                 geometry,

@@ -300,6 +300,7 @@ fn descriptor_interaction_revokes_without_withdrawing_presented_occlusion() {
             authority_session_epoch: 4,
             slot: 1,
             generation: 7,
+            tab_generation: None,
         },
         output: output.id,
         geometry,
@@ -312,6 +313,8 @@ fn descriptor_interaction_revokes_without_withdrawing_presented_occlusion() {
             target_generation: 7,
         },
     };
+    let mut tab = target.clone();
+    tab.id.tab_generation = Some(12);
     let mut runtime = LiveProductionVisualRuntime::new(&[output], None).unwrap();
     runtime.replace_presented_input_projection(
         0,
@@ -319,11 +322,15 @@ fn descriptor_interaction_revokes_without_withdrawing_presented_occlusion() {
         Vec::new(),
         Vec::new(),
         None,
-        vec![target],
+        vec![target.clone(), tab],
         Some(geometry),
         Vec::new(),
     );
     assert_eq!(runtime.input_projections()[0].epoch, 1);
+
+    runtime.revoke_tab_interaction();
+    assert_eq!(runtime.input_projections()[0].descriptor_targets, [target]);
+    assert_eq!(runtime.input_projections()[0].epoch, 2);
 
     assert_eq!(runtime.revoke_descriptor_overlay_interaction(), 1);
     assert!(runtime.input_projections()[0].descriptor_targets.is_empty());
@@ -331,7 +338,7 @@ fn descriptor_interaction_revokes_without_withdrawing_presented_occlusion() {
         runtime.input_projections()[0].descriptor_occlusion,
         Some(geometry)
     );
-    assert_eq!(runtime.input_projections()[0].epoch, 2);
+    assert_eq!(runtime.input_projections()[0].epoch, 3);
 }
 
 #[test]
@@ -363,6 +370,7 @@ fn retired_descriptor_frame_publishes_only_current_interaction() {
             authority_session_epoch: 4,
             slot: 1,
             generation: 7,
+            tab_generation: None,
         },
         output: output.id,
         geometry,

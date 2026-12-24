@@ -719,7 +719,7 @@ impl LiveProductionVisualRuntime {
         for p in &mut self.input_projections {
             let before = p.descriptor_targets.len();
             p.descriptor_targets
-                .retain(|t| t.id.generation & (1 << 63) == 0);
+                .retain(|t| t.id.tab_generation.is_none());
             if before != p.descriptor_targets.len() {
                 p.epoch = p.epoch.checked_add(1).expect("input epoch exhausted");
             }

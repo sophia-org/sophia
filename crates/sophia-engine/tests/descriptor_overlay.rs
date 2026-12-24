@@ -391,3 +391,67 @@ fn presentation_target_and_device_changes_cancel_or_retain_exact_capture() {
         PresentedChromePointerDisposition::Cancelled
     );
 }
+
+#[test]
+fn tab_capture_checks_the_descriptor_and_the_presented_bar_independently() {
+    let policy = PolicyTabGroup {
+        output: OUTPUT,
+        group: 1,
+        geometry: bounds(),
+        focused: true,
+        selected: Some(FIRST),
+        members: vec![FIRST],
+    };
+    let grant = action(1, 8, 101);
+    let mut group = ShellTabGroup {
+        slot: 1,
+        output: OUTPUT,
+        focused: true,
+        selected_slot: Some(1),
+        entries: vec![ShellV1Descriptor {
+            slot: 1,
+            generation: 8,
+            label: None,
+            trust_level: TrustLevel::Trusted,
+            attention: AttentionState::None,
+            action: grant,
+        }],
+    };
+    let generation = (1 << 63) | 3;
+    let bar = tab_bar_projection(&policy, generation, Some(&group));
+    let mut state = PresentedChromeCaptureState::default();
+    let mut route = |pressed, bar: &TabBarProjection| {
+        resolve_presented_chrome_pointer_event(
+            &mut state,
+            SeatId::from_raw(1),
+            DeviceId::from_raw(2),
+            button(pressed),
+            Some(Point { x: 10.0, y: 10.0 }),
+            Some(OUTPUT),
+            12,
+            &bar.targets,
+            Some(bar.geometry),
+            false,
+        )
+    };
+    use PresentedChromePointerDisposition::{Activated, Cancelled, Captured};
+    assert_eq!(route(true, &bar), Ok(Captured));
+    assert_eq!(
+        route(false, &bar),
+        Ok(Activated {
+            action: grant,
+            activation: 1
+        })
+    );
+
+    let replacement = tab_bar_projection(&policy, generation + 1, Some(&group));
+    assert_eq!(route(true, &bar), Ok(Captured));
+    assert_eq!(route(false, &replacement), Ok(Cancelled));
+
+    group.entries[0].generation += 1;
+    let mismatched = tab_bar_projection(&policy, generation, Some(&group));
+    assert_eq!(
+        route(true, &mismatched),
+        Err(PresentedChromeCaptureError::InvalidCandidate)
+    );
+}

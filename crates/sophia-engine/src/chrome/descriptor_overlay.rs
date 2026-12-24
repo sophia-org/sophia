@@ -22,6 +22,8 @@ pub struct PresentedChromeTargetId {
     pub authority_session_epoch: u64,
     pub slot: u16,
     pub generation: u64,
+    /// A replacement bar cancels a capture even when its descriptor is unchanged.
+    pub tab_generation: Option<u64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -235,6 +237,7 @@ pub fn descriptor_overlay_projection(
                 authority_session_epoch: candidate.shell_session_epoch,
                 slot: entry.slot,
                 generation: entry.descriptor_generation,
+                tab_generation: None,
             },
             output: candidate.output,
             geometry: row,
