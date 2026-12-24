@@ -1151,9 +1151,12 @@ Keep the original incident unexplained until there is direct evidence.
 The [picker investigation](../investigations/sfjyfkbd-why-a-failed-picker-left-no-reason-and-lost-its-key-press.md#t385)
 records the integrated changes at `20de8638e`. The tests drive the real
 queue and service with simulated page flips. They cover an unsent open
-held by queue saturation or an unfinished close. The private desktop
-check remains open. The disposable operator refuses native scanout,
-which Session currently requires to start the picker process.
+held by queue saturation or an unfinished close. On 2026-12-24 a private guest at `b921d8478` also exercised the real
+picker. The replacement presented once after 1.13 seconds. A loss after
+5.59 seconds expired without retry. The signed record passed review
+and the corrected checker rejected all 12 altered copies. The original
+checker rejected two events in one clock tick. Both checks used the
+same boot. The cause of the original incident remains unknown.
 
 ## Connections
 

@@ -70,39 +70,19 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-10-21 Integrate an authenticated Vello drawing client with the normal Session display path; qualify native output, resource lifetime, cancellation and performance against equal sealed-ISB content before enabling the optional drawing class in a live profile. Deferred by niltempus while D4 option B proceeds; the merged default-off headless prototype is not live integration. +deferred +draw +9p @development id:t341 order:341 [details](docs/experimental-vello-draw.md#validation-and-next-native-discriminator)
 2026-10-21 Qualify the broader shell-image performance envelope after t252: x13, 120 Hz, matched Wayland/XLibre references and predeclared numerical CPU/allocation/latency limits. Preserve historical failures; this follow-up does not block t331 or t252. +deferred +9p @planning id:t343 order:343 depends:t252 [details](docs/notes/plans/mvbubiv9-reduce-shell-9p-allocation-overhead-against-the-paired-ipc-baseline.md#t343--deferred-performance-qualification)
 2026-11-29 Evaluate Redox's general shared buffer pool for a variable-size bulk payload with demonstrated copy or allocation cost. Require bounded per-peer memory, safe reuse, and reclamation on disconnect. +deferred +9p @planning id:t348 order:348 [details](docs/notes/investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#general-shared-buffer-pool)
-
 (B) 2026-12-17 Serve the cursor requests GTK and libXcursor send under RENDER 0.10 and XFIXES 6.0: CreateAnimCursor (a GTK3 busy cursor ends the process on origin/master), SetCursorName, AddTraps, HideCursor/ShowCursor, GetCursorImage and CursorNotify; real animation only as a separate, Session-agreed phase. +x11 @development id:t353 order:353 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t353)
-
 2026-12-17 Serve XInput 2.1's XIWarpPointer, XISetFocus, XIAllowEvents, passive grabs (carrying their XI2 mask) and XIGetSelectedEvents through the core paths; answer the property and client-pointer requests locally and refuse hierarchy changes. +candidate +x11 @development id:t356 order:356 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t356)
-
 2026-12-20 Add Session-authorized per-output gamma control, discover DRM/KMS lookup tables and report effective ramps through read-only RandR. +candidate +x11 +display @planning id:t365 order:365 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t365)
-
 2026-12-20 Investigate unreliable HDMI reconnects on crunch and verify physical GPU grants, native retirement and visible recovery across output removal and return. +deferred +lom +topology @physical id:t366 order:366 [details](docs/notes/investigations/6173hq54-hdmi-can-stay-dark-after-reconnecting-a-monitor-on-crunch.md#t366)
-
-
-
 2026-12-23 Split the 11,000-line Session owner loop into phases that own their state instead of sharing bindings through include! and local macros. +candidate +cleanup @development id:t371 order:371 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t371)
-
 2026-12-23 Retire built-in Session proof modes that no script uses and move the GPU content proof out of the production crate. +candidate +cleanup @development id:t372 order:372 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t372)
-
 2026-12-23 Decide whether private_input and native_text gain a production caller or leave the Session crate. +candidate +cleanup @planning id:t373 order:373 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t373)
-
 2026-12-23 Accept, remove or give an end date to each experimental Session build feature. +candidate +cleanup @planning id:t374 order:374 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t374)
-
 2026-12-23 Decide whether operator security and display-output planning should move out of the Session crate. +candidate +cleanup @planning id:t375 order:375 depends:t364 [details](docs/notes/investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t375)
-
 2026-12-23 Carry the descriptor side channels on FreeBSD: MSG_EOR on every sender and a rights-limited producer ring. +candidate +portability @development id:t377 order:377 depends:t376,t364 [details](docs/notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t377)
-
 2026-12-23 Find a shared-memory source policy and a peer-identity answer for PureDarwin and Redox, and decide whether side channels may use stream sockets. +candidate +portability @planning id:t378 order:378 [details](docs/notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378)
-
 2026-12-23 Stop logging authenticator_failed when a Session closes its own unlock supervisor at a normal exit. +candidate +cleanup @development id:t380 order:380 [details](docs/notes/investigations/k4wq8tnz-a-normal-session-exit-logs-an-authenticator-failure.md#t380)
-
 2026-12-24 Qualify interactive remote login, physical privacy and recovery under an approved verification policy. Keep remote access disabled pending acceptance. +deferred +9p @physical id:t381 order:381 depends:t364 [details](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t381)
-
 2026-12-24 Track Chromium device selection before submission and verify accelerated playback without a device override on a two-GPU release. +candidate +x11 @planning id:t383 order:383 [details](docs/notes/plans/6tewvlbh-universal-device-negotiation-across-sophia-clients.md#t383)
-
 2026-12-24 Design how a parent application requests a launch from Session and the child receives a fresh admission, including terminal launches. +candidate +9p @planning id:t384 order:384 [details](docs/notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#t384)
-
-(B) 2026-12-24 Verify the picker diagnostics and a single presentation through one real picker restart in a private desktop within the original five seconds. +parallel +shell @development id:t385 order:385 [details](docs/notes/plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t385)
-
 2026-12-24 Define shared seat keyboard state and verify multiple layouts, active groups and Level 3 in X and native frontends. +candidate +input @planning id:t386 order:386 [details](docs/notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#t386)
