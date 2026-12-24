@@ -239,11 +239,19 @@ Record the limit for simultaneous buttons and run the workspace gate.
 
 ### Delivery before a change of authority
 
-At `5237ca5b5` on `pointer-press-abandoned`, the proposed device removal
-path flushes buffered motion before the release. A requested VT switch
-can use the existing receipt drain before advancing the input epoch.
-Check the motion ordering at that call site too, and that settling
-a late physical release cannot create another release obligation.
+At `668ba7046` on `pointer-press-abandoned`, the proposed device removal
+and requested VT switch paths flush buffered motion before the release.
+The switch helper tracks both deliveries and adds the release to the
+barrier. The [seat loop](../../../crates/sophia-session/src/live_session/owner_loop/lifecycle/seat.rs)
+drains pending deliveries before advancing the epoch on a requested switch.
+The helper test stops at the barrier. It does not exercise that drain.
+
+Review found a third path that can deliver a physical release when
+pointer focus changes. Check a deferred press and release followed by
+device removal in the same pass. Also check the case where a press
+creates a provisional lease but the input queue refuses the press.
+No synthetic release is owed for that press. Keep synthetic cleanup
+out of the physical button counters.
 
 Forced seat release and output loss remain open. Advancing the epoch
 can overtake a queued release because the broker checks the current
