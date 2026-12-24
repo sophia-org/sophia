@@ -47,6 +47,8 @@ fn invalid_file_row_shapes_are_refused() {
         ),
         ("reserved=#true sample=0", "reserved=#true sample=1"),
         ("count=128", "count=127"),
+        ("sample=3 offset=16", "sample=3 offset=12"),
+        ("sample=3 offset=16", "sample=3"),
     ] {
         assert!(FILES.contains(before), "missing fixture input: {before}");
         assert!(

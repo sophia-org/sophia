@@ -125,11 +125,21 @@ fn parse_record(node: &KdlNode) -> Result<Record, String> {
             string_arg(node, 0).unwrap_or_default()
         )
     })?;
+    let mut offset = 0;
     for field in children.nodes() {
         if field.name().value() != "field" {
             return Err(format!("unknown record child `{}`", field.name().value()));
         }
-        fields.push(parse_field(field)?);
+        let parsed = parse_field(field)?;
+        if integer_property(field, "offset")? != offset {
+            return Err(format!(
+                "{}.{} must start at byte {offset}",
+                string_arg(node, 0)?,
+                parsed.name
+            ));
+        }
+        offset += field_width(parsed.kind);
+        fields.push(parsed);
     }
     Ok(Record {
         name: string_arg(node, 0)?,

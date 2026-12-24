@@ -106,7 +106,7 @@ def parse_field(node, record):
     if node.name != "field":
         raise SchemaError(f"line {node.line}: unknown child `{node.name}` in `{record}`")
     key, typ = node.arg(), node.prop("type", str)
-    unknown = set(node.props) - {"type", "count", "reserved", "sample"}
+    unknown = set(node.props) - {"type", "count", "reserved", "sample", "offset"}
     if unknown or node.children is not None:
         raise SchemaError(f"line {node.line}: field `{key}` has unsupported shape")
     if node.props.get("reserved", True) is not True:
@@ -145,6 +145,11 @@ def parse_record(node, extension):
             or not 0 < kind <= 0xFFFF or (kind >= EXTENSION_FLOOR) != extension:
         raise SchemaError(f"line {node.line}: record `{name}` has invalid transfer, kind or max")
     fields = tuple(parse_field(child, name) for child in node.children)
+    offset = 0
+    for child, (_, _, width, count, _, _) in zip(node.children, fields):
+        if child.prop("offset", int) != offset:
+            raise SchemaError(f"line {child.line}: expected offset {offset} in {name}")
+        offset += width * count
     if len({field[0] for field in fields}) != len(fields):
         raise SchemaError(f"line {node.line}: record `{name}` repeats a field")
     return (name, transfer, kind, gate, maximum, fields)

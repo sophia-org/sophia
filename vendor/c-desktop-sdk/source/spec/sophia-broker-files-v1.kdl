@@ -1,4 +1,4 @@
-// Metadata broker file design for t273; export implementation is pending.
+// Metadata broker file contract (t273).
 // Semantics and lifecycle: docs/sophia-broker-files.md.
 // Session serves the export; the protected broker process is its single
 // client. Bodies are this contract's own native layouts, all little-endian.

@@ -1,14 +1,14 @@
-tree 8734e7f32397bb1066b9372f4e01b6926e75f021
-parent 3ae556b22c33b3e106215a8a23106de7d2beebee
-author Mason Green <mason@greenm01.net> 1798120057 -0500
-committer Mason Green <mason@greenm01.net> 1798120057 -0500
+tree 4ba801cac67bda00d3126d824b2a657d39f75953
+parent 12a0c7ff8c087cca84e1cd6a5361b8cc6dbc6c38
+author Mason Green <mason@greenm01.net> 1798124560 -0500
+committer Mason Green <mason@greenm01.net> 1798124560 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay0ieRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGI/zwEApT+wdvEd7CcXav1ELkdK
- 8cJx9ByJrGAxMxrKy33g3rEBAJQK8a4fJcdQzHB82IpzqtddW8l7WXvn+w+4PzJw
- 3mwL
- =E7LF
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay00EBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJMUwD/RQkpZj0VeZ9Pu7pnSR5c
+ oKbzjn8rRfATk7wvYK+W9k8A/jNCK4RKJiDscoNZEDvWRnkL8pne/qfHcCZdqjdp
+ Nf4L
+ =ATyT
  -----END PGP SIGNATURE-----
 
-Sync the window manager client reference with Sophia (t382)
+Pin explicit WM offsets and admin grammar alongside file contract examples (t259)

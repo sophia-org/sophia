@@ -33,14 +33,10 @@ A writer must receive both a complete successful walk and a successful open
 before sending payload. A partial walk or either refusal ends that setup;
 an early successful open does not authorize data. Bounded clients may retain
 the sequential walk-then-open path when they lack a second request credit.
-Resource admission precedes upload setup, write offsets remain sequential,
-the complete record executes before submit, and the covering acknowledgement
-precedes the next transaction setup or reusable writer's next record. The
-[queued-write amendment](#queued-shell-writes) permits a bounded pixel window
-and submit behind the final record fragment without waiting for its reply.
-Terminal resource status
-discards pending setup replies
-and releases its fid without allowing a later reply to reopen the slot.
+The [queued-write amendment](#queued-shell-writes) permits submit behind
+the final record fragment. For CPU pixels use the
+[revision 10 ring](#revision-10-owned-ring-cpu-images). Its slot and
+resource release events have separate meanings.
 
 ### Protocol and revisions
 
@@ -67,6 +63,9 @@ The GPU permission is ADR
 | 10 | indicator activation | r6 | 9 |
 | 11 | native launcher | r7 | 5, 7, 8 |
 | 12 | persistent catalog | r8 | 1, 5, 7, 8 |
+| 13 | sealed CPU source (retired) | r9 | refused on r10 |
+| 14 | DMA-BUF capture | r10 | capture enabled and configured |
+| 15 | owned ring | r10 | 7, authenticated attach and image channel |
 
 A client's required capabilities are a requirement: an unavailable bit is
 refused, never silently downgraded (`docs/sophia-shell-v1-direction.md`).
@@ -77,7 +76,7 @@ refused, never silently downgraded (`docs/sophia-shell-v1-direction.md`).
 | --- | --- |
 | At most one each of Bar, ApplicationLauncher, Dock and Edge | `crates/sophia-config/src/shell_components.rs` (`MAX_SHELL_COMPONENTS`) |
 | Bar = Legacy, Dock = PersistentCatalog, Launcher = NativeLauncher, Edge = Edge | `crates/sophia-session/src/shell_component_connections.rs` |
-| Negotiation per profile: Bar up to r6 with bit 0; Launcher exactly r7 with bits 5, 7, 8, 11; Dock exactly r8 with bits 1, 5, 7, 8, 12 | `crates/sophia-runtime/src/shell_transport/negotiation_policy.rs`, `native_launcher.rs`, `catalog_candidates.rs` |
+| Base profile checks before adding the r10 image capabilities. Bar up to r6 with bit 0; Launcher exactly r7 with bits 5, 7, 8, 11; Dock exactly r8 with bits 1, 5, 7, 8, 12 | `crates/sophia-runtime/src/shell_transport/negotiation_policy.rs`, `native_launcher.rs`, `catalog_candidates.rs` |
 | One private 0700 endpoint per component, one active peer, protected launch under Bubblewrap | `crates/sophia-runtime/src/policy_socket.rs`, `crates/sophia-session/src/live_session/metadata_shell/component_session.rs` |
 | Supervisor evidence filters accept; afid verification joins Factotum identity and current launch custody | `shell_component_processes/authentication.rs`, `live_session/metadata_shell/authentication.rs`, `shell_transport/files.rs` |
 | One registry for all components, 64 MiB, four active epochs, sixteen retained | `crates/sophia-runtime/src/shell_content/epoch_registry.rs` |
@@ -135,13 +134,9 @@ Leaving the new role out preserves all previous grants.
 | permit timeout / action-ack timeout / peer write | 250 / 1000 / 2000 ms |
 | candidate rate | 120 Hz |
 
-The file wire uses `max_chunk_bytes` directly for upload chunks. The
-`max_frame_payload` and `max_input_queue_bytes` fields remain in the Limits
-layout only for socket compatibility; their existing scalar bounds and
-`+24`/`+48` validation relationships remain mandatory. Production grants keep
-their prototype values, 65,536 and 131,072. Removing those fields requires a
-coordinated contract and SDK change; it does not follow from ignoring them in
-file owners.
+The Limits layout retains `max_chunk_bytes`, `max_frame_payload` and
+`max_input_queue_bytes` and their scalar bounds for compatibility. The
+`+24` and `+48` checks still apply. These fields grant no upload file.
 
 ### Resource custody
 
@@ -152,10 +147,9 @@ owns every transfer: `begin` (200), `chunk` (274), `end` (309), `cancel` (353),
 A renderer holds a lease. `ResourceReleased` is sent once, when no consumer
 remains. Revocation aborts incomplete transfers and keeps referenced storage.
 
-No descriptor crosses the shell wire today. There is no SCM_RIGHTS, memfd,
-DMA-BUF or sync file. Pixels are premultiplied BGRA copied in-band
-(ADR 6ndjwffd §4). Lom and Provlita render on the GPU, read back, and upload
-bytes.
+No descriptor crosses the 9P stream. Revision 10 CPU content uses a
+separate [image channel](sophia-image-channel.md) and a registered
+[pixel ring](sophia-owned-ring.md). The owner copies the offered pixels.
 
 ## Operation matrix
 
@@ -174,9 +168,8 @@ change. "Record" means a complete binary record in the envelope below.
 | 122 LaunchOutcome | S to C | Event | Started means process creation only |
 | 162 ContentOutputFacts | S to C | `outputs` snapshot object plus event | At most 16 outputs |
 | 163 AllocationRequest, 164 AllocationResult; 188 | both | Allocation record; result event | Allocation owner; granted/rejected/released/invalidated |
-| 165 ResourceBegin | C to S | `ResourceBegin` record binding an `upload/N` slot | `ContentResourceStore::begin`; `transfer_admitted` charges staging |
-| 167 ResourceChunk | C to S | Writes by the slot's bound writer fid | `chunk`, fed canonical chunks of exactly `rows_per_chunk` rows (the last may be shorter) |
-| 168 End, 169 Cancel, 170 Retire | C to S | Records; a clunk before End also cancels | `end` then `accepted`; `cancel`; `retire` |
+| 165 ResourceBegin, 167 ResourceChunk, 168 End | C to S | Retired for r10 CPU images | Offer a registered ring slot instead |
+| 169 Cancel, 170 Retire | C to S | Records | Cancel the pending resource or retire the accepted resource |
 | 166 ResourceStatus, 171 ResourceReleased | S to C | Events | Accepted means validated and stored; Released is sent once, when no consumer remains |
 | 172-174 Candidate; 189-190, 198-199 | C to S | One complete candidate record per submit (at most 8192 bytes) | A pacing permit is required; Begin/Chunk/End collapse into one record |
 | 175 CandidateOutcome | S to C | Event | Prepared, presented (exact candidate retired on its output), rejected, superseded |
@@ -264,7 +257,7 @@ component's metadata audience.
 | `catalog` | read | launcher, dock; legacy descriptor when r4 and bit 5 are selected | Pinned catalog object, with r8 identities for the dock |
 | `descriptors`, `tabs`, `shortcuts` | read | legacy descriptor | Pinned feed objects |
 | `indicators` | read | bar with bit 9 | Pinned indicator object |
-| `upload/0` .. `upload/N-1` | write | content profiles | Fixed transfer slots; N is `max_open_transfers` (4 in the prototype) |
+| `owned-ring-v1` | write | authenticated r10, bit 15, channel ready for source kind 4 | Register the ring or offer a slot |
 
 Snapshot objects follow the WM snapshot rule. An event names each object's
 generation and qid. Opening pins the object current at open time, and a later
@@ -422,10 +415,8 @@ accepted replay bytes before the covering ACK or connection teardown. A late
 clunk cannot cancel a successor token. Metadata identifies only the held token:
 a fenced token cannot reveal a successor's size or contents.
 
-Resource completion fences its upload binding, not this transaction writer.
-Upload admission, sequential byte offsets, explicit End, presentation and retirement
-rules are unchanged. The C and Rust SDKs discover and use this extension with
-equivalent custody, error and recovery behavior.
+Resource settlement and slot release are independent of the transaction
+writer. Both SDKs use the same transaction custody and recovery rules.
 
 ### Queued shell writes
 
@@ -460,162 +451,23 @@ EAGAIN/backoff, identical retry and terminal rules continue unchanged.
 
 #### Bounded pixel window
 
-The SDK sender ceiling is `SHELL_FILE_MAX_QUEUED_UPLOAD_WRITES = 4` outstanding
-pixel Twrites. Existing tag credits, output bytes and service budgets may lower
-the window. Reserve control capacity before admitting data; fall back to a
-smaller window or sequential writes when necessary. Four is not a negotiated
-ContentLimits field or a server pending-request guarantee.
-
-Only adjacent bytes for the same resource, live binding, writer fid and grant
-may share the window. Do not pass a record, resource change, cancellation or
-End. Rust may gather adjacent queued SlotWrite units, retaining every ticket;
-C may fragment its current borrowed buffer, retaining the caller's ownership
-and completion rules. A fixed ring must not add per-frame heap allocations.
-Fragment writes at canonical chunk boundaries, msize overhead and iounit.
-Each issued offset assumes the preceding requested bytes will be accepted.
-Match replies by tag, retain out-of-order results and settle only the contiguous
-resolved prefix in issue order. Refill credits as they become available.
-
-End and ordinary closing clunk wait for all successful write replies for the
-resource. Presentation, retirement and frame-to-frame barriers remain unchanged.
-
-#### Recovery, deadlines and compatibility
-
-A positive short Rwrite advances the live cursor only by its count. A completing
-chunk refused with EAGAIN changes no bytes. Later queued writes whose planned
-offsets exceed that cursor refuse EINVAL without changing bytes while the same
-binding is live; a fenced binding answers ESTALE instead. This follows from
-cursor validation, not a remembered failure group at the server.
-
-On short write or retryable EAGAIN, stop refilling and drain the outstanding
-tail. Keep invalidated later units pending; their EINVAL replies must not settle
-them as Refused. Resume at the confirmed accepted prefix without duplicating
-acknowledged bytes. Apply the existing backoff only to EAGAIN. Settle each ticket
-Stored once all its bytes are confirmed. A tail success inconsistent with that
-prefix is a protocol failure, not permission to guess the cursor.
-
-For an ambiguous flush or lost reply, getattr may recover the cursor only on
-the same live fid, after its outstanding tail has drained or flush has settled
-its tags. Validate the qid and cursor against the retained byte range. A fenced
-fid answers ESTALE and recovery ends; disconnect permits no reconnect-and-replay.
-A permanent refusal or terminal resource event also ends refill and retry.
-Settle tickets from established byte custody and existing cancellation rules;
-never report unconfirmed bytes Stored. Consume or flush owned tags before
-releasing storage. Late replies cannot reopen a slot or affect its successor.
-
-Only successful canonical chunks renew the existing idle deadline. Queued,
-partial, empty, refused and invalidated writes do not. Transfer and assembly
-deadlines remain fixed. Existing staging, scratch and inbound bounds remain;
-do not buffer extra completed chunks to conceal EAGAIN or hold an owner lock
-across client streaming.
-
-This amendment relies on the shell export's synchronous wire-order guarantee.
-It adds no capability bit, node, opcode, role revision or record format. Old
-clients may remain sequential. Both SDKs must pass the ordering, cursor and
-errno fixtures against the oldest supported export revision and the current
-one before adoption. This amendment adds export fixtures, not server behavior.
-Do not infer compatibility from transaction-reuse discovery. Retain
-byte and work budgets and verify other connections' event and control service
-under a continuously full window; the credit ceiling alone proves no fairness.
+The old byte-write window and its partial-write recovery rules applied
+to retired upload files. They do not authorize pixel writes on revision 10.
 
 ### Resource staging without client-created files
 
-The `sophia-9p` core performs no create, mkdir or remove: Tlcreate, Tmkdir and
-Tunlinkat are refused with `EOPNOTSUPP` (`crates/sophia-9p/src/wire.rs`). The
-client therefore never names a new file. Uploads use the fixed `upload/N`
-slots.
+After authenticated attach and negotiation, wait for ChannelReady with
+source kind 4. Register on `owned-ring-v1`, wait for RingAdmitted and
+send the descriptor on the image channel. Wait for RingReady before
+offering any slot. Fill the slot, publish its generation and offer it.
+Leave the slot untouched until SlotReleased. Match the final ResourceStatus
+by grant and resource identity. A slot can be reused while a renderer
+still holds the accepted resource. Retire that resource separately and
+keep reading events until ResourceReleased.
 
-1. The client submits a `ResourceBegin` record naming the resource ID
-   (`ContentResourceId`: id and generation, scoped to the grant;
-   `crates/sophia-protocol/src/ipc/shell_content.rs:28-33`), the slot index and
-   the description (size, stride, scale), as the current 165 record does. The
-   adapter calls `ContentResourceStore::begin`, which admits the transfer and
-   charges staging exactly as today. The slot is now bound to exactly
-   (content grant, `ContentResourceId`). The `transfer_admitted` status arrives
-   as an event. Begin on a slot that is still bound is refused.
-2. The client opens the slot for writing. Read and read/write opens are refused.
-   The first fid opened for writing on a
-   bound slot becomes its only writer. Any other open for writing answers
-   `EBUSY`. Writes append at the exact next byte offset (see chunking below).
-   Gaps, repeated prefixes, overflow and requests past the declared length
-   refuse before changing bytes.
-3. `ResourceEnd` submitted for that `ContentResourceId` calls `end`. The
-   `accepted` or `rejected` status is an event.
-4. `ResourceCancel`, or a clunk of the current writer fid before End, calls
-   `cancel`. The transfer and idle timeouts (2000 and 500 ms) still expire it
-   through `expire`.
-5. `ResourceRetire` is a record. `ResourceReleased` is an event sent exactly
-   once, when the last lease drops.
-
-A binding ends at End, cancel, expiry or revocation. When it ends, every fid
-opened on the slot under that binding is fenced: further reads and writes
-answer `ESTALE`, and its later clunk only releases the fid. Only the current
-binding's writer fid can cancel by clunking, so an old fid can never cancel a
-successor bound to the same slot. An unbound slot answers `EAGAIN` to open. A
-slot bound in another epoch is stale (`ESTALE`). The slot index is transport
-bookkeeping, not authority.
-
-`getattr` on the live bound slot reports its accepted append cursor as size:
-canonical bytes already passed to the store plus bytes in charged partial
-scratch. It reports the binding's qid, not a successor's. After a flush race,
-the writer first drains or flushes its outstanding tail, then can query that
-same live binding and resume at this offset. Flush never
-undoes an executed write; repeating an earlier prefix is still refused.
-If the binding ended, the held fid is stale and cannot discover or append to
-a successor. This metadata read grants no pixel readback.
-
-One slot carries at most `max_resource_bytes` (4 MiB), which exceeds the WM's
-1 MiB transaction bound. Total store staging stays bounded by the role's
-`max_staging_bytes` (4-8 MiB), charged at Begin.
-
-**Chunking.** The store accepts only canonical chunks: each chunk must be
-exactly `rows_per_chunk * row_bytes` bytes, the last one the remainder, at the
-next ordinal and offset (`crates/sophia-runtime/src/shell_content/resources.rs:286-298`).
-`rows_per_chunk` is `max_chunk_bytes / row_bytes`. The earlier expression
-`min(max_frame_payload - 48, max_chunk_bytes) / row_bytes` is equal for every
-valid Limits object because `max_chunk_bytes + 48 <= max_frame_payload`
-remains required. Thus the change preserves every admitted upload layout. A 9P
-write can split anywhere. After validating the binding, offset and entire
-declared request range, the adapter accepts at most the prefix completing the
-current canonical chunk. A positive short `Rwrite` reports that prefix; the
-client advances by the returned count. Incomplete bytes stay in one reusable
-chunk buffer. A completed chunk goes to `chunk` once, and successful admission
-clears the buffer for reuse. The core already supports positive short writes
-(`crates/sophia-9p/src/connection.rs:695-719`).
-
-Malformed canonical bytes, including invalid premultiplied pixels, cause the
-store to abort the transfer. The adapter fences the binding, drops its scratch
-and retains the existing rejection event; that write returns an error.
-Limiting a write to one chunk boundary prevents the error from hiding earlier
-successful chunks from that same write. Earlier successful writes may still
-end in resource rejection: `Rwrite` proves byte custody, while successful End
-proves resource acceptance. Incomplete End keeps the owner's terminal
-`Incomplete` result. Process expiry and terminal outcomes before another
-write. Only a successful canonical chunk refreshes the idle deadline; partial,
-empty and rejected writes do not. The overall deadline never extends.
-A client trickling less than one canonical chunk can therefore expire with
-partial bytes buffered; those writes cannot keep a transfer alive indefinitely.
-
-Scratch is a separate transport charge, not part of the resource store's
-staging allowance. The file export reserves
-`max_open_transfers * max_chunk_bytes` bytes at
-admission: 261,952 bytes for the prototype, under 768 KiB across three active
-component exports. Before accepting Begin custody or calling the store,
-acquire the slot buffer and response capacity; an early capacity refusal
-leaves the store untouched. Once `begin` runs, its existing generation and
-failure semantics apply. The buffer is released at binding termination; a
-retained pool remains charged. Revocation releases transport scratch without
-releasing renderer-held content. This preserves admission of a 4 MiB resource
-when the role's staging grant is exactly 4 MiB.
-
-The resource registry reserves staging, resident and retiring storage; it has
-no adapter scratch API (`shell_content/epoch_registry.rs:135-153`). Transport
-input/output accounting is already separate (`shell_transport/accounting.rs`).
-The file adapter therefore owns and reports this additional bounded charge.
-It never retains another copy of the staged prefix. Version 1 offers no upload
-readback or prefix replay: staging bytes are private to the resource owner,
-and its `lease` API is for accepted resources with real consumers. No new
-staging-read API is needed.
+See [pixel ring custody](sophia-owned-ring.md) for layout, bounds,
+cancellation and release. A walk to `upload` fails with `ENOENT`.
+ResourceBegin and ResourceEnd fail with `EINVAL` before transfer custody.
 
 ### Events, snapshots and acknowledgement
 
@@ -653,6 +505,9 @@ invented outcome or dropped owed record.
 
 ### Per-role disclosure bounds
 
+The table gives the feeds for each role family. Revision 10 adds
+`owned-ring-v1` only under the root conditions above.
+
 The root names come from the vocabulary above. Snapshot bound is twice the sum of
 the disclosed feeds' caps (current plus one pinned older object) plus one
 shared 4 MiB build scratch.
@@ -660,9 +515,9 @@ Every role below also discloses `transaction-reuse` when the extension is suppor
 
 | Role profile | Root names | Snapshot feeds and caps | Largest S-to-C record (file framing) | Journal bytes | Terminal reserve | Snapshot bound |
 | --- | --- | --- | --- | --- | --- | --- |
-| Bar (r6) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`, `upload/N`; `indicators` with bit 9 | outputs 1 KiB; indicators 32 KiB | AllocationResult, 200 B (32-byte header + 168-byte body) | 65,536 (256 x 200 = 51,200, rounded) | 12,800 | 4,261,888 |
-| Launcher (r7) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`, `catalog`, `upload/N` | outputs 1 KiB; catalog 4 MiB | NativeInput, 430 B (32-byte header + 398-byte body) | 131,072 (256 x 430 = 110,080, rounded) | 27,520 | 12,584,960 |
-| Dock (r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`, `catalog`, `upload/N` | outputs 1 KiB; catalog 4 MiB with r8 identities | AllocationResult, 200 B | 65,536 | 12,800 | 12,584,960 |
+| Bar (r6) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`; `indicators` with bit 9 | outputs 1 KiB; indicators 32 KiB | AllocationResult, 200 B (32-byte header + 168-byte body) | 65,536 (256 x 200 = 51,200, rounded) | 12,800 | 4,261,888 |
+| Launcher (r7) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`, `catalog` | outputs 1 KiB; catalog 4 MiB | NativeInput, 430 B (32-byte header + 398-byte body) | 131,072 (256 x 430 = 110,080, rounded) | 27,520 | 12,584,960 |
+| Dock (r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `outputs`, `catalog` | outputs 1 KiB; catalog 4 MiB with r8 identities | AllocationResult, 200 B | 65,536 | 12,800 | 12,584,960 |
 | Descriptor (r1-r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`; selected `descriptors`, `tabs`, `shortcuts`, `catalog`, `indicators` feeds | descriptors 4 KiB; tabs 1 MiB; shortcuts 128 KiB; catalog 4 MiB; indicators 32 KiB | LauncherRequest, 352 B | 131,072 (256 x 352 = 90,112, rounded) | 22,528 | 6,561,792 with descriptors, tabs and shortcuts; add 8,388,608 for catalog and 65,536 for indicators |
 
 All rows use native file record sizes. Descriptor feed disclosure, selected-feed
@@ -707,15 +562,8 @@ journal room is checked before a qid is spent. Opening `outputs` pins the
 current object; a second open on the same attach is `EBUSY`, and a pinned
 read never changes while newer objects are published.
 
-A `ResourceBegin` body adds the upload slot after the transaction ID (slot
-`u16` and six reserved bytes, then the payload). There is no chunk record:
-chunks are the slot's writes, assembled into canonical chunks as described in
-resource staging. The export reserves the slot at the accepted Begin, binds it
-when the store's `transfer_admitted` status is journaled, and ends the binding
-when the resource's accepted, rejected or cancelled status is journaled, so the
-binding follows exactly what the reader can observe. A record family not yet in the table is not carried: a component on the
-file wire whose owner queues such a record is closed rather than sent an IPC
-frame.
+Kinds 258 and 259 retain their numeric assignments and historical
+layouts. They cannot start or finish a revision 10 transfer.
 
 Candidates, pacing and content actions follow the same pattern.
 `FrameDemand`, `FrameDemandCancel` and `ActionAck` are submitted records, and
@@ -866,7 +714,7 @@ fixed before the peer connected.
   candidates awaiting renderer submission with `CandidateOutcome` kind 3,
   reason 11 (Cancelled). The grant stays live. A submitted frame still needs
   its own renderer result. Cancellation changes neither the presented targets
-  nor the work area. Release ordinary uploads through the usual retirement
+  nor the work area. Release ordinary resources through the usual retirement
   request. On a frame stream the terminal returns credit and the owner
   releases the cancelled frame's private copy. Its predecessor stays current.
   Source settlement and resource release are independent.
@@ -1152,31 +1000,19 @@ add for 9P:
 
 - an attach on another component's socket;
 - a submit replayed across epochs;
-- a stale snapshot object or upload slot after replacement;
+- a stale snapshot object or ring offer after replacement;
 - one component's slow reader while the others progress;
-- a disconnect with a bound, partially written slot (staging released,
+- a disconnect with an outstanding offer (staging released,
   referenced storage retained);
 - revocation while a candidate is presented.
 
 ## File descriptors and GPU
 
-The 9P stream carries bytes only. 9P has no descriptor transfer, and a v9fs mount
-could not carry one. Using SCM_RIGHTS on the same socket would be a side
-channel outside the protocol. The separate
-[image descriptor channel](sophia-image-channel.md) is accepted for negotiated
-shell r9, with sealed-memory capability bit 13 and DMA-BUF bit 14. It retains
-the `api` line's `fd_transfer=none`. t338 delivered the sealed path. The
-[October 18 amendment](notes/decisions/qujwzrdz-admit-shell-content-through-a-negotiated-descriptor-channel-beside-the-9p-wire.md#accepted-amendment--immutable-shared-buffers-october-18-2026)
-requires sealed memory for production CPU image uploads and withdraws byte-only
-compatibility and caller-selected byte fallback. The existing byte record
-definitions elsewhere in this document remain a description of implementation awaiting
-retirement under t331; their numeric identities must not be reused.
-
-A 4 MiB resource needs about 64 writes at a 64 KiB msize, compared with 65
-chunks today. Sealed import and DMA-BUF capture have separate admission,
-custody and retirement under the shared contract. DMA-BUF implementation waits
-for proven renderer safe completion; acceptance makes no speedup claim. The GPU grant is
-unchanged and still cannot retract an already-open render-node descriptor.
+The [image descriptor channel](sophia-image-channel.md) runs beside 9P.
+The API continues to advertise `fd_transfer=none`. The October 18
+[sealed-memory amendment](notes/decisions/qujwzrdz-admit-shell-content-through-a-negotiated-descriptor-channel-beside-the-9p-wire.md#accepted-amendment--immutable-shared-buffers-october-18-2026)
+withdrew byte fallback. Revision 10 replaces the r9 sealed CPU source
+with the owned ring. DMA-BUF has separate admission and retirement rules.
 
 ## Compatibility and revision skew
 
@@ -1189,15 +1025,12 @@ unchanged and still cannot retract an already-open render-node descriptor.
 
 The C and Rust desktop SDKs expose native records over standard 9P2000.L.
 Client implementations and their dependency pins belong in their repositories.
-Revision 9 reserves image-channel capabilities 13 (sealed) and 14 (DMA-BUF);
-it does not allocate an overview capability. Sealed support is implemented;
-DMA-BUF retains its separate implementation gates. ResourceStatus reason 13
-(`image_channel_unavailable`) is valid only for Rejected after negotiated r9;
-earlier revisions and all other reason fields keep their existing bounds.
-Legacy codec entry points retain the <=12 check; revision-aware r9 codecs admit 13.
-The table lists the earlier role boundaries. Production image producers must
-also satisfy the sealed-only requirement; removing byte-only admission from the
-implementation and both SDKs remains migration work.
+The table lists the base profiles. CPU image producers negotiate revision
+10 and bit 15 in addition to their role capabilities. Session checks the
+base profile before confirming revision 10. Bit 13 is retired. Bit 14
+requires an enabled capture build and a configured DMA-BUF source.
+See [the image channel](sophia-image-channel.md) for revision-specific
+ResourceStatus reasons.
 Skew is resolved by revision and capability negotiation, with no wire fallback.
 Supervisor replacement starts a fresh process and epoch; reconnect never replays
 unsettled submissions.
@@ -1228,7 +1061,7 @@ is not enough; content-profile evidence must also cover the r7 launcher and r8 d
 
 - negotiation for each exact profile;
 - allocation;
-- slot upload, including split, cancelled and fenced writes;
+- ring registration, slot offer, cancellation, release and refusal of byte uploads;
 - candidates and pacing;
 - action acknowledgement;
 - r7: native opening, focus lease, semantic input, activation and close;

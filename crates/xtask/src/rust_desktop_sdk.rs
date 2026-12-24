@@ -99,6 +99,22 @@ pub const CONTRACTS: &[(&str, &str)] = &[
     ("spec/sophia-9p-profile.md", "docs/sophia-9p-profile.md"),
     ("spec/sophia-admin-files.md", "docs/sophia-admin-files.md"),
     (
+        "spec/sophia-admin-files-v1.kdl",
+        "protocol/sophia-admin-files-v1.kdl",
+    ),
+    (
+        "spec/sophia-broker-files-v1.kdl",
+        "protocol/sophia-broker-files-v1.kdl",
+    ),
+    (
+        "spec/golden/sophia-wm-files-v1.records",
+        "protocol/golden/sophia-wm-files-v1.records",
+    ),
+    (
+        "spec/sophia-wm-files-v1.kdl",
+        "protocol/sophia-wm-files-v1.kdl",
+    ),
+    (
         "spec/references/diod-9p2000L-protocol.md",
         "docs/references/diod-9p2000L-protocol.md",
     ),

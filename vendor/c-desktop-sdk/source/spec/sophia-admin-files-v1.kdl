@@ -1,0 +1,30 @@
+// 9P administrative files. Fields use ordered token positions because
+// canonical decimal and counted strings have variable byte widths. One ASCII
+// space separates tokens. The last counted token owns all bytes up to LF.
+// Grammar only. Admission and execution stay with the service.
+protocol "sophia_admin_v1" line-bytes=512 catalog-bytes=39432 {
+    // Unpadded decimal u64, no sign. Timeouts (*_ms) fit u32. Connection,
+    // request, generation and timeouts are nonzero.
+    // The two session words are unsigned and cannot both be zero.
+    // NAME matches [A-Za-z0-9_. -]+ without outer spaces. DETAIL is UTF-8
+    // without control characters. Prefix either with its byte count and ':'.
+    token "name" min-bytes=1 max-bytes=128
+    token "detail" min-bytes=0 max-bytes=256
+    token "owner" "policy" "session"
+    token "outcome" "committed" "completed" "unchanged" "rejected" "stale" "denied" "unavailable" "overloaded" "timed-out" "indeterminate"
+
+    // Each line starts with v1 followed by the line kind, then these
+    // tokens in order. API has one literal suffix. All lines end in LF.
+    line "api" "admin" "read=api,info,commands,status" "write=ctl" file="api"
+    line "info" "session_low" "session_high" "connection" "command_ms" "frame_ms" "idle_ms" file="info"
+    line "invoke" "connection" "request" "generation" "owner" "name" file="ctl"
+    line "ready" "connection" file="status"
+    line "pending" "connection" "request" "generation" file="status"
+    line "outcome" "connection" "request" "generation" "outcome" "detail" file="status"
+
+    // Exactly count command lines, ordered by owner then ASCII name.
+    // No duplicates. At most 256 policy actions, then the Session subset.
+    line "catalog" "generation" "count" file="commands" max-count=259
+    line "command" "owner" "name" file="commands" max-policy=256
+    token "session-operation" "logout" "reload-profile" "restart-wm"
+}

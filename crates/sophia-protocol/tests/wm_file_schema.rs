@@ -830,12 +830,19 @@ fn encoded_sections_have_the_declared_row_sizes() {
                         && integer(node, "kind") == Some(value("kind"))
                 })
                 .unwrap_or_else(|| panic!("{} kind {}", sample.name, value("kind")));
-            let size: i128 = row
+            let size = row
                 .children()
                 .unwrap()
                 .nodes()
                 .iter()
-                .map(|field| {
+                .fold(0i128, |offset, field| {
+                    assert_eq!(
+                        integer(field, "offset"),
+                        Some(offset),
+                        "{}.{}",
+                        name(row),
+                        name(field)
+                    );
                     let width = match text(field, "type").unwrap() {
                         "u8" => 1,
                         "u16" => 2,
@@ -843,13 +850,86 @@ fn encoded_sections_have_the_declared_row_sizes() {
                         "u64" => 8,
                         other => panic!("{other}"),
                     };
-                    width * integer(field, "count").unwrap_or(1)
-                })
-                .sum();
+                    offset + width * integer(field, "count").unwrap_or(1)
+                });
             assert_eq!(value("byte_length"), value("count") * size, "{}", name(row));
             assert!(value("count") <= integer(row, "max").unwrap());
             seen += 1;
         }
     }
     assert_eq!(seen, 24);
+}
+
+#[test]
+fn complete_records_match_the_published_examples() {
+    use std::fmt::Write;
+    let samples = samples(&Schema::parse(SCHEMA));
+    let mut actual = String::new();
+    for name in ["Limits", "Negotiate", "submit", "Negotiated", "ack"] {
+        let sample = samples.iter().find(|sample| sample.name == name).unwrap();
+        write!(actual, "{name}|").unwrap();
+        for byte in &sample.bytes {
+            write!(actual, "{byte:02x}").unwrap();
+        }
+        actual.push('\n');
+    }
+    let golden = include_str!("../../../protocol/golden/sophia-wm-files-v1.records");
+    assert_eq!(actual, golden.split_once('\n').unwrap().1);
+}
+
+#[test]
+fn cross_field_rules_reject_inconsistent_values() {
+    let schema = Schema::parse(SCHEMA);
+    let cases = samples(&schema);
+    let check = |name: &str, fields: &[(&str, i128)], expected| {
+        let (sample, block) = cases
+            .iter()
+            .find_map(|sample| {
+                sample
+                    .blocks
+                    .iter()
+                    .find(|block| block.name == name)
+                    .map(|block| (sample, block))
+            })
+            .unwrap();
+        let mut bytes = sample.bytes.clone();
+        for &(key, value) in fields {
+            let field = schema.field(name, key);
+            put(&mut bytes, block.base + field.offset, field, value);
+        }
+        assert_eq!(
+            sample.decode.unwrap()(&bytes),
+            expected,
+            "{name} {fields:?}"
+        );
+    };
+    let without_activation = 0x7_ffff & !(1 << 9);
+    check(
+        "Limits",
+        &[("capability_ceiling", without_activation)],
+        false,
+    );
+    check(
+        "Limits",
+        &[
+            ("capability_ceiling", without_activation),
+            ("profile_required", 0),
+        ],
+        true,
+    );
+    let action = "cause PresentationAction";
+    check(action, &[("target_id", 0)], false);
+    check(action, &[("target_generation", 0)], false);
+    check(action, &[("target_id", 0), ("target_generation", 0)], true);
+    for (width, disabled) in [("focus_width", 2), ("frame_width", 1)] {
+        for (value, valid) in [(0, false), (1, true), (64, true), (65, false)] {
+            check("Configuration", &[(width, value)], valid);
+        }
+        check("Configuration", &[("style_bits", disabled)], false);
+        check(
+            "Configuration",
+            &[("style_bits", disabled), (width, 0)],
+            true,
+        );
+    }
 }

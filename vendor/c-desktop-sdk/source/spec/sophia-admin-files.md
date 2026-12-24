@@ -42,7 +42,11 @@ its existing presentation fields. These JSON fields are not a 9P wire envelope.
 
 ## Version 1 line grammar
 
-This version names the file syntax. It does not change the command catalog.
+[The admin schema](../protocol/sophia-admin-files-v1.kdl) specifies the
+token order and bounds for all eight line forms. The first two tokens
+are `v1` and the line kind. Decimal values and counted text have variable
+byte widths. Read the remaining fields in declaration order, stopping at
+the length prefix before consuming the final text.
 
 The `ctl` file accepts one invocation record. Its corresponding `status`
 record describes readiness, a pending request or an outcome; accepting bytes is

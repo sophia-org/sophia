@@ -1,5 +1,12 @@
 # Extraction and contract provenance
 
+## File layout checks, 2026-12-24
+
+Sophia `ca51da154048d53c78cd55a7f971e0ca6debd7a5` supplies the WM file KDL and complete record
+examples, the admin line grammar, the broker and shell KDL and the
+WM, admin and shell reference updates. The bytes on the wire are
+unchanged. See `spec/SHA256SUMS` for the copied files.
+
 ## WM client reference, 2026-12-24
 
 Sophia `3ae1ec43f82b86ed85faa336f0caabe1f521329c` supplies

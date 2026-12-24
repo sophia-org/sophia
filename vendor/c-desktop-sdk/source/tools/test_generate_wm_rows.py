@@ -65,6 +65,10 @@ class RefusedSchemas(unittest.TestCase):
         end = FILES.index("        }\n", start) + len("        }\n")
         self.refuse(FILES[:start] + FILES[end:])
 
+    def test_row_offsets_must_be_explicit_and_packed(self):
+        self.refuse(self.edit('sample=3 offset=16', 'sample=3 offset=12'))
+        self.refuse(self.edit('sample=3 offset=16', 'sample=3'))
+
     def test_changed_field_shape(self):
         self.refuse(self.edit('field "focus_index" type="u32"', 'field "focus_index" type="bytes"'))
         self.refuse(self.edit('field "focus_index" type="u32" sample=3',

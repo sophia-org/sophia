@@ -40,6 +40,8 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
     event "IndicatorActivationOutcome" kind=45
     candidate "Negotiate" kind=256
     candidate "AllocationRequest" kind=257
+    // Historical assignments. The r10 CPU export refuses Begin and End
+    // before custody. Use Register and Offer in sophia-owned-ring-v1.kdl.
     candidate "ResourceBegin" kind=258
     candidate "ResourceEnd" kind=259
     candidate "ResourceCancel" kind=260
@@ -96,7 +98,7 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
     // max_frame_payload, max_input_queue_bytes and the +24/+48 terms describe
     // the socket wire's frames; they are carried unchanged for now and are
     // listed for removal from this object when the socket wire is purged.
-    // File upload chunks use max_chunk_bytes directly. This equals the old
+    // Retired byte uploads used max_chunk_bytes directly. This equals the old
     // min(max_frame_payload - 48, max_chunk_bytes) for every valid object;
     // the relationships above remain mandatory until a contract revision.
     body "Limits" size=264 {
@@ -356,7 +358,7 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
         field "resource_id" type="u64" offset=24 nonzero=#true
         field "resource_generation" type="u64" offset=32 nonzero=#true
     }
-    // status 1 Admitted (transfer admitted; upload may start), 2 Accepted
+    // status 1 Admitted (transfer admitted), 2 Accepted
     // (validated and stored), 3 Rejected, 4 Cancelled. Normative: reason is 0
     // for status 1 and 2. Reasons remain <= 12 below negotiated shell r9.
     // Reason 13 (image_channel_unavailable) is reserved for status 3 at r9;
