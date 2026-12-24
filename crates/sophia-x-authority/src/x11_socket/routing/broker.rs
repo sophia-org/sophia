@@ -409,6 +409,7 @@ impl XServerFrontendRouteBroker {
                 focused_surface: Arc::new(Mutex::new(None)),
                 window_parents: Arc::new(Mutex::new(BTreeMap::new())),
                 core_event_subscriptions: Arc::new(Mutex::new(BTreeMap::new())),
+                core_do_not_propagate: Arc::new(Mutex::new(BTreeMap::new())),
                 randr_subscriptions: Arc::new(Mutex::new(BTreeMap::new())),
                 xfixes_selection_subscriptions: Arc::new(Mutex::new(BTreeMap::new())),
                 xfixes_cursor_subscriptions: Arc::new(Mutex::new(BTreeMap::new())),

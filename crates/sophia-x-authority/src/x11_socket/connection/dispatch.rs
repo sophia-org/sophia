@@ -2578,6 +2578,19 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             );
                         }
                     }
+                    // After this connection's own table is released: the
+                    // registry takes its clients before any table, as the
+                    // private focus path does.
+                    if dispatch_succeeded
+                        && let Some((window, _, Some(mask))) = event_selection
+                        && let Some(routing) = protocol_routing.as_ref()
+                    {
+                        routing.set_core_do_not_propagate(client, window, mask).map_err(|error| {
+                            X11SetupSocketError::new(format!(
+                                "failed to update core X11 do-not-propagate mask: {error}"
+                            ))
+                        })?;
+                    }
                     if dispatch_succeeded && timed_present
                         && (pending_present.is_some() || present_msc_notify.is_some())
                     {

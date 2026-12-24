@@ -392,6 +392,25 @@ impl XServerFrontendRouteRegistry {
         self.input_authority.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .observe_query_input(namespace, surface_window, event);
+        // A grab's client that does not own the surface is told of the
+        // event on the grab window (t060).
+        let event = match (event, target_window) {
+            (XAuthorityInputEvent::Pointer(pointer), Some(window)) => {
+                let owner = self
+                    .surfaces
+                    .lock()
+                    .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                    .get(&pointer.surface)
+                    .map(|surface| surface.client);
+                match owner {
+                    Some(owner) if owner != client => {
+                        self.point_relative_to(owner, surface_window, window, event)?
+                    }
+                    _ => event,
+                }
+            }
+            _ => event,
+        };
         let (xi_device, selected_type) = match event {
             XAuthorityInputEvent::Key(key) => (3, Some(if key.pressed { 2 } else { 3 })),
             XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
@@ -534,6 +553,41 @@ impl XServerFrontendRouteRegistry {
         }
     }
 
+    /// The event with its point made relative to `window`. A recipient that
+    /// does not own the surface holds no geometry for it, and its writer
+    /// reads the point against the window it is told of, so the conversion
+    /// is made here from the surface owner's table (t060). Without that
+    /// table, or a window it does not know, the point is left as it came.
+    fn point_relative_to(
+        &self,
+        tree_owner: AuthorityClientId,
+        surface_window: XResourceId,
+        window: XResourceId,
+        event: XAuthorityInputEvent,
+    ) -> Result<XAuthorityInputEvent, XServerFrontendRouteError> {
+        let XAuthorityInputEvent::Pointer(mut pointer) = event else {
+            return Ok(event);
+        };
+        if window == surface_window {
+            return Ok(event);
+        }
+        // The clients lock is released before the table is taken.
+        let selections = self
+            .clients
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .get(&tree_owner)
+            .and_then(|senders| senders.connection_state.get())
+            .map(|state| state.selections.clone());
+        if let Some(selections) = selections {
+            (pointer.event_x, pointer.event_y) = selections
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                .pointer_event_coordinates(surface_window, window, pointer.event_x, pointer.event_y);
+        }
+        Ok(XAuthorityInputEvent::Pointer(pointer))
+    }
+
     /// A core device event reaches every client that selected it on the
     /// event window or an ancestor, not only the surface's owner (t220):
     /// each peer's writer resolves the window it selected on, propagation
@@ -554,6 +608,9 @@ impl XServerFrontendRouteRegistry {
         confined_by_pointer_grab: bool,
         grab_crossing: Option<crate::XPointerGrabCrossing>,
         source_window: Option<XResourceId>,
+        // Whose window tree the walk reads. `owner` is the first recipient,
+        // which a grab the press activated makes another client.
+        tree_owner: AuthorityClientId,
     ) -> Result<(), XServerFrontendRouteError> {
         const KEY_PRESS: u32 = 1 << 0;
         const KEY_RELEASE: u32 = 1 << 1;
@@ -601,16 +658,24 @@ impl XServerFrontendRouteRegistry {
         // window the owner's writer resolved for the last motion, so the
         // fan-out and the owner's delivery share one propagation (t220).
         let event_window = self
-            .source_under_surface(owner, source_window, surface_window)?
+            .source_under_surface(tree_owner, source_window, surface_window)?
             .unwrap_or_else(|| target_window.unwrap_or(surface_window));
         let mut propagated_to = None;
         let mut peers = Vec::new();
-        for window in self.window_ancestry(owner, event_window)? {
+        for window in self.window_ancestry(tree_owner, event_window)? {
             let subscribers = self.core_event_subscribers(window, mask)?;
             if !subscribers.is_empty() {
                 propagated_to = Some(window);
                 peers = subscribers.into_iter().filter(|peer| *peer != owner).collect();
                 break;
+            }
+            // Nobody selected a button here and the window's mask says it
+            // goes no further. Keys and motion keep the walks they had
+            // (t220).
+            if mask & (BUTTON_PRESS | BUTTON_RELEASE) != 0
+                && self.core_do_not_propagate(window, mask)?
+            {
+                return Ok(());
             }
         }
         let Some(propagated_to) = propagated_to else {
@@ -618,6 +683,7 @@ impl XServerFrontendRouteRegistry {
         };
         peers.sort_unstable();
         peers.dedup();
+        let event = self.point_relative_to(tree_owner, surface_window, propagated_to, event)?;
         for peer in peers {
             let route = XAuthorityClientInputEvent {
                 client: peer,
@@ -758,9 +824,8 @@ impl XServerFrontendRouteRegistry {
 #[cfg(unix)]
 impl XServerFrontendRouteRegistry {
     /// The window a button event propagates to, from the source window up
-    /// to the first any client selected it on; None when nobody did. The
-    /// selections are the registry's, so a table's do-not-propagate mask is
-    /// not seen here: that limit stays with each writer (t220).
+    /// to the first any client selected it on or whose do-not-propagate
+    /// mask stops it; None when neither is found (t220).
     /// The source window when it lies under the surface the event is for;
     /// None when it is stale (unmapped or destroyed under the pointer, or
     /// the last window of another surface), so the walk starts at the
@@ -791,7 +856,12 @@ impl XServerFrontendRouteRegistry {
             .source_under_surface(owner, Some(source_window), surface_window)?
             .unwrap_or(surface_window);
         for window in self.window_ancestry(owner, start)? {
-            if !self.core_event_subscribers(window, mask)?.is_empty() {
+            // A do-not-propagate mask with no selector on the window is a
+            // stop as well: nobody has a selection there or nearer, so no
+            // writer delivers.
+            if !self.core_event_subscribers(window, mask)?.is_empty()
+                || self.core_do_not_propagate(window, mask)?
+            {
                 return Ok(Some(window));
             }
         }

@@ -38,6 +38,9 @@ struct XServerFrontendRouteRegistry {
         Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XResourceId>>>,
     core_event_subscriptions:
         Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), u32>>>,
+    /// A window's do-not-propagate mask. It is the window's, not a
+    /// client's: whoever set it, it stops every client's propagation.
+    core_do_not_propagate: Arc<Mutex<BTreeMap<XResourceId, u32>>>,
     randr_subscriptions: Arc<Mutex<BTreeMap<AuthorityClientId, (XResourceId, u16)>>>,
     /// Selections a client watches, keyed by the window it named when it
     /// subscribed. One client may watch several selections, and the same
