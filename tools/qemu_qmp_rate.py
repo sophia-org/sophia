@@ -25,20 +25,34 @@ def event(kind: str, index: int):
     ]
 
 
+def paced(count: int, hertz: int, emit, now=time.monotonic, sleep=time.sleep):
+    """Call emit(index) at absolute deadlines; return (elapsed, worst lateness).
+
+    Lateness is read after any sleep, immediately before each send, so a
+    delayed wake counts as much as arriving late.
+    """
+    late = 0.0
+    start = now()
+    for index in range(count):
+        due = start + index / hertz
+        wait = due - now()
+        if wait > 0:
+            sleep(wait)
+        late = max(late, now() - due)
+        emit(index)
+    return now() - start, late
+
+
 def send(socket_path: str, kind: str, hertz: int, seconds: int):
     count = hertz * seconds
-    late = 0.0
     with QmpClient(socket_path) as qmp:
-        start = time.monotonic()
-        for index in range(count):
-            due = start + index / hertz
-            now = time.monotonic()
-            if now < due:
-                time.sleep(due - now)
-            else:
-                late = max(late, now - due)
-            qmp.execute("input-send-event", {"events": event(kind, index)})
-        elapsed = time.monotonic() - start
+        elapsed, late = paced(
+            count,
+            hertz,
+            lambda index: qmp.execute(
+                "input-send-event", {"events": event(kind, index)}
+            ),
+        )
     return (
         f"qemu_qmp_rate kind={kind} requested_hz={hertz} sent={count} "
         f"elapsed_ms={elapsed * 1000:.0f} achieved_hz={count / elapsed:.1f} "
