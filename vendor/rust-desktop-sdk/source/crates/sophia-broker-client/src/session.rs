@@ -5,6 +5,7 @@ use crate::{
     Candidate, Custody, Journal,
     phase::{Ordering, Phase},
     startup::Opened,
+    status::{self, Status, StatusRequest},
     transaction::{Operation, Transaction},
 };
 use sophia_9p_client::pipeline::{IoBudget, IoInterest, PipelineError, Reply};
@@ -90,6 +91,16 @@ pub struct Session {
     last_submission: u64,
     ordering: Ordering,
     request: Option<OwnedRequest>,
+    status_fetch: Option<status::Fetch>,
+    status_tag: Option<Tag>,
+    status: Option<Status>,
+}
+fn status_error(e: status::Error) -> Error {
+    match e {
+        status::Error::Remote(errno) => super::Error::Remote(errno),
+        _ => super::Error::Protocol,
+    }
+    .into()
 }
 impl Session {
     /// Consumes verified broker discovery. The first submission ID is one
@@ -148,6 +159,9 @@ impl Session {
             last_submission: 1,
             ordering,
             request: None,
+            status_fetch: None,
+            status_tag: None,
+            status: None,
         };
         s.drive()?;
         Ok(s)
@@ -215,6 +229,44 @@ impl Session {
         self.releasing = false;
         self.drive().map_err(|e| self.fail(e))
     }
+    /// Queues one read of the optional status line on an established
+    /// session. It moves neither the event nor the acknowledgement cursor.
+    ///
+    /// It needs a request slot and a fid of its own, beyond the three
+    /// requests (event read, acknowledgement, transaction) and five fids
+    /// (root, events, ack, transaction, retained submit) the other lanes can
+    /// fill, and they treat a full pipeline as fatal. A pipeline with fewer
+    /// than 4 requests or 6 fids gets `NoCapacity` before anything is sent,
+    /// established or not; ordinary traffic continues at the old minimum.
+    ///
+    /// `Err(Invalid)` before the session is established leaves it usable.
+    /// Only `ENOENT` from walk means an older server. Any other refusal ends
+    /// the session as `Remote`, and a malformed line, or one that disagrees
+    /// with the epoch, the negotiated revision or the journal limits, ends
+    /// it as `Protocol`, during dispatch, taken or not. There is no deadline:
+    /// bound the wait yourself and close the session if it expires.
+    pub fn request_status(&mut self, now: u64) -> Result<StatusRequest, Error> {
+        self.advance(now)?;
+        let opened = self.opened.as_ref().ok_or(super::Error::Closed)?;
+        let bounds = opened.pipeline.limits();
+        if bounds.max_outstanding < 4 || bounds.max_fids < 6 {
+            return Ok(StatusRequest::NoCapacity);
+        }
+        if !self.ready() {
+            return Err(super::Error::Invalid.into());
+        }
+        if self.status_fetch.is_some() || self.status.is_some() {
+            return Ok(StatusRequest::Busy);
+        }
+        self.status_fetch = Some(status::Fetch::new(self.epoch, opened.limits));
+        self.drive().map_err(|e| self.fail(e))?;
+        Ok(StatusRequest::Issued)
+    }
+    /// Each result is handed out once. `None` while the read is in flight,
+    /// when nothing was requested, and after the session failed.
+    pub fn take_status(&mut self) -> Option<Status> {
+        self.status.take()
+    }
     pub fn event(&self) -> Option<EventRecord<'_>> {
         if self.error.is_some() {
             None
@@ -252,6 +304,9 @@ impl Session {
         let e = self.error.get_or_insert(e).clone();
         self.transaction.close();
         self.journal.close();
+        self.status_fetch = None;
+        self.status_tag = None;
+        self.status = None;
         self.opened.take();
         e
     }
@@ -416,6 +471,24 @@ impl Session {
             }
             self.read_tag = Some(wire.read(self.events, self.journal.offset(), count)?);
         }
+        if self.status_tag.is_none()
+            && let Some(fetch) = self.status_fetch.as_mut()
+            && let Some(op) = fetch.operation(wire.msize()).map_err(status_error)?
+        {
+            let mut fid = Fid::NOFID;
+            let tag = match op {
+                status::Operation::Walk => {
+                    let (tag, walked) = wire.walk(opened.root, &[b"status"])?;
+                    fid = walked;
+                    tag
+                }
+                status::Operation::Open(fid) => wire.lopen(fid, 0)?,
+                status::Operation::Read { fid, offset, count } => wire.read(fid, offset, count)?,
+                status::Operation::Clunk(fid) => wire.clunk(fid)?,
+            };
+            fetch.issued(wire.msize(), fid).map_err(status_error)?;
+            self.status_tag = Some(tag);
+        }
         if !self.releasing && self.transaction.custody() == Custody::Submitted {
             match self
                 .transaction
@@ -496,6 +569,13 @@ impl Session {
                 .is_some_and(|(seq, _)| self.journal.acknowledged() >= seq)
             {
                 return Err(Error::Refused);
+            }
+        } else if self.status_tag == Some(tag) {
+            self.status_tag = None;
+            let fetch = self.status_fetch.as_mut().ok_or(super::Error::Protocol)?;
+            if let Some(value) = fetch.reply(reply).map_err(status_error)? {
+                self.status = Some(value);
+                self.status_fetch = None;
             }
         } else if self.transaction_tag == Some(tag) {
             self.transaction_tag = None;

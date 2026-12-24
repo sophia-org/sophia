@@ -1,11 +1,14 @@
 #include "../sophia_broker_session.h"
+#include "internal.h"
 #include <string.h>
 enum { WALK_EVENTS = 1, OPEN_EVENTS, WALK_ACK, OPEN_ACK, READY };
+enum { STATUS_WALK = 1, STATUS_OPEN, STATUS_READ, STATUS_CLUNK };
 static int br_fail(struct sophia_br *s, int e) {
   if (!s->error)
     s->error = e;
   sophia_bt_close(&s->transaction);
   sophia_bj_close(&s->journal);
+  s->status_stage = s->status_ready = 0;
   return s->error;
 }
 static int wire_error(struct sophia_br *s, int e) {
@@ -172,6 +175,29 @@ static int br_drive(struct sophia_br *s) {
     if (e)
       return wire_error(s, e);
     s->read_active = 1;
+  }
+  if (s->status_stage && !s->status_active) {
+    name = "status";
+    if (s->status_stage == STATUS_WALK)
+      e = sophia_9p_walk(s->wire, s->root, &name, 1, &s->status_tag,
+                         &s->status_fid);
+    else if (s->status_stage == STATUS_OPEN)
+      e = sophia_9p_lopen(s->wire, s->status_fid, 0, &s->status_tag);
+    else if (s->status_stage == STATUS_READ) {
+      size_t count = sizeof s->status_bytes - s->status_used;
+      if (!count)
+        count = 1; /* EOF probe at the cap, never appended. */
+      if (count > s->wire->msize - 11)
+        count = s->wire->msize - 11;
+      if (s->status_iounit && count > s->status_iounit)
+        count = s->status_iounit;
+      e = sophia_9p_read(s->wire, s->status_fid, s->status_used,
+                         (uint32_t)count, &s->status_tag);
+    } else
+      e = sophia_9p_clunk(s->wire, s->status_fid, &s->status_tag);
+    if (e)
+      return wire_error(s, e);
+    s->status_active = 1;
   }
   if (!s->releasing &&
       s->transaction.submission.custody == SOPHIA_BS_SUBMITTED) {
@@ -351,6 +377,86 @@ int sophia_br_retry(struct sophia_br *s, uint64_t now) {
   e = br_drive(s);
   return e ? br_fail(s, e) : 0;
 }
+int sophia_br_request_status(struct sophia_br *s, uint64_t now) {
+  int e = br_advance(s, now);
+  if (e)
+    return e;
+  /* The other lanes treat a full wire as fatal, so status may only ever use
+   * a slot and a fid they cannot need: one past their three requests (event
+   * read, acknowledgement, transaction) and five fids (root, events, ack,
+   * transaction, retained submit). */
+  if (s->wire->capacity < 4 || s->wire->fid_limit < 6)
+    return SOPHIA_BR_NO_CAPACITY;
+  if (!sophia_br_ready(s))
+    return SOPHIA_BS_INVALID;
+  if (s->status_stage || s->status_ready)
+    return SOPHIA_BS_BUSY;
+  s->status_used = 0;
+  s->status_stage = STATUS_WALK;
+  e = br_drive(s);
+  return e ? br_fail(s, e) : 0;
+}
+int sophia_br_take_status(struct sophia_br *s, struct sophia_br_status *out) {
+  if (!s || !out)
+    return SOPHIA_BS_INVALID;
+  if (s->error)
+    return s->error;
+  if (s->status_stage)
+    return SOPHIA_BS_BUSY;
+  if (!s->status_ready)
+    return SOPHIA_BS_INVALID;
+  *out = s->status;
+  s->status_ready = 0;
+  return 0;
+}
+static int status_reply(struct sophia_br *s, const struct sophia_9p_reply *r) {
+  if (r->type == 7) {
+    s->remote_error = r->error;
+    /* Only a walk that finds no such name is an older server. */
+    if (s->status_stage != STATUS_WALK || r->error != 2)
+      return SOPHIA_BS_REMOTE;
+    memset(&s->status, 0, sizeof s->status);
+    s->status_ready = 1;
+    s->status_stage = 0;
+    return 0;
+  }
+  switch (s->status_stage) {
+  case STATUS_WALK:
+    if (r->type != 111 || r->count != 1 || r->qid.type)
+      return SOPHIA_BS_PROTOCOL;
+    s->status_stage = STATUS_OPEN;
+    break;
+  case STATUS_OPEN:
+    if (r->type != 13 || r->qid.type)
+      return SOPHIA_BS_PROTOCOL;
+    s->status_iounit = r->iounit;
+    s->status_stage = STATUS_READ;
+    break;
+  case STATUS_READ:
+    if (r->type != 117 || r->count > sizeof s->status_bytes - s->status_used)
+      return SOPHIA_BS_PROTOCOL;
+    if (r->count) {
+      memcpy(s->status_bytes + s->status_used, r->data, r->count);
+      s->status_used += r->count;
+      break;
+    }
+    /* Refused here, at dispatch, whether or not anyone takes it. */
+    if (sophia_br_status_parse(s->status_bytes, s->status_used,
+                               s->journal.epoch, &s->limits, &s->status))
+      return SOPHIA_BS_PROTOCOL;
+    s->status_stage = STATUS_CLUNK;
+    break;
+  case STATUS_CLUNK:
+    if (r->type != 121)
+      return SOPHIA_BS_PROTOCOL;
+    s->status_ready = 1;
+    s->status_stage = 0;
+    break;
+  default:
+    return SOPHIA_BS_PROTOCOL;
+  }
+  return 0;
+}
 static int same(struct sophia_9p_handle a, struct sophia_9p_handle b) {
   return a.slot == b.slot && a.serial == b.serial;
 }
@@ -406,6 +512,9 @@ static int accept(struct sophia_br *s, const struct sophia_9p_reply *r) {
     }
     if (s->refused && s->journal.acknowledged >= s->refused)
       return SOPHIA_BR_REFUSED;
+  } else if (s->status_active && same(s->status_tag, r->handle)) {
+    s->status_active = 0;
+    return status_reply(s, r);
   } else if (s->transaction_active && same(s->transaction_tag, r->handle)) {
     s->transaction_active = 0;
     e = sophia_bt_reply(&s->transaction, r, s->now);

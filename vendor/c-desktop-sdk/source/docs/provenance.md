@@ -1312,3 +1312,13 @@ changes. See `spec/SHA256SUMS` for the exact bytes.
 
 0430ba5a92a8ee6edae225908fbff0dab67219a48c7a419daa98ea789b229156  spec/sophia-output-files.md
 680c66aea6459377df7c726b45440aee74f45ad9c7221f00bd588d720b3e693f  spec/sophia-output-files-v1.kdl
+
+## Broker status, 2026-12-24
+
+`spec/sophia-broker-files.md` copies the broker contract from signed Sophia
+`91793c19cb1fb6cc37ea2f115761d841e5200af6` (branch `t257-broker-status`, local and not yet merged at the time
+of import). It adds the optional read-only `status` file, and its opening
+paragraph now says the Session's broker runs on this contract. The schema
+lists no files and is unchanged. See `spec/SHA256SUMS` for the exact bytes.
+
+62fc87fc9bdf47dd85a809872a5c1b36a9f4fc1a77d71ba2001f953e04847e43  spec/sophia-broker-files.md

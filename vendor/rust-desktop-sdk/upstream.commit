@@ -1,16 +1,16 @@
-tree a70e008d5005f88436e3ae30723fb9f9fa7c1b4e
-parent a9c054e5d266adfb5c85455a908a7c76396ee253
-author Mason Green <mason@greenm01.net> 1798151771 -0500
-committer Mason Green <mason@greenm01.net> 1798151771 -0500
+tree 934e8537e8192e3377a227f230956a57f0ef73fc
+parent 456a1c872cd6863bbcfedc9e363a385b6935809b
+author Mason Green <mason@greenm01.net> 1798154436 -0500
+committer Mason Green <mason@greenm01.net> 1798154436 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay2eWxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKqYgD+IAYnVKe4W42Wna6j0/eO
- OLGd3l0EDJjuzAzcwO2YG8sA/RBMjkN9Bp8ms+/pYKocdQSz+81IuwIH+/iI03yE
- 0xwE
- =8XRk
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay2oxBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLgQAD9FF0k0q17tuIEJ/L4Is3b
+ 3mJW+UzXl7rLI9rF9V/B2VkA/3VaPVeUAi0+ZOlzYWlt5CDrjzku+XK5wV2HqGij
+ yEsJ
+ =Pbcn
  -----END PGP SIGNATURE-----
 
-Read the output status line and pin its contract (Sophia t257)
+Read the broker status line on a lane of its own (t257)
 
-Session::request_status and take_status read the optional status line on the Ready session's own connection, through a fid and stage of their own so a topology fetch is never delayed. Busy is Ok(false). Every read stays within the open's iounit; only ENOENT at walk means an older server; any other refusal or a contradictory line ends the session during dispatch as a protocol failure, taken or not. spec/sophia-output-files.md and its schema are the signed Sophia copies at 2541c65e4, with checksums and provenance.
+Session::request_status and Session::take_status read the optional status line on an established session. The read takes a fourth request and a sixth fid, beyond what the event, acknowledgement and transaction lanes can fill; a smaller pipeline gets StatusRequest::NoCapacity before anything is sent and keeps working at the old minimum. Only ENOENT at walk means an older server; any other refusal or a contradictory line ends the session during dispatch. spec/sophia-broker-files.md is the signed Sophia copy at 91793c19c, with checksum and provenance.

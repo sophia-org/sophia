@@ -1,16 +1,16 @@
-tree 5685545749ba5bc72dbb3075815ded0c03c9bcba
-parent f0ad47267e45226fcc6b29b883e7cec5b5176ce2
-author Mason Green <mason@greenm01.net> 1798151771 -0500
-committer Mason Green <mason@greenm01.net> 1798151771 -0500
+tree 7d542b52309cdd40ad4022cd9c278ca6ea979bc7
+parent 64ef7f17d68dc78b1a22c1efa9e7897d014d7304
+author Mason Green <mason@greenm01.net> 1798153664 -0500
+committer Mason Green <mason@greenm01.net> 1798153664 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay2eWxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJv0AEA1UVE5HLpcMwT6QIFRVrW
- IKJrtE5D2HgXW5YA/yOuPLQBAPSGArAPTUSQym/B7TfHBkgcwhY+aqogWkahwDUC
- bHEL
- =+TmN
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay2lwBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJONAD+PcqMWvPVMuawS0Z7Nv33
+ 4suaODQm+Fa3OW0NxntkXaQBAMBoIiMuebIWC7w+nPfaMhrAu1LakUdJp5OkBqGV
+ HCIN
+ =Nx/V
  -----END PGP SIGNATURE-----
 
-Read the output status line and pin its contract (Sophia t257)
+Read the broker status line on a lane of its own (t257)
 
-sophia_os_request_status and sophia_os_take_status read the optional status line on the Ready session's own connection, through a fid and stage of their own so a topology fetch is never delayed. Every read stays within the open's iounit; only ENOENT at walk means an older server; any other refusal or a contradictory line ends the session during dispatch, taken or not. spec/sophia-output-files.md and its schema are the signed Sophia copies at 2541c65e4, with checksums and provenance.
+sophia_br_request_status and sophia_br_take_status read the optional status line on an established session. The read takes a fourth request slot and a sixth fid, beyond what the event, acknowledgement and transaction lanes can fill; a smaller wire gets SOPHIA_BR_NO_CAPACITY before anything is sent and keeps working at the old minimum. Only ENOENT at walk means an older server; any other refusal or a contradictory line ends the session during dispatch. spec/sophia-broker-files.md is the signed Sophia copy at 91793c19c, with checksum and provenance.

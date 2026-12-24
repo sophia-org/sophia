@@ -62,11 +62,22 @@ static void record(unsigned char *p, unsigned kind, size_t size, uint64_t seq) {
   p[8] = 7;
   put(p + 24, seq, 8);
 }
-static void peer(int fd, unsigned fault) {
+/* What the peer does with `status`, and whether the test asks for it. */
+enum { S_OFF = -1, S_VALID, S_ABSENT, S_REFUSED, S_BAD, S_SMALL };
+static const char status_line[] = "sophia-broker-status version=1 epoch=7 "
+                                  "revision=2 journal_records=1 "
+                                  "journal_bytes=48\n";
+static void peer(int fd, unsigned fault, int status) {
   unsigned target = fault ? 1 : 2;
   unsigned char h[7], b[4096], out[4096], journal[1024], staged[448];
-  unsigned names[64] = {0}, pending = 0, pending_tag = 0, requests = 0,
-           responses = 0, clunks = 0, submit_walks = 0;
+  /* Fid numbers are not reused, and each status read takes a new one. */
+  static unsigned names[65536];
+  unsigned pending = 0, pending_tag = 0, requests = 0, responses = 0,
+           clunks = 0, submit_walks = 0;
+  const char *line = status == S_BAD
+                         ? "sophia-broker-status version=1 epoch=8 revision=2 "
+                           "journal_records=1 journal_bytes=48\n"
+                         : status_line;
   size_t used = 0, staged_n = 0, offset = 0, count = 0;
   unsigned retry = 0;
   uint64_t acknowledged = 0;
@@ -86,7 +97,7 @@ static void peer(int fd, unsigned fault) {
       break;
     case 110:
       fid = (unsigned)get(b + 4, 4);
-      assert(fid < 64);
+      assert(fid < 65536);
       if (get(b + 10, 2) == 6 && !memcmp(b + 12, "events", 6))
         names[fid] = 1;
       else if (get(b + 10, 2) == 3 && !memcmp(b + 12, "ack", 3))
@@ -94,6 +105,15 @@ static void peer(int fd, unsigned fault) {
       else if (get(b + 10, 2) == 11 && !memcmp(b + 12, "transaction", 11)) {
         names[fid] = 3;
         staged_n = 0;
+      } else if (get(b + 10, 2) == 6 && !memcmp(b + 12, "status", 6)) {
+        /* Never walked unless asked for on a wire with room for it. */
+        assert(status >= S_VALID && status <= S_BAD);
+        if (status == S_ABSENT) {
+          put(out, 2, 4);
+          send_reply(fd, 7, tag, out, 4);
+          break;
+        }
+        names[fid] = 5;
       } else {
         assert(get(b + 10, 2) == 6 && !memcmp(b + 12, "submit", 6));
         assert(++submit_walks == 1);
@@ -104,11 +124,31 @@ static void peer(int fd, unsigned fault) {
       break;
     case 12:
       fid = (unsigned)get(b, 4);
-      assert(fid < 64);
+      assert(fid < 65536);
+      if (names[fid] == 5 && status == S_REFUSED) {
+        put(out, 13, 4);
+        send_reply(fd, 7, tag, out, 4);
+        break;
+      }
+      /* Status is read through a 24-byte iounit: several reads and EOF. */
       put(out + 13, names[fid] == 3 ? 7 : 24, 4);
       send_reply(fd, 13, tag, out, 17);
       break;
     case 116:
+      fid = (unsigned)get(b, 4);
+      assert(fid < 65536);
+      if (names[fid] == 5) {
+        size_t at = (size_t)get(b + 4, 8), want = (size_t)get(b + 12, 4);
+        assert(want <= 24);
+        if (at > strlen(line))
+          at = strlen(line);
+        if (want > strlen(line) - at)
+          want = strlen(line) - at;
+        put(out, want, 4);
+        memcpy(out + 4, line + at, want);
+        send_reply(fd, 117, tag, out, want + 4);
+        break;
+      }
       assert(!pending);
       pending = 1;
       pending_tag = tag;
@@ -119,7 +159,7 @@ static void peer(int fd, unsigned fault) {
       size_t size = (size_t)get(b + 12, 4);
       assert(size == n - 16);
       fid = (unsigned)get(b, 4);
-      assert(fid < 64);
+      assert(fid < 65536);
       if (names[fid] == 3) {
         assert(get(b + 4, 8) == staged_n && size <= sizeof staged - staged_n);
         memcpy(staged + staged_n, b + 16, size);
@@ -169,7 +209,8 @@ static void peer(int fd, unsigned fault) {
           }
           used += fault == 3 ? 40 : 56;
         } else {
-          assert(kind == 257 && staged_n == 448 && get(staged + 32, 8) == 8 + responses);
+          assert(kind == 257 && staged_n == 448 &&
+                 get(staged + 32, 8) == 8 + responses);
           assert(id == 2 + responses);
           if (fault == 9 || fault == 11) {
             assert(get(staged + 40, 2) == (fault == 9 ? 5u : 1u));
@@ -190,7 +231,8 @@ static void peer(int fd, unsigned fault) {
       } else {
         assert(names[fid] == 2);
         acknowledged = get(b + 24, 8);
-        if ((!fault || fault >= 6) && get(b + 24, 8) >= 2 + 2 * requests && requests < target) {
+        if ((!fault || fault >= 6) && get(b + 24, 8) >= 2 + 2 * requests &&
+            requests < target) {
           record(journal + used, 32, 200, 3 + 2 * requests);
           journal[used + 32] = (unsigned char)(8 + requests);
           journal[used + 40] = 4;
@@ -221,7 +263,12 @@ static void peer(int fd, unsigned fault) {
       break;
     }
     case 120:
-      assert(get(b, 4) < 64 && names[get(b, 4)] == 3);
+      if (get(b, 4) < 65536 && names[get(b, 4)] == 5) {
+        names[get(b, 4)] = 0;
+        send_reply(fd, 121, tag, NULL, 0);
+        break;
+      }
+      assert(get(b, 4) < 65536 && names[get(b, 4)] == 3);
       assert(acknowledged >= (responses ? 2 + 2 * responses : 1));
       ++clunks;
       send_reply(fd, 121, tag, NULL, 0);
@@ -238,15 +285,22 @@ static void peer(int fd, unsigned fault) {
       pending = 0;
     }
   }
+  if (status == S_REFUSED || status == S_BAD) {
+    close(fd);
+    _exit(0);
+  }
   assert(responses == ((!fault || fault >= 8) ? target : 0u));
   if (!fault || fault >= 8)
     assert(clunks == 1 + target && submit_walks == 1);
   close(fd);
   _exit(0);
 }
-static void scenario(unsigned fault) {
+static void scenario(unsigned fault, uint16_t capacity, uint16_t fids,
+                     int status) {
   int target = fault ? 1 : 2;
-  int pair[2], status, e, responded = 0, receipt = 0;
+  unsigned taken = 0, refusals = 0, most = 0, room = capacity >= 4 && fids >= 6;
+  struct sophia_br_status view;
+  int pair[2], exited, e, responded = 0, receipt = 0;
   pid_t child;
   struct sophia_9p_client wire;
   struct sophia_9p_handle tag;
@@ -256,7 +310,7 @@ static void scenario(unsigned fault) {
   struct sophia_bf_event event;
   struct sophia_bf_request request;
   struct sophia_bf_row rows[2] = {{0}};
-  size_t size = sophia_9p_storage_bytes(4096, 8);
+  size_t size = sophia_9p_storage_bytes(4096, capacity);
   void *storage = malloc(size);
   alarm(10);
   assert(storage && !socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
@@ -264,10 +318,10 @@ static void scenario(unsigned fault) {
   assert(child >= 0);
   if (!child) {
     close(pair[0]);
-    peer(pair[1], fault);
+    peer(pair[1], fault, status);
   }
   close(pair[1]);
-  assert(!sophia_9p_init(&wire, pair[0], 4096, 8, 16, storage, size));
+  assert(!sophia_9p_init(&wire, pair[0], 4096, capacity, fids, storage, size));
   assert(!sophia_9p_version(&wire, &tag));
   do {
     assert(sophia_9p_service(&wire, 4096) >= 0);
@@ -294,6 +348,13 @@ static void scenario(unsigned fault) {
   opening.limits.ack_progress_timeout_ms = 2000;
   opening.limits.assembly_timeout_ms = 12000;
   assert(!sophia_br_init(&session, &opening, 2, 2, 1000));
+  if (status != S_OFF) {
+    /* Too small is known at once; otherwise status waits for negotiation. */
+    assert(sophia_br_request_status(&session, 1) ==
+           (room ? (int)SOPHIA_BS_INVALID : SOPHIA_BR_NO_CAPACITY));
+    assert(sophia_br_take_status(&session, &view) == SOPHIA_BS_INVALID);
+    assert(!session.error && !session.status_active);
+  }
   if (fault >= 1 && fault <= 5) {
     for (;;) {
       e = sophia_br_dispatch(&session, 1, 4096);
@@ -319,6 +380,17 @@ static void scenario(unsigned fault) {
   }
   do {
     e = sophia_br_dispatch(&session, 1, 4096);
+    if (e && status == S_REFUSED) {
+      /* Anything but ENOENT on walk is terminal, with the errno kept. */
+      assert(e == SOPHIA_BS_REMOTE && session.remote_error == 13);
+      assert(sophia_br_take_status(&session, &view) == SOPHIA_BS_REMOTE);
+      goto cleanup;
+    }
+    if (e && status == S_BAD) {
+      /* Refused at dispatch although nobody took it. */
+      assert(e == SOPHIA_BS_PROTOCOL && !taken);
+      goto cleanup;
+    }
     if (e) {
       assert(fault == 7 && e == SOPHIA_BR_WIRE);
       assert(session.transaction.submission.custody == SOPHIA_BS_UNKNOWN &&
@@ -342,7 +414,8 @@ static void scenario(unsigned fault) {
         goto cleanup;
       }
     }
-    if (fault != 6 && responded < target && sophia_br_transaction_ready(&session) &&
+    if (fault != 6 && responded < target &&
+        sophia_br_transaction_ready(&session) &&
         !sophia_br_request(&session, &request)) {
       size_t count = 1;
       rows[0].kind = SOPHIA_BF_RETIRE_SURFACE;
@@ -402,20 +475,69 @@ static void scenario(unsigned fault) {
       assert(!e || e == SOPHIA_BS_BUSY);
       assert(!sophia_br_retry_ready(&session));
     }
+    if (status != S_OFF && sophia_br_ready(&session)) {
+      unsigned lanes;
+      e = sophia_br_take_status(&session, &view);
+      if (!e) {
+        ++taken;
+        if (status == S_ABSENT)
+          assert(!view.available && !view.epoch && !view.revision);
+        else
+          assert(view.available && view.epoch == 7 && view.revision == 2 &&
+                 view.journal_records == 1 && view.journal_bytes == 48);
+        /* Handed out once. */
+        assert(sophia_br_take_status(&session, &view) == SOPHIA_BS_INVALID);
+      } else
+        assert(e == SOPHIA_BS_BUSY || e == SOPHIA_BS_INVALID);
+      /* Ask again at once, so a read is in flight under all other traffic. */
+      e = sophia_br_request_status(&session, 1);
+      if (room)
+        assert(!e || e == SOPHIA_BS_BUSY);
+      else {
+        assert(e == SOPHIA_BR_NO_CAPACITY && sophia_br_ready(&session));
+        assert(!session.status_active && !session.status_stage);
+        ++refusals;
+      }
+      lanes = session.status_active + session.read_active + session.ack_active +
+              session.transaction_active;
+      if (lanes > most)
+        most = lanes;
+    }
     sched_yield();
-  } while (receipt < target || !sophia_br_transaction_ready(&session));
+  } while (receipt < target || !sophia_br_transaction_ready(&session) ||
+           (status == S_REFUSED || status == S_BAD) ||
+           (room && status != S_OFF && taken < 2));
+  if (status == S_SMALL)
+    assert(refusals && !taken && most <= 3);
+  else if (status != S_OFF) {
+    /* Status rode with the event read, an acknowledgement and a transaction
+     * step all in flight: every slot of the smallest wire that allows it. */
+    assert(taken >= 2 && most == 4);
+  }
 cleanup:
   sophia_br_close(&session);
   assert(!sophia_br_retry_ready(&session));
   close(pair[0]);
   free(storage);
-  assert(waitpid(child, &status, 0) == child && WIFEXITED(status) &&
-         !WEXITSTATUS(status));
+  assert(waitpid(child, &exited, 0) == child && WIFEXITED(exited) &&
+         !WEXITSTATUS(exited));
 }
 int main(void) {
   unsigned fault;
   signal(SIGPIPE, SIG_IGN);
   for (fault = 0; fault <= 13; ++fault)
-    scenario(fault);
+    scenario(fault, 8, 16, S_OFF);
+  /* Ordinary traffic still fits the old minimum of 3 requests and 5 fids,
+   * where a status request is refused locally and changes nothing. */
+  scenario(0, 3, 5, S_OFF);
+  scenario(0, 3, 5, S_SMALL);
+  scenario(0, 4, 5, S_SMALL);
+  scenario(0, 3, 6, S_SMALL);
+  scenario(8, 3, 5, S_SMALL);
+  /* The new minimum: 4 requests and 6 fids, under full ordinary traffic. */
+  scenario(0, 4, 6, S_VALID);
+  scenario(0, 4, 6, S_ABSENT);
+  scenario(0, 4, 6, S_REFUSED);
+  scenario(0, 4, 6, S_BAD);
   return 0;
 }

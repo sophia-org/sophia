@@ -1,8 +1,7 @@
 # Metadata broker file contract
 
-**Design only.** The export and SDK broker clients are not implemented. The
-current metadata broker still uses `sophia_broker_v1`. This contract specifies
-its replacement; it does not change production selection or accept retirement.
+The Session's metadata broker runs on this contract. The `sophia_broker_v1`
+socket it replaced has been removed from the source.
 The [decision](notes/decisions/xa78u03g-keep-broker-and-portal-file-authority-and-custody-separate.md)
 records admission, compatibility and resource choices. Exact native layouts are
 in [sophia-broker-files-v1.kdl](../protocol/sophia-broker-files-v1.kdl).
@@ -38,6 +37,7 @@ increasing for the Session owner's lifetime, including across connections.
 | `transaction` | read/write | One bounded candidate assembly |
 | `submit` | write | One 24-byte submit control at offset zero |
 | `ack` | write | One 16-byte cumulative acknowledgement at offset zero |
+| `status` | read | One pinned text line about this connection; see [Status](#status) |
 
 The 32-byte header uses little-endian total length, API version, kind, connection
 epoch, submission ID and sequence. Objects have both final fields zero;
@@ -60,6 +60,34 @@ returns EAGAIN before mutation and permits an explicit same-ID retry. No replay
 crosses a connection epoch. A journal read may be partial; it waits at the tail
 and refuses released offsets. Acknowledgement releases retention, not semantic
 completion. Fixed and dynamic Qid paths are never reused for a different node.
+
+### Status
+
+The admitted broker can open `status` before or after negotiation. It is
+the last root entry, mode 0400. Older servers return `ENOENT` on walk. The
+`api` line and every binary file are unchanged.
+
+Each open pins one ASCII line of at most 160 bytes, including the final LF.
+Fields have exactly this order and one space between them.
+
+```text
+sophia-broker-status version=1 epoch=1 revision=none journal_records=0 journal_bytes=0
+```
+
+Numbers are unsigned decimal without leading zeros. `epoch` is the nonzero
+connection epoch. `revision` is `none` until this connection negotiates,
+then the selected revision, which is 2. A refused negotiation stays `none`.
+`journal_records` and `journal_bytes` count this connection's unacknowledged
+events and their complete encoded bytes, headers included; every one is
+already readable through `events`. They are occupancy when the file opened,
+not the room left. The journal limits in `limits` apply.
+
+Reopen to refresh. The unopened file reports size zero. An open fid reports
+the pinned length and reads return EOF at or past it. Reading consumes no
+event and moves no acknowledgement. A closed or replaced connection fences
+an open status fid like any other file here. The line holds nothing about
+requests, surfaces, another connection or the Session-lifetime request
+watermark.
 
 ## Negotiation and refusal
 

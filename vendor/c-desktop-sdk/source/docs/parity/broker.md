@@ -82,3 +82,13 @@ requester binding smoke establishes the shared native-library binding route,
 not every broker declaration. Full desktop parity still requires the release
 audit. Physical desktop acceptance, internal-copy accounting and broker
 performance acceptance are separate; submit reuse alone does not close them.
+
+The optional status line (Sophia t257) is read by `sophia_br_request_status`
+and `sophia_br_take_status` in C and `Session::request_status` and
+`Session::take_status` in Rust, with the same rules: a dedicated lane that
+needs 4 requests and 6 fids, a local permanent refusal below that
+(`SOPHIA_BR_NO_CAPACITY`, `StatusRequest::NoCapacity`) distinct from busy and
+from an older server, only `ENOENT` at walk meaning unsupported, every read
+within the open's iounit, and validation at dispatch. Both test the old 3/5
+minimum unchanged and status with every lane in flight at 4/6 against a
+scripted peer. Neither has run against Sophia's production export yet.

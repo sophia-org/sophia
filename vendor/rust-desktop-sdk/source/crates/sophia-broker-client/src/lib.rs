@@ -19,4 +19,6 @@ pub enum Error {
 pub mod phase;
 pub mod session;
 pub mod startup;
+#[doc(hidden)]
+pub mod status;
 pub mod transaction;
