@@ -49,6 +49,17 @@ Runs bounded by `--max-runtime-ms` or `--max-ticks` retain full history by
 default for existing capture tools. Proof runs retain their own reporting
 and refuse frame-history overrides.
 
+### Failures kept past rotation
+
+A managed session's event segments rotate, so a busy desktop can lose its first
+hours. Shell component failures, exits and negotiations, requests to open the
+picker, and catalog launches are also kept in `notable.log`, up to 1 MiB.
+`sophia session inspect ID` prints it and `sophia session keep ID` saves it. If
+its last line says `status=full`, look for later records in the segments.
+
+These records hold fixed codes. They never hold error text, typed text or
+application names.
+
 ## Target Shape
 
 The first bootstrap live session launcher is now a single command:
