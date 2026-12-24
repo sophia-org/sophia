@@ -29,6 +29,12 @@ impl LiveWmSession {
         true
     }
 
+    /// A refused update changed nothing, and the claim that prompted it is
+    /// already stored, so the owner must ask again when there is room.
+    pub(super) fn work_area_refresh_refused(&self) -> bool {
+        self.work_area_refresh_refused
+    }
+
     /// How many bands the shell's claim currently contributes.
     pub(super) fn shell_reservation_band_count(&self) -> usize {
         self.shell_reservation_bands.len()
@@ -98,6 +104,9 @@ impl LiveWmSession {
         if output_ids != bound_ids || bound_ids.len() != full_bounds.len() {
             return Err("live WM output bounds do not cover the logical outputs".into());
         }
-        self.update_public_work_areas_at(layout, outputs, full_bounds, primary, policy)
+        let admission =
+            self.update_public_work_areas_at(layout, outputs, full_bounds, primary, policy)?;
+        self.work_area_refresh_refused = admission == LiveWmRequestAdmission::RejectedCapacity;
+        Ok(admission)
     }
 }
