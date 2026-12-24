@@ -742,6 +742,59 @@ and client crates, and [Lom](https://github.com/sophia-org/lom) is a shell
 built on this interface. Public interface changes land in both SDKs. See
 [SDK choice and API parity](#sdk-choice-and-api-parity).
 
+### A worked launcher
+
+A launcher that draws its own menu, takes typed input and starts applications.
+The working code is the Sophia renderer in the
+[Bemenu fork](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia), about 1,900 lines of C on the C SDK, built with
+`make bemenu-sophia`. It shares no code with Session. Steps 5 to 9 of the bar
+apply unchanged and are not repeated.
+
+| Step | What the launcher does | Expected result | Bemenu file |
+| --- | --- | --- | --- |
+| 1. Attach | `Tauth` as `shell` / `launcher`, `Tattach`, read `api` | The epoch | [`files.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files.c) |
+| 2. Negotiate | Exactly revision 10 with bits 5, 7, 8, 11 and 15 | `Negotiated`, echoing that mask | [`files.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files.c) |
+| 3. Read the catalog | Fetch the pinned `catalog` object when it is announced | Rows for this epoch, generation 1 | [`catalog.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/catalog.c) |
+| 4. Wait to be opened | Handle the opening event; start a fresh query | Nothing is shown before this | [`files_events.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_events.c) |
+| 5. Present | Allocation, image, permit and candidate, as for the bar | Presented, then focus | [`files_frame.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_frame.c) |
+| 6. Take input | Apply each `NativeInput` and acknowledge it | The next input | [`files_events.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_events.c) |
+| 7. Activate | Send `NativeActivate` for a row, after Enter or a row invocation | One activation outcome | [`files_events.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_events.c) |
+| 8. Be dismissed | Acknowledge the dismissal action | The opening closes | [`files_events.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_events.c) |
+| 9. Release | `ResourceRetire` for images no longer shown | `ResourceReleased`, later and once | [`files_frame.c`](https://github.com/sophia-org/bemenu/blob/master/lib/renderers/sophia/files_frame.c) |
+
+- **Step 2.** Bits 5, 7, 8 and 11 are the application catalog, content
+  surface, content discrete input and native launcher; bit 15 is the owned
+  ring. The mask must be exact. An offer with a bit missing or added is not
+  served, so there is no reduced grant to fall back to. See
+  [negotiation outcomes](sophia-shell-files.md#negotiation-and-pacing-outcomes-normative).
+- **Step 3.** Session publishes one catalog per grant and does not replace it
+  during an opening. Bemenu refuses a catalog from another epoch or an older
+  generation.
+- **Step 6.** Every input must be acknowledged before its deadline. A missed
+  one closes the opening with reason 6 (Timeout). Text is borrowed for the
+  call; copy what you keep.
+- **Step 7.** Activate only when Session armed it: a keyboard Accept, or an
+  invocation action on a row you presented. The outcome is one of Admitted,
+  Stale, Unknown, Unauthorized or Capacity. Admitted means the launch queue
+  took it. It does not mean the application started. Typing after the row was
+  presented makes an earlier activation Stale, so present again first. The
+  [outcome table](sophia-shell-files.md#role-family-outcomes-normative) lists
+  each trigger.
+- **Step 8.** An action of kind 1 (invocation) or 2 (dismissal) needs an
+  `ActionAck` with disposition 1 or 2. Kind 3 is a cancellation and needs
+  none. Dismissal can come at any time, including while an activation is
+  pending.
+- **Reconnect.** Bemenu does not reconnect. When its connection goes stale it
+  reports the failure with its epoch and exits, and Session starts a new
+  process, which attaches at a fresh epoch and repeats from step 1. Nothing
+  from the old epoch is reused. This is the [revocation](#revocation) rule,
+  and it is the simplest correct design.
+
+The timing rules are in
+[native launcher lifecycle and clocks](sophia-shell-files.md#native-launcher-lifecycle-and-clocks-normative).
+[Application launcher](application-launcher.md) covers which applications
+appear and how they are run.
+
 ## Verification Culture
 
 Anything that claims conformance can prove it, and nobody has to trust
