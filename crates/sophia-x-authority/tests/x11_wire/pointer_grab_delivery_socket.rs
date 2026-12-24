@@ -790,7 +790,7 @@ mod pointer_grab_delivery_socket {
     /// 40 by 40 window at the origin and a taller one at (0, 60).
     struct ForeignPress {
         _fixture: XtestFixture,
-        _peer: XtestClient,
+        peer: XtestClient,
         app: XtestClient,
         top: u32,
         child: u32,
@@ -827,7 +827,7 @@ mod pointer_grab_delivery_socket {
                 peer.stream.write_all(&map_window_request(peer.order, window)).unwrap();
             }
             peer.settle();
-            Self { _fixture: fixture, _peer: peer, app, top, child }
+            Self { _fixture: fixture, peer, app, top, child }
         }
     }
 
@@ -923,5 +923,53 @@ mod pointer_grab_delivery_socket {
             }
         }
         app.assert_quiet("no core copy and nothing else");
+    }
+
+    /// A client that selected a press on another client's window is told of
+    /// it relative to that window, as the owner is (t060). The copy carried
+    /// the point inside the owner's toplevel, and the peer's table holds no
+    /// geometry for a window it did not create. Red before the fix: (15, 15),
+    /// the point in the toplevel, in place of (5, 5).
+    #[test]
+    fn a_peers_copy_of_a_press_is_relative_to_the_window_it_selected_on() {
+        let mut test = ForeignPress::new();
+        let child = test.child;
+        test.peer
+            .stream
+            .write_all(&change_window_event_mask_request(test.peer.order, child, 1 << 2))
+            .unwrap();
+        test.peer.settle();
+        test.app.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 75, 15);
+        test.app.next_event(6);
+        test.app.fake_input(4, 1);
+        let owners = test.app.next_event(4);
+        assert_eq!(event_place(&owners), (child, 0, (75, 15), (5, 5)), "the owner's press");
+        let peers = test.peer.next_event(4);
+        assert_eq!(event_place(&peers), (child, 0, (75, 15), (5, 5)), "the peer's copy");
+        test.app.fake_input(5, 1);
+    }
+
+    /// A passive grab on the root that a press over another client's window
+    /// activates reports to the root, in root coordinates (t060). Red before
+    /// the fix: (15, 15), the point in the other client's toplevel.
+    #[test]
+    fn a_passive_root_grab_over_a_peers_window_reports_root_coordinates() {
+        let mut test = ForeignPress::new();
+        let root = X_SETUP_DEFAULT_ROOT;
+        test.peer
+            .stream
+            .write_all(&grab_button_request(test.peer.order, root, (1 << 2) | (1 << 3), 1, 0))
+            .unwrap();
+        test.peer.settle();
+        test.app.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 75, 15);
+        test.app.next_event(6);
+        test.app.fake_input(4, 1);
+        let pressed = test.peer.next_event(4);
+        let (window, _child, at_root, at_window) = event_place(&pressed);
+        assert_eq!((window, at_root, at_window), (root, (75, 15), (75, 15)), "the grab's press");
+        test.app.fake_input(5, 1);
+        let released = test.peer.next_event(5);
+        let (window, _child, at_root, at_window) = event_place(&released);
+        assert_eq!((window, at_root, at_window), (root, (75, 15), (75, 15)), "the grab's release");
     }
 }
