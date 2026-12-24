@@ -573,6 +573,36 @@ without starting a desktop. This leaves tab behavior, t039's installed
 recovery and the t101 rollback demonstration open. See
 `~/.local/state/t331/t018-profiles.D79hXWl9`, signed prefix `056cad4ff6d1`.
 
+### Narthex switcher recovery on 2026-12-24
+
+One isolated two-output guest used the same seven programs, kernel and base
+image as the [empty desktop](#descriptor-negotiation-and-tab-profiles-on-2026-12-24).
+The i3 profile started two xterms. The broker committed two distinct
+redacted descriptors before the first shortcut. Both outputs presented
+startup frames.
+
+Narthex presented the switcher on output 1 at 8.51 s. Session triggered
+the controlled restart with pixels retained. A new protected revision 8
+process connected at epoch 2. One injected click produced no activation.
+Its location does not establish a hit on a retained target. The next
+shortcut presented on output 1 at 10.66 s. Session reported clean
+teardown and exited zero.
+
+**Recovery passed. Two-output presentation failed.** The
+[shortcut handler](../../../crates/sophia-session/src/live_session/owner_loop/policy_input_phase.rs)
+requests the candidate on Session's primary output. Moving the pointer
+alone does not retarget that request. To test the other head, first
+establish which output the request names after a primary output change.
+This guest supplies no installed rollback, tab matrix or device evidence.
+
+The initial evidence filter dropped the protection flag and the checker
+failed at admission. Reprocessing the same serial log restored only three
+`protected=true` fields. The checker changed only its input filename.
+It rejected all seven altered copies and failed the final output-set
+assertion on the actual run. Both verdicts are in the signed Crunch bundle
+`~/.local/state/t331/t101-switcher.QgY4zunb`, manifest prefix
+`289a9ab1e406`. No second boot followed.
+
 ### Launcher replacement on 2026-12-24
 
 A separate two-output guest ran the eight pinned component-trial binaries.

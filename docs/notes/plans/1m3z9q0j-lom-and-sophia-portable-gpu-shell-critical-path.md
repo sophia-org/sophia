@@ -1037,8 +1037,10 @@ rejection checks and the installation and rollback procedure.
 The [launcher replacement](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#launcher-replacement-on-2026-12-24)
 preserved the bar and dispatched a marker. Verify admission and focus with
 a mapped application. The [standalone Narthex run](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#descriptor-negotiation-and-tab-profiles-on-2026-12-24)
-negotiated but failed the presentation check. Exercise the switcher with
-eligible windows and retain the installed reload and rollback requirements.
+negotiated but failed the presentation check. With two xterms, the
+[switcher recovered](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#narthex-switcher-recovery-on-2026-12-24)
+on output 1 only. Verify the second output with an explicit change of
+target. Installed reload and rollback remain open.
 
 The daily component login exposed a
 [launch-reload provider capability regression](../investigations/c9di7qpg-independent-shell-providers-were-omitted-from-desktop-launch-reload-validation.md).
