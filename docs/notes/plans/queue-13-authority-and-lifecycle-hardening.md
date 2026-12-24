@@ -186,6 +186,13 @@ on Crunch is in `~/.local/state/t331/t031-handoff.2y5408Jv`, manifest prefix
 `f8f064ad8972`. The running WM's choice of replacement placement and
 the rollback caller's handling of a full queue remain open.
 
+Formatting and the workspace check passed on `4895b7ab1` without a
+retry. The log includes 896 successful result summaries and a nested
+`selected_transport_child` failure after a connection reset. Its parent
+deliberately interrupts a WM replacement and passed its cleanup checks.
+The signed log is in `~/.local/state/t331/t031-seat-gate.4GkB71Im` on
+Crunch, manifest prefix `7e39f0a0e1ba`.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
