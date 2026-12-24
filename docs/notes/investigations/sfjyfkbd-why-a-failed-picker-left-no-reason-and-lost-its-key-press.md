@@ -110,12 +110,35 @@ has one outcome, and that the next request works.
 The retry tests failed before the retry existed. Disabling the `notable.log`
 copy and inverting the presented check each failed the matching tests.
 
-**Not run: a restart in a disposable desktop.** One was approved, but it cannot
-show a picker. The operator trial refuses `native_scanout`, and Session starts
-shell components only when native scanout can present them. The desktop would
-have opened no picker, so the run was not used. The tests above join the real
-catalog queue, service pass, 9P peer and runtime projection, with simulated
-page flips. They start no picker process.
+### A real picker restart in a guest
+
+The operator trial refuses `native_scanout`, so it cannot start a picker. A QEMU
+guest can. One boot on 2026-12-24 ran Sophia `b921d8478` with the unmodified
+Hagia, Lom, Bemenu and Factotum programs of `niltempus-2262cad91e7bbfa6aaf1`.
+It used virtual displays, software graphics and a virtual keyboard. The guest
+paused its own picker process before each press marked below, so the loss came
+after the opening was sent and before anything was shown.
+
+| Step | Result |
+| --- | --- |
+| Paused picker, Super+Space, then killed | One retry. The replacement showed one frame 1.13 s after the request and 1.08 s after the loss |
+| Escape, then 7 s without a key | No opening and no launcher frame |
+| Super+Space again | Opened normally, with one frame |
+| Paused picker, Super+Space, killed after 5.59 s | `open_expired`. No retry. The next picker connected and stayed closed for the 7 s watched |
+
+The failure records named the step and cause: `stage=actions
+cause=disconnected`. Session returned zero.
+
+The first version of the checker rejected this run. It required strictly
+increasing times, but the guest clock has 10 ms steps and gave two consecutive
+records the same time. The corrected checker uses the record order, and also
+requires exact opening numbers and one frame for each presented opening. It
+rejects 12 altered copies. The guest was not run again.
+
+On crunch, verify the signed manifest in `~/.local/state/t331/t385-restart-UotnYz11/`
+and run `python3 -IB verify.py`. The loss was deliberate, so this does not
+explain the original failure. It is not evidence for a physical keyboard or
+display, and this build had no PGO profile.
 
 Remaining limits:
 
