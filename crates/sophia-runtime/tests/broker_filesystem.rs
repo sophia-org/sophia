@@ -133,3 +133,168 @@ fn transaction_is_single_bounded_immutable_and_not_reused() {
     let next = e.open(&N::Transaction, OpenFlags(2)).unwrap();
     assert!(e.describe(&N::Transaction, Some(&next)).qid_path > qid);
 }
+
+/// The 40-byte negotiate candidate and its submit control for epoch 7.
+fn negotiate(e: &mut BrokerFileExport<Owner>) -> BrokerFileHandle {
+    use BrokerFileNode as N;
+    let mut tx = e.open(&N::Transaction, OpenFlags(2)).unwrap();
+    let mut bytes = [0; 40];
+    bytes[0] = 40;
+    bytes[4] = 1;
+    bytes[7] = 1;
+    bytes[8] = 7;
+    bytes[16] = 1;
+    bytes[32] = 2;
+    bytes[34] = 2;
+    e.write(&N::Transaction, &mut tx, 0, &bytes).unwrap();
+    let mut submit = e.open(&N::Submit, OpenFlags(1)).unwrap();
+    let mut control = [0; 24];
+    control[0] = 7;
+    control[8] = 1;
+    control[16] = 40;
+    e.write(&N::Submit, &mut submit, 0, &control).unwrap();
+    tx
+}
+fn status_line(e: &mut BrokerFileExport<Owner>) -> String {
+    use BrokerFileNode as N;
+    let mut handle = e.open(&N::Status, OpenFlags(0)).unwrap();
+    let ReadOutcome::Ready(text) = e.read(&N::Status, &mut handle, 0, 512).unwrap() else {
+        panic!("pending")
+    };
+    assert_eq!(
+        e.describe(&N::Status, Some(&handle)).size,
+        text.len() as u64
+    );
+    String::from_utf8(text).unwrap()
+}
+
+/// The broker root's `status` line (t257).
+#[test]
+fn status_is_the_last_root_entry_read_only_with_an_identity_of_its_own() {
+    use BrokerFileNode as N;
+    let mut e = export();
+    e.attach(&context()).unwrap();
+    let mut root = e.open(&N::Root, OpenFlags(0)).unwrap();
+    let names: Vec<_> = e
+        .readdir(&N::Root, &mut root, 0, 32)
+        .unwrap()
+        .into_iter()
+        .map(|entry| String::from_utf8(entry.name).unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "api",
+            "limits",
+            "events",
+            "transaction",
+            "submit",
+            "ack",
+            "status"
+        ]
+    );
+    let entry = e.describe(&N::Status, None);
+    assert_eq!((entry.permissions, entry.size), (0o400, 0));
+    for flags in [1, 2] {
+        assert_eq!(
+            e.open(&N::Status, OpenFlags(flags)).err(),
+            Some(Errno::EACCES)
+        );
+    }
+    assert_eq!(
+        e.lookup(&N::Root, WalkName::Child(b"status2")).err(),
+        Some(Errno::ENOENT)
+    );
+    // No file shares its identity: not another root entry, and not a
+    // staging file, which is allocated after the root's reservation.
+    let fixed = [
+        N::Root,
+        N::Api,
+        N::Limits,
+        N::Events,
+        N::Transaction,
+        N::Submit,
+        N::Ack,
+    ];
+    for node in fixed {
+        assert_ne!(e.describe(&node, None).qid_path, entry.qid_path, "{node:?}");
+    }
+    assert_eq!(e.next_qid(), entry.qid_path + 1);
+    let first = e.open(&N::Transaction, OpenFlags(2)).unwrap();
+    let first_qid = e.describe(&N::Transaction, Some(&first)).qid_path;
+    assert!(first_qid > entry.qid_path);
+    e.release(N::Transaction, Some(first));
+    let second = e.open(&N::Transaction, OpenFlags(2)).unwrap();
+    assert!(e.describe(&N::Transaction, Some(&second)).qid_path > first_qid);
+}
+
+#[test]
+fn status_tells_negotiated_from_not_follows_the_journal_and_stays_pinned() {
+    use BrokerFileNode as N;
+    let mut e = export();
+    e.attach(&context()).unwrap();
+    let fresh =
+        "sophia-broker-status version=1 epoch=7 revision=none journal_records=0 journal_bytes=0\n";
+    assert_eq!(status_line(&mut e), fresh);
+    let mut pinned = e.open(&N::Status, OpenFlags(0)).unwrap();
+    let _tx = negotiate(&mut e);
+    // Every counted byte is one the broker can already read through `events`.
+    let mut events = e.open(&N::Events, OpenFlags(0)).unwrap();
+    let ReadOutcome::Ready(journal) = e.read(&N::Events, &mut events, 0, 4096).unwrap() else {
+        panic!("pending")
+    };
+    let (mut at, mut records) = (0, 0);
+    while at < journal.len() {
+        at += u32::from_le_bytes(journal[at..at + 4].try_into().unwrap()) as usize;
+        records += 1;
+    }
+    assert_eq!(records, 2);
+    let held = format!(
+        "sophia-broker-status version=1 epoch=7 revision=2 journal_records=2 journal_bytes={}\n",
+        journal.len()
+    );
+    assert_eq!(status_line(&mut e), held);
+    // The earlier open keeps its line at every offset.
+    for (offset, expected) in [
+        (0, fresh.as_bytes()),
+        (7, &fresh.as_bytes()[7..]),
+        (fresh.len() as u64, &b""[..]),
+        (u64::MAX, &b""[..]),
+    ] {
+        assert_eq!(
+            e.read(&N::Status, &mut pinned, offset, 512).unwrap(),
+            ReadOutcome::Ready(expected.to_vec())
+        );
+    }
+    // After the acknowledgement a reopen is empty and still negotiated.
+    let mut ack = e.open(&N::Ack, OpenFlags(1)).unwrap();
+    let mut a = [0; 16];
+    a[0] = 7;
+    a[8] = 2;
+    e.write(&N::Ack, &mut ack, 0, &a).unwrap();
+    assert_eq!(
+        status_line(&mut e),
+        "sophia-broker-status version=1 epoch=7 revision=2 journal_records=0 journal_bytes=0\n"
+    );
+}
+
+#[test]
+fn a_closed_connection_fences_status_and_the_line_fits_at_the_maxima() {
+    use BrokerFileNode as N;
+    let mut e = export();
+    e.attach(&context()).unwrap();
+    let mut handle = e.open(&N::Status, OpenFlags(0)).unwrap();
+    e.connection_closed(ConnectionId(1));
+    assert_eq!(
+        e.read(&N::Status, &mut handle, 0, 8).err(),
+        Some(Errno::ESTALE)
+    );
+    assert_eq!(e.open(&N::Status, OpenFlags(0)).err(), Some(Errno::ESTALE));
+    let widest = format!(
+        "sophia-broker-status version=1 epoch={} revision=none journal_records={} journal_bytes={}\n",
+        u64::MAX,
+        u32::MAX,
+        u32::MAX
+    );
+    assert!(widest.len() <= 160, "{}", widest.len());
+}
