@@ -10,6 +10,7 @@ mod presented_chrome_capture;
 mod repeat;
 mod route_lease;
 mod routed;
+mod touch;
 
 pub use chrome_capture::*;
 pub use content_capture::*;
@@ -23,3 +24,4 @@ pub use presented_chrome_capture::*;
 pub use repeat::*;
 pub use route_lease::*;
 pub use routed::*;
+pub use touch::*;
