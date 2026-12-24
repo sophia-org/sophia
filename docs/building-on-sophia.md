@@ -502,7 +502,9 @@ Session decides what you are before you connect. You do not ask for a role.
   endpoint.
 - You authenticate through Factotum with `uname="shell"` and the `aname` of
   your role: `bar`, `dock`, `launcher` or `edge`. See
-  [launch authentication](factotum-launch-authentication.md).
+  [launch authentication](factotum-launch-authentication.md). On the wire
+  that is `Tauth`, then `Tattach` with the afid it gave you. The pixel ring is
+  granted only on an attach made through an afid.
 - One attach is admitted per connection epoch. A restarted process gets a new
   epoch and starts again from the beginning.
 - A path, attach name, UID, fid or qid grants nothing. Authority is the
@@ -530,7 +532,7 @@ component works with are:
 | `events` | read | Everything Session tells you |
 | `ack` | write | Releasing events you have handled |
 | `limits`, `outputs` | read | Your grant's limits; output facts |
-| `upload/0` .. `upload/N-1` | write | Pixel transfers |
+| `owned-ring-v1` | write | Registering and offering pixels, once the image channel is ready |
 
 ### Records, submit and what success means
 
@@ -574,6 +576,9 @@ There is no callback and no second socket. Session writes ordered records to
 - Write the highest sequence you have handled to `ack`. Acknowledging
   releases Session's copy and nothing else: it accepts nothing and grants
   nothing.
+- The `ack` file is not how you answer an event. Where an event wants an
+  answer, such as a content action, the answer is a record of its own sent
+  through `transaction` and `submit`.
 
 Acknowledge as you go. The journal holds 256 records. If it fills and you
 make no acknowledgement progress for 2000 ms, Session closes and revokes your
@@ -601,35 +606,62 @@ roles that have them `catalog` and `indicators`.
 A stale pin is never authority. Every request names the exact generation it
 acts on and Session checks it against current state.
 
-### Upload slots
+### Pixels go through the pixel ring
 
-You cannot create a file, so pixels go through fixed slots. The count is
-`max_open_transfers` in your `limits`.
+There is no byte upload: the root has no `upload` directory, and the old
+`ResourceBegin` and `ResourceEnd` records are refused. A content component negotiates revision 10 with
+capability bit 15 (`OWNED_RING`) and bit 7 (`CONTENT_SURFACE`), and its pixels
+reach Session only through a ring it owns. The ring is something you
+negotiate, not a faster option you may switch to later: revision alone grants
+neither bit, and there is no fallback to another upload path. The
+[owned-ring contract](sophia-owned-ring.md) and
+[`sophia-owned-ring-v1.kdl`](../protocol/sophia-owned-ring-v1.kdl) own the
+bytes.
 
-1. Submit `ResourceBegin` with a resource ID, a slot index and the image's
-   size, stride and scale. Wait for the `transfer_admitted` event.
-2. Open `upload/<slot>` for writing. The first writer on a bound slot is its
-   only writer.
-3. Write the bytes in order from offset zero. Pixels are premultiplied BGRA.
-   A write may be accepted short: advance by the count in the reply, not by
-   what you sent.
-4. Submit `ResourceEnd`. The `accepted` or `rejected` status is an event.
+The ring is a file you create and keep writing to: one to four slots, each a
+4096-byte header whose first eight bytes are a generation, then pixels. Two
+channels are involved. Control records go to the `owned-ring-v1` file in your
+root. The file descriptor itself goes over the authenticated image channel,
+whose socket sits beside your 9P socket; descriptors never travel on the 9P
+stream.
 
-Two results are easy to confuse. A successful write proves Session holds the
-bytes. Only a successful End proves the resource is valid. Malformed pixels
-abort the transfer even though the earlier writes succeeded.
+Setting up, once per connection:
 
-A transfer that stalls expires: 2000 ms overall and 500 ms idle in the
-prototype limits, and only a completed chunk resets the idle clock. Clunking
-the writer before End cancels the transfer. When you no longer need a
-resource, submit `ResourceRetire`. `ResourceReleased` arrives once, when the
-last consumer has let go; your storage is charged until then.
+1. Open the image channel and wait for ChannelReady. `owned-ring-v1` appears
+   in your root only after that.
+2. Write a Register record to `owned-ring-v1`: the slot count and a per-slot
+   capacity no larger than your `max_resource_bytes`.
+3. Wait for RingAdmitted, then send the ring's descriptor on the image
+   channel. Wait for RingReady. RingRefused is final for this connection.
+
+Sending one image:
+
+1. Write the slot's generation and its pixels, tightly packed premultiplied
+   BGRA.
+2. Write an Offer to `owned-ring-v1` naming the slot, its generation, the
+   resource, the allocation and output it is for, and the width and height.
+   `EAGAIN` means temporary pressure; try again without extending your own
+   deadline.
+3. Wait for the resource status event: 1 is admitted, 2 is accepted. Then
+   wait for SlotReleased.
+
+Do not touch the slot between the Offer and its SlotReleased. Session copies
+the pixels at acceptance and checks the generation before and after reading;
+a slot that changed is rejected. After SlotReleased the slot is yours to
+reuse, and the accepted image lives on as Session's own copy.
+
+Two lifetimes are easy to confuse. SlotReleased is about your slot. The
+resource you offered stays charged to you until you submit `ResourceRetire`
+and `ResourceReleased` arrives, once, when its last consumer has let go. That
+can be well after the retire, so keep reading events and do not block on it.
+
+The ring's events share the `events` journal, its sequence numbers and its
+acknowledgement. They carry their own magic, so look for it before decoding a
+record as an ordinary shell record.
 
 The limits are small on purpose. Read them from `limits` and do not assume
 the prototype values in the [content limits](sophia-shell-files.md#content-limits)
-table. A component that redraws continuously should also read the
-[owned-ring contract](sophia-owned-ring.md) (the pixel ring, revision 10),
-which reuses a few slots in place of a transfer per frame.
+table. A slot holds at most 4 MiB, and an image must fit one slot whole.
 
 ### Revocation
 
@@ -655,35 +687,53 @@ Each step names the file and the contract section that owns the detail.
 
 | Step | File operation | You then wait for |
 | --- | --- | --- |
-| 1. Attach | Authenticate as `shell` / `bar`, attach, read `api` | The epoch |
+| 1. Attach | `Tauth` as `shell` / `bar`, `Tattach` with the afid, read `api` | The epoch |
 | 2. Listen | Open `events`, start one read | Records, from now on |
-| 3. Negotiate | `Negotiate` through `transaction` and `submit` | `Negotiated` |
-| 4. Learn the grant | Read `limits` and `outputs` | Nothing; they are pinned objects |
-| 5. Ask for space | Allocation record for one output edge | Allocation result: granted or rejected |
-| 6. Upload | `ResourceBegin`, write `upload/0`, `ResourceEnd` | `transfer_admitted`, then `accepted` |
-| 7. Ask to draw | Frame demand record | A frame permit |
-| 8. Present | One candidate record naming the resource and its placement | Candidate outcome: prepared, then presented |
-| 9. Retire | `ResourceRetire` for the image the new one replaced | `ResourceReleased`, once |
-| 10. React | Read content action events; answer each with an ack record | The next event |
+| 3. Negotiate | `Negotiate` for exactly revision 10 with bits 0, 7 and 15 | `Negotiated` |
+| 4. Learn the grant | Read `limits`; read `outputs` when its event announces it | Nothing more; they are pinned objects |
+| 5. Set up the ring | Image channel, Register, send the descriptor | ChannelReady, RingAdmitted, RingReady |
+| 6. Ask for space | Allocation record for one output edge | Allocation result: granted or rejected |
+| 7. Send pixels | Fill a slot, write an Offer | Resource status 1 then 2, then SlotReleased |
+| 8. Ask to draw | Frame demand record | A frame permit |
+| 9. Present | One candidate record carrying the permit, the resource and its placement | Candidate outcome: prepared, then presented |
+| 10. React | Read content action events; answer each with an action acknowledgement record | The next event |
+| 11. Retire | `ResourceRetire` for an image you no longer show | `ResourceReleased`, later and once |
+
+This table is the r10 bar oracle: the order the independent conformance
+client uses (`crates/sophia-conformance/tests/support/shell_content_file_peer.c`).
+It links only the C SDK and is the best working reference for every step
+here. Its base profile requires bits 0, 7 and 15 and takes no input, so step
+10 applies only to a bar that also requires bit 8.
 
 Notes on the steps that catch people:
 
-- **Step 3.** The bar's revision range and capability mask are fixed per
-  profile in the [admission table](sophia-shell-files.md#admission-and-grants).
-  Ask for exactly what your role is given.
-- **Step 5.** An allocation can later be released or invalidated by an
+- **Step 3.** The oracle asks for bit 0 (the bar's descriptor compatibility
+  bit), bit 7 (content surface) and bit 15 (owned ring), with minimum and
+  maximum revision both 10. A bar that takes input adds bit 8 (content
+  discrete input) to what it requires. The per-profile rules are
+  in the [admission table](sophia-shell-files.md#admission-and-grants) and
+  the [owned-ring contract](sophia-owned-ring.md#negotiation-and-discovery);
+  ask for exactly what your role is given.
+- **Step 6.** An allocation can later be released or invalidated by an
   event. Treat the grant as revocable and handle both.
-- **Step 7.** A permit lasts 250 ms and permits are paced at 120 Hz. Submit
-  the candidate while the permit is live; a candidate needs one.
-- **Step 8.** `presented` means that exact candidate was shown on its output.
+- **Step 7.** The Offer names the allocation, so the allocation comes first.
+- **Step 8.** A permit lasts at most 250 ms and permits are paced at 120 Hz.
+  A candidate needs a live one.
+- **Step 9.** `presented` means that exact candidate was shown on its output.
   `prepared` does not. A candidate may also end `rejected` or `superseded`.
 - **Step 10.** Input arrives as actions on targets you declared in a
-  presented candidate. No coordinates cross.
+  presented candidate. No coordinates cross. The acknowledgement is a record
+  (kind 265) sent through `transaction` and `submit`. It is separate from the
+  `ack` file, which only releases journal records, and you need both.
+- **Step 11.** The release can come long after the retire, while the
+  renderer still holds the image. Keep handling events; do not wait on it
+  before exiting or drawing again.
 - **Throughout.** Acknowledge events as you handle them, and keep exactly one
   `events` read outstanding.
 
-To redraw, repeat steps 6 to 9 with a new resource ID. Step 9 matters: an
-image you never retire stays charged against your resident limit.
+To draw the next frame, raise your candidate generation and repeat from step
+8. To change the picture, repeat step 7 with a new resource ID first, and
+retire the image it replaces.
 
 For working code, the Rust and C SDKs under `vendor/` carry the record codecs
 and client crates, and [Lom](https://github.com/sophia-org/lom) is a shell
