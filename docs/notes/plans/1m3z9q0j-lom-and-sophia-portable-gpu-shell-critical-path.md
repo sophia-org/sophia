@@ -1079,8 +1079,9 @@ tested as a separate rollback; t018's descriptor-tab reference matrix remains
 separate. The former same-Lom descriptor requirement is superseded by the
 [recorded retargeting](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md).
 
-Lom t008 owns the attended matrix and t009 the measured workload/soak; this task
-retains the Sophia-side evidence and incident links. Record source, installed
+Lom t008 owns the release matrix. Lom t009 owns the measured workload
+and soak. This task retains Sophia's evidence and incident links.
+Record source, installed
 binary hash, effective profile/grants, device/driver, topology, refresh and
 observation duration. Define workload and latency/resource acceptance budgets
 before running. Report action and frame p50/p95/p99, upload/readback/copy costs,
@@ -1089,20 +1090,23 @@ and warmed storage does not grow with repeated actions, not merely that one
 sample is below a limit. Report driver/device incidents under direct-access
 limitations, never as guarantees the architecture cannot make.
 
-Exit: attended matrix and soak pass for the exact candidate with a tested
-rollback; failures reopen the relevant task. GPU or simulated-client evidence
-alone cannot close this task. Broader desktop acceptance tasks retain their own
-exits. Lom t010 records promotion only after both repositories agree on evidence.
+One agent-driven run on the real machine can close the Sophia matrix
+and soak when captured results establish each required outcome on the
+exact installed signed release, including tested rollback. Keep all
+workload and resource budgets. Reopen the relevant task on failure.
+GPU or simulated-client evidence alone is insufficient. Lom t010 records
+promotion only after both repositories agree on evidence.
 
 #### Component checks
 
 - **Software.** On the exact package, script component replacement. Check
   that the survivor keeps its grant, input to old generations is refused,
   those generations drain and warmed storage stays flat over repeated actions.
-- **Physical.** Retain the native panel checks on every output, real input
-  tied to native retirement, frame and action latency, the attended matrix,
-  soak and tested rollback. Group the matrix with the
-  [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
+- **Physical.** Capture native panel presentation on every output,
+  input effects tied to native retirement, frame and action latency,
+  the release matrix, soak and tested rollback. Group the matrix with
+  the [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
+  Keep physical device observations separate from injected input.
 
 ### t102
 

@@ -740,10 +740,13 @@ After the workspace gate failed at `c_indeterminate_send`, the
 [X11 retention candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#x11-retention-on-crunch-2026-12-23)
 at `b0c3f4dd3` passed the full workspace check, remote and seat suites
 and managed VT return. The activity line disappeared before the host
-authorized the forced switch. Establish whether access ended early
-or the indicator disappeared during live access. Keep the matrix on
-hold and the candidate out of the installed desktop.
-Keep steps 5 and 7 open for the [remaining seat observations](#remaining-release-acceptance).
+authorized the forced switch. The earlier activity
+failures remain unexplained. The [repaint candidate](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#locked-frame-repaint-on-crunch-2026-12-24)
+at `dea4c444b` passed the workspace gate, guest suites, installed-kit
+regressions, relay, contracts, 116 matrix cases and four pinned checks.
+Keep steps 5 and 7 open for the [grouped hardware visit](#grouped-hardware-checklist).
+Installation and the visit each need separate approval.
+
 The [private login](../../sophia-operator-security.md#private-remote-login)
 and its [guest checks](../../validation.md#private-remote-login-in-qemu)
 cover the dedicated terminal prompt with guest answers, a frames-only
@@ -1376,6 +1379,26 @@ argument-free. Any future parameterized command needs explicit bounds
 and validation. The run and assertions are in
 `~/.local/state/t331/t370-forward.iLIcQMpu/rehearsal/` on crunch
 (`SHA256SUMS` prefix `8bdee5860220`).
+
+## t382
+
+### A window manager from the published files
+
+Prove that the published 9P interface is sufficient to write a
+window manager without an SDK. Start with a connection the private
+test harness has already admitted. State that the example omits
+launch and sign-in and cannot replace a supervised desktop role.
+
+Use only the public docs, KDL and golden records to write a Python
+standard library client. Exercise negotiation, configuration, snapshot
+reads, placement and focus through the same export and reducer as the
+C client. Check stale submission refusal and clean disconnect. Record
+each missing contract fact and add it to the public documentation
+before relying on it. Keep protocol and permission changes separate.
+
+Record which sign-in, pixel transport and reconnect rules still
+require reading an SDK or Sophia source. Link the evidence and any
+remaining work here. Track layout checks separately under t259.
 
 ## Connections
 

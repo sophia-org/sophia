@@ -40,10 +40,13 @@ limitation; it does not claim the physical matrix was executed.
   and bar suppression in fullscreen. Use the same frozen Sophia, Hagia and
   Narthex builds for both layouts. No such run is recorded here. The
   single-application 9P input grant ends when a second window appears.
-- **Physical.** Keep one attended pass per layout in the
+- **Physical.** One agent-driven run on the installed signed release can
+  cover both layouts. Capture results for each layout in the
   [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
   Check bar pixels, pointer alignment with tabs, both outputs and scales,
-  floating occlusion, native retirement and logout.
+  floating occlusion, native retirement and logout. Use the installed
+  release's admitted controls for multiple windows. Record any missing
+  operation as a gap. Optional watching can confirm panel output.
 
 ## t019
 

@@ -45,15 +45,64 @@ frames alone. Neither profile is part of the ordinary desktop login.
 
 The [managed VT switch](#remote-access-and-vt-return-2026-12-23)
 restored the locked guest. A forced switch interrupted the login.
-The [X11 retention candidate](#x11-retention-on-crunch-2026-12-23)
-at `b0c3f4dd3` passed the workspace, remote guest, native seat and
-managed VT checks. The activity line disappeared before the forced
-VT switch was authorized. Keep that failure open and the matrix on
-hold. Leave the candidate uninstalled.
+The [repaint candidate](#locked-frame-repaint-on-crunch-2026-12-24)
+at `dea4c444b` passed software qualification. It remains uninstalled.
 Keep [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
-open for [seat acceptance](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
-and software qualification. [t381](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t381)
+open for the [grouped hardware visit](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#grouped-hardware-checklist).
+[t381](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t381)
 owns real remote verification, physical privacy and recovery.
+
+## Locked frame repaint on crunch, 2026-12-24
+
+**Reproduction.** A controlled 9P publication during the last color
+hold caused the C and Rust peers from `b0c3f4dd3` to report
+`changed_image` even though the repaint was valid. The two earlier
+activity failures remain unexplained. Neither log identifies the
+peer's reason or proves the grant was live at the missing sample.
+
+**Change.** Signed `dea4c444b` checks every pixel in the notice
+area of the original pin. If the serial advances, the peer requires
+the same topology, scene, output and dimensions. It repeats the color
+and notice checks and requires a stable final header. Both peers
+passed the repaint and quiet cases and rejected a notice, wrong
+color, route change and withdrawal. The guest reports bounded failure
+categories. A stream that remains open cannot establish grant liveness.
+A bad sample still fails immediately without acknowledgement. Eleven
+observer tests passed. Session's production path did not change.
+
+**Virtual seats.** Four remote boots completed 16 logouts and 12
+terminal prompts. The host confirmed activity before each of the five
+loss and revocation cases. On the native guest seat, local motion and
+host-requested lock each interrupted a held key and a drag. Expiry
+failed the interruption check as required. A managed VT switch released
+the held key while away and returned locked. The forced case confirmed
+73 active samples over 800 ms before switching. It released the key
+while away and interrupted the login. Recovery of the same login
+after forced removal and visible wake on virtio-gpu remain unresolved.
+
+**Qualification.** The first workspace run printed the success
+report. Editing its active launcher to lift the resource limits lost
+the exit code. Keep that run inconclusive. With the owner's approval,
+one uncapped rerun on the same clean revision returned zero. The
+original build and guest results were reused. The rerun reported
+10,344 Rust passes including nested tests, no failures and 284 ignored.
+The 59 installed-kit regressions, protected relay, C and Rust contracts,
+locked holders and XTEST selection controls passed.
+
+The independent matrix passed all 116 cases in one run. The four
+pinned admin cases passed separately. Disposable desktops and enrollment
+commands ran in private network namespaces. Guests had no network
+adapter. Outer matrix drivers had no enforced network isolation.
+Enrollment uses local identities. No external accounts were changed.
+The [earlier limits](#x11-retention-on-crunch-2026-12-23) on copied
+streams, joint rollback and hardware authentication still apply.
+Virtual input and guest approval do not demonstrate physical takeover
+or human verification.
+
+See `~/.local/state/t331/t364-repaint.Mv3eKeba/uncapped/checks.md`.
+The parent manifest covers both workspace runs (SHA-256 prefix
+`f503f007104f`). The independent matrix is in
+`~/.local/state/t331/t364-R116b.J8V5WsCr` (`dae943dcef81`).
 
 ## X11 retention on crunch, 2026-12-23
 

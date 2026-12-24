@@ -91,11 +91,14 @@ presentation rejection. `TabDescriptorPresentation.tla` checks generation and
 capture lifetime; its two negative controls weaken candidate freshness and
 shell-loss revocation independently.
 
-Before declaring physical acceptance, run Hagia/Narthex on the operator's test
-TTY and inspect all four names, multiple outputs, empty frames, nested tabs,
-focus/resize/move, hidden-member clicks, shell restart, title changes, fullscreen,
-and floating-window occlusion. Confirm native GPU composition, retirement, input
-alignment, and recovery in the retained evidence. Offline checks do not prove
-physical scanout behavior or advance the unrelated CP14 comparison rows.
+An agent can complete physical tab acceptance in one run on the
+installed signed release with Hagia/Narthex. Capture results for all
+four names, multiple outputs and scales, empty frames, nested tabs,
+focus, resize, move, hidden-member clicks, shell restart, title changes,
+fullscreen and floating-window occlusion. Confirm native GPU composition,
+retirement, input alignment and recovery. Follow the
+[release visit](notes/plans/queue-16-portals-and-confined-applications.md#one-release-visit)
+for physical device checks and optional observation. Offline checks cannot
+establish physical scanout or advance the separate CP14 comparison rows.
 This acceptance is owned by the CP-14.3 development-workflow checklist in
 [the active roadmap](notes/indexes/plans.md); it requires no comparison run.

@@ -73,6 +73,20 @@ mapping is designed here.
 
 ## t379
 
+On 2026-12-24 niltempus chose XKB keymap text and retained the
+format field for later alternatives. Report modifier state on every
+key and button record. Keep ordinary keys held before focus private,
+including their releases. Motion and scroll each use a single cell
+per pointer lease with no acknowledgement. Replace unread motion
+and accumulate unread scroll before the next transition.
+
+Measure transition queue bounds, the acknowledgement deadline and
+multiple records per read before fixing them. The pixel format is still open.
+The [version 1 decisions](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#5-scope-of-version-1)
+also cover frame replacement, requested sizes, untrusted labels,
+the per-window outcome limit and file versioning.
+Implementation and acceptance follow t364.
+
 Develop Sophia's native protocol for ordinary application windows.
 
 niltempus placed this on the critical path on 2026-12-23, after t364. The

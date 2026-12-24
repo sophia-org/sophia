@@ -6,6 +6,22 @@ tags: [plan, rendering, x11]
 ---
 # Universal device negotiation across Sophia clients
 
+## Decision on 2026-12-24
+
+niltempus limited t069 to the verified server work and
+closed it. Follow the client-side issue under
+[Chromium device selection](#t383). The September sections below
+preserve the original end-to-end goal and the status at that time.
+
+The server advertises measured DRI3 capabilities, pins device bundles
+per connection and handles cross-device transfer of submitted buffers.
+The [checkpoints](#implementation-checkpoints) retain the buffer,
+pixel and reallocation evidence. The [D1 repair](#2026-09-25-device-loss-audit-and-d1-repair)
+at `c9cf812a9` released the extra generation pin. All 20 entries in
+the retained D1 manifest verified again on 2026-12-24. The device-loss
+limits listed in that audit remain. This decision makes no new physical
+reset, recovery or universal client compatibility claim.
+
 ## Scope and exit
 
 Provide a universal device-negotiation solution equivalent in purpose to
@@ -407,6 +423,23 @@ The normal-client exit remains a client-internal boundary. The current
 upstream proposal is recorded in the
 [Brave investigation](../investigations/uqnx2t2b-brave-gpu-restarts-after-va-buffers-fail-gbm-import.md#upstream-patch-proposal-at-92802374-2026-09-25).
 No device-loss physical acceptance was performed, and `t069` remains open.
+
+## t383
+
+### Chromium allocation before submission
+
+Keep this lower priority. Chromium can choose a video device and fail
+its own import before Sophia receives any buffer. In the
+[controlled run](../investigations/uqnx2t2b-brave-gpu-restarts-after-va-buffers-fail-gbm-import.md#controlled-no-override-acceptance-on-2026-09-09)
+on `76ed2fddf31a`, the unmodified path failed after two video callbacks.
+The override control sustained 903. Those figures describe that build.
+
+Track the [upstream proposal](../investigations/uqnx2t2b-brave-gpu-restarts-after-va-buffers-fail-gbm-import.md#upstream-patch-proposal-at-92802374-2026-09-25).
+Verify ordinary startup on a named browser and two-GPU release with
+no device override. Record allocation and import devices, accelerated
+decode and continued presentation without GPU restarts or software
+fallback. Compare with the matched control. Keep the adapter separate
+from this result and preserve the server's application-independent path.
 
 ## Connections
 

@@ -1527,6 +1527,10 @@ Final source, repository gate and guest checks remain in `t289-clockless-01`.
 <a id="t300"></a>
 ### t300: fence-waiter scrapping parity (candidate)
 
+On 2026-12-24 niltempus put implementation on hold until a client
+trace shows a Present request with a wait fence. The source comparison
+and synthetic tests establish the ordering difference only.
+
 Source review of the clockless repair identified an existing ordering difference.
 Sophia marks a Pixmap serviced for MSC before its acquire fence signals. A later
 full-content Pixmap with the same source and target can therefore execute first;

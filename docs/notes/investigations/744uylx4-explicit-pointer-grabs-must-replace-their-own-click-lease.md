@@ -104,6 +104,11 @@ The counts, reader and file hashes are in
 
 ### Acceptance
 
+On 2026-12-24 the owner could not identify the application from
+memory. Keep the 24 cycles as evidence for an unidentified surface.
+Use a direct launch-to-surface record for a future Brave run. Timing
+alone does not establish application identity.
+
 - **Software.** The repair's deterministic tests cover click lease replacement.
   The [headless menu check](knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
   exercises explicit grabs through XTEST, which bypasses physical routing.

@@ -23,7 +23,7 @@ grant and recovery gates.
 
 ### Release acceptance
 
-Group the remaining attended checks in one session on an identified
+Group the remaining checks in one agent-driven visit on an identified
 signed release before promotion. Record the release, provider revisions,
 session, grants, observed effects and recovery. Retain the earlier
 [portal evidence](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#current-resumption)
@@ -36,21 +36,28 @@ within its scope. Repeat affected workflows when the candidate changes.
   without publication and receipt by the selected handler. The private
   fixture cannot qualify the release.
 
-Use admitted 9P operations for setup, execution, observation and cleanup
-where available. Record unavailable operations and any observations that
-still need a person. The [administration export](../../scripting.md)
-does not provide arbitrary application input. Track delegated input in
-[t364](jsschoen-converge-public-roles-on-one-9p-core.md#t364).
-Keep synthetic input results separate from physical device claims.
+Discover grants first. Use admitted 9P operations for setup, execution,
+observation and cleanup. Capture the selector's decision, grant or refusal,
+bytes received by the intended handler, application recovery and cleanup.
+Record only redacted results. Keep trusted prompts and credentials outside
+the input driver.
 
-A script can check setup, grant and refusal records, the bytes the handler
-receives and cleanup on the signed release. A person still needs to use the
-selector and see the application recover.
+The [administration export](../../scripting.md) has no arbitrary application
+input. The [disposable X11 grant](../../sophia-operator-security.md#disposable-agent-bridge)
+ends on a focus change or a second window. A window-specific grant cannot
+follow focus into a separate selector. If an admitted operation is missing,
+record the gap and continue the other checks. Leave the affected claim open.
 
 ### One release visit
 
-Group the remaining observations on an identified signed release. Include
-each row when its software checks pass. Each row keeps its own dependencies
+One agent-driven run on the real machine with the installed signed
+release can close every row whose required effects the capture establishes.
+Tie each result to its build, grants, target, action, observed effect and
+recovery. Injected input establishes only the software path. Watching is
+optional. Record any discrepancy the observer sees as a finding, including
+one absent from the capture.
+
+Include each row when its software checks pass. Each row keeps its own dependencies
 and can close independently. Use separate logins for the Narthex reference
 profile in t018 and the Lom/Bemenu profile in t081.
 
@@ -62,7 +69,13 @@ profile in t018 and the Lom/Bemenu profile in t081.
 | [t056](queue-21-other-deferred-work.md#t056) | With VRR enabled on the Dell S3222DGM, verify that display refresh intervals follow the content. The current packaged profile requests VRR off. |
 | t060 | Check where one menu opens and complete one drag. |
 | t062 | Identify Brave and use it normally after clicking. Check the grab records for repeated rejections. |
-| t081 | Run the attended Lom matrix and soak with the candidate and budgets specified for that task. |
+| t081 | Run the agent-driven Lom matrix and soak with the candidate and budgets specified for that task. |
+
+Keep a single human checklist for observations the capture cannot supply.
+
+- Confirm that the panels display the picture. Watching the run can cover this.
+- Check physical VRR on the Dell for t056 with VRR enabled.
+- Confirm that the physical keyboard and pointer work.
 
 Login, session lock and GPU recovery keep their own physical checks.
 
@@ -429,7 +442,7 @@ Require the six capability proofs above. Join X and 9P sources and
 recipients through the real coordinator, run generic software guest
 workflows and retain evidence for each transport. Reuse the installed
 t142 and t319 evidence within its scope. Run software regressions in
-isolated guests. [t045](#release-acceptance) requires attended checks of
+isolated guests. [t045](#release-acceptance) requires captured results for
 changed workflows on an identified signed release before promotion.
 Named application integration stays outside Sophia.
 Screen recording remains a separate capability.

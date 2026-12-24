@@ -14,7 +14,10 @@ window identities, raw key codes with a stated keymap and a top-level
 window scope for version 1. The shared pixel path and performance goals
 stand. Measure before choosing a format. The
 [frontend design](../../sophia-9p-authority.md#contract-and-acceptance-work)
-owns the contract. Detailed input rules remain proposals.
+owns the contract. On 2026-12-24 niltempus chose XKB keymap text,
+modifier state on key and button records and separate unacknowledged
+motion and scroll cells. See the [input decisions](../investigations/ks8kqzcr-how-puredarwin-applications-would-reach-sophia.md#t379)
+for the focus boundary and outstanding measurements.
 
 The exit is the design's own. A real independent client creates content,
 responds to routed input, resizes, disconnects and reconnects through the
@@ -252,10 +255,19 @@ that interprets them. Applications must not have to guess the layout.
 - Cancel held input on lock, lost authority, window retirement or a
   stalled reader. Clear producer state even if the client cannot read
   cancellation. Reconnection starts without held input or replay.
-- Begin with one outstanding event per stream until acknowledgement.
+- Begin with one outstanding transition until acknowledgement.
 
-Measure the CPU per frame and input latency of one acknowledgement
-per event under both normal load and a stalled reader.
+**Accepted on 2026-12-24.** Use XKB keymap text with an explicit
+format field. Include the modifier mask with each key and button
+record. Do not disclose ordinary keys already held at focus entry
+or send their later releases. For each pointer lease, replace unread
+motion in one cell and accumulate scroll in another. Deliver pending
+values before a subsequent transition. Neither cell requires an
+acknowledgement.
+
+Measure CPU per frame and input latency under normal load and with a
+stalled reader. Include queue limits, acknowledgement deadlines and
+the effect of reading several records at once.
 [Engine's `RoutedInputCoalescer`](../../../crates/sophia-engine/src/input/routed.rs)
 already buffers routed motions by target surface. Check whether the
 frontend can use it before delivery. Coalesce only consecutive unread
@@ -267,8 +279,30 @@ held input if the reader stalls.
 ### 5. Scope of version 1
 
 Version 1 covers top-level windows with content, resize, focus and close.
-The first pixel format awaits measurement. Resize acknowledgement,
-presentation outcomes and title or class metadata remain design proposals.
+On 2026-12-24 niltempus approved these window rules.
+
+- **Pacing.** Offers need no permit. For the same size and configuration,
+  a newer frame supersedes an unread older offer. Report that outcome
+  for the older offer. Never skip a frame that answers a Configure.
+- **Size.** An application may request a size. A new request replaces
+  an unanswered request. The window manager decides and replies with
+  the normal Configure.
+- **Labels.** Accept bounded title and class strings as untrusted
+  claims. They grant no rights. Admission establishes identity.
+
+The same decision sets two interface rules.
+
+- Bound unread outcomes by the number of sources admitted for that
+  window. Use no separate limit. Report supersession when replacing an
+  offer. A source cannot be reused until its release has been read.
+- Put the contract version in the file name. Serve one file per
+  supported version without negotiating versions. Reserved flags
+  must be zero.
+
+The pixel format, source count, record sizes and label change rate
+remain open. Verify how a size proposal reaches the window manager
+and how the metadata path handles a separate class before fixing
+the record mappings.
 
 Defer child windows, popups, cursor images, clipboard, drag and drop
 and menus. A drag within one window grants no cross-application transfer.
@@ -294,7 +328,7 @@ initial acceptance client.
    sizes? Compare measured results before selecting it.
 2. How should the image channel authenticate the application grant?
    Should the authority carry owned bytes or an accepted buffer reference?
-3. Which keymap representation, queue bounds and acknowledgement rules
+3. Which queue bounds, acknowledgement deadline and read sizes
    satisfy the input tests? Cover a keymap change, focus transfer during
    repeat and cancellation during a drag.
 
