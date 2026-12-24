@@ -267,18 +267,22 @@ impl HeldCapsule {
     }
 }
 
-/// Read this connection's home. `None` when it holds no serving owner at all.
+/// Read this connection's home before or after a charged output visit.
 fn held_capsule(
     home: &Arc<PrivateOrderedHome>,
     registry: &XServerFrontendRouteRegistry,
-) -> Option<HeldCapsule> {
+) -> Result<HeldCapsule, String> {
     let held = home
         .state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let standing = held.standing;
-    let PrivateOrderedContinuation::Serving { owner, evidence } = held.payload.as_ref()? else {
-        return Some(HeldCapsule {
+    let PrivateOrderedContinuation::Serving { owner, evidence } = held
+        .payload
+        .as_ref()
+        .ok_or_else(|| format!("{standing:?} home is empty"))?
+    else {
+        return Ok(HeldCapsule {
             standing,
             serving: false,
             delivery: None,
@@ -303,10 +307,16 @@ fn held_capsule(
     };
     let (capsule, in_flight) = match owner.in_flight() {
         Some(capsule) => (capsule, true),
-        None => (owner.retained_unanswered().first()?, false),
+        None => {
+            let capsule = owner.retained_unanswered().first().ok_or_else(|| {
+                let counts = owner.closing().map(|c| (c.answered, c.already, c.deferred));
+                format!("{standing:?} owner holds no capsule, close (answered, already, deferred) = {counts:?}")
+            })?;
+            (capsule, false)
+        }
     };
     let frame = capsule.send.frame.as_ref();
-    Some(HeldCapsule {
+    Ok(HeldCapsule {
         standing,
         serving: true,
         delivery: capsule.delivery().emission().delivery(),
@@ -922,7 +932,7 @@ fn blocked_recipient_attempt(
     let _observer = own_the_observer();
     let store = PrivateSettlementOwner::with_capacity(C_DEEP_BOUND);
     let mut blocked =
-        LifecycleService::launch_over_store(label, namespace, None, false, 1, store.clone());
+        LifecycleService::launch_over_store(label, namespace, None, false, 2, store.clone());
     blocked.start();
     let (mut peer, custody) = blocked.connect();
     let (surface, _sequence, ingress) = if leave_notification_unread {
@@ -930,6 +940,10 @@ fn blocked_recipient_attempt(
     } else {
         focus_window(&blocked, &mut peer, window, namespace)
     };
+    // Live reclamation requires zero active client workers. Keep a second
+    // connection open so the timed-out frame reaches post-stop maintenance
+    // even if the writer closes its socket before we can queue the stop.
+    let (_idle_peer, idle_custody) = blocked.connect();
     let bounded =
         rustix::net::sockopt::set_socket_recv_buffer_size(&peer, requested_buffer as usize).is_ok();
     let effective = rustix::net::sockopt::socket_recv_buffer_size(&peer).ok();
@@ -1045,7 +1059,7 @@ fn blocked_recipient_attempt(
     // row is actually about.
     let home = Arc::clone(&custody.cleanup_record().ordered_home);
     let capsule_before = held_capsule(&home, &blocked.registry)
-        .unwrap_or_else(|| panic!("{label}: this connection's home still holds its serving owner"));
+        .unwrap_or_else(|why| panic!("{label} before visit: {why}"));
     let credit_before_visit = store.reserved();
 
     // ARMED AGAIN, AROUND THE VISIT ALONE. Whether the store looks the same
@@ -1118,7 +1132,7 @@ fn blocked_recipient_attempt(
     let drive = store.drive();
     let after = retained_dispatch(&blocked);
     let capsule_after = held_capsule(&home, &blocked.registry)
-        .unwrap_or_else(|| panic!("{label}: the home still holds it after the visit"));
+        .unwrap_or_else(|why| panic!("{label} after visit: {why}"));
     let credit_after_visit = store.reserved();
     let (observed_frames, send_entries, queue_handovers) = take_observations();
 
@@ -1444,6 +1458,6 @@ fn blocked_recipient_attempt(
         "closed_error": closed.error.clone(),
         "what_a_prefix_means_here": "one whole frame of a capsule that owed more than one, with the rest stopped. The seam reports whole frames of the exact watched invocation and no byte offset, so nothing below claims a split inside a frame.",
     });
-    let collected = finish_labelled(label, blocked, &[custody]);
+    let collected = finish_labelled(label, blocked, &[custody, idle_custody]);
     (seen, collected)
 }
