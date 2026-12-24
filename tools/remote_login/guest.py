@@ -446,7 +446,10 @@ def seat_check():
             deadline = time.monotonic() + (2 if stage == "cancelled" else 14)
             while not Path(stage).exists():
                 if os.waitpid(pid, os.WNOHANG)[0]:
-                    print("remote_test=stopped-before-" + stage)
+                    # Fixed names only. `unfinished` follows PAM and `started` the armed guard.
+                    reached = [name for name in ("unfinished", "started", "supervisor", "session",
+                                                 "enroll", "admit", "pending") if Path(name).exists()]
+                    print("remote_test=stopped-before-" + stage, "after-" + (reached[-1] if reached else "login"))
                     raise RuntimeError("test seat stopped")
                 assert time.monotonic() < deadline, stage
                 time.sleep(.005)

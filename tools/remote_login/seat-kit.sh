@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 kit=$1
 mkdir -m755 "$kit"
-cargo build --offline --locked -p sophia-cli --bin sophia
+# The manager starts `sophia session input-guard`. Only native builds have it.
+cargo build --offline --locked -p sophia-cli --features native-session --bin sophia
 cargo build --offline --locked -p sophia-factotum -p sophia-factotum-pam
 cargo build --offline --locked -p sophia-session --features operator-trial \
     --bin sophia-operator-trial --example sophia-operator-agent

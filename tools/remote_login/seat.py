@@ -27,6 +27,7 @@ env = dict(USER=account.pw_name, LOGNAME=account.pw_name, PATH="/usr/bin", HOME=
            XDG_SEAT="seat0", XDG_VTNR="8", LIBSEAT_BACKEND="logind", SOPHIA_TRIAL_ACTIONS="[]",
            SOPHIA_TRIAL_HOLD=kind, SEAT_CAUSE=cause, TRIAL_EXPIRES=str(int(time.time()) + 60),
            SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")
+Path("supervisor").touch(exist_ok=False)
 owner, child = socket.socketpair()
 owner.settimeout(20)
 assert owner.sendmsg([b"K"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, (3).to_bytes(4, sys.byteorder))]) == 1
@@ -39,6 +40,7 @@ try:
     with owner, owner.makefile("rb") as stream:
         public = stream.read(32)
         assert len(public) == 32
+        Path("session").touch(exist_ok=False)
         # SSH public-key fingerprint, including the two wire lengths.
         blob = b"\0\0\0\x0bssh-ed25519\0\0\0\x20" + public
         fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")

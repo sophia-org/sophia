@@ -722,7 +722,9 @@ Run `cargo-slot sophia tools/remote_login/check.sh --seat` with the
 same guest dependencies. The diskless image uses the tty8 PAM manager
 and the package built by `tools/remote_login/seat-kit.sh`. The manager
 pins the selected keyboard, checks the active local login, arms the
-emergency guard and starts the supervisor. Session checks its root
+emergency guard and starts the supervisor. The package builds `sophia`
+with `native-session`: without it the guard command does not exist, the
+guard never arms and the manager stops after PAM. Session checks its root
 parent and receives the pinned sysfs directory on their private socket.
 The supervisor checks the exact enrollment and grant, including the
 signed window and driver. Session also requires a fresh local F12 hold
@@ -738,7 +740,12 @@ released state twice. The no-motion control must reach the deadline and
 fail the trial. Require five clean logouts, each with fresh state.
 A missing startup case and an emergency chord during review must both
 restore tty8, leave the unfinished marker and block reuse. Expect one
-`guest complete` line. Virtual devices cannot qualify physical input,
+`guest complete` line. A login that stops early reports
+`stopped-before-STAGE after-MARK`. The mark is the last fixed name
+present in the state directory: `login` when PAM did not finish,
+`unfinished` after PAM, `started` after the guard armed, `supervisor`
+after its checks, `session` once Session sent its key, then the
+approval stages. No error text leaves the guest. Virtual devices cannot qualify physical input,
 human consent, greeter fallback or the lock shortcut.
 
 To inspect the inert package, run
