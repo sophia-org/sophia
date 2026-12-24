@@ -99,6 +99,13 @@ transaction, epoch, generation and digest. The existing profile handoff reducer
 owns this pairing and its terminal outcome; a codec-valid completion alone
 cannot activate a profile.
 
+When Limits sets `profile_required`, its capability ceiling must include
+`profile_activation` (bit 9). The [complete example records](../protocol/golden/sophia-wm-files-v1.records)
+give bytes for Limits, Negotiate, submit, Negotiated and ack. Each line
+names an independent codec example. The candidate and submit agree on
+epoch 3, submission 101 and length 48. The ack covers sequence 203.
+Row field offsets start at zero in each row, including extension rows.
+
 API-1 Limits publishes fixed file custody bounds. Role maxima remain the
 compile-time record contract: 16 outputs, 1024 surfaces/placements and 256
 actions or presentation bindings. The remaining per-kind maxima and row layouts
