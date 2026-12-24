@@ -49,7 +49,7 @@ Two statements in the WM API contradicted the code and were corrected:
 - Ordinary geometry was said to stay inside the work area. Sophia `8f756e289`
   removed that rule on purpose.
 
-### What only the SDKs know
+### What only the SDKs knew at the first comparison
 
 | Subject | Status | Missing from the documents |
 | --- | --- | --- |
@@ -77,7 +77,11 @@ The last two are now in the WM files document. The KDL is unchanged.
 
 ### Proposed follow-ups
 
-None of these is started. Each needs a task before work begins.
+The [child sign-in guide](../../building-on-sophia.md#signing-in-a-supervised-child)
+now covers item 1 for an already provisioned launch. I checked it against
+the C client's `desktop_connection.c` and `launch_auth/client.c`. The
+[layout audit](#file-contracts-on-december-24-t259) covers items 2–4.
+Item 5 remains a proposal.
 
 1. Add a short child-side section to the launch authentication contract: the
    steps in order, `Tauth` and `EAGAIN`, reuse for a second endpoint, and the

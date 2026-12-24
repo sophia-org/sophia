@@ -821,6 +821,43 @@ target a draft contract. Check the
 [SDK parity plan](notes/plans/9cd1ie0x-publish-independent-sophia-client-libraries.md#t333--match-the-c-and-rust-public-apis)
 and each release's declared coverage before choosing an interface.
 
+### Signing in a supervised child
+
+The [launch contract](factotum-launch-authentication.md#role-afid-conversation-t317-candidate)
+defines what Session checks. This is the sequence used by the C client
+on an already provisioned launch. Keep the role stream and the inherited
+[relay](factotum-launch-authentication.md#provisioned-relay-and-bounded-verification-ingress)
+separate. Each needs its own fids and request tags.
+
+1. Take the relay descriptor from `SOPHIA_LAUNCH_AUTH_FD` and set
+   close-on-exec. For the role endpoint, use `lstat` to require a socket
+   owned by your effective UID. After connecting, check the peer UID
+   against the same UID with `SO_PEERCRED` on Linux or `getpeereid` on
+   FreeBSD. Stop on failure.
+2. Exchange `Tversion` for 9P2000.L on the role stream, then the relay.
+   Attach the relay with empty uname, aname `sophia-launch-relay-v1`
+   and numeric `NOUID`. Walk to `rpc` and open it for read/write (mode 2).
+3. Send `Tauth` on the role stream with the role's prescribed uname and
+   aname and numeric `NOUID`. An earlier attempt can still be draining.
+   On `EAGAIN` here the C client waits 10 ms and retries `Tauth` within
+   the original five-second budget. Other errors end this attempt.
+4. Read exactly 40 bytes at offset 0 on the role afid. Check the first
+   two little-endian u32 values (version 1, kind 1). Write the entire
+   record unchanged to relay `rpc` at offset 0. Require a full write.
+5. Read eight bytes from `rpc` at offset 0, then eight bytes from the
+   role afid at offset 40. Require version 1 and errno 0 in each pair of
+   little-endian u32 values. Reject short reads.
+6. Send `Tattach` on the role stream with that afid and the same claims.
+   Once it succeeds, clunk the afid, relay `rpc` and relay root, in order.
+   Keep the attached role root. Never fall back to an unauthenticated
+   role attach after a failure.
+
+For a second endpoint, finish the first exchange and drain the relay.
+It must have no live fids, pending requests or unread replies. Start
+again with a fresh role stream and a fresh version exchange on both
+streams. Leave the first attached role stream alone. Each endpoint
+needs its own verification.
+
 ## Where to Start
 
 | You want to build | Read next | Copy from |
