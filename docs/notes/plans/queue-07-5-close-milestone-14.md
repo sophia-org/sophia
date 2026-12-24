@@ -33,6 +33,13 @@ The [installed sample](../investigations/4l5bntke-critical-desktop-exits-require
 had no joins in its middle two quarters. Link preparation to execution
 explicitly and check coverage in every phase before using percentiles.
 
+The [completed session](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#completed-session-on-crunch-on-2026-12-24)
+confirms handoff and terminal resource counts. Only 16 of 117 minutes
+contained matched Present records. Check gaps within each phase as
+well as totals. The [marked guest workload](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#warmed-tab-workload-on-2026-12-24)
+covers one short two-terminal run across shell replacement. Keep
+the installed and guest builds separate in the candidate review.
+
 ### Workload checks
 
 - **Software.** Use an identified build and mark workload phases. Check

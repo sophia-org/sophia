@@ -492,6 +492,71 @@ samples across all phases and retain a link from preparation to execution.
 See `~/.local/state/t331/t020-transaction.PjCNANk3` on Crunch, signed
 manifest prefix `92b696acbcf2`.
 
+### Completed session on Crunch on 2026-12-24
+
+The [earlier sample](#transaction-joins-on-the-installed-release) on
+`63632cfcb` now has a terminal record. The installed session returned
+to the display manager with status zero and no emergency. All 1,392
+resource samples survived rotation in sequence, 5,000 to 5,020 ms
+apart. There were no workload markers.
+
+| Gauge | Third quarter | Last quarter | At completion |
+| --- | --- | --- | --- |
+| Resident memory, KiB | 230,676–231,268 | 227,700–230,676 | Unmeasured |
+| Leased frame slots | 2–4 | 2–4 | 0 |
+| Snapshot entries | 3–5 | 3–5 | 0 |
+| Import cache entries | 31 | 31 | 0 |
+
+The recorder suppressed 471,497 records. The final four segments yielded
+7,099 unique submission and completion pairs with retirement out of
+57,326 accepted submissions. Matches appeared in all four quarters,
+but in only 16 of 117 one-minute bins. The longest gap between matches
+was 2,220 seconds. This supports the teardown check. It cannot establish
+a representative latency distribution or growth under a fixed workload.
+
+On Crunch, `~/.local/state/t331/t020-completed.miakuO52` has signed
+manifest prefix `f284bbdec5de`. Run `python3 -IB finish.py` and
+`python3 -IB strict.py` while the pinned records remain available.
+
+### Warmed tab workload on 2026-12-24
+
+Two guests used the [pointer test](#tab-clicks-through-narthex-on-2026-12-24)
+programs at `075e7aed3`. Two xterms shared a frame-tree group on the
+first of two outputs. After a baseline Enter, eight alternating clicks
+warmed the session. Two more phases each issued twelve clicks. Enter
+after each click identified the terminal receiving input. The guest
+marked the phases at the first button edge and recorded the last edge.
+
+The first run failed the intended delivery check. The checker also
+missed the baseline Enter in its expected count. The guest stopped
+Narthex on the release of click 20. No focus change followed before
+click 21. After reconnection, Left received the line intended for Right.
+That run remains separate from the resource comparison below.
+
+The second guest waited for the terminal to record line 21 before
+stopping Narthex. Its protected replacement connected at epoch 2 after
+1.10 seconds. All 32 clicks delivered the next line to the alternating
+terminal. Both Session and driver exited zero.
+
+| Gauge | Before replacement, 6 samples | After replacement, 7 samples |
+| --- | --- | --- |
+| Resident memory, KiB | 317,368–317,376 | 316,968 |
+| Registry buffers and bytes | 2 and 7,913,376 | 2 and 7,913,376 |
+| Leased slots | 2 | 2 |
+| Snapshot and import cache entries | 0 and 0 | 0 and 0 |
+
+All 23 scheduled samples were present, including warm-up, recovery
+and the quiet tail. No leased slots, live capture buffers, snapshots
+or import entries remained at completion. This short workload shows
+bounded live counts across one restart. It cannot establish allocation
+growth over a full development session or installed display latency.
+
+Both signed records live under `~/.local/state/t331/` on Crunch.
+`t020-warmed.7SlFA2KW` (manifest prefix `13021a0b54ef`) keeps the
+failed sequence and its retrospective check. `t020-phases.1YOaUbAB`
+(`40de253a91f4`) keeps the second plan, results and six omission
+controls. Run `python3 -IB verify.py` inside each directory.
+
 ## Evidence review is not milestone completion
 
 The [t020/t021 plan](../plans/queue-07-5-close-milestone-14.md) requires an evidence
