@@ -70,7 +70,7 @@ fn serve(
     view: &mut View,
     control: &mut op::DesktopControl,
     desktop: &Desktop,
-    peer: impl FnOnce() + Send + 'static,
+    peer: impl FnOnce() -> Wire + Send + 'static,
 ) {
     let image = frame(false);
     view.turn(control, topology(1), desktop.scene(), Some(&image))
@@ -83,7 +83,13 @@ fn serve(
             .unwrap();
         std::thread::sleep(Duration::from_millis(1));
     }
-    peer.join().unwrap();
+    // Keep the peer socket open through the last owner turn, even after the thread exits.
+    let _wire = peer.join().unwrap();
+    assert!(
+        view.turn(control, topology(1), desktop.scene(), None)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -103,6 +109,7 @@ fn frames_need_no_window_binding() {
         assert_eq!(serial, 1);
         let pixels = wire.read(u64::from(serial) << 32, 8);
         assert_eq!(pixels, [0x11, 0x22, 0x33, 255, 0x11, 0x22, 0x33, 255]);
+        wire
     });
 }
 
@@ -117,6 +124,7 @@ fn input_without_an_ingress_reaches_nothing() {
         let mut wire = Wire::open(stream, b"input-v1", 2);
         wire.submit(1, true, 30, 0, 0);
         std::thread::sleep(Duration::from_millis(50));
+        wire
     });
     app.verify(Case::Grab);
 }
@@ -138,6 +146,7 @@ fn input_reaches_the_pinned_window_and_stop_releases_it() {
         wire.applied(2);
         wire.submit(2, true, 272, 112, 34);
         wire.applied(3);
+        wire
     });
     let end = Instant::now() + WAIT;
     while !control.stop() {
