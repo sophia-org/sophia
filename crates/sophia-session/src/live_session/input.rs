@@ -332,6 +332,7 @@ fn request_application_route_lease_release(
 
 fn advance_application_input_security_epoch(
     state: &mut ApplicationRouteLeaseState,
+    pointer_handoff: &mut PointerFocusHandoffState,
     input_sender: &FrontendInput,
     client_routes: &AuthorityClientSurfaceRoutes,
     release_sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
@@ -339,6 +340,8 @@ fn advance_application_input_security_epoch(
     let revoked = state
         .security_transition()
         .map_err(|error| format!("failed to advance application input epoch: {error:?}"))?;
+    // A click waiting for focus has no lease yet, so revoking leases cannot retire it.
+    *pointer_handoff = PointerFocusHandoffState::default();
     if !input_sender.advance_control_epoch(state.control_epoch()) {
         return Err("X frontend rejected application input epoch advance".into());
     }

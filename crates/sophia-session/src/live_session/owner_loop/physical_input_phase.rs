@@ -863,7 +863,6 @@ macro_rules! drain_physical_input {
             let revoked_input_leases = advance_application_epoch!()?;
             revoke_floating_pointer_interaction!("routed_input_saturation");
             revoke_chrome_captures!("routed_input_saturation");
-            pointer_focus_handoff = PointerFocusHandoffState::default();
             keyboard_focus_handoff = KeyboardFocusHandoffState::default();
             // Flushing is what makes the close a terminating boundary rather
             // than an amnesty: every key the ledger still holds is released,

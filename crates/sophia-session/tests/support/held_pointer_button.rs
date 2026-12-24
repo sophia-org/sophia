@@ -670,6 +670,15 @@ fn a_refused_press_is_owed_no_release_when_its_device_leaves() {
 /// that same pass owes no second release (t390).
 #[test]
 fn a_click_replayed_on_focus_is_owed_no_release_when_its_device_leaves() {
+    check_held_click(false);
+}
+
+#[test]
+fn a_click_waiting_for_focus_does_not_follow_the_seat_into_a_new_epoch() {
+    check_held_click(true);
+}
+
+fn check_held_click(change_epoch: bool) {
     let (press, release) = (
         InputEventKind::PointerButton {
             button: 272,
@@ -698,7 +707,30 @@ fn a_click_replayed_on_focus_is_owed_no_release_when_its_device_leaves() {
         Some(&mut handoff),
         false,
     );
-    assert_eq!(receiver.try_iter().count(), 0, "held until the focus applies");
+    assert_eq!(
+        receiver.try_iter().count(),
+        0,
+        "held until the focus applies"
+    );
+    assert_eq!(handoff.target(), Some(SurfaceId::new(201, 1)));
+    if change_epoch {
+        let (acks, _acks) = sync_channel(crate::session_control::SESSION_CONTROL_CAPACITY);
+        let (deliveries, _receipts) = std::sync::mpsc::channel();
+        let broker = XServerFrontendRouteBroker::with_control_and_input_delivery_senders(
+            std::num::NonZeroUsize::new(4).unwrap(),
+            acks,
+            deliveries,
+        );
+        let (releases, _releases) = sync_channel(1);
+        advance_application_input_security_epoch(
+            &mut state,
+            &mut handoff,
+            &FrontendInput::new(broker.routed_input_sender()),
+            &AuthorityClientSurfaceRoutes::default(),
+            &releases,
+        )
+        .unwrap();
+    }
     let removed = InputEventPacket {
         global_position: None,
         ..event(3, InputEventKind::DeviceRemoved, 0.0)
@@ -716,5 +748,12 @@ fn a_click_replayed_on_focus_is_owed_no_release_when_its_device_leaves() {
         .try_iter()
         .map(|input| input.request.kind)
         .collect();
-    assert_eq!(kinds, vec![press, release]);
+    if change_epoch {
+        assert!(
+            kinds.is_empty(),
+            "old click replayed after epoch change: {kinds:?}"
+        );
+    } else {
+        assert_eq!(kinds, vec![press, release]);
+    }
 }

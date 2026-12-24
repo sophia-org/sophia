@@ -12,7 +12,6 @@ macro_rules! schedule_output_topology_rebuild {
             let revoked_input_leases = advance_application_epoch!()?;
             revoke_floating_pointer_interaction!("output_topology");
             revoke_chrome_captures!("output_topology");
-            pointer_focus_handoff = PointerFocusHandoffState::default();
             keyboard_focus_handoff = KeyboardFocusHandoffState::default();
             key_repeat.cancel_seat(seat);
             crate::session_println!(

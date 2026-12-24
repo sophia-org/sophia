@@ -800,7 +800,7 @@ fn run_session_loop_inner(
                 targets.clear();
             }
             advance_application_input_security_epoch(
-                &mut application_route_leases, input_sender,
+                &mut application_route_leases, &mut pointer_focus_handoff, input_sender,
                 &layout.client_routes, route_lease_release_sender,
             )
         }};

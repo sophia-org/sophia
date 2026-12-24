@@ -83,7 +83,6 @@ macro_rules! take_seat_for_lock {
                         shell.revoke_pending_actions();
                     }
                     keyboard_focus_handoff = KeyboardFocusHandoffState::default();
-                    pointer_focus_handoff = PointerFocusHandoffState::default();
                     deferred_physical_key_timings.clear();
                     flush_all_client_keys!("session_lock");
                     if let Some(wm) = wm_session.as_mut() {
