@@ -487,6 +487,7 @@ fn deferred_records_stay_unread_until_the_next_published_record() {
         .unwrap();
     assert_eq!(journal.records(), 2, "deferred records are journaled");
     assert_eq!(journal.size(), before, "but not yet visible");
+    assert_eq!(journal.readable(), (0, 0), "nor counted as readable");
     assert_eq!(journal.read(before, u32::MAX), Ok(ReadOutcome::Pending));
     assert_eq!(
         journal.read(before + 48, u32::MAX),
@@ -496,6 +497,7 @@ fn deferred_records_stay_unread_until_the_next_published_record() {
         .append(ShellFileKind::Submitted, &body(16), false)
         .unwrap();
     assert_eq!(journal.size(), before + 144);
+    assert_eq!(journal.readable(), (3, 144));
     let Ok(ReadOutcome::Ready(bytes)) = journal.read(before, u32::MAX) else {
         panic!("one read carries the deferred run and its publisher");
     };

@@ -283,6 +283,20 @@ impl Journal {
         Ok(true)
     }
 
+    /// Retained records that start before `end`, and their whole bytes.
+    ///
+    /// `end` is meant to be a record boundary (a record's start, or the
+    /// journal's size), where this is exactly what a reader bounded at `end`
+    /// can still read. An `end` inside a record counts that whole record.
+    pub fn retained_before(&self, end: u64) -> (usize, usize) {
+        self.records
+            .iter()
+            .take_while(|record| record.start < end)
+            .fold((0, 0), |(records, bytes), record| {
+                (records + 1, bytes + record.bytes.len())
+            })
+    }
+
     /// The journal file's size: the end offset.
     pub fn size(&self) -> u64 {
         self.tail

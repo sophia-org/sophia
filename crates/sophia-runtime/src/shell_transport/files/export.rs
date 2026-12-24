@@ -39,6 +39,7 @@ pub(in crate::shell_transport) use image::{
 };
 mod inbound;
 mod objects;
+use objects::slice;
 mod owned_ring;
 mod snapshots;
 mod submission;
@@ -96,6 +97,8 @@ pub(in crate::shell_transport) enum Node {
     #[cfg(feature = "experimental-draw")]
     Draw,
     OwnedRing,
+    /// One pinned text line about this attach (t257).
+    Status,
 }
 
 impl Node {
@@ -123,6 +126,7 @@ impl Node {
             Self::Draw => 22,
             Self::OwnedRing => 23,
             Self::FrameSubmit => 24,
+            Self::Status => 26,
             #[cfg(all(
                 feature = "panel-control-ring",
                 target_os = "linux",
@@ -166,6 +170,8 @@ pub(in crate::shell_transport) enum Handle {
     /// A pinned snapshot object: immutable, whatever is published later.
     Object(Arc<Object>),
     ImageDiscovery(Arc<image_topology::DiscoverySnapshot>),
+    /// The status line as it was when this fid opened.
+    Status(Box<str>),
 }
 
 /// One published snapshot object. A new publication never edits it; it
@@ -315,14 +321,6 @@ pub(in crate::shell_transport) struct ShellFiles {
     native_candidate_parts: VecDeque<(TransactionId, NativeCandidatePart)>,
     /// As `candidate_parts`, for a whole `CatalogCandidate` under assembly.
     catalog_candidate_parts: VecDeque<(TransactionId, CatalogCandidatePart)>,
-}
-
-fn slice(bytes: &[u8], offset: u64, count: u32) -> ReadOutcome {
-    let start = usize::try_from(offset)
-        .unwrap_or(usize::MAX)
-        .min(bytes.len());
-    let end = start.saturating_add(count as usize).min(bytes.len());
-    ReadOutcome::Ready(bytes[start..end].to_vec())
 }
 
 impl ShellFiles {
@@ -677,6 +675,7 @@ impl Export for ShellFiles {
         }
         let size = match (node, handle) {
             (Node::Api, _) => self.api.len() as u64,
+            (Node::Status, Some(Handle::Status(line))) => line.len() as u64,
             (Node::ImageChannel, Some(Handle::ImageDiscovery(discovery))) => {
                 discovery.text.len() as u64
             }
@@ -791,6 +790,7 @@ impl Export for ShellFiles {
                 Ok(Handle::Transaction(id))
             }
             Node::TransactionReuse => self.open_reusable_transaction(),
+            Node::Status => Ok(self.status()),
             _ => Ok(Handle::Plain),
         }
     }
@@ -864,6 +864,7 @@ impl Export for ShellFiles {
                 }
             }
             (Node::Api, _) => Ok(slice(&self.api, offset, count)),
+            (Node::Status, Handle::Status(line)) => Ok(slice(line.as_bytes(), offset, count)),
             (Node::ImageChannel, Handle::ImageDiscovery(discovery)) => {
                 Ok(slice(discovery.text.as_bytes(), offset, count))
             }

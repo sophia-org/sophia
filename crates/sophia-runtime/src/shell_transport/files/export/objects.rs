@@ -31,6 +31,25 @@ impl ShellFiles {
         self.descriptor && self.negotiated && self.capabilities & needed != 0
     }
 
+    /// The status line as it is now, for one open to pin (t257). It counts
+    /// only what this attach can already read: a deferred run is left out
+    /// until the read that would carry it.
+    pub(super) fn status(&self) -> Handle {
+        let selected = if self.negotiated {
+            self.capabilities.to_string()
+        } else {
+            "none".into()
+        };
+        let (records, bytes) = self.journal.readable();
+        Handle::Status(
+            format!(
+                "sophia-shell-status version=1 epoch={} selected={selected} journal_records={records} journal_bytes={bytes}\n",
+                self.epoch
+            )
+            .into_boxed_str(),
+        )
+    }
+
     pub(super) fn supports_native_launcher(&self) -> bool {
         self.capabilities & sophia_protocol::SOPHIA_SHELL_CAPABILITY_NATIVE_LAUNCHER != 0
     }
@@ -61,6 +80,7 @@ impl ShellFiles {
             (b"transaction-reuse", Node::TransactionReuse),
             (b"submit", Node::Submit),
             (b"ack", Node::Ack),
+            (b"status", Node::Status),
         ];
         #[cfg(all(
             feature = "panel-control-ring",
@@ -242,4 +262,13 @@ impl ShellFiles {
             Some(Arc::new(Object { kind, qid, bytes }));
         Ok(true)
     }
+}
+
+/// The part of `bytes` a read at `offset` for `count` returns; empty at or past the end.
+pub(super) fn slice(bytes: &[u8], offset: u64, count: u32) -> ReadOutcome {
+    let start = usize::try_from(offset)
+        .unwrap_or(usize::MAX)
+        .min(bytes.len());
+    let end = start.saturating_add(count as usize).min(bytes.len());
+    ReadOutcome::Ready(bytes[start..end].to_vec())
 }

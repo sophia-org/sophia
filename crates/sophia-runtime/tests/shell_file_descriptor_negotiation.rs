@@ -379,6 +379,16 @@ fn metadata_export_hides_content_names_before_and_after_negotiation() {
             )
             .into_bytes()
         );
+        // t257: the status line over the wire, pinned per open.
+        peer.open(60, b"status", 0);
+        let before = format!(
+            "sophia-shell-status version=1 epoch={EPOCH} selected=none journal_records=0 journal_bytes=0\n"
+        );
+        assert_eq!(peer.read(60, 0), before.as_bytes());
+        assert_eq!(peer.read(60, before.len() as u64), b"", "EOF at the end");
+        for (fid, mode) in [(63, 1), (64, 2)] {
+            assert_eq!(peer.open_path(fid, &[b"status"], mode).0, 7, "mode {mode}");
+        }
         for (i, name) in [
             b"limits".as_slice(),
             b"outputs",
@@ -419,7 +429,27 @@ fn metadata_export_hides_content_names_before_and_after_negotiation() {
                 .unwrap()
                 .limits_published
         );
+        // The Negotiated event is read but not acknowledged: one record. The
+        // mask is the one the welcome announced, not the one requested.
+        peer.open(61, b"status", 0);
+        let held = format!(
+            "sophia-shell-status version=1 epoch={EPOCH} selected={} journal_records=1 journal_bytes={}\n",
+            decode_shell_file_negotiated(&negotiated)
+                .unwrap()
+                .welcome
+                .capabilities,
+            negotiated.len()
+        );
+        assert_eq!(String::from_utf8(peer.read(61, 0)).unwrap(), held);
         peer.ack(&negotiated);
+        // The acknowledgement edits neither pinned line; a new open sees it.
+        assert_eq!(peer.read(60, 0), before.as_bytes());
+        assert_eq!(peer.read(61, 0), held.as_bytes());
+        peer.open(62, b"status", 0);
+        assert!(
+            peer.read(62, 0)
+                .ends_with(b" journal_records=0 journal_bytes=0\n")
+        );
         for (i, name) in [b"limits".as_slice(), b"outputs", b"upload"]
             .into_iter()
             .enumerate()
