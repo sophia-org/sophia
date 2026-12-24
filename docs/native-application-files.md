@@ -9,10 +9,11 @@ keymap. The [design plan](notes/plans/wkiixyrn-design-the-native-protocol-for-or
 holds the reasoning and the measurements still owed. Every number, name
 and layout below can change before acceptance.
 
-Each choice that is still open is marked **Open** where it occurs and
-collected under [Unresolved choices](#unresolved-choices). The
-[input proposal](#input-proposal) gives options and a
-recommendation for the input questions.
+A choice niltempus has made is stated with its date, and all of them
+were made on 2026-12-24. Each choice that is still open is marked
+**Open** where it occurs and collected under
+[Unresolved choices](#unresolved-choices). The
+[input proposal](#input-proposal) keeps the options that were weighed.
 
 ## Connection and discovery
 
@@ -163,9 +164,9 @@ transition is outstanding, or with another serial, answers `EINVAL`.
 End needs no Ack. Every read waits when nothing is ready. An idle
 window causes no 9P traffic.
 
-**Open:** the deadline and bounds for transitions, and whether one read
-may return several records. See the
-[input proposal](#input-proposal).
+The deadline and bounds for transitions are under
+[Starting values](#starting-values). **Open:** whether one read may
+return several records. See the [input proposal](#input-proposal).
 
 ### Configure and resize
 
@@ -294,6 +295,13 @@ than N unread Outcome and N unread Released records. Session reserves
 that much at admission. An application that keeps to the reuse rule
 never sees `EAGAIN`. A superseded offer's Outcome is queued at the
 moment a newer offer replaces it.
+
+An Offer that names a source not yet Released is refused and changes
+nothing. Session never trusts the application to keep count. Session
+sends Released when it stops reading a source, whether or not the
+application offers again, so a window that stops drawing still gets its
+sources back.
+
 No acknowledgement is written for these records. A read returns as many
 whole records as are ready and fit, so the Outcome of one frame and the
 Released of its source can arrive in one reply.
@@ -478,7 +486,7 @@ reference for composition.
 niltempus accepted these on 2026-12-24 as the values to build and
 measure against. Any of them may change once measured.
 
-| Value | Proposal | Reason |
+| Value | Starting value | Reason |
 | --- | --- | --- |
 | Sources per window | 3, fixed in version 1 | One Session reads, one queued, one being drawn. Newest-frame-wins returns a superseded source at once, so a fourth buys nothing. Three 4K BGRA sources cost 99,532,800 bytes |
 | Windows per application | 32 | A count only bounds the directory and Session's records. The pixel budget of the admission is the real limit and is reached first at large sizes |
@@ -553,8 +561,8 @@ has the sources.
    grant.
 3. Whether three sources per window holds under measurement.
 4. The record layout for the layout group.
-5. Deadline and bounds for transitions, and whether an events read may
-   return several records.
+5. Whether the transition bound and deadline hold, and whether an
+   events read may return several records.
 6. How an application started by another application connects (t384).
 7. Whether the window limit and label rate hold in use.
 8. The record and snapshot field for RequestSize, after version 1.
@@ -593,7 +601,7 @@ before the lease.
 
 | Case | Proposed sequence |
 | --- | --- |
-| Keymap change while keys are held | Cancel (keys) on the old lease, Unfocus, publish the new generation, Focus with a new lease and the current modifier mask. No release is sent for cancelled keys and none is replayed |
+| Keymap change while keys are held | Cancel (keys) on the old lease, Unfocus, publish the new generation, Focus with a new lease and the current modifier mask and group. No release is sent for cancelled keys and none is replayed |
 | Focus moves during a repeat | Engine stops the repeat. The old window gets Cancel then Unfocus, and both are acknowledged or time out before the new window gets Focus. The old window never sees the physical release. The new window sees it only if it also saw the press |
 | Cancellation during a drag | Cancel (pointer) on the pointer lease, with the cause. No button release follows. The lease ends, and a later Enter starts a new one |
 
