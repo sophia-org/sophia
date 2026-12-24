@@ -301,10 +301,13 @@ pub struct ApplicationRouteLeaseState {
     next_id: u64,
     frontend_sequence: BTreeMap<SeatId, u64>,
     leases: BTreeMap<SeatId, ApplicationRouteLease>,
-    /// Per seat, the last lease whose initiating button's release was routed,
-    /// and whether Session routed it on the device's behalf (t390). Outlives
-    /// the lease and a security transition: the physical release may still come.
-    settled: BTreeMap<SeatId, (ApplicationRouteLease, bool)>,
+    /// Per seat, the last lease whose client was sent its initiating button's
+    /// release (t390). Never cleared by the late physical release: the debt
+    /// stays paid for as long as that lease is the seat's.
+    settled: BTreeMap<SeatId, ApplicationRouteLeaseIdentity>,
+    /// Per seat, a device and button whose release Session sent itself, so the
+    /// physical one may still come. Outlives the lease and a security transition.
+    late_release: BTreeMap<SeatId, (DeviceId, u32)>,
 }
 
 impl Default for ApplicationRouteLeaseState {
@@ -315,6 +318,7 @@ impl Default for ApplicationRouteLeaseState {
             frontend_sequence: BTreeMap::new(),
             leases: BTreeMap::new(),
             settled: BTreeMap::new(),
+            late_release: BTreeMap::new(),
         }
     }
 }
@@ -627,48 +631,53 @@ impl ApplicationRouteLeaseState {
         ApplicationRouteLeaseBindingTimeout::Expired(lease)
     }
 
-    /// The release of `lease`'s initiating button was routed to its client;
-    /// `synthetic` when Session sent it because the device could not (t390).
+    /// The release of this lease's initiating button was routed to its
+    /// client; `synthetic` when Session sent it because the device could not
+    /// (t390), which leaves the device's own release outstanding.
     ///
     /// Call it only once the ingress accepted the release: an unsent one is
     /// still owed.
     pub fn settle_boundary(&mut self, identity: ApplicationRouteLeaseIdentity, synthetic: bool) {
-        if let Some(lease) = self.leases.get(&identity.seat)
-            && lease.identity == identity
+        let Some(lease) = self.leases.get(&identity.seat) else {
+            return;
+        };
+        if lease.identity != identity {
+            return;
+        }
+        self.settled.insert(identity.seat, identity);
+        if synthetic
+            && let (Some(device), Some(button)) = (lease.initiating_device, lease.initiating_button)
         {
-            self.settled.insert(identity.seat, (*lease, synthetic));
+            self.late_release.insert(identity.seat, (device, button));
         }
     }
 
     /// Whether this lease's client has already been sent its button release.
     pub fn boundary_settled(&self, identity: ApplicationRouteLeaseIdentity) -> bool {
-        self.settled
-            .get(&identity.seat)
-            .is_some_and(|(lease, _)| lease.identity == identity)
+        self.settled.get(&identity.seat) == Some(&identity)
     }
 
-    /// A physical button event, or the device's arrival, after a synthetic
-    /// release. `released` names the button for a release and is `None` for a
-    /// press or an arrival. True means drop the event: it is the late release
-    /// of a press whose client was already told. A press or an arrival ends
-    /// that wait instead, so a fresh press and its release are never dropped,
-    /// even from a new device that reuses the ID.
+    /// A physical button event `(button, pressed)` from `device`, or with
+    /// `None` the device's arrival, while a physical release is outstanding
+    /// after a synthetic one. True means drop the event: it is that late
+    /// release, of a press whose client was already told. A new press of the
+    /// same button, or an arrival, ends the wait instead, so a fresh press and
+    /// its release are never dropped, even from a new device that reuses the
+    /// ID. Another button leaves the wait alone.
     pub fn late_boundary_release(
         &mut self,
         seat: SeatId,
         device: DeviceId,
-        released: Option<u32>,
+        button: Option<(u32, bool)>,
     ) -> bool {
-        let Some((lease, true)) = self.settled.get(&seat) else {
+        let Some(&(waiting_device, waiting_button)) = self.late_release.get(&seat) else {
             return false;
         };
-        if lease.initiating_device != Some(device)
-            || released.is_some_and(|button| lease.initiating_button != Some(button))
-        {
+        if waiting_device != device || button.is_some_and(|(button, _)| button != waiting_button) {
             return false;
         }
-        self.settled.remove(&seat);
-        released.is_some()
+        self.late_release.remove(&seat);
+        matches!(button, Some((_, false)))
     }
 
     pub fn request_release(

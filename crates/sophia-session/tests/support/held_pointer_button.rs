@@ -211,16 +211,50 @@ fn a_departed_pointer_releases_the_button_its_lease_still_holds() {
     };
     let mut state = ApplicationRouteLeaseState::default();
     synthetic(&mut state, &mut pointer, &mut next_delivery);
-    let late = vec![event(7, release, 50.0), event(8, release, 50.0)];
+    assert!(
+        route_with_lease(
+            vec![event(7, release, 50.0)],
+            &mut state,
+            &mut pointer,
+            &mut next_delivery
+        )
+        .is_empty(),
+        "the late release is dropped"
+    );
+    // The client stays told after it: with the lease still the seat's,
+    // another cleanup owes nothing.
+    assert!(
+        route_with_lease(
+            vec![removed(8, presser)],
+            &mut state,
+            &mut pointer,
+            &mut next_delivery
+        )
+        .is_empty(),
+        "no second synthetic release after the late one"
+    );
+    // Only that one release was dropped.
     assert_eq!(
         buttons(route_with_lease(
-            late,
+            vec![event(9, release, 50.0)],
             &mut state,
             &mut pointer,
             &mut next_delivery
         )),
-        vec![release],
-        "the late release is dropped, and only that one"
+        vec![release]
+    );
+    // Another button on the device is its own press: delivered, and the late
+    // release of the first is still dropped after it.
+    let mut state = ApplicationRouteLeaseState::default();
+    synthetic(&mut state, &mut pointer, &mut next_delivery);
+    let right = InputEventKind::PointerButton {
+        button: 273,
+        pressed: true,
+    };
+    let other_button = vec![event(8, right, 50.0), event(9, release, 50.0)];
+    assert_eq!(
+        buttons(route_with_lease(other_button, &mut state, &mut pointer, &mut next_delivery)),
+        vec![right]
     );
     // A fresh press ends the wait: neither it nor its release is dropped.
     let mut state = ApplicationRouteLeaseState::default();
@@ -453,4 +487,102 @@ fn a_requested_switch_releases_the_held_button_and_leaves_an_ordinary_release_al
             lease.initiating_button
         )
     );
+}
+
+/// The requested switch on the real ingress: buffered motion is delivered
+/// before the synthetic release, the release alone stands behind the release
+/// barrier, and both are tracked so the drain before the switch waits for
+/// their receipts (t390).
+#[test]
+fn a_requested_switch_delivers_buffered_motion_then_the_release_behind_the_barrier() {
+    use crate::session_control::SESSION_CONTROL_CAPACITY;
+    let target = SurfaceId::new(201, 1);
+    let own = admission(1, 4);
+    let seat = SeatId::from_raw(1);
+    let mut layout = PersistentLiveLayout::default();
+    let layer = add_surface(&mut layout, target, own, 0);
+    let layers = std::slice::from_ref(&layer);
+    let mut state = ApplicationRouteLeaseState::default();
+    state
+        .begin_provisional(ApplicationRouteLeaseCandidate {
+            seat,
+            origin: sophia_engine::ApplicationRouteLeaseOrigin::PointerBoundary,
+            target_surface: target,
+            admission: own.client_id,
+            scope: ApplicationRouteScope {
+                profile: own.namespace.profile,
+                authority: own.namespace.id,
+            },
+            authority_session_epoch: 1,
+            binding: ApplicationRouteLeaseBinding::Bound {
+                output: OutputId::from_raw(1),
+                revision: 1,
+            },
+            initiating_device: Some(sophia_protocol::DeviceId::from_raw(1)),
+            initiating_button: Some(272),
+        })
+        .unwrap();
+    let (ack_sender, _acks) = sync_channel(SESSION_CONTROL_CAPACITY);
+    let (delivery_sender, _receipts) = std::sync::mpsc::channel();
+    let broker = XServerFrontendRouteBroker::with_control_and_input_delivery_senders(
+        std::num::NonZeroUsize::new(4).unwrap(),
+        ack_sender,
+        delivery_sender,
+    );
+    let input = FrontendInput::new(broker.routed_input_sender());
+    let motion = event(1, InputEventKind::PointerMotion, 60.0);
+    let mut coalescer = sophia_engine::RoutedInputCoalescer::new();
+    let route = sophia_engine::route_scene_surface_for_input(&motion, layers, target);
+    assert!(matches!(
+        coalescer.push(motion, route),
+        sophia_engine::RoutedInputQueueAction::BufferedMotion
+    ));
+    let mut held_since = Some(std::time::Instant::now());
+    let mut delivery = InputDeliveryState {
+        next: 70,
+        ..Default::default()
+    };
+    let mut barrier = BTreeSet::new();
+    let mut switch = |state: &mut ApplicationRouteLeaseState,
+                      delivery: &mut InputDeliveryState,
+                      barrier: &mut BTreeSet<AuthorityInputDeliveryId>| {
+        release_held_pointer_button_before_switch(
+            seat,
+            state,
+            Some(Point { x: 60.0, y: 10.0 }),
+            layers,
+            None,
+            &mut coalescer,
+            &mut held_since,
+            &layout.client_routes,
+            Some(OutputId::from_raw(1)),
+            1,
+            &input,
+            &mut RoutedInputIngressSaturation::default(),
+            delivery,
+            barrier,
+            5,
+        )
+        .unwrap();
+    };
+    switch(&mut state, &mut delivery, &mut barrier);
+    let (moved, released) = (
+        AuthorityInputDeliveryId::from_raw(70),
+        AuthorityInputDeliveryId::from_raw(71),
+    );
+    assert!(
+        input.delivery_ticket(moved).is_some(),
+        "the buffered motion was admitted first"
+    );
+    assert!(input.delivery_ticket(released).is_some());
+    let tracked: Vec<_> = delivery
+        .pending
+        .iter()
+        .map(|(id, pending)| (*id, pending.release_barrier))
+        .collect();
+    assert_eq!(tracked, vec![(moved, false), (released, true)]);
+    assert_eq!(barrier, BTreeSet::from([released]));
+    assert_eq!((delivery.next, delivery.events_expected), (72, 2));
+    switch(&mut state, &mut delivery, &mut barrier);
+    assert_eq!(delivery.next, 72, "a second request owes nothing");
 }

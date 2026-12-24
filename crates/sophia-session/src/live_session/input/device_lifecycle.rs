@@ -155,6 +155,73 @@ pub(in crate::live_session) fn release_held_pointer_button(
     Ok(true)
 }
 
+/// A requested switch to another VT, before its receipt drain (t390): motion
+/// still buffered goes first, then the held button's release, which is tracked
+/// behind the release barrier as the key releases are. The epoch advance that
+/// follows the drain would otherwise overtake it.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::live_session) fn release_held_pointer_button_before_switch(
+    seat: SeatId,
+    leases: &mut ApplicationRouteLeaseState,
+    position: Option<sophia_protocol::Point>,
+    input_layers: &[LayerSnapshot],
+    input_projections: Option<&[sophia_backend_live::LivePresentedInputProjection]>,
+    coalescer: &mut sophia_engine::RoutedInputCoalescer,
+    motion_held_since: &mut Option<std::time::Instant>,
+    client_routes: &AuthorityClientSurfaceRoutes,
+    input_output: Option<sophia_protocol::OutputId>,
+    input_presentation_epoch: u64,
+    input_sender: &FrontendInput,
+    saturation: &mut RoutedInputIngressSaturation,
+    input_delivery: &mut InputDeliveryState,
+    release_barrier: &mut BTreeSet<AuthorityInputDeliveryId>,
+    time_msec: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if leases.lease(seat).is_none_or(|lease| {
+        lease.initiating_button.is_none() || leases.boundary_settled(lease.identity)
+    }) {
+        return Ok(());
+    }
+    let mut report = PhysicalInputRouteReport::default();
+    if let Some(flush) =
+        coalescer.flush_barrier(sophia_engine::RoutedInputFlushReason::GrabChanged)
+    {
+        *motion_held_since = None;
+        deliver_coalesced_inputs(
+            flush,
+            input_sender,
+            &mut input_delivery.next,
+            Some(&mut *leases),
+            client_routes,
+            input_output,
+            input_presentation_epoch,
+            &mut report,
+        )?;
+    }
+    let mut release = Vec::new();
+    release_held_pointer_button(
+        None,
+        seat,
+        Some(leases),
+        position,
+        input_layers,
+        input_projections,
+        input_sender,
+        &mut report.ingress_saturation,
+        &mut input_delivery.next,
+        time_msec,
+        &mut release,
+    )?;
+    saturation.merge(report.ingress_saturation);
+    input_delivery.events_expected = input_delivery
+        .events_expected
+        .saturating_add(report.deliveries.len() + release.len());
+    input_delivery.track(input_sender, report.deliveries.iter().copied(), false)?;
+    input_delivery.track(input_sender, release.iter().copied(), true)?;
+    release_barrier.extend(release);
+    Ok(())
+}
+
 /// Says what the pass did to the seat's devices, once per fact: every
 /// arrival with what it can do, every departure with what it released, and
 /// the first key from each device. Only opaque identities appear here.

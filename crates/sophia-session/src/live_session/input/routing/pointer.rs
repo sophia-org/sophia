@@ -10,7 +10,7 @@
                     && state.late_boundary_release(
                         event.seat,
                         event.device,
-                        (!pressed).then_some(button),
+                        Some((button, pressed)),
                     )
                 {
                     continue;
