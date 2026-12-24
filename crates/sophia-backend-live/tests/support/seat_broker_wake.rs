@@ -111,6 +111,17 @@ impl Broker {
         self.worker.join().unwrap();
         self.steps.try_iter().collect()
     }
+
+    fn shutdown_with_one_pending_wake(self) {
+        let tail = self.shutdown();
+        assert!(
+            matches!(
+                tail.as_slice(),
+                [Step::Dispatch] | [Step::Dispatch, Step::Wait, Step::Dispatch]
+            ),
+            "shutdown trace: {tail:?}"
+        );
+    }
 }
 
 /// The broker's command channel, made before its backend so a backend hook
@@ -171,7 +182,9 @@ fn a_lease_close_wakes_an_idle_broker() {
 
     // Served, then dispatched again before the broker sleeps.
     broker.expect_steps(&[Step::Dispatch, Step::Close(7), Step::Dispatch, Step::Wait]);
-    assert_eq!(broker.shutdown(), [Step::Dispatch]);
+    // Sending Close and dropping the lease's command sender each ring the
+    // wake. The second ring can arrive after the broker cleared the first.
+    broker.shutdown_with_one_pending_wake();
 }
 
 #[test]
@@ -216,13 +229,7 @@ fn queued_commands_are_served_before_the_first_wait() {
     broker.expect_steps(&[Step::Dispatch, Step::Disable, Step::Dispatch, Step::Wait]);
     // The ring that came with the queued command is still pending, so the
     // broker may take one spurious turn; it serves nothing twice.
-    let tail = broker.shutdown();
-    assert_eq!(tail.last(), Some(&Step::Dispatch));
-    assert!(
-        tail.iter()
-            .all(|step| matches!(step, Step::Dispatch | Step::Wait)),
-        "tail: {tail:?}"
-    );
+    broker.shutdown_with_one_pending_wake();
 }
 
 #[test]
