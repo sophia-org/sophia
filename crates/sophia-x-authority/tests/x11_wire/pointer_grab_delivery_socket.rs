@@ -446,6 +446,87 @@ mod pointer_grab_delivery_socket {
         peer.assert_quiet("the peer did not select the release");
     }
 
+    /// A window has one do-not-propagate mask, whoever set it and whoever
+    /// selected above it: a press in the child stops there once the mask
+    /// names it, for the owner and for a peer alike (t220). Red before the
+    /// fix: the mask lived in the setting connection's table alone, so the
+    /// other client was still told at the toplevel.
+    fn a_do_not_propagate_mask_stops_a_press_for(setter_is_owner: bool) {
+        let mut fixture = XtestFixture::sharing_a_namespace();
+        let mut owner = fixture.connect();
+        let mut peer = fixture.connect();
+        let shell = owner.next;
+        let child = owner.next + 2;
+        owner.next += 4;
+        for client in [&mut owner, &mut peer] {
+            client.stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        }
+        owner.stream
+            .write_all(&create_window_request(owner.order, shell, 20, 0, 60, 60))
+            .unwrap();
+        owner.stream.write_all(&map_window_request(owner.order, shell)).unwrap();
+        owner.stream
+            .write_all(&create_window_request_with_parent(owner.order, child, shell, 10, 10, 20, 20))
+            .unwrap();
+        owner.stream.write_all(&map_window_request(owner.order, child)).unwrap();
+        // The owner selects motion throughout: its writer resolving the
+        // pointer's window is what tells the registry where a press
+        // happened, a limit t220 keeps.
+        let owner_mask = if setter_is_owner { 1 << 6 } else { (1 << 6) | (1 << 2) };
+        owner.stream
+            .write_all(&change_window_event_mask_request(owner.order, shell, owner_mask))
+            .unwrap();
+        owner.settle();
+        // The one that does not set the mask selects the press above it.
+        if setter_is_owner {
+            peer.stream
+                .write_all(&change_window_event_mask_request(peer.order, shell, 1 << 2))
+                .unwrap();
+            peer.settle();
+        }
+        let (setter, selector) = if setter_is_owner {
+            (&mut owner, &mut peer)
+        } else {
+            (&mut peer, &mut owner)
+        };
+        let window_of = |record: &[u8]| u32::from_le_bytes([record[12], record[13], record[14], record[15]]);
+        // Into the child, whose root origin is (30, 10).
+        setter.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 35, 15);
+        setter.settle();
+        // The owner's motion: its own settle has read it when it injected.
+        if !setter_is_owner {
+            selector.next_event(6);
+        }
+        setter.fake_input(4, 1);
+        let pressed = selector.next_event(4);
+        assert_eq!(window_of(&pressed), shell, "without the mask the press propagates to the toplevel");
+        setter.fake_input(5, 1);
+        setter.settle();
+        // CWDontPropagate (bit 12) alone, naming ButtonPress.
+        let mut mask = vec![2u8, 0];
+        push_u16(&mut mask, setter.order, 4);
+        push_u32(&mut mask, setter.order, child);
+        push_u32(&mut mask, setter.order, 1 << 12);
+        push_u32(&mut mask, setter.order, 1 << 2);
+        setter.stream.write_all(&mask).unwrap();
+        setter.settle();
+        setter.fake_input(4, 1);
+        setter.settle();
+        selector.assert_quiet("the press stopped at the child's do-not-propagate mask");
+        setter.assert_quiet("the client that set the mask selected nothing");
+        setter.fake_input(5, 1);
+    }
+
+    #[test]
+    fn an_owners_do_not_propagate_mask_stops_a_peer_selecting_above() {
+        a_do_not_propagate_mask_stops_a_press_for(true);
+    }
+
+    #[test]
+    fn a_peers_do_not_propagate_mask_stops_the_owner_selecting_above() {
+        a_do_not_propagate_mask_stops_a_press_for(false);
+    }
+
     /// Both selecting on the same window are both told there, as before.
     #[test]
     fn selectors_on_the_same_window_are_all_told_there() {

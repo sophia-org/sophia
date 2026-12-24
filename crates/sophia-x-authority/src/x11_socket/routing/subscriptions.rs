@@ -47,10 +47,45 @@ impl XServerFrontendRouteRegistry {
             .unwrap_or(0))
     }
 
+    fn set_core_do_not_propagate(
+        &self,
+        window: XResourceId,
+        mask: u32,
+    ) -> Result<(), XServerFrontendRouteError> {
+        let mut masks = self
+            .core_do_not_propagate
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+        if mask == 0 {
+            masks.remove(&window);
+        } else {
+            masks.insert(window, mask);
+        }
+        Ok(())
+    }
+
+    /// Whether the window's do-not-propagate mask names any of `mask`.
+    fn core_do_not_propagate(
+        &self,
+        window: XResourceId,
+        mask: u32,
+    ) -> Result<bool, XServerFrontendRouteError> {
+        Ok(self
+            .core_do_not_propagate
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .get(&window)
+            .is_some_and(|stopped| stopped & mask != 0))
+    }
+
     fn remove_core_event_window(
         &self,
         window: XResourceId,
     ) -> Result<(), XServerFrontendRouteError> {
+        self.core_do_not_propagate
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .remove(&window);
         self.core_event_subscriptions
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?

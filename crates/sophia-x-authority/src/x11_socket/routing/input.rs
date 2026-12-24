@@ -554,6 +554,9 @@ impl XServerFrontendRouteRegistry {
         confined_by_pointer_grab: bool,
         grab_crossing: Option<crate::XPointerGrabCrossing>,
         source_window: Option<XResourceId>,
+        // Whose window tree the walk reads. `owner` is the first recipient,
+        // which a grab the press activated makes another client.
+        tree_owner: AuthorityClientId,
     ) -> Result<(), XServerFrontendRouteError> {
         const KEY_PRESS: u32 = 1 << 0;
         const KEY_RELEASE: u32 = 1 << 1;
@@ -601,16 +604,22 @@ impl XServerFrontendRouteRegistry {
         // window the owner's writer resolved for the last motion, so the
         // fan-out and the owner's delivery share one propagation (t220).
         let event_window = self
-            .source_under_surface(owner, source_window, surface_window)?
+            .source_under_surface(tree_owner, source_window, surface_window)?
             .unwrap_or_else(|| target_window.unwrap_or(surface_window));
         let mut propagated_to = None;
         let mut peers = Vec::new();
-        for window in self.window_ancestry(owner, event_window)? {
+        for window in self.window_ancestry(tree_owner, event_window)? {
             let subscribers = self.core_event_subscribers(window, mask)?;
             if !subscribers.is_empty() {
                 propagated_to = Some(window);
                 peers = subscribers.into_iter().filter(|peer| *peer != owner).collect();
                 break;
+            }
+            // Nobody selected it here and the window's mask says it goes no
+            // further. Motion carries crossings too and keeps each writer's
+            // own walk (t220).
+            if mask.count_ones() == 1 && self.core_do_not_propagate(window, mask)? {
+                return Ok(());
             }
         }
         let Some(propagated_to) = propagated_to else {
@@ -758,9 +767,8 @@ impl XServerFrontendRouteRegistry {
 #[cfg(unix)]
 impl XServerFrontendRouteRegistry {
     /// The window a button event propagates to, from the source window up
-    /// to the first any client selected it on; None when nobody did. The
-    /// selections are the registry's, so a table's do-not-propagate mask is
-    /// not seen here: that limit stays with each writer (t220).
+    /// to the first any client selected it on or whose do-not-propagate
+    /// mask stops it; None when neither is found (t220).
     /// The source window when it lies under the surface the event is for;
     /// None when it is stale (unmapped or destroyed under the pointer, or
     /// the last window of another surface), so the walk starts at the
@@ -791,7 +799,12 @@ impl XServerFrontendRouteRegistry {
             .source_under_surface(owner, Some(source_window), surface_window)?
             .unwrap_or(surface_window);
         for window in self.window_ancestry(owner, start)? {
-            if !self.core_event_subscribers(window, mask)?.is_empty() {
+            // A do-not-propagate mask with no selector on the window is a
+            // stop as well: nobody has a selection there or nearer, so no
+            // writer delivers.
+            if !self.core_event_subscribers(window, mask)?.is_empty()
+                || self.core_do_not_propagate(window, mask)?
+            {
                 return Ok(Some(window));
             }
         }

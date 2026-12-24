@@ -476,6 +476,11 @@ impl XServerFrontendRouteRegistry {
                     for window in ancestry.iter().rev() {
                         let subscribers = self.core_event_subscribers(*window, 1 << 2)?;
                         if subscribers.is_empty() {
+                            // The window's do-not-propagate mask ends the
+                            // search: the press is delivered to nobody.
+                            if self.core_do_not_propagate(*window, 1 << 2)? {
+                                break;
+                            }
                             continue;
                         }
                         let delivered_to = subscribers
@@ -741,6 +746,7 @@ impl XServerFrontendRouteRegistry {
             fan_out_confined,
             grab_crossing,
             source_window,
+            surface_route.client,
         ) {
             tracing::warn!("sophia_x11_input_route status=peer_fanout_failed reason={error:?} content=redacted");
         }
