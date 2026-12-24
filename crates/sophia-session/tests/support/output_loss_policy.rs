@@ -395,3 +395,232 @@ fn moving_or_replacing_an_output_only_cancels_its_own_geometry() {
         assert_eq!(phases(b), [Phase::Cancel]);
     }
 }
+
+/// The WM-policy road onto the common update (t031): an output that only
+/// moves keeps its generation and its window, so nothing but the scene
+/// generation can refuse the reply policy computed for the old position.
+#[test]
+fn a_policy_reply_in_flight_is_refused_after_its_output_only_moves() {
+    // The same reply with the bounds left alone is the positive control.
+    for moves in [true, false] {
+        reply_to_a_drag_in_flight(moves);
+    }
+}
+
+fn reply_to_a_drag_in_flight(moves: bool) {
+    let (mut fixture, mut layout, outputs @ [left, right]) = occupied_outputs();
+    let (worker, commands, events) = policy_transport_worker::worker_capture::capturing_worker();
+    let wm = &mut fixture.wm;
+    wm.public.as_mut().unwrap().worker = Some(worker);
+    let surface = queue_drag(wm, &layout, right.id, Phase::End);
+    assert!(wm.poll_request(&mut layout, left, true).unwrap().is_none());
+    let policy_transport_worker::PolicyTransportCommand::Cycle { request, .. } =
+        commands.try_recv().expect("the drag's Begin goes out")
+    else {
+        panic!("expected a policy cycle");
+    };
+    assert!(
+        matches!(request.cause, PolicyRequestCause::Interaction { phase: Phase::Begin, target, .. } if target == surface)
+    );
+    let before = wm.public.as_ref().unwrap().reducer.scene().clone();
+    let mut bounds = wm_output_bounds(&outputs);
+    if moves {
+        bounds[1].1.y += 20;
+    }
+    assert_eq!(
+        wm.update_output_work_areas_at(&layout, &outputs, &bounds, left)
+            .unwrap(),
+        if moves {
+            LiveWmRequestAdmission::Admitted
+        } else {
+            LiveWmRequestAdmission::Duplicate
+        }
+    );
+    let public = wm.public.as_ref().unwrap();
+    assert_eq!(public.output_generations[&right.id], 1);
+    // The update advances the scene itself, before any reply is received.
+    // The receive path would refresh it too, so only this line depends on
+    // the update doing so.
+    assert_eq!(
+        public.reducer.scene().generation > before.generation,
+        moves,
+        "scene generation right after the update"
+    );
+    // Policy answers the Begin it was sent, from the scene it was sent.
+    let placed = |s: &PolicySurfaceSnapshot| PolicySurfacePlacement {
+        surface: s.surface,
+        surface_generation: s.generation,
+        geometry: Rect {
+            x: s.geometry.x + 10,
+            ..s.geometry
+        },
+        requested_size: None,
+        crop: None,
+        transform: PolicyTransform::Identity,
+        presentation: s.current_state,
+    };
+    let reply = PolicyProjectionProposal {
+        transaction: TransactionId::from_raw(71),
+        connection_epoch: request.connection_epoch,
+        request_id: request.request_id,
+        base_generation: request.scene_generation,
+        active_output: before.active_output,
+        outputs: outputs
+            .iter()
+            .map(|output| PolicyOutputProjection {
+                output: output.id,
+                placements: before
+                    .surfaces
+                    .iter()
+                    .filter(|s| s.current_output == Some(output.id))
+                    .map(placed)
+                    .collect(),
+                focus: None,
+            })
+            .collect(),
+        presentation: None,
+        launch_contexts: vec![],
+        output_launch_contexts: vec![],
+        translation_groups: vec![],
+        tab_groups: vec![],
+        indicators: vec![],
+        output_statuses: vec![],
+    };
+    events
+        .send(policy_transport_worker::PolicyTransportEvent::Projection(
+            Box::new(reply),
+        ))
+        .unwrap();
+    let stale = wm.stale_responses;
+    let staged = wm.poll_request(&mut layout, left, true).unwrap();
+    if !moves {
+        // Nothing changed: the identical reply is current and stages.
+        assert_eq!(
+            wm.stale_responses, stale,
+            "an unchanged scene refused its reply"
+        );
+        assert!(staged.is_some(), "the reply did not stage");
+        return;
+    }
+    assert!(staged.is_none());
+    assert_eq!(wm.stale_responses, stale + 1);
+    let scene = wm.public.as_ref().unwrap().reducer.scene();
+    for (now, then) in scene.surfaces.iter().zip(&before.surfaces) {
+        assert_eq!(now.geometry, then.geometry, "{:?}", now.surface);
+    }
+    // What is left of the gesture ends it without geometry.
+    let queued = wm
+        .public
+        .as_ref()
+        .unwrap()
+        .queue
+        .iter()
+        .filter_map(|item| match item.cause {
+            PolicyRequestCause::Interaction { target, phase, .. } if target == surface => {
+                Some(phase)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(queued, [Phase::Cancel]);
+}
+
+/// What the policy rollback relies on when it discards this result (t031):
+/// an update the full queue refuses changes none of the WM's output facts,
+/// and the same update is admitted once there is room.
+#[test]
+fn a_refused_topology_update_keeps_the_old_outputs_until_a_retry_has_room() {
+    let (mut fixture, layout, outputs @ [left, right]) = occupied_outputs();
+    let wm = &mut fixture.wm;
+    let surface = wm
+        .public
+        .as_ref()
+        .unwrap()
+        .reducer
+        .scene()
+        .surfaces
+        .iter()
+        .find(|s| s.current_output == Some(left.id))
+        .unwrap()
+        .surface;
+    // Fill the queue through the ordinary admission, with gestures on the
+    // output that will not change, so the update's own filter keeps them.
+    let bounds = wm.public.as_ref().unwrap().output_bounds[&left.id];
+    let start = sophia_protocol::WmPointerPosition {
+        x: bounds.x + 20,
+        y: bounds.y + 20,
+    };
+    let mut filled = 0;
+    loop {
+        let phase = if filled % 2 == 0 {
+            Phase::Begin
+        } else {
+            Phase::End
+        };
+        let interaction = FloatingPointerPolicyInteraction {
+            surface,
+            mode: sophia_protocol::WmPointerGestureMode::Move,
+            phase,
+            start,
+            current: start,
+            geometry: Rect {
+                x: bounds.x + 10,
+                y: bounds.y + 10,
+                width: 80,
+                height: 80,
+            },
+        };
+        match wm
+            .enqueue_pointer_interaction(interaction, &layout)
+            .unwrap()
+        {
+            LiveWmRequestAdmission::Admitted => filled += 1,
+            LiveWmRequestAdmission::RejectedCapacity => break,
+            other => panic!("unexpected admission {other:?} after {filled}"),
+        }
+        assert!(filled < 4096, "the queue never filled");
+    }
+    let facts = |wm: &LiveWmSession| {
+        let public = wm.public.as_ref().unwrap();
+        (
+            public.outputs.clone(),
+            public.live_output_ids.clone(),
+            public.output_bounds.clone(),
+            public.work_areas.clone(),
+            public.output_generations.clone(),
+            public.active_output,
+            public.reducer.scene().clone(),
+            public.queue.len(),
+        )
+    };
+    let before = facts(wm);
+    assert_eq!(before.7, filled);
+    let mut moved = wm_output_bounds(&outputs);
+    moved[1].1.y += 20;
+    assert_eq!(
+        wm.update_output_work_areas_at(&layout, &outputs, &moved, left)
+            .unwrap(),
+        LiveWmRequestAdmission::RejectedCapacity
+    );
+    assert!(
+        facts(wm) == before,
+        "a refused update changed the WM's view"
+    );
+    // Room for one cause: the identical update now goes in whole.
+    wm.public.as_mut().unwrap().queue.pop_back();
+    assert_eq!(
+        wm.update_output_work_areas_at(&layout, &outputs, &moved, left)
+            .unwrap(),
+        LiveWmRequestAdmission::Admitted
+    );
+    let public = wm.public.as_ref().unwrap();
+    assert_eq!(public.output_bounds[&right.id], moved[1].1);
+    assert_eq!(public.output_bounds[&left.id], before.2[&left.id]);
+    assert!(public.outputs == before.0 && public.output_generations == before.4);
+    assert!(public.reducer.scene().generation > before.6.generation);
+    assert_eq!(public.queue.len(), filled);
+    assert_eq!(
+        public.queue.back().unwrap().cause,
+        PolicyRequestCause::SceneChanged
+    );
+}
