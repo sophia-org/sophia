@@ -864,6 +864,7 @@ fn three_role_inventory_is_frozen_before_the_first_budget_reservation() {
     assert!(!path.exists());
 }
 
+#[cfg(feature = "native-session")]
 #[path = "support/component_round_bytes.rs"]
 mod round_bytes;
 
