@@ -278,7 +278,8 @@ initial acceptance client.
 ## Steps after the decision
 
 1. Draft the file contract and link its record tables in the
-   [frontend design](../../sophia-9p-authority.md).
+   [frontend design](../../sophia-9p-authority.md). A
+   [first draft](../../native-application-files.md) is open for review.
 2. Establish the shell checks, prototype replacement and measure the
    content formats before choosing one. Record the workload, cost and
    custody result for each candidate.
@@ -298,9 +299,32 @@ initial acceptance client.
    satisfy the input tests? Cover a keymap change, focus transfer during
    repeat and cancellation during a drag.
 
+## Examined on 2026-12-24
+
+Read at `dea4c444b`. No build or run.
+
+- **Desktop trial frame records.** [`frames-v1`](../../sophia-desktop-files.md#frames)
+  is a reader of completed output, not a producer path. A 48-byte header
+  pins the newest image: topology, scene epoch, output, a serial, width,
+  height, stride and `XR24`. Pixels are read in pieces of at most 4096
+  bytes at offset `(serial << 32) | index`, and a different serial gives
+  `ESTALE`. It carries pixels through 9P, so it is no model for
+  application content. Its pinned read fits small, rarely read data and
+  the [draft contract](../../native-application-files.md#the-keymap)
+  reuses it for the keymap.
+- **Presentation outcomes in the X authority.** Session sends
+  `AuthorityPresentRetirementClock` samples: a clock source, UST in
+  microseconds, MSC and a `historical` flag
+  (`crates/sophia-protocol/src/authority/present_clock.rs`). The
+  authority routes them in
+  `x11_socket/routing/registry/present_clock_completion.rs` and reports
+  each retired presentation to its client as Present CompleteNotify
+  with a mode of copy, flip, skip or suboptimal copy, then IdleNotify
+  for the buffer. It answers with `AuthorityPresentCompleteRouteOutcome`.
+  The draft's Outcome and Released records carry the same two facts.
+
 ## Not examined
 
-The frame records of the desktop trial, the pixel ring's cost per frame for
-application-sized windows, and how the X authority reports presentation
-outcomes to its clients. Portability of the pixel ring is tracked by
+The pixel ring's cost per frame for application-sized windows. It needs
+builds and stays unmeasured. Portability of the pixel ring is tracked by
 t377 and t378.

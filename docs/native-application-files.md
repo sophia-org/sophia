@@ -1,0 +1,358 @@
+# Native application files, draft
+
+**Draft for review under t379. Nothing here is implemented or accepted.**
+This proposes the file boundary for ordinary application windows on the
+[9P application frontend](sophia-9p-authority.md). It covers the scope
+approved on 2026-12-23: top-level windows with content, resize, focus
+and close, Session-assigned identities, and raw key codes with a stated
+keymap. The [design plan](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md)
+holds the reasoning and the measurements still owed. Every number, name
+and layout below can change before acceptance.
+
+Each choice that is still open is marked **Open** where it occurs and
+collected under [Unresolved choices](#unresolved-choices). The
+[input proposal](#input-proposal-pending-decision) gives options and a
+recommendation for the input questions.
+
+## Connection and discovery
+
+Session supplies or admits one authenticated
+[9P2000.L stream](sophia-9p-profile.md) per application.
+`ApplicationExport` binds the connection to its admission. No attach
+argument selects a principal, namespace or right. The first attach fixes
+them for the connection. No new 9P operation is needed.
+
+**Open:** whether attach must present an authentication conversation, as
+shell revision 10 requires for its pixel ring.
+
+The root holds these nodes. The application can never create one.
+
+| Node | Access | Purpose |
+| --- | --- | --- |
+| `app-v1` | Read/write, one open | Window requests and their answers |
+| `keymap` | Read | The keymap that interprets key codes |
+| `windows/` | Directory | One directory per live window of this application |
+| `windows/<name>/events` | Read/write, one open | Configuration, focus, input and close for that window |
+| `windows/<name>/frames` | Read/write, one open | Content offers and their outcomes |
+
+A window name is 16 lowercase hexadecimal digits, never all zeroes, as
+in the [driver trial](sophia-driver-files.md). Treat it as opaque. It
+carries no surface identity, XID, process ID or title. A name is never
+reused. `Treaddir` on `windows/` lists only this application's live
+windows. An unknown name answers `ENOENT`. A second open of any file
+while the first is held answers `EBUSY`.
+
+**Open:** version negotiation. The trials fix a version in the file
+name. The shell negotiates a revision and capability bits. This draft
+uses the file name and reserves the header flags.
+
+## Records
+
+Integers are unsigned little endian unless stated. A write carries
+exactly one whole record at offset zero. A read returns one whole
+record or waits, and the application may flush it. Reserved fields and
+unassigned bits are zero. A record of another length, with an unknown
+kind, a nonzero reserved field or a kind the writer may not send answers
+`EINVAL` and changes nothing.
+
+Every record starts with the same 16 bytes.
+
+| Offset | Width | Field |
+| ---: | ---: | --- |
+| 0 | 4 | ASCII `SAW1` |
+| 4 | 2 | Kind |
+| 6 | 2 | Flags |
+| 8 | 8 | Serial |
+
+Session issues nonzero serials that increase within one file and never
+wrap. A record the application writes carries the serial this document
+names for it.
+
+## Creating and retiring a window
+
+`app-v1` records are 48 bytes: the header, then 32 bytes of body.
+
+| Kind | Name | Direction | Serial | Body |
+| ---: | --- | --- | --- | --- |
+| 1 | Create | Application writes | Application's request number, nonzero and increasing | `u32` preferred width, `u32` preferred height in logical pixels. Zero means no preference |
+| 2 | Created | Application reads | Session serial | `u64` request number, then the 16-byte window name |
+| 3 | Refused | Application reads | Session serial | `u64` request number, `u32` cause |
+| 4 | Retire | Application writes | Zero | The 16-byte window name |
+| 5 | Retired | Application reads | Session serial | The 16-byte window name, `u32` cause |
+
+The application writes Create. Session allocates the surface identity
+and answers Created with the new name, or Refused. Refusal causes are
+1 window limit, 2 budget, 3 not permitted. The size is a preference.
+The first Configure on the window's `events` file states the real size.
+A window is not shown before its first accepted frame.
+
+Retire asks Session to remove a window. Session also retires a window on
+its own, for example on revocation. In both cases Session sends Retired
+once. Causes are 1 requested, 2 closed by policy, 3 revoked, 4 budget.
+Retirement makes the window's fids stale: later operations answer
+`ESTALE`. Work already queued, copied or submitted keeps its resources
+until its consumers retire, as the
+[frontend design](sophia-9p-authority.md#admission-input-and-lifetime)
+requires.
+
+At most one Create is outstanding. A second answers `EAGAIN`.
+
+**Open:** the window limit per application and whether Create should
+carry a title or class. Metadata is outside this draft.
+
+## Window events
+
+`events` records are 48 bytes.
+
+| Offset | Width | Field |
+| ---: | ---: | --- |
+| 0 | 16 | Header |
+| 16 | 8 | Lease |
+| 24 | 8 | Time in microseconds on the monotonic clock. Zero in application records |
+| 32 | 16 | Body |
+
+| Kind | Name | Direction | Lease | Body |
+| ---: | --- | --- | --- | --- |
+| 1 | Configure | Read | Zero | `u32` width, `u32` height in logical pixels, `u32` scale in 120ths, `u32` zero |
+| 2 | Focus | Read | New keyboard lease | `u32` keymap generation, then zero |
+| 3 | Unfocus | Read | The lease that ends | `u32` cause |
+| 4 | Input | Read | Keyboard or pointer lease | The 16-byte input body below |
+| 5 | Cancel | Read | The lease it applies to | `u32` scope: 1 keys, 2 pointer. `u32` cause |
+| 6 | CloseRequested | Read | Zero | Empty |
+| 7 | End | Read | Zero | `u32` cause. No reply |
+| 8 | Ack | Write | Zero | Empty. Serial of the record read |
+
+The application acknowledges every record it reads except End. Until
+then a repeated read returns the same record. At most one record is
+outstanding, as in the [surface](native-surface-files.md#sequence) and
+[text](native-text-files.md#routing-and-retirement) trials. An Ack when
+nothing is outstanding, or with another serial, answers `EINVAL`.
+
+**Open:** one acknowledgement per event is the starting rule only. Its
+cost per frame and under a stalled reader is unmeasured. See the
+[input proposal](#input-proposal-pending-decision).
+
+### Configure and resize
+
+Configure states the size the window must draw at. Its serial names
+that configuration. The application answers with a frame whose offer
+carries the same serial. Session may send a newer Configure before the
+old one is satisfied. Only the newest needs a frame. Session never
+skips presenting an acknowledged resize in favour of a newer offer at
+the old size.
+
+**Open:** whether the application can ask for a size after creation.
+This draft has no such record.
+
+### Focus
+
+Focus starts a keyboard lease and names the keymap generation that
+interprets every key under it. A lease is never reused. Unfocus ends
+it. A new keymap means Cancel for held keys, Unfocus, then a new Focus
+with a new lease. A key never arrives outside a lease.
+
+**Open:** how the application learns modifier and lock state at Focus.
+
+### Input body
+
+The body is the request record of the
+[driver trial](sophia-driver-files.md#request), which the frontend
+design names as the shared layout. Kinds 1 to 3 are identical to it.
+Kinds 4 to 6 are proposed here and a driver cannot write them.
+
+| Offset | Width | Field |
+| ---: | ---: | --- |
+| 0 | 2 | Length, 16 |
+| 2 | 1 | Kind: 1 key, 2 button, 3 motion, 4 scroll, 5 enter, 6 leave |
+| 3 | 1 | 1 press, 0 release. Zero for other kinds |
+| 4 | 4 | evdev code. Key 1–767, button 272–276, otherwise zero |
+| 8 | 4 | Signed x in window-local logical pixels. For scroll, the horizontal amount in 120ths of a step |
+| 12 | 4 | Signed y in the same units, increasing downward. For scroll, the vertical amount |
+
+Header flag bit 0 marks a key repeat. Enter starts a pointer lease and
+gives the first position. Leave ends it. Buttons, motion and scroll
+carry that lease. A drag keeps its lease and its window until release
+or Cancel, and its positions may lie outside the window. Nothing in a
+record says whether an event was injected.
+
+### Close and end
+
+CloseRequested asks the application to close. It may write Retire on
+`app-v1`, or keep the window, for example to ask about unsaved work.
+End tells the application the window is gone. Causes match Retired.
+After End a read returns no bytes.
+
+## Frames
+
+**Open:** the pixel format and how pixels reach Session. The plan
+compares a pixel ring, sealed buffers and DMA-BUF and awaits
+measurement at application sizes. The records below are the part that
+does not depend on that choice. The 16-byte source field stands for
+whatever names the pixels: a ring slot, a sealed buffer or a registered
+GPU buffer. Its layout comes with the format.
+
+`frames` records are 80 bytes: the header, then 64 bytes of body.
+
+| Kind | Name | Direction | Serial | Body |
+| ---: | --- | --- | --- | --- |
+| 1 | Offer | Write | Frame number, nonzero and increasing | `u64` Configure serial it satisfies, `u32` width, `u32` height in buffer pixels, four `u32` for the damage rectangle x, y, width, height, 16-byte source |
+| 2 | Outcome | Read | Session serial | `u64` frame number, `u32` result, `u32` cause, `u64` time in microseconds, `u64` refresh count |
+| 3 | Released | Read | Session serial | 16-byte source |
+
+Each admitted Offer gets exactly one Outcome. Results are 1 presented,
+2 superseded by a later offer, 3 refused. For presented, the time and
+refresh count are those of the retired presentation. A full `Rwrite`
+means the offer was admitted into Session's order. It does not mean it
+was shown.
+
+Released says Session no longer reads a source. The application reuses
+a source only after its Released. The Outcome for an offer comes before
+the Released of its source, as the
+[plan](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#when-the-producer-outruns-the-display)
+requires.
+
+Damage is relative to the last accepted frame of the same size. The
+first frame after a Configure covers the whole window. Session refuses
+an offer whose size differs from its Configure, whose damage leaves the
+window, or whose Configure serial is unknown or older than one already
+satisfied.
+
+Session bounds unread Outcome and Released records per window. An
+Offer that would exceed the bound answers `EAGAIN` and admits nothing.
+No acknowledgement is written for these records.
+
+**Open:** pacing. The shell uses a frame permit of at most 250 ms. The
+plan proposes testing supersession of unread offers instead. This draft
+states the outcome of both and requires neither.
+
+## The keymap
+
+`keymap` follows the pinned read of the
+[desktop trial's frames](sophia-desktop-files.md#frames). Read exactly
+16 bytes at offset zero to pin the current keymap.
+
+| Offset | Width | Field |
+| ---: | ---: | --- |
+| 0 | 4 | Nonzero generation |
+| 4 | 4 | Format |
+| 8 | 4 | Length in bytes |
+| 12 | 4 | Zero |
+
+Read the bytes with offset `(generation << 32) | index`. A different
+generation answers `ESTALE`. Session publishes a generation before the
+first Focus that names it.
+
+**Open:** the format. See the proposal below.
+
+## Loss and reconnection
+
+Revocation makes every fid stale and ends the connection's rights.
+Disconnect retires every window of the connection. A reconnect is a new
+admission: it sees no old window, lease, frame or keymap pin, and no
+held input is replayed. A stale name answers `ENOENT` on a new
+connection.
+
+| Errno | Meaning |
+| --- | --- |
+| `EINVAL` | Malformed or out-of-order record. Nothing changed |
+| `EACCES` | The admission does not permit the operation |
+| `EBUSY` | The file is already open |
+| `EAGAIN` | A bound is reached. Nothing was admitted |
+| `ESTALE` | The window, lease or pin has ended |
+| `ENOENT` | No such name in this application's view |
+
+## How the records reach Engine
+
+Only `sophia_protocol::authority` records cross to Session and Engine.
+This table is the intended mapping, read from the records at
+`dea4c444b`. It is not implemented.
+
+| File record | Authority record |
+| --- | --- |
+| Create, Retire | Session allocates or removes a `SurfaceId`. Removal appears in `removed_surfaces` of `AuthorityObservedTransactionBatch` |
+| Offer | One observed transaction batch. With CPU pixels, `cpu_buffer_updates` and a `software_present_submissions` entry. **Open:** an accepted-buffer reference instead of owned bytes |
+| Configure | `AuthorityControlCommand::ConfigureSurface` |
+| Focus, Unfocus | `FocusSurface`, `ClearFocus` |
+| CloseRequested | `CloseSurface` |
+| Input | `AuthorityRoutedInput` with `InputEventKind::Key`, `PointerButton`, `PointerMotion` or `PointerAxis`. Mode `Repeat` sets the repeat flag |
+| Ack of Input | `AuthorityClientInputDelivery` with outcome `Flushed` |
+| Outcome | `AuthorityPresentRetirementClock` supplies time and refresh count |
+
+`AuthorityRoutedInputMode::StateOnly` and `PointerCursorContext` have no
+file record here.
+
+## Outside version 1
+
+Child windows, popups, cursor images, clipboard, drag between
+applications, menus, status items, maximize, minimize, fullscreen and
+text composition. The [text trial](native-text-files.md) remains the
+reference for composition.
+
+## Unresolved choices
+
+1. Pixel format and source reference. Awaits measurement.
+2. Whether the frontend carries owned bytes or an accepted-buffer
+   reference, and how the image channel authenticates the application
+   grant.
+3. Pacing: permit, supersession or both.
+4. Keymap format, and modifier state at Focus.
+5. Acknowledgement rule and queue bounds for events.
+6. Authentication at attach and version negotiation.
+7. Window limit, application-requested size, title and class.
+8. Every record size and kind number above.
+
+## Input proposal, pending decision
+
+These answer open decision 3 of the plan. None is decided.
+
+### Keymap format
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. XKB keymap text, as libxkbcommon compiles it | Engine already links xkbcommon. Complete: levels, groups, locks. Applications on Linux and FreeBSD can load it with the same library | Tens of kilobytes. A client without libxkbcommon needs a parser |
+| B. Rules, model, layout, variant and options by name | A few bytes | The client must hold the same XKB data files, so it can still guess wrongly |
+| C. A Sophia table from key code and level to keysym | Small, no library, the same on every host | A new format. Loses groups, latches and compose unless it grows |
+
+**Recommendation: A**, carried by the format field so C can be added
+later for hosts without the library. B fails the approved rule that an
+application never guesses the layout.
+
+### Modifier state at Focus
+
+Send the held keys as ordinary press records right after Focus, marked
+with a second flag bit as "already held". Then the application derives
+modifiers from the keymap like any other key, and lock state needs one
+`u32` in the Focus body. The alternative is a separate modifiers record
+on every change, which duplicates what the keymap already determines.
+
+### Three required cases
+
+| Case | Proposed sequence |
+| --- | --- |
+| Keymap change while keys are held | Cancel (keys) on the old lease, Unfocus, publish the new generation, Focus with a new lease. No release is sent for cancelled keys. Still-held keys follow as "already held" presses under the new map |
+| Focus moves during a repeat | Engine stops the repeat. The old window gets Cancel then Unfocus, and both are acknowledged or time out before the new window gets Focus. The old window never sees the physical release. The new window sees it only if it also saw the press |
+| Cancellation during a drag | Cancel (pointer) on the pointer lease, with the cause. No button release follows. The lease ends, and a later Enter starts a new one |
+
+The application treats Cancel as "forget what was held, do not act on
+it". This matches the text trial, where End means release every held
+key locally.
+
+### Acknowledgement and bounds
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. One outstanding record, acknowledged before the next | Matches both trials. Simple ordering proof | One round trip per event. Motion at 1,000 Hz is the worst case |
+| B. As A, but consecutive unread motions for one lease collapse into the newest | Bounded cost under fast pointers. Engine's `RoutedInputCoalescer` already does this per target surface | A motion already read is never replaced, so the stalled-reader case still needs a deadline |
+| C. Several records per read with one cumulative Ack | Fewest round trips | Larger parser and a new partial-delivery case |
+
+**Recommendation: B**, with these bounds as starting values to measure:
+16 pending records per window, as the text trial uses per seat, and a
+2 second deadline per record on the monotonic clock. When the deadline
+passes or the queue is full, Session cancels held input for that
+window, clears its own producer state and stops routing to it until
+the application reads again. A stall never delays another window, the
+shell or the lock.
+
+Not measured: the CPU cost per frame and the input latency of any
+option. The plan requires both under normal load and a stalled reader
+before a choice.

@@ -718,5 +718,7 @@ codes with a stated keymap. The
 [application design](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#4-input-encoding)
 proposes pointer, focus, repeat and cancellation rules. Child windows,
 cursor images, clipboard, drag and drop and menus follow later.
-The first pixel format awaits measurement. The exact records and
-required 9P operations still need specification.
+The first pixel format awaits measurement. A
+[draft file contract](native-application-files.md) proposes the records
+and uses the existing 9P operations. It is unreviewed and leaves its
+open choices marked.
