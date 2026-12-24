@@ -169,12 +169,16 @@ stays at 32 in aggregate. No limit changed here. Connected components are visite
 in a fixed order. Only the handshake rotates its first visit, as the December
 decision says.
 
-**The 64 KiB checks found no breach.** Three quantities differ:
+**The bytes read in each round were not measured.** No counter exists for them.
+From reading the code, each server turn stops reading at the negotiated message
+size, at most 65,536 bytes. The test sees only answers, which gives three
+different quantities:
 
-- Bytes read: over 64 rounds with one socket kept full, the framed requests
-  answered never exceeded 65,536 bytes for each round so far.
-- Framed request bytes: one round answered 65,628. It finished a write whose
-  first bytes an earlier round had read.
+- Bytes read: answers are a lower bound. Over 64 rounds with one socket kept
+  full, the framed requests answered never exceeded 65,536 bytes for each round
+  so far. Slack from earlier rounds could hide one round that read too much.
+- Framed request bytes: one round answered 65,628. That alone is no breach,
+  because an earlier round may have read part of a request.
 - Payload work: that same round carried four writes of 16,384 bytes, exactly
   65,536. The other 92 bytes are 9P headers.
 
@@ -189,10 +193,11 @@ New tests cover what the December 20 audit left open:
   update while the busy one waits for its flip.
 - [Mixed backlog](../../../crates/sophia-session/tests/support/component_reconnect/round_budget.rs):
   a later component is served in the same visit as the panel's backlog, and
-  each queued record settles once. The test does not assert the total of 40.
+  each queued record settles once, matched by identity. The test does not assert
+  the total of 40.
 - [Bytes per round](../../../crates/sophia-session/tests/support/component_round_bytes.rs):
   the launcher's request is answered in every round while the panel's socket is
-  full.
+  full. It does not prove a limit on the bytes read in one round.
 - [Protected loss](../../../crates/sophia-session/tests/support/authenticated_component_custody.rs):
   a bar and launcher run in separate protection domains. With the launcher
   frozen, then killed, the bar keeps its process and connection and uploads
@@ -202,8 +207,8 @@ New tests cover what the December 20 audit left open:
 Each test failed under a matching fault: an extra submission on the idle output,
 a skipped role visit, a skipped input turn and a frozen bar. The
 [component script](../../../tools/check_native_components.sh) now runs all four.
-The tests are commit `7f499e0ba`. The assertion that fails at 40 records is
-`panel-over-32.patch`, which applies to that commit, in
+The tests are commits `7f499e0ba` and `25da6d088`. The assertion that fails at
+40 records is `panel-over-32.patch`, which applies to `25da6d088`, in
 `~/.local/state/t331/t107-round-2avSwWyR/`.
 
 The [t107 exit](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t107)
