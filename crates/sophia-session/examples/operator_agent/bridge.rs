@@ -203,7 +203,12 @@ fn command(
         return serde_json::to_vec(&names).ok();
     };
     let (_, outcome, _) = client.invoke(catalog.commands.get(index)?.clone()).ok()?;
-    (outcome == ControlOutcome::Committed).then(|| b"committed".to_vec())
+    match outcome {
+        ControlOutcome::Indeterminate | ControlOutcome::Completed | ControlOutcome::Unchanged => {
+            None
+        }
+        _ => Some(outcome.name().as_bytes().to_vec()),
+    }
 }
 
 fn execute(
@@ -220,6 +225,7 @@ fn execute(
                 return None;
             }
             command(&mut client, grant, (mode == "invoke").then_some(0))
+                .filter(|reply| mode != "invoke" || reply == b"committed")
         }
         "inspect" => encode_inspection_snapshot(
             &watch::View::open(stream, generation)?.snapshot(watch::deadline())?,
@@ -306,12 +312,11 @@ pub(super) fn session(
                 let before = view
                     .inspect(&mut witness, watch::deadline())
                     .ok_or_else(invalid)?;
-                let committed =
+                let mut reply =
                     command(&mut client, grant, Some(usize::from(op - 3))).ok_or_else(invalid)?;
                 // The command reply can precede publication of the new focus.
                 let end = watch::deadline();
-                let mut reply = committed;
-                while Instant::now() < end {
+                while reply == b"committed" && Instant::now() < end {
                     match view.wait(&mut witness, end).ok_or_else(invalid)? {
                         watch::Update::Changed(after) => {
                             if switched_focus(&before.snapshot, &after.snapshot) {

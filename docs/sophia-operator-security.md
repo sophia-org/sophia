@@ -396,7 +396,7 @@ signing a fresh challenge. The simulated console checks the same
 Session, key and scope, approves the admission and confirms a fresh
 indicator. Only then does the client report `op=renew` and the new
 grant number. A read-only grant remains read-only. Renewal and stop
-do not count as requests. A refusal, lease expiry or disconnect ends
+do not count as requests. A refused grant, lease expiry or disconnect ends
 the run. Never retry an unconfirmed write automatically.
 
 After `inspect`, send `{"op":"wait"}` to wait up to 500 ms for a
@@ -431,6 +431,12 @@ means it did not see one in that interval. The final `stop` reply
 includes the independent X11 focus history and request count. Require
 `stopped=true` and exit status zero. An error after a commit cannot
 undo the action.
+
+In a WM session, a definitive refusal returns `committed=false` and the
+admin `outcome` name. It omits `focus_changed`. The caller can inspect
+again within the same grant. A missing or indeterminate result ends
+the session. Never replay the request automatically. A single invocation
+outside a session still requires a commit.
 
 ### Launch, proof and return channel
 

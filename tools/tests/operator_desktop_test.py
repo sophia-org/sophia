@@ -244,6 +244,29 @@ class AgentRequest(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.verified("operator_trial status=failed", list("ABA"))
 
+    def test_session_can_inspect_after_a_known_refusal_without_replaying(self):
+        data = b'{"op":"invoke","command":"move"}\n{"op":"inspect"}\n{"op":"stop"}\n'
+        known = (b"rejected", b"stale", b"denied", b"unavailable", b"overloaded", b"timed-out")
+        for outcome in (*known, b"indeterminate", b"completed", b"unchanged", b"unexpected"):
+            session = Session({"commands", "inspect", "invoke"}, {"move"})
+            session.key = "test"
+            session.output = io.StringIO()
+            replies = io.BytesIO(b"".join(len(r).to_bytes(4, "little") + r for r in (outcome, b'{}')))
+            caller, peer = socket.socketpair()
+            with self.subTest(outcome=outcome), caller, peer, patch("sys.stdin", io.TextIOWrapper(io.BytesIO(data))):
+                if outcome in known:
+                    session.interact(caller, replies)
+                    result, snapshot = map(json.loads, session.output.getvalue().splitlines())
+                    self.assertEqual(result["outcome"], outcome.decode())
+                    self.assertIs(result["committed"], False)
+                    self.assertNotIn("focus_changed", result)
+                    self.assertEqual(snapshot["op"], "inspect")
+                else:
+                    with self.assertRaises(ValueError):
+                        session.interact(caller, replies)
+                caller.close()
+                self.assertEqual(peer.recv(8), bytes([3, 2, 0] if outcome in known else [3]))
+
     def test_wait_needs_an_inspection_in_this_grant_and_never_invokes(self):
         session = Session({"commands", "inspect"}, {"move"}, 2)
         session.key = "test"

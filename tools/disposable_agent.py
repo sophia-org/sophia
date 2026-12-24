@@ -411,8 +411,12 @@ class Session(Request):
                 console.sendall(bytes([op]))
                 request.receive(replies)
                 if request.mode == "invoke":
-                    require(request.data in (b"committed", b"switched"))
-                    result.update(committed=True, focus_changed=request.data == b"switched")
+                    if request.data in (b"committed", b"switched"):
+                        result.update(committed=True, focus_changed=request.data == b"switched")
+                    else:
+                        require(request.data in (b"rejected", b"stale", b"denied",
+                                                 b"unavailable", b"overloaded", b"timed-out"))
+                        result.update(committed=False, outcome=request.data.decode("ascii"))
                 elif request.mode == "inspect":
                     result.update(snapshot=json.loads(request.data))
                     inspected = True
