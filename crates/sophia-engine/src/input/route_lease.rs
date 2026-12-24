@@ -622,6 +622,15 @@ impl ApplicationRouteLeaseState {
         ApplicationRouteLeaseBindingTimeout::Expired(lease)
     }
 
+    /// The initiating button's release was routed: the lease now waits only
+    /// for the authority to report it released, and owes its client no
+    /// further button release (t390).
+    pub fn boundary_released(&mut self, seat: SeatId) {
+        if let Some(lease) = self.leases.get_mut(&seat) {
+            lease.initiating_button = None;
+        }
+    }
+
     pub fn request_release(
         &mut self,
         seat: SeatId,

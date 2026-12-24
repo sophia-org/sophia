@@ -62,6 +62,83 @@ pub(super) fn release_departed_device(
     Ok(DeviceRemoval { device, released })
 }
 
+/// A pointer device left with the button that began the seat's lease still
+/// down (t390). The client that took the press is owed its ButtonRelease, as
+/// a departed keyboard's client is owed its key releases: an ordinary release
+/// inside the lease, to the lease's own target, at the pointer's last
+/// position. It is not a cancel; over the pressed control it completes a click.
+///
+/// Only the device that pressed, and only once: `boundary_released` ends the
+/// debt, as the physical release does when it arrives first.
+// shortcut: only the lease's initiating button is released, not another button the device also held; track held buttons per device if that shows up.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn release_departed_pointer_button(
+    device: DeviceId,
+    seat: SeatId,
+    serial: u64,
+    leases: Option<&mut ApplicationRouteLeaseState>,
+    position: Option<sophia_protocol::Point>,
+    input_layers: &[LayerSnapshot],
+    input_sender: &impl RoutedInputIngress,
+    ingress_saturation: &mut RoutedInputIngressSaturation,
+    next_input_delivery: &mut u64,
+    time_msec: u64,
+    deliveries: &mut Vec<AuthorityInputDeliveryId>,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let Some(state) = leases else {
+        return Ok(false);
+    };
+    let Some(lease) = state.lease(seat) else {
+        return Ok(false);
+    };
+    let (Some(button), Some(global)) = (lease.initiating_button, position) else {
+        return Ok(false);
+    };
+    if lease.initiating_device != Some(device) {
+        return Ok(false);
+    }
+    let event = sophia_protocol::InputEventPacket {
+        serial,
+        seat,
+        device,
+        time_msec,
+        kind: sophia_protocol::InputEventKind::PointerButton {
+            button,
+            pressed: false,
+        },
+        global_position: Some(global),
+        target_surface: None,
+        local_position: None,
+    };
+    let route =
+        sophia_engine::route_scene_surface_for_input(&event, input_layers, lease.target_surface);
+    let Ok(request) = sophia_engine::routed_input_request_from_physical_event(&event, &route)
+    else {
+        return Ok(false);
+    };
+    let delivery = AuthorityInputDeliveryId::from_raw(*next_input_delivery);
+    *next_input_delivery = next_input_delivery
+        .checked_add(1)
+        .ok_or("live-session input delivery ID exhausted")?;
+    if !route_bounded_input(
+        input_sender,
+        AuthorityRoutedInput {
+            request,
+            route_lease: Some(lease.identity),
+            delivery: Some(delivery),
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
+        },
+        sophia_protocol::CapacityClass::Ordered,
+        ingress_saturation,
+    )? {
+        return Ok(false);
+    }
+    state.boundary_released(seat);
+    deliveries.push(delivery);
+    Ok(true)
+}
+
 /// Says what the pass did to the seat's devices, once per fact: every
 /// arrival with what it can do, every departure with what it released, and
 /// the first key from each device. Only opaque identities appear here.

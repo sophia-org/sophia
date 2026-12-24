@@ -239,6 +239,21 @@ fn route_input_events_with_launcher(
                     router.cancel_seat_chords(event.seat);
                 }
                 take_shortcut_outputs(shortcuts.as_deref_mut(), &mut report);
+                if release_departed_pointer_button(
+                    event.device,
+                    event.seat,
+                    event.serial,
+                    application_route_leases.as_deref_mut(),
+                    pointer.position(),
+                    input_layers,
+                    input_sender,
+                    &mut report.ingress_saturation,
+                    next_input_delivery,
+                    now_msec,
+                    &mut report.device_release_deliveries,
+                )? {
+                    report.pointer_buttons_routed = report.pointer_buttons_routed.saturating_add(1);
+                }
                 let removal = release_departed_device(
                     event.device,
                     client_keys,

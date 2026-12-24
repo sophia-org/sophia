@@ -200,6 +200,15 @@ fn application_route_lease_for_request(
                 if lease.initiating_button == Some(button)
                     && lease.initiating_device == Some(request.device)
         );
+        // The physical release came; nothing is owed if its device now leaves.
+        if is_initiating_boundary
+            && matches!(
+                request.kind,
+                sophia_protocol::InputEventKind::PointerButton { pressed: false, .. }
+            )
+        {
+            state.boundary_released(request.seat);
+        }
         return Ok(is_initiating_boundary.then_some(lease.identity));
     }
     let sophia_protocol::InputEventKind::PointerButton {

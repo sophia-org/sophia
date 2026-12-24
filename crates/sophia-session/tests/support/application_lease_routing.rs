@@ -752,6 +752,183 @@ fn a_bound_grab_routes_physical_motion_and_release_after_a_scene_change() {
     );
 }
 
+/// Routes `events` for a seat whose lease `state` holds, on a scene with the
+/// leased surface at the origin, and returns what reached the authority.
+fn route_with_lease(
+    events: Vec<InputEventPacket>,
+    state: &mut ApplicationRouteLeaseState,
+    pointer: &mut SessionPointerPlacement,
+    next_delivery: &mut u64,
+) -> Vec<AuthorityRoutedInput> {
+    let mut layout = PersistentLiveLayout::default();
+    let target = SurfaceId::new(201, 1);
+    let layer = add_surface(&mut layout, target, admission(1, 4), 0);
+    layout.presentation_roles.insert(
+        target,
+        sophia_protocol::SurfacePresentationRole::PolicyManaged,
+    );
+    let scene = projection(vec![layer]);
+    let (sender, receiver) = sync_channel(8);
+    let (release_sender, _release_receiver) = sync_channel(8);
+    let (mut repeat, keymap) = super::test_key_repeat_parts();
+    route_input_events_with_launcher(
+        events,
+        &InputFocusState::new(),
+        &[],
+        &scene.layers,
+        &layout.presentation_roles,
+        &layout.client_routes,
+        &sender,
+        &mut FrontendKeyMapper::new(),
+        &mut repeat,
+        &keymap,
+        &mut SessionClientKeyState::default(),
+        &mut EmergencyChordState::awaiting_arm(),
+        &mut VirtualTerminalChordState::default(),
+        &mut PhysicalKeyboardCoverage::default(),
+        None,
+        pointer,
+        true,
+        false,
+        false,
+        PhysicalInputRoutingMode::Full,
+        next_delivery,
+        10,
+        None,
+        None,
+        None,
+        Some(target),
+        None,
+        Some(state),
+        None,
+        None,
+        None,
+        Some(&release_sender),
+        Some(scene.output),
+        scene.epoch,
+        None,
+        None,
+        None,
+        None,
+        None,
+        &mut sophia_engine::RoutedInputCoalescer::new(),
+        true,
+        &mut None,
+        std::time::Duration::ZERO,
+        None,
+    )
+    .unwrap();
+    receiver.try_iter().collect()
+}
+
+/// A mouse unplugged with its button down: the client that took the press
+/// is sent the release it is owed, once, inside the lease, on the lease's
+/// own surface at the pointer's last position (t390). Another device
+/// leaving owes nothing, and neither does a device whose button already
+/// came up.
+#[test]
+fn a_departed_pointer_releases_the_button_its_lease_still_holds() {
+    let target = SurfaceId::new(201, 1);
+    let own = admission(1, 4);
+    let presser = sophia_protocol::DeviceId::from_raw(1);
+    let removed = |serial, device| InputEventPacket {
+        device,
+        global_position: None,
+        ..event(serial, InputEventKind::DeviceRemoved, 0.0)
+    };
+    let held_press = |state: &mut ApplicationRouteLeaseState| {
+        let lease = state
+            .begin_provisional(ApplicationRouteLeaseCandidate {
+                seat: SeatId::from_raw(1),
+                origin: sophia_engine::ApplicationRouteLeaseOrigin::PointerBoundary,
+                target_surface: target,
+                admission: own.client_id,
+                scope: ApplicationRouteScope {
+                    profile: own.namespace.profile,
+                    authority: own.namespace.id,
+                },
+                authority_session_epoch: 1,
+                binding: ApplicationRouteLeaseBinding::Bound {
+                    output: OutputId::from_raw(1),
+                    revision: 1,
+                },
+                initiating_device: Some(presser),
+                initiating_button: Some(272),
+            })
+            .unwrap();
+        state
+            .confirm(lease.identity, target, own.client_id, 1)
+            .unwrap()
+    };
+    let release = InputEventKind::PointerButton {
+        button: 272,
+        pressed: false,
+    };
+    let mut pointer = SessionPointerPlacement::default();
+    let at = pointer.center_on_primary_output(Size {
+        width: 100,
+        height: 100,
+    });
+    let mut next_delivery = 1;
+
+    let mut state = ApplicationRouteLeaseState::default();
+    let lease = held_press(&mut state);
+    let other = sophia_protocol::DeviceId::from_raw(2);
+    assert!(
+        route_with_lease(
+            vec![removed(1, other)],
+            &mut state,
+            &mut pointer,
+            &mut next_delivery
+        )
+        .is_empty(),
+        "a device that did not press owes no release"
+    );
+    let sent = route_with_lease(
+        vec![removed(2, presser)],
+        &mut state,
+        &mut pointer,
+        &mut next_delivery,
+    );
+    assert_eq!(sent.len(), 1, "exactly the owed release");
+    assert_eq!(sent[0].request.kind, release);
+    assert_eq!(sent[0].request.device, presser);
+    assert_eq!(sent[0].request.target_surface, target, "never retargeted");
+    assert_eq!(sent[0].request.global_position, at);
+    assert_eq!(
+        sent[0].route_lease,
+        Some(lease.identity),
+        "inside the lease"
+    );
+    assert!(
+        route_with_lease(
+            vec![removed(3, presser)],
+            &mut state,
+            &mut pointer,
+            &mut next_delivery
+        )
+        .is_empty(),
+        "the debt is paid once"
+    );
+
+    // The button came up before the device left: its own release, no second.
+    let mut state = ApplicationRouteLeaseState::default();
+    held_press(&mut state);
+    let sent = route_with_lease(
+        vec![event(4, release, 50.0), removed(5, presser)],
+        &mut state,
+        &mut pointer,
+        &mut next_delivery,
+    );
+    assert_eq!(
+        sent.iter()
+            .filter(|input| input.request.kind == release)
+            .count(),
+        1,
+        "a physical release is not followed by a synthetic one"
+    );
+}
+
 #[test]
 fn client_ungrab_joins_an_engine_release_without_extending_it() {
     let mut fixture = GrabFixture::new();
