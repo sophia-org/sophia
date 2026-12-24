@@ -273,20 +273,22 @@ fn route_input_events_with_launcher(
     // composition, motion is never held longer than the frame it belongs to.
     let motion_waited_a_frame = motion_held_since
         .is_some_and(|since| since.elapsed() >= frame_interval);
-    if (repaint_due || motion_waited_a_frame)
-        && let Some(flush) = routed_input_coalescer.flush_frame()
-    {
+    if repaint_due || motion_waited_a_frame {
+        // Cleared whether or not anything was buffered: the owner's wait is
+        // capped by this timestamp, and a stale one must not outlive the flush.
         *motion_held_since = None;
-        deliver_coalesced_inputs(
-            flush,
-            input_sender,
-            next_input_delivery,
-            application_route_leases,
-            client_routes,
-            input_output,
-            input_presentation_epoch,
-            &mut report,
-        )?;
+        if let Some(flush) = routed_input_coalescer.flush_frame() {
+            deliver_coalesced_inputs(
+                flush,
+                input_sender,
+                next_input_delivery,
+                application_route_leases,
+                client_routes,
+                input_output,
+                input_presentation_epoch,
+                &mut report,
+            )?;
+        }
     }
     Ok(report)
 }

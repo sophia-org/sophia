@@ -111,8 +111,8 @@ fn shortcut_wait_cap(
 /// Work the owner holds itself, which no producer rings for when it comes due.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct OwnerHeldWork {
-    /// Key repeat, held client keys, buffered motion, focus handoffs, held
-    /// lease input and queued policy input: each advances on the owner's clock.
+    /// Key repeat, held client keys, focus handoffs, held lease input, queued
+    /// policy input. Buffered motion has a deadline (authority_wait_plan).
     input: bool,
     /// Input receipts and the release barriers and handoffs they advance.
     /// Arrivals ring the owner; locally held transitions keep a short budget.

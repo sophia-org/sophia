@@ -12,6 +12,8 @@
         physical_input.is_some(),
         !config.normal_session,
         held,
+        routed_input_motion_held_since
+            .map(|since| (since + primary_frame_interval).saturating_duration_since(now)),
         cursor_updates.dirty,
         session_controls.pending_len() != 0
             || explicit_pointer_grabs.pending() != 0,
