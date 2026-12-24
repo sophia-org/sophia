@@ -344,6 +344,9 @@ fn capture_is_bounded_redacted_and_survives_without_completion_records() {
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     let capture = Capture::start(&record.path).unwrap();
+    capture_line(
+        "sophia_shell_component schema=1 status=catalog_failed slot=1 stage=focus cause=wrong_activation reason=private",
+    );
     for sequence in 0..1700 {
         capture_line(&format!(
             "sophia_live_resource_sample schema=1 seq={sequence} rss_kib=123"
@@ -382,6 +385,10 @@ fn capture_is_bounded_redacted_and_survives_without_completion_records() {
     assert!(inspection.identities.contains("generation=6"));
     assert!(!inspection.identities.contains("private"));
     assert!(!inspection.identities.contains("peer_pid"));
+    assert!(inspection.notable.starts_with("1\t"));
+    assert!(inspection.notable.ends_with(
+        "\tsophia_shell_component schema=1 status=catalog_failed slot=1 stage=focus cause=wrong_activation\n"
+    ));
     let resources = inspection
         .events
         .iter()

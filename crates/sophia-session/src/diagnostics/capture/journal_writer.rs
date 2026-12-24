@@ -66,6 +66,7 @@ pub(super) struct JournalWriter {
     pending: Vec<u8>,
     pending_count: u64,
     pub(super) current_buffered: bool,
+    notable_full: bool,
     /// A partial write or interrupted rotation leaves a recoverable prefix.
     /// Never put a later record beyond an unconfirmed tail.
     pub(super) failed: bool,
@@ -105,6 +106,7 @@ impl JournalWriter {
             pending: Vec::with_capacity(4096),
             pending_count: 0,
             current_buffered: false,
+            notable_full: false,
             failed: false,
         }))
     }
@@ -277,18 +279,21 @@ impl JournalWriter {
                 self.current_buffered = true;
             }
         }
-        if let Event::Line(_, line) = event
-            && super::identity_record(line)
-        {
-            self.flush(directory)?;
-            directory.append(
-                "identity.log",
-                &format!(
+        // Both files take the record even when its segment share is spent.
+        if let Event::Line(_, line) = event {
+            let entry = || {
+                format!(
                     "{assigned}\t{}\t{}\t{line}\n",
                     stamp.utc_msec, stamp.boot_msec
-                ),
-                super::METADATA_LIMIT,
-            )?;
+                )
+            };
+            if super::identity_record(line) {
+                self.flush(directory)?;
+                directory.append("identity.log", &entry(), super::METADATA_LIMIT)?;
+            } else if super::notable_record(line) {
+                self.flush(directory)?;
+                super::append_notable(directory, &entry(), &mut self.notable_full)?;
+            }
         }
         Ok(())
     }

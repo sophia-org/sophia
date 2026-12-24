@@ -49,6 +49,8 @@ pub struct Inspection {
     pub record: SessionRecord,
     pub manifest: String,
     pub identities: String,
+    /// Component failures and launches kept past rotation; empty if none.
+    pub notable: String,
     pub health: String,
     pub markers: String,
     pub lifecycle: String,
@@ -466,6 +468,11 @@ impl Store {
             events,
             lifecycle,
             identities: run.read("identity.log", METADATA_LIMIT)?,
+            notable: match run.read(super::capture::NOTABLE, METADATA_LIMIT) {
+                Ok(notable) => notable,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+                Err(error) => return Err(error),
+            },
             health: run.read("health", METADATA_LIMIT)?,
             window_start_msec: window.map(|t| t.saturating_sub(60_000)),
             window_end_msec: window.map(|t| t.saturating_add(60_000)),

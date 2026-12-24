@@ -68,10 +68,12 @@ pub(super) fn run(
                 if !writer.failed {
                     writer.sync(directory)?;
                 }
-                match directory.sync("identity.log") {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e),
+                for name in ["identity.log", super::NOTABLE] {
+                    match directory.sync(name) {
+                        Ok(()) => {}
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(e),
+                    }
                 }
                 let state = if writer.failed {
                     "failed"
