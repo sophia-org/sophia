@@ -447,8 +447,10 @@ pass. Both baseline checks and all five diagnostic checks then passed.
 Bean passed 42 desktop profile tests, 10 component tests and 13 application
 diagnostics tests on the same Sophia source. The latter include private
 stderr, flood and blocked storage, launch accounting and a catalog spawn
-without display I/O. An installed application launch and a terminal change
-by reload with the original component connections remain unverified.
+without display I/O. A later sample of this login recorded two application spawns. Only
+aggregate counts were retained, with no private application names or
+stderr. A spawn does not prove that a window appeared. A terminal change
+by reload in the installed session remains unverified.
 
 ### Install, normal login and rollback on Crunch
 
@@ -475,6 +477,7 @@ Signed evidence under `~/.local/state/t331` on Crunch
 | `normal-63632cfcb-jJwUCQ81` | `a44f418ffbff` | Package, role hashes, rollback base, guest results |
 | `t101-startup.cY74wbYm` | `c43636318da3` | Installed paths and startup counts |
 | `t101-grants.KZFzFThK` | `2620deaf3b56` | GPU grants and namespace observations |
+| `t101-launch.Maob9K3p` | `56e66708284a` | Installed application spawn counts |
 | `t101-offline.PgZCFmRv` | `d1d1b516eee0` | Offline checker, diagnostics and Bean results |
 
 ### Terminal change and descriptor startup on 2026-12-24
@@ -511,3 +514,36 @@ failed result are under `~/.local/state/t331/t101-narthex.69Bo789Q`,
 signed manifest prefix `55062fbe8110`. Use the descriptor settings only
 for a separate reference login. The daily component profile is unchanged.
 Narthex negotiation, presentation and recovery remain open.
+
+## Protected role admission on 2026-12-24
+
+The first t033 gate at `cc72658bc` failed to compile three protected
+launch tests. They had substituted declared test evidence for the real
+supervisor and called a helper shadowed by the domain variable. Its seat
+guest passed but did not exercise lock or output admission. The signed
+failure is in `~/.local/state/t331/t033-blind-role-domain.NTIRaOo6`
+on Crunch. Commit `3e6a54006` restored the three protected tests and
+labelled the unprotected transport fixtures explicitly.
+
+The signed integration `8e1ec957d` passed the offline workspace check on
+Bean with 894 passing result summaries. It covered absent and wrong
+role evidence, dead assignees, queued connections from dead peers,
+protected lock and output reauthentication and lock replacement.
+The log is `~/.local/state/sophia/integrated-8e1ec957d.TQR1JNOp/full.log`
+on Bean, SHA-256
+`5fe5e5fee61cfbcbec10e4c6c50e7d5f7f3b2972de0914242af299d7db86e66b`.
+This gate had no render node. Optional external peer tests require
+their own binaries.
+
+On Crunch a separate test patch against `3e6a54006` launched two
+protected output authorities against the same service. Replacing the
+first cut off its retained read. A stranger was refused. The second
+connected at epoch 8 after epoch 7, and revocation left zero admissions.
+The first client did not attempt a new connection. The experiment passed
+once and in 30 repeats of the built test. The patch and results are
+in `~/.local/state/t331/t033-output-replacement.KRgRMTQ6`, signed
+manifest prefix `f42782210e46`. The patch is separate from the merge.
+
+The [role socket](../../sophia-policy-ipc.md) checks a role in evidence
+provided by a trusted supervisor. This prevents silent omission of the
+domain. A host without Bubblewrap was not exercised directly.

@@ -83,7 +83,12 @@ test (`t364-consent-untimed.820GBnFn`). With the broker test correction,
 (`t364-consent-untimed2.jo6QZrZA`). The signed manifests for these two
 runs and all four starts verified. Integration is `545f7ae3b`.
 
-The trial was stopped with unfinished state. Leave the entries spent.
+On 2026-12-24 the owner withdrew the stopped trial and subsequently
+removed the service directory and both retired packages, including the
+local state of the four spent starts. The service link, service directory,
+active trial and both retired directories were absent on recheck. All
+three signed bundles above still passed signature and checksum checks.
+All four starts remain spent.
 These observations establish neither local interruption nor lock cleanup
 on hardware. They do not qualify two active outputs. No personal release
 was promoted.

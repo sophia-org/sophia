@@ -39,7 +39,9 @@ source and check serial reuse before accepting a distribution.
   scanout. Retained records from ordinary use can supply the distribution
   without a separate attended run.
 
-The candidate review and t021 milestone record still follow these checks.
+Collect the workload and timing evidence while [t018](queue-06-4-exercise-real-development-workflows.md#t018)
+is open. The final candidate review still needs the workflow results.
+Write the t021 milestone record only after that review.
 
 ## t021
 

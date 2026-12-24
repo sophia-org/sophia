@@ -45,6 +45,10 @@ questions on a named path with a reproducible loss.
 
 ## t033
 
+[Integrated and verified](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#protected-role-admission-on-2026-12-24)
+at `8e1ec957d`. Every role checks the supervisor's declared domain role.
+The endpoint no longer accepts a supervised PID by itself.
+
 On 2026-12-24 the owner chose to require a protection domain at admission
 as well as launch for the window manager, output policy and lock provider.
 A host without Bubblewrap must refuse these launches. A supervised PID
@@ -73,3 +77,14 @@ The implementation plan and its tasks t291–t297 are in
 t034 closed on 2026-10-07. The lock plan records how this exit was checked
 and what stays open: t297's physical acceptance and t306's locked hotplug
 failure.
+
+## t157
+
+The [t124 investigation](../investigations/4m65c17q-primary-selection-does-not-reach-another-client-from-xterm.md)
+needed temporary XTEST probes to find the destination of a click under
+Hagia. Under explicit `--verbose`, show the pointer origin, global
+position, Engine hit surface and local position or miss and fallback,
+and final recipient for each routed pointer event. Verify both injected
+and physical routing paths. Use only positions and routing identifiers,
+with no window content or typed text. Keep the detail out of retained
+evidence and normal logs. Check the quiet and verbose modes separately.

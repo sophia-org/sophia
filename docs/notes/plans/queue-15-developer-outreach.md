@@ -20,7 +20,7 @@ Historical candidate identities in the details require revalidation before use.
 
 Build the [sophia.gg developer guide](https://sophia.gg/docs/building-on-sophia/)
 from [the checked-in guide](../../building-on-sophia.md), replacing the
-separate short text. This remains a low-priority candidate.
+separate short text. The owner selected this for the age-ordered pass on 2026-12-24.
 
 On 2026-12-23 the page had about 1,200 words and the checked-in guide about
 4,600. Close t044 once the live page renders the checked-in source. t258
