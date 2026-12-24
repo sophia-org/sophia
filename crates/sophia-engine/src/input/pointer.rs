@@ -131,6 +131,32 @@ impl OutputUnionPointerState {
         Some(position)
     }
 
+    /// Put the pointer at `fraction` of `output`, as an absolute device (a
+    /// touch) does. `fraction` is 0..=1 on each axis and is clamped to that.
+    ///
+    /// The raw position does not move; the offset is re-based instead, so the
+    /// next relative motion continues from here without a jump.
+    pub fn place_at_fraction(
+        &mut self,
+        fraction: Point,
+        output: Rect,
+    ) -> OutputUnionPointerPlacement {
+        let along = |f: f64, start: i32, extent: i32| {
+            let f = if f.is_finite() {
+                f.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            f64::from(start) + f * f64::from((extent - 1).max(0))
+        };
+        let raw = self.raw_position.unwrap_or_default();
+        self.raw_to_logical_offset = Some(Point {
+            x: along(fraction.x, output.x, output.width) - raw.x,
+            y: along(fraction.y, output.y, output.height) - raw.y,
+        });
+        self.place(raw, None)
+    }
+
     pub fn place(
         &mut self,
         raw: Point,
