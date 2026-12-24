@@ -426,7 +426,7 @@ This table is the intended mapping, read from the records at
 | RequestSize | None exists. Deferred past version 1 |
 | Label write | `AuthorityClientMetadataCandidate`, one label chosen by the disclosure rule |
 | Focus, Unfocus | `FocusSurface`, `ClearFocus` |
-| Layout, and the group in Focus | **Open.** No authority record was checked for the active group |
+| Layout, the group and the modifier mask | None exists. No authority record carries modifiers, a group or a keymap. See below |
 | CloseRequested | `CloseSurface` |
 | Input | `AuthorityRoutedInput` with `InputEventKind::Key`, `PointerButton`, `PointerMotion` or `PointerAxis`. Mode `Repeat` sets the repeat flag |
 | Ack of a transition, or the read of a motion or scroll | `AuthorityClientInputDelivery` with outcome `Flushed` |
@@ -434,6 +434,35 @@ This table is the intended mapping, read from the records at
 
 `AuthorityRoutedInputMode::StateOnly` and `PointerCursorContext` have no
 file record here.
+
+## What the keyboard requirement needs first
+
+Read on 2026-12-24 at `0460b3bc0`. Sophia has no single keyboard state
+today, and it is in effect a one-layout system.
+
+- Each consumer compiles its own keymap from the same configured names
+  and keeps a private state: the X frontend per seat
+  (`crates/sophia-x-authority/src/keyboard.rs:311`), the launcher and
+  the lock. After a layout switch they could disagree.
+- The configuration takes one set of names
+  (`crates/sophia-config/src/types.rs:201`). A value such as `us,ru`
+  with a toggle option passes validation, and xkbcommon would compile
+  both layouts into one keymap. Nothing documents or tests that, and no
+  Sophia command or binding switches layout.
+- X clients see one layout. The keymap snapshot reads group 0 and
+  levels 0 and 1 only (`keyboard.rs:90-101`), so a second layout and
+  the Level 3 symbols are absent. `XkbGetState` answers a constant with
+  group zero (`dispatch/extensions/xkb.rs:82-86`).
+- `AuthorityRoutedInput` carries a key code and whether it is pressed
+  (`crates/sophia-protocol/src/packets/input.rs:35`). The frontend
+  derives everything else.
+- Nothing publishes keymap text.
+
+So this contract needs three things that do not exist: one
+authoritative keyboard state per seat, a record that carries its group
+and modifier mask to a frontend, and the keymap text. The requirement
+niltempus set is unmet for X applications as well, which is a defect
+outside this task.
 
 ## Outside version 1
 
