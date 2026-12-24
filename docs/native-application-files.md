@@ -451,8 +451,10 @@ today, and it is in effect a one-layout system.
   Sophia command or binding switches layout.
 - X clients see one layout. The keymap snapshot reads group 0 and
   levels 0 and 1 only (`keyboard.rs:90-101`), so a second layout and
-  the Level 3 symbols are absent. `XkbGetState` answers a constant with
-  group zero (`dispatch/extensions/xkb.rs:82-86`).
+  the Level 3 symbols are absent. `XkbGetState` always reports group
+  zero (`dispatch/extensions/xkb.rs:82-86`). Its modifiers are not
+  constant: the connection fills them in before the reply is written
+  (`x11_socket/connection/dispatch.rs:2267`).
 - `AuthorityRoutedInput` carries a key code and whether it is pressed
   (`crates/sophia-protocol/src/packets/input.rs:35`). The frontend
   derives everything else.
