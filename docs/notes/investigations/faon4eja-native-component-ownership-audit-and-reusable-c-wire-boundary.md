@@ -211,8 +211,23 @@ The tests are commits `7f499e0ba` and `25da6d088`. The assertion that fails at
 40 records is `panel-over-32.patch`, which applies to `25da6d088`, in
 `~/.local/state/t331/t107-round-2avSwWyR/`.
 
+The offline workspace check passed on Bean at `b8f389cd5` with devices
+hidden. The log contains passing results for all four tests above.
+Its directory is `~/.local/state/sophia/gate-b8f389cd5.YP3wrNO7` on Bean.
+The SHA-256 of `full.log` is
+`acb355ab173aac1a67960dac4a1b73cd2544ad64c02e1404d823bc46d128a303`.
+
+That check enables all features. A separate default-feature compile of
+`shell_component_connections_files` failed at `cfe6fc46b` with E0432.
+The full-socket test imported a fixture that requires `native-session`.
+Commit `c7eabcf81` applies the same condition to the test. The affected
+test binary then passed on Crunch with default features (11 passed,
+one ignored) and all features (18 passed, one ignored). The default
+Session check across all targets, formatting and layout passed too.
+
 The [t107 exit](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t107)
-stays open for the aggregate record limit and the full check.
+stays open. The separate patch still demonstrates the aggregate overrun.
+Keep the service and latency evidence distinct.
 
 ## Repeating the four roles, December 19
 

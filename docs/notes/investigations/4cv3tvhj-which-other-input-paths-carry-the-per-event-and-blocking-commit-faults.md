@@ -246,12 +246,32 @@ barrier. The [seat loop](../../../crates/sophia-session/src/live_session/owner_l
 drains pending deliveries before advancing the epoch on a requested switch.
 The helper test stops at the barrier. It does not exercise that drain.
 
-Review found a third path that can deliver a physical release when
-pointer focus changes. Check a deferred press and release followed by
-device removal in the same pass. Also check the case where a press
-creates a provisional lease but the input queue refuses the press.
-No synthetic release is owed for that press. Keep synthetic cleanup
-out of the physical button counters.
+At `4064f14d5` the three physical delivery paths share
+[lease accounting](../../../crates/sophia-session/src/live_session/input.rs).
+An accepted initiating release settles the lease even if it waited for
+focus. A refused initial press rolls back its provisional lease.
+[Session tests](../../../crates/sophia-session/tests/support/held_pointer_button.rs)
+check both sequences with device removal. They also check a second
+output, buffered motion, a late release, an intervening different button
+and device ID reuse. The synthetic release goes into the delivery
+barrier and leaves the physical button count unchanged.
+[X11 socket checks](../../../crates/sophia-x-authority/tests/x11_wire/pointer_press_abandoned.rs)
+observe one release and a clear button mask on the next motion.
+
+On Crunch the routing module passed 63 tests with ten ignored.
+Clippy with warnings denied passed for Engine, Session and the X
+authority across all targets and features. The checks cover the
+initiating button only. A second simultaneously held button and
+a physical VT handoff remain unverified.
+
+The signed merge `cfe6fc46b` passed the offline workspace check on Bean
+with devices hidden. The log includes all six Session release tests,
+both X11 controls and the existing drag test. The directory is
+`~/.local/state/sophia/gate-cfe6fc46b.bKh9Yt7x` on Bean. The SHA-256 of
+`full.log` is
+`5ea3132ca27db4796f124468723bc524da7d17d84cb0ace3ddf0c7479865ce5f`.
+The separate [default-feature test fix](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#work-per-round-and-component-loss-december-24)
+followed this run.
 
 Forced seat release and output loss remain open. Advancing the epoch
 can overtake a queued release because the broker checks the current
