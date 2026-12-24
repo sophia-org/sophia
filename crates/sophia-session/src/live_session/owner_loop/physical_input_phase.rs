@@ -240,6 +240,9 @@ macro_rules! drain_physical_input {
             metrics.physical_pointer_buttons_routed = metrics
                 .physical_pointer_buttons_routed
                 .saturating_add(report.pointer_buttons_routed);
+            metrics.physical_pointer_axes_routed = metrics
+                .physical_pointer_axes_routed
+                .saturating_add(report.pointer_axes_routed);
             if shell_proof_waiting_for_inert_click && report.pointer_buttons_observed != 0 {
                 if !report.descriptor_activations.is_empty() {
                     return Err("retained shell pixels remained interactive after restart".into());

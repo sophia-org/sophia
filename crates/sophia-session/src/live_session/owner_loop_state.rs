@@ -31,6 +31,7 @@ struct SessionLoopMetrics {
     physical_pointer_events: usize,
     physical_pointer_routed: usize,
     physical_pointer_buttons_routed: usize,
+    physical_pointer_axes_routed: usize,
     session_ticks: usize,
     max_compose: Duration,
     max_child_reap: Duration,
