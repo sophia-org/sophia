@@ -280,15 +280,16 @@ and state what would remove it. A VM can establish correctness. A port
 remains unqualified for performance until measured on hardware.
 
 
-#### Measurement method, proposed 2026-12-24
+#### Measurement method, frozen 2026-12-24
 
-Nothing here is frozen. niltempus freezes the quantities before any
-scoring. The method reuses the panel work on crunch
+niltempus froze the quantities and both pass rules below on 2026-12-24,
+before any run. A change to either after a scored run makes that run an
+observation. The method reuses the panel work on crunch
 ([iq4zf50w](../investigations/iq4zf50w-how-do-we-compare-sophia-xlibre-and-niri-with-matched-pixel-producers.md),
 [4rifczhw](4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md))
 and its sampler in `~/dev/niltempus/tools/cpu-window`.
 
-| Quantity | Proposal |
+| Quantity | Frozen value |
 | --- | --- |
 | Sizes | 1920x1080 and 3840x2160, as above |
 | Output | One output, scale 1, variable refresh off, others off, at its native rate |
@@ -312,14 +313,21 @@ Rules carried from the panel work:
 - An unmatched run is inconclusive.
 - A window on the 1 Hz fake Present clock is excluded from latency.
 
-Proposed pass rules, both to be frozen:
+Pass rules:
 
-- One candidate beats another when the paired interval excludes zero
-  and p99 from fill start to presentation rises by at most 50
-  microseconds. The panel work promoted on this rule.
+- One candidate beats another when the paired interval of CPU per
+  presented frame excludes zero and p99 from fill start to presentation
+  rises by at most 50 microseconds. The panel work promoted on this
+  rule. When CPU does not separate them, the candidate with the
+  stronger custody property wins.
 - A candidate is acceptable against niri when the upper end of the
-  paired interval, Sophia minus niri, stays under a limit niltempus
-  chooses. No limit is chosen.
+  paired interval, Sophia minus niri, is at most 10% of niri's mean,
+  for application and server together, at each size and workload.
+
+Machines: crunch first, then the x13 with the same frozen method before
+a path is accepted. bean-void cannot run it. It is Void under WSL2,
+with no kernel mode setting, so it has no page-flip completions to
+bound the window and no fixed refresh.
 
 What must exist before a run:
 
@@ -332,7 +340,7 @@ What must exist before a run:
   layer-shell. `~/dev/wmbench/lib/win_wl.c` already has `xdg_toplevel`
   on `wl_shm`.
 - `cpuplan.py` accepts only panel heights 24 and 512.
-- A second, slower machine. None is named. The x13 is deferred to t343.
+- Test sessions on the x13, which t343 defers.
 
 Panel figures for scale only, in microseconds per presented frame at
 1920x24: Sophia 324.80 against niri 299.35 at 60 Hz on 2026-12-16, a
