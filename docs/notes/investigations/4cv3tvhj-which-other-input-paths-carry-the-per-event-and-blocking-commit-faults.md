@@ -133,6 +133,43 @@ The [t157 record](4m65c17q-primary-selection-does-not-reach-another-client-from-
 identifies the shared gate and its limits. [t389](#t389) owns the
 excess motion waits.
 
+## t122
+
+### One contact on the X13 internal panel
+
+On 2026-12-24 the owner chose to defer the mouse press. Session places
+the pointer on contact down. A lift within the movement threshold sends
+a left press and release at the starting point. Crossing the threshold
+sends the press at the starting point before the first drag motion.
+Returning inside the threshold keeps the drag active. Coalesce motion
+at frame boundaries and flush the last motion before release.
+
+Cancellation before a press reaches its recipient discards the pending
+gesture. During an active drag with a valid route, cancellation sends
+one ordinary release at the last position. **That release can activate a
+control.** This is Sophia's choice for mouse clients. The client receives
+ordinary pointer events only. Long press has no separate action.
+
+### Trial settings and checks
+
+Start with a distance greater than eight logical pixels from the down
+point, measured in a straight line. Check just below, at and above the
+threshold. The value still needs evaluation on the panel. Track one
+device and contact per seat. Ignore other contacts and never promote a
+finger already down. Pin the internal panel and drop a pending gesture
+if its mapping or target disappears. Check that relative mouse motion
+continues from the placed point and that touch cannot take over a mouse
+drag.
+
+At `889f4c7fe` on `t122-touch-backend`, contacts reach Session and
+are dropped there. For the Session work, check cancellation during
+capture, focus handoff and delayed lease activation. Exercise a full
+queue and room for just one edge. A refused press must leave no release
+to send. A delivered press must never release on a different client.
+Check lock, device removal, seat loss and output loss for stale clicks
+after recovery. Forced seat release and output loss revoke the route
+immediately without a synthetic release, as [t390](#t390) records.
+
 ## t389
 
 On 2026-12-24, four five-second windows on Crunch with no presented
@@ -219,23 +256,20 @@ The other reasons for short waits have no comparable measurement.
 
 ### A pointer disappears during a press
 
-On 2026-12-24 the owner chose an ordinary release for the initiating
-button if its device disappears or the seat or output is lost. Deliver
-it at the last position to the original lease target. A release can
-activate a control. Touch cancellation needs a separate decision.
+At `eb3bf797c`, [Session input routing](../../../crates/sophia-session/src/live_session/input/routing.rs)
+released departed keys but could leave a pointer button down. On
+2026-12-24 the owner chose an ordinary release at the last pointer
+position for the initiating button. It can activate a control.
+[Touch cancellation](#t122) follows this rule once a drag starts.
 
-At `eb3bf797c`, the device removal path in
-[Session input routing](../../../crates/sophia-session/src/live_session/input/routing.rs)
-releases departed keys. Check whether the original client still sees
-a button held on the next motion. Establish that with a failing test
-before changing delivery.
-
-For each loss, show that the original client gets exactly one release,
-including when an epoch change follows immediately. Check the state
-on the next motion, late button up, loss of another device and a change
-of target. A new target must never receive the old release. Keep the
-existing drag behavior when a pointer simply leaves the lease scope.
-Record the limit for simultaneous buttons and run the workspace gate.
+The final scope covers device removal and a requested VT switch.
+Route the release once to the original lease target, after buffered
+motion. For a requested switch include it in the existing delivery
+barrier before the epoch changes. Check the state on the next motion,
+a late button up, loss of another device and a change of target.
+Keep existing drag behavior when a pointer simply leaves the lease
+scope. Record the limit for simultaneous buttons and run the
+workspace gate.
 
 ### Delivery before a change of authority
 
@@ -273,11 +307,18 @@ both X11 controls and the existing drag test. The directory is
 The separate [default-feature test fix](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#work-per-round-and-component-loss-december-24)
 followed this run.
 
-Forced seat release and output loss remain open. Advancing the epoch
-can overtake a queued release because the broker checks the current
-epoch before it takes the queued event. Enqueuing just before the
-advance cannot establish delivery. Keep immediate revocation and
-require a separate design and client observation for these transitions.
+### Known limit on forced loss
+
+On 2026-12-24 the owner excluded forced seat release and output loss
+from the release requirement. Both keep immediate revocation with no
+synthetic button release. The broker checks the current epoch before
+taking a queued event, so revocation could overtake a release queued
+just beforehand. A client can miss the end of the gesture.
+
+The software checks above close t390 for the agreed scope. Revisit
+forced loss only if a problem appears in ordinary use. In that case
+evaluate having the authority emit the release while applying the new
+epoch, without delaying revocation.
 
 ## t391
 
