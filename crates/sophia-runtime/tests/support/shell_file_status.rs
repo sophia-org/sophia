@@ -116,3 +116,62 @@ fn status_is_one_pinned_read_only_line_for_every_role_profile() {
         );
     }
 }
+
+#[test]
+fn a_deferred_run_is_absent_from_status_until_it_is_published() {
+    let mut files = export("bar", BASE);
+    let first = files.journal.hold_reservation(48).unwrap();
+    let second = files.journal.hold_reservation(48).unwrap();
+    for held in [first, second] {
+        files
+            .journal
+            .append_consuming_reservation(held, ShellFileKind::Submitted, &submitted(), false)
+            .unwrap();
+    }
+    assert_eq!(files.journal.records(), 2, "journaled");
+    let mut hidden = files.open(&Node::Status, OpenFlags(0)).unwrap();
+    assert!(
+        line(&mut files, &mut hidden).ends_with(" journal_records=0 journal_bytes=0\n"),
+        "but not readable, so not counted"
+    );
+
+    // The next published record reveals the run in the same read.
+    files
+        .journal
+        .append(ShellFileKind::Submitted, &submitted(), false)
+        .unwrap();
+    let mut shown = files.open(&Node::Status, OpenFlags(0)).unwrap();
+    assert!(line(&mut files, &mut shown).ends_with(" journal_records=3 journal_bytes=144\n"));
+    assert!(line(&mut files, &mut hidden).ends_with(" journal_records=0 journal_bytes=0\n"));
+}
+
+#[test]
+fn the_status_line_fits_160_bytes_at_every_maximum() {
+    // Epoch and mask are u64. The journal holds at most 256 records and
+    // 1 MiB, so both counts are far below what is formatted here.
+    let mut files = ShellFiles::awaiting_negotiation(
+        u64::MAX,
+        "descriptor",
+        false,
+        JournalBounds {
+            bytes: 1 << 20,
+            reserve_bytes: 22528,
+        },
+        100,
+        Instant::now(),
+    );
+    files.negotiated = true;
+    files.capabilities = u64::MAX;
+    let mut handle = files.open(&Node::Status, OpenFlags(0)).unwrap();
+    let text = line(&mut files, &mut handle);
+    let widest = text.replace(
+        "journal_records=0 journal_bytes=0",
+        &format!(
+            "journal_records={} journal_bytes={}",
+            usize::MAX,
+            usize::MAX
+        ),
+    );
+    assert!(text.contains(&format!("epoch={} selected={}", u64::MAX, u64::MAX)));
+    assert!(widest.len() <= 160, "{} bytes", widest.len());
+}

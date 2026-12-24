@@ -281,3 +281,29 @@ fn staging_expires_from_its_first_byte_and_bounds_waits() {
     assert!(staging.expired(later));
     assert_eq!(staging.write(4, &[1], later), Err(Errno::ESTALE));
 }
+
+#[test]
+fn retained_before_counts_whole_records_up_to_a_boundary() {
+    let mut journal = Journal::new(7);
+    assert_eq!(journal.retained_before(u64::MAX), (0, 0));
+    journal
+        .prepare_batch(vec![record(8, 1), record(12, 2), record(16, 3)], WIDE)
+        .unwrap()
+        .commit();
+    let (first, second, third) = (record(8, 1).len(), record(12, 2).len(), record(16, 3).len());
+    let (a, b) = (first as u64, (first + second) as u64);
+    assert_eq!(journal.size(), b + third as u64);
+    // At each record boundary: exactly the records before it.
+    assert_eq!(journal.retained_before(0), (0, 0));
+    assert_eq!(journal.retained_before(a), (1, first));
+    assert_eq!(journal.retained_before(b), (2, first + second));
+    assert_eq!(
+        journal.retained_before(journal.size()),
+        (3, first + second + third)
+    );
+    // Inside a record: that whole record is counted, never part of it.
+    assert_eq!(journal.retained_before(a + 1), (2, first + second));
+    // Acknowledged records are no longer retained.
+    assert!(journal.ack(7, 1).unwrap());
+    assert_eq!(journal.retained_before(b), (1, second));
+}
