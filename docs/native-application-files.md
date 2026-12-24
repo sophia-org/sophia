@@ -445,9 +445,28 @@ reason for it.
 | Label changes | One per window per 100 ms, the latest kept | Each change is one synchronous request to the metadata broker. A terminal changes its title per command, far below ten a second. A cell needs no queue |
 | Pending transitions | 16 per window, 2 s deadline | Already stated above. The text and surface trials use the same deadline |
 
-## Remaining input choices, proposed
+## Remaining input choices
 
-None of these is decided.
+niltempus set the requirement on 2026-12-24: people must be able to
+configure their keyboards with different languages and alternative
+layouts. The layout group and the Level 3 bit below follow from it and
+are accepted as the direction. The record layout, Num Lock and the
+empty-title rule remain proposals.
+
+What the requirement needs from this contract:
+
+- Every configured layout reaches the application. The XKB keymap text
+  carries all of them as groups, with their variants and options.
+- The application knows which layout is active. That is the group.
+- A change to the configuration is a new keymap generation, which the
+  application reads once.
+- Third and fourth level symbols work. That is the Level 3 bit.
+- Dead keys and compose sequences are not in an XKB keymap. An
+  application that maps keys itself needs the compose table for its
+  locale, as libxkbcommon applications do.
+- Languages typed through an input method, such as Chinese, Japanese
+  and Korean, need composed text and not key codes. That is the
+  [text contract](native-text-files.md), not this file.
 
 **The layout group is missing.** A key record carries a key code, and
 the application maps it with the XKB keymap. A keymap with two layouts
