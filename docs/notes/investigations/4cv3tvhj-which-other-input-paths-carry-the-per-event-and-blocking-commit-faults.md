@@ -163,6 +163,58 @@ frame deadlines, including a held event with no subsequent input. Check
 for lost events and spinning. If a safe reduction cannot be demonstrated,
 keep the current wait and record the limiting case.
 
+### Motion deadline comparison on 2026-12-24
+
+`7b51f876a` lets buffered motion wait for the remaining frame interval.
+Another holder, earlier frame deadline or wake can shorten that wait.
+The motion cap has a 1 ms floor so that an overdue timestamp cannot
+spin while routing is suppressed. With no physical poller, motion
+adds no cap. A due flush clears the timestamp even if the coalescer
+is empty. Other holders and proof sessions retain their short waits.
+
+The [baseline](#t121) and one predeclared follow-up used identical
+guest profiles, driver, analysis and image builder. Both sent alternating
+motion at an average of 125 Hz. The sender's lateness accounting was
+corrected between runs. The signed follow-up is in
+`~/.local/state/t331/t389-guest.yLj7EeKl` on Crunch, manifest prefix
+`85f5984c3edd`. Both analyses reproduced byte for byte.
+
+| Motion phase | Baseline, 25.00 s | Deadline, 25.01 s |
+| --- | ---: | ---: |
+| Motion events routed | 1,557 | 1,555 |
+| Input waits selected | 20,453 | 3,111 |
+| Input waits expired | 18,893 | 1,551 |
+| Receipt waits selected | 3,125 | 3,125 |
+| Receipt waits expired | 0 | 0 |
+| Owner CPU, one core | 3.24% | 1.66% |
+
+Expired input waits fell about 92%. Each of the five follow-up intervals
+had 309–311 expirations and 311 motion routes. The prediction of about
+62 selected waits per second was low. About 62 expired and about 124
+were selected each second, as data can arrive before the deadline.
+Idle and wheel CPU stayed at 0.23% and 1.34% respectively. Neither
+phase had an expired input wait.
+
+This is a comparison of two guest windows with no cadence repaints.
+It does not establish frame cost, physical response time or a guaranteed
+CPU saving. Routed motion approximates flushes. There is no separate
+counter for motion as the only holder. Suppression across a change of
+owner was not exercised.
+
+`eb3bf797c` retained the debug budget check when motion overlaps
+other work. The wait tests cover mixed holders, earlier deadlines,
+overdue motion, proof mode and no poller. A real notification before
+the wait recorded one selected input wait and zero expirations.
+
+The integrated `cargo xtask check` on Bean passed on `eb3bf797c` with
+893 successful test summaries. That includes the motion deadline,
+repeat cadence, lease release and focus handoff tests. See
+`~/.local/state/sophia/integrated-eb3bf797c.112nTJJ2/full.log` on
+bean-void, SHA-256
+`b0c546341f1c1e3c2d14e4daeda90d4e4ef58ade709d9411d4ffff660342a102`.
+The guest measurement and these checks close t389 for buffered motion.
+The other reasons for short waits have no comparable measurement.
+
 ## Validation and remaining work
 
 - [x] Measure wheel delivery and decide whether to sum axis deltas (t121).
