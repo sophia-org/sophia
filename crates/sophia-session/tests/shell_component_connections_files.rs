@@ -864,6 +864,9 @@ fn three_role_inventory_is_frozen_before_the_first_budget_reservation() {
     assert!(!path.exists());
 }
 
+#[path = "support/component_round_bytes.rs"]
+mod round_bytes;
+
 #[path = "support/component_file_negotiation.rs"]
 mod file_negotiation;
 
