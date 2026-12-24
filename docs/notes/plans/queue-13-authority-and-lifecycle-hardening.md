@@ -35,9 +35,9 @@ The WM checks an output action against the output generation. For an
 interaction it checks that the surface is still live. Cancellation removes
 queued work from the same source. The open question is what happens to a
 finished gesture or a delayed configure once the gesture is no longer
-active. See [control admission](../../../crates/sophia-session/src/session_control.rs),
-[the owner loop](../../../crates/sophia-session/src/live_session/owner_loop/physical_input_loop.rs)
-and [WM request selection](../../../crates/sophia-session/src/live_session/wm/public_policy/requests.rs).
+active. Trace the control from `sophia-session/src/session_control.rs`
+through `live_session/owner_loop/physical_input_loop.rs` and
+`live_session/wm/public_policy/requests.rs`.
 
 Block the recipient, keep the surface alive and change its rectangle. Run
 hotplug and WM policy changes separately. Cover queued begin, update and
