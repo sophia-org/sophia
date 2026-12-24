@@ -12,9 +12,13 @@ pub mod journal;
 /// Provisional fixed-file startup for the developing output driver.
 #[doc(hidden)]
 pub mod startup;
+/// Provisional reader for the optional status line (Sophia t257).
+#[doc(hidden)]
+pub mod status;
 /// Provisional immutable submission lane for the developing output driver.
 #[doc(hidden)]
 pub mod submission;
+pub use status::Status;
 /// Provisional publication-bound topology fetcher.
 #[doc(hidden)]
 pub mod topology;

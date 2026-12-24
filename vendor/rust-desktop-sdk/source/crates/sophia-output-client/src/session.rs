@@ -46,6 +46,16 @@ pub enum SessionError {
     Topology(crate::topology::Error),
     Refused(OutputFileRefusal),
 }
+/// A failed status read ends the session as a protocol failure. A refusal's
+/// errno stays in `remote_error`.
+impl From<crate::status::Error> for SessionError {
+    fn from(e: crate::status::Error) -> Self {
+        Self::Protocol(match e {
+            crate::status::Error::Remote(_) => "status read refused",
+            _ => "invalid status line",
+        })
+    }
+}
 impl From<crate::startup::Error> for SessionError {
     fn from(e: crate::startup::Error) -> Self {
         Self::Startup(e)
@@ -89,6 +99,9 @@ pub struct Session {
     fetch: Option<crate::topology::Fetch>,
     topology: Option<OutputV1Snapshot>,
     object_tag: Option<Tag>,
+    status_fetch: Option<crate::status::Fetch>,
+    status_tag: Option<Tag>,
+    status: Option<crate::status::Status>,
     event_tag: Option<Tag>,
     ack_tag: Option<Tag>,
     tx_tag: Option<Tag>,
@@ -123,6 +136,9 @@ impl Session {
             fetch: None,
             topology: None,
             object_tag: None,
+            status_fetch: None,
+            status_tag: None,
+            status: None,
             event_tag: None,
             ack_tag: None,
             tx_tag: None,
@@ -216,6 +232,40 @@ impl Session {
         )?;
         self.dirty = true;
         Ok(id)
+    }
+    /// Ask for the optional `status` line (Sophia t257) on this Ready
+    /// session's own connection. The event and acknowledgement cursors do not
+    /// move. `Ok(false)` changes nothing: a read is in flight or a result is
+    /// untaken. It has its own fid: it never delays a topology fetch, and an
+    /// untaken result holds nothing on the wire.
+    ///
+    /// Any refusal other than a missing name at walk, a malformed line, or one
+    /// that disagrees with the negotiated epoch, capabilities or journal
+    /// limits ends the session during dispatch, taken or not. There is no
+    /// deadline: bound the wait yourself and close the session if it expires.
+    /// The acknowledgement timer is unrelated.
+    pub fn request_status(&mut self) -> Result<bool, SessionError> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.state != SessionState::Ready {
+            return Err(SessionError::NotReady);
+        }
+        if self.status_fetch.is_some() || self.status.is_some() {
+            return Ok(false);
+        }
+        self.status_fetch = Some(crate::status::Fetch::new(
+            self.epoch,
+            self.journal.selected().unwrap(),
+            self.limits,
+        ));
+        self.dirty = true;
+        Ok(true)
+    }
+    /// The result of `request_status`, once: `None` while the read is in
+    /// flight, when nothing was requested, and after the session ends.
+    pub fn take_status(&mut self) -> Option<crate::status::Status> {
+        self.status.take()
     }
     pub fn io_interest(&self) -> Result<IoInterest, SessionError> {
         let mut interest = self
@@ -360,6 +410,8 @@ impl Session {
     fn finish(&mut self, error: SessionError) -> Result<(), SessionError> {
         self.submission.disconnect();
         self.fetch = None;
+        self.status_fetch = None;
+        self.status = None;
         self.wire.take();
         self.state = if matches!(error, SessionError::Refused(_)) {
             SessionState::Refused
@@ -421,6 +473,19 @@ impl Session {
                     .as_mut()
                     .ok_or(SessionError::Protocol("missing topology fetch"))?
                     .reply(reply, self.now)
+                    .map_err(Into::into)
+            } else if self.status_tag == Some(tag) {
+                self.status_tag = None;
+                self.status_fetch
+                    .as_mut()
+                    .ok_or(SessionError::Protocol("missing status fetch"))?
+                    .reply(reply)
+                    .map(|done| {
+                        if done.is_some() {
+                            self.status = done;
+                            self.status_fetch = None;
+                        }
+                    })
                     .map_err(Into::into)
             } else if self.ack_tag == Some(tag) {
                 self.ack_tag = None;
@@ -555,6 +620,37 @@ impl Session {
                 Some(Ok(tag)) => {
                     fetch.issued(self.now, wire.msize(), new_fid)?;
                     self.object_tag = Some(tag);
+                    queued = true;
+                }
+                Some(Err(error)) if busy(&error) => (),
+                Some(Err(error)) => return Err(error.into()),
+                None => (),
+            }
+        }
+        // Last, so a status request takes a tag only after events, ACK,
+        // submission and topology had theirs. Those five lanes fit the eight
+        // tags and sixteen fids startup requires, so status cannot starve them.
+        if self.status_tag.is_none()
+            && let Some(fetch) = &mut self.status_fetch
+        {
+            use crate::topology::Operation as ObjectOp;
+            let mut new_fid = Fid::NOFID;
+            let result = match fetch.operation(wire.msize())? {
+                Some(ObjectOp::Walk) => {
+                    Some(wire.walk(self.root, &[b"status"]).map(|(tag, fid)| {
+                        new_fid = fid;
+                        tag
+                    }))
+                }
+                Some(ObjectOp::Open(fid)) => Some(wire.lopen(fid, 0)),
+                Some(ObjectOp::Read { fid, offset, count }) => Some(wire.read(fid, offset, count)),
+                Some(ObjectOp::Clunk(fid)) => Some(wire.clunk(fid)),
+                None => None,
+            };
+            match result {
+                Some(Ok(tag)) => {
+                    fetch.issued(wire.msize(), new_fid)?;
+                    self.status_tag = Some(tag);
                     queued = true;
                 }
                 Some(Err(error)) if busy(&error) => (),

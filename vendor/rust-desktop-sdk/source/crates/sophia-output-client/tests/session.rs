@@ -106,6 +106,27 @@ fn fixture_fault(
     retry: bool,
     fault: Option<PeerFault>,
 ) -> (Session, thread::JoinHandle<u64>) {
+    fixture_status(refuse, attached, retry, fault, StatusFile::default())
+}
+/// The peer's `status` file: absent (ENOENT on walk) without a line. A nonzero
+/// iounit is advertised at open, and a larger read is refused, not cut short.
+#[derive(Clone, Default)]
+struct StatusFile {
+    line: Option<Vec<u8>>,
+    /// Withhold the reply to an ACK write until the status fid is clunked,
+    /// then send it: a client that sees the ACK has seen the clunk reply.
+    ack_after_clunk: bool,
+    iounit: u32,
+    open_error: u32,
+    read_error: u32,
+}
+fn fixture_status(
+    refuse: bool,
+    attached: bool,
+    retry: bool,
+    fault: Option<PeerFault>,
+    status: StatusFile,
+) -> (Session, thread::JoinHandle<u64>) {
     let (client, mut peer) = UnixStream::pair().unwrap();
     peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let handle = thread::spawn(move || {
@@ -120,6 +141,8 @@ fn fixture_fault(
         let mut proposal_attempts = 0;
         let mut retry_bytes = None;
         let mut next_sequence = 4;
+        let mut status_clunked = false;
+        let mut held_ack: Option<Vec<u8>> = None;
         loop {
             let mut h = [0; 7];
             match peer.read_exact(&mut h) {
@@ -146,6 +169,10 @@ fn fixture_fault(
                 110 => {
                     let newfid = u32::from_le_bytes(b[4..8].try_into().unwrap());
                     let name = String::from_utf8(b[12..].to_vec()).unwrap();
+                    if name == "status" && status.line.is_none() {
+                        peer.write_all(&frame(7, tag, &2u32.to_le_bytes())).unwrap();
+                        continue;
+                    }
                     if name == "transaction" {
                         assert!(
                             !files.values().any(|name| name == "transaction"),
@@ -162,8 +189,14 @@ fn fixture_fault(
                     peer.write_all(&frame(111, tag, &data)).unwrap();
                 }
                 12 => {
+                    let is_status = files[&fid] == "status";
+                    if is_status && status.open_error != 0 {
+                        peer.write_all(&frame(7, tag, &status.open_error.to_le_bytes()))
+                            .unwrap();
+                        continue;
+                    }
                     let mut data = qid(false);
-                    data.extend(0u32.to_le_bytes());
+                    data.extend(if is_status { status.iounit } else { 0 }.to_le_bytes());
                     peer.write_all(&frame(13, tag, &data)).unwrap();
                 }
                 116 => {
@@ -171,6 +204,17 @@ fn fixture_fault(
                     let count = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
                     if files[&fid] == "events" {
                         pending = Some((tag, count));
+                    } else if files[&fid] == "status" {
+                        let line = status.line.as_ref().unwrap();
+                        let reply = if status.read_error != 0 {
+                            frame(7, tag, &status.read_error.to_le_bytes())
+                        } else if status.iounit != 0 && count > status.iounit as usize {
+                            frame(7, tag, &22u32.to_le_bytes())
+                        } else {
+                            let at = at.min(line.len());
+                            rr(tag, &line[at..line.len().min(at + count)])
+                        };
+                        peer.write_all(&reply).unwrap();
                     } else {
                         let data = match files[&fid].as_str() {
                             "api" => b"sophia-output-files version=1\n".to_vec(),
@@ -261,8 +305,12 @@ fn fixture_fault(
                         }
                         _ => panic!(),
                     }
-                    peer.write_all(&frame(119, tag, &(data.len() as u32).to_le_bytes()))
-                        .unwrap();
+                    let written = frame(119, tag, &(data.len() as u32).to_le_bytes());
+                    if files[&fid] == "ack" && status.ack_after_clunk && !status_clunked {
+                        held_ack = Some(written);
+                    } else {
+                        peer.write_all(&written).unwrap();
+                    }
                     if refuse && acked == 2 {
                         break;
                     }
@@ -271,8 +319,15 @@ fn fixture_fault(
                     if files[&fid] == "topology" {
                         topology_clunked = true;
                     }
+                    let was_status = files[&fid] == "status";
                     files.remove(&fid);
                     peer.write_all(&frame(121, tag, &[])).unwrap();
+                    if was_status {
+                        status_clunked = true;
+                        if let Some(written) = held_ack.take() {
+                            peer.write_all(&written).unwrap();
+                        }
+                    }
                 }
                 _ => panic!("{}", h[4]),
             }
@@ -561,4 +616,180 @@ fn disconnect_does_not_confuse_confirmed_and_uncertain_proposals() {
             peer.join().unwrap();
         }
     }
+}
+
+fn ready_with(status: StatusFile) -> (Session, thread::JoinHandle<u64>) {
+    let (mut s, peer) = fixture_status(false, false, false, None, status);
+    let end = Instant::now() + Duration::from_secs(2);
+    while s.event().is_none() {
+        assert!(Instant::now() < end);
+        s.dispatch(2, 4096).unwrap();
+        thread::yield_now();
+    }
+    s.consume().unwrap();
+    while s.acked() < 3 {
+        assert!(Instant::now() < end);
+        s.dispatch(3, 4096).unwrap();
+        thread::yield_now();
+    }
+    (s, peer)
+}
+fn status_line(records: u32, bytes: u32) -> Option<Vec<u8>> {
+    Some(
+        format!(
+            "sophia-output-status version=1 epoch=7 selected=3 journal_records={records} journal_bytes={bytes}\n"
+        )
+        .into_bytes(),
+    )
+}
+fn taken(s: &mut Session) -> Result<sophia_output_client::Status, SessionError> {
+    let end = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(status) = s.take_status() {
+            return Ok(status);
+        }
+        assert!(Instant::now() < end, "status never arrived");
+        s.dispatch(4, 4096)?;
+        thread::yield_now();
+    }
+}
+
+/// The status line (Sophia t257) over the session's own connection.
+#[test]
+fn status_is_read_within_the_iounit_without_moving_the_journal() {
+    use sophia_output_client::Status;
+    let (mut s, peer) = ready_with(StatusFile {
+        line: status_line(2, 112),
+        iounit: 7,
+        ..StatusFile::default()
+    });
+    assert!(s.take_status().is_none());
+    assert_eq!(s.request_status(), Ok(true));
+    assert_eq!(s.request_status(), Ok(false));
+    assert_eq!(
+        taken(&mut s),
+        Ok(Status::Available {
+            epoch: 7,
+            selected_capabilities: 3,
+            journal_records: 2,
+            journal_bytes: 112,
+        })
+    );
+    assert_eq!((s.consumed(), s.acked()), (3, 3));
+    assert_eq!(s.state(), SessionState::Ready);
+    assert!(s.take_status().is_none());
+    assert_eq!(s.request_status(), Ok(true));
+    s.close();
+    assert!(s.take_status().is_none());
+    assert_eq!(peer.join().unwrap(), 3);
+}
+
+/// A status read overlaps the first topology fetch and neither waits for the
+/// other. The peer answers the ACK only after the status clunk, so once the
+/// ACK is seen the finished result is known to be there, untaken.
+#[test]
+fn status_overlaps_a_topology_fetch_and_an_untaken_result_refuses_the_next() {
+    use sophia_output_client::Status;
+    let (mut s, peer) = fixture_status(
+        false,
+        false,
+        false,
+        None,
+        StatusFile {
+            line: status_line(3, 168),
+            ack_after_clunk: true,
+            ..StatusFile::default()
+        },
+    );
+    let end = Instant::now() + Duration::from_secs(2);
+    // A small byte budget: Ready arrives with the topology fetch barely begun.
+    while s.state() != SessionState::Ready {
+        assert!(Instant::now() < end);
+        s.dispatch(2, 64).unwrap();
+        thread::yield_now();
+    }
+    assert!(s.obligations().topology_pending && s.event().is_none());
+    assert_eq!(s.request_status(), Ok(true));
+    while s.event().is_none() {
+        assert!(Instant::now() < end);
+        s.dispatch(2, 4096).unwrap();
+        thread::yield_now();
+    }
+    assert_eq!(s.topology().unwrap().snapshot.topology_epoch, 7);
+    s.consume().unwrap();
+    while s.acked() < 3 {
+        assert!(Instant::now() < end);
+        s.dispatch(3, 4096).unwrap();
+        thread::yield_now();
+    }
+    assert_eq!(s.request_status(), Ok(false));
+    assert_eq!(
+        s.take_status(),
+        Some(Status::Available {
+            epoch: 7,
+            selected_capabilities: 3,
+            journal_records: 3,
+            journal_bytes: 168,
+        })
+    );
+    assert_eq!(s.request_status(), Ok(true));
+    s.close();
+    assert_eq!(peer.join().unwrap(), 3);
+}
+
+#[test]
+fn status_is_unsupported_only_when_the_walk_finds_no_such_name() {
+    use sophia_output_client::Status;
+    let (mut s, peer) = ready_with(StatusFile::default());
+    for _ in 0..2 {
+        assert_eq!(s.request_status(), Ok(true));
+        assert_eq!(taken(&mut s), Ok(Status::Unsupported));
+        assert_eq!(s.state(), SessionState::Ready);
+    }
+    s.close();
+    peer.join().unwrap();
+    for (open_error, read_error) in [(2, 0), (0, 2)] {
+        let (mut s, peer) = ready_with(StatusFile {
+            line: status_line(0, 0),
+            open_error,
+            read_error,
+            ..StatusFile::default()
+        });
+        assert_eq!(s.request_status(), Ok(true));
+        assert_eq!(
+            taken(&mut s),
+            Err(SessionError::Protocol("status read refused"))
+        );
+        assert_eq!(s.remote_error(), Some(2));
+        assert_eq!(s.state(), SessionState::Failed);
+        assert!(s.take_status().is_none());
+        assert!(s.request_status().is_err());
+        drop(s);
+        peer.join().unwrap();
+    }
+}
+
+#[test]
+fn a_contradictory_status_line_ends_the_session_untaken() {
+    let (mut s, peer) = ready_with(StatusFile {
+        line: Some(
+            b"sophia-output-status version=1 epoch=8 selected=3 journal_records=0 journal_bytes=0\n"
+                .to_vec(),
+        ),
+        ..StatusFile::default()
+    });
+    assert_eq!(s.request_status(), Ok(true));
+    let end = Instant::now() + Duration::from_secs(2);
+    // Nobody takes it: dispatch alone refuses the line.
+    let error = loop {
+        assert!(Instant::now() < end);
+        if let Err(error) = s.dispatch(4, 4096) {
+            break error;
+        }
+        thread::yield_now();
+    };
+    assert_eq!(error, SessionError::Protocol("invalid status line"));
+    assert_eq!(s.state(), SessionState::Failed);
+    drop(s);
+    peer.join().unwrap();
 }

@@ -143,5 +143,9 @@ int os_drive(struct sophia_os *s) {
       return r;
   }
   r = os_tx_drive(s);
-  return r ? r : os_object_drive(s);
+  if (!r)
+    r = os_object_drive(s);
+  /* Last: status takes a request slot only after events, ack, submission and
+   * topology had theirs. Five lanes fit OS_REQUESTS and OS_FIDS. */
+  return r ? r : os_status_drive(s);
 }

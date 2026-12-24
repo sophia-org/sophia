@@ -1,16 +1,16 @@
-tree 5137e83bd9489284be1ca5793a08b62d0cc153fb
-parent b31bda8d654e0c45191d88da7b502bf4fca76cf6
-author Mason Green <mason@greenm01.net> 1798141729 -0500
-committer Mason Green <mason@greenm01.net> 1798141729 -0500
+tree a70e008d5005f88436e3ae30723fb9f9fa7c1b4e
+parent a9c054e5d266adfb5c85455a908a7c76396ee253
+author Mason Green <mason@greenm01.net> 1798151771 -0500
+committer Mason Green <mason@greenm01.net> 1798151771 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay13IRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGK3XwD/XzwNFeTLKQa+4Hje3OpE
- MLNRB5+zmdFWgpj7CRJY7agBAPnZuVvneUtDQKyobP2rk78gEdNZbc2v5e37Xild
- TI0C
- =JeP5
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay2eWxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKqYgD+IAYnVKe4W42Wna6j0/eO
+ OLGd3l0EDJjuzAzcwO2YG8sA/RBMjkN9Bp8ms+/pYKocdQSz+81IuwIH+/iI03yE
+ 0xwE
+ =8XRk
  -----END PGP SIGNATURE-----
 
-Bound status reads by iounit, take turns with image discovery and pin the contract (Sophia t257)
+Read the output status line and pin its contract (Sophia t257)
 
-Every read of the status line stays within the open's iounit, the end-of-file read included. A request is refused while an image discovery pass is in flight, and discovery waits for a status read in flight but never for an untaken result, as in the C SDK. ENOENT is an older server only at walk; from open or read it ends the connection. spec/sophia-shell-files.md is the signed Sophia contract at dbb482bb3, with its checksum and provenance. The shell guide documents the call, including that the caller bounds its own wait.
+Session::request_status and take_status read the optional status line on the Ready session's own connection, through a fid and stage of their own so a topology fetch is never delayed. Busy is Ok(false). Every read stays within the open's iounit; only ENOENT at walk means an older server; any other refusal or a contradictory line ends the session during dispatch as a protocol failure, taken or not. spec/sophia-output-files.md and its schema are the signed Sophia copies at 2541c65e4, with checksums and provenance.

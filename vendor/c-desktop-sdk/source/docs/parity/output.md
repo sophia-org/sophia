@@ -141,3 +141,15 @@ SOPHIA_OUTPUT_AUTH_PEER=/absolute/path/to/output_authenticated_peer \
 No production pin or installed desktop changed. Remaining release-wide parity
 work includes the experimental lock client, administration and broker/portal
 audit, foreign-language smoke and publication/adoption.
+
+## Status line, 2026-12-24
+
+| C | Rust | Shared behaviour |
+|---|---|---|
+| `sophia_os_request_status`, `sophia_os_take_status`, `struct sophia_os_status` | `Session::request_status`, `Session::take_status`, `Status` | Optional `status` line on the Ready session (Sophia t257, `spec/sophia-output-files.md`). Own fid and stage: never delays a topology fetch. Busy (C `BUSY`, Rust `Ok(false)`) while a read is in flight or a result is untaken; before Ready C returns `ARGUMENT`, Rust `NotReady`. Every read stays within the open's iounit. Both validate during dispatch the exact negotiated epoch and selected mask (`selected=none` is refused) and the journal limits from Limits. Only ENOENT on walk means unsupported (C `available == 0`, Rust `Status::Unsupported`); any other refusal or line ends the session, taken or not (Rust: `SessionError::Protocol`, the errno kept in `remote_error`). Driven after events, ACK, submission and topology; the five lanes fit the eight requests and sixteen fids both sessions require, so status cannot starve them. No deadline; the caller bounds its wait. |
+
+Gaps: Rust
+tests the reader both alone and through the session; C tests it through the
+session only. Both cover a status read overlapping a topology fetch. Neither
+SDK has run against the production export. The capacity claim above is read
+from the code, not tested with exhausted tags.

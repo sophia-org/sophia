@@ -28,6 +28,13 @@ enum os_object_stage {
   OS_OBJECT_CLUNK,
   OS_OBJECT_READY
 };
+enum os_status_stage {
+  OS_STATUS_IDLE,
+  OS_STATUS_WALK,
+  OS_STATUS_OPEN,
+  OS_STATUS_READ,
+  OS_STATUS_CLUNK
+};
 struct os_operation {
   struct sophia_9p_handle handle;
   uint8_t active;
@@ -71,6 +78,13 @@ struct sophia_os {
   struct sophia_of_record event;
   struct os_ticket tickets[OS_OUTCOMES];
   struct sophia_of_topology topology;
+  /* The optional status line: its own fid and stage, never the object's. */
+  struct os_operation status_op;
+  enum os_status_stage status_stage;
+  uint32_t status_fid, status_iounit;
+  uint8_t status_ready, status_bytes[160];
+  size_t status_used;
+  struct sophia_os_status status;
 };
 static inline int os_same(const struct os_operation *op,
                           struct sophia_9p_handle h) {
@@ -105,4 +119,6 @@ int os_queue(struct sophia_os *, const struct sophia_of_record *, uint64_t,
 void os_set(struct sophia_os *, uint64_t, enum sophia_os_custody, uint32_t);
 int os_object_drive(struct sophia_os *);
 int os_object_reply(struct sophia_os *, const struct sophia_9p_reply *);
+int os_status_drive(struct sophia_os *);
+int os_status_reply(struct sophia_os *, const struct sophia_9p_reply *);
 #endif

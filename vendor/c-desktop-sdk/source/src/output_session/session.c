@@ -101,6 +101,8 @@ int os_finish(struct sophia_os *s, int status) {
                                         : SOPHIA_OS_FAILED;
   s->event_ready = 0;
   s->object_stage = OS_OBJECT_IDLE;
+  s->status_stage = OS_STATUS_IDLE;
+  s->status_ready = 0;
   return s->terminal;
 }
 void sophia_os_close(struct sophia_os *s) {
@@ -222,6 +224,9 @@ static int drain(struct sophia_os *s) {
     } else if (os_same(&s->object_op, r.handle)) {
       s->object_op.active = 0;
       result = os_object_reply(s, &r);
+    } else if (os_same(&s->status_op, r.handle)) {
+      s->status_op.active = 0;
+      result = os_status_reply(s, &r);
     } else if (os_same(&s->ack_op, r.handle)) {
       s->ack_op.active = 0;
       result = ack_reply(s, &r);

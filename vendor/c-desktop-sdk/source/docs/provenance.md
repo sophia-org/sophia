@@ -1301,3 +1301,14 @@ read-only `status` file. The binary schema and `spec/sophia-shell-files-v1.kdl`
 are unchanged. See `spec/SHA256SUMS` for the exact bytes.
 
 c3aeb43404334d72ed5041f0194fb41aa29975c15a9f82ac8412647e5572a124  spec/sophia-shell-files.md
+
+## Output status, 2026-12-24
+
+`spec/sophia-output-files.md` and `spec/sophia-output-files-v1.kdl` copy the
+output contract and schema from signed Sophia `2541c65e408c85db9fcbf1916c02e2a61d569729` (branch
+`t257-output-status`, local and not yet merged at the time of import). They add
+the optional read-only `status` file and its `file` entry. No record layout
+changes. See `spec/SHA256SUMS` for the exact bytes.
+
+0430ba5a92a8ee6edae225908fbff0dab67219a48c7a419daa98ea789b229156  spec/sophia-output-files.md
+680c66aea6459377df7c726b45440aee74f45ad9c7221f00bd588d720b3e693f  spec/sophia-output-files-v1.kdl

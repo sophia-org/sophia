@@ -101,6 +101,29 @@ int sophia_os_submit(struct sophia_os *, const struct sophia_of_proposal *,
                      uint64_t deadline_ms, uint64_t *ticket);
 int sophia_os_outcome(const struct sophia_os *, uint64_t ticket,
                       enum sophia_os_custody *, uint32_t *wire_error);
+/* Optional status line on this Ready session (Sophia t257): the server's view
+ * of this connection's epoch, selected capabilities and unacknowledged journal
+ * occupancy when it opened the file. Occupancy is not the room left.
+ *
+ * request queues one read on the session's own connection and moves neither
+ * the event nor the acknowledgement cursor. It returns BUSY while a read is in
+ * flight or a result is untaken, and ARGUMENT before Ready. It has its own
+ * fid: it never delays a topology fetch, and an untaken result holds nothing
+ * on the wire. take returns AGAIN while the read is in flight and ARGUMENT
+ * when nothing was requested; it hands each result out once.
+ *
+ * An older server without the file gives available == 0: only ENOENT from
+ * walk means that. Any other refusal, a malformed line, or one that disagrees
+ * with the negotiated epoch, capabilities or journal limits ends the session
+ * during dispatch, taken or not. There is no deadline: bound the wait yourself
+ * and close the session if it expires. The acknowledgement timer is unrelated. */
+struct sophia_os_status {
+  uint64_t epoch, selected_capabilities;
+  uint32_t journal_records, journal_bytes;
+  uint8_t available;
+};
+int sophia_os_request_status(struct sophia_os *);
+int sophia_os_take_status(struct sophia_os *, struct sophia_os_status *);
 /* Optional increasing domain allocator. The server refuses reuse of a domain
  * transaction within the epoch, including after a semantic rejection. */
 int sophia_os_next_transaction(struct sophia_os *, uint64_t *transaction);
