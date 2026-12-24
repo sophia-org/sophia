@@ -22,8 +22,19 @@ Session supplies or admits one authenticated
 argument selects a principal, namespace or right. The first attach fixes
 them for the connection. No new 9P operation is needed.
 
-**Open:** whether attach must present an authentication conversation, as
-shell revision 10 requires for its pixel ring.
+The application authenticates as the window manager and shell
+components do. niltempus chose this on 2026-12-24. It finds its
+endpoint through
+[namespace discovery](namespace-discovery.md), opens an authentication
+conversation and attaches with the verified afid, under
+[launch authentication](factotum-launch-authentication.md). An attach
+without a verified afid is refused. A socket pair handed over by
+Session is a test fixture only: its holder is the whole credential.
+Wiring `ApplicationExport` into Session is separate work under t317.
+
+Version 1 covers applications that Session launches. An application
+started by another application, such as a program run in a terminal,
+has no way to obtain a connection. That needs its own design and row.
 
 The root holds these nodes. The application can never create one.
 
@@ -126,7 +137,7 @@ At most one Create is outstanding. A second answers `EAGAIN`.
 | 6 | CloseRequested | Read | Zero | Empty |
 | 7 | End | Read | Zero | `u32` cause. No reply |
 | 8 | Ack | Write | Zero | Empty. Serial of the record read |
-| 9 | RequestSize | Write | Zero | `u32` width, `u32` height in logical pixels, both nonzero |
+| 9 | RequestSize | Write | Zero | Not in version 1. `u32` width, `u32` height in logical pixels, both nonzero |
 
 Records are of two classes.
 
@@ -165,7 +176,16 @@ terminal that wants 80 columns. It is a request only. The window manager
 decides, and the answer is the next Configure, which may repeat the old
 size. Nothing tells the application that a request was declined. A
 second request replaces an unanswered one, so requests never queue.
-niltempus approved the request on 2026-12-24.
+niltempus approved the request on 2026-12-24 and then deferred it past
+version 1. Version 1 refuses kind 9 with `EINVAL`.
+
+Nothing carries such a request today. The X authority answers a managed
+client's own resize with the size it already has, and no record reaches
+Session (`crates/sophia-x-authority/src/dispatch/core/windows.rs:137-210`).
+The window manager is never told what a client wants. The request needs
+a new authority record of surface, size and generation, and a field in
+the window manager's snapshot. The preferred size in Create has a path:
+`SurfacePresentationIntent.geometry`.
 
 ### Focus
 
@@ -309,15 +329,24 @@ chose it on 2026-12-24. The field leaves room for another format later.
 `label` takes one write at offset zero that replaces the whole label:
 the class, a newline, then the title. Both are UTF-8 without NUL or
 control characters. The class is at most 64 bytes and the title at most
-256. An empty write clears both. Anything else answers `EINVAL` and
+128, the existing label bound. An empty write clears both. Anything else answers `EINVAL` and
 keeps the old label. niltempus approved a bounded class and title on
 2026-12-24.
 
-The label is a claim. Session shows it in window lists and tab bars and
-may pass it to the window manager under the existing metadata
-disclosure rules. It never grants anything and never identifies the
-application: identity comes from the admission. Session bounds how
-often a label may change. **Open:** that rate.
+The label is a claim. It never grants anything and never identifies
+the application: identity comes from the admission.
+
+It follows the rule X windows already follow. niltempus chose this on
+2026-12-24. The frontend keeps the class and title to itself and emits
+one label in an `AuthorityClientMetadataCandidate`. The metadata
+broker's disclosure rule for the window decides which: the title under
+`Full`, the class under `ClassOnly`, nothing under `None`. The
+production default is `ClassOnly`. The class never crosses as a field
+of its own. The shell receives the sanitised label. The window manager
+receives none.
+
+Session bounds how often a label may change. **Open:** that rate. The
+existing path orders candidates by generation and has no rate bound.
 
 ## Loss and reconnection
 
@@ -381,8 +410,9 @@ This table is the intended mapping, read from the records at
 | Create, Retire | Session allocates or removes a `SurfaceId`. Removal appears in `removed_surfaces` of `AuthorityObservedTransactionBatch` |
 | Offer | One observed transaction batch. With CPU pixels, `cpu_buffer_updates` and a `software_present_submissions` entry. **Open:** an accepted-buffer reference instead of owned bytes |
 | Configure | `AuthorityControlCommand::ConfigureSurface` |
-| RequestSize | **Open.** `SurfaceTransaction` carries target geometry, content and presentation extent. It does not represent an advisory request that waits on WM policy |
-| Label write | **Open.** `AuthorityClientMetadataCandidate` carries a reduced label, its disclosure and a generation, with no separate class field |
+| Create's preferred size | `SurfacePresentationIntent.geometry` |
+| RequestSize | None exists. Deferred past version 1 |
+| Label write | `AuthorityClientMetadataCandidate`, one label chosen by the disclosure rule |
 | Focus, Unfocus | `FocusSurface`, `ClearFocus` |
 | CloseRequested | `CloseSurface` |
 | Input | `AuthorityRoutedInput` with `InputEventKind::Key`, `PointerButton`, `PointerMotion` or `PointerAxis`. Mode `Repeat` sets the repeat flag |
@@ -428,11 +458,9 @@ has the sources.
 4. Modifier bits beyond the text trial's five.
 5. Deadline and bounds for transitions, and whether an events read may
    return several records.
-6. Authentication at attach.
+6. How an application started by another application connects.
 7. Window limit, and how often a label may change.
-8. How RequestSize and the label reach Engine. Neither has a verified
-   authority record. Both need checking through policy and metadata
-   reduction.
+8. The record and snapshot field for RequestSize, after version 1.
 9. Every record size and kind number above.
 
 ## Input proposal
