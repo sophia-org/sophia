@@ -1210,6 +1210,31 @@ private content. Compare in memory and retain only pass counts and fixed
 outcomes. Include a negative control for each observation. The grant
 lifetime, private-state signal and owner-facing review still need agreement.
 
+#### Decisions proposed for the first guest trial
+
+Use a 60-second maximum starting at local approval. An earlier expiry
+on any underlying permission wins. Presentation delays consume the same
+minute. Do not renew automatically or restore a grant on unlock. Test
+expiry with the owner clock just before and at the deadline, including
+a frame read and input delivery already waiting.
+
+Have the owner select a window on Session's trusted surface and review
+the authenticated agent, the selected application, each requested right
+and the maximum duration. Default both rights to off. Allow the owner to
+stop from the activity indicator. A remembered Assistant preference must
+never answer this review. The existing [window rights](../../../crates/sophia-session/src/operator/admission/binding.rs)
+do not include frames. A window viewer needs its own reviewed right.
+Combining desktop frames with a window input grant would expose other
+applications.
+
+Use a cooperative fixture with a generation identifying its ordinary
+content. Require the fixture to withdraw that generation and wait for
+Session to confirm revocation before presenting private content. Missing,
+stale or contradictory state ends the grant. Verify this with the reader
+stalled across the transition. This test assumes a cooperating application.
+It cannot authorize personal use with arbitrary applications that draw
+their own credential prompts.
+
 #### Design exit
 
 Exit the design review with an agreed grant and disclosure contract and
