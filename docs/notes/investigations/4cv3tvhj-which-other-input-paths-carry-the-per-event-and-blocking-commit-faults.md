@@ -215,6 +215,28 @@ bean-void, SHA-256
 The guest measurement and these checks close t389 for buffered motion.
 The other reasons for short waits have no comparable measurement.
 
+## t390
+
+### A pointer disappears during a press
+
+On 2026-12-24 the owner chose an ordinary release for the initiating
+button if its device disappears or the seat or output is lost. Deliver
+it at the last position to the original lease target. A release can
+activate a control. Touch cancellation needs a separate decision.
+
+At `eb3bf797c`, the device removal path in
+[Session input routing](../../../crates/sophia-session/src/live_session/input/routing.rs)
+releases departed keys. Check whether the original client still sees
+a button held on the next motion. Establish that with a failing test
+before changing delivery.
+
+For each loss, show that the original client gets exactly one release,
+including when an epoch change follows immediately. Check the state
+on the next motion, late button up, loss of another device and a change
+of target. A new target must never receive the old release. Keep the
+existing drag behavior when a pointer simply leaves the lease scope.
+Record the limit for simultaneous buttons and run the workspace gate.
+
 ## Validation and remaining work
 
 - [x] Measure wheel delivery and decide whether to sum axis deltas (t121).
