@@ -222,6 +222,11 @@ fn route_input_events_with_launcher(
                 });
             }
             sophia_protocol::InputEventKind::DeviceRemoved => {
+                // Its release may never come, and a held click takes every
+                // pointer event on the seat until it does.
+                if let Some(state) = content_captures.as_deref_mut() {
+                    state.remove_device(event.device);
+                }
                 if let Some(policy) = policy_presentation.as_mut() { policy.capture.remove_device(event.device); }
                 // The seat's chords end cancelled even when this keyboard has
                 // nothing down now: an earlier trigger of its may still belong

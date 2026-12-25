@@ -40,6 +40,7 @@ pub(super) fn route_locked_input(
     emergency_chord: &mut EmergencyChordState,
     virtual_terminal_chord: &mut VirtualTerminalChordState,
     keyboard_coverage: &mut PhysicalKeyboardCoverage,
+    content_captures: &mut sophia_engine::ContentCaptureState,
     next_input_delivery: &mut u64,
     now_msec: u64,
 ) -> Result<PhysicalInputRouteReport, Box<dyn std::error::Error>> {
@@ -85,6 +86,7 @@ pub(super) fn route_locked_input(
                 virtual_bus,
             }),
             sophia_protocol::InputEventKind::DeviceRemoved => {
+                content_captures.remove_device(event.device);
                 let removal = release_departed_device(
                     event.device,
                     client_keys,

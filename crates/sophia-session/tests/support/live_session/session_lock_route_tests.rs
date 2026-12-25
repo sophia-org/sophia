@@ -201,6 +201,7 @@ fn locked_keys_reach_the_secret_and_are_never_counted() {
         &mut emergency,
         &mut virtual_terminal,
         &mut keyboard_coverage,
+        &mut Default::default(),
         &mut next_delivery,
         0,
     )
@@ -282,6 +283,7 @@ fn unlock_keeps_lock_time_keys_private_and_routes_plain_keys_normally() {
         &mut emergency,
         &mut virtual_terminal,
         &mut coverage,
+        &mut Default::default(),
         &mut next_delivery,
         10,
     )
