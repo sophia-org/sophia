@@ -503,9 +503,6 @@ fn tab_candidate_waits_for_both_heads_and_keeps_root_coordinates() {
 /// A window over part of a tab takes that tab's target away. A move gives it
 /// back only when the repainted frame completes, and a removal by itself gives
 /// nothing back (t018).
-///
-/// Not covered: another output's flip between a removal and its repainted
-/// frame, which republishes this output from its old frame without the window.
 #[test]
 fn a_partly_covered_tab_regains_its_target_after_the_window_leaves() {
     use sophia_protocol::{
@@ -688,6 +685,17 @@ fn a_partly_covered_tab_regains_its_target_after_the_window_leaves() {
     assert_eq!(shown.descriptor_targets, std::slice::from_ref(&first));
     assert_eq!(shown.tab_occlusions, bar_rects);
     assert!(shown.epoch > epoch);
+
+    // Republish while the old pixels still cover tab two, as on another head’s flip.
+    runtime.publish_presented_input_layers(&target);
+    let shown = &runtime.input_projections[1];
+    assert!(shown.layers.is_empty());
+    assert_eq!(
+        shown.descriptor_targets,
+        std::slice::from_ref(&first),
+        "republishing the old frame made a covered tab clickable"
+    );
+    assert!(target.queue.pending(output));
     target.drain();
     runtime.publish_presented_input_layers(&target);
     let shown = &runtime.input_projections[1];

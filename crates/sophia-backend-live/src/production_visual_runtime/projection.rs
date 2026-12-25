@@ -1,11 +1,11 @@
 use super::*;
 
 #[derive(Default)]
-pub(super) struct PresentedPolicyFrameEvidence {
+pub(super) struct PresentedPolicyFrameEvidence<'a> {
     pub(super) publication: Option<LivePresentedPolicyPublication>,
     pub(super) completed: bool,
     pub(super) visible: bool,
-    pub(super) keyboard: sophia_engine::PresentedKeyboardScope,
+    pub(super) heads: &'a [Option<&'a OutputFrameDamageSnapshot>],
 }
 
 /// Each head's own scope, aggregated without requiring the heads to agree on
@@ -265,7 +265,7 @@ impl LiveProductionVisualRuntime {
                     publication,
                     completed: frame_completed,
                     visible: policy_visible,
-                    keyboard: presented_keyboard_scope(&heads),
+                    heads: &heads,
                 },
                 input_layers,
                 chrome_targets,
@@ -286,7 +286,7 @@ impl LiveProductionVisualRuntime {
     fn replace_presented_input_projection(
         &mut self,
         index: usize,
-        policy: PresentedPolicyFrameEvidence,
+        policy: PresentedPolicyFrameEvidence<'_>,
         input_layers: Vec<LayerSnapshot>,
         chrome_targets: Vec<sophia_engine::IndicatorChromeHitTarget>,
         chrome_occlusion: Option<Rect>,
@@ -298,8 +298,9 @@ impl LiveProductionVisualRuntime {
             publication: policy_publication,
             completed: frame_completed,
             visible: policy_visible,
-            keyboard: presented_keyboard,
+            heads,
         } = policy;
+        let presented_keyboard = presented_keyboard_scope(heads);
         let Some(output) = self.input_projections.get(index).map(|p| p.output) else {
             return;
         };
@@ -314,6 +315,19 @@ impl LiveProductionVisualRuntime {
             })
         });
         let mut descriptor_targets = descriptor_targets;
+        // A surface loses input on removal but covers the tab until every head repaints.
+        let covered = |geometry| {
+            if heads.is_empty() {
+                return input_layers
+                    .iter()
+                    .any(|layer| sophia_engine::tab_rects_overlap(layer.geometry, geometry));
+            }
+            heads.iter().flatten().any(|frame| {
+                frame.surfaces.iter().any(|surface| {
+                    sophia_engine::tab_rects_overlap(surface.logical_geometry, geometry)
+                })
+            })
+        };
         let mut tab_occlusions = Vec::new();
         if let Some(frame) = self.tab_frames.get(&output) {
             for rect in frame.rects() {
@@ -344,12 +358,7 @@ impl LiveProductionVisualRuntime {
                         descriptor_targets.extend(
                             bar.targets
                                 .iter()
-                                .filter(|t| {
-                                    t.geometry == geometry
-                                        && !input_layers.iter().any(|l| {
-                                            sophia_engine::tab_rects_overlap(l.geometry, t.geometry)
-                                        })
-                                })
+                                .filter(|t| t.geometry == geometry && !covered(geometry))
                                 .cloned(),
                         );
                     }
