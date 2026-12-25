@@ -26,6 +26,7 @@ fn event(kind: WmFileKind, tx: u64, epoch: u64) -> PolicyAdapterEvent {
         },
         WmFileKind::Projection => {
             PolicyAdapterEvent::Projection(Box::new(PolicyProjectionProposal {
+                indicator_steps: vec![],
                 transaction,
                 connection_epoch: epoch,
                 request_id: 3,

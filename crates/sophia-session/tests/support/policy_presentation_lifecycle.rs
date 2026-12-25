@@ -134,6 +134,7 @@ fn policy_presentation_catalog_refusal_leaves_both_owners_unchanged() {
         )
         .unwrap();
     let proposal = sophia_protocol::PolicyProjectionProposal {
+        indicator_steps: vec![],
         transaction: TransactionId::from_raw(700),
         connection_epoch: 1,
         request_id: request.request_id,
@@ -373,6 +374,7 @@ fn check_deferred_replacement(
         )
         .unwrap();
     let proposal = sophia_protocol::PolicyProjectionProposal {
+        indicator_steps: vec![],
         transaction: TransactionId::from_raw(701),
         connection_epoch: 1,
         request_id: request.request_id,
@@ -492,6 +494,7 @@ fn policy_head_preflight_refuses_cropped_mirror_without_changing_previous_public
         public
             .reducer
             .stage_proposal(&sophia_protocol::PolicyProjectionProposal {
+                indicator_steps: vec![],
                 transaction: TransactionId::from_raw(transaction),
                 connection_epoch: 1,
                 request_id: request.request_id,

@@ -189,6 +189,7 @@ fn full_worker_transports_all_commands_without_owning_their_outcomes() {
     proposal.base_generation = scene.generation;
     proposal.launch_contexts.clear();
     proposal.output_launch_contexts.clear();
+    proposal.indicator_steps.clear();
     accepted(
         &mut peer,
         &encode_wm_file_projection(header(WmFileKind::Projection, 3), &proposal, caps).unwrap(),

@@ -59,6 +59,7 @@ fn staged_close_cause(cause: PolicyRequestCause) -> Staged {
     events
         .send(policy_transport_worker::PolicyTransportEvent::Projection(
             Box::new(PolicyProjectionProposal {
+                indicator_steps: vec![],
                 presentation: None,
                 transaction: TransactionId::from_raw(40),
                 connection_epoch: request.connection_epoch,

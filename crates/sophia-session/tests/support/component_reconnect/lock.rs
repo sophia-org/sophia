@@ -226,6 +226,7 @@ fn wm_with_indicator() -> (impl Sized, LiveWmSession) {
     let request = public.reducer.issue_request(vec![output().id]).unwrap();
     assert_eq!(
         public.reducer.apply_proposal(&PolicyProjectionProposal {
+            indicator_steps: vec![],
             transaction: TransactionId::from_raw(70),
             connection_epoch: request.connection_epoch,
             request_id: request.request_id,

@@ -230,6 +230,7 @@ fn proposal_and_output_failures_report_distinct_origins() {
         height: 1080,
     };
     let projection = sophia_protocol::PolicyProjectionProposal {
+        indicator_steps: vec![],
         transaction: TransactionId::from_raw(23),
         connection_epoch: 2,
         request_id: 19,

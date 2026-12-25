@@ -1031,6 +1031,7 @@ fn proposal(
     outputs: Vec<PolicyOutputProjection>,
 ) -> PolicyProjectionProposal {
     PolicyProjectionProposal {
+        indicator_steps: vec![],
         presentation: None,
         launch_contexts: Vec::new(),
         output_launch_contexts: Vec::new(),

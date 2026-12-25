@@ -263,6 +263,7 @@ fn commit(wm: &mut LiveWmSession, projection: PolicyOutputProjection) {
     let request = reducer.issue_request(vec![output]).unwrap();
     assert_eq!(
         reducer.apply_proposal(&PolicyProjectionProposal {
+            indicator_steps: vec![],
             transaction: TransactionId::from_raw(70),
             connection_epoch: request.connection_epoch,
             request_id: request.request_id,

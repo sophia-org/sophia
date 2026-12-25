@@ -161,6 +161,7 @@ fn exchange(scratch: &process::Scratch, binary: &std::path::Path, language: &str
     expected.translation_groups.clear();
     expected.launch_contexts.clear();
     expected.output_launch_contexts.clear();
+    expected.indicator_steps.clear();
     expected.presentation = None;
     assert_eq!(*projection, expected);
     enqueue(

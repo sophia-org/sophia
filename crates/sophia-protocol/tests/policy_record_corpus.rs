@@ -137,6 +137,18 @@ fn shared_record_codecs_match_every_golden_record() {
                     .bytes
                     .clone()
             }
+            "projection_indicator_step" => {
+                let input = sections(&[(
+                    "projection_indicator_step",
+                    PROJECTION_INDICATOR_STEP_RECORD_KIND,
+                )]);
+                encode_policy_indicator_steps_records(
+                    &decode_policy_indicator_steps_records(&refs(&input)).unwrap(),
+                )
+                .unwrap()[0]
+                    .bytes
+                    .clone()
+            }
             "projection_launch_context" | "snapshot_launch_origin" => {
                 encode_wm_launch_context_records(
                     &decode_wm_launch_context_records(&data, 1).unwrap(),
