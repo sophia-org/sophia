@@ -123,6 +123,11 @@ per-output limit is an Engine validation rule rather than a wire constant,
 because the wire carries a flat record array and the owning output is a field;
 it is therefore the one bound that could be revised without a new family.
 
+The 256-indicator limit also applies to the complete snapshot the shell
+receives. Engine counts the proposed indicators together with those retained
+on unaffected outputs. Replaced indicators no longer count. An update can
+free space on one output and use it on another in the same proposal.
+
 A proposal exceeding any bound is rejected whole. Truncation is never silent.
 Labels are zero padded to their full width and `label_len` gives the used
 prefix; Engine validates that the prefix is well-formed UTF-8 and that the
