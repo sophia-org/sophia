@@ -75,7 +75,13 @@ fn text_on_the_old_cursor_row_after_a_child_shrinks_is_clipped() {
     }
     // The bottom row is still writable through a partially clipped background.
     assert_eq!(f.read(ns, child, 4, 39), 0x00ff_ffff);
-    f.send(ns, 76, image_text8_request(order, child, gc, 4, 45, b" "));
+    let partial = f.send(ns, 76, image_text8_request(order, child, gc, 4, 45, b" "));
+    let response = partial.response.unwrap();
+    assert_eq!(response.transactions.len(), 1);
+    assert_eq!(
+        response.transactions[0].damage,
+        Region::single(Rect { x: 4, y: 34, width: 6, height: 6 })
+    );
     assert_eq!(f.read(ns, child, 4, 39), 0);
     assert_eq!(f.read(ns, child, 4, 30), 0x00ff_ffff);
 }
