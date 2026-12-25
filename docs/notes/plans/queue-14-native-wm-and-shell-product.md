@@ -463,6 +463,12 @@ scene. An empty hit retains the planned focus fallback, which can
 name the same window. The tests distinguish it by its local point.
 A synthetic drag keeps its initial target across the boundary.
 
+The single-output headless selection, overshoot and menu runs passed
+on Bean at `e3bbb70b7`. The two self-tests rejected seven mutations.
+The signed record is `pointer-outputs.7VqLOuhC`, manifest prefix
+`3478b854ec66`. Follow changes to the input region separately in
+[t403](#t403) and [t404](#t404).
+
 **Exit.** Demonstrate selection by position with an overhang, an empty
 neighbour and a neighbour with its own window. Check freshness after a
 flip on either output. Preserve the existing grant, budgets, wire and
@@ -505,3 +511,26 @@ draining and queued requests. A refused activation must never enter WM
 admission or replay after unlock. Require an observable boundary for
 pending requests and account for unread socket data. Check that a fresh
 unlocked activation succeeds. No change to grants.
+
+## t403
+
+A committed input region can change where a window accepts a pointer
+without moving its rectangle. At `7b7a5d7b0` on Bean, both committed
+and presented lists changed but their epochs stayed the same. Rebinding
+an output in one pass did advance the epoch. An injector that caches by
+epoch can continue using the old region.
+
+**Exit.** Advance the affected output's epoch when the effective region
+changes. Check committed and retired frames, unchanged repaints and the
+return of an output. Keep the existing rules for revalidating captures.
+
+## t404
+
+On Bean at `7b7a5d7b0`, changing an X input shape alone produced no
+surface update. A subsequent draw carried the region. The backend
+cannot act on a change it has yet to receive.
+
+**Exit.** Publish an input-only change without waiting for another draw.
+Verify the new hit region and retained pixels for CPU and GPU windows.
+Keep a bounding shape distinct from an input shape and preserve the
+current behaviour for unchanged regions.
