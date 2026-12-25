@@ -309,8 +309,7 @@ fn spawn_x11_control_writer(
                         generation,
                     });
                     candidate.generation = generation;
-                    drop(properties);
-                    drop(atoms);
+                    // Sent under the lock it was numbered under: see dispatch.
                     if let Some(routing) = protocol_routing.as_ref() {
                         if let Some(execution) = &control_execution {
                             execution.lock().map_err(|_| X11SetupSocketError::new("control custody unavailable"))?.pending_metadata = Some(candidate.clone());
@@ -324,6 +323,8 @@ fn spawn_x11_control_writer(
                             execution.lock().map_err(|_| X11SetupSocketError::new("control custody unavailable"))?.pending_metadata = None;
                         }
                     }
+                    drop(properties);
+                    drop(atoms);
                     Vec::new()
                 }
                 AuthorityControlCommand::AdmitSurface { geometry, .. } => {
