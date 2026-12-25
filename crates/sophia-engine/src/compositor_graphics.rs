@@ -1,3 +1,4 @@
+use crate::CompositorRgb8;
 use crate::prelude::*;
 use crate::{HeadlessOutput, IndicatorChromeStrip, OutputFrameDamageSnapshot};
 
@@ -93,13 +94,6 @@ pub enum CompositorNodeId {
         output: OutputId,
         row: u16,
     },
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CompositorRgb8 {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

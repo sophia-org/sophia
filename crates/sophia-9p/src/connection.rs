@@ -186,6 +186,7 @@ impl<E: Export> Connection<E> {
         self.waiting.len()
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn has_pending_wire_input(&self) -> bool {
         !self.input.is_empty() || self.in_place.is_some()
     }

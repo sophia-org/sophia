@@ -1,8 +1,12 @@
+mod equality;
+#[cfg(not(target_os = "macos"))]
 mod pixel_storage;
 mod scaled;
 mod solid;
+#[cfg(not(target_os = "macos"))]
 pub use pixel_storage::{LiveCpuPixelStorage, lock_image_handle};
 use scaled::compose_scaled_layer;
+#[cfg(not(target_os = "macos"))]
 pub use solid::solid_color_buffer;
 use solid::{compose_solid_rect, compose_solid_rect_clipped};
 use std::sync::{Arc, OnceLock};
@@ -34,6 +38,7 @@ pub struct LiveCpuBufferSource {
     pub bytes: Arc<Vec<u8>>,
 }
 
+#[cfg(not(target_os = "macos"))]
 /// Immutable CPU pixels retained by an owned renderer-composition frame.
 ///
 /// Cloning this record preserves one pixel allocation so a frame can be
@@ -50,6 +55,7 @@ pub struct LiveSharedCpuBufferSource {
     pub bytes: LiveCpuPixelStorage,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl From<LiveCpuBufferSource> for LiveSharedCpuBufferSource {
     /// A refcount bump, not a copy.
     ///

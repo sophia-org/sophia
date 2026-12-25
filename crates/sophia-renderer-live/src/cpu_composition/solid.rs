@@ -69,6 +69,7 @@ pub(super) fn compose_solid_rect_clipped(
 }
 
 /// A one-pixel immutable texture; placement supplies coverage and opacity.
+#[cfg(not(target_os = "macos"))]
 pub fn solid_color_buffer(color: CompositorRgb8) -> LiveSharedCpuBufferSource {
     let packed = u64::from(color.red) << 16 | u64::from(color.green) << 8 | u64::from(color.blue);
     LiveSharedCpuBufferSource {

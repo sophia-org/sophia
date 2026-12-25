@@ -7,13 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-rustix = { workspace = true, features = ["net", "std"] }
 sha2.workspace = true
-sophia-portal = { path = "../sophia-portal" }
 sophia-protocol = { path = "../sophia-protocol" }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rustix = { workspace = true, features = ["net", "std"] }
+sophia-portal = { path = "../sophia-portal" }
 sophia-runtime = { path = "../sophia-runtime" }
 tracing.workspace = true
-
 xkbcommon = "0.8"
 
 [features]
@@ -24,6 +25,6 @@ experimental-combined-frame-job = ["sophia-runtime/experimental-combined-frame-j
 [lints]
 workspace = true
 
-[dev-dependencies]
+[target.'cfg(not(target_os = "macos"))'.dev-dependencies]
 sophia-linux-peer = { path = "../sophia-linux-peer" }
 stats_alloc = "=0.1.10"

@@ -1,5 +1,6 @@
 use crate::EngineError;
 use crate::prelude::*;
+pub(crate) use crate::scene::should_render;
 use sophia_protocol::Transform;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,10 +140,6 @@ impl FrameRenderer for ImportCapableRenderer {
 
         Ok(RenderFrameReport { replay, imports })
     }
-}
-
-pub(crate) fn should_render(layer: &LayerSnapshot) -> bool {
-    layer.opacity > 0.0 && !layer.geometry.is_empty() && layer.source != BufferSource::None
 }
 
 fn collect_buffer_imports(

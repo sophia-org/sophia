@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use crate::render::should_render;
+use crate::scene::should_render;
 
 pub fn hit_test_scene_for_input(event: &InputEventPacket, layers: &[LayerSnapshot]) -> InputRoute {
     hit_test_layers(event, layers)

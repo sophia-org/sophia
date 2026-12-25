@@ -6,6 +6,7 @@ use crate::{
     OutputFrameDamageSnapshot, OutputFrameSurfaceState, RenderHeadId,
     compositor_display_list_structure_is_valid,
 };
+use crate::{HeadSamplingClass, head_sampling_class};
 
 pub const MAX_HEAD_COMPOSITION_LAYERS: usize = 1_024;
 
@@ -39,15 +40,6 @@ pub struct OutputSceneSnapshot {
     pub cursor: Option<OutputSceneCursor>,
     pub logical_damage: Region,
     pub logical_content_checksum: u64,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum HeadSamplingClass {
-    Exact,
-    Downsampled,
-    Upsampled,
-    /// One axis reduces while the other enlarges.
-    Mixed,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -938,26 +930,6 @@ fn select_variant(
             let error = variant.density_millis.abs_diff(target_density);
             (class, error, variant.variant)
         })
-}
-
-/// Classifies the actual raster extent against the rectangle it will fill.
-///
-/// Density selects an authority variant; it does not say what the renderer
-/// draws. A stale or inset raster may have the requested density while spanning
-/// a different extent, so sampling evidence and filter damage must compare the
-/// two pixel rectangles directly.
-pub const fn head_sampling_class(source: Size, target: Size) -> HeadSamplingClass {
-    let reduces = target.width < source.width || target.height < source.height;
-    let enlarges = target.width > source.width || target.height > source.height;
-    if !reduces && !enlarges {
-        HeadSamplingClass::Exact
-    } else if reduces && enlarges {
-        HeadSamplingClass::Mixed
-    } else if reduces {
-        HeadSamplingClass::Downsampled
-    } else {
-        HeadSamplingClass::Upsampled
-    }
 }
 
 include!("composition_plan/projection_geometry.rs");

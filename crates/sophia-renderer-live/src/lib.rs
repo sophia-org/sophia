@@ -5,8 +5,12 @@
 //! stay reduced so backend-live can prove scanout behavior without leaking
 //! native renderer identity into the engine.
 
-pub use sophia_engine::BufferImportPath;
 pub use sophia_protocol::{BufferSource, Size};
+mod cpu_composition;
+pub use cpu_composition::*;
+
+#[cfg(not(target_os = "macos"))]
+pub use sophia_engine::BufferImportPath;
 /// Passive damage records the worker fills in and the renderer consumes.
 /// Re-exported here so backend-live keeps a single renderer dependency. Gated
 /// with the renderer itself, which is optional.
@@ -24,17 +28,27 @@ pub use sophia_renderer_native_egl::{
     query_native_dmabuf_import_formats as query_dma_buf_import_formats,
 };
 
+#[cfg(not(target_os = "macos"))]
 mod buffer_registry;
+#[cfg(not(target_os = "macos"))]
 mod cpu_buffer_registry;
-mod cpu_composition;
+#[cfg(not(target_os = "macos"))]
 mod cursor_theme;
+#[cfg(not(target_os = "macos"))]
 mod frame_target;
+#[cfg(not(target_os = "macos"))]
 mod import;
+#[cfg(not(target_os = "macos"))]
 mod indicator_strip;
+#[cfg(not(target_os = "macos"))]
 mod presentation;
+#[cfg(not(target_os = "macos"))]
 mod production_cpu_scene;
+#[cfg(not(target_os = "macos"))]
 mod renderer_image;
+#[cfg(not(target_os = "macos"))]
 mod scanout_buffer;
+#[cfg(not(target_os = "macos"))]
 mod text_raster;
 
 #[cfg(feature = "egl-probe")]
@@ -45,6 +59,7 @@ mod gbm_probe;
 mod head_composition;
 #[cfg(feature = "gbm-probe")]
 mod native_scanout;
+#[cfg(not(target_os = "macos"))]
 mod shared_buffer;
 #[cfg(feature = "gbm-probe")]
 mod shared_pixmap;
@@ -53,20 +68,17 @@ mod shell_capture_jobs;
 #[cfg(feature = "experimental-shell-capture")]
 pub use shell_capture_jobs::api::*;
 
-pub use buffer_registry::*;
-pub use cpu_buffer_registry::*;
-pub use cpu_composition::*;
-pub use cursor_theme::*;
-pub use frame_target::*;
-pub use import::*;
-pub use indicator_strip::*;
-pub use presentation::*;
-pub use production_cpu_scene::*;
 #[cfg(any(feature = "egl-probe", feature = "gbm-probe"))]
 pub use renderer_image::LiveRendererImageCustody;
+#[cfg(not(target_os = "macos"))]
 pub use renderer_image::LiveRendererImageId;
-pub use scanout_buffer::*;
-pub use text_raster::*;
+#[cfg(not(target_os = "macos"))]
+pub use {
+    buffer_registry::*, cpu_buffer_registry::*, cursor_theme::*, frame_target::*, import::*,
+    indicator_strip::*, presentation::*, production_cpu_scene::*,
+};
+#[cfg(not(target_os = "macos"))]
+pub use {scanout_buffer::*, text_raster::*};
 
 #[cfg(feature = "egl-probe")]
 pub use egl_probe::{
@@ -91,6 +103,7 @@ pub use head_composition::*;
 pub use native_scanout::*;
 #[cfg(feature = "gbm-probe")]
 pub use shared_buffer::allocate_shared_buffer;
+#[cfg(not(target_os = "macos"))]
 pub use shared_buffer::{LiveSharedBufferAllocation, LiveSharedBufferError};
 #[cfg(feature = "gbm-probe")]
 pub use shared_pixmap::*;

@@ -12,6 +12,8 @@ sophia-9p-records = { workspace = true }
 
 [dev-dependencies]
 stats_alloc = "=0.1.10"
+
+[target.'cfg(not(target_os = "macos"))'.dev-dependencies]
 # Sophia's own clients, tested here against this server core.
 sophia-9p-client = { workspace = true }
 
