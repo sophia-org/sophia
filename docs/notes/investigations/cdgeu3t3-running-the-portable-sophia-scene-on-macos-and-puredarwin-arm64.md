@@ -523,6 +523,51 @@ Crunch holds the SDK bundles and Linux logs under
 `~/.local/state/sophia-mini-crunch/shared-memory-JFc1Xs` and the sibling
 directory ending in `-rust`.
 
+### Longer renderer runs and frame ownership
+
+The one-second results above did not predict the longer runs. In 12
+alternating pairs of five-second runs, the translucent change alone
+lowered process CPU per update from 268.42 to 243.94 µs but increased
+mean run p95 from 332.17 to 387.75 µs. The opaque row path and damage
+coalescing each showed a similar tradeoff when tested separately on
+that base.
+
+Commit `dc87a0096` combines the row paths, coalesces overlapping or
+touching spans with identical rows and skips a redundant clear under
+a full opaque background. The damage optimization applies to two through
+eight rectangles with only solids and no cursor. The five-second runs
+improved CPU and p95, but one update took 79,031 µs. A 10-second repeat
+had a maximum of 7,953 µs. No observation was discarded. The cause of
+the long update is unknown.
+
+A weak observer previously prevented a partial repaint and left old bytes
+in the damaged area. A retained strong reference caused a full redraw
+to panic. Both failures reproduced before `5cbe7f7d5`. That change makes
+storage exclusive for painting, retains undamaged bytes and reuses the
+same allocation for empty damage. Seven integration tests, the 491-test
+headless check, formatting and focused Clippy passed on Mini. An additional
+20,480 generated cases compared the final bytes and composed layer counts
+with full redraws restricted to independently computed damage coverage.
+
+The final release executable on Mini had SHA256
+`09111d3c48ebddb537843b4caeb4628e699ffb64a3d8d1b17cb9ee214df42616`.
+Its 133 replay frames matched the reference. In 12 alternating pairs
+of 10-second runs, process CPU per two-output update fell from 266.19
+to 192.56 µs. The paired 95% interval for savings was 70.50 to
+76.76 µs. Mean run p95 fell from 333.08 to 286.33 µs, with the
+reduction interval spanning 44.42 to 49.08 µs. The worst elapsed
+update rose from 461 to 3,414 µs. This synthetic result supports lower
+average CPU and p95 for this scene. It does not establish a tighter
+worst-case latency bound. The original half-hour run remains separate.
+
+The `longer`, `rows`, `coalesced`, `combined`, `confirm` and `ownership`
+directories under the same Mini evidence root contain the successive
+comparisons. Recompute them with `python3 -B scene_report.py` in that
+directory. A separate `dispatch` experiment used immediate releases and
+allowed a single read to collect already complete releases. None of the
+72 measured bursts delivered a second complete release in the same read.
+There was no measurable producer CPU benefit at two or four slots.
+
 ## Validation and remaining work
 
 Crunch reported a successful Linux `cargo xtask check` at `546913619`
