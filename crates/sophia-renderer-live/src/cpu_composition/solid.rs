@@ -43,38 +43,44 @@ pub(super) fn compose_solid_rect_clipped(
         premul(color.red),
         opacity,
     ];
-    if opacity != 255 {
-        // Geometry is already clipped. Prove the final row fits before
-        // touching any byte. Keep the reference loop for non-unique backing,
-        // arithmetic overflow or layouts outside the contiguous-row case.
-        let rows = start_y.checked_add(height);
-        let cols = start_x.checked_add(width);
-        let start = start_x.checked_mul(4);
-        let end = cols.and_then(|x| x.checked_mul(4));
-        let last = rows
-            .and_then(|y| (y - 1).checked_mul(stride))
-            .and_then(|base| base.checked_add(end?));
-        if let (Some(y_end), Some(x_end), Some(left), Some(right), Some(bound)) =
-            (rows, cols, start, end, last)
-            && x_end <= i32::MAX as usize
-            && y_end <= i32::MAX as usize
-            && right <= stride
-            && bound <= frame.bytes.len()
-            && let Some(bytes) = Arc::get_mut(&mut frame.bytes)
-        {
-            let inverse = u16::from(255 - opacity);
-            for y in start_y..y_end {
-                let row = &mut bytes[y * stride + left..y * stride + right];
-                for dst in row.as_chunks_mut::<4>().0 {
-                    for c in 0..3 {
-                        let contribution = (u16::from(dst[c]) * inverse + 127) / 255;
-                        dst[c] = u16::from(pixel[c]).saturating_add(contribution).min(255) as u8;
-                    }
-                    dst[3] = u8::MAX;
-                }
+    // Check the last clipped row before writing. Keep the old fallbacks
+    // for shared backing, arithmetic overflow or irregular layouts.
+    let rows = start_y.checked_add(height);
+    let cols = start_x.checked_add(width);
+    let start = start_x.checked_mul(4);
+    let end = cols.and_then(|x| x.checked_mul(4));
+    let last = rows
+        .and_then(|y| (y - 1).checked_mul(stride))
+        .and_then(|base| base.checked_add(end?));
+    if let (Some(y_end), Some(x_end), Some(left), Some(right), Some(bound)) =
+        (rows, cols, start, end, last)
+        && x_end <= i32::MAX as usize
+        && y_end <= i32::MAX as usize
+        && right <= stride
+        && bound <= frame.bytes.len()
+        && let Some(bytes) = Arc::get_mut(&mut frame.bytes)
+    {
+        let inverse = u16::from(255 - opacity);
+        for y in start_y..y_end {
+            let row = &mut bytes[y * stride + left..y * stride + right];
+            let (pixels, _) = row.as_chunks_mut::<4>();
+            if opacity == 255 {
+                pixels.fill(pixel);
+                continue;
             }
-            return true;
+            for dst in pixels {
+                for c in 0..3 {
+                    // The source is at most opacity and the rounded
+                    // destination contribution is at most 255 - opacity.
+                    let contribution = (u16::from(dst[c]) * inverse + 127) / 255;
+                    dst[c] = pixel[c] + contribution as u8;
+                }
+                dst[3] = u8::MAX;
+            }
         }
+        return true;
+    }
+    if opacity != 255 {
         for y in start_y..start_y + height {
             for x in start_x..start_x + width {
                 blend_premultiplied_pixel(frame, x as i32, y as i32, pixel);
@@ -115,4 +121,37 @@ pub fn solid_color_buffer(color: CompositorRgb8) -> LiveSharedCpuBufferSource {
         generation: 1,
         bytes: Arc::new(vec![color.blue, color.green, color.red, 255]).into(),
     }
+}
+
+// A solid repaint starts from zero or an opaque base and applies the same
+// colors at every covered pixel. Merge only rectangles with exactly the
+// same rows and no horizontal gap. Bound the search to the stack buffer.
+pub(super) fn merge_damage_rows<'a>(
+    rects: &'a [Rect],
+    bounds: Rect,
+    out: &'a mut [Rect],
+) -> &'a [Rect] {
+    if rects.len() > out.len() {
+        return rects;
+    }
+    let mut used = 0;
+    for &rect in rects {
+        let Some(r) = clip_rect(rect, bounds) else {
+            continue;
+        };
+        // Clipping to output coordinates bounds every endpoint by i32::MAX.
+        let end = r.x + r.width;
+        if let Some(prev) = out[..used]
+            .iter_mut()
+            .find(|p| p.y == r.y && p.height == r.height && p.x <= end && r.x <= p.x + p.width)
+        {
+            let right = end.max(prev.x + prev.width);
+            prev.x = prev.x.min(r.x);
+            prev.width = right - prev.x;
+        } else {
+            out[used] = r;
+            used += 1;
+        }
+    }
+    &out[..used]
 }

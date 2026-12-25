@@ -140,3 +140,134 @@ fn damage_preserves_uncovered_pixels_and_the_previous_lease() {
         assert_eq!(actual, want, "column {x}, row {y}");
     }
 }
+
+#[test]
+fn horizontal_damage_union_preserves_holes_and_counts_each_layer_once() {
+    let size = Size {
+        width: 15,
+        height: 5,
+    };
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: 15,
+        height: 5,
+    };
+    let elements = [solid(full, BASE, 255), solid(full, INK, 160)];
+    let rect = |x, width| Rect {
+        x,
+        y: 1,
+        width,
+        height: 3,
+    };
+    let left = rect(-5, 8);
+    let right = rect(11, i32::MAX);
+    for mut rects in [
+        vec![left, right, left, rect(1, 4)],
+        vec![rect(1, 4), rect(5, 2), left, right],
+        vec![left, rect(9, 2), right, rect(4, 4)],
+        vec![left, right, rect(9, 0), rect(i32::MAX, 8)],
+        vec![
+            left,
+            rect(1, 9),
+            rect(3, 4),
+            right,
+            rect(5, 2),
+            left,
+            right,
+            left,
+        ],
+        vec![left; 9],
+    ] {
+        for _ in 0..2 {
+            let previous = Arc::new(vec![43; 15 * 5 * 4]);
+            let damage = Region {
+                rects: rects.clone(),
+            };
+            let report = compose(
+                size,
+                &elements,
+                None,
+                LiveCpuFrameMetricsMode::ExactPixels,
+                Some(previous.clone()),
+                Some(&damage),
+            )
+            .unwrap();
+            assert_eq!(report.layers_composed, 2);
+            assert!(previous.iter().all(|b| *b == 43));
+            for (index, actual) in report.frame.bytes.chunks_exact(4).enumerate() {
+                let x = (index % 15) as i64;
+                let y = index / 15;
+                let covered = (1..4).contains(&y)
+                    && rects
+                        .iter()
+                        .any(|r| x >= i64::from(r.x) && x < i64::from(r.x) + i64::from(r.width));
+                let want = if covered { expected(160) } else { [43; 4] };
+                assert_eq!(actual, want, "{x} {y} {rects:?}");
+            }
+            rects.reverse();
+        }
+    }
+}
+
+#[test]
+fn translucent_first_layer_clears_only_covered_pixels() {
+    let size = Size {
+        width: 9,
+        height: 3,
+    };
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: 9,
+        height: 3,
+    };
+    let damage = Region {
+        rects: vec![
+            Rect {
+                x: 1,
+                y: 1,
+                width: 3,
+                height: 1,
+            },
+            Rect {
+                x: 3,
+                y: 1,
+                width: 4,
+                height: 1,
+            },
+        ],
+    };
+    for (rect, alpha) in [
+        (full, 160),
+        (
+            Rect {
+                x: 3,
+                width: 2,
+                ..full
+            },
+            255,
+        ),
+        (full, 255),
+    ] {
+        let elements = [solid(rect, INK, alpha)];
+        let mode = LiveCpuFrameMetricsMode::ExactPixels;
+        let fresh = compose(size, &elements, None, mode, None, None).unwrap();
+        let partial = compose(
+            size,
+            &elements,
+            None,
+            mode,
+            Some(Arc::new(vec![43; 9 * 3 * 4])),
+            Some(&damage),
+        )
+        .unwrap();
+        for (i, actual) in partial.frame.bytes.chunks_exact(4).enumerate() {
+            if (10..16).contains(&i) {
+                assert_eq!(actual, &fresh.frame.bytes[i * 4..i * 4 + 4]);
+            } else {
+                assert_eq!(actual, [43; 4]);
+            }
+        }
+    }
+}

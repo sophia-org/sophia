@@ -500,8 +500,26 @@ pub fn compose_live_cpu_display_list_frame_with_metrics_reusing_damage_and_curso
     let mut layers_composed = 0usize;
     if let Some(damage) = partial_repaint {
         let mut composed_elements = vec![false; elements.len()];
-        for clip in damage.rects.iter().copied() {
-            if !clear_frame_rect(&mut frame, clip) {
+        let bounds = output_rect(output_size);
+        let mut compact = [bounds; 8];
+        let small_solids = (2..=compact.len()).contains(&damage.rects.len())
+            && cursor_position.is_none()
+            && elements
+                .iter()
+                .all(|e| matches!(e, LiveCpuCompositionElementRef::Solid { .. }));
+        let clips = if small_solids {
+            solid::merge_damage_rows(&damage.rects, bounds, &mut compact)
+        } else {
+            &damage.rects
+        };
+        // An opaque background overwrites every covered byte, including
+        // alpha. Other paint orders need a transparent start for blending.
+        let opaque_base = small_solids
+            && matches!(elements.first(),
+            Some(LiveCpuCompositionElementRef::Solid { geometry, opacity: 255, .. })
+                if *geometry == bounds);
+        for clip in clips.iter().copied() {
+            if !opaque_base && !clear_frame_rect(&mut frame, clip) {
                 continue;
             }
             for (index, element) in elements.iter().enumerate() {
