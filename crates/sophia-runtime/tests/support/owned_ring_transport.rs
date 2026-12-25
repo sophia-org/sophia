@@ -19,6 +19,7 @@ use crate::{
 use sophia_protocol::{shell_files::*, *};
 use std::collections::VecDeque;
 use std::os::fd::AsFd;
+use std::os::unix::fs::FileExt;
 use std::time::{Duration, Instant};
 
 use crate::image_test_authority as authority;
@@ -250,6 +251,199 @@ fn resource_record(
     .unwrap()
 }
 
+/// An authenticated MetadataShell transport with the image channel configured,
+/// waiting for its peer.
+fn listen(directory: &std::path::Path) -> (ShellComponentTransport, ContentEpochRegistry) {
+    let mut transport = ShellComponentTransport::bind_for_supervised_uid(
+        directory,
+        rustix::process::geteuid().as_raw(),
+    )
+    .unwrap();
+    transport
+        .authorize_authenticated_peer(
+            &ProtectionDomainEvidence {
+                backend: ProtectionBackendKind::Bubblewrap,
+                supervisor_pid: std::process::id(),
+                peer_pid: std::process::id(),
+                roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
+            },
+            Box::new(authority::Factory),
+        )
+        .unwrap();
+    let (d, l, f, b) = config();
+    transport.configure_image_channel(d, l, f, b).unwrap();
+    let mut epochs = ContentEpochRegistry::new(64 << 20).unwrap();
+    transport
+        .reserve_content(&mut epochs, ContentLimits::prototype(GRANT))
+        .unwrap();
+    transport
+        .begin_file_negotiation(
+            &epochs,
+            1,
+            Duration::from_secs(3),
+            ShellContentAdmissionPolicy::Granted {
+                discrete_input: false,
+            },
+        )
+        .unwrap();
+    (transport, epochs)
+}
+
+/// The peer's half of the setup: attach, negotiate, open the image channel and
+/// register one ring. Every event so far is acknowledged. Dropping the socket
+/// closes the image channel.
+fn connect_ring(
+    path: &std::path::Path,
+    image_path: &std::path::Path,
+) -> (Wire, std::os::fd::OwnedFd, std::fs::File) {
+    let mut peer = raw::Peer::connect(path);
+    // The attach sequence this server accepts (as in shell_image_transport).
+    assert_eq!(
+        peer.rpc(
+            100,
+            &[
+                65536u32.to_le_bytes().as_slice(),
+                &8u16.to_le_bytes(),
+                b"9P2000.L"
+            ]
+            .concat()
+        )
+        .unwrap()
+        .0,
+        101
+    );
+    assert_eq!(
+        peer.rpc(
+            102,
+            &[
+                10u32.to_le_bytes().as_slice(),
+                &[0; 4],
+                &u32::MAX.to_le_bytes()
+            ]
+            .concat()
+        )
+        .unwrap()
+        .0,
+        103
+    );
+    assert_eq!(
+        peer.rpc(
+            104,
+            &[
+                1u32.to_le_bytes().as_slice(),
+                &10u32.to_le_bytes(),
+                &[0; 4],
+                &u32::MAX.to_le_bytes()
+            ]
+            .concat()
+        )
+        .unwrap()
+        .0,
+        105
+    );
+    peer.open(2, b"events", 0);
+    peer.open(3, b"submit", 1);
+    peer.open(4, b"ack", 1);
+    let negotiate = encode_shell_file_negotiate(
+        ShellFileHeader {
+            kind: ShellFileKind::Negotiate,
+            connection_epoch: 1,
+            submission_id: 1,
+            sequence: 0,
+        },
+        ShellV1ClientHello {
+            minimum_revision: 10,
+            maximum_revision: 10,
+            required_capabilities: SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
+                | SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
+                | crate::owned_ring_protocol::CAPABILITY,
+        },
+    )
+    .unwrap();
+    peer.submit_acknowledged(&negotiate, 1);
+    let negotiated = peer.next_event();
+    assert_eq!(
+        decode_shell_file_negotiated(&negotiated)
+            .unwrap()
+            .welcome
+            .selected_revision,
+        10
+    );
+    ack(&mut peer, &negotiated);
+    peer.open(6, b"image-channel", 0);
+    let discovery =
+        ShellImageDiscovery::decode(std::str::from_utf8(&peer.read(6, 0)).unwrap()).unwrap();
+    assert_eq!(discovery.channel_generation, 1);
+    // Image-channel readiness precedes owned disclosure on this wire.
+    let socket = rustix::net::socket_with(
+        rustix::net::AddressFamily::UNIX,
+        rustix::net::SocketType::SEQPACKET,
+        rustix::net::SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    rustix::net::connect(
+        &socket,
+        &rustix::net::SocketAddrUnix::new(image_path).unwrap(),
+    )
+    .unwrap();
+    let hello = ShellImagePacket::Hello {
+        connection_epoch: 1,
+        channel_generation: 1,
+    }
+    .encode()
+    .unwrap();
+    rustix::net::send(&socket, &hello, rustix::net::SendFlags::NOSIGNAL).unwrap();
+    let ready = peer.next_event();
+    let record = decode_shell_file_record_at_revision(&ready, ShellFileClass::Event, 10).unwrap();
+    assert_eq!(record.header.kind, ShellFileKind::ChannelReady);
+    ack(&mut peer, &ready);
+    let mut wire = Wire {
+        peer,
+        next_ordinal: 0,
+        owned: VecDeque::new(),
+        statuses: VecDeque::new(),
+        submitted: Vec::new(),
+    };
+    // D4C1 Register on the experimental control file.
+    wire.peer.open(7, CONTROL_FILE, 1);
+    let register = registration().encode();
+    assert_eq!(wire.peer.write(7, &register).0, 119);
+    let (_, admitted) = wire.next_owned();
+    assert_eq!(admitted.kind, EventKind::RingAdmitted);
+    assert_eq!(admitted.identity, identity());
+    // D4F1: the sealed ring descriptor on the image channel.
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+    let ring = std::fs::File::from(
+        memfd_create(
+            c"owned-ring-wire",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
+    );
+    ring.set_len(registration().geometry().unwrap().source_bytes() as u64)
+        .unwrap();
+    // Slot 0 carries generation 2 and eight payload bytes past its header.
+    ring.write_at(&2u64.to_le_bytes(), 0).unwrap();
+    ring.write_at(&[7; 8], 4096).unwrap();
+    fcntl_add_seals(&ring, SealFlags::GROW | SealFlags::SHRINK).unwrap();
+    let packet = registration().source_packet();
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = rustix::net::SendAncillaryBuffer::new(&mut space);
+    let rights = [ring.as_fd()];
+    assert!(control.push(rustix::net::SendAncillaryMessage::ScmRights(&rights)));
+    rustix::net::sendmsg(
+        &socket,
+        &[std::io::IoSlice::new(&packet)],
+        &mut control,
+        rustix::net::SendFlags::NOSIGNAL,
+    )
+    .unwrap();
+    let (_, ready) = wire.next_owned();
+    assert_eq!(ready.kind, EventKind::RingReady);
+    (wire, socket, ring)
+}
+
 #[test]
 fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
     exercise_ring(ReadCase::Ready);
@@ -286,38 +480,7 @@ impl ReadCase {
 fn exercise_ring(case: ReadCase) {
     let directory =
         std::env::temp_dir().join(format!("shell-owned-ring-wire-{}", std::process::id()));
-    let mut transport = ShellComponentTransport::bind_for_supervised_uid(
-        &directory,
-        rustix::process::geteuid().as_raw(),
-    )
-    .unwrap();
-    transport
-        .authorize_authenticated_peer(
-            &ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
-                supervisor_pid: std::process::id(),
-                peer_pid: std::process::id(),
-                roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
-            },
-            Box::new(authority::Factory),
-        )
-        .unwrap();
-    let (d, l, f, b) = config();
-    transport.configure_image_channel(d, l, f, b).unwrap();
-    let mut epochs = ContentEpochRegistry::new(64 << 20).unwrap();
-    transport
-        .reserve_content(&mut epochs, ContentLimits::prototype(GRANT))
-        .unwrap();
-    transport
-        .begin_file_negotiation(
-            &epochs,
-            1,
-            Duration::from_secs(3),
-            ShellContentAdmissionPolicy::Granted {
-                discrete_input: false,
-            },
-        )
-        .unwrap();
+    let (mut transport, mut epochs) = listen(&directory);
     let path = transport.socket_path().to_owned();
     let image_path = directory.join("image.sock");
     let (need_allocation, allocation_needed) = std::sync::mpsc::channel::<()>();
@@ -334,153 +497,7 @@ fn exercise_ring(case: ReadCase) {
     let mut lease_released = false;
     let mut retire_pass = None;
     let peer_thread = std::thread::spawn(move || {
-        let mut peer = raw::Peer::connect(&path);
-        // The attach sequence this server accepts (as in shell_image_transport).
-        assert_eq!(
-            peer.rpc(
-                100,
-                &[
-                    65536u32.to_le_bytes().as_slice(),
-                    &8u16.to_le_bytes(),
-                    b"9P2000.L"
-                ]
-                .concat()
-            )
-            .unwrap()
-            .0,
-            101
-        );
-        assert_eq!(
-            peer.rpc(
-                102,
-                &[
-                    10u32.to_le_bytes().as_slice(),
-                    &[0; 4],
-                    &u32::MAX.to_le_bytes()
-                ]
-                .concat()
-            )
-            .unwrap()
-            .0,
-            103
-        );
-        assert_eq!(
-            peer.rpc(
-                104,
-                &[
-                    1u32.to_le_bytes().as_slice(),
-                    &10u32.to_le_bytes(),
-                    &[0; 4],
-                    &u32::MAX.to_le_bytes()
-                ]
-                .concat()
-            )
-            .unwrap()
-            .0,
-            105
-        );
-        peer.open(2, b"events", 0);
-        peer.open(3, b"submit", 1);
-        peer.open(4, b"ack", 1);
-        let negotiate = encode_shell_file_negotiate(
-            ShellFileHeader {
-                kind: ShellFileKind::Negotiate,
-                connection_epoch: 1,
-                submission_id: 1,
-                sequence: 0,
-            },
-            ShellV1ClientHello {
-                minimum_revision: 10,
-                maximum_revision: 10,
-                required_capabilities: SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
-                    | SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
-                    | crate::owned_ring_protocol::CAPABILITY,
-            },
-        )
-        .unwrap();
-        peer.submit_acknowledged(&negotiate, 1);
-        let negotiated = peer.next_event();
-        assert_eq!(
-            decode_shell_file_negotiated(&negotiated)
-                .unwrap()
-                .welcome
-                .selected_revision,
-            10
-        );
-        ack(&mut peer, &negotiated);
-        peer.open(6, b"image-channel", 0);
-        let discovery =
-            ShellImageDiscovery::decode(std::str::from_utf8(&peer.read(6, 0)).unwrap()).unwrap();
-        assert_eq!(discovery.channel_generation, 1);
-        // Image-channel readiness precedes owned disclosure on this wire.
-        let socket = rustix::net::socket_with(
-            rustix::net::AddressFamily::UNIX,
-            rustix::net::SocketType::SEQPACKET,
-            rustix::net::SocketFlags::CLOEXEC,
-            None,
-        )
-        .unwrap();
-        rustix::net::connect(
-            &socket,
-            &rustix::net::SocketAddrUnix::new(&image_path).unwrap(),
-        )
-        .unwrap();
-        let hello = ShellImagePacket::Hello {
-            connection_epoch: 1,
-            channel_generation: 1,
-        }
-        .encode()
-        .unwrap();
-        rustix::net::send(&socket, &hello, rustix::net::SendFlags::NOSIGNAL).unwrap();
-        let ready = peer.next_event();
-        let record =
-            decode_shell_file_record_at_revision(&ready, ShellFileClass::Event, 10).unwrap();
-        assert_eq!(record.header.kind, ShellFileKind::ChannelReady);
-        ack(&mut peer, &ready);
-        let mut wire = Wire {
-            peer,
-            next_ordinal: 0,
-            owned: VecDeque::new(),
-            statuses: VecDeque::new(),
-            submitted: Vec::new(),
-        };
-        // D4C1 Register on the experimental control file.
-        wire.peer.open(7, CONTROL_FILE, 1);
-        let register = registration().encode();
-        assert_eq!(wire.peer.write(7, &register).0, 119);
-        let (_, admitted) = wire.next_owned();
-        assert_eq!(admitted.kind, EventKind::RingAdmitted);
-        assert_eq!(admitted.identity, identity());
-        // D4F1: the sealed ring descriptor on the image channel.
-        use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
-        use std::os::unix::fs::FileExt;
-        let ring = std::fs::File::from(
-            memfd_create(
-                c"owned-ring-wire",
-                MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-            )
-            .unwrap(),
-        );
-        ring.set_len(registration().geometry().unwrap().source_bytes() as u64)
-            .unwrap();
-        // Slot 0 carries generation 2 and eight payload bytes past its header.
-        ring.write_at(&2u64.to_le_bytes(), 0).unwrap();
-        ring.write_at(&[7; 8], 4096).unwrap();
-        fcntl_add_seals(&ring, SealFlags::GROW | SealFlags::SHRINK).unwrap();
-        let packet = registration().source_packet();
-        let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = rustix::net::SendAncillaryBuffer::new(&mut space);
-        let rights = [ring.as_fd()];
-        assert!(control.push(rustix::net::SendAncillaryMessage::ScmRights(&rights)));
-        rustix::net::sendmsg(
-            &socket,
-            &[std::io::IoSlice::new(&packet)],
-            &mut control,
-            rustix::net::SendFlags::NOSIGNAL,
-        )
-        .unwrap();
-        let (_, ready) = wire.next_owned();
-        assert_eq!(ready.kind, EventKind::RingReady);
+        let (mut wire, socket, ring) = connect_ring(&path, &image_path);
         // The main thread grants the exact allocation before any offer.
         need_allocation.send(()).unwrap();
         allocation_supplied
@@ -582,7 +599,7 @@ fn exercise_ring(case: ReadCase) {
             target_has_atomic = "64"
         )))]
         {
-            drop(receipt_seen);
+            drop((receipt_seen, socket));
             Vec::<(u64, usize)>::new()
         }
     });
@@ -785,21 +802,21 @@ fn exercise_ring(case: ReadCase) {
     assert!(!directory.exists());
 }
 
+fn output_row() -> ContentOutputFactsEntry {
+    ContentOutputFactsEntry {
+        output: OUTPUT,
+        local_width: 200,
+        local_height: 100,
+        scale_numerator: 1,
+        scale_denominator: 1,
+        scale_generation: 1,
+    }
+}
+
 fn supply_allocation(epochs: &mut ContentEpochRegistry) {
     let store = epochs.allocations_mut(GRANT).unwrap();
     store
-        .publish_outputs(
-            TransactionId::from_raw(1),
-            1,
-            vec![ContentOutputFactsEntry {
-                output: OUTPUT,
-                local_width: 200,
-                local_height: 100,
-                scale_numerator: 1,
-                scale_denominator: 1,
-                scale_generation: 1,
-            }],
-        )
+        .publish_outputs(TransactionId::from_raw(1), 1, vec![output_row()])
         .unwrap();
     store
         .request(
@@ -866,3 +883,6 @@ fn supply_allocation(epochs: &mut ContentEpochRegistry) {
 ))]
 #[path = "owned_ring_demand.rs"]
 mod mapped;
+
+#[path = "owned_ring_credit_wait.rs"]
+mod credit_wait;

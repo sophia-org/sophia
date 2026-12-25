@@ -226,6 +226,16 @@ impl Peer {
         });
     }
 
+    /// Reads the next `count` events in order and acknowledges none of them.
+    pub fn read(&mut self, t: &mut ShellComponentTransport, count: usize) -> Vec<Vec<u8>> {
+        self.drive(t, |raw| (0..count).map(|_| raw.next_event()).collect())
+    }
+
+    /// Acknowledges through `event`. Queued records move only when drained.
+    pub fn ack(&mut self, t: &mut ShellComponentTransport, event: &[u8]) {
+        self.drive(t, |raw| raw.ack(event));
+    }
+
     pub fn quiet(&mut self, t: &mut ShellComponentTransport) {
         self.drive(t, raw::Peer::no_event);
     }
