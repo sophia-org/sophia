@@ -189,7 +189,7 @@ fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
                     .flat_map(|p| p.content.iter());
                 bar.service_actions_from(t, presented).unwrap();
                 assert!(
-                    bar.service_indicator_activation(t, |action, output| {
+                    bar.service_indicator_activation(t, false, |action, output| {
                         LiveIndicatorAdmission {
                             policy_connection_epoch: 1,
                             publication: &publication,
@@ -277,11 +277,15 @@ fn locked_session_refuses_a_direct_bar_activation() {
     h.service();
     let shown = h.read_indicators(key, &mut peer);
 
-    // The unlocked row shows that this same request reaches the WM.
-    let mut lock = SessionLockState::new();
-    for (event_id, locked, expected) in [(1, false, Accepted), (2, true, Stale)] {
+    // The unlocked row shows that this same request reaches the WM. Draining
+    // hides the cover from the presentation, but not from the lock.
+    for (event_id, locked, draining, expected) in [
+        (1, false, false, Accepted),
+        (2, true, false, Stale),
+        (3, true, true, Stale),
+    ] {
         if locked {
-            lock.lock().unwrap();
+            h.lock.lock().unwrap();
             h.owner.revoke_pending_actions().unwrap();
         }
         let tx = TransactionId::from_raw(80 + event_id);
@@ -292,15 +296,14 @@ fn locked_session_refuses_a_direct_bar_activation() {
         h.owner
             .with_service(key, |_, t| wire::flush(t, &mut peer, admission))
             .unwrap();
-        h.service_in(
-            &[output()],
-            ComponentPresentation::for_turn(
-                true,
-                LiveOutputTopologyPhase::Stable,
-                lock.cover_epoch().is_some(),
-                false,
-            ),
+        let presentation = ComponentPresentation::for_turn(
+            true,
+            LiveOutputTopologyPhase::Stable,
+            h.lock.cover_epoch().is_some(),
+            draining,
         );
+        assert_eq!(presentation == ComponentPresentation::Draining, draining);
+        h.service_in(&[output()], presentation);
         let queue = &mut h.wm.as_mut().unwrap().public.as_mut().unwrap().queue;
         assert_eq!(
             queue.drain(..).count(),
@@ -350,7 +353,7 @@ fn locked_session_refuses_a_direct_activation_from_the_older_shell() {
             .unwrap();
         assert!(
             shell
-                .service_indicator_activation(|action, output| {
+                .service_indicator_activation(lock.cover_epoch().is_some(), |action, output| {
                     wm.enqueue_indicator_action(action, output)
                 })
                 .unwrap()

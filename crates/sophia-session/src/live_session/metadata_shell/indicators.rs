@@ -97,6 +97,7 @@ pub(in crate::live_session) enum IndicatorServiceError {
 impl LiveMetadataShell {
     pub(in crate::live_session) fn service_indicator_activation(
         &mut self,
+        locked: bool,
         admit: impl FnOnce(
             sophia_protocol::WmActionId,
             OutputId,
@@ -111,6 +112,7 @@ impl LiveMetadataShell {
         self.content.service_indicator_request(
             &mut self.transport.connection(),
             &mut self.indicators,
+            locked,
             admit,
         )
     }
@@ -121,6 +123,7 @@ impl LiveIndicatorState {
         &mut self,
         transport: &mut sophia_runtime::ShellTransportConnection<'_>,
         input_enabled: bool,
+        locked: bool,
     ) -> Result<Option<LiveIndicatorActivationRequest>, Box<dyn std::error::Error>> {
         // Indicator activation is optional for content peers. The transport
         // correctly rejects polling an unnegotiated feature; skip that service.
@@ -130,7 +133,16 @@ impl LiveIndicatorState {
         let Some((transaction, activation)) = transport.poll_indicator_activation()? else {
             return Ok(None);
         };
-        let mut status = classify_indicator_activation(self.last_published.as_ref(), &activation);
+        let mut status = if locked {
+            sophia_protocol::ShellIndicatorActivationStatus::Stale
+        } else {
+            classify_indicator_activation(self.last_published.as_ref(), &activation)
+        };
+        // A lock refusal spends a direct event whatever it named, so that the
+        // same event cannot be sent again after unlock.
+        if locked && !input_enabled {
+            self.direct_event_high_water = self.direct_event_high_water.max(activation.event_id);
+        }
         if status == sophia_protocol::ShellIndicatorActivationStatus::Accepted && !input_enabled {
             if activation.event_id <= self.direct_event_high_water {
                 status = sophia_protocol::ShellIndicatorActivationStatus::Stale;

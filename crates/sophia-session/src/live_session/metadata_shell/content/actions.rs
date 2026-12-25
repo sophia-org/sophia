@@ -301,6 +301,7 @@ impl ContentActionLedger {
         transport: &mut ShellTransportConnection<'_>,
         indicators: &mut super::super::indicators::LiveIndicatorState,
         input_enabled: bool,
+        locked: bool,
         now_msec: u64,
         admit: impl FnOnce(
             sophia_protocol::WmActionId,
@@ -312,7 +313,7 @@ impl ContentActionLedger {
     ) -> Result<bool, super::super::indicators::IndicatorServiceError> {
         use super::super::indicators::IndicatorServiceError as Error;
         let Some(request) = indicators
-            .poll_request(transport, input_enabled)
+            .poll_request(transport, input_enabled, locked)
             .map_err(Error::Poll)?
         else {
             return Ok(false);
@@ -685,6 +686,7 @@ impl super::LiveContentSession {
         &mut self,
         transport: &mut ShellTransportConnection<'_>,
         indicators: &mut super::super::indicators::LiveIndicatorState,
+        locked: bool,
         admit: impl FnOnce(
             sophia_protocol::WmActionId,
             sophia_protocol::OutputId,
@@ -699,6 +701,7 @@ impl super::LiveContentSession {
             transport,
             indicators,
             self.input_requested,
+            locked,
             now,
             admit,
         )

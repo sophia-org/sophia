@@ -495,7 +495,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                     shell.recover_transport("content_action_failure")?;
                     revoke_shell_input = true;
                 }
-                match shell.service_indicator_activation(|action, output| {
+                match shell.service_indicator_activation(session_lock.cover_epoch().is_some(), |action, output| {
                     wm_session.as_mut().map_or(
                         Ok(LiveIndicatorAdmissionResult::unavailable()),
                         |wm| wm.enqueue_indicator_action(action, output),
@@ -621,7 +621,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             )))]
             component_service::service_components(components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &output_bounds, wm_session, component_presentation, session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &output_bounds, wm_session, component_presentation, session_lock.cover_epoch().is_some(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches,
                 #[cfg(all(feature = "experimental-combined-frame-job", feature = "experimental-native-frame-transaction", feature = "native-session"))]
                 pointer.position())?;
@@ -633,7 +633,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             ))]
             component_service::service_components_witnessed(witness_iteration, components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &output_bounds, wm_session, component_presentation, session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &output_bounds, wm_session, component_presentation, session_lock.cover_epoch().is_some(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches, pointer.position())?;
             if let Some(provider) = application_launches.portal_provider() {
                 components.sync_portal_provider(provider, runtime);

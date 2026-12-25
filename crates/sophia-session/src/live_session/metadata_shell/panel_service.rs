@@ -182,6 +182,7 @@ impl PanelComponentService {
     pub(in crate::live_session) fn service_indicator_activation(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,
+        locked: bool,
         admit: impl FnOnce(
             sophia_protocol::WmActionId,
             OutputId,
@@ -190,7 +191,7 @@ impl PanelComponentService {
         self.validate(transport)
             .map_err(|error| super::indicators::IndicatorServiceError::Poll(error.into()))?;
         self.content
-            .service_indicator_request(transport, &mut self.indicators, admit)
+            .service_indicator_request(transport, &mut self.indicators, locked, admit)
     }
 
     pub fn work_area_bands(&self) -> Vec<sophia_engine::ShellReservationBand> {

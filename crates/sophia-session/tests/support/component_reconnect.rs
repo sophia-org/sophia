@@ -103,6 +103,7 @@ struct Harness {
     launches: SessionLaunchQueue,
     config: PersistentXtermSessionConfig,
     wm: Option<LiveWmSession>,
+    lock: crate::session_lock::SessionLockState,
     /// Gate 4 C3b: how often `service` ran, the witnessed call's iteration.
     #[cfg(all(
         feature = "experimental-combined-frame-job",
@@ -207,6 +208,7 @@ impl Harness {
             ])
             .unwrap(),
             wm: None,
+            lock: Default::default(),
             #[cfg(all(
                 feature = "experimental-combined-frame-job",
                 feature = "experimental-native-frame-transaction",
@@ -475,6 +477,7 @@ impl Harness {
             &crate::live_session::wm_output_bounds(outputs),
             &mut self.wm,
             presentation,
+            self.lock.cover_epoch().is_some(),
             &mut self.launches,
             &mut Vec::new(),
             &self.config,
@@ -511,6 +514,7 @@ impl Harness {
             &crate::live_session::wm_output_bounds(outputs),
             &mut self.wm,
             presentation,
+            self.lock.cover_epoch().is_some(),
             &mut self.launches,
             &mut Vec::new(),
             &self.config,

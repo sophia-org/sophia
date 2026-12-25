@@ -52,6 +52,7 @@ pub(super) fn service_components(
     bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
     wm: &mut Option<LiveWmSession>,
     presentation: ComponentPresentation,
+    locked: bool,
     launches: &mut SessionLaunchQueue,
     children: &mut Vec<ManagedSessionChild>,
     config: &PersistentXtermSessionConfig,
@@ -550,7 +551,7 @@ pub(super) fn service_components(
             if !is_bar {
                 return Ok(());
             }
-            bar.service_indicator_activation(transport, |action, output| {
+            bar.service_indicator_activation(transport, locked, |action, output| {
                 wm.as_mut()
                     .map_or(Ok(LiveIndicatorAdmissionResult::unavailable()), |wm| {
                         wm.enqueue_indicator_action(action, output)
@@ -867,6 +868,7 @@ pub(super) fn service_components_witnessed(
     bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
     wm: &mut Option<LiveWmSession>,
     presentation: ComponentPresentation,
+    locked: bool,
     launches: &mut SessionLaunchQueue,
     children: &mut Vec<ManagedSessionChild>,
     config: &PersistentXtermSessionConfig,
@@ -898,6 +900,7 @@ pub(super) fn service_components_witnessed(
         bounds,
         wm,
         presentation,
+        locked,
         launches,
         children,
         config,
