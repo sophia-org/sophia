@@ -1,14 +1,14 @@
-tree 03ad9583a0e18c652a261561b671b94f19a9e1d9
-parent 7b8ce6c536826ac93b98296393f1827716cfb641
-author Mason Green <mason@greenm01.net> 1798167990 -0500
-committer Mason Green <mason@greenm01.net> 1798167990 -0500
+tree 1c9bab63ab6a6700d239e077af9e5403e030da3d
+parent adca8abce42fc57eb80b19c10f769ee90ab3496b
+author Mason Green <mason@greenm01.net> 1798170761 -0500
+committer Mason Green <mason@greenm01.net> 1798170761 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3dthsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJxAQEAu00LJHe4CDlpWNzCWnLV
- xJcUz7fD+t3eu8sy/SrXipoBALjHpyjduz1M1hGsRcrg2werkS6BSkxKRjgvEm5k
- E7AM
- =gZPK
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3oiRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJi1gD+MaAl59J1PQ6kH1gbPcpW
+ txj2oLveWV0iPKbdLY3hzEQA/i8aBktTcaQHTvIvEn56aj3rt0JqOH26xqu+gvga
+ 4QEK
+ =Sraf
  -----END PGP SIGNATURE-----
 
-Track the WM projection outcome clarification (Sophia t397)
+Track direct activation intervals across lock (Sophia t402)

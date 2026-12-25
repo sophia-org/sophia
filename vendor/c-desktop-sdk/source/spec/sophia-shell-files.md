@@ -864,13 +864,50 @@ native launcher's analogous case above is Unknown (3).
 
 | Status | Reason | Trigger |
 | --- | --- | --- |
-| 0 Accepted | 0 | A snapshot has been published; the named `connection_epoch`/`snapshot_generation` match the snapshot last published; a published `IndicatorEntry` matches the named (`output`, `indicator`, `action`) triple exactly; that entry's `action` is nonzero; and (when ordinary input is disabled) `event_id` exceeds every previously accepted `event_id` on this connection; and the downstream admission step admits it. |
+| 0 Accepted | 0 | Session is unlocked and the request passes the interval check below. The connection epoch and generation match the last published snapshot. The output, indicator and nonzero action match one entry. The event passes the direct ID check or the ordinary linked-action check, and the WM admits the action. |
+| 1 Stale | 0 | The lock has started and unlock has yet to take effect, including during draining, or a direct request was accepted outside the currently open interval. This takes precedence over the other checks. |
 | 1 Stale | 0 | No snapshot has ever been published, or the named `connection_epoch`/`snapshot_generation` do not match the one last published. |
 | 1 Stale | 0 | Ordinary input disabled: otherwise eligible, but `event_id` does not exceed the connection's high-water mark. |
 | 1 Stale | 1 | Ordinary input enabled: `indicator_admission` finds no linked, still-awaiting action for the named `event_id` -- it is 0 or exceeds every event this connection has ever issued; no action with that `event_id` remains on the ledger (already collected once fully settled, or it was never an indicator-family action, e.g. a native-launcher or persistent-catalog action's `event_id`); its `action_ack_timeout_ms` deadline has passed; it was issued under a different `connection_epoch`; the WM has already recorded a decision for it (admitted or rejected), even though not yet acknowledged; or its own `output`/`indicator`/`action` differs from the ones named in this activation. Or, in either mode, the WM admission reports a duplicate. |
 | 2 Unknown | 0 | No published `IndicatorEntry` matches the named (`output`, `indicator`, `action`) triple. |
 | 2 Unknown | 2 | Otherwise-eligible, but the downstream admission step refuses for capacity. This family has no dedicated Capacity status; a capacity refusal is folded into Unknown/Budget here. |
 | 3 Unauthorized | 0 | A matching `IndicatorEntry` exists but its `action` is 0 (published but not activatable). |
+
+**Direct activation and lock.** With `INDICATOR_ACTIVATION` negotiated
+and ordinary input disabled, each connection numbers its sets from 1. Clients echo
+the number from the current connection. It can differ from the WM's
+generation. A change only to the active output may reuse the number.
+A new interval always gets a fresh number. Exhaustion ends the
+connection.
+
+The first set published while unlocked opens an interval. Locking
+ends it, even if Session unlocks before the next service pass.
+Indicators may still change while locked. After unlock Session opens
+the next interval only when it commits a fresh set and its announcement
+together. The contents may be unchanged. If the journal is full, Session retries
+on a later pass. The existing stalled-reader limit still applies.
+
+Session records the interval when it accepts a direct submission.
+Acceptance and admission must fall in the same open interval. An
+identical retry of an accepted submission keeps its original interval.
+A set published while locked does not open an interval.
+
+The direct event ID high-water mark starts at zero. Session raises it to
+the greater of its current value and the request's event ID on any lock
+or interval refusal, whatever snapshot the request named. It also raises
+it when a request passes every check before WM admission, even if the WM
+then refuses it. Other refusals leave it unchanged. After a lock or
+interval refusal, read the new set and submit a fresh request with an ID
+above the high-water mark.
+
+A request still unread when that set commits can be accepted
+in the new interval, even if the client predicted the number before
+unlock. Session cannot determine the client's send time.
+
+With ordinary input, lock revokes pending actions. A fresh action after
+unlock can use the current set without a forced publication. In either
+mode the lock leaves the grant unchanged. Retrying an outcome never
+repeats WM admission.
 
 ### Native launcher lifecycle and clocks (normative)
 

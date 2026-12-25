@@ -1,5 +1,12 @@
 # Extraction and contract provenance
 
+## Indicator activation intervals, 2026-12-24
+
+Signed Sophia commit `2670ab26da1c4387756a127cb4521fac0f9853ed` supplies
+`spec/sophia-shell-files.md`. It defines the direct activation interval across
+a lock, per-connection set numbers and event ID spending. The wire format is
+unchanged. See `spec/SHA256SUMS` for the digest.
+
 ## WM projection outcomes, 2026-12-24
 
 Signed Sophia commit `1bdd76db6dec39d01b08aa558e4f68af0b657519` supplies
