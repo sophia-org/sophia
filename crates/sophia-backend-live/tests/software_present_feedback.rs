@@ -449,6 +449,7 @@ fn software_present_during_seat_lifetime(suspended: bool) {
             removed_surfaces: Vec::new(),
             present_submissions: Vec::new(),
             software_present_submissions: vec![LiveProductionSoftwarePresentSubmission {
+                superseded: false,
                 candidate: surface_transaction.key(),
                 source_size: size,
                 transaction,
@@ -637,6 +638,7 @@ fn gpu_owner_batch_registers_its_separate_software_present_group() {
                 removed_surfaces: Vec::new(),
                 present_submissions: Vec::new(),
                 software_present_submissions: vec![LiveProductionSoftwarePresentSubmission {
+                    superseded: false,
                     candidate: cpu_candidate.key(),
                     source_size: size,
                     transaction: cpu_transaction,
@@ -1004,6 +1006,7 @@ fn a_focused_popup_does_not_unfocus_the_window_it_belongs_to() {
             removed_surfaces: Vec::new(),
             present_submissions: Vec::new(),
             software_present_submissions: vec![LiveProductionSoftwarePresentSubmission {
+                superseded: false,
                 candidate: surface_transaction.key(),
                 source_size: Size {
                     width: geometry.width,

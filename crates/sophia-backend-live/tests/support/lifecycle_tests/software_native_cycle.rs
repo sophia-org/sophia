@@ -52,6 +52,7 @@ fn native_cpu_cycle_frames_software_present_before_retirement() {
             removed_surfaces: vec![],
             present_submissions: vec![],
             software_present_submissions: vec![LiveProductionSoftwarePresentSubmission {
+                superseded: false,
                 candidate,
                 source_size: size,
                 transaction: transaction.transaction,

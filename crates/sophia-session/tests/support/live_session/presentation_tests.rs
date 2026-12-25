@@ -521,6 +521,7 @@ fn duplicate_software_present_fails_before_renderer_registration() {
         previous_committed_generation: 0,
     };
     let submission = sophia_backend_live::LiveProductionSoftwarePresentSubmission {
+        superseded: false,
         candidate: pixels.key(),
         source_size: Size {
             width: geometry.width,

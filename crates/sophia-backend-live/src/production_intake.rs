@@ -52,6 +52,9 @@ pub struct LiveProductionPresentSubmission {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LiveProductionSoftwarePresentSubmission {
+    /// Admission withdrew this group before intake. Settle its fences and
+    /// feedback without installing its CPU pixels or claiming a frame.
+    pub superseded: bool,
     pub candidate: SurfaceTransactionKey,
     pub source_size: Size,
     pub transaction: TransactionId,
@@ -160,6 +163,12 @@ pub struct LiveProductionAuthorityGroup {
 }
 
 impl LiveProductionAuthorityGroup {
+    pub(crate) fn superseded_software_present(&self) -> bool {
+        self.software_present_submissions
+            .first()
+            .is_some_and(|s| s.superseded)
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         if !self.transaction.is_valid() {
             return Err("production authority group has an invalid transaction");
@@ -180,6 +189,7 @@ impl LiveProductionAuthorityGroup {
         }
         if self.software_present_submissions.iter().any(|submission| {
             submission.transaction != self.transaction
+                || submission.superseded != self.superseded_software_present()
                 || submission.candidate.transaction != submission.transaction
                 || submission.candidate.surface != submission.surface
                 || submission.source_size.width <= 0

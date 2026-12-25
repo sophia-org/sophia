@@ -81,6 +81,7 @@ impl Fixture {
                 &mut self.scene,
                 &outputs(),
                 vec![LiveProductionSoftwarePresentSubmission {
+                    superseded: false,
                     candidate,
                     source_size: Size {
                         width: 16,

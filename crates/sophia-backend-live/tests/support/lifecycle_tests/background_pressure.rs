@@ -106,6 +106,7 @@ fn software_intake_also_reclaims_total_occupancy() {
     group
         .software_present_submissions
         .push(crate::LiveProductionSoftwarePresentSubmission {
+            superseded: false,
             candidate: group.transactions[0].key(),
             source_size: Size {
                 width: 16,

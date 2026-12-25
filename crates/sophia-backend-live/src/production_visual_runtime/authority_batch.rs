@@ -9,6 +9,20 @@ impl LiveProductionVisualRuntime {
         cpu_layers: Vec<LiveCpuPresentationLayer>,
         wm_update: Option<WmTransactionUpdate>,
     ) -> Result<crate::LiveBackendRuntimeTickReport, Box<dyn std::error::Error>> {
+        // The CPU and GPU cycles do this earlier, before stream admission.
+        let mut filtered;
+        let batch = if batch
+            .groups
+            .iter()
+            .any(LiveProductionAuthorityGroup::superseded_software_present)
+        {
+            batch.validate()?;
+            filtered = batch.clone();
+            self.separate_software_skips(&mut filtered.groups);
+            &filtered
+        } else {
+            batch
+        };
         self.run_batch_on_target(
             batch,
             presentation_layout,

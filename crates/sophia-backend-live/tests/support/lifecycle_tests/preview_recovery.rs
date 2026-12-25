@@ -323,6 +323,7 @@ fn preview_recovery_rebuilds_the_original_present_candidate_and_client_planes() 
                 sources: Vec::new(),
             },
             submissions: vec![crate::LiveProductionSoftwarePresentSubmission {
+                superseded: false,
                 candidate: queued.candidate.key(),
                 transaction,
                 surface: fixture.application,
@@ -553,6 +554,7 @@ fn software_preview_recovery_keeps_frozen_pixels_root_binding_and_clock() {
                 &mut f.scene,
                 &outputs(),
                 vec![crate::LiveProductionSoftwarePresentSubmission {
+                    superseded: false,
                     candidate,
                     transaction,
                     surface: f.application,

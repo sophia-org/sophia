@@ -46,6 +46,33 @@ impl LiveProductionVisualRuntime {
             .map(|group| group.transaction)
     }
 
+    // Withdrawn pixels must not take a stream position, even behind a fence.
+    // Keep independent removals in the batch and settle feedback only after
+    // the envelope's resources have been registered.
+    pub(super) fn separate_software_skips(
+        &mut self,
+        groups: &mut Vec<LiveProductionAuthorityGroup>,
+    ) {
+        groups.retain_mut(|group| {
+            if !group.superseded_software_present() {
+                return true;
+            }
+            self.superseded_surface_content
+                .push_back(LiveProductionAuthorityGroup {
+                    transaction: group.transaction,
+                    transactions: std::mem::take(&mut group.transactions),
+                    cpu_buffer_updates: Vec::new(),
+                    removed_surfaces: Vec::new(),
+                    present_submissions: Vec::new(),
+                    software_present_submissions: std::mem::take(
+                        &mut group.software_present_submissions,
+                    ),
+                });
+            group.cpu_buffer_updates.clear();
+            !group.removed_surfaces.is_empty()
+        });
+    }
+
     pub(super) fn ready_surface_content_batch(
         &mut self,
         batch: &LiveProductionAuthorityBatch,
@@ -53,6 +80,7 @@ impl LiveProductionVisualRuntime {
         batch.validate()?;
         let mut ordered = self.released_surface_content.drain(..).collect::<Vec<_>>();
         ordered.extend(batch.groups.iter().cloned());
+        self.separate_software_skips(&mut ordered);
         let ordered =
             rebase_authority_groups_to_committed(ordered, self.production.committed_surfaces());
         let mut groups = Vec::with_capacity(ordered.len());

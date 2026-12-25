@@ -447,6 +447,7 @@ fn production_authority_batch(
                 production_software_present_submission(
                     &released.transactions,
                     *submission,
+                    released.superseded,
                     layout,
                 )
             })
@@ -497,6 +498,7 @@ fn production_authority_batch(
             .push(production_software_present_submission(
                 &batch.transactions,
                 *submission,
+                false,
                 layout,
             )?);
     }
@@ -527,6 +529,7 @@ fn production_authority_batch(
 fn production_software_present_submission(
     transactions: &[sophia_protocol::SurfaceTransaction],
     submission: sophia_protocol::AuthoritySoftwarePresentSubmission,
+    superseded: bool,
     layout: &PersistentLiveLayout,
 ) -> Result<sophia_backend_live::LiveProductionSoftwarePresentSubmission, &'static str> {
     let mut candidates = transactions.iter().filter(|transaction| {
@@ -547,6 +550,7 @@ fn production_software_present_submission(
     )
     .ok_or("software Present CPU buffer has no known extent")?;
     Ok(sophia_backend_live::LiveProductionSoftwarePresentSubmission {
+        superseded,
         candidate: candidate.key(),
         source_size,
         transaction: submission.transaction,
