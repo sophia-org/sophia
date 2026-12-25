@@ -607,31 +607,37 @@ toplevel's opaque surface ID. Its concrete extent grows from observed backing
 storage and is capped by the toplevel, so configured geometry is never confused
 with ready pixels.
 
-Pre-admission drawing is reduced into a bounded FIFO of transaction-homogeneous
-groups. Each group retains its original `TransactionId`, surface transactions,
-and associated Present submissions; it may update safe observed extents, but
-it cannot enter the committed layer table or renderer intake. The matching
-admission commit moves the evidence-selected complete group across the visual
-boundary once, at accepted geometry and a rebased Engine generation.
+Session holds pre-admission drawing in a bounded FIFO. A waiting surface
+can update its observed extent before admission. Its pixels enter the
+committed layer table and renderer only after the matching layout commit,
+at the accepted geometry and a rebased Engine generation.
+
+A standalone CPU backing draw with no Present can replace the surface's
+previous compatible backing snapshot. Both must name the same handle
+and describe the same surface state. Apply a complete update to the
+snapshot and keep the newer transaction with damage covering both draws.
+A layout that has already staged the older transaction keeps that exact
+snapshot. In that case the new draw starts a separate snapshot. A patch
+without a valid base stays separate. This reduction applies on every draw,
+independently of capacity.
+
 Each PresentedBuffer transaction has exactly one matching Present submission
 with the same surface and target buffer. DMA-BUF and software submissions use
 the same exact key even though their renderer resources differ. Partial groups
 are never split or relabelled, and one atomic group cannot claim both storage
 paths. Buffer and fence releases remain deferred while any quarantined or
-just-released group references them; renderer ownership begins before release
-is observed. The FIFO holds at most 256 groups; capacity exhaustion or a
-mismatched member is an explicit terminal error, never an unbounded allocation
-or an immediate GPU submission.
+just-released group references them. Renderer ownership begins before release
+is observed. A mismatched group member is a terminal error.
 
-That terminal rule is this FIFO's, not every bounded resource's. Only its second
-clause generalises: no bounded resource may answer pressure by allocating past
-its bound. What a resource does *at* its bound is a property of the resource,
-recorded beside its capacity rather than decided at each call site, and the
-choices are enumerated under Saturation Dispositions below. Reading the first
-clause as blanket policy is how identical resource classes came to behave
-oppositely -- a per-client input queue closing one endpoint while the shared
-ingress killed the session, a focus handoff discarding a held sequence while the
-pressed-key ledger treated the same pressure as fatal.
+The FIFO holds at most 64 groups per surface and 256 in total. Its pressure
+disposition is **EndpointEpochClosed** for the affected admission. When a
+surface would exceed its bound, withdraw it. At the global bound withdraw
+the surface holding the most groups, breaking ties by lowest surface ID.
+Withdraw the other members of any shared atomic groups together, including
+transitive dependencies. Remove their pending placements, settle outstanding
+Presents and retry withdrawal if the control queue is full. Other admissions
+continue. These limits bound the number of retained groups. They place no
+separate bound on aggregate bytes.
 
 A selected complete presented buffer covers older admission groups for that
 surface. Older Present groups cross intake only for explicit Skip/Idle
@@ -1206,8 +1212,7 @@ Every bounded resource carries its capacity and its behaviour at that capacity
 as data. Five dispositions exist and no site may invent a sixth:
 
 - **Terminal** -- exhaustion is an explicit terminal error. Correct where
-  continuing would present wrong pixels or split an atomic group, as in the
-  pre-admission group FIFO above.
+  continuing would present wrong pixels or split an atomic group.
 - **EndpointEpochClosed** -- one endpoint's epoch closes and its queued work is
   fenced, leaving other endpoints untouched. A close still emits the terminating
   boundaries it owes; a discarded key release is a modifier held down forever.
