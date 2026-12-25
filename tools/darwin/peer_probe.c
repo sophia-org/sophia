@@ -1,4 +1,5 @@
 // Disposable fixtures only. No peer-supplied value authorizes a client.
+#include "frame_transfer.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <mach/mach.h>
@@ -526,9 +527,6 @@ static void memory_entry(const char *kind, vm_prot_t mode, vm_size_t page) {
     printf(",\"original\":%d,\"updated\":%d,\"zero_padding\":%d,\"reader_upgrade\":%d},",
            original, updated, clean, upgrade);
 }
-
-int send_frames(void);
-void transfer_frames(const char *executable);
 
 int main(int argc, char **argv) {
     alarm(20);

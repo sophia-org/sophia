@@ -1,6 +1,6 @@
 // Private launch fixture. Only the rendezvous send right exists before exec.
-// The producer allocates both images and creates their entries after exec.
-#include <mach/mach.h>
+// The producer creates each image and its memory entry after exec.
+#include "frame_transfer.h"
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -9,8 +9,6 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-enum { FRAME_BYTES = 640 * 360 * 4, FIRST_FRAME = 101, SECOND_FRAME = 102 };
 
 struct frame_message {
     mach_msg_header_t header;
@@ -39,16 +37,20 @@ static vm_size_t frame_extent(void) {
 
 // Vary every pixel so an offset, partial copy or swapped row is observable.
 static unsigned char pattern(size_t offset, int frame) {
-    return (unsigned char)(offset * 13 + offset / (640 * 4) + frame);
+    return (unsigned char)(offset * 13 + offset / FRAME_STRIDE + frame);
 }
 
-static void publish(mach_port_t inbox, int frame) {
+void publish_frame(mach_port_t inbox, int frame, FILE *source) {
     vm_address_t image = 0;
     vm_size_t size = frame_extent();
     check_mach(vm_allocate(mach_task_self(), &image, size, VM_FLAGS_ANYWHERE), "allocate");
     unsigned char *bytes = (unsigned char *)image;
-    for (size_t i = 0; i < FRAME_BYTES; i++)
-        bytes[i] = pattern(i, frame);
+    if (source) {
+        require(fread(bytes, 1, FRAME_BYTES, source) == FRAME_BYTES, "short scene frame");
+    } else {
+        for (size_t i = 0; i < FRAME_BYTES; i++)
+            bytes[i] = pattern(i, frame);
+    }
     memory_object_size_t extent = size;
     mach_port_t entry;
     check_mach(mach_make_memory_entry_64(mach_task_self(), &extent, image,
@@ -78,15 +80,20 @@ static void expect(int fd, char expected) {
     require(read(fd, &byte, 1) == 1 && byte == expected, "control handshake");
 }
 
-int send_frames(void) {
-    alarm(10);
+mach_port_t frame_sender(void) {
     mach_port_t port;
     check_mach(task_get_bootstrap_port(mach_task_self(), &port), "private rendezvous");
     require(write(STDIN_FILENO, "R", 1) == 1, "ready");
+    return port;
+}
+
+int send_frames(void) {
+    alarm(10);
+    mach_port_t port = frame_sender();
     expect(STDIN_FILENO, 'G');
-    publish(port, FIRST_FRAME);
+    publish_frame(port, FIRST_FRAME, NULL);
     expect(STDIN_FILENO, 'N');
-    publish(port, SECOND_FRAME);
+    publish_frame(port, FIRST_FRAME + 1, NULL);
     mach_port_deallocate(mach_task_self(), port);
     expect(STDIN_FILENO, 'Q');
     return 0;
@@ -132,7 +139,7 @@ static vm_address_t receive_frame(mach_port_t inbox, pid_t child, mach_port_t ta
     return view;
 }
 
-void transfer_frames(const char *executable) {
+struct frame_channel start_frames(const char *executable) {
     int control[2];
     require(socketpair(AF_UNIX, SOCK_STREAM, 0, control) == 0, "socketpair");
     mach_port_t self = mach_task_self(), inbox;
@@ -159,29 +166,46 @@ void transfer_frames(const char *executable) {
     expect(control[0], 'R');
     mach_port_t task;
     check_mach(task_name_for_pid(self, child, &task), "post-exec task name");
-    require(write(control[0], "G", 1) == 1, "start");
-    expect(control[0], 'P');
-    vm_address_t view = receive_frame(inbox, child, task, FIRST_FRAME, 1);
-    // Withdraw this fixture's grant before the second offer.
-    require(write(control[0], "N", 1) == 1, "second offer");
-    expect(control[0], 'P');
-    require(!receive_frame(inbox, child, task, SECOND_FRAME, 0), "revoked offer");
-    require(write(control[0], "Q", 1) == 1, "quit");
+    return (struct frame_channel){inbox, task, child, control[0], FIRST_FRAME};
+}
+
+const unsigned char *request_frame(struct frame_channel *channel, char command, int active) {
+    require(write(channel->control, &command, 1) == 1, "request");
+    expect(channel->control, 'P');
+    return (const unsigned char *)receive_frame(channel->inbox, channel->child, channel->task,
+                                                channel->next++, active);
+}
+
+void retire_frame(const unsigned char *view) {
+    check_mach(vm_deallocate(mach_task_self(), (vm_address_t)view, frame_extent()), "retire frame");
+}
+
+void finish_frames(struct frame_channel *channel) {
+    mach_port_t self = mach_task_self(), inbox = channel->inbox;
+    pid_t child = channel->child;
+    require(write(channel->control, "Q", 1) == 1, "quit");
     char byte;
-    require(read(control[0], &byte, 1) == 0, "disconnect");
-    close(control[0]);
+    require(read(channel->control, &byte, 1) == 0, "disconnect");
+    close(channel->control);
     int status;
     require(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status),
             "producer exit");
-    mach_port_deallocate(self, task);
+    check_mach(mach_port_deallocate(self, channel->task), "release task");
     check_mach(mach_port_deallocate(self, inbox), "release send right");
     check_mach(mach_port_mod_refs(self, inbox, MACH_PORT_RIGHT_RECEIVE, -1), "release inbox");
-    const unsigned char *bytes = (const unsigned char *)view;
+}
+
+void transfer_frames(const char *executable) {
+    struct frame_channel channel = start_frames(executable);
+    const unsigned char *bytes = request_frame(&channel, 'G', 1);
+    // Withdraw this fixture's grant before the second offer.
+    require(!request_frame(&channel, 'N', 0), "revoked offer");
+    finish_frames(&channel);
     for (size_t i = 0; i < FRAME_BYTES; i++)
         require(bytes[i] == pattern(i, FIRST_FRAME), "frame content after exit");
     for (size_t i = FRAME_BYTES; i < frame_extent(); i++)
         require(!bytes[i], "frame padding");
-    check_mach(vm_deallocate(self, view, frame_extent()), "retire frame");
+    retire_frame(bytes);
     printf("\"transfer\":{\"bytes\":%d,\"post_exec_sender\":1,\"revoked_discarded\":1,"
            "\"verified_after_exit\":1,\"retired\":1},", FRAME_BYTES);
 }

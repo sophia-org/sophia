@@ -18,6 +18,8 @@ KERNEL = "kernel-arm64-virt-minimal.xz"
 HERE = Path(__file__).resolve().parent
 CACHE = Path.home() / "Library/Caches/sophia-puredarwin"
 FRAME = 640 * 360 * 4
+# Step through the first focus change, then restore the original scene.
+SEQUENCE = ["reset"] + ["next"] * 8 + ["reset"]
 
 
 def run(*args, **kwargs):
@@ -120,7 +122,8 @@ def prepare(binary):
         debugfs = Path(subprocess.check_output(["brew", "--prefix", "e2fsprogs"], text=True).strip()) / "sbin/debugfs"
         run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
         run("clang", "-O2", "-Wall", "-Werror", "-Wno-deprecated-declarations",
-            "-I", CACHE, source, HERE / "virt_frame.c", "-L.", "-lIOKitCF", "-o", "virt-frame")
+            "-I", CACHE, source, HERE / "virt_frame.c", HERE / "frame_transfer.c",
+            "-L.", "-lIOKitCF", "-o", "virt-frame")
         shutil.copy(binary, "scene")
         for src, dest in [("scene", "portable_scene"), ("virt-frame", "virt-frame"), ("peer-probe", "peer-probe")]:
             run(debugfs, "-w", "-R", f"write {src} /{dest}", "root.ext4")
@@ -190,11 +193,15 @@ def exercise(vm, reference):
             # Keep the long diagnostic line off the guest console during readback.
             vm.stdin.write(b"uname -a; /portable_scene 1 && /virt-frame && /peer-probe; echo EXIT=$?\r")
             vm.stdin.flush()
-            wait(b"SOPHIA_FRAME_READY")
-            compare(stream, reference[:FRAME])
-            command(stream, "send-key", keys=[dict(type="qcode", data="spc")])
-            wait(b"SOPHIA_FRAME_STEPPED")
-            compare(stream, reference[FRAME:])
+            for index, action in enumerate(SEQUENCE):
+                if index:
+                    key = "spc" if action == "next" else "r"
+                    command(stream, "send-key", keys=[dict(type="qcode", data=key)], **{"hold-time": 30})
+                wait(f"SOPHIA_MACH_FRAME {index + 1} {action[0].upper()}".encode())
+                compare(stream, reference[index])
+                print(f"Mach frame {index + 1} {action} BGRA control SHA256 "
+                      f"{hashlib.sha256(reference[index]).hexdigest()}")
+            command(stream, "send-key", keys=[dict(type="qcode", data="ret")])
             wait(b"EXIT=0")
             command(stream, "quit")
     vm.wait(timeout=8)
@@ -208,13 +215,16 @@ def exercise(vm, reference):
     for line in log.splitlines():
         if line.startswith((b"Darwin puredarwin", b'{"scene"', b"display ")):
             print(line.decode())
-    print("PASS  Two frames matched the Mac, including the guest USB spacebar change")
+    print(f"PASS  {len(SEQUENCE)} Mach frames matched the Mac through guest USB stepping and reset")
 
 
 def main(binary):
-    reference = subprocess.check_output([binary, "window"], input=b"reset\nnext\n", timeout=10)
-    if len(reference) != FRAME*2 or reference[:FRAME] == reference[FRAME:]:
-        raise ValueError("native control did not step")
+    commands = "".join(action + "\n" for action in SEQUENCE).encode()
+    raw = subprocess.check_output([binary, "window"], input=commands, timeout=10)
+    reference = [raw[i:i+FRAME] for i in range(0, len(raw), FRAME)]
+    if (len(raw) != FRAME * len(SEQUENCE) or reference[-1] != reference[0]
+            or len(set(reference[:-1])) != len(SEQUENCE) - 1):
+        raise ValueError("native control did not step and reset")
     prepare(binary)
     firmware = Path(subprocess.check_output(["brew", "--prefix", "qemu"], text=True).strip()) / "share/qemu/edk2-aarch64-code.fd"
     args = ["qemu-system-aarch64", "-machine", "virt,highmem=off,gic-version=3",
