@@ -58,6 +58,12 @@ impl LaunchService {
         }
     }
 
+    /// Whether Session itself closed the service. `close` sets this before it
+    /// invalidates the queue, under the same lock.
+    pub(super) fn is_closed(&self) -> bool {
+        self.0.lock().expect("launch service closure").closed
+    }
+
     pub(super) fn close(&self) {
         let mut state = self.0.lock().expect("launch service closure");
         state.closed = true;

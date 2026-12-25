@@ -261,6 +261,10 @@ impl<L: UnlockAgentLauncher> Supervisor<L> {
                 }
                 Ok(None) => {}
                 Err(error) => {
+                    // Session closes the launch queue as it drops the authenticator.
+                    if self.launch_service.is_closed() {
+                        return Stop::Closed;
+                    }
                     if let Some(attempt) = pending.take()
                         && !self.answer(attempt, SessionUnlockVerdict::Unavailable)
                     {

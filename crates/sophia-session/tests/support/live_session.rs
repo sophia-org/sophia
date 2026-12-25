@@ -10,6 +10,8 @@ pub(crate) mod shell_file_peer;
 
 #[path = "lock_provider_factotum.rs"]
 pub(crate) mod lock_provider_factotum;
+#[path = "session_unlock_close.rs"]
+mod session_unlock_close;
 
 #[path = "live_session/focus_candidate.rs"]
 mod focus_candidate;
