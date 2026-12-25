@@ -520,15 +520,15 @@ bound is 256 times that record, rounded up to the next power of two and capped a
 objects are not journal records; their events only name the object.
 
 The journal progress timeout (`journal_ack_progress_timeout`) is 2000 ms,
-independent of the socket's peer-write timeout. Session checks it after
-servicing input if the output queue is still blocked. The clock starts
-when the journal is created and restarts only when an acknowledgement
-advances. Neither a read nor a repeated acknowledgement restarts it.
-A visit that serves no input does not judge the deadline.
+independent of the socket's peer-write timeout. The clock starts when the
+output queue, or an indicator set or catalog that Session still owes,
+first finds no room in the journal. An acknowledgement that advances
+restarts it. Neither a read, a repeated acknowledgement nor another try by
+Session does. It stops when nothing is waiting for room. A visit that
+serves no input may start the clock but does not judge the deadline.
 
-An idle queue alone cannot trigger this timeout. Idle time still counts,
-so the first blocked check can reach the deadline immediately. At 2000 ms
-or more without progress, Session closes and revokes the affected
+Idle time does not count. At 2000 ms or more without progress while
+something waits for room, Session closes and revokes the affected
 component. Session does not acknowledge on the reader's behalf, overwrite
 records or invent outcomes to make room.
 
@@ -914,7 +914,7 @@ ends it, even if Session unlocks before the next service pass.
 Indicators may still change while locked. After unlock Session opens
 the next interval only when it commits a fresh set and its announcement
 together. The contents may be unchanged. If the journal is full, Session retries
-on a later pass. The existing stalled-reader limit still applies.
+on a later pass. The journal progress timeout covers the owed set.
 
 Session records the interval when it accepts a direct submission.
 Acceptance and admission must fall in the same open interval. An
