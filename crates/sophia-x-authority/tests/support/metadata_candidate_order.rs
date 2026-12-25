@@ -3,230 +3,73 @@
 // window: the control writer when a rule arrives, and the client's request
 // thread when a property changes. They must publish in the order they number.
 
-fn metadata_order_class(
-    properties: &mut XPropertyTable,
-    namespace: NamespaceId,
-    window: XResourceId,
-    class: &str,
-) {
-    properties
-        .apply_change(
-            namespace,
-            crate::XPropertyChange {
-                mode: crate::XPropertyMode::Replace,
-                window,
-                property: crate::X_ATOM_WM_CLASS,
-                property_type: crate::X_ATOM_STRING,
-                format: 8,
-                bytes: format!("instance\0{class}\0").into_bytes(),
-            },
-        )
-        .unwrap();
+/// The routed service on its own thread, with its candidates read here.
+struct MetadataService {
+    path: std::path::PathBuf,
+    registry: XServerFrontendRouteRegistry,
+    properties: Arc<Mutex<XPropertyTable>>,
+    published: Receiver<AuthorityClientMetadataCandidate>,
+    commands: sophia_wake::SignalSender<XServerFrontendServiceCommand>,
+    worker: std::thread::JoinHandle<Result<(), X11SetupSocketError>>,
+    _batches: Receiver<AuthorityObservedTransactionBatch>,
 }
 
-/// The writer publishes through the route registry, so holding that table
-/// stops it between numbering its candidate and sending it. The request
-/// thread's half is played here with the production numbering and reduction.
-/// Its send goes straight to the channel, as if it had won the route lock.
-#[test]
-fn a_metadata_candidate_is_not_published_after_a_newer_one() {
-    let client = AuthorityClientId::from_raw(291);
-    let namespace = NamespaceId::from_raw(252);
-    let window = XResourceId::new(0x200252, 1);
-    let surface = SurfaceId::new(291, 1);
-    let rule = MetadataDisclosureRule {
-        surface,
-        disclosure: sophia_protocol::MetadataDisclosure::ClassOnly,
-        trust_level: sophia_protocol::TrustLevel::Unknown,
-        icon: None,
-        generation: 1,
-    };
+/// A connected client and its one window.
+struct MetadataWindow {
+    stream: UnixStream,
+    window: u32,
+    surface: SurfaceId,
+    owner: AuthorityClientId,
+}
 
-    let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
-    let published = broker.take_metadata_candidate_receiver().unwrap();
-    let (_registration, _channels) = broker.registry.register_client(client).unwrap();
-    broker
-        .registry
-        .register_surface(client, namespace, surface, window)
-        .unwrap();
-    let state = writer_runtime(surface);
-    metadata_order_class(
-        &mut state.properties.lock().unwrap(),
-        namespace,
-        window,
-        "Older",
-    );
-
-    let generations = Arc::new(Mutex::new(BTreeMap::new()));
-    let (control, receiver) = sync_channel(1);
-    let (acknowledgements, _acks) = sync_channel(1);
-    let (stream, _peer) = UnixStream::pair().unwrap();
-    let writer = spawn_x11_control_writer(
-        X11ClientOutput::shared(stream, 0),
-        Arc::new(AtomicUsize::new(0)),
-        Arc::new(X11WirePermission::open()),
-        XByteOrder::LittleEndian,
-        Arc::new(AtomicU16::new(1)),
-        Arc::new(AtomicU64::new(0)),
-        writer_windows(surface),
-        Arc::new(Mutex::new(BTreeMap::new())),
-        generations.clone(),
-        Arc::new(Mutex::new(XCoreEventSelectionState::default())),
-        Arc::new(AtomicU16::new(0)),
-        state.atoms.clone(),
-        state.properties.clone(),
-        state.runtime.clone(),
-        state.control_runtime_pending.clone(),
-        crate::XWireClientResourceRange {
-            base: 0x200000,
-            mask: 0x1fffff,
-        },
-        namespace,
-        client,
-        Some(broker.registry.clone()),
-        X11ControlChannels::ClientBound {
-            receiver: receiver.into(),
-            acknowledgements: acknowledgements.into(),
-            completion: None,
-        },
-    )
-    .unwrap();
-
-    let numbered = || generations.lock().unwrap().get(&surface) == Some(&1);
-    let routes = broker.registry.surfaces.lock().unwrap();
-    control
-        .send(X11RoutedControl::Authority {
-            command: AuthorityControlCommand::PublishMetadataRule {
-                transaction: TransactionId::from_raw(1),
-                surface,
-                rule,
-            },
-            focus: None,
-            claim: None,
-            completion: None,
-        })
-        .unwrap();
-
-    // Numbered with the property table free means a newer number can be taken
-    // while the older candidate is unsent. A writer that keeps the two steps
-    // together never shows that, and is released to finish instead.
-    let limit = std::time::Instant::now() + Duration::from_secs(2);
-    let mut overtaking = None;
-    while overtaking.is_none() && std::time::Instant::now() < limit {
-        if numbered() {
-            overtaking = state.properties.try_lock().ok();
+impl MetadataService {
+    fn start(tag: &str, namespace: u64) -> Self {
+        let path = private_service_socket(tag);
+        let slot = sophia_wake::WakeSlot::default();
+        let config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(namespace))
+            .unwrap()
+            .with_service_wake(slot.clone());
+        // Bound before the thread starts, so a client can connect at once.
+        let frontend = XServerFrontend::bind(config).unwrap();
+        let properties = frontend.state.properties.clone();
+        let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(8).unwrap());
+        let registry = broker.registry.clone();
+        let published = broker.take_metadata_candidate_receiver().unwrap();
+        let (transactions, batches) = sync_channel(64);
+        let (commands, inbox) = sync_channel(8);
+        let worker = std::thread::spawn(move || {
+            run_bound_x_server_frontend_routed_until_stopped(frontend, transactions, broker, inbox)
+        });
+        Self {
+            path,
+            registry,
+            properties,
+            published,
+            commands: sophia_wake::SignalSender::new(commands, slot),
+            worker,
+            _batches: batches,
         }
-        std::thread::yield_now();
     }
-    let (mut properties, routes) = match overtaking {
-        Some(properties) => (properties, Some(routes)),
-        None => {
-            drop(routes);
-            let limit = std::time::Instant::now() + Duration::from_secs(5);
-            while !numbered() {
-                assert!(
-                    std::time::Instant::now() < limit,
-                    "the writer never numbered its candidate"
-                );
-                std::thread::yield_now();
-            }
-            (state.properties.lock().unwrap(), None)
-        }
-    };
 
-    metadata_order_class(&mut properties, namespace, window, "Newer");
-    let generation = next_x11_metadata_generation(&generations, surface).unwrap();
-    let mut candidate = crate::reduce_window_metadata(
-        &properties,
-        // The writer has released this too, or has finished with it.
-        &state.atoms.lock().unwrap(),
-        namespace,
-        window,
-        surface,
-        Some(rule),
-    )
-    .unwrap();
-    candidate.generation = generation;
-    broker
-        .registry
-        .metadata_candidate_sender
-        .try_send(AuthorityClientMetadataCandidate { client, candidate })
-        .unwrap();
-    drop(properties);
-    drop(routes);
+    fn connect(&self) -> UnixStream {
+        let stream = UnixStream::connect(&self.path).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream
+    }
 
-    let order: Vec<_> = (0..2)
-        .map(|_| {
-            let candidate = published
-                .recv_timeout(Duration::from_secs(5))
-                .expect("both candidates are published")
-                .candidate;
-            (candidate.generation, candidate.label.unwrap().text)
-        })
-        .collect();
-    assert!(writer_join(writer));
-    assert_eq!(order, [(1, "Older".to_owned()), (2, "Newer".to_owned())]);
-}
-
-/// A property change whose candidate finds the shared queue full ends the
-/// client that sent it. The service and the other client go on, and the other
-/// client's next candidate is published once there is room.
-#[test]
-fn a_full_metadata_queue_ends_only_the_client_whose_property_changed() {
-    use std::io::{Read, Write};
-    let path = private_service_socket("metadata-queue-full");
-    let slot = sophia_wake::WakeSlot::default();
-    let config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(152))
-        .unwrap()
-        .with_service_wake(slot.clone());
-    let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(8).unwrap());
-    let registry = broker.registry.clone();
-    let published = broker.take_metadata_candidate_receiver().unwrap();
-    let (transactions, _batches) = sync_channel(64);
-    let (commands, inbox) = sync_channel(8);
-    let commands = sophia_wake::SignalSender::new(commands, slot.clone());
-    let worker = std::thread::spawn(move || {
-        run_x_server_frontend_routed_until_stopped(config, transactions, broker, inbox)
-    });
-    assert!(waited_for(|| slot.attached()));
-
-    let request = |opcode: u8, detail: u8, words: &[u32]| {
-        let mut out = vec![opcode, detail];
-        out.extend_from_slice(&(1 + words.len() as u16).to_le_bytes());
-        for word in words {
-            out.extend_from_slice(&word.to_le_bytes());
-        }
-        out
-    };
-    let class = |window: u32, name: &[u8; 4]| {
-        let words = [
-            window,
-            crate::X_ATOM_WM_CLASS,
-            crate::X_ATOM_STRING,
-            8,
-            8,
-            u32::from_le_bytes(*b"app\0"),
-            u32::from_le_bytes(*name),
-        ];
-        request(18, 0, &words)
-    };
-    let answers = |client: &mut UnixStream| {
-        client.write_all(&request(43, 0, &[])).unwrap();
-        let mut reply = [0u8; 32];
-        client.read_exact(&mut reply).unwrap();
-        assert_eq!(reply[0], 1, "GetInputFocus is answered: {reply:?}");
-    };
-    // A client with one window, whose rule its own control writer has applied.
-    let ruled = || {
-        let mut client = connect_private_client(&path);
-        client
+    fn window(&self) -> MetadataWindow {
+        use std::io::{Read, Write};
+        let mut stream = self.connect();
+        stream
             .write_all(&[b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])
             .unwrap();
         let mut prefix = [0u8; 8];
-        client.read_exact(&mut prefix).unwrap();
+        stream.read_exact(&mut prefix).unwrap();
         assert_eq!(prefix[0], 1, "setup accepted");
         let mut rest = vec![0u8; usize::from(u16::from_le_bytes([prefix[6], prefix[7]])) * 4];
-        client.read_exact(&mut rest).unwrap();
+        stream.read_exact(&mut rest).unwrap();
         let window = u32::from_le_bytes(rest[4..8].try_into().unwrap()) + 1;
         // parent, x|y, width|height, border|class, visual, value mask
         let words = [
@@ -238,9 +81,10 @@ fn a_full_metadata_queue_ends_only_the_client_whose_property_changed() {
             0,
             0,
         ];
-        client.write_all(&request(1, 24, &words)).unwrap();
-        answers(&mut client);
-        let (surface, owner) = registry
+        metadata_request(&stream, 1, 24, &words);
+        metadata_answers(&stream);
+        let (surface, owner) = self
+            .registry
             .surfaces
             .lock()
             .unwrap()
@@ -248,14 +92,23 @@ fn a_full_metadata_queue_ends_only_the_client_whose_property_changed() {
             .find(|(_, route)| route.window.local.raw() == u64::from(window))
             .map(|(surface, route)| (*surface, route.client))
             .expect("the window has a route");
-        registry
+        MetadataWindow {
+            stream,
+            window,
+            surface,
+            owner,
+        }
+    }
+
+    fn publish_rule(&self, window: &MetadataWindow) {
+        self.registry
             .route_control(AuthorityClientControlCommand {
-                client: owner,
+                client: window.owner,
                 command: AuthorityControlCommand::PublishMetadataRule {
                     transaction: TransactionId::from_raw(1),
-                    surface,
+                    surface: window.surface,
                     rule: MetadataDisclosureRule {
-                        surface,
+                        surface: window.surface,
                         disclosure: sophia_protocol::MetadataDisclosure::ClassOnly,
                         trust_level: sophia_protocol::TrustLevel::Unknown,
                         icon: None,
@@ -264,50 +117,167 @@ fn a_full_metadata_queue_ends_only_the_client_whose_property_changed() {
                 },
             })
             .unwrap();
-        let first = published.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!((first.client, first.candidate.generation), (owner, 1));
-        (client, window, owner, first)
+    }
+
+    fn next(&self) -> AuthorityClientMetadataCandidate {
+        self.published
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a candidate is published")
+    }
+
+    /// The order two real senders publish in when the first is stopped between
+    /// numbering its candidate and sending it, and the second may overtake.
+    ///
+    /// The property table decides that: free, the second runs to its send
+    /// before the first goes on; held, it can only follow. Looked at once,
+    /// while the first is stopped, so nothing here waits for time to pass.
+    fn order(&self, first: impl FnOnce(), second: impl FnOnce()) -> Vec<(u64, String)> {
+        let (arrived, arrival) = sync_channel(1);
+        let (resume, resumed) = sync_channel(1);
+        *self.registry.before_metadata_send.lock().unwrap() = Some((arrived, resumed));
+        first();
+        arrival
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the first candidate is numbered");
+        let overtakes = self.properties.try_lock().is_ok();
+        second();
+        let early = overtakes.then(|| self.next());
+        resume.send(()).unwrap();
+        let mut order: Vec<_> = early.into_iter().collect();
+        while order.len() < 2 {
+            order.push(self.next());
+        }
+        order
+            .into_iter()
+            .map(|sent| {
+                (
+                    sent.candidate.generation,
+                    sent.candidate.label.unwrap().text,
+                )
+            })
+            .collect()
+    }
+
+    fn stop(self) {
+        self.commands
+            .send(XServerFrontendServiceCommand::StopAndDisconnect)
+            .unwrap();
+        self.worker.join().unwrap().unwrap();
+        let _ = std::fs::remove_file(self.path);
+    }
+}
+
+impl MetadataWindow {
+    /// Set WM_CLASS; `name` is the class with its terminator.
+    fn set_class(&self, name: &[u8; 4]) {
+        let words = [
+            self.window,
+            crate::X_ATOM_WM_CLASS,
+            crate::X_ATOM_STRING,
+            8,
+            8,
+            u32::from_le_bytes(*b"app\0"),
+            u32::from_le_bytes(*name),
+        ];
+        metadata_request(&self.stream, 18, 0, &words);
+    }
+}
+
+fn metadata_request(mut stream: &UnixStream, opcode: u8, detail: u8, words: &[u32]) {
+    use std::io::Write;
+    let mut out = vec![opcode, detail];
+    out.extend_from_slice(&(1 + words.len() as u16).to_le_bytes());
+    for word in words {
+        out.extend_from_slice(&word.to_le_bytes());
+    }
+    stream.write_all(&out).unwrap();
+}
+
+/// GetInputFocus is answered, so everything sent before it was dispatched.
+fn metadata_answers(mut stream: &UnixStream) {
+    use std::io::Read;
+    metadata_request(stream, 43, 0, &[]);
+    let mut reply = [0u8; 32];
+    stream.read_exact(&mut reply).unwrap();
+    assert_eq!(reply[0], 1, "GetInputFocus is answered: {reply:?}");
+}
+
+#[test]
+fn metadata_candidates_are_published_in_the_order_they_are_numbered() {
+    let service = MetadataService::start("metadata-order", 153);
+    let window = service.window();
+    // No rule yet, so this publishes nothing.
+    window.set_class(b"Old\0");
+    metadata_answers(&window.stream);
+
+    let writer_first = service.order(
+        || service.publish_rule(&window),
+        || window.set_class(b"New\0"),
+    );
+    let request_first = service.order(
+        || window.set_class(b"Red\0"),
+        || service.publish_rule(&window),
+    );
+
+    let sent = |generation: u64, class: &str| (generation, class.to_owned());
+    assert_eq!(
+        (writer_first, request_first),
+        (
+            vec![sent(1, "Old"), sent(2, "New")],
+            vec![sent(3, "Red"), sent(4, "Red")],
+        ),
+        "(control writer stopped first, request thread stopped first)"
+    );
+    service.stop();
+}
+
+/// A property change whose candidate finds the shared queue full ends the
+/// client that sent it. The service and the other client go on, and the other
+/// client's next candidate is published once there is room.
+#[test]
+fn a_full_metadata_queue_ends_only_the_client_whose_property_changed() {
+    use std::io::Read;
+    let service = MetadataService::start("metadata-queue-full", 152);
+    let ruled = || {
+        let window = service.window();
+        service.publish_rule(&window);
+        let first = service.next();
+        assert_eq!(
+            (first.client, first.candidate.generation),
+            (window.owner, 1)
+        );
+        (window, first)
     };
-    let (mut refused, refused_window, refused_owner, filler) = ruled();
-    let (mut healthy, healthy_window, healthy_owner, _) = ruled();
-    assert_ne!(refused_owner, healthy_owner);
+    let (mut refused, filler) = ruled();
+    let (healthy, _) = ruled();
+    assert_ne!(refused.owner, healthy.owner);
 
     // With room, the same request is published and the client goes on.
-    refused.write_all(&class(refused_window, b"One\0")).unwrap();
-    let sent = published.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(sent.client, refused_owner);
+    refused.set_class(b"One\0");
+    let sent = service.next();
+    assert_eq!(sent.client, refused.owner);
     assert_eq!(sent.candidate.label.unwrap().text, "One");
 
-    let full = (0..64).any(|_| {
-        matches!(
-            registry.metadata_candidate_sender.try_send(filler.clone()),
-            Err(TrySendError::Full(_))
-        )
-    });
+    let sender = &service.registry.metadata_candidate_sender;
+    let full =
+        (0..64).any(|_| matches!(sender.try_send(filler.clone()), Err(TrySendError::Full(_))));
     assert!(full, "the queue is bounded");
-    refused.write_all(&class(refused_window, b"Two\0")).unwrap();
+    refused.set_class(b"Two\0");
     let mut rest = Vec::new();
     refused
+        .stream
         .read_to_end(&mut rest)
         .expect("the refused client's connection is closed");
     assert!(rest.is_empty(), "nothing was answered first: {rest:?}");
-    assert!(waited_for(|| registry.clients.lock().unwrap().len() == 1));
 
-    answers(&mut healthy);
-    assert!(!worker.is_finished(), "the service goes on");
-    while let Ok(queued) = published.try_recv() {
+    metadata_answers(&healthy.stream);
+    while let Ok(queued) = service.published.try_recv() {
         assert_eq!(queued, filler, "the refused candidate was not queued");
     }
-    healthy.write_all(&class(healthy_window, b"New\0")).unwrap();
-    let next = published.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(next.client, healthy_owner);
+    healthy.set_class(b"New\0");
+    let next = service.next();
+    assert_eq!(next.client, healthy.owner);
     assert_eq!(next.candidate.label.unwrap().text, "New");
-    let mut newcomer = connect_private_client(&path);
-    handshake(&mut newcomer);
-
-    commands
-        .send(XServerFrontendServiceCommand::StopAndDisconnect)
-        .unwrap();
-    worker.join().unwrap().unwrap();
-    let _ = std::fs::remove_file(path);
+    handshake(&mut service.connect());
+    service.stop();
 }

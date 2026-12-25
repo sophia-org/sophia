@@ -6,6 +6,10 @@ struct XPointerRouteMemory {
     device: sophia_protocol::DeviceId,
 }
 
+/// Tells a test that a sender has stopped, and waits to be told to go on.
+#[cfg(all(test, unix))]
+type MetadataSendStop = (SyncSender<()>, Receiver<()>);
+
 #[cfg(unix)]
 #[derive(Clone)]
 struct XServerFrontendRouteRegistry {
@@ -83,6 +87,9 @@ struct XServerFrontendRouteRegistry {
     acknowledgement_sender: sophia_wake::SignalSender<AuthorityClientControlAck>,
     input_delivery_sender: Option<Sender<AuthorityClientInputDelivery>>,
     metadata_candidate_sender: sophia_wake::SignalSender<AuthorityClientMetadataCandidate>,
+    /// Stops this registry's next metadata sender just before its send.
+    #[cfg(all(test, unix))]
+    before_metadata_send: Arc<Mutex<Option<MetadataSendStop>>>,
     route_lease_updates: RouteLeaseOutbox,
     /// Configured before serving clients, only by a caller that services the
     /// per-window admission clock. Standalone frontends keep immediate Present.
@@ -894,6 +901,15 @@ impl XServerFrontendRouteRegistry {
             .ok_or(XServerFrontendRouteError::UnknownSurface {
                 surface: candidate.surface,
             })?;
+        #[cfg(all(test, unix))]
+        {
+            // Taken out first: a sender that overtakes must not wait here.
+            let stop = self.before_metadata_send.lock().unwrap().take();
+            if let Some((arrived, resume)) = stop {
+                let _ = arrived.send(());
+                let _ = resume.recv_timeout(Duration::from_secs(5));
+            }
+        }
         match self
             .metadata_candidate_sender
             .try_send(AuthorityClientMetadataCandidate { client, candidate })
