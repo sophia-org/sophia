@@ -44,7 +44,10 @@ pub(in crate::live_session::policy_transport_worker::ninep) fn enqueue(
 fn event(worker: &PolicyTransportWorker) -> PolicyTransportEvent {
     worker.event_timeout(Duration::from_secs(2)).unwrap()
 }
-fn accepted(peer: &mut Peer, bytes: &[u8]) {
+pub(in crate::live_session::policy_transport_worker::ninep) fn accepted(
+    peer: &mut Peer,
+    bytes: &[u8],
+) {
     assert_eq!(peer.submit(bytes).unwrap().0, 119);
     let submitted = peer.next_event();
     assert_eq!(

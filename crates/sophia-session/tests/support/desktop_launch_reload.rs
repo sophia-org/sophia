@@ -42,6 +42,9 @@ mod output_file_recovery;
 #[path = "policy_expectation_settlement.rs"]
 mod policy_expectation_settlement;
 
+#[path = "policy_rejected_cycle.rs"]
+mod policy_rejected_cycle;
+
 #[path = "chord_lifecycle_session.rs"]
 mod chord_lifecycle_session;
 

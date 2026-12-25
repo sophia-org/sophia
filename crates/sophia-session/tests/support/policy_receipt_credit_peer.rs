@@ -1,8 +1,8 @@
 //! Scripted wire load through the production worker, adapter and journal.
 //! Reading events does not acknowledge them. No journal state is injected.
 #![cfg(test)]
-use super::runtime_adapter::tests::{configured_at, enqueue};
-use super::startup::tests::Peer;
+use super::runtime_adapter::tests::{accepted, configured_at, enqueue};
+use super::startup::tests::{Peer, header};
 use super::*;
 use crate::live_session::policy_transport_worker::{PolicyTransportCommand, PolicyTransportWorker};
 use sophia_protocol::*;
@@ -18,6 +18,51 @@ pub(in crate::live_session) fn configured(epoch: u64) -> (PolicyTransportWorker,
 }
 
 impl ReceiptPeer {
+    pub(in crate::live_session) fn next_cycle(&mut self) -> PolicyProjectionRequest {
+        let bytes = self.peer.next_event();
+        let request = decode_wm_file_cycle(&bytes, self.caps).unwrap().request;
+        self.peer.ack(&bytes);
+        request
+    }
+
+    fn projection(&self, submission: u64, proposal: &PolicyProjectionProposal) -> Vec<u8> {
+        let mut header = header(WmFileKind::Projection, submission);
+        header.connection_epoch = proposal.connection_epoch;
+        encode_wm_file_projection(header, proposal, self.caps).unwrap()
+    }
+
+    /// Submits a well-formed projection. Only file custody is asserted.
+    pub(in crate::live_session) fn submit_projection(
+        &mut self,
+        submission: u64,
+        proposal: &PolicyProjectionProposal,
+    ) {
+        let bytes = self.projection(submission, proposal);
+        accepted(&mut self.peer, &bytes);
+    }
+
+    /// Sends the same record with a nonzero byte in its last label's padding.
+    pub(in crate::live_session) fn submit_malformed_projection(
+        &mut self,
+        submission: u64,
+        proposal: &PolicyProjectionProposal,
+    ) {
+        assert!(proposal.indicators.last().unwrap().label.len() < 32);
+        let mut bytes = self.projection(submission, proposal);
+        *bytes.last_mut().unwrap() = 1;
+        assert!(decode_wm_file_projection(&bytes, self.caps).is_err());
+        let reply = self.peer.submit(&bytes).unwrap();
+        assert_eq!(reply, (7, 22u32.to_le_bytes().to_vec()), "EINVAL");
+        self.peer.clear_transaction();
+    }
+
+    pub(in crate::live_session) fn projection_outcome(&mut self) -> WmFileProjectionOutcome {
+        let bytes = self.peer.next_event();
+        let outcome = decode_wm_file_projection_outcome(&bytes, self.caps).unwrap();
+        self.peer.ack(&bytes);
+        outcome
+    }
+
     pub(in crate::live_session) fn acknowledge_receipt(
         &mut self,
         receipt: PolicyPresentationReceipt,
