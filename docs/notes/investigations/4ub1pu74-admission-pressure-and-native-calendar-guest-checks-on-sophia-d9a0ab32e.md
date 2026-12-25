@@ -186,3 +186,66 @@ disconnect. Keep the client error and the acceptance checks unchanged.
 The completed logout, quiescent shutdown and clean session outcome
 support treating this specific exit as teardown. A mid-session exit
 still needs separate recovery evidence.
+
+## Installed descriptor recovery (t039 and t101)
+
+Crunch selected the signed release above, keeping
+`niltempus-e0c40c629c30d0563944` as the whole-release rollback. The
+signed `REFERENCE.SHA256SUMS` (prefix `8466f2120a28`) in the package
+record binds the installed results, controls and original inputs. The
+first attempt stopped before input because the staged driver lacked
+an imported module. The fresh bundle passed isolated imports before
+the next visit. Neither attempt changed the installed profiles.
+
+On December 25, `t039-reference-tty4.fuYLwk` ran a separate PAM login
+on tty4 with the release wrapper, native scanout and Narthex alone.
+The reference profile (SHA256 prefix `43775fb50357`) used DP-2 at
+2560×1440 scale 1 and HDMI-A-2 at 1920×1080 scale 2. The daily component
+profile uses scale 1 on both. The terminal clients were synthetic.
+
+* Narthex negotiated revision 8 at epoch 1. The proof restart revoked
+  the connection with its first visible switcher retained. The first
+  peer was gone and a different signed Narthex process authenticated
+  at epoch 2. Clicking the old switcher admitted no action and Third
+  kept keyboard focus.
+* The two switcher presentations had epochs 33 and 37. On reopening,
+  the broker validated activation 4, Session admitted it and Hagia
+  committed focus transaction 17. Session applied it to surface 4194316.
+  Right alone received the following Enter.
+* Hagia stayed at WM epoch 1. Its executable and the broker and shell
+  executables matched the release on both observations. All three roles
+  had distinct mount namespaces. The unchanged WM schema and the passing
+  Bean tests `wm_manage_request_contains_only_blind_policy_data` and
+  `wm_cannot_share_a_domain_with_metadata_roles` establish the metadata
+  boundary alongside those live observations. There was no packet capture.
+* Both native heads reported completion, both metadata roles stopped,
+  Session exited zero, and PAM restored tty4 without residual processes.
+  The checker rejected six altered copies covering the stale click,
+  validation, epoch, peer retirement, terminal receipt and shell path.
+
+This completes the descriptor lifecycle and supplies the independent
+Narthex rollback observation. Virtual input does not verify physical
+buttons, keys or display pixels.
+
+## Component catalog after reload (t101 and t408)
+
+The first component attempt could not inspect the protected login helper.
+The driver at `3a1e3cf` excluded that helper while retaining executable
+identity checks. In `visits.kGJ4u8EG/component`, Lom negotiated revision
+13 with direct GPU and Bemenu revision 10 without GPU. The terminal
+shortcut produced the before receipt, then the after receipt after
+launch generation 2. The second client retained focus after dismissal
+and launcher replacement. The first launcher retired at epoch 2 and
+its replacement connected at epoch 3. Catalog launch transaction 1 then
+started a third terminal with the before recipe. The driver expected
+after and stopped. The receipt mismatch preceded any check of that
+terminal's focus. Cleanup succeeded. Keep this visit failed.
+
+Session built catalog generation 1 once. In `component_catalog.rs`,
+`visit_scan` returns when the snapshot already exists. The worker owns
+the registered commands captured at startup. The connected execution
+path passes the catalog command to the spawner. Replacing the launcher
+does not refresh the snapshot. The next recovery fixture gives the
+launcher a separate unchanged command so its receipt cannot be confused
+with either shortcut generation. That fixture cannot decide the reload
+contract for a shared entry.

@@ -110,7 +110,10 @@ already covers it.
 ## t039
 
 The [new candidate's reference guest](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#descriptor-reference-t039-t101)
-passed both epochs and six negative controls. The installed visit remains open.
+passed both epochs and six negative controls. The [installed reference
+visit](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#installed-descriptor-recovery-t039-and-t101)
+on December 25 also passed. Both heads completed, the old peer retired,
+and the new peer restored switcher activation at epoch 2.
 
 After CP-15.1 and CP-15.2, verify the minimum shell lifecycle on the
 [9P descriptor contract](../../sophia-shell-files.md). The former
@@ -730,3 +733,13 @@ terminal error. Update the [saturation rule](../../dod.md) with the
 implementation and check both CPU and Present paths.
 Repeat the simultaneous startup in
 the two-output guest. A staggered reference run leaves this case open.
+
+## t408
+
+[The installed reload check](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#component-catalog-after-reload-t101-and-t408)
+launched the original terminal command through a replacement menu after
+the shortcut had switched to the new command. Decide the lifetime of
+registered catalog commands under profile reload. Distinguish a launch
+already queued from a new opening after reload. Cover a changed or removed
+entry, a surviving peer and a replacement peer. Align the configuration
+contract and implementation, and retain exact generation and receipt checks.

@@ -1038,7 +1038,9 @@ Frozen review and a new exact-source canonical run are pending for this successo
 [Candidate 18350509 guest evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#descriptor-reference-t039-t101)
 
 The Narthex reference guest recovered at epoch 2 and activated Right.
-The installed replacement and rollback visits remain open.
+The [installed reference and component evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#installed-descriptor-recovery-t039-and-t101)
+confirms independent Narthex recovery. The component visit stopped at
+a catalog recipe mismatch after reload. Repeated replacement remains open.
 
 The [December 25 package and guest checks](../investigations/pyoghtg5-guest-evidence-for-descriptor-recovery-and-the-two-component-desktop-on-sophia-59997fe69.md)
 cover terminal reload and launcher replacement with the candidate
