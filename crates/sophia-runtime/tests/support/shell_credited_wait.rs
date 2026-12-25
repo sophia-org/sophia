@@ -14,6 +14,11 @@
 //! | "Credited records never wait." | An admitted Action stays unpublished until an acknowledgement (both tests) |
 //! | "every promised response always has space" | There is room the queue head blocks (`Outputs` test), or no room at all (history test) |
 use super::*;
+use std::time::{Duration, Instant};
+
+/// The stall limit, written out so a change to it fails here.
+const STALL: Duration = Duration::from_millis(2000);
+const TICK: Duration = Duration::from_millis(1);
 
 fn action(transport: &ShellSessionTransport, event_id: u64) -> ContentAction {
     ContentAction {
@@ -73,6 +78,55 @@ fn assert_action(event: &[u8], sequence: u64, transaction: u64, action: &Content
     assert_eq!(record.body, body);
 }
 
+/// Session skips unchanged facts. Repeating them here fills the journal; it
+/// does not claim that Session would.
+fn publish_outputs(t: &mut ShellSessionTransport, generation: u64) {
+    t.publish_content_output_facts(
+        TransactionId::from_raw(generation),
+        generation,
+        vec![ContentOutputFactsEntry {
+            output: ContentOutputId {
+                id: 1,
+                generation: 1,
+            },
+            local_width: 100,
+            local_height: 100,
+            scale_numerator: 1,
+            scale_denominator: 1,
+            scale_generation: 1,
+        }],
+    )
+    .unwrap();
+}
+
+/// Publishes `Outputs` until the ordinary part of the journal is full. The
+/// queue is empty afterwards. Returns the last generation published.
+fn fill_ordinary(t: &mut ShellSessionTransport) -> u64 {
+    let general = SHELL_FILE_MAX_JOURNAL_RECORDS - SHELL_FILE_TERMINAL_RESERVE_RECORDS;
+    for generation in 1..=u64::from(general) {
+        publish_outputs(t, generation);
+        assert!(Peer::drain(&mut t.state));
+    }
+    assert_eq!(published(t), usize::from(general));
+    u64::from(general)
+}
+
+fn last_progress(t: &mut ShellSessionTransport) -> Instant {
+    let files = t.state.files_mut().unwrap();
+    files.export().journal().last_progress()
+}
+
+/// One owner visit at a supplied time: whether the peer closed, and whether
+/// the queue is blocked.
+fn visit(
+    t: &mut ShellSessionTransport,
+    serve_input: bool,
+    now: Instant,
+) -> Result<(bool, bool), ShellTransportError> {
+    let files = t.state.wire.as_mut().unwrap();
+    ShellComponentTransport::turn_files(files, &mut t.state.output, serve_input, now, None)
+}
+
 /// The peer reads but does not acknowledge. `Outputs` may not use the terminal
 /// reserve, so it waits at the queue head and holds back an Action that may.
 #[test]
@@ -81,35 +135,10 @@ fn an_admitted_action_waits_behind_queued_outputs_while_the_reserve_is_free() {
     let mut fixture = Fixture::new(64);
     let t = &mut fixture.transport;
     let mut peer = attach_files(t);
-    let publish = |t: &mut ShellSessionTransport, generation: u64| {
-        // Session skips unchanged facts. Repeating them here fills the
-        // journal; it does not claim that Session would.
-        t.publish_content_output_facts(
-            TransactionId::from_raw(generation),
-            generation,
-            vec![ContentOutputFactsEntry {
-                output: ContentOutputId {
-                    id: 1,
-                    generation: 1,
-                },
-                local_width: 100,
-                local_height: 100,
-                scale_numerator: 1,
-                scale_denominator: 1,
-                scale_generation: 1,
-            }],
-        )
-        .unwrap();
-    };
-    for generation in 1..=general as u64 {
-        publish(t, generation);
-        assert!(Peer::drain(&mut t.state));
-    }
-    assert_eq!(published(t), general);
+    let last = fill_ordinary(t) + 1;
 
     // Admission: both sends succeed and the queue owns both records.
-    let last = general as u64 + 1;
-    publish(t, last);
+    publish_outputs(t, last);
     let action = action(t, 1);
     t.send_content_action(TransactionId::from_raw(500), &action)
         .unwrap();
@@ -202,4 +231,75 @@ fn an_admitted_action_waits_when_unacknowledged_actions_fill_the_journal() {
     peer.ack(&mut t.state, &rest[all - 1]);
     assert_eq!(published(t), 0);
     peer.quiet(&mut t.state);
+}
+
+/// The limit counts from the last acknowledgement that advanced, not from when
+/// the queue blocked. Neither a read nor a repeated acknowledgement moves it.
+#[test]
+fn a_blocked_queue_closes_two_seconds_after_the_last_acknowledged_progress() {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let mut peer = attach_files(t);
+    let last = fill_ordinary(t);
+    let general = published(t);
+    // Two `Outputs`, so that one acknowledgement leaves the queue blocked.
+    publish_outputs(t, last + 1);
+    publish_outputs(t, last + 2);
+    let action = action(t, 1);
+    t.send_content_action(TransactionId::from_raw(500), &action)
+        .unwrap();
+    let start = last_progress(t);
+    assert_eq!(visit(t, true, start + STALL - TICK), Ok((false, true)));
+    assert_eq!((published(t), t.state.output.records()), (general, 3));
+
+    // Reading everything published is not progress.
+    let read = peer.read(&mut t.state, general);
+    assert_eq!(last_progress(t), start);
+    assert_eq!(visit(t, true, start + STALL - TICK), Ok((false, true)));
+    // A role visit never judges the limit, because it served no input.
+    assert_eq!(visit(t, false, start + STALL), Ok((false, true)));
+    // An owner would now close the connection. The check itself changes
+    // nothing, so the same fixture can show what progress does instead.
+    assert_eq!(
+        visit(t, true, start + STALL),
+        Err(ShellTransportError::ContentQueueSaturated)
+    );
+
+    // An acknowledgement that advances restarts the time, although the queue
+    // is still blocked behind the second `Outputs`.
+    peer.ack(&mut t.state, &read[0]);
+    let advanced = last_progress(t);
+    assert!(advanced > start);
+    assert_eq!(visit(t, true, advanced + STALL - TICK), Ok((false, true)));
+    assert_eq!((published(t), t.state.output.records()), (general, 2));
+
+    // Repeating it is accepted, and is not progress.
+    peer.ack(&mut t.state, &read[0]);
+    assert_eq!(last_progress(t), advanced);
+    assert_eq!(
+        visit(t, true, advanced + STALL),
+        Err(ShellTransportError::ContentQueueSaturated)
+    );
+    assert_eq!((published(t), t.state.output.records()), (general, 2));
+}
+
+/// Unacknowledged records alone never close a connection. The idle time still
+/// counts, though: the first blocked visit after it is already past the limit.
+#[test]
+fn an_idle_connection_stays_open_until_a_record_has_to_wait() {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let _peer = attach_files(t);
+    let last = fill_ordinary(t);
+    let general = published(t);
+    let late = last_progress(t) + 60 * STALL;
+    assert_eq!(visit(t, true, late), Ok((false, false)));
+    assert_eq!((published(t), t.state.output.records()), (general, 0));
+
+    publish_outputs(t, last + 1);
+    assert_eq!(
+        visit(t, true, late),
+        Err(ShellTransportError::ContentQueueSaturated)
+    );
+    assert_eq!((published(t), t.state.output.records()), (general, 1));
 }
