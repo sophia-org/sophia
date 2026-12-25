@@ -14,7 +14,7 @@
 (B) Accept namespace-scoped QueryPointer menu placement and drag behavior in the installed session. +parallel @physical id:t060 order:060 [details](docs/notes/plans/queue-11-parallel-production-readiness.md#t060)
 Verify hotplug and WM rollback through the running owner with pending geometry, work-area changes and pointer handoff. +candidate @planning id:t031 order:031 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t031)
 (B) 2026-10-03 Add p9any and dp9ik to sophia-factotum and the shared sophia-libauthsrv crate, byte-checked against a C oracle built from 9front's sources. +parallel @development id:t298 order:034.08 depends:t293 [details](docs/notes/plans/8jcykhdc-secure-session-lock-authority-and-lock-provider-role.md#t298-p9any-and-dp9ik)
-Verify the minimum 9P descriptor lifecycle with Narthex selected in a signed installed session, including recovery and metadata separation from the blind WM. +candidate @planning id:t039 order:039 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t039)
+(B) Verify the minimum 9P descriptor lifecycle with Narthex selected in a signed installed session, including recovery and metadata separation from the blind WM. +parallel @development id:t039 order:039 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t039)
 (B) 2026-12-24 Deliver bounded wheel steps to presented shell targets, starting with workspace switching in Lom. +parallel @development id:t040 order:040 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t040)
 (B) Verify child-app origin placement and floating dialog geometry, stacking and focus on the installed two-output pair. +parallel @physical id:t041 order:041 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t041)
 (B) 2026-12-24 Provide a per-output focused label to granted bars with per-component class, title or no disclosure. Default to class. +parallel @development id:t043 order:043 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t043)
@@ -86,4 +86,4 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 
 2026-12-24 Check shell stall timing after idle and during direct indicator publication. +candidate @planning id:t406 order:406 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t406)
 
-2026-12-25 Keep a terminal hidden during initial placement from filling the pending drawing queue and ending the session. +candidate @planning id:t407 order:407 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t407)
+(B) 2026-12-25 Keep a terminal hidden during initial placement from filling the pending drawing queue and ending the session. +parallel @development id:t407 order:407 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t407)

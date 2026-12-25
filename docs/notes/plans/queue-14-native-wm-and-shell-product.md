@@ -700,7 +700,7 @@ closed until publication succeeds.
 
 ## t407
 
-Four [reference rehearsals](../investigations/pyoghtg5-guest-evidence-for-descriptor-recovery-and-the-two-component-desktop-on-sophia-59997fe69.md#three-terminals-starting-together)
+The [reference rehearsals](../investigations/pyoghtg5-guest-evidence-for-descriptor-recovery-and-the-two-component-desktop-on-sophia-59997fe69.md#three-terminals-starting-together)
 ended before the switcher test. Trace the first placement and visual
 retirement of each window across Session and Hagia. Establish why the
 two unassigned windows keep drawing and why the WM keeps committing.
@@ -712,7 +712,10 @@ at least 300 times each. Verify that the session remains responsive,
 pending storage stays bounded and selecting each tab shows its latest
 complete contents. Include a control where all three have presented
 before hiding. Preserve transaction boundaries, exact Present pairing,
-buffer and fence lifetimes and the documented saturation rule in the
-[definition of done](../../dod.md). Check both CPU and Present paths
-before changing shared handling. Repeat the simultaneous startup in
+buffer and fence lifetimes. Coalesce only compatible CPU backing updates.
+Bound outstanding Present work per window. Exhaustion must isolate the
+affected owner and settle all obligations. Identity mismatch remains a
+terminal error. Update the [saturation rule](../../dod.md) with the
+implementation and check both CPU and Present paths.
+Repeat the simultaneous startup in
 the two-output guest. A staggered reference run leaves this case open.
