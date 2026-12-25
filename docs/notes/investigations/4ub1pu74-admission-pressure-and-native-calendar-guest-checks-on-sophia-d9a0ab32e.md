@@ -249,3 +249,108 @@ does not refresh the snapshot. The next recovery fixture gives the
 launcher a separate unchanged command so its receipt cannot be confused
 with either shortcut generation. That fixture cannot decide the reload
 contract for a shared entry.
+
+## Installed component visits on December 25
+
+The signed `INITIAL-HARDWARE.SHA256SUMS` file (prefix `9c8d2a166380`) in
+the release record covers `visits.gZ4WtjUy`, including the workload's
+separate Session journal. Each isolated tty4 login returned the terminal
+and left no processes behind. The visits used virtual input on DP-2 at
+2560×1440, 120 Hz and HDMI-A-2 at 1920×1080, 60 Hz, both at scale 1.
+
+* **Capture passed.** The capture profile (`ab44cc30d67d`) kept the
+  direct GPU bar and omitted the launcher. On both outputs, the active
+  highlight moved from slot 0 to 1 and back. All six composed images
+  were black below the panel. Both clock edges opened the calendar.
+  The pixel immediately to the left did nothing. Previous, next and
+  close worked. An outside click dismissed the calendar without switching
+  workspaces and the same click then switched. The journal establishes
+  actions. Appearance comes from a pixel reducer through the untrusted
+  console. This does not test the physical display.
+* **Component recovery failed.** Lom negotiated epochs 1, 4, 6 and 8
+  with direct GPU access at revision 13. Bemenu negotiated epochs 2, 3,
+  5 and 7 with GPU access denied at revision 10. Peak backing stayed at
+  860,160 and 819,200 bytes respectively. The driver could not establish
+  the final Lom process identity. A test reproduced the lookup failure
+  when a worker vanished between listing its thread and reading its
+  children. The run did not record which thread, if any, disappeared.
+  The Hagia restart step was never reached.
+* **Navigation failed.** Returning from an empty workspace committed
+  transaction 17 to the first terminal, which received the line. The
+  driver expected the second. Hagia's scroller selects the first eligible
+  window when this view has no focused ordinary window. The output and
+  overview steps were never reached.
+* **The workload stopped early.** The first 240 workspace actions
+  matched their receipts and committed. ACK p95 was 1,234 µs and the
+  maximum was 1,298 µs. All 22 launcher openings in that block reached
+  the expected output. During the first idle block the journal recorded
+  pointer transitions while the driver sent no input. It does not
+  identify the source. The driver retained its previous coordinates.
+  The next 200 scripted clicks issued 50 clock actions on output 2
+  and no workspace actions. All 22 subsequent launcher openings were on
+  output 2. The driver stopped at the block boundary and Session
+  confirmed logout. These partial measurements cannot qualify a soak.
+
+## X text after a resize
+
+In the t018 guest trials `ft5`, `nt1` and `ft6-1x`, xterm exited on
+BadWindow from ImageText8 immediately after a shrink. The last trial
+used scale 1 on both heads. The rejected requests did not log their
+coordinates. A wire test at `ffa138dce` reproduced that error by
+drawing to the old cursor row of a valid child after reducing its
+height from 80 to 40. The old draw path tried to export a patch for
+an empty intersection. The fix at `f8fef6d63` clips the logical cells
+and glyph bounds before rasterization. Fully clipped text produces
+no update. The partial draw at `5d7917996` produces exactly 6×6 damage.
+
+Bean passed the X authority suite, Clippy, formatting and layout.
+The first workspace check failed at the vendored C portal test's
+child exit assertion. The unchanged workspace passed on repeat and
+the same portal test passed 30 isolated runs. Its first failure is
+unexplained. The installed release predates this fix. Repeating the
+failed guest scenes still requires a new build.
+
+## Installed retry and image rejection
+
+The signed `RETRY-HARDWARE.SHA256SUMS` file (prefix `8755b5e873c9`)
+covers `visits.AGGmKuHY` with integration probes at `f215dc5`. The
+installed release and budgets stayed fixed. All three visits failed.
+All three returned tty4 without residual processes.
+
+* Component recovery completed all six deliberate replacements and
+  eight launcher openings. Hagia restarted at epoch 2 with its layout
+  preserved. The 14 terminal receipts include the focus checks after
+  restart. The driver reached logout, where `sophia msg` exited 2.
+  Session completed logout in 104 ms, components stopped quiescently
+  and the wrapper reported exit 0. The driver raised before parsing
+  the response, so the exact reply was lost. Probe `814ccea` reads the
+  JSON on stderr and distinguishes an unknown outcome from a refusal.
+  It also requires one completed logout, clean exit and terminal return.
+  That correction has only had offline checks.
+* Navigation exercised all 16 steps including empty views, both
+  outputs and overview selection and cancellation. At the final
+  connection check the driver found a second bar negotiation. Lom
+  reported `image resource was rejected: 1` during startup, after its
+  first two panels had appeared. Session retired epoch 1 and opened
+  epoch 3 before the first terminal opened. Keep the continuity check.
+* The workload reset the pointer after waits, outside the timed
+  blocks. The first 440 workspace clicks had ACK p50/p95/p99 of
+  1,203/1,229/1,247 µs and maximum 1,362 µs. All 44 launcher openings
+  reached the expected output in 37 ms or less. Two 400 s interaction
+  blocks and two 200 s idle blocks completed. Two more clicks were
+  recorded in the third interaction block. All 442 clicks join to
+  acknowledged, admitted and committed workspace changes.
+* The workload journal shows event 459 on bar epoch 1 committed via
+  transaction 551. At sequence 29843 the bar disconnected. Sequences
+  29845 and 29846 show exit and retirement. At 29853 a new bar
+  negotiated epoch 3, about 1.06 s after disconnection. The last click
+  used epoch 3 and event 1. The sampler correctly failed when the
+  original Lom process disappeared. The host recorded completed logout
+  and Session exited zero. The visit lasted about 22 min 40 s.
+
+The console in both failed sessions names reason 1, shell
+`ContentReason::Stale`. Lom treats it as fatal in
+`advance_image_offered`. The evidence does not distinguish which
+server check produced that reason. This is a live failure, separate
+from a peer closure during logout. Neither the replacement nor partial
+latencies establish an uninterrupted soak.

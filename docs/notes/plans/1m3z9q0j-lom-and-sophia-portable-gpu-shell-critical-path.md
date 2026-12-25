@@ -1039,8 +1039,10 @@ Frozen review and a new exact-source canonical run are pending for this successo
 
 The Narthex reference guest recovered at epoch 2 and activated Right.
 The [installed reference and component evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#installed-descriptor-recovery-t039-and-t101)
-confirms independent Narthex recovery. The component visit stopped at
-a catalog recipe mismatch after reload. Repeated replacement remains open.
+confirms independent Narthex recovery. The first visit stopped at a catalog recipe mismatch after reload.
+The [installed retry](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#installed-retry-and-image-rejection)
+reached the Hagia restart after six component replacements. A clean
+end-to-end runner result remains open.
 
 The [December 25 package and guest checks](../investigations/pyoghtg5-guest-evidence-for-descriptor-recovery-and-the-two-component-desktop-on-sophia-59997fe69.md)
 cover terminal reload and launcher replacement with the candidate
@@ -1100,7 +1102,9 @@ session restart or install follows automatically from a passing offline verifier
 [Candidate 18350509 guest evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#panel-and-calendar-t081-t099-t101)
 
 The short workload, empty workspaces and calendar passed in CPU guests.
-The installed GPU run and full soak remain open.
+The [installed capture session](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#installed-component-visits-on-december-25)
+passed on both heads. Navigation, component recovery and a full soak
+remain open.
 
 Use the selected Sophia/Hagia/Lom/Bemenu package to prove actual native panel
 pixels/reservation on every admitted output, empty-focused-output styling,
@@ -1364,3 +1368,15 @@ facts are supplied only to the existing quiescence reducer; these tests do not
 run the complete owner loop, frontend workers or KMS. Compiled negatives and
 exact-source canonical results are retained separately. No live action is part
 of the implementation. Native exit-0 acceptance remains pending; t081 stays open.
+
+### t409
+
+Identify the check that rejected Lom's image as stale in the
+[installed navigation and workload runs](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#installed-retry-and-image-rejection).
+Reproduce the rejection with a scripted peer or isolated guest first.
+Distinguish stale topology, resource identity and frame admission.
+Preserve grant and epoch validation. Verify that rejection releases
+each resource exactly once and that no stale frame gains input authority.
+A recoverable refusal must permit a fresh panel without a component
+restart. Keep fatal handling for invalid or revoked authority. Record
+the direct GPU result separately from the headless regression.
