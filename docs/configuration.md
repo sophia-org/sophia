@@ -957,6 +957,23 @@ is per component; the global `gpu "direct"` mode is refused here. Legacy shell
 selection arguments are refused;
 ambient `SOPHIA_SHELL_CONFIG` is not inherited by explicitly selected components.
 
+A bar can be allowed to show the application class of the focused window on
+each output:
+
+```kdl
+shell-component "panel" "bar" {
+    executable "/absolute/path/to/bar-client"
+    focused-label "class"
+}
+```
+
+The default is `"none"`, which gives the bar no label. `"title"` and any other
+value are configuration errors. So is `"class"` on another role or without shell
+`content #true`. The setting is read at startup, and it cannot show more than
+the metadata broker allows. See
+[focused-window labels](sophia-shell-files.md#focused-window-labels-normative)
+for what the bar receives and when a label can be out of date.
+
 The optional [edge provider](sophia-shell-files.md#edge-provider-trial-t109)
 requires revision 10 and capability mask `0x8182`. It uses discrete input
 and sends CPU images through the [owned ring](sophia-owned-ring.md).
