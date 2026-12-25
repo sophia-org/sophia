@@ -4,6 +4,8 @@ use crate::production_visual_runtime::mirrored_composition_test_target::Mirrored
 
 #[path = "focus_frame.rs"]
 mod focus_frame;
+#[path = "input_shape_epoch.rs"]
+mod input_shape_epoch;
 #[path = "mirror_head_order.rs"]
 mod mirror_head_order;
 #[path = "presentation_geometry.rs"]
