@@ -12,7 +12,7 @@
 //! | Contract text | Observed here |
 //! | --- | --- |
 //! | "Credited records never wait." | An admitted Action stays unpublished until an acknowledgement (both tests) |
-//! | "every promised response always has space" | The journal has room, but the queue head blocks it (`Outputs` test) |
+//! | "every promised response always has space" | There is room the queue head blocks (`Outputs` test), or no room at all (history test) |
 use super::*;
 
 fn action(transport: &ShellSessionTransport, event_id: u64) -> ContentAction {
@@ -141,6 +141,65 @@ fn an_admitted_action_waits_behind_queued_outputs_while_the_reserve_is_free() {
     // Published and read, but retained until the peer acknowledges.
     assert_eq!(published(t), general + 1);
     peer.ack(&mut t.state, &rest[general]);
+    assert_eq!(published(t), 0);
+    peer.quiet(&mut t.state);
+}
+
+/// Publishing a record ends its charge against the 64 control credits, but it
+/// keeps its journal place until acknowledged. Actions and their cancellations
+/// alone can therefore fill the journal, with no ordinary record in it.
+#[test]
+fn an_admitted_action_waits_when_unacknowledged_actions_fill_the_journal() {
+    let all = usize::from(SHELL_FILE_MAX_JOURNAL_RECORDS);
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let mut peer = attach_files(t);
+    // Session sends each cancellation when its Action's deadline passes. Here
+    // it follows at once, so the fill makes no claim about time.
+    for event_id in 1..=all as u64 / 2 {
+        let mut value = action(t, event_id);
+        for kind in [1, 3] {
+            value.kind = kind;
+            t.send_content_action(TransactionId::from_raw(event_id), &value)
+                .unwrap();
+            assert!(Peer::drain(&mut t.state));
+        }
+    }
+    assert_eq!((published(t), t.state.output.records()), (all, 0));
+
+    // Admission: all 64 credits are free, and the next Action is accepted.
+    assert!(t.state.control_capacity_available(&t.content_epochs, 64));
+    let next = all as u64 / 2 + 1;
+    let action = action(t, next);
+    t.send_content_action(TransactionId::from_raw(next), &action)
+        .unwrap();
+    assert_eq!(t.state.output.records(), 1);
+
+    // Publication: the record count refuses it, not the byte bound.
+    let size = record_bytes(next, &action);
+    let (_, bounds) =
+        super::super::super::files::role_bounds(Some(crate::ContentStoreProfile::Legacy));
+    assert!((all + 1) * size <= bounds.bytes);
+    assert!(!journal_fits(t, size, true));
+    assert!(!Peer::drain(&mut t.state));
+    assert_eq!((published(t), t.state.output.records()), (all, 1));
+
+    // Reading is not acknowledgement, and frees nothing.
+    let first = peer.read(&mut t.state, 1);
+    assert!(!Peer::drain(&mut t.state));
+    assert_eq!((published(t), t.state.output.records()), (all, 1));
+
+    // One acknowledgement frees one place, which the waiting Action takes.
+    peer.ack(&mut t.state, &first[0]);
+    assert_eq!((published(t), t.state.output.records()), (all - 1, 1));
+    assert!(Peer::drain(&mut t.state));
+    assert_eq!((published(t), t.state.output.records()), (all, 0));
+    let rest = peer.read(&mut t.state, all);
+    assert_action(&rest[all - 1], all as u64 + 1, next, &action);
+
+    // Published and read, but retained until the peer acknowledges.
+    assert_eq!(published(t), all);
+    peer.ack(&mut t.state, &rest[all - 1]);
     assert_eq!(published(t), 0);
     peer.quiet(&mut t.state);
 }
