@@ -43,6 +43,50 @@ def verify(path, digest):
             raise ValueError(f"checksum mismatch: {path}")
 
 
+def report_probe(host, output):
+    result = json.loads(output)
+    with open("peer-probe", "rb") as binary:
+        digest = hashlib.file_digest(binary, "sha256").hexdigest()
+    # These observations cannot by themselves bind a Session launch.
+    blockers = ["launch_binding_unproved"]
+    if result["seqpacket_errno"]:
+        blockers.append("seqpacket_unavailable")
+    peer = result["peer"]
+    if not all(peer[key] for key in ("child_pid", "credentials", "token_matches", "exit_event", "eof")):
+        blockers.append("child_identity_or_exit_unconfirmed")
+    stream = result["stream"]
+    if not stream["associated"]:
+        blockers.append("record_association_unproved")
+    for case in ("missing", "extra", "late", "partial", "overflow"):
+        if not stream[case]["rejected"]:
+            blockers.append(f"{case}_accepted")
+        if not stream[case]["pipe_eof"]:
+            blockers.append(f"{case}_cleanup_unproved")
+    if not stream["overflow"]["ctrunc"]:
+        blockers.append("truncation_unobserved")
+    for kind in ("file", "shm"):
+        source = result[kind]
+        if "open_errno" in source:
+            blockers.append(f"{kind}_unavailable")
+            continue
+        if not source["cloexec"]:
+            blockers.append(f"{kind}_received_without_cloexec")
+        if source["producer_change_visible"]:
+            blockers.append(f"{kind}_mutable")
+        if not source["regular"] or source["producer_grow"] or source["producer_shrink"]:
+            blockers.append(f"{kind}_ring_source_unsuitable")
+        if any(source[key] for key in ("reader_write", "reader_upgrade", "reader_map_write", "reader_resize")):
+            blockers.append(f"{kind}_reader_writable")
+    print(json.dumps(dict(host=host, probe_sha256=digest, decision="hold",
+                          blockers=blockers, observations=result), sort_keys=True), flush=True)
+
+
+def native_probe():
+    run("clang", "-Wall", "-Wextra", "-Werror", HERE / "peer_probe.c", "-o", "peer-probe")
+    output = subprocess.check_output(["./peer-probe"], timeout=25)
+    report_probe("macOS", output)
+
+
 def prepare(binary):
     image = fetch(f"{ASSETS}/{IMAGE}", "2004c5a2c70ed3487934f074a4a5595b45a491f86c86ab92e66df589a125adcc")
     kernel = fetch(f"{ASSETS}-kernel-fix/{KERNEL}", "f9e7772e26cec5a12c0e6a00e7d69cb60a06338735a516221b1e7866f7f0f434")
@@ -67,8 +111,6 @@ def prepare(binary):
         run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
         run("clang", "-O2", "-Wall", "-Werror", "-Wno-deprecated-declarations",
             "-I", CACHE, source, HERE / "virt_frame.c", "-L.", "-lIOKitCF", "-o", "virt-frame")
-        run("clang", "-Wall", "-Werror", HERE / "peer_probe.c", "-o", "peer-probe")
-        run("./peer-probe")
         shutil.copy(binary, "scene")
         for src, dest in [("scene", "portable_scene"), ("virt-frame", "virt-frame"), ("peer-probe", "peer-probe")]:
             run(debugfs, "-w", "-R", f"write {src} /{dest}", "root.ext4")
@@ -122,7 +164,8 @@ def exercise(vm, reference):
             if "QMP" not in json.loads(stream.readline()):
                 raise ValueError("missing QMP greeting")
             command(stream, "qmp_capabilities")
-            vm.stdin.write(b"uname -a; /peer-probe && /portable_scene 1 && /virt-frame; echo EXIT=$?\r")
+            # Keep the long diagnostic line off the guest console during readback.
+            vm.stdin.write(b"uname -a; /portable_scene 1 && /virt-frame && /peer-probe; echo EXIT=$?\r")
             vm.stdin.flush()
             wait(b"SOPHIA_FRAME_READY")
             compare(stream, reference[:FRAME])
@@ -135,8 +178,12 @@ def exercise(vm, reference):
     log = Path("serial").read_bytes()
     if b"DEBUG_ARM64_VIRT" not in log or b"IOVirtIOGPU" not in log:
         raise ValueError("wrong kernel or framebuffer")
+    records = [line for line in log.splitlines() if line.startswith(b'{"kernel"')]
+    if len(records) != 1:
+        raise ValueError("missing or duplicate guest probe result")
+    report_probe("PureDarwin", records[0])
     for line in log.splitlines():
-        if line.startswith((b"Darwin puredarwin", b'{"scene"', b"display ", b"local_socket ")):
+        if line.startswith((b"Darwin puredarwin", b'{"scene"', b"display ")):
             print(line.decode())
     print("PASS  Two frames matched the Mac, including the guest USB spacebar change")
 
@@ -162,7 +209,9 @@ def main(binary):
 
 
 if __name__ == "__main__":
-    binary = Path(sys.argv[1]).resolve(strict=True)
+    binary = None if sys.argv[1] == "--probe" else Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        main(binary)
+        native_probe()
+        if binary is not None:
+            main(binary)

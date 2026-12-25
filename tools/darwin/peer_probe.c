@@ -1,12 +1,371 @@
-// Private, disposable local sockets. A numeric PID alone cannot bind a grant.
+// Disposable fixtures only. No peer-supplied value authorizes a client.
 #include <errno.h>
+#include <fcntl.h>
+#include <mach/mach.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/event.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
+static _Noreturn void fail(const char *operation) {
+    perror(operation);
+    exit(1);
+}
+
+static _Noreturn void invalid(const char *reason) {
+    fprintf(stderr, "probe: %s\n", reason);
+    exit(1);
+}
+
+static void send_byte(int socket_fd, char byte) {
+    if (write(socket_fd, &byte, 1) != 1)
+        fail("send byte");
+}
+
+static void expect_byte(int socket_fd, char expected) {
+    char byte;
+    if (read(socket_fd, &byte, 1) != 1 || byte != expected) {
+        fprintf(stderr, "probe synchronization failed at %c\n", expected);
+        exit(1);
+    }
+}
+
+// A test record is a tag and a terminator in separate writes. Only the tag
+// may carry rights. These are synthetic fixtures, independent of the wire.
+static void send_fragment(int socket_fd, char tag, int fd, int count) {
+    union {
+        struct cmsghdr alignment;
+        char bytes[CMSG_SPACE(8 * sizeof(int))];
+    } control = {0};
+    struct iovec data = {&tag, 1};
+    struct msghdr message = {.msg_iov = &data, .msg_iovlen = 1};
+    if (count) {
+        message.msg_control = control.bytes;
+        message.msg_controllen = CMSG_SPACE(count * sizeof(int));
+        struct cmsghdr *header = CMSG_FIRSTHDR(&message);
+        header->cmsg_level = SOL_SOCKET;
+        header->cmsg_type = SCM_RIGHTS;
+        header->cmsg_len = CMSG_LEN(count * sizeof(int));
+        for (int i = 0; i < count; i++)
+            memcpy(CMSG_DATA(header) + i * sizeof(int), &fd, sizeof(fd));
+    }
+    if (sendmsg(socket_fd, &message, 0) != 1)
+        fail("sendmsg");
+}
+
+// Read one byte per recvmsg so an unexpected right on the tail is visible.
+// Account for each complete descriptor returned in the control buffer.
+static int receive_record(int socket_fd, char tag, int *truncated) {
+    int source = -1;
+    int valid = 1;
+    for (int part = 0; part < 2; part++) {
+        union {
+            struct cmsghdr alignment;
+            char bytes[CMSG_SPACE(2 * sizeof(int))];
+        } control = {0};
+        char byte;
+        struct iovec data = {&byte, 1};
+        struct msghdr message = {.msg_iov = &data, .msg_iovlen = 1,
+                                 .msg_control = control.bytes, .msg_controllen = sizeof(control.bytes)};
+        ssize_t n = recvmsg(socket_fd, &message, 0);
+        if (n < 0)
+            fail("recvmsg");
+        if (n == 0) {
+            valid = 0;
+            break;
+        }
+        if (message.msg_flags & MSG_CTRUNC)
+            *truncated = 1;
+        if (byte != (part ? '.' : tag) || (message.msg_flags & (MSG_TRUNC | MSG_CTRUNC)))
+            valid = 0;
+        if (message.msg_controllen > sizeof(control.bytes)) {
+            valid = 0;
+            message.msg_controllen = sizeof(control.bytes);
+        }
+        for (struct cmsghdr *h = CMSG_FIRSTHDR(&message); h; h = CMSG_NXTHDR(&message, h)) {
+            // A truncated header may describe the original payload. Only
+            // complete integers inside the returned prefix belong to us.
+            size_t available = message.msg_controllen - ((char *)h - control.bytes);
+            if (h->cmsg_len < CMSG_LEN(0) || available < CMSG_LEN(0)) {
+                valid = 0;
+                break;
+            }
+            if (h->cmsg_len > available) {
+                valid = 0;
+                h->cmsg_len = available;
+            }
+            if (h->cmsg_level != SOL_SOCKET || h->cmsg_type != SCM_RIGHTS) {
+                valid = 0;
+                continue;
+            }
+            size_t size = h->cmsg_len - CMSG_LEN(0);
+            if (size != sizeof(int))
+                valid = 0;
+            for (size_t offset = 0; offset + sizeof(int) <= size; offset += sizeof(int)) {
+                int fd;
+                memcpy(&fd, CMSG_DATA(h) + offset, sizeof(fd));
+                if (part || source >= 0) {
+                    close(fd);
+                    valid = 0;
+                } else {
+                    source = fd;
+                }
+            }
+        }
+    }
+    if (!valid && source >= 0) {
+        close(source);
+        return -1;
+    }
+    return source;
+}
+
+// Queue both records before the first read. Check the association using two
+// independent pipes, even when the consumer reads one byte at a time.
+static int associated(void) {
+    int channel[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, channel))
+        fail("socketpair");
+    for (int i = 0; i < 2; i++) {
+        int witness[2];
+        if (pipe(witness))
+            fail("pipe");
+        send_byte(witness[1], 'A' + i);
+        close(witness[1]);
+        send_fragment(channel[0], 'A' + i, witness[0], 1);
+        send_byte(channel[0], '.');
+        close(witness[0]);
+    }
+    close(channel[0]);
+    int matched = 1;
+    int truncated = 0;
+    for (int i = 0; i < 2; i++) {
+        int fd = receive_record(channel[1], 'A' + i, &truncated);
+        char byte;
+        if (fd < 0 || read(fd, &byte, 1) != 1 || byte != 'A' + i)
+            matched = 0;
+        if (fd >= 0)
+            close(fd);
+    }
+    close(channel[1]);
+    return matched;
+}
+
+// After refusal and teardown, EOF on a nonblocking pipe witnesses the
+// release of the last write reference. Report it separately from rejection.
+static void refusal(const char *name, int count, int tail_rights) {
+    int channel[2], witness[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, channel) || pipe(witness) ||
+        fcntl(witness[0], F_SETFL, O_NONBLOCK))
+        fail("refusal setup");
+    send_fragment(channel[0], 'X', witness[1], count);
+    if (tail_rights >= 0)
+        send_fragment(channel[0], '.', witness[1], tail_rights);
+    close(witness[1]);
+    close(channel[0]);
+    int truncated = 0;
+    int fd = receive_record(channel[1], 'X', &truncated);
+    if (fd >= 0)
+        close(fd);
+    close(channel[1]);
+    char byte;
+    ssize_t remaining = read(witness[0], &byte, 1);
+    if (remaining < 0 && errno != EAGAIN)
+        fail("cleanup witness");
+    close(witness[0]);
+    printf(",\"%s\":{\"rejected\":%d,\"pipe_eof\":%d,\"ctrunc\":%d}",
+           name, fd < 0, remaining == 0, truncated);
+}
+
+// Each source has a retained producer and an independently opened reader.
+// Remove the name before transferring anything. The regular file is a
+// mutable control for the POSIX shared-memory experiment.
+static void produce(int socket_fd, int shared, size_t size) {
+    char name[32];
+    int writer, reader;
+    if (shared) {
+        snprintf(name, sizeof(name), "/sophia-%08x", arc4random());
+        writer = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+        if (writer < 0) {
+            int error = errno;
+            send_byte(socket_fd, 'U');
+            if (write(socket_fd, &error, sizeof(error)) != sizeof(error))
+                fail("shm errno");
+            return;
+        }
+        reader = shm_open(name, O_RDONLY, 0);
+        if (shm_unlink(name))
+            fail("shm_unlink");
+    } else {
+        strcpy(name, "/tmp/sophia-src.XXXXXX");
+        writer = mkstemp(name);
+        if (writer < 0)
+            fail("mkstemp");
+        reader = open(name, O_RDONLY);
+        if (unlink(name))
+            fail("unlink");
+    }
+    if (reader < 0 || ftruncate(writer, size))
+        fail("source setup");
+    char *memory = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, writer, 0);
+    if (memory == MAP_FAILED)
+        fail("producer mmap");
+    memory[0] = 'A';
+    send_byte(socket_fd, 'R');
+    send_fragment(socket_fd, shared ? 'S' : 'F', reader, 1);
+    send_byte(socket_fd, '.');
+    close(reader);
+    expect_byte(socket_fd, 'A');
+    memory[0] = 'B';
+    send_byte(socket_fd, 'B');
+    expect_byte(socket_fd, 'D');
+    munmap(memory, size);
+    int grow = ftruncate(writer, size * 2) == 0;
+    int shrink = ftruncate(writer, 0) == 0;
+    send_byte(socket_fd, grow ? '1' : '0');
+    send_byte(socket_fd, shrink ? '1' : '0');
+    close(writer);
+}
+
+static int read_flag(int socket_fd) {
+    char byte;
+    if (read(socket_fd, &byte, 1) != 1 || (byte != '0' && byte != '1'))
+        invalid("expected a flag");
+    return byte == '1';
+}
+
+static void inspect_source(int socket_fd, int shared, size_t size) {
+    const char *kind = shared ? "shm" : "file";
+    char state;
+    if (read(socket_fd, &state, 1) != 1)
+        fail("source status");
+    if (state == 'U') {
+        int error;
+        if (recv(socket_fd, &error, sizeof(error), MSG_WAITALL) != sizeof(error))
+            fail("source error");
+        printf("\"%s\":{\"open_errno\":%d},", kind, error);
+        return;
+    }
+    int truncated = 0;
+    int fd = receive_record(socket_fd, shared ? 'S' : 'F', &truncated);
+    if (state != 'R' || fd < 0)
+        invalid("expected one source descriptor");
+    int flags = fcntl(fd, F_GETFD);
+    int copy = dup(fd);
+    struct stat info;
+    if (flags < 0 || copy < 0 || fstat(fd, &info))
+        fail("received source");
+    if (info.st_size != (off_t)size)
+        invalid("unexpected source size");
+    close(fd);
+    char *memory = mmap(NULL, size, PROT_READ, MAP_SHARED, copy, 0);
+    if (memory == MAP_FAILED)
+        fail("reader mmap");
+    if (memory[0] != 'A')
+        invalid("unexpected initial source byte");
+    send_byte(socket_fd, 'A');
+    expect_byte(socket_fd, 'B');
+    int changed = memory[0] == 'B';
+    int upgraded = mprotect(memory, size, PROT_READ | PROT_WRITE) == 0;
+    munmap(memory, size);
+    void *writable = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, copy, 0);
+    if (writable != MAP_FAILED)
+        munmap(writable, size);
+    int wrote = pwrite(copy, "C", 1, 0) == 1;
+    int resized = ftruncate(copy, size * 2) == 0;
+    close(copy);
+    send_byte(socket_fd, 'D');
+    int grow = read_flag(socket_fd);
+    int shrink = read_flag(socket_fd);
+    printf("\"%s\":{\"cloexec\":%d,\"regular\":%d,\"producer_change_visible\":%d,"
+           "\"reader_upgrade\":%d,\"reader_map_write\":%d,\"reader_write\":%d,"
+           "\"reader_resize\":%d,\"producer_grow\":%d,\"producer_shrink\":%d},",
+           kind, !!(flags & FD_CLOEXEC), !!S_ISREG(info.st_mode), changed,
+           upgraded, writable != MAP_FAILED, wrote, resized, grow, shrink);
+}
+
+static void connect_child(const struct sockaddr_un *address, size_t size) {
+    alarm(12);
+    int client = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (client < 0 || connect(client, (const struct sockaddr *)address, sizeof(*address)))
+        fail("connect");
+    // This self-report is a fixture cross-check, never a credential.
+    audit_token_t token = {0};
+    mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
+    kern_return_t result = task_info(mach_task_self(), TASK_AUDIT_TOKEN,
+                                     (task_info_t)&token, &count);
+    send_byte(client, result == KERN_SUCCESS && count == TASK_AUDIT_TOKEN_COUNT ? '1' : '0');
+    if (write(client, &token, sizeof(token)) != sizeof(token))
+        fail("send reference");
+    expect_byte(client, 'G');
+    produce(client, 0, size);
+    produce(client, 1, size);
+    close(client);
+    _exit(0);
+}
+
+static void observe_child(int peer, pid_t child, size_t size) {
+    pid_t pid = -1;
+    socklen_t length = sizeof(pid);
+    int pid_error = getsockopt(peer, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) ? errno : 0;
+    int pid_matches = !pid_error && length == sizeof(pid) && pid == child;
+    uid_t uid;
+    gid_t gid;
+    int credentials = getpeereid(peer, &uid, &gid) == 0 && uid == geteuid() && gid == getegid();
+    audit_token_t token, reference;
+    length = sizeof(token);
+    int token_error = getsockopt(peer, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &length) ? errno : 0;
+    int reference_ok = read_flag(peer);
+    if (recv(peer, &reference, sizeof(reference), MSG_WAITALL) != sizeof(reference))
+        fail("receive reference");
+    int token_matches = !token_error && length == sizeof(token) && reference_ok &&
+                        memcmp(&token, &reference, sizeof(token)) == 0;
+
+    // Register against the known, unreaped child, independently of socket EOF.
+    int queue = kqueue();
+    struct kevent event;
+    EV_SET(&event, child, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+    int watch_error = queue < 0 || kevent(queue, &event, 1, NULL, 0, NULL) < 0 ? errno : 0;
+    send_byte(peer, 'G');
+    inspect_source(peer, 0, size);
+    inspect_source(peer, 1, size);
+    char byte;
+    int eof = read(peer, &byte, 1) == 0;
+    struct timespec timeout = {.tv_sec = 2};
+    int exited = !watch_error && kevent(queue, NULL, 0, &event, 1, &timeout) == 1 &&
+                 event.filter == EVFILT_PROC && event.ident == (uintptr_t)child &&
+                 !(event.flags & EV_ERROR) && (event.fflags & NOTE_EXIT);
+    if (queue >= 0)
+        close(queue);
+    int status;
+    if (waitpid(child, &status, 0) != child)
+        fail("waitpid");
+    if (!WIFEXITED(status) || WEXITSTATUS(status))
+        invalid("producer did not exit successfully");
+    length = sizeof(pid);
+    int retained = !getsockopt(peer, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) &&
+                   length == sizeof(pid) && pid == child;
+    printf("\"peer\":{\"pid_errno\":%d,\"child_pid\":%d,\"credentials\":%d,"
+           "\"token_errno\":%d,\"reference_available\":%d,\"token_matches\":%d,"
+           "\"watch_errno\":%d,\"exit_event\":%d,\"eof\":%d,\"pid_after_exit\":%d},",
+           pid_error, pid_matches, credentials, token_error, reference_ok, token_matches,
+           watch_error, exited, eof, retained);
+}
+
 int main(void) {
+    alarm(20);
+    signal(SIGPIPE, SIG_IGN);
+    struct utsname host;
+    if (uname(&host))
+        fail("uname");
     int pair[2];
     int seq_error = 0;
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair) == 0) {
@@ -17,33 +376,44 @@ int main(void) {
     }
     char directory[] = "/tmp/sophia-peer.XXXXXX";
     if (!mkdtemp(directory))
-        return 1;
+        fail("mkdtemp");
     struct sockaddr_un address = {.sun_len = sizeof(address), .sun_family = AF_UNIX};
     snprintf(address.sun_path, sizeof(address.sun_path), "%s/listener", directory);
     int listener = socket(AF_UNIX, SOCK_STREAM, 0);
-    int result = 2;
     if (listener < 0 || bind(listener, (struct sockaddr *)&address, sizeof(address)) ||
-        listen(listener, 1))
-        goto done;
-    // Compare only the current process on a private path.
-    int client = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (client < 0 || connect(client, (struct sockaddr *)&address, sizeof(address)))
-        goto done;
-    int peer = accept(listener, NULL, NULL);
-    if (peer < 0)
-        goto done;
-    pid_t pid = -1;
-    socklen_t len = sizeof(pid);
-    int pid_error = getsockopt(peer, SOL_LOCAL, LOCAL_PEERPID, &pid, &len) ? errno : 0;
-    printf("local_socket seqpacket_errno=%d stream_peerpid_errno=%d same_process=%d\n",
-           seq_error, pid_error, !pid_error && len == sizeof(pid) && pid == getpid());
-    close(peer);
-    close(client);
-    result = 0;
-done:
-    if (listener >= 0)
+        listen(listener, 1)) {
+        int error = errno;
+        unlink(address.sun_path);
+        rmdir(directory);
+        errno = error;
+        fail("listen");
+    }
+    size_t size = getpagesize();
+    pid_t child = fork();
+    if (child == 0) {
         close(listener);
+        connect_child(&address, size);
+    }
+    int peer = child < 0 ? -1 : accept(listener, NULL, NULL);
+    int error = errno;
+    close(listener);
     unlink(address.sun_path);
     rmdir(directory);
-    return result;
+    if (peer < 0) {
+        errno = error;
+        fail(child < 0 ? "fork" : "accept");
+    }
+    printf("{\"kernel\":\"%s\",\"machine\":\"%s\",\"seqpacket_errno\":%d,",
+           host.release, host.machine, seq_error);
+    observe_child(peer, child, size);
+    close(peer);
+    printf("\"stream\":{\"associated\":%d", associated());
+    refusal("missing", 0, 0);
+    refusal("extra", 2, 0);
+    refusal("late", 0, 1);
+    refusal("partial", 1, -1);
+    // Run truncation last so any unaccounted reference dies with the probe.
+    refusal("overflow", 8, 0);
+    puts("}}");
+    return 0;
 }

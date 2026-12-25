@@ -2,7 +2,8 @@
 set -euo pipefail
 mode=${1:-check}
 case "$mode" in
-  check)
+  probe) exec python3 tools/darwin/puredarwin.py --probe ;;
+  check|check-headless)
     cargo test --locked -p sophia-protocol
     cargo test --locked -p sophia-9p --test version_and_framing --test fids_and_walks \
         --test waiting_and_bounds --test directories --test journal --test authentication \
@@ -10,9 +11,12 @@ case "$mode" in
         -p sophia-engine --test admission_extent --test cursor -p sophia-renderer-live --lib
     cargo clippy --locked -p sophia-engine -p sophia-9p -p sophia-renderer-live --lib -- -D warnings
     cargo clippy --locked -p sophia-renderer-live --example portable_scene -- -D warnings
+    if [[ $mode == check-headless ]]; then
+        exit 0
+    fi
     ;;
   window|guest|bench) ;;
-  *) echo 'usage: tools/darwin/run check | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
+  *) echo 'usage: tools/darwin/run check | check-headless | probe | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
 esac
 cargo build --locked --release -p sophia-renderer-live --example portable_scene
 scene="$CARGO_TARGET_DIR/release/examples/portable_scene"
