@@ -55,9 +55,12 @@ and its sibling on frame-tree.
   restoration in all four layouts. Check the pixels on the release.
   The [second-output guests](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#second-output-and-floating-occlusion-on-2026-12-24)
   covered all four layouts at one scale and full floating occlusion
-  in frame-tree. Check partial occlusion and a click before the next
-  presentation separately. Include empty and nested groups, movement
-  and resizing in the installed run.
+  in frame-tree. The [scale control](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#second-output-scale-control-on-2026-12-24)
+  distinguished the two configurations in split-tree. Neither run
+  recorded the applied scale. [Backend and Session tests](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#tab-coverage-between-frames-on-2026-12-24)
+  cover partial occlusion and the wait for the uncovered frame.
+  Use a release containing `dc0961b5d` for the installed check.
+  Include empty and nested groups, movement and resizing.
   The single-application input grant ends when a second window appears.
 - **Physical.** One agent-driven run on the installed signed release can
   cover all four layouts. Capture results for each layout in the

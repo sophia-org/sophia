@@ -388,15 +388,16 @@ the windows in that run.
 A separate guest for each layout moved both terminals with WM
 actions before clicking. In frame-tree, notion, i3 and split-tree,
 all four fullscreen button edges reached the application. After
-restoration all four reached chrome. One click changed the focused
-tab and Enter followed it. The first restored click hit the selected
-tab. The committed moves and pointer path from the right edge identify
+restoration all four counted as chrome events. That count includes
+consumed events. It shows the first click stayed out of the client.
+Only the second click demonstrably changed tabs, with Enter following
+focus. The committed moves and pointer path from the right edge identify
 the second output indirectly.
 
 In another frame-tree guest a floating terminal covered the first
 output. Both clicks at the tab positions went to the client and
 both Enters went to the floating terminal. After moving it away,
-both clicks went to chrome and each remaining terminal received
+both clicks counted as chrome events and each remaining terminal received
 one Enter. This checks routing under full occlusion and after
 restoration. It cannot show whether the bar was drawn underneath
 or what happens before the uncovered frame presents.
@@ -412,8 +413,59 @@ rejected each listed omission of a required record.
 | Frame-tree, notion, i3 | `t018-output2-layouts.DVYW0pxU` | `9c36bb2526ce` | 21, 21, 22 |
 | Floating terminal | `t018-floating.H5yHyI64` | `fb3384c673a6` | 19 |
 
-The runs used injected input. They leave the installed multi-scale
-check, partial occlusion and the presentation boundary open.
+The guests used injected input. The installed check remains open.
+
+### Second output scale control on 2026-12-24
+
+Split-tree passed with scale 2 configured on Virtual-2 and zero
+adjustments reported. After restoration the driver clicked 160 and
+480 units from the right edge. Enter reached Left and then Right.
+The checker rejected 22 omissions. In a separate control the same
+programs and motion, with only the scale directive removed, sent both
+Enters to Left. The ordinary checker refused that run as planned.
+
+This supports the configured scale taking effect if pointer motion
+was comparable. Neither log records the applied scale. One of three
+pointers reported an unsupported setting. The only requested setting
+was flat acceleration and the record does not identify the driven device.
+Signed manifests under `~/.local/state/t331/` on Crunch are
+`t018-output2-scale2.G6vkJAeS` (`32ca16fae6ea`) and
+`t018-output2-scale1-control.vNNCwRUK` (`fdd115db4930`).
+
+### Tab coverage between frames on 2026-12-24
+
+A window covering part of a tab disables the whole tab. In the
+Session fixture a click on the exposed part was consumed without
+capture, activation, focus or client delivery. The window received
+both edges over its own area. The adjacent tab activated once.
+
+Moving the window changed the active tab targets only after the
+replacement frame presented. Removing it immediately withdrew its
+input layer. At `1f963666c`, republishing the still-visible old frame
+then enabled the tab too early. The backend now tests overlap against
+the surface rectangles in each head's presented frame. The removed
+window stays ineligible for input. The tab becomes clickable after
+the covering pixels retire.
+
+At `dc0961b5d` the regression passed among 597 backend library
+tests with two ignored. Session passed 65 lease-routing tests with ten
+ignored. The first fixture tried to complete a flip on an idle
+output. The corrected test republishes directly while the other frame
+is pending. It simulates presentation on two independent outputs.
+Timing on physical displays and lagging mirrors remains unmeasured.
+Signed evidence on Crunch under `~/.local/state/t331/` is
+`t018-cover.UQw4h9XW` (`1e8d8644056f`).
+
+The eight Hagia tree tests passed on source matching `3a3e0ecfd`,
+including empty sibling preservation, frame resize and nested movement.
+This covers policy logic. Installed interaction remains open.
+See `t018-tree.FYfOjUUq` (`c0b145d3f709`) in the same directory.
+
+The isolated workspace run on `dc0961b5d` passed formatting and
+`cargo xtask check` with 896 successful test summaries. The deliberately
+interrupted WM replacement child logged a connection reset. Its
+parent test passed. The signed log is in
+`t018-occlusion-gate.we2vq34r` (`1c93b202d5c7`) on Crunch.
 
 ### Workspace checks for the tab fixes on 2026-12-24
 
