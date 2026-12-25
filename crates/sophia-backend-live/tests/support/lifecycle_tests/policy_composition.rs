@@ -499,3 +499,200 @@ fn tab_candidate_waits_for_both_heads_and_keeps_root_coordinates() {
     }
     target.teardown();
 }
+
+/// A window over part of a tab takes that tab's target away. A move gives it
+/// back only when the repainted frame completes, and a removal by itself gives
+/// nothing back (t018).
+///
+/// Not covered: another output's flip between a removal and its repainted
+/// frame, which republishes this output from its old frame without the window.
+#[test]
+fn a_partly_covered_tab_regains_its_target_after_the_window_leaves() {
+    use sophia_protocol::{
+        PolicyTabGroup, ShellTabGroup, ShellV1Descriptor, ToplevelActionCapabilityRef,
+    };
+    let outputs = outputs();
+    let output = outputs[1].id;
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let mut scene = LiveProductionCpuScene::new(outputs[0].size);
+    let mut target = Target::new(&outputs);
+    let viewport = runtime.outputs.logical_viewport(output).unwrap();
+    assert_ne!(viewport.x, 0);
+
+    let members = vec![SurfaceId::new(1, 1), SurfaceId::new(2, 1)];
+    let group = PolicyTabGroup {
+        output,
+        group: 2,
+        geometry: Rect {
+            height: 24,
+            ..viewport
+        },
+        focused: true,
+        selected: Some(members[0]),
+        members,
+    };
+    let entries = ShellTabGroup {
+        slot: 1,
+        output,
+        focused: true,
+        selected_slot: Some(1),
+        entries: [1_u16, 2]
+            .map(|slot| ShellV1Descriptor {
+                slot,
+                generation: 8,
+                label: None,
+                trust_level: sophia_protocol::TrustLevel::Trusted,
+                attention: sophia_protocol::AttentionState::None,
+                action: ToplevelActionCapabilityRef {
+                    token: slot.into(),
+                    issuer_epoch: 3,
+                    issuer_revocation_epoch: 4,
+                    recipient_epoch: 5,
+                    target_slot: slot,
+                    target_generation: 8,
+                },
+            })
+            .to_vec(),
+    };
+    let bar = sophia_engine::tab_bar_projection(&group, (1 << 63) | 7, Some(&entries));
+    let [first, second] = <[_; 2]>::try_from(bar.targets.clone()).unwrap();
+    let bar_rects = [first.geometry, second.geometry];
+    runtime.indicator_publication = Some(sophia_engine::PolicyIndicatorPublication {
+        tab_groups: vec![group],
+        generation: 1,
+        connection_epoch: Some(1),
+        indicators: Vec::new(),
+        output_statuses: Vec::new(),
+    });
+    runtime.tab_bars = vec![bar];
+
+    // Smaller than either tab, so part of the covered tab stays exposed.
+    let window = SurfaceId::new(5, 1);
+    let size = Size {
+        width: 16,
+        height: 16,
+    };
+    let over = |tab: Rect| Rect {
+        x: tab.x + 8,
+        y: tab.y + 4,
+        width: size.width,
+        height: size.height,
+    };
+    let source = BufferSource::CpuBuffer { handle: 55 };
+    scene
+        .apply_updates([LiveCpuBufferUpdate::Replace(LiveCpuBufferSource {
+            pixel_version: None,
+            handle: 55,
+            generation: 1,
+            size,
+            stride: 64,
+            format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
+            bytes: std::sync::Arc::new(vec![40; 16 * 16 * 4]),
+        })])
+        .unwrap();
+    let transaction = SurfaceTransaction {
+        transaction: TransactionId::from_raw(55),
+        authority: AuthorityKind::SophiaX,
+        surface: window,
+        namespace: None,
+        target_geometry: over(first.geometry),
+        presentation_extent: size,
+        content: SurfaceContentSet::singleton(source, size),
+        damage: Region::single(Rect {
+            x: 0,
+            y: 0,
+            width: size.width,
+            height: size.height,
+        }),
+        readiness: SurfaceTransactionReadiness::Ready,
+        timeout_msec: 250,
+        previous_committed_generation: 0,
+        input_region: None,
+    };
+    runtime
+        .prepare_authority_transactions(transaction.transaction, &[transaction], &[])
+        .unwrap();
+    let mut layer = LayerSnapshot {
+        translation: None,
+        surface: window,
+        authority_local_id: None,
+        namespace: None,
+        stack_rank: 0,
+        geometry: over(first.geometry),
+        source,
+        source_size: size,
+        damage: Region::empty(),
+        opacity: 1.0,
+        crop: None,
+        transform: Transform::IDENTITY,
+        generation: 1,
+        resize_sync: ResizeSyncCapability::ImplicitOnly,
+        output: Some(output),
+        input_region: None,
+    };
+    runtime.apply_presentation_layout(std::slice::from_ref(&layer), &[]);
+    assert!(
+        runtime
+            .queue_retained_projection(&scene, &mut target)
+            .unwrap()
+    );
+    target.drain();
+    runtime.publish_presented_input_layers(&target);
+    let shown = &runtime.input_projections[1];
+    assert_eq!(shown.layers.len(), 1);
+    assert_eq!(shown.layers[0].geometry, over(first.geometry));
+    assert_eq!(shown.descriptor_targets, std::slice::from_ref(&second));
+    assert_eq!(
+        shown.tab_occlusions, bar_rects,
+        "the covered tab still keeps its exposed part from applications"
+    );
+    let epoch = shown.epoch;
+
+    // The window moves to the other tab. Committed and queued is not shown.
+    layer.geometry = over(second.geometry);
+    assert!(runtime.apply_presentation_layout(std::slice::from_ref(&layer), &[]));
+    assert_eq!(
+        runtime.committed_surfaces()[0].geometry,
+        over(second.geometry)
+    );
+    assert!(
+        runtime
+            .queue_retained_projection(&scene, &mut target)
+            .unwrap()
+    );
+    assert!(target.queue.pending(output));
+    runtime.publish_presented_input_layers(&target);
+    let shown = &runtime.input_projections[1];
+    assert_eq!(shown.layers[0].geometry, over(first.geometry));
+    assert_eq!(shown.descriptor_targets, std::slice::from_ref(&second));
+    assert_eq!(shown.epoch, epoch);
+    target.drain();
+    runtime.publish_presented_input_layers(&target);
+    let shown = &runtime.input_projections[1];
+    assert_eq!(shown.layers[0].geometry, over(second.geometry));
+    assert_eq!(shown.descriptor_targets, std::slice::from_ref(&first));
+    assert_eq!(shown.tab_occlusions, bar_rects);
+    assert!(shown.epoch > epoch);
+    let epoch = shown.epoch;
+
+    // Removal stops the window's input at once, but the tab under it waits.
+    assert!(runtime.apply_presentation_layout(&[], &[]));
+    assert!(
+        runtime
+            .queue_retained_projection(&scene, &mut target)
+            .unwrap()
+    );
+    assert!(target.queue.pending(output));
+    let shown = &runtime.input_projections[1];
+    assert!(shown.layers.is_empty());
+    assert_eq!(shown.descriptor_targets, std::slice::from_ref(&first));
+    assert_eq!(shown.tab_occlusions, bar_rects);
+    assert!(shown.epoch > epoch);
+    target.drain();
+    runtime.publish_presented_input_layers(&target);
+    let shown = &runtime.input_projections[1];
+    assert!(shown.layers.is_empty());
+    assert_eq!(shown.descriptor_targets, [first, second]);
+    assert_eq!(shown.tab_occlusions, bar_rects);
+    target.teardown();
+}
