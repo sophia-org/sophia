@@ -518,6 +518,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
             emergency_chord,
             virtual_terminal_chord,
             keyboard_coverage,
+            content_captures,
             next_input_delivery,
             now_msec,
         );
