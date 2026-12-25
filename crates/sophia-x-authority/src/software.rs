@@ -267,6 +267,7 @@ impl XSoftwareBufferStore {
         size: Size,
         draws: &[XTextDraw<'_>],
         gc: &XGraphicsContextValues,
+        damage: &[Rect],
     ) -> Option<XAuthorityCpuDrawResult> {
         let mask_pixels = self.clip_mask_pixels(gc);
         // PolyText paints through the fill style like any other request, so
@@ -277,16 +278,11 @@ impl XSoftwareBufferStore {
         let handle = self.allocate_handle();
         let (buffer, replaced) = self.ensure(drawable, size, handle)?;
         let before = mask_pixels.as_ref().map(|_| Arc::clone(&buffer.bytes));
-        let mut damage = Vec::with_capacity(draws.len());
         let mut ink = Vec::new();
         for draw in draws {
             if draw.text.is_empty() {
                 continue;
             }
-            let metrics = &draw.font.metrics;
-            let top = draw.baseline.saturating_sub(i32::from(metrics.font_ascent));
-            let height = i32::from(metrics.font_ascent.saturating_add(metrics.font_descent));
-            let width = metrics.text_extents(draw.text).overall_width;
             let draw_gc;
             let raster_gc = if draw.image {
                 draw_gc = XGraphicsContextValues {
@@ -299,13 +295,14 @@ impl XSoftwareBufferStore {
                 gc
             };
             if draw.image {
+                let metrics = &draw.font.metrics;
                 fill_rect(
                     buffer,
                     Rect {
                         x: draw.x,
-                        y: top,
-                        width,
-                        height,
+                        y: draw.baseline.saturating_sub(i32::from(metrics.font_ascent)),
+                        width: metrics.text_extents(draw.text).overall_width,
+                        height: i32::from(metrics.font_ascent) + i32::from(metrics.font_descent),
                     },
                     gc.background,
                     raster_gc,
@@ -325,12 +322,6 @@ impl XSoftwareBufferStore {
                 }
                 pen = pen.saturating_add(i32::from(info.character_width));
             }
-            damage.push(Rect {
-                x: draw.x,
-                y: top,
-                width,
-                height,
-            });
         }
         if !ink.is_empty() {
             paint_spans(
@@ -340,7 +331,7 @@ impl XSoftwareBufferStore {
                 pattern_pixels.as_ref(),
             );
         }
-        let published_damage = union_rects(&damage);
+        let published_damage = union_rects(damage);
         withhold(
             buffer,
             gc,

@@ -673,20 +673,41 @@ impl XAuthorityRuntime {
             Ok(target) => target,
             Err(error) => return XAuthorityResponsePacket::rejected(transaction, error),
         };
+        let bounds = Rect {
+            x: 0,
+            y: 0,
+            width: size.width,
+            height: size.height,
+        };
         let mut damage = Region::empty();
         for draw in draws {
             if draw.text.is_empty() {
                 continue;
             }
-            let metrics = &draw.font.metrics;
-            damage.push(Rect {
-                x: draw.x,
-                y: draw.baseline.saturating_sub(i32::from(metrics.font_ascent)),
-                width: metrics.text_extents(draw.text).overall_width,
-                height: i32::from(metrics.font_ascent.saturating_add(metrics.font_descent)),
-            });
+            // Include glyphs that extend beyond the logical character cells.
+            let extents = draw.font.metrics.text_extents(draw.text);
+            let left = extents.overall_left.min(0);
+            let right = extents.overall_right.max(extents.overall_width);
+            let ascent = i32::from(extents.overall_ascent.max(extents.font_ascent));
+            let descent = i32::from(extents.overall_descent.max(extents.font_descent));
+            let rect = Rect {
+                x: draw.x.saturating_add(left),
+                y: draw.baseline.saturating_sub(ascent),
+                width: right.saturating_sub(left),
+                height: ascent + descent,
+            };
+            if let Some(visible) = crate::software::intersect_rects(rect, bounds) {
+                damage.push(visible);
+            }
         }
-        let Some(buffer) = self.software_buffers.draw_text(drawable, size, draws, gc) else {
+        // A client can still be drawing on its old cursor row after a resize.
+        if damage.rects.is_empty() {
+            return XAuthorityResponsePacket::accepted(transaction);
+        }
+        let Some(buffer) = self
+            .software_buffers
+            .draw_text(drawable, size, draws, gc, &damage.rects)
+        else {
             return XAuthorityResponsePacket::rejected(
                 transaction,
                 XAuthorityRuntimeError::InvalidResource,
