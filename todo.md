@@ -85,8 +85,8 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-25 Decide when launcher catalog commands follow a desktop profile reload. +candidate @planning id:t408 order:408 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t408)
 2026-12-25 Trace stale image rejection and the resulting Lom restart during navigation and workload acceptance. +candidate +lom @planning id:t409 order:409 [details](docs/notes/plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t409)
 
-2026-12-25 Signal operator notice loss by shutting the socket down, so a forked child holding a copy cannot hide it from the commit check. +candidate +security @development id:t410 order:410
+2026-12-25 Signal operator notice loss by shutting the socket down, so a forked child holding a copy cannot hide it from the commit check. +candidate +security @development id:t410 order:410 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t410)
 
-2026-12-25 Accept each card's report while an output rollback covers several cards, and settle on the last, so a two-card rollback no longer ends the session. +candidate @development id:t411 order:411
+2026-12-25 Accept each card's report while an output rollback covers several cards, and settle on the last, so a two-card rollback no longer ends the session. +candidate @development id:t411 order:411 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t411)
 
-2026-12-25 Stop advertising and accepting the private SOPHIA-PRESENT request in live sessions; keep it for tests and proof commands. +candidate +security @development id:t412 order:412
+2026-12-25 Stop advertising and accepting the private SOPHIA-PRESENT request in live sessions; keep it for tests and proof commands. +candidate +security @development id:t412 order:412 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t412)

@@ -326,3 +326,50 @@ evidence and normal logs. Check the quiet and verbose modes separately.
 
 The [route logging checks](../investigations/4m65c17q-primary-selection-does-not-reach-another-client-from-xterm.md#pointer-routing-under-verbose-logging-on-2026-12-24)
 cover both routes and the console filter when `RUST_LOG=debug` is set.
+
+## t410
+
+Session shows an operator notice and commits an approved command only
+while that notice is on screen. The presenter told the commit check that
+the notice was gone by dropping a Unix socket. A dropped socket closes
+only when every copy of its descriptor is closed. A child that another
+thread has forked and not yet exec'd holds a copy, so for that interval
+the check does not see the loss.
+
+One Session test failed once in this way and passed on the next run. A
+standalone program with four threads launching processes missed the
+close in 33163 of 35012 drops, and in none of 34873 with an explicit
+shutdown first. That measures the mechanism under far heavier launching
+than real use. No late commit has been observed in a session.
+
+Shut the socket down when the installed notice is dropped, so the loss
+is signalled whatever copies exist. Keep a test in which another process
+holds a copy of the watch descriptor.
+
+## t411
+
+A guest with two cards ended its session during an output rollback with
+"output rollback observation violated transaction order". Rollback
+proceeds card by card. After each card Session asked the transaction
+whether every applied head was back, and treated the correct answer for
+a card that is not the last one as a violated order. A rollback over one
+card is unaffected, because its heads arrive together. The apply path
+already accepts both answers.
+
+Accept each card's report during rollback and settle on the last one. A
+last report that does not settle stays an error. Keep a Session test
+that rolls back two cards one at a time; the existing tests pass every
+head at once and do not reach this.
+
+## t412
+
+The X authority advertises the private `SOPHIA-PRESENT` request to every
+client. Its response names only the pixmap, and its ticket is taken
+before the runtime lock. A later draw can therefore patch a buffer that
+Session has dropped, which ends the session. [t018](queue-02-cp-14-3-development-session-readiness-and-milestone-14-c.md)
+made the next draw carry such a buffer whole, but a second connection
+drawing to the same window can still arrive in the wrong order.
+
+No client outside Sophia's own tests and proof commands was found
+sending the request. Stop advertising and accepting it in live sessions.
+Keep it available to the tests and proof commands that use it.
