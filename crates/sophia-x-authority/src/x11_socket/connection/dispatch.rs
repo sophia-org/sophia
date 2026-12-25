@@ -2862,7 +2862,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         && atoms
                             .name(property)
                             .is_some_and(crate::is_metadata_candidate_name)
-                        && protocol_routing.is_some()
+                        && let Some(routing) = protocol_routing.as_ref()
                     {
                         let surface = surface_windows
                             .lock()
@@ -2904,9 +2904,8 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                 // The control writer numbers this window too, so
                                 // the property lock covers the nonblocking send.
                                 // A failure waits: here it would end the service.
-                                metadata_candidate_sent = protocol_routing
-                                    .as_ref()
-                                    .map(|routing| routing.emit_metadata_candidate(candidate));
+                                metadata_candidate_sent =
+                                    Some(routing.emit_metadata_candidate(candidate));
                             }
                         }
                     }
