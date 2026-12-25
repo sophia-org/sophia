@@ -270,6 +270,16 @@ impl NativeCompositionTarget for Target {
     fn head_targets(&self, output: OutputId) -> Vec<HeadRenderTarget> {
         self.outputs.get(&output).copied().into_iter().collect()
     }
+    fn every_presented_head(
+        &self,
+        output: OutputId,
+        mut check: impl FnMut(HeadRenderTarget, &OutputFrameDamageSnapshot) -> bool,
+    ) -> bool {
+        self.outputs
+            .get(&output)
+            .zip(self.presented_frame(output))
+            .is_some_and(|(target, frame)| check(*target, frame))
+    }
     fn has_in_flight_direct(&self) -> bool {
         false
     }

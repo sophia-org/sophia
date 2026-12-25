@@ -358,21 +358,13 @@ impl LiveProductionVisualRuntime {
         }
         let mut expected = installed.targets.iter();
         for (output, _) in self.outputs.logical_viewports() {
-            let targets = native.head_targets(output);
-            let frames = native.presented_head_frames(output);
-            if targets.is_empty()
-                || native.output_recovering(output)
+            if native.output_recovering(output)
                 || !native.composed_on_every_head(output)
-                || frames.len() != targets.len()
+                || !native.every_presented_head(output, |target, frame| {
+                    expected.next() == Some(&target) && installed.notice.shown(target, frame)
+                })
             {
                 return false;
-            }
-            for (target, frame) in targets.iter().zip(frames) {
-                if expected.next() != Some(target)
-                    || !frame.is_some_and(|f| installed.notice.shown(*target, f))
-                {
-                    return false;
-                }
             }
         }
         expected.next().is_none()

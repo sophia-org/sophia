@@ -1,10 +1,9 @@
-//! A mirror whose primary is not the first head in the table.
+//! A mirror whose primary is not the first head in the table (t395).
 //!
 //! A runtime topology change can make any member the primary and leaves the
-//! head table in its old order. `head_targets` answers in table order,
-//! `presented_head_frames` primary first, and two proofs pair the answers by
-//! position. These tests record that present, wrong refusal; a fix flips the
-//! assertions marked WRONG.
+//! head table in its old order. `head_targets` answers in table order and
+//! `presented_head_frames` primary first, so proofs about every head must
+//! not pair the two answers by position.
 use super::*;
 
 const SIZE: Size = Size {
@@ -16,6 +15,9 @@ const LARGER: Size = Size {
     height: 960,
 };
 
+/// How the second head differs: its target generation and native size.
+const SECOND_HEADS: [(u64, Size); 3] = [(1, SIZE), (7, SIZE), (1, LARGER)];
+
 struct Mirror {
     output: HeadlessOutput,
     runtime: LiveProductionVisualRuntime,
@@ -24,119 +26,120 @@ struct Mirror {
 }
 
 impl Mirror {
-    /// Two heads on one output; the second differs as `second` says.
-    fn new(primary: usize, second: fn(&mut HeadRenderTarget)) -> Self {
+    fn new(primary: usize, (generation, size): (u64, Size)) -> Self {
         let output = HeadlessOutput {
             id: OutputId::from_raw(1),
             size: SIZE,
             scale: 1,
         };
         let mut target = MirroredTarget::new(&[output]);
-        let head = &mut target.heads[1];
-        second(&mut head.target);
-        head.frames = OutputFramePresentationState::new(HeadlessOutput {
-            size: head.target.native_size,
-            ..output
-        })
-        .unwrap();
-        let mut mirror = Self {
+        let second = &mut target.heads[1];
+        second.target.target_generation = generation;
+        second.target.native_size = size;
+        second.frames =
+            OutputFramePresentationState::new(HeadlessOutput { size, ..output }).unwrap();
+
+        // What installing a topology does for the primary: the lifecycle
+        // names it, and the head table is not reordered.
+        let heads = [primary, 1 - primary].map(|index| target.heads[index].target.head);
+        let mut group = crate::LiveProductionMirrorGroupLifecycle::new(output.id, heads).unwrap();
+        for head in heads {
+            group.mark_initialized(head);
+        }
+        assert_eq!(group.primary_head(), heads[0]);
+        target.groups.insert(output.id, group);
+        Self {
             output,
             runtime: LiveProductionVisualRuntime::new(&[output], None).unwrap(),
             scene: LiveProductionCpuScene::new(SIZE),
             target,
-        };
-        mirror.designate(primary);
-        mirror
-    }
-
-    /// What installing a topology does for the primary: the lifecycle names
-    /// it, and the head table is not reordered.
-    fn designate(&mut self, primary: usize) {
-        let heads = [primary, 1 - primary].map(|index| self.target.heads[index].target.head);
-        let mut group =
-            crate::LiveProductionMirrorGroupLifecycle::new(self.output.id, heads).unwrap();
-        for head in heads {
-            group.mark_initialized(head);
         }
-        self.target.groups.insert(self.output.id, group);
     }
 
-    fn present(&mut self) {
+    fn submit(&mut self) {
         self.target.install(self.output.id).unwrap();
         self.target.prepare(self.output.id);
-        self.target.flip(self.output.id, 0);
-        self.target.flip(self.output.id, 1);
+    }
+
+    fn flip(&mut self, head: usize) {
+        self.target.flip(self.output.id, head);
         self.runtime.publish_presented_input_layers(&self.target);
     }
+
+    /// The two orders this file is about, once both heads have retired.
+    fn assert_orders(&self, primary: usize) {
+        let targets = self.target.head_targets(self.output.id);
+        let table = [0, 1].map(|index| self.target.heads[index].target);
+        assert_eq!(targets, table, "targets follow the table");
+        let frames = self.target.presented_head_frames(self.output.id);
+        assert_eq!(
+            frames[0].unwrap().output.size,
+            table[primary].native_size,
+            "frames start with the primary"
+        );
+    }
 }
 
-/// How the second head differs, and whether a wrong pairing shows. Neither
-/// proof reads a target generation from a frame, so that alone cannot.
-const HEADS: [(&str, fn(&mut HeadRenderTarget), bool); 3] = [
-    ("equal heads", |_| {}, false),
-    ("generation", |head| head.target_generation = 7, false),
-    ("geometry", |head| head.native_size = LARGER, true),
-];
-
-#[test]
-fn a_notice_on_every_head_is_refused_when_the_primary_is_not_first() {
-    for (why, second, geometry) in HEADS {
+/// Every second head, either primary, either flip order.
+fn each_mirror(mut check: impl FnMut(Mirror, usize, usize, &str)) {
+    for second in SECOND_HEADS {
         for primary in [0, 1] {
-            let mut m = Mirror::new(primary, second);
-            let notice = LiveSessionNotice::new(vec!["Control requested".into()]).unwrap();
-            m.runtime
-                .set_session_notice_on(Some(notice.clone()), &m.scene, &mut m.target)
-                .unwrap();
-            m.present();
-
-            let wrong = geometry && primary == 1;
-            let covered = m.runtime.presented_session_notice_on(&m.target).is_some();
-            assert_eq!(covered, !wrong, "WRONG {why}, primary {primary}");
-
-            // The same retired frames are proof once the orders agree.
-            m.designate(0);
-            assert!(
-                m.runtime
-                    .presented_session_notice_on(&m.target)
-                    .unwrap()
-                    .confirms(&notice),
-                "{why}, primary {primary}"
-            );
-            m.target.teardown();
+            for first in [0, 1] {
+                let why = format!("{second:?}, primary {primary}, head {first} flips first");
+                check(Mirror::new(primary, second), primary, first, &why);
+            }
         }
     }
 }
 
 #[test]
-fn a_tab_bar_on_every_head_is_not_clickable_when_the_primary_is_not_first() {
-    for (why, second, geometry) in HEADS {
-        for primary in [0, 1] {
-            let mut m = Mirror::new(primary, second);
-            let bars = tab_bars(&mut m.runtime, m.output.id);
+fn a_notice_is_proven_once_every_head_shows_it_whichever_is_primary() {
+    each_mirror(|mut m, primary, first, why| {
+        let notice = LiveSessionNotice::new(vec!["Control requested".into()]).unwrap();
+        m.runtime
+            .set_session_notice_on(Some(notice.clone()), &m.scene, &mut m.target)
+            .unwrap();
+        m.submit();
+        m.flip(first);
+        assert!(
+            m.runtime.presented_session_notice_on(&m.target).is_none(),
+            "a head has no frame: {why}"
+        );
+        m.flip(1 - first);
+        m.assert_orders(primary);
+        assert!(
             m.runtime
-                .queue_retained_projection(&m.scene, &mut m.target)
-                .unwrap();
-            m.present();
+                .presented_session_notice_on(&m.target)
+                .is_some_and(|shown| shown.confirms(&notice)),
+            "{why}"
+        );
+        m.target.teardown();
+    });
+}
 
-            let wrong = geometry && primary == 1;
-            let clickable =
-                |m: &Mirror| m.runtime.input_projections[0].descriptor_targets == bars[0].targets;
-            assert_eq!(
-                m.runtime.tab_bars_presented(&bars),
-                !wrong,
-                "WRONG {why}, primary {primary}"
-            );
-            assert_eq!(clickable(&m), !wrong, "WRONG {why}, primary {primary}");
-
-            m.designate(0);
-            m.runtime.publish_presented_input_layers(&m.target);
-            assert!(
-                m.runtime.tab_bars_presented(&bars) && clickable(&m),
-                "{why}, primary {primary}"
-            );
-            m.target.teardown();
-        }
-    }
+#[test]
+fn a_tab_bar_is_clickable_once_every_head_shows_it_whichever_is_primary() {
+    each_mirror(|mut m, primary, first, why| {
+        let bars = tab_bars(&mut m.runtime, m.output.id);
+        m.runtime
+            .queue_retained_projection(&m.scene, &mut m.target)
+            .unwrap();
+        m.submit();
+        m.flip(first);
+        assert!(!m.runtime.tab_bars_presented(&bars), "{why}");
+        assert!(
+            m.runtime.input_projections[0].descriptor_targets.is_empty(),
+            "a head has no frame: {why}"
+        );
+        m.flip(1 - first);
+        m.assert_orders(primary);
+        assert!(m.runtime.tab_bars_presented(&bars), "{why}");
+        assert_eq!(
+            m.runtime.input_projections[0].descriptor_targets, bars[0].targets,
+            "{why}"
+        );
+        m.target.teardown();
+    });
 }
 
 fn tab_bars(

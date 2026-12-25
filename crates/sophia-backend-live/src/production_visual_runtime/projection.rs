@@ -175,13 +175,9 @@ impl LiveProductionVisualRuntime {
             let Some(viewport) = self.outputs.logical_viewport(bar.output) else {
                 return false;
             };
-            let targets = native_scanout.head_targets(bar.output);
-            let frames = native_scanout.presented_head_frames(bar.output);
-            !targets.is_empty()
-                && targets.len() == frames.len()
-                && targets.iter().zip(frames).all(|(target, frame)| {
-                    frame.is_some_and(|f| bar.presented_on_head(viewport, *target, f))
-                })
+            native_scanout.every_presented_head(bar.output, |target, frame| {
+                bar.presented_on_head(viewport, target, frame)
+            })
         }));
         for index in 0..self.outputs.output_count() {
             let Some(output) = self.outputs.output_id(index) else {

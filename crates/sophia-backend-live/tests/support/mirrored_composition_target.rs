@@ -561,6 +561,20 @@ impl NativeCompositionTarget for MirroredTarget {
         heads.sort_by_key(|head| Some(head.target.head) != primary);
         heads.iter().map(|head| head.frames.presented()).collect()
     }
+    fn every_presented_head(
+        &self,
+        output: OutputId,
+        mut check: impl FnMut(HeadRenderTarget, &OutputFrameDamageSnapshot) -> bool,
+    ) -> bool {
+        let indices = self.outputs.get(&output).map_or(&[][..], Vec::as_slice);
+        !indices.is_empty()
+            && indices.iter().all(|index| {
+                let head = &self.heads[*index];
+                head.frames
+                    .presented()
+                    .is_some_and(|frame| check(head.target, frame))
+            })
+    }
 }
 
 impl MirroredTarget {

@@ -63,6 +63,15 @@ pub(crate) trait NativeCompositionTarget {
     fn presented_head_frames(&self, output: OutputId) -> Vec<Option<&OutputFrameDamageSnapshot>> {
         vec![self.presented_frame(output)]
     }
+    /// Whether the output has heads and every one has retired a frame that
+    /// passes `check` beside that same head's target. Heads come in the order
+    /// of `head_targets`; `presented_head_frames` has another, so never pair
+    /// those two by position.
+    fn every_presented_head(
+        &self,
+        output: OutputId,
+        check: impl FnMut(HeadRenderTarget, &OutputFrameDamageSnapshot) -> bool,
+    ) -> bool;
 }
 
 /// Publication installation prepares the displayed images before queueing
@@ -166,6 +175,13 @@ impl NativeCompositionTarget for LiveProductionNativeScanout {
     }
     fn presented_head_frames(&self, output: OutputId) -> Vec<Option<&OutputFrameDamageSnapshot>> {
         self.presented_output_head_frames(output)
+    }
+    fn every_presented_head(
+        &self,
+        output: OutputId,
+        check: impl FnMut(HeadRenderTarget, &OutputFrameDamageSnapshot) -> bool,
+    ) -> bool {
+        self.every_presented_head(output, check)
     }
 }
 
