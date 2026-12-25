@@ -107,8 +107,8 @@ The [workload verifier](https://github.com/sophia-org/niltempus/commit/58651704d
 now allows one unlock agent failure strictly after completed logout
 (t380). Two guest journals contained this sequence. A crash at teardown
 can look the same. A failure during the workload still fails the check.
-The current signed preparations are in `VISIT3.SHA256SUMS` in the
-second record, prefix `3af2868727d7`. Both tty4 preflights were read-only.
+The current signed preparations are in `VISIT5.SHA256SUMS` in the
+second record, prefix `fe31c5d354b3`. Both tty4 preflights were read-only.
 
 The pinned Lom revision still lacks a native calendar allocation.
 [Sophia t099](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t099)
@@ -175,6 +175,38 @@ executable disagreed.
 This tests the script, process identities, recovery and input with
 virtual devices. It does not test the host installation, host PAM or
 the simultaneous launches in t407.
+
+## Short workload rehearsal
+
+The guest ran the first release with two 1280×800 outputs. The five
+programs in use matched the rebuild byte for byte. The first three
+boots failed during setup. On the fourth, the driver finished 27 ms
+after the idle block and neither output had another completed frame.
+The last frames preceded the cutoff by about 812 ms. Trimming that
+block would invalidate the result.
+
+The [driver fix](https://github.com/sophia-org/niltempus/commit/b715d36b452996cc8672f234f6018e988ab71090)
+waits one panel gap budget after recording the final block. It leaves
+all measurement boundaries and checks unchanged. Boot five kept the
+60 s workload, 40 s interaction and 20 s idle blocks. Both outputs had
+a completed frame after the cutoff. All 60 clicks changed workspaces,
+both launcher opens succeeded and no panel gap exceeded 1.04 s.
+The logout reply was unknown. The journal confirmed completed logout
+and the session exited zero.
+
+Both strict checks stopped at the denied bar GPU permission. The fifth
+guest passed a separate functional check that excluded that requirement
+and the timing, CPU and context switch limits. One idle block cannot
+establish memory growth. Each guest recorded 300 Bemenu context
+switches in about 15.005 s between idle samples. Its 50 ms poll timeout
+leaves little margin against 20 switches per second. The measure
+includes involuntary switches. The installed limit is unchanged.
+
+See `t081-guest-8b0aa4ac/boot4` and `boot5` under the same evidence
+root. The signed `SOAK.SHA256SUMS` beside the second build, prefix
+`f02654190656`, covers both journals, measurements, frame checks and
+verdicts. This guest did not run the installed wrapper or use host
+hardware.
 
 ## Remaining evidence
 
