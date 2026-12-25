@@ -44,6 +44,37 @@ pub(super) fn compose_solid_rect_clipped(
         opacity,
     ];
     if opacity != 255 {
+        // Geometry is already clipped. Prove the final row fits before
+        // touching any byte. Keep the reference loop for non-unique backing,
+        // arithmetic overflow or layouts outside the contiguous-row case.
+        let rows = start_y.checked_add(height);
+        let cols = start_x.checked_add(width);
+        let start = start_x.checked_mul(4);
+        let end = cols.and_then(|x| x.checked_mul(4));
+        let last = rows
+            .and_then(|y| (y - 1).checked_mul(stride))
+            .and_then(|base| base.checked_add(end?));
+        if let (Some(y_end), Some(x_end), Some(left), Some(right), Some(bound)) =
+            (rows, cols, start, end, last)
+            && x_end <= i32::MAX as usize
+            && y_end <= i32::MAX as usize
+            && right <= stride
+            && bound <= frame.bytes.len()
+            && let Some(bytes) = Arc::get_mut(&mut frame.bytes)
+        {
+            let inverse = u16::from(255 - opacity);
+            for y in start_y..y_end {
+                let row = &mut bytes[y * stride + left..y * stride + right];
+                for dst in row.as_chunks_mut::<4>().0 {
+                    for c in 0..3 {
+                        let contribution = (u16::from(dst[c]) * inverse + 127) / 255;
+                        dst[c] = u16::from(pixel[c]).saturating_add(contribution).min(255) as u8;
+                    }
+                    dst[3] = u8::MAX;
+                }
+            }
+            return true;
+        }
         for y in start_y..start_y + height {
             for x in start_x..start_x + width {
                 blend_premultiplied_pixel(frame, x as i32, y as i32, pixel);
