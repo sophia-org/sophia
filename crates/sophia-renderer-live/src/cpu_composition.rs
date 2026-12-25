@@ -484,13 +484,7 @@ pub fn compose_live_cpu_display_list_frame_with_metrics_reusing_damage_and_curso
             .as_ref()
             .is_some_and(|bytes| bytes.len() == byte_len)
     });
-    let repaint_requires_write = partial_repaint.is_some_and(|damage| !damage.rects.is_empty());
-    let frame_bytes = reusable_frame_bytes(
-        reusable_bytes,
-        byte_len,
-        partial_repaint.is_some(),
-        repaint_requires_write,
-    );
+    let frame_bytes = reusable_frame_bytes(reusable_bytes, byte_len, partial_repaint);
     let mut frame = LiveCpuComposedFrame {
         size: output_size,
         stride: frame_stride,
@@ -599,21 +593,22 @@ pub fn compose_live_cpu_display_list_frame_with_metrics_reusing_damage_and_curso
 fn reusable_frame_bytes(
     reusable_bytes: Option<Arc<Vec<u8>>>,
     byte_len: usize,
-    preserve_pixels: bool,
-    requires_unique_ownership: bool,
+    partial_repaint: Option<&Region>,
 ) -> Arc<Vec<u8>> {
-    match reusable_bytes {
-        Some(bytes)
-            if bytes.len() == byte_len
-                && (!requires_unique_ownership || Arc::strong_count(&bytes) == 1) =>
-        {
-            bytes
+    let Some(mut bytes) = reusable_bytes.filter(|bytes| bytes.len() == byte_len) else {
+        return Arc::new(vec![0; byte_len]);
+    };
+    if let Some(damage) = partial_repaint {
+        if !damage.rects.is_empty() {
+            // Preserve pixels outside damage. A weak reference also prevents
+            // get_mut, even when only one strong reference remains.
+            Arc::make_mut(&mut bytes);
         }
-        Some(bytes) if bytes.len() == byte_len && preserve_pixels => {
-            Arc::new(bytes.as_ref().clone())
-        }
-        _ => Arc::new(vec![0; byte_len]),
+    } else if Arc::get_mut(&mut bytes).is_none() {
+        // A full repaint needs exclusive storage but no previous pixels.
+        return Arc::new(vec![0; byte_len]);
     }
+    bytes
 }
 
 fn composition_evidence_metrics(

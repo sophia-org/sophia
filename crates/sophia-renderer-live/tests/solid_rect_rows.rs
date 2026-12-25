@@ -271,3 +271,106 @@ fn translucent_first_layer_clears_only_covered_pixels() {
         }
     }
 }
+
+#[test]
+fn repaint_with_a_weak_observer_still_updates_the_requested_bytes() {
+    let size = Size {
+        width: 5,
+        height: 1,
+    };
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: 5,
+        height: 1,
+    };
+    let elements = [solid(full, BASE, 255), solid(full, INK, 120)];
+    for width in [1, 2] {
+        let damage = Region {
+            rects: vec![
+                Rect {
+                    x: 1,
+                    width,
+                    ..full
+                },
+                Rect {
+                    x: 2,
+                    width,
+                    ..full
+                },
+            ],
+        };
+        let reusable = Arc::new(vec![43; 20]);
+        let observer = Arc::downgrade(&reusable);
+        let report = compose(
+            size,
+            &elements,
+            None,
+            LiveCpuFrameMetricsMode::ExactPixels,
+            Some(reusable),
+            Some(&damage),
+        )
+        .unwrap();
+        for (i, pixel) in report.frame.bytes.chunks_exact(4).enumerate() {
+            let want = if (1..2 + width).contains(&(i as i32)) {
+                expected(120)
+            } else {
+                [43; 4]
+            };
+            assert_eq!(pixel, want);
+        }
+        assert_eq!(report.layers_composed, 2);
+        assert!(observer.upgrade().is_none());
+    }
+}
+
+#[test]
+fn full_redraw_keeps_a_retained_frame_intact() {
+    let size = Size {
+        width: 2,
+        height: 1,
+    };
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: 2,
+        height: 1,
+    };
+    let previous = Arc::new(vec![43; 8]);
+    let report = compose(
+        size,
+        &[solid(full, INK, 255)],
+        None,
+        LiveCpuFrameMetricsMode::ExactPixels,
+        Some(previous.clone()),
+        None,
+    )
+    .unwrap();
+    assert_eq!(previous.as_slice(), [43; 8]);
+    assert!(
+        report
+            .frame
+            .bytes
+            .chunks_exact(4)
+            .all(|p| p == expected(255))
+    );
+}
+
+#[test]
+fn empty_damage_keeps_the_same_allocation() {
+    let size = Size {
+        width: 2,
+        height: 1,
+    };
+    let previous = Arc::new(vec![43; 8]);
+    let report = compose(
+        size,
+        &[],
+        None,
+        LiveCpuFrameMetricsMode::ExactPixels,
+        Some(previous.clone()),
+        Some(&Region::empty()),
+    )
+    .unwrap();
+    assert!(Arc::ptr_eq(&previous, &report.frame.bytes));
+}
