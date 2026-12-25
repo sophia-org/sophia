@@ -193,6 +193,43 @@ deliberately interrupts a WM replacement and passed its cleanup checks.
 The signed log is in `~/.local/state/t331/t031-seat-gate.4GkB71Im` on
 Crunch, manifest prefix `7e39f0a0e1ba`.
 
+### Placement and retry after queue pressure on 2026-12-24
+
+At `ac174e802` the protected Hagia executable from the installed
+`niltempus-e0c40c629c30d0563944` release proposed a resize for two
+occupied outputs in a private Session fixture. With dispatch held,
+the right output disappeared and the resize expired. Recovery sent
+the old content rectangle at x=1281. The same WM process placed both
+windows on the surviving 1280 × 720 output in its next request.
+Session committed the displaced window at (641, 1), size 638 × 718.
+
+The first fixture expected a new queue entry while a relayout was
+already in flight. The second observed placement but lacked the
+retained admission and buffer history needed to settle. The third
+supplied that history, the timeout, acknowledgements and matching
+content. All seven original tests passed afterwards. The test ran
+the actual WM and Session methods with simulated outputs. It did
+not run the complete hotplug loop or observe native retirement.
+
+A full queue exposed a separate loss. Session remembered a new
+shell reservation before applying it. On the next pass the claim
+looked unchanged, so a refusal could leave the old work area in
+place indefinitely. Rollback also ignored a refused update.
+At `354996072` the refusal remains pending. A moved-output test
+then exposed a second problem. Retrying with the WM's old bounds
+returned `Duplicate` after space became available. At `af131430a`
+the owner passes the current bounds. The same test now observes
+refusal while full and admission after one slot opens. The eight
+output-loss tests passed. The tests make room directly and do not
+force saturation inside a running topology rollback.
+
+Signed evidence under `~/.local/state/t331/` on Crunch includes
+`t031-actual.Bww9gxMN` (manifest prefix `7b0b62c86243`) and
+`t031-retry.Qp0NvNsn` (`309f058ef142`). The remaining integration
+check is to drive hotplug and WM-initiated rollback separately through
+the running owner with pending work. Verify the final placement, the
+applied reservation and that focus handoff does not replay.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
