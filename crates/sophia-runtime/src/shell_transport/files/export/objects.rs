@@ -245,8 +245,10 @@ impl ShellFiles {
             }
             _ => return Err(Errno::EINVAL),
         };
-        let event = SHELL_FILE_HEADER_BYTES + 24;
-        if !self.journal.fits(event, credited) {
+        if !self
+            .journal
+            .fits(super::super::OBJECT_PUBLISHED_RECORD_BYTES, credited)
+        {
             return Ok(false);
         }
         let qid = self.allocate_qid()?;

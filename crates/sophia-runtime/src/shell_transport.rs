@@ -664,18 +664,19 @@ impl ShellComponentTransport {
     ) -> Result<(bool, bool), ShellTransportError> {
         if serve_input {
             match files.turn() {
-                Err(ShellTransportError::NotConnected) => return Ok((true, false)),
+                Err(ShellTransportError::NotConnected) => {
+                    files.stop_stall_clock();
+                    return Ok((true, false));
+                }
                 Err(error) => return Err(error),
                 Ok(()) => {}
             }
         }
         let blocked = !Self::drain_file_output(files, output, resources)?;
         // A role-only visit cannot decide that a peer stopped acknowledging:
-        // its next acknowledgement may still be waiting in the socket. Judge
-        // the deadline only after the owner has serviced input.
-        if serve_input {
-            files.check_ack_progress(blocked, now)?;
-        }
+        // its next acknowledgement may still be waiting in the socket. It may
+        // start the clock; only an owner visit that served input judges it.
+        files.check_ack_progress(blocked, serve_input, now)?;
         if !files.publication_pending() {
             return Ok((false, blocked));
         }

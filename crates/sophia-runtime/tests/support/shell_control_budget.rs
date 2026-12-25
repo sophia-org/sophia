@@ -66,13 +66,16 @@ fn a_role_visit_cannot_timeout_an_acknowledgement_it_did_not_service() {
         .unwrap();
     Peer::fill_journal(&mut transport.state, &record.record);
     transport.state.output.push(record);
-    let now = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let blocked = std::time::Instant::now();
+    let now = blocked + std::time::Duration::from_secs(120);
     let state = &mut transport.state;
     let files = state.wire.as_mut().unwrap();
-    assert_eq!(
-        ShellComponentTransport::turn_files(files, &mut state.output, false, now, None).unwrap(),
-        (false, true)
-    );
+    for at in [blocked, now] {
+        assert_eq!(
+            ShellComponentTransport::turn_files(files, &mut state.output, false, at, None).unwrap(),
+            (false, true)
+        );
+    }
     assert_eq!(state.output.records(), 1);
     // Once input was served, a peer that really never acknowledges is still
     // refused. Sharing role input must not disable the existing deadline.

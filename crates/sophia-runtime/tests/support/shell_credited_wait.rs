@@ -235,8 +235,8 @@ fn an_admitted_action_waits_when_unacknowledged_actions_fill_the_journal() {
     peer.quiet(&mut t.state);
 }
 
-/// The limit counts from the last acknowledgement that advanced, not from when
-/// the queue blocked. Neither a read nor a repeated acknowledgement moves it.
+/// An acknowledgement that advances restarts the limit of a queue that stays
+/// blocked. Neither a read nor a repeated acknowledgement moves it.
 #[test]
 fn a_blocked_queue_closes_two_seconds_after_the_last_acknowledged_progress() {
     let mut fixture = Fixture::new(64);
@@ -251,6 +251,7 @@ fn a_blocked_queue_closes_two_seconds_after_the_last_acknowledged_progress() {
     t.send_content_action(TransactionId::from_raw(500), &action)
         .unwrap();
     let start = last_progress(t);
+    assert_eq!(visit(t, true, start), Ok((false, true)));
     assert_eq!(visit(t, true, start + STALL - TICK), Ok((false, true)));
     assert_eq!((published(t), t.state.output.records()), (general, 3));
 
@@ -285,8 +286,8 @@ fn a_blocked_queue_closes_two_seconds_after_the_last_acknowledged_progress() {
     assert_eq!((published(t), t.state.output.records()), (general, 2));
 }
 
-/// Unacknowledged records alone never close a connection. The idle time still
-/// counts, though: the first blocked visit after it is already past the limit.
+/// Unacknowledged records alone never close a connection, and the idle time
+/// before the first blocked visit does not count against the reader.
 #[test]
 fn an_idle_connection_stays_open_until_a_record_has_to_wait() {
     let mut fixture = Fixture::new(64);
@@ -299,11 +300,229 @@ fn an_idle_connection_stays_open_until_a_record_has_to_wait() {
     assert_eq!((published(t), t.state.output.records()), (general, 0));
 
     publish_outputs(t, last + 1);
+    assert_eq!(visit(t, true, late), Ok((false, true)));
+    assert_eq!(visit(t, true, late + STALL - TICK), Ok((false, true)));
     assert_eq!(
-        visit(t, true, late),
+        visit(t, true, late + STALL),
         Err(ShellTransportError::ContentQueueSaturated)
     );
     assert_eq!((published(t), t.state.output.records()), (general, 1));
+}
+
+/// A role visit may be the first to see the blockage. It starts the clock but
+/// never judges it.
+#[test]
+fn a_role_visit_starts_the_clock_that_only_an_owner_visit_judges() {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let _peer = attach_files(t);
+    let last = fill_ordinary(t);
+    let late = last_progress(t) + 60 * STALL;
+    publish_outputs(t, last + 1);
+    assert_eq!(visit(t, false, late), Ok((false, true)));
+    assert_eq!(visit(t, true, late + STALL - TICK), Ok((false, true)));
+    assert_eq!(visit(t, false, late + STALL), Ok((false, true)));
+    assert_eq!(
+        visit(t, true, late + STALL),
+        Err(ShellTransportError::ContentQueueSaturated)
+    );
+}
+
+/// The owner sleeps until the deadline, and an unblocked wire asks for none.
+#[test]
+fn only_a_blocked_wire_asks_the_owner_to_wake_at_its_deadline() {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let mut peer = attach_files(t);
+    let last = fill_ordinary(t);
+    let late = last_progress(t) + 60 * STALL;
+    assert_eq!(visit(t, true, late), Ok((false, false)));
+    assert_eq!(t.authentication_wait(late), Duration::MAX);
+
+    publish_outputs(t, last + 1);
+    assert_eq!(visit(t, true, late), Ok((false, true)));
+    assert_eq!(t.authentication_wait(late), STALL);
+    assert_eq!(t.authentication_wait(late + STALL - TICK), TICK);
+    // A deadline that passed before the visit cannot make the owner spin.
+    assert_eq!(t.authentication_wait(late + 2 * STALL), TICK);
+
+    let read = peer.read(&mut t.state, 1);
+    peer.ack(&mut t.state, &read[0]);
+    assert_eq!(visit(t, true, late + 2 * STALL), Ok((false, false)));
+    assert_eq!(t.authentication_wait(late + 2 * STALL), Duration::MAX);
+}
+
+/// The wire outlives a closed peer until its last requests are drained. Nothing
+/// judges it then, so a kept deadline would wake the owner on every pass.
+#[test]
+fn a_closed_peer_leaves_no_deadline_behind() {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let peer = attach_files(t);
+    let last = fill_ordinary(t);
+    let start = last_progress(t);
+    publish_outputs(t, last + 1);
+    assert_eq!(visit(t, true, start), Ok((false, true)));
+    drop(peer);
+    assert_eq!(visit(t, true, start + STALL), Ok((true, false)));
+    assert_eq!(t.authentication_wait(start + STALL), Duration::MAX);
+}
+
+/// The two objects that Session publishes again after a refusal.
+#[derive(Clone, Copy, Debug)]
+enum Retried {
+    Indicators,
+    Catalog,
+}
+
+impl Retried {
+    fn attach(self, t: &mut ShellSessionTransport) -> Peer {
+        match self {
+            Self::Indicators => {
+                t.state.capabilities |= SOPHIA_SHELL_CAPABILITY_VIEW_INDICATORS;
+                attach_files(t)
+            }
+            Self::Catalog => {
+                t.state.capabilities |= SOPHIA_SHELL_CAPABILITY_APPLICATION_CATALOG;
+                Peer::attach(
+                    &mut t.state,
+                    Some(crate::ContentStoreProfile::NativeLauncher),
+                )
+            }
+        }
+    }
+
+    fn publish(self, t: &mut ShellSessionTransport) -> Result<(), ShellTransportError> {
+        let transaction = TransactionId::from_raw(700);
+        match self {
+            Self::Indicators => t.publish_indicators(
+                transaction,
+                &ShellIndicatorSnapshot {
+                    connection_epoch: 1,
+                    generation: 1,
+                    active_output: None,
+                    statuses: vec![],
+                    indicators: vec![],
+                },
+            ),
+            Self::Catalog => t.publish_catalog(
+                transaction,
+                &ShellPersistentCatalog {
+                    catalog: ShellApplicationCatalog {
+                        connection_epoch: 1,
+                        generation: 1,
+                        entries: vec![],
+                    },
+                    identities: Default::default(),
+                },
+            ),
+        }
+    }
+}
+
+fn blocked_since(t: &mut ShellSessionTransport) -> Option<Instant> {
+    t.state.files_mut().unwrap().blocked_since
+}
+
+fn a_refused_object_is_judged_with_an_empty_queue(object: Retried) {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let _peer = object.attach(t);
+    fill_ordinary(t);
+    let general = published(t);
+    let full = |result: Result<(), ShellTransportError>| {
+        assert_eq!(result, Err(ShellTransportError::ActivationQueueSaturated))
+    };
+    full(object.publish(t));
+    assert_eq!((published(t), t.state.output.records()), (general, 0));
+    // The deadline exists before any other visit happens.
+    let start = blocked_since(t).expect("the refusal starts the clock");
+    assert_eq!(t.authentication_wait(start), STALL);
+    assert_eq!(visit(t, true, start + STALL - TICK), Ok((false, false)));
+
+    // Trying again does not move the start.
+    full(object.publish(t));
+    assert_eq!(visit(t, true, start + STALL - TICK), Ok((false, false)));
+    assert_eq!(visit(t, false, start + STALL), Ok((false, false)));
+    assert_eq!(
+        visit(t, true, start + STALL),
+        Err(ShellTransportError::ContentQueueSaturated)
+    );
+}
+
+#[test]
+fn a_refused_indicator_set_is_judged_with_an_empty_queue() {
+    a_refused_object_is_judged_with_an_empty_queue(Retried::Indicators);
+}
+
+#[test]
+fn a_refused_catalog_is_judged_with_an_empty_queue() {
+    a_refused_object_is_judged_with_an_empty_queue(Retried::Catalog);
+}
+
+/// Control: once the reader made room, Session's own delay before it publishes
+/// is not a stall, and neither is an object already published.
+fn a_reader_that_made_room_is_not_judged(object: Retried) {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let mut peer = object.attach(t);
+    fill_ordinary(t);
+    assert!(object.publish(t).is_err());
+    let read = peer.read(&mut t.state, 1);
+    peer.ack(&mut t.state, &read[0]);
+    let late = last_progress(t) + 60 * STALL;
+    assert_eq!(visit(t, true, late), Ok((false, false)));
+    assert_eq!(t.authentication_wait(late), Duration::MAX);
+
+    // Publishing takes the only place, so the journal is full again.
+    assert_eq!(object.publish(t), Ok(()));
+    let late = late + 60 * STALL;
+    assert_eq!(visit(t, true, late), Ok((false, false)));
+    assert_eq!(visit(t, true, late + 60 * STALL), Ok((false, false)));
+}
+
+#[test]
+fn a_reader_with_room_for_the_indicator_set_is_not_judged() {
+    a_reader_that_made_room_is_not_judged(Retried::Indicators);
+}
+
+#[test]
+fn a_reader_with_room_for_the_catalog_is_not_judged() {
+    a_reader_that_made_room_is_not_judged(Retried::Catalog);
+}
+
+/// Control: a set that Session no longer owes is not a stall.
+#[test]
+fn a_withdrawn_indicator_set_is_not_judged() {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let _peer = Retried::Indicators.attach(t);
+    fill_ordinary(t);
+    assert!(Retried::Indicators.publish(t).is_err());
+    let start = blocked_since(t).unwrap();
+    t.withdraw_indicators();
+    assert_eq!(visit(t, true, start + STALL), Ok((false, false)));
+    assert_eq!(t.authentication_wait(start + STALL), Duration::MAX);
+}
+
+/// Both paths share one clock: ending one leaves the start of the other.
+#[test]
+fn withdrawing_the_set_keeps_the_start_of_a_blocked_queue() {
+    let mut fixture = Fixture::new(64);
+    let t = &mut fixture.transport;
+    let _peer = Retried::Indicators.attach(t);
+    let last = fill_ordinary(t);
+    let late = last_progress(t) + 60 * STALL;
+    publish_outputs(t, last + 1);
+    assert_eq!(visit(t, true, late), Ok((false, true)));
+    assert!(Retried::Indicators.publish(t).is_err());
+    assert_eq!(visit(t, true, late + TICK), Ok((false, true)));
+    t.withdraw_indicators();
+    assert_eq!(visit(t, true, late + STALL - TICK), Ok((false, true)));
+    assert_eq!(
+        visit(t, true, late + STALL),
+        Err(ShellTransportError::ContentQueueSaturated)
+    );
 }
 
 /// Fills the ordinary part with an allocation already granted, so that only

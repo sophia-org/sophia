@@ -2,6 +2,9 @@ use super::*;
 use crate::live_session::{LiveIndicatorAdmission, LiveOutputTopologyPhase};
 use crate::session_lock::{SessionLockState, SessionUnlockVerdict};
 
+#[path = "indicator_stall.rs"]
+mod indicator_stall;
+
 pub(super) fn lock_cover() -> sophia_engine::SessionLockCover {
     sophia_engine::SessionLockCover::fill(
         sophia_engine::SessionLockEpoch::from_raw(1).unwrap(),

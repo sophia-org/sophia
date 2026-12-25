@@ -55,6 +55,7 @@ impl LiveIndicatorState {
             return Ok(());
         }
         let Some(publication) = publication else {
+            transport.withdraw_indicators();
             return Ok(());
         };
         transport.poll_io()?;
@@ -73,6 +74,7 @@ impl LiveIndicatorState {
         // Republishing an unchanged set would wake a shell for nothing on every
         // committed frame.
         if same_set && last.is_some_and(|last| last.active_output == active_output) {
+            transport.withdraw_indicators();
             return Ok(());
         }
 
@@ -91,9 +93,10 @@ impl LiveIndicatorState {
 
         let tx = transaction()?;
         match transport.publish_indicators(tx, &snapshot) {
-            // Nothing changed: the interval stays closed until a later pass
-            // commits this set. The journal's own stall limit still applies.
-            Err(ShellTransportError::ActivationQueueSaturated) if opening => return Ok(()),
+            // Nothing changed: a later pass commits the set current then, and
+            // an owed opening keeps its interval closed. The transport's stall
+            // limit covers the set until it is published or withdrawn.
+            Err(ShellTransportError::ActivationQueueSaturated) => return Ok(()),
             result => result?,
         }
         if opening {

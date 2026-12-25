@@ -43,6 +43,10 @@ const REVOKE_TURNS: usize = 4;
 const ACK_PROGRESS_TIMEOUT: Duration =
     Duration::from_millis(SHELL_FILE_ACK_PROGRESS_TIMEOUT_MILLIS as u64);
 
+/// The whole record announcing one published snapshot object.
+const OBJECT_PUBLISHED_RECORD_BYTES: usize =
+    sophia_protocol::shell_files::SHELL_FILE_HEADER_BYTES + 24;
+
 /// The largest Session-to-client record of each role in its whole file
 /// framing: the 32-byte header plus the native body of an `AllocationResult`
 /// (168 bytes, bar and dock) or a `NativeInput` (398 bytes, launcher).
@@ -98,6 +102,10 @@ pub(super) struct ShellFileWire {
     publication_pending: bool,
     turns: u64,
     readiness: Option<ShellReadinessObservation>,
+    /// When a queued record or an owed object first found the journal full.
+    pub(super) blocked_since: Option<Instant>,
+    /// The object the journal refused and Session will publish again.
+    owed: Option<ShellFileKind>,
 }
 
 impl ShellFileWire {
@@ -141,6 +149,8 @@ impl ShellFileWire {
             publication_pending: false,
             turns: 0,
             readiness: None,
+            blocked_since: None,
+            owed: None,
         };
         if let Some(factory) = &mut wire.authentication {
             let owner = factory
@@ -164,7 +174,12 @@ impl ShellFileWire {
     }
 
     pub(super) fn authentication_wait(&self, now: Instant) -> Duration {
-        let wait = self.server.export().wait(now);
+        // A passed deadline ends at the next owner visit; never spin until then.
+        let stall = self.stall_deadline().map_or(Duration::MAX, |at| {
+            at.saturating_duration_since(now)
+                .max(Duration::from_millis(1))
+        });
+        let wait = self.server.export().wait(now).min(stall);
         #[cfg(all(
             feature = "panel-control-ring",
             target_os = "linux",
@@ -410,20 +425,57 @@ impl ShellFileWire {
         Ok(published)
     }
 
-    /// A reader that leaves queued events blocked without acknowledging for
-    /// the deadline is closed; the owner revokes only this component.
+    /// Records that Session will publish `kind` again. The clock starts here,
+    /// so that the owner's next wait already ends at the deadline.
+    pub(super) fn owe(&mut self, kind: ShellFileKind) {
+        // Session publishes indicators only to a bar and a catalog only to a
+        // dock or launcher, so one connection never owes both.
+        debug_assert!(self.owed.is_none_or(|owed| owed == kind));
+        self.owed = Some(kind);
+        self.blocked_since.get_or_insert_with(Instant::now);
+    }
+
+    /// `kind` was published, or Session no longer owes it.
+    pub(super) fn settle(&mut self, kind: ShellFileKind) {
+        self.owed.take_if(|owed| *owed == kind);
+    }
+
+    fn stall_deadline(&self) -> Option<Instant> {
+        let since = self
+            .blocked_since?
+            .max(self.export().journal().last_progress());
+        Some(since + ACK_PROGRESS_TIMEOUT)
+    }
+
+    /// A reader that leaves queued events or an owed object blocked without
+    /// acknowledging for the deadline is closed; the owner revokes only this
+    /// component. Only a visit that served input may `judge`.
     pub(super) fn check_ack_progress(
-        &self,
-        blocked: bool,
+        &mut self,
+        queue_blocked: bool,
+        judge: bool,
         now: Instant,
     ) -> Result<(), ShellTransportError> {
-        if blocked
-            && now.saturating_duration_since(self.export().journal().last_progress())
-                >= ACK_PROGRESS_TIMEOUT
-        {
+        // Room that Session has not used yet is not the reader's delay.
+        let owed_blocked = self.owed.is_some()
+            && !self
+                .export()
+                .journal()
+                .fits(OBJECT_PUBLISHED_RECORD_BYTES, false);
+        if !queue_blocked && !owed_blocked {
+            self.blocked_since = None;
+            return Ok(());
+        }
+        self.blocked_since.get_or_insert(now);
+        if judge && self.stall_deadline().is_some_and(|at| now >= at) {
             return Err(ShellTransportError::ContentQueueSaturated);
         }
         Ok(())
+    }
+
+    /// A closed peer has no deadline left to wait for.
+    pub(super) fn stop_stall_clock(&mut self) {
+        self.blocked_since = None;
     }
 
     /// Ends the epoch. Before the socket closes, a few nonblocking turns

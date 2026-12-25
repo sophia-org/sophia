@@ -22,7 +22,7 @@ impl ShellComponentTransport {
                     },
                 )
                 .map_err(|_| ShellTransportError::WrongContentRecord)?;
-                self.publish_object(
+                self.publish_retried(
                     sophia_protocol::shell_files::ShellFileKind::Indicators,
                     &body,
                 )
@@ -48,9 +48,34 @@ impl ShellComponentTransport {
                     },
                 )
                 .map_err(|_| ShellTransportError::WrongContentRecord)?;
-                self.publish_object(sophia_protocol::shell_files::ShellFileKind::Catalog, &body)
+                self.publish_retried(sophia_protocol::shell_files::ShellFileKind::Catalog, &body)
             }
         }
+    }
+
+    /// Session no longer owes a refused indicator set.
+    pub fn withdraw_indicators(&mut self) {
+        if let Some(files) = self.wire.as_mut() {
+            files.settle(sophia_protocol::shell_files::ShellFileKind::Indicators);
+        }
+    }
+
+    /// An object that Session publishes again on a later pass when the journal
+    /// is full. Until then the reader's stall limit covers it.
+    fn publish_retried(
+        &mut self,
+        kind: sophia_protocol::shell_files::ShellFileKind,
+        body: &[u8],
+    ) -> Result<(), ShellTransportError> {
+        let result = self.publish_object(kind, body);
+        if let Some(files) = self.wire.as_mut() {
+            match result {
+                Ok(()) => files.settle(kind),
+                Err(ShellTransportError::ActivationQueueSaturated) => files.owe(kind),
+                Err(_) => {}
+            }
+        }
+        result
     }
 
     /// The file wire publishes a snapshot object into the export under the
@@ -83,6 +108,10 @@ impl ShellComponentTransport {
 // `&mut ContentEpochRegistry` on the per-connection view, so each takes it
 // differently; a shared macro body cannot express both.
 impl ShellSessionTransport {
+    pub fn withdraw_indicators(&mut self) {
+        self.state.withdraw_indicators();
+    }
+
     pub fn publish_indicators(
         &mut self,
         transaction: TransactionId,
@@ -103,6 +132,10 @@ impl ShellSessionTransport {
 }
 
 impl crate::shell_transport::ShellTransportConnection<'_> {
+    pub fn withdraw_indicators(&mut self) {
+        self.state.withdraw_indicators();
+    }
+
     pub fn publish_indicators(
         &mut self,
         transaction: TransactionId,
