@@ -81,9 +81,5 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-24 Design owner-approved agent viewing and input for an application in the ordinary personal session, including local takeover and privacy checks. +candidate +9p @planning id:t388 order:388 depends:t364 [details](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t388)
 2026-12-24 Wait for the earliest key repeat deadline when repeat alone caps the owner wait at 1 ms. +candidate +input @development id:t391 order:391 [details](docs/notes/investigations/4cv3tvhj-which-other-input-paths-carry-the-per-event-and-blocking-commit-faults.md#t391)
 2026-12-24 Check when a mirrored output may report shell content presented or removed while one head still shows the previous frame. +candidate @planning id:t392 order:392 [details](docs/notes/plans/queue-17-compositor-graphics-and-effects.md#t392)
-
 2026-12-24 Publish changes to X input shapes without waiting for a client redraw. +candidate @planning id:t404 order:404 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t404)
-
 2026-12-24 Check shell stall timing after idle and during direct indicator publication. +candidate @planning id:t406 order:406 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t406)
-
-(B) 2026-12-25 Keep a terminal hidden during initial placement from filling the pending drawing queue and ending the session. +parallel @development id:t407 order:407 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t407)

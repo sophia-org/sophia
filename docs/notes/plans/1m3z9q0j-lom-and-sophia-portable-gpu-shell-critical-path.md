@@ -251,6 +251,11 @@ different facts. Keep descriptor and independent wire corpus tests passing.
 
 ### t099
 
+[Candidate 18350509 guest evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#panel-and-calendar-t081-t099-t101)
+
+The two-output calendar check exercised outside dismissal in the
+component path with Lom `2338b8a`.
+
 Finish the already-specified allocation/candidate popout path in the live owner.
 Use acknowledged parent-allocation physical coordinates and presentation epoch;
 do not reconstruct integer logical anchors from fractional scaling. A complete
@@ -1030,6 +1035,11 @@ Frozen review and a new exact-source canonical run are pending for this successo
 
 ### t101
 
+[Candidate 18350509 guest evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#descriptor-reference-t039-t101)
+
+The Narthex reference guest recovered at epoch 2 and activated Right.
+The installed replacement and rollback visits remain open.
+
 The [December 25 package and guest checks](../investigations/pyoghtg5-guest-evidence-for-descriptor-recovery-and-the-two-component-desktop-on-sophia-59997fe69.md)
 cover terminal reload and launcher replacement with the candidate
 components. They also record the separate Narthex repair and the
@@ -1084,6 +1094,11 @@ Document the explicit install/run/rollback procedure. No GUI, signing prompt,
 session restart or install follows automatically from a passing offline verifier.
 
 ### t081
+
+[Candidate 18350509 guest evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#panel-and-calendar-t081-t099-t101)
+
+The short workload, empty workspaces and calendar passed in CPU guests.
+The installed GPU run and full soak remain open.
 
 Use the selected Sophia/Hagia/Lom/Bemenu package to prove actual native panel
 pixels/reservation on every admitted output, empty-focused-output styling,

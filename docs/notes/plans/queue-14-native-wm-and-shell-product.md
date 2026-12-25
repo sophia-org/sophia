@@ -109,6 +109,9 @@ already covers it.
 
 ## t039
 
+The [new candidate's reference guest](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#descriptor-reference-t039-t101)
+passed both epochs and six negative controls. The installed visit remains open.
+
 After CP-15.1 and CP-15.2, verify the minimum shell lifecycle on the
 [9P descriptor contract](../../sophia-shell-files.md). The former
 `sophia_shell_v1` transport has retired.
@@ -699,6 +702,14 @@ is blocked. Preserve publication order and keep the activation interval
 closed until publication succeeds.
 
 ## t407
+
+[December 25 guest results](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#simultaneous-startup)
+show ten clean exits, nine passing centre samples and one failed pixel check.
+The shown-first control passed. A separate 80×24 early fill reproduced the
+white centre on enlargement with the original pixels preserved. The nine
+sustained runs, the bounded two-window test at `e2c6ac44f` and the
+settlement checks on `d9a0ab32e` satisfy the development exit. The
+remaining repeated layout work is a separate performance question.
 
 The [reference rehearsals](../investigations/pyoghtg5-guest-evidence-for-descriptor-recovery-and-the-two-component-desktop-on-sophia-59997fe69.md#three-terminals-starting-together)
 ended before the switcher test. Trace the first placement and visual
