@@ -407,6 +407,20 @@ fn a_policy_reply_in_flight_is_refused_after_its_output_only_moves() {
     }
 }
 
+/// An output change that is rolled back returns the areas policy already has,
+/// so no policy commit follows that could repaint the desktop.
+#[test]
+fn unchanged_work_areas_ask_policy_for_nothing() {
+    let (mut fixture, layout, outputs @ [left, _]) = occupied_outputs();
+    let wm = &mut fixture.wm;
+    assert_eq!(
+        wm.update_output_work_areas_at(&layout, &outputs, &wm_output_bounds(&outputs), left)
+            .unwrap(),
+        LiveWmRequestAdmission::Duplicate
+    );
+    assert!(wm.public.as_ref().unwrap().queue.is_empty());
+}
+
 fn reply_to_a_drag_in_flight(moves: bool) {
     let (mut fixture, mut layout, outputs @ [left, right]) = occupied_outputs();
     let (worker, commands, events) = policy_transport_worker::worker_capture::capturing_worker();

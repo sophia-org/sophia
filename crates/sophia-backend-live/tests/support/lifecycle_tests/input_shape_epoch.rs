@@ -152,3 +152,32 @@ fn an_output_that_returns_in_one_pass_never_repeats_its_epoch() {
     assert_eq!(right_half(&shown), Some(WINDOW));
     assert!(shown.epoch > returned.epoch);
 }
+
+/// A rolled back output change rebinds the outputs it started with. The window
+/// is still on screen, but a click finds it only after another retired frame.
+#[test]
+fn a_rebind_to_the_same_outputs_hides_the_window_until_a_frame_retires() {
+    let outputs = &outputs()[..1];
+    let mut runtime = LiveProductionVisualRuntime::new(outputs, None).unwrap();
+    let mut scene = LiveProductionCpuScene::new(outputs[0].size);
+    let mut target = MirroredTarget::new(outputs);
+    runtime.presentation_order = vec![WINDOW];
+    runtime.surface_outputs.insert(WINDOW, outputs[0].id);
+    draw(&mut runtime, &mut scene, 1, rect(0, 0, 32, 16));
+    present(&mut runtime, &scene, &mut target, outputs);
+    let before = right_half(&runtime.input_projections()[0]);
+
+    target.teardown();
+    target = MirroredTarget::new(outputs);
+    runtime
+        .rebind_applied_topology_on(&mut target, outputs, &[(outputs[0].id, rect(0, 0, 64, 32))])
+        .unwrap();
+    let rebound = right_half(&runtime.input_projections()[0]);
+    present(&mut runtime, &scene, &mut target, outputs);
+    let repainted = right_half(&runtime.input_projections()[0]);
+    target.teardown();
+
+    assert_eq!(before, Some(WINDOW));
+    assert_eq!(rebound, None, "nothing is presented yet");
+    assert_eq!(repainted, Some(WINDOW));
+}

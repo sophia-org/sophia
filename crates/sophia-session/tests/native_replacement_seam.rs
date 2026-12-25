@@ -19,6 +19,27 @@ fn runtime_topology_repaint_waits_through_the_ordinary_cadence() {
     assert_eq!(topology.matches("schedule_topology_repaint(").count(), 2);
 }
 
+/// A rollback empties the presented input lists and retires no frame of its
+/// own, and its outputs are unchanged, so policy asks for none either. Unless
+/// it asks itself, no click finds a window until some client repaints. The
+/// two facts are run in `input_shape_epoch.rs` and `output_loss_policy.rs`.
+#[test]
+fn a_rolled_back_output_change_schedules_its_own_repaint() {
+    let phase = include_str!("../src/live_session/owner_loop/wm_phase.rs");
+    let (_, rest) = phase.split_once("Transition::RolledBack {").unwrap();
+    let (arm, _) = rest
+        .split_once("Transition::FailedWithoutMutation {")
+        .unwrap();
+    let rebind = arm.find(".rebind_applied_native_topology(").unwrap();
+    let repaint = arm
+        .find("schedule_topology_repaint(")
+        .expect("the rollback leaves the presented input empty and schedules no repaint");
+    assert!(
+        rebind < repaint,
+        "a rebind forgets a repaint asked for earlier"
+    );
+}
+
 fn sources(directory: &Path, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
