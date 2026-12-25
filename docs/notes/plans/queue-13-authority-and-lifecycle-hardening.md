@@ -431,3 +431,38 @@ own platform condition, so the platforms now differ. Clear it on reset
 everywhere. Keep a test in which a check after reset is refused until a
 new attach commits, and one showing the transport's pinned principal and
 custody survive the reset.
+
+## t416
+
+With [t411](#t411) a rollback across two cards completes and the session
+goes on. In the guest the next click then ended as
+`button_suppressed reason=no_target`, and no frame was presented until
+shutdown 28 seconds later.
+
+By reading: the rolled-back transition rebinds the native topology, which
+replaces the input projections with empty layers. Only a retired native
+frame fills them again. A rollback is a blocking modeset and retires no
+flip, the work areas end up unchanged so no relayout is asked for, and
+this arm schedules no repaint. Input is reported enabled while Session
+does not know what is on screen. The hotplug path schedules a repaint in
+the same situation, with a comment giving this reason.
+
+Schedule the same repaint after the scene is reconfigured. The owner loop
+has no device-free driver, so the arm is covered by a source check, as
+the neighbouring phases are; tests can show the mechanism, and only a
+guest rerun of the t031 rollback scenario shows the cure.
+
+## t417
+
+`a_second_issuer_cannot_revoke_the_first_or_take_supervised_capacity`
+failed once in a Session suite run and passed in the reruns. From the
+log: its first child sent two issue requests at once and, after 0.91
+seconds, received a complete, valid reply from Session's provisioning
+service with no numeric `grant`. The other children then timed out
+waiting for it. The test does not print the reply, so its status is not
+known.
+
+The change under test touched no grant, launch or authentication code,
+and the test file is unchanged on master. A product race is not ruled
+out. Print the whole reply in that assertion, repeat under load until it
+recurs, then decide whether the fault is in the test or in provisioning.

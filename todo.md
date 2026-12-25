@@ -96,3 +96,7 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-25 Stop the C SDK portal handoff test's scripted server dying on a closed stream in the early-descriptor case, so the full check no longer fails at random. +candidate @development id:t414 order:414 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t414)
 
 2026-12-25 Drop a role transport's admitted verdict on a version reset, as the 9P profile requires, so nothing can consult it before a fresh attach. +candidate +security @development id:t415 order:415 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t415)
+
+2026-12-25 Schedule a repaint after an output rollback, so Session knows what is on screen and clicks reach their windows again. +candidate @development id:t416 order:416 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t416)
+
+2026-12-25 Find why a supervised issue request can return a valid reply without a grant when a child sends two at once. +candidate +security @development id:t417 order:417 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t417)
