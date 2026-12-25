@@ -93,14 +93,15 @@ impl XGeneratedEgress {
     }
 }
 
-/// Answer one density requirement under a fresh ticket.
+/// Answer one density requirement. The ticket is taken under the runtime lock:
+/// the answer may drop a variant, so it must follow every draw that patched it.
 fn service_raster_requirements(
     state: &X11CoreSocketServerState,
     requirements: &sophia_protocol::SurfaceRasterRequirements,
 ) -> Result<(TransactionId, Result<crate::XSurfaceRasterOutcome, crate::XAuthorityRuntimeError>), X11SetupSocketError> {
-    let transaction = state.allocate_transaction()?;
     let mut runtime = state.runtime.lock()
         .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
+    let transaction = state.allocate_transaction()?;
     let response = runtime.apply_surface_raster_requirements(transaction, requirements);
     Ok((transaction, response))
 }
