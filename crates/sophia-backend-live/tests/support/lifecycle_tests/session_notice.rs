@@ -110,3 +110,95 @@ fn no_notice_on_clipped_or_locked_desktop() {
     ));
     target.teardown();
 }
+
+#[test]
+fn loss_is_seen_while_a_forked_child_holds_the_watch() {
+    // A copy of another test's socket would keep it open, so the copying
+    // runs in a process of its own.
+    let module = module_path!().split_once("::").unwrap().1;
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            &format!("{module}::duplicated_watch_child"),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// Fork copies every descriptor, and close-on-exec closes them only at exec.
+/// The duplicate stands in for a child caught between the two.
+#[test]
+#[ignore = "child process of loss_is_seen_while_a_forked_child_holds_the_watch"]
+fn duplicated_watch_child() {
+    use rustix::process::{PidfdFlags, PidfdGetfdFlags, getpid, pidfd_getfd, pidfd_open};
+    use std::io::Write;
+    use std::os::{fd::AsRawFd, unix::net::UnixStream};
+
+    let sockets = || -> BTreeSet<i32> {
+        std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                std::fs::read_link(entry.path())
+                    .is_ok_and(|link| link.to_string_lossy().starts_with("socket:"))
+            })
+            .map(|entry| entry.file_name().to_str().unwrap().parse().unwrap())
+            .collect()
+    };
+    let outputs = outputs().map(|mut output| {
+        output.size = Size {
+            width: 800,
+            height: 480,
+        };
+        output
+    });
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let scene = LiveProductionCpuScene::new(outputs[0].size);
+    let mut target = MirroredTarget::new(&outputs);
+    let notice = LiveSessionNotice::new(vec!["Stop".into()]).unwrap();
+    runtime
+        .set_session_notice_on(Some(notice), &scene, &mut target)
+        .unwrap();
+    for out in outputs {
+        target.install(out.id).unwrap();
+        target.prepare(out.id);
+        target.flip(out.id, 0);
+        target.flip(out.id, 1);
+    }
+    let before = sockets();
+    let receipt = runtime.presented_session_notice_on(&target).unwrap();
+    let mut watch = receipt.watch().unwrap();
+    watch.set_nonblocking(true).unwrap();
+    let opened: Vec<_> = sockets()
+        .difference(&before)
+        .copied()
+        .filter(|fd| *fd != watch.as_raw_fd())
+        .collect();
+    let [owner] = opened[..] else {
+        panic!("expected only the presenter's end, found {opened:?}");
+    };
+    let this = pidfd_open(getpid(), PidfdFlags::empty()).unwrap();
+    let mut held = UnixStream::from(pidfd_getfd(&this, owner, PidfdGetfdFlags::empty()).unwrap());
+    // Prove the copy is the presenter's end, then leave the channel idle.
+    held.write_all(&[7]).unwrap();
+    let mut byte = [0];
+    assert_eq!(watch.read(&mut byte).unwrap(), 1);
+    assert_eq!(byte, [7]);
+    assert_eq!(
+        watch.read(&mut byte).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+
+    runtime
+        .set_session_notice_on(None, &scene, &mut target)
+        .unwrap();
+    let seen = watch.read(&mut byte).map_err(|error| error.kind());
+    drop(held);
+    // Without the copy the loss is always seen.
+    assert_eq!(watch.read(&mut byte).unwrap(), 0);
+    target.teardown();
+    assert_eq!(seen, Ok(0), "display loss hidden by the held copy");
+}
