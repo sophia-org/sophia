@@ -1,5 +1,5 @@
 use crate::{AuthorityTransactionIntake, HeadlessEngine, PreparedSurfaceCommit};
-use sophia_protocol::{CommittedSurfaceState, SurfaceTransaction, TransactionCommit};
+use sophia_protocol::{CommittedSurfaceState, Size, SurfaceTransaction, TransactionCommit};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProductionSessionPhase {
@@ -149,19 +149,26 @@ impl ProductionSessionCoordinator {
     /// Moves a committed surface to its layout place, keeping its content.
     ///
     /// Engine owns placement, so a move needs no client transaction. A place
-    /// of another size is refused: the old rectangle stays whole until the
-    /// client commits pixels for the new one. The caller must not move a
-    /// surface whose prepared commit is outstanding, because that commit
-    /// settles only against the exact state it was prepared from.
+    /// of another size is refused unless the committed pixels already span it:
+    /// the old rectangle stays whole until the client commits pixels for the
+    /// new one, and a client may commit them before its layout does. The
+    /// caller must not move a surface whose prepared commit is outstanding,
+    /// because that commit settles only against the exact state it was
+    /// prepared from.
     pub fn move_committed_surface(
         &mut self,
         surface: sophia_protocol::SurfaceId,
         place: sophia_protocol::Rect,
     ) -> bool {
+        let size = Size {
+            width: place.width,
+            height: place.height,
+        };
         let Some(index) = self.committed_surfaces.iter().position(|state| {
             state.surface == surface
                 && state.geometry != place
-                && (state.geometry.width, state.geometry.height) == (place.width, place.height)
+                && ((state.geometry.width, state.geometry.height) == (size.width, size.height)
+                    || state.content.logical_extent() == size)
         }) else {
             return false;
         };

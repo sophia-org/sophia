@@ -58,6 +58,15 @@ fn submitted_present() -> (PresentScene, TransactionId, LiveProductionNativeFram
 
 fn submit(scene: &mut PresentScene, id: u64) -> (TransactionId, LiveProductionNativeFrameId) {
     let (transaction, candidate) = scene.queue_present(id, Instant::now());
+    let frame = submit_queued(scene, transaction, candidate);
+    (transaction, frame)
+}
+
+fn submit_queued(
+    scene: &mut PresentScene,
+    transaction: TransactionId,
+    candidate: sophia_protocol::SurfaceTransactionKey,
+) -> LiveProductionNativeFrameId {
     let output = scene.output;
     scene
         .runtime
@@ -82,7 +91,7 @@ fn submit(scene: &mut PresentScene, id: u64) -> (TransactionId, LiveProductionNa
         )
         .unwrap();
     assert!(scene.runtime.present_scheduler.has_submitted());
-    (transaction, frame)
+    frame
 }
 
 /// The committed windows, with these moved.
@@ -198,6 +207,39 @@ fn a_rejected_present_does_not_stretch_its_surface_to_a_pending_resize() {
     );
     assert!(!scene.runtime.retained_projection_pending);
     assert!(scene.runtime.in_flight_place.is_none());
+    scene.target.teardown();
+}
+
+/// A client can present its new size before the layout that asked for it
+/// commits. That Present is held at the old rectangle and owes no successor.
+#[test]
+fn a_present_already_at_its_new_size_takes_the_resized_place_when_it_settles() {
+    let mut scene = settled_windows(&[outputs()[0]]);
+    let application = scene.application;
+    let old = rect(0, 0, 20, 16);
+    commit_cpu_surface(
+        &mut scene.runtime,
+        &mut scene.scene,
+        application,
+        77,
+        2,
+        old,
+    );
+    let (transaction, candidate) = scene.queue_present(900, Instant::now());
+    let held = layout(&scene, &[(application, old)]);
+    scene.runtime.apply_presentation_layout(&held, &[]);
+    submit_queued(&mut scene, transaction, candidate);
+
+    let moved = layout(&scene, &[(application, NEWER)]);
+    scene.runtime.apply_presentation_layout(&moved, &[]);
+    assert_eq!(
+        committed(&scene, application),
+        Some((old, 2)),
+        "the prepared baseline stays as it was"
+    );
+    assert!(flip(&mut scene).is_some());
+    assert_eq!(committed(&scene, application), Some((NEWER, 3)));
+    assert!(scene.runtime.retained_projection_pending);
     scene.target.teardown();
 }
 
