@@ -196,3 +196,24 @@ PutImage's retention rule, so an unconditional copy replays exactly and
 anything else is still refused. Red first:
 `a_copy_from_a_pixmap_replays_the_pixels_it_carried` in
 `x11_wire/replay_stacking.rs` fell back before and replays exactly after.
+
+## t392
+
+A presentation receipt for one logical output can arrive before its second
+head shows the candidate. In the mirrored fixture at `7a206be4d`,
+`a_projection_between_sibling_flips_issues_the_receipt_early` observes a
+receipt after only the primary flips. The fixture supplies flips. It does
+not show how often this happens on hardware.
+
+Trace the production retirement and publication paths separately. A primary
+head snapshot can establish what that head shows. It cannot establish that
+the mirror group has finished. Check ordinary components independently of
+the [background omission rule](#t049).
+
+**Exit.** Define when an output-wide receipt is owed. Drive both flip
+orders, a missing sibling, a head replacement with the same output ID and
+a repaint on an unrelated output. Require the exact grant, candidate and
+resource generations on every current head before claiming presentation
+on all heads. Check removal against newer frames on every head. Test that
+supersession and topology changes settle pending work without leaking a
+retirement claim. Keep single-head receipt timing unchanged.

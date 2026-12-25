@@ -308,3 +308,22 @@ reopening the frozen WM layout, but does not itself implement a service or
 authorize its disclosure. Lock remains t034, capture/prompts t046, background
 t049, and external-service access t113. Their owning contracts must be settled
 before advertising an operation; adding an enum/string alone is insufficient.
+
+## t393
+
+A press on a shell target belongs to the device that began it. Removing
+that device must cancel its capture even when no button release arrives.
+Exercise the Session route with a different device and with a reused device
+ID. A release alone must never activate the abandoned target. Fresh clicks
+must work on the bar and in an application. Removing an unrelated device
+must preserve the original capture. Keep the application lease rules from
+t390 unchanged. Injected removal covers software only.
+
+## t394
+
+The [launcher guide](../../application-launcher.md) promises wheel
+selection. Route through Session with a presented native launcher. A
+vertical wheel step must select once beside the menu, over its background
+and over a row. Test both directions, partial steps and horizontal input.
+Keep held clicks, revoked content and application-owned input out of this
+path. No wheel event may activate a row or reach the window underneath.
