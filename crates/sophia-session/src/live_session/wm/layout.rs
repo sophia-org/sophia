@@ -141,6 +141,8 @@ struct PersistentLiveLayout {
     /// Windows given up under pressure since the current authority run began.
     /// Nothing they drew in this run may be projected raw.
     pressure_victims_in_run: BTreeSet<SurfaceId>,
+    /// The limit that began this run's withdrawals: resource, bound, depth.
+    pressure_limit_in_run: Option<(sophia_protocol::CapacityResourceId, usize, usize)>,
     admission_pressure_reports: sophia_protocol::CapacityReportLedger,
     /// Surfaces whose `Manage` request the window manager answered by placing
     /// nothing. Keyed by the facts it answered against, so a fact change retires

@@ -9,6 +9,7 @@ impl PersistentLiveLayout {
     fn begin_authority_run(&mut self) {
         self.folded_in_run.clear();
         self.pressure_victims_in_run.clear();
+        self.pressure_limit_in_run = None;
     }
 
     /// Fold a waiting window's previous draw into its next one (t407).
@@ -206,35 +207,29 @@ impl PersistentLiveLayout {
         let Some(victim) = victim else {
             return Some(group);
         };
-        if !after_withdrawal {
-            let (resource, capacity) = if own.is_some() {
-                (
-                    PRE_ADMISSION_SURFACE_GROUPS,
-                    PRE_ADMISSION_SURFACE_GROUP_CAPACITY,
-                )
-            } else {
-                (PRE_ADMISSION_GROUPS, PRE_ADMISSION_GROUP_CAPACITY)
-            };
-            let cause = sophia_protocol::CapacitySaturationCause::DepthExhausted;
-            // Coalesced: sustained pressure must not fill the log as well.
-            if let Some(occurrences) = self.admission_pressure_reports.observe(resource, cause) {
-                print_capacity_saturation(&sophia_protocol::CapacitySaturationReport {
-                    resource,
-                    cause,
-                    disposition:
-                        sophia_protocol::CapacitySaturationDisposition::EndpointEpochClosed,
-                    depth: if own.is_some() {
-                        held(victim)
-                    } else {
-                        self.pre_admission_groups.len()
-                    },
-                    capacity,
-                    // Admissions given up for this limit, this one included.
-                    discarded: usize::try_from(occurrences).unwrap_or(usize::MAX),
-                    waited_msec: 0,
-                });
-            }
-        }
+        // Which limit was met, and how deep it was, before anything leaves.
+        // A window pulled in later in the run by a group it shares with one
+        // already given up is counted against the limit that began it.
+        let (resource, capacity, depth) = if after_withdrawal {
+            self.pressure_limit_in_run.unwrap_or((
+                PRE_ADMISSION_GROUPS,
+                PRE_ADMISSION_GROUP_CAPACITY,
+                0,
+            ))
+        } else if own.is_some() {
+            (
+                PRE_ADMISSION_SURFACE_GROUPS,
+                PRE_ADMISSION_SURFACE_GROUP_CAPACITY,
+                held(victim),
+            )
+        } else {
+            (
+                PRE_ADMISSION_GROUPS,
+                PRE_ADMISSION_GROUP_CAPACITY,
+                self.pre_admission_groups.len(),
+            )
+        };
+        self.pressure_limit_in_run = Some((resource, capacity, depth));
         let mut victims = BTreeSet::from([victim]);
         let mut dropped = touched.contains(&victim);
         // Grow until no remaining group names a window that is leaving.
@@ -274,6 +269,21 @@ impl PersistentLiveLayout {
             self.forget_admission(*surface);
             self.pressure_withdrawals.push((*surface, transaction));
             self.pressure_victims_in_run.insert(*surface);
+            // One count per admission given up, however it came to leave.
+            // Coalesced: sustained pressure must not fill the log as well.
+            let cause = sophia_protocol::CapacitySaturationCause::DepthExhausted;
+            if let Some(withdrawn) = self.admission_pressure_reports.observe(resource, cause) {
+                print_capacity_saturation(&sophia_protocol::CapacitySaturationReport {
+                    resource,
+                    cause,
+                    disposition:
+                        sophia_protocol::CapacitySaturationDisposition::EndpointEpochClosed,
+                    depth,
+                    capacity,
+                    discarded: usize::try_from(withdrawn).unwrap_or(usize::MAX),
+                    waited_msec: 0,
+                });
+            }
         }
         if let Some(pending) = self.pending.as_mut() {
             // The pending layout must neither wait on these windows nor
