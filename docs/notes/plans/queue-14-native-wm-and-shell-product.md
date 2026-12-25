@@ -136,6 +136,17 @@ target. Lom's `workspaces` module is the first consumer. Scrolling
 over it switches workspaces on the corresponding output. Drag inside
 shell content remains outside this change.
 
+**Progress, 2026-12-24.** Revision 10 bar bit 21 is
+reserved in `protocol/sophia-shell-allocations.md`.
+On separate branches, Bean checked the discovery prototype at
+`bdefb4642` with the original refusal cases and the wheel owner
+at `b273f2530` across a lock. The signed record is
+`lock-acceptance.EkJVMgle`, manifest prefix `92bcbaee03ef`.
+Delivery still needs a negotiated mapping from the WM. A display slot
+alone does not say which workspace comes next. Require the operator's
+opt-in and reject a step whose presentation or permission has expired.
+No wheel extension is active in the desktop.
+
 **Source review at `ac174e802`.**
 
 | Original part | State | Evidence |
@@ -242,6 +253,14 @@ Each granted bar can show the application class (default), the full
 window title or neither, separately for each output's focus. A component
 setting cannot widen the broker's disclosure ceiling. Without a grant
 the bar gets no label.
+
+**Progress, 2026-12-24.** The reservations in `protocol/sophia-shell-allocations.md`
+are bit 22 and object kind 8 for a revision 10 bar. The first planned
+delivery covers class only. Withhold publication and clears from lock
+start through applied unlock. A previously opened file keeps its pinned
+bytes. Before enabling this, show how an unlocked clear reaches a stalled
+reader without consuming room reserved for control replies. Titles
+remain separate work under the disclosure ceiling.
 
 **Source review at `ac174e802`.**
 
@@ -544,6 +563,25 @@ restored both failures. See `bar-guard.1m7t4uH3`, manifest
 prefix `57bc85ab9c5d`. Requests taken after unlock need their own
 checks before integration.
 
+**Closed 2026-12-24.** The [activation contract](../../sophia-shell-files.md)
+and the two SDK snapshots now define the interval and the direct
+event ID rule. At `37fd98382` all 16 focused cases, the Session and
+Runtime suites and the shell file oracle passed. Six changes that
+removed individual checks each failed a test. See
+`bar-interval.X6SI7UCQ`, manifest prefix `0423e71cba26`.
+
+The full workspace check passed on the combined source and both SDK
+snapshots at `ffa0544af`. See `bar-integration.fIdmNZys`, manifest
+prefix `4c62be498970`. An additional test at `a7f705feb` checked
+ordinary input across a lock and unlock between passes. It exercised
+both acknowledgement orders, a missing acknowledgement, replay and
+a fresh click. Removing revocation let a stale action reach the WM
+queue. All 11 lock tests passed with revocation in place. The signed
+Bean record is `lock-acceptance.EkJVMgle`, manifest prefix
+`92bcbaee03ef`. These tests exercise the service and simulated
+presentation. They do not establish client send time or physical
+lock coverage.
+
 ## t403
 
 A committed input region can change where a window accepts a pointer
@@ -579,3 +617,19 @@ window ID and withdrawal of the surface.
 Verify the new hit region and retained pixels for CPU and GPU windows.
 Keep a bounding shape distinct from an input shape and preserve the
 current behaviour for unchanged regions.
+
+## t405
+
+Check when the [shell journal](../../sophia-shell-files.md) can
+publish a control response that already has credit. Trace the queued
+response, its journal entry and the reader's acknowledgement separately.
+A queued output snapshot may hold later responses behind it. Entries
+already published can still occupy space until the reader catches up.
+The focused-label proposal must account for both before reserving a
+clear.
+
+**Exit.** Exercise a blocked output snapshot and journal occupancy in
+the default build. Check image holds, ordering, recovery on acknowledgement
+and the existing stall deadline. Reconcile the contract with observed
+admission and publication, including how actions and allocation
+invalidation are counted. Do not infer loss from a delayed reply.
