@@ -223,7 +223,7 @@ pub(in crate::shell_transport) enum Inbound {
     /// through `take_catalog_candidate_part`.
     CatalogCandidate(Box<ShellFileCatalogCandidate>),
     CatalogActivate(TransactionId, Box<CatalogActivation>),
-    IndicatorActivate(TransactionId, Box<ShellIndicatorActivation>),
+    IndicatorActivate(TransactionId, Box<ShellIndicatorActivation>, Option<u64>),
     /// Native whole descriptor-family candidate or acknowledgement. File
     /// custody does not decide presentation, work area or activation.
     Descriptor(Box<ShellFileDescriptorRecord>),
@@ -293,6 +293,8 @@ pub(in crate::shell_transport) struct ShellFiles {
     outputs: ObjectSlot,
     catalog: ObjectSlot,
     indicators: ObjectSlot,
+    /// The lock epoch whose activation interval is open; each accepted activation copies it.
+    pub(in crate::shell_transport) indicator_interval: Option<u64>,
     descriptors: ObjectSlot,
     tabs: ObjectSlot,
     shortcuts: ObjectSlot,
@@ -387,6 +389,7 @@ impl ShellFiles {
             outputs: ObjectSlot::default(),
             catalog: ObjectSlot::default(),
             indicators: ObjectSlot::default(),
+            indicator_interval: None,
             descriptors: ObjectSlot::default(),
             tabs: ObjectSlot::default(),
             shortcuts: ObjectSlot::default(),

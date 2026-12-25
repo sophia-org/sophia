@@ -137,13 +137,18 @@ impl PanelComponentService {
         transport: &mut ShellTransportConnection<'_>,
         publication: Option<&PolicyIndicatorPublication>,
         active_output: Option<OutputId>,
+        lock: &crate::session_lock::SessionLockState,
     ) -> ServiceResult<()> {
         self.validate(transport)?;
         let next = &mut self.next_transaction;
-        self.indicators
-            .service_publication(transport, publication, active_output, &mut || {
-                take_shell_transaction(next)
-            })
+        self.indicators.service_publication(
+            transport,
+            publication,
+            active_output,
+            self.content.input_requested(),
+            lock,
+            &mut || take_shell_transaction(next),
+        )
     }
 
     pub fn issue_activation(
@@ -182,7 +187,7 @@ impl PanelComponentService {
     pub(in crate::live_session) fn service_indicator_activation(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,
-        locked: bool,
+        lock: &crate::session_lock::SessionLockState,
         admit: impl FnOnce(
             sophia_protocol::WmActionId,
             OutputId,
@@ -191,7 +196,7 @@ impl PanelComponentService {
         self.validate(transport)
             .map_err(|error| super::indicators::IndicatorServiceError::Poll(error.into()))?;
         self.content
-            .service_indicator_request(transport, &mut self.indicators, locked, admit)
+            .service_indicator_request(transport, &mut self.indicators, lock, admit)
     }
 
     pub fn work_area_bands(&self) -> Vec<sophia_engine::ShellReservationBand> {

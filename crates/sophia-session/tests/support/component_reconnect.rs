@@ -370,8 +370,13 @@ impl Harness {
                 let ShellComponentService::Bar(bar) = service else {
                     panic!("panel")
                 };
-                bar.service_indicators(transport, Some(&publication), Some(output().id))
-                    .unwrap();
+                bar.service_indicators(
+                    transport,
+                    Some(&publication),
+                    Some(output().id),
+                    &self.lock,
+                )
+                .unwrap();
                 transport.poll_io().unwrap();
             })
             .unwrap();
@@ -477,7 +482,7 @@ impl Harness {
             &crate::live_session::wm_output_bounds(outputs),
             &mut self.wm,
             presentation,
-            self.lock.cover_epoch().is_some(),
+            &self.lock,
             &mut self.launches,
             &mut Vec::new(),
             &self.config,
@@ -514,7 +519,7 @@ impl Harness {
             &crate::live_session::wm_output_bounds(outputs),
             &mut self.wm,
             presentation,
-            self.lock.cover_epoch().is_some(),
+            &self.lock,
             &mut self.launches,
             &mut Vec::new(),
             &self.config,

@@ -228,13 +228,14 @@ impl ShellFiles {
         }
     }
 
-    /// The first queued indicator activation, left queued.
+    /// The first queued indicator activation and the interval its submission
+    /// was accepted in, left queued.
     pub(in crate::shell_transport) fn peek_indicator_activate(
         &self,
-    ) -> Option<(TransactionId, ShellIndicatorActivation)> {
+    ) -> Option<(TransactionId, ShellIndicatorActivation, Option<u64>)> {
         self.inbound.iter().find_map(|item| match item {
-            Inbound::IndicatorActivate(transaction, activation) => {
-                Some((*transaction, **activation))
+            Inbound::IndicatorActivate(transaction, activation, interval) => {
+                Some((*transaction, **activation, *interval))
             }
             _ => None,
         })
@@ -249,7 +250,7 @@ impl ShellFiles {
             .iter()
             .position(|item| matches!(item, Inbound::IndicatorActivate(..)))?;
         match self.inbound.remove(at) {
-            Some(Inbound::IndicatorActivate(transaction, activation)) => {
+            Some(Inbound::IndicatorActivate(transaction, activation, _)) => {
                 Some((transaction, *activation))
             }
             _ => None,

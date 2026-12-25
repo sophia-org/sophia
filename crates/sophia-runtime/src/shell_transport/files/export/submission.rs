@@ -124,7 +124,11 @@ impl ShellFiles {
                 }
                 let value =
                     decode_shell_file_indicator_activate(bytes).map_err(|_| Errno::EINVAL)?;
-                Inbound::IndicatorActivate(value.transaction, Box::new(value.activation))
+                Inbound::IndicatorActivate(
+                    value.transaction,
+                    Box::new(value.activation),
+                    self.indicator_interval,
+                )
             }
             ShellFileKind::ImageBegin => return self.decode_image_begin(bytes),
             _ => return Err(Errno::EINVAL),

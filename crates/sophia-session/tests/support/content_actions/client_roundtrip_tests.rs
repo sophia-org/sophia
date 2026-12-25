@@ -251,11 +251,19 @@ fn content_peer_without_optional_indicators_survives_indicator_service() {
     assert!(!connection.supports_indicator_activation());
     assert!(
         indicators
-            .poll_request(&mut connection, true, false)
+            .poll_request(&mut connection, true, &Default::default())
             .unwrap()
             .is_none()
     );
     assert_eq!(connection.content_grant(), Some(h.limits.grant));
+}
+
+fn lock_state(locked: bool) -> crate::session_lock::SessionLockState {
+    let mut lock = crate::session_lock::SessionLockState::new();
+    if locked {
+        lock.lock().unwrap();
+    }
+    lock
 }
 
 fn ack(action: &ContentAction) -> ContentActionAck {
@@ -477,7 +485,7 @@ fn real_client_roundtrip_keeps_receipt_and_activation_independent() {
                 &mut h.transport.connection(),
                 &mut indicators,
                 true,
-                false,
+                &Default::default(),
                 1,
                 |action, output| {
                     let result = LiveIndicatorAdmission {
@@ -801,7 +809,7 @@ fn owner_decision_finishes_refusals_without_replaying_wm_admission() {
                 &mut h.transport.connection(),
                 &mut indicators,
                 true,
-                locked,
+                &lock_state(locked),
                 1,
                 |_, _| {
                     invoked += 1;
@@ -834,6 +842,8 @@ fn direct_mode_keeps_snapshot_and_event_high_water_checks() {
     use crate::shell_indicator_projection::indicator_snapshot;
     let mut h = Harness::new();
     let mut indicators = LiveIndicatorState::default();
+    // As the first set committed on a session that has never locked does.
+    h.transport.open_indicator_interval(0);
     let mut calls = 0;
     use ShellIndicatorActivationStatus::{Accepted, Stale, Unknown};
     // An unlocked refusal leaves its event usable; a lock refusal spends it,
@@ -891,7 +901,7 @@ fn direct_mode_keeps_snapshot_and_event_high_water_checks() {
                     &mut h.transport.connection(),
                     &mut indicators,
                     false,
-                    locked,
+                    &lock_state(locked),
                     1,
                     |_, _| {
                         calls += 1;
@@ -914,7 +924,7 @@ fn direct_mode_keeps_snapshot_and_event_high_water_checks() {
                     &mut h.transport.connection(),
                     &mut indicators,
                     false,
-                    locked,
+                    &lock_state(locked),
                     1,
                     |_, _| panic!("empty intake must not replay admission"),
                 )

@@ -1,6 +1,6 @@
 use super::*;
 use crate::live_session::{LiveIndicatorAdmission, LiveOutputTopologyPhase};
-use crate::session_lock::SessionLockState;
+use crate::session_lock::{SessionLockState, SessionUnlockVerdict};
 
 pub(super) fn lock_cover() -> sophia_engine::SessionLockCover {
     sophia_engine::SessionLockCover::fill(
@@ -189,7 +189,7 @@ fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
                     .flat_map(|p| p.content.iter());
                 bar.service_actions_from(t, presented).unwrap();
                 assert!(
-                    bar.service_indicator_activation(t, false, |action, output| {
+                    bar.service_indicator_activation(t, &h.lock, |action, output| {
                         LiveIndicatorAdmission {
                             policy_connection_epoch: 1,
                             publication: &publication,
@@ -322,8 +322,7 @@ fn locked_session_refuses_a_direct_bar_activation() {
 }
 
 /// The older single shell on the same direct path. Its owner-loop block is
-/// inline, so this repeats that block's publication and activation calls. The
-/// only lock fact that reaches this shell today is the revocation at lock start.
+/// inline, so this repeats that block's publication and activation calls.
 #[test]
 fn locked_session_refuses_a_direct_activation_from_the_older_shell() {
     use ShellIndicatorActivationStatus::{Accepted, Stale};
@@ -331,12 +330,12 @@ fn locked_session_refuses_a_direct_activation_from_the_older_shell() {
     let (mut shell, mut peer) = connect_legacy(false);
     let publication = wm.indicator_publication();
     let active = wm.active_output();
+    let mut lock = SessionLockState::new();
     shell
-        .service_indicators(publication.as_ref(), active)
+        .service_indicators(publication.as_ref(), active, &lock)
         .unwrap();
     let shown = wire::indicators(&mut shell.transport.connection(), &mut peer);
 
-    let mut lock = SessionLockState::new();
     for (event_id, locked, expected) in [(1, false, Accepted), (2, true, Stale)] {
         if locked {
             lock.lock().unwrap();
@@ -349,11 +348,11 @@ fn locked_session_refuses_a_direct_activation_from_the_older_shell() {
             .unwrap();
         wire::flush(&mut shell.transport.connection(), &mut peer, admission);
         shell
-            .service_indicators(publication.as_ref(), active)
+            .service_indicators(publication.as_ref(), active, &lock)
             .unwrap();
         assert!(
             shell
-                .service_indicator_activation(lock.cover_epoch().is_some(), |action, output| {
+                .service_indicator_activation(&lock, |action, output| {
                     wm.enqueue_indicator_action(action, output)
                 })
                 .unwrap()
@@ -370,4 +369,277 @@ fn locked_session_refuses_a_direct_activation_from_the_older_shell() {
             (tx, event_id, expected)
         );
     }
+}
+
+fn unlock(lock: &mut SessionLockState) {
+    let attempt = lock.begin_attempt().unwrap();
+    lock.settle(attempt, SessionUnlockVerdict::Accepted);
+    assert!(lock.observe_unlocked(true));
+}
+
+/// A direct bar over Session's component pass, one step at a time.
+struct DirectBar {
+    h: Harness,
+    key: ComponentConnectionKey,
+    peer: ShellConnection,
+    shown: ShellIndicatorSnapshot,
+}
+
+impl DirectBar {
+    fn new(wm: LiveWmSession) -> Self {
+        let mut h = Harness::inventory(1, None);
+        h.owner.policy = ShellContentAdmissionPolicy::Granted {
+            discrete_input: false,
+        };
+        h.wm = Some(wm);
+        let (key, mut peer) = wire::connect(&mut h.owner, 0);
+        h.service();
+        let shown = h.read_indicators(key, &mut peer);
+        Self {
+            h,
+            key,
+            peer,
+            shown,
+        }
+    }
+
+    /// Session accepts the submission. Nothing is published or admitted.
+    fn submit(&mut self, event_id: u64, generation: u64) {
+        let activation = ShellIndicatorActivation {
+            snapshot_generation: generation,
+            ..direct_activation(&self.shown, event_id)
+        };
+        let peer = &mut self.peer;
+        let admission = peer
+            .enqueue_indicator_activation_tracked(
+                TransactionId::from_raw(80 + event_id),
+                &activation,
+            )
+            .unwrap();
+        self.h
+            .owner
+            .with_service(self.key, |_, t| wire::flush(t, peer, admission))
+            .unwrap();
+    }
+
+    /// One component pass takes the oldest request.
+    fn serve(&mut self, event_id: u64, expected: ShellIndicatorActivationStatus) {
+        let presentation = ComponentPresentation::for_turn(
+            true,
+            LiveOutputTopologyPhase::Stable,
+            self.h.lock.cover_epoch().is_some(),
+            false,
+        );
+        self.h.service_in(&[output()], presentation);
+        let queue = &mut self.h.wm.as_mut().unwrap().public.as_mut().unwrap().queue;
+        assert_eq!(
+            queue.drain(..).count(),
+            usize::from(expected == ShellIndicatorActivationStatus::Accepted),
+            "WM causes queued for event {event_id}"
+        );
+        let peer = &mut self.peer;
+        let (_, outcome) = self
+            .h
+            .owner
+            .with_service(self.key, |_, t| wire::activation_outcome(t, peer))
+            .unwrap();
+        assert_eq!(
+            (outcome.event_id, outcome.status, outcome.reason),
+            (event_id, expected, 0)
+        );
+    }
+
+    /// The set that opens an interval is the same set under the next number.
+    fn read_opening_set(&mut self) -> u64 {
+        let opening = self.h.read_indicators(self.key, &mut self.peer);
+        self.shown.generation += 1;
+        assert_eq!(opening, self.shown);
+        opening.generation
+    }
+
+    fn lock(&mut self) {
+        self.h.lock.lock().unwrap();
+        self.h.owner.revoke_pending_actions().unwrap();
+    }
+}
+
+/// Naming the number that the opening set will have does not help: the request
+/// was accepted before that set was committed.
+#[test]
+fn direct_request_accepted_during_a_lock_stays_refused_and_a_fresh_press_works() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    let (_root, wm) = wm_with_indicator();
+    let mut bar = DirectBar::new(wm);
+    let first = bar.shown.generation;
+    bar.submit(1, first);
+    bar.serve(1, Accepted);
+
+    bar.lock();
+    bar.submit(2, first + 1);
+    unlock(&mut bar.h.lock);
+    bar.serve(2, Stale);
+    let second = bar.read_opening_set();
+    // The refused event stays spent. A higher one works at once.
+    bar.submit(2, second);
+    bar.serve(2, Stale);
+    bar.submit(3, second);
+    bar.serve(3, Accepted);
+}
+
+#[test]
+fn direct_request_accepted_between_unlock_and_the_opening_set_is_refused() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    let (_root, wm) = wm_with_indicator();
+    let mut bar = DirectBar::new(wm);
+    bar.lock();
+    unlock(&mut bar.h.lock);
+    bar.submit(1, bar.shown.generation + 1);
+    bar.serve(1, Stale);
+    let opened = bar.read_opening_set();
+    bar.submit(2, opened);
+    bar.serve(2, Accepted);
+}
+
+#[test]
+fn direct_requests_queued_across_an_unseen_lock_are_all_refused() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    let (_root, wm) = wm_with_indicator();
+    let mut bar = DirectBar::new(wm);
+    let open = bar.shown.generation;
+    bar.submit(1, open);
+    bar.submit(2, open + 1);
+    // No pass sees this lock.
+    bar.lock();
+    unlock(&mut bar.h.lock);
+    bar.serve(1, Stale);
+    bar.serve(2, Stale);
+    let opened = bar.read_opening_set();
+    bar.submit(3, opened);
+    bar.serve(3, Accepted);
+}
+
+/// The older shell again, where publication and activation can be stepped
+/// separately, as they are when a full journal defers the opening set.
+#[test]
+fn deferred_opening_set_keeps_the_interval_closed_and_spends_no_number() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    let (_root, mut wm) = wm_with_indicator();
+    let (mut shell, mut peer) = connect_legacy(false);
+    let publication = wm.indicator_publication().unwrap();
+    let active = wm.active_output();
+    let mut lock = SessionLockState::new();
+    shell
+        .service_indicators(Some(&publication), active, &lock)
+        .unwrap();
+    let mut shown = wire::indicators(&mut shell.transport.connection(), &mut peer);
+    let mut press = |shell: &mut LiveMetadataShell,
+                     peer: &mut ShellConnection,
+                     lock: &SessionLockState,
+                     shown: &ShellIndicatorSnapshot,
+                     event_id: u64,
+                     expected: ShellIndicatorActivationStatus| {
+        let admission = peer
+            .enqueue_indicator_activation_tracked(
+                TransactionId::from_raw(80 + event_id),
+                &direct_activation(shown, event_id),
+            )
+            .unwrap();
+        wire::flush(&mut shell.transport.connection(), peer, admission);
+        assert!(
+            shell
+                .service_indicator_activation(lock, |action, output| {
+                    wm.enqueue_indicator_action(action, output)
+                })
+                .unwrap()
+        );
+        assert_eq!(
+            wm.public.as_mut().unwrap().queue.drain(..).count(),
+            usize::from(expected == Accepted),
+            "WM causes queued for event {event_id}"
+        );
+        let (_, outcome) = wire::activation_outcome(&mut shell.transport.connection(), peer);
+        assert_eq!((outcome.event_id, outcome.status), (event_id, expected));
+    };
+
+    // The opening set is still owed, so stamp and set agree with each other
+    // but not with the latest lock.
+    lock.lock().unwrap();
+    unlock(&mut lock);
+    press(&mut shell, &mut peer, &lock, &shown, 1, Stale);
+
+    // The peer acknowledges nothing here, so the journal fills.
+    let full = (0..400).any(|index| {
+        match shell
+            .transport
+            .connection()
+            .publish_indicators(TransactionId::from_raw(1000 + index), &shown)
+        {
+            Ok(()) => false,
+            Err(ShellTransportError::ActivationQueueSaturated) => true,
+            Err(error) => panic!("publish: {error}"),
+        }
+    });
+    assert!(full, "the journal never filled");
+    for _ in 0..2 {
+        shell
+            .service_indicators(Some(&publication), active, &lock)
+            .unwrap();
+        assert_eq!(shell.transport.indicator_interval(), Some(0));
+    }
+
+    // The peer reads and acknowledges, and a later pass commits the set.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while shell.transport.indicator_interval() != Some(lock.last_lock_epoch()) {
+        assert!(Instant::now() < deadline, "the opening set never committed");
+        while peer.poll_indicators().unwrap().is_some() {}
+        let mut transport = shell.transport.connection();
+        transport.service_owner_turn().unwrap();
+        transport.poll_io().unwrap();
+        shell
+            .service_indicators(Some(&publication), active, &lock)
+            .unwrap();
+        std::thread::yield_now();
+    }
+    let opening = loop {
+        let read = wire::indicators(&mut shell.transport.connection(), &mut peer);
+        if read.generation != shown.generation {
+            break read;
+        }
+    };
+    shown.generation += 1;
+    assert_eq!(opening, shown);
+    press(&mut shell, &mut peer, &lock, &shown, 2, Accepted);
+}
+
+#[test]
+fn direct_generation_is_the_connections_own_checked_count() {
+    let (_root, wm) = wm_with_indicator();
+    let (mut shell, mut peer) = connect_legacy(false);
+    let mut publication = wm.indicator_publication().unwrap();
+    publication.generation = 40;
+    let active = wm.active_output();
+    let mut lock = SessionLockState::new();
+    // A new set, only the active output, then a new policy generation.
+    for (policy, active, expected) in [(40, active, 1), (40, None, 1), (41, None, 2)] {
+        publication.generation = policy;
+        shell
+            .service_indicators(Some(&publication), active, &lock)
+            .unwrap();
+        let read = wire::indicators(&mut shell.transport.connection(), &mut peer);
+        assert_eq!((read.generation, read.active_output), (expected, active));
+    }
+
+    // At the limit nothing is published, reused or opened.
+    let last = shell.indicators.last_published.as_mut().unwrap();
+    last.generation = u64::MAX;
+    let last = last.clone();
+    lock.lock().unwrap();
+    unlock(&mut lock);
+    assert!(
+        shell
+            .service_indicators(Some(&publication), None, &lock)
+            .is_err()
+    );
+    assert_eq!(shell.transport.indicator_interval(), Some(0));
+    assert_eq!(shell.indicators.last_published.as_ref(), Some(&last));
 }
