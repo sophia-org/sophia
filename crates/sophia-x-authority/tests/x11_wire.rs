@@ -57,6 +57,7 @@ include!("x11_wire/win_gravity.rs");
 include!("x11_wire/gravity_notify.rs");
 include!("x11_wire/image_readback.rs");
 include!("x11_wire/density_fidelity.rs");
+include!("x11_wire/variant_ticket_order.rs");
 include!("x11_wire/put_image_replay.rs");
 include!("x11_wire/put_image_pixels.rs");
 include!("x11_wire/graceful_disconnect.rs");

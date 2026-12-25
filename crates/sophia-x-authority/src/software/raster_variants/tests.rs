@@ -51,6 +51,7 @@ fn doubled(store: &mut XAuthorityRasterStore, presentation: XResourceId) -> Surf
                 classes: vec![class],
             },
             32,
+            1,
         )
         .unwrap();
     assert!(matches!(result, XRasterSatisfyOutcome::Satisfied(_)));

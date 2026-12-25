@@ -351,7 +351,7 @@ impl XAuthorityRuntime {
     fn publish_drawing(
         &mut self,
         update: XDrawingUpdate,
-        cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
+        mut cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
     ) -> XAuthorityResponsePacket {
         let transaction_id = update.transaction;
         let window = update.target_window;
@@ -393,6 +393,12 @@ impl XAuthorityRuntime {
             transaction.content = self
                 .raster_store
                 .content_set_with_canonical_damage(window, canonical, damage);
+            // A variant sent whole replaces this draw's patch to it: Session
+            // may hold no base for the patch.
+            let whole = self.raster_store.publish(window, transaction_id.raw());
+            cpu_buffer_updates
+                .retain(|update| whole.iter().all(|sent| sent.handle() != update.handle()));
+            cpu_buffer_updates.extend(whole);
             self.cpu_publications.insert(
                 window,
                 CpuPublication {
@@ -475,7 +481,7 @@ impl XAuthorityRuntime {
         let satisfied =
             match self
                 .raster_store
-                .satisfy(record.id, requirements, canonical.bytes.len())
+                .satisfy(record.id, requirements, canonical.bytes.len(), transaction.raw())
             {
                 Ok(outcome) => outcome,
                 Err(_) => {
