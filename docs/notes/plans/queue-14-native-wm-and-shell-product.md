@@ -453,6 +453,19 @@ connection for a representable overhang. Verify that only the visible
 part receives input and paints on the output. Keep arithmetic overflow
 and invalid output bounds distinct.
 
+**Closed 2026-12-24.** At `0cb6689b9` the full workspace check
+passed, including the two-output routing cases from `6e5454968`.
+With an overhang from output one, its last column delivered to the
+window. The next column either delivered to the neighbour or had no
+target. A physical-route drag crossing that edge requested one release
+and delivered no further events to either window. The signed record is
+`overhang-gate.y7GPmuwS`, manifest prefix `1336b20e8b77`.
+
+The tests use simulated events and inspect the clip passed to the
+renderer. They do not measure pixels, hardware input or the installed
+session. Extreme dimensions, incompatible bounds and XTEST are outside
+this result.
+
 ## t401
 
 Bean reproduced two wrong hits at `187319302`. A synthetic pointer
