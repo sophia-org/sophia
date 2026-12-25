@@ -123,17 +123,31 @@ pub fn solid_color_buffer(color: CompositorRgb8) -> LiveSharedCpuBufferSource {
     }
 }
 
-// A solid repaint starts from zero or an opaque base and applies the same
-// colors at every covered pixel. Merge only rectangles with exactly the
-// same rows and no horizontal gap. Bound the search to the stack buffer.
-pub(super) fn merge_damage_rows<'a>(
+// Return the original damage for general scenes. A solid repaint starts
+// from zero or an opaque base and applies the same colors at every covered
+// pixel. Only merge matching rows with no horizontal gap.
+pub(super) fn damage_clips<'a>(
     rects: &'a [Rect],
     bounds: Rect,
+    elements: &[LiveCpuCompositionElementRef<'_>],
+    cursor_position: Option<Point>,
     out: &'a mut [Rect],
-) -> &'a [Rect] {
-    if rects.len() > out.len() {
-        return rects;
+) -> (&'a [Rect], bool) {
+    if !(2..=out.len()).contains(&rects.len())
+        || cursor_position.is_some()
+        || !elements
+            .iter()
+            .all(|e| matches!(e, LiveCpuCompositionElementRef::Solid { .. }))
+    {
+        return (rects, false);
     }
+    // The first paint can replace the clear only if it covers every
+    // output pixel and writes every channel, including alpha.
+    let opaque_base = matches!(
+        elements.first(),
+        Some(LiveCpuCompositionElementRef::Solid { geometry, opacity: 255, .. })
+            if *geometry == bounds
+    );
     let mut used = 0;
     for &rect in rects {
         let Some(r) = clip_rect(rect, bounds) else {
@@ -153,5 +167,5 @@ pub(super) fn merge_damage_rows<'a>(
             used += 1;
         }
     }
-    &out[..used]
+    (&out[..used], opaque_base)
 }
