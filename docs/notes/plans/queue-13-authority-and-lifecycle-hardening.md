@@ -236,6 +236,27 @@ a connection reset and its parent passed. The signed log is in
 `~/.local/state/t331/t031-older-gate.A9kNSjun` on Crunch, manifest
 prefix `06c178b5ffc6`.
 
+### Running owner on a virtual connector change on 2026-12-24
+
+Bean built the release binaries from `b61df350d`. One private guest on
+Crunch ran Session, a protected generic WM and a 400 × 300 X client.
+The WM fixture selected the last output on each cycle. The two virtual
+outputs each measured 1280 × 800. The client saw x=1284 before removal,
+x=4 on the survivor and x=1284 after return, with y=4 throughout.
+The WM explicitly moved it back on return. Session committed both changes
+and re-enabled input after each settled.
+
+The one-return verifier passed with two DRM hotplug events. The placement
+checker rejected six omissions of client coordinates or settlement records.
+Signed evidence on Crunch is in
+`~/.local/state/t331/t031-bean.y5NxYXK7` (manifest prefix `ec4c128a8b1a`).
+The first image had a logging error and was replaced before the only boot.
+
+This covers ordinary placement in the running owner. Still exercise
+hotplug under queue pressure and a WM-initiated rollback with a pending
+reservation and held pointer handoff. Neither physical cables nor a
+particular desktop WM were part of this check.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
