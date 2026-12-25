@@ -546,15 +546,20 @@ impl NativeCompositionTarget for MirroredTarget {
             .then_some(frame)
     }
     fn presented_frame(&self, output: OutputId) -> Option<&OutputFrameDamageSnapshot> {
-        self.heads[self.outputs[&output][0]].frames.presented()
+        self.presented_head_frames(output).into_iter().next()?
     }
     fn presented_head_frames(&self, output: OutputId) -> Vec<Option<&OutputFrameDamageSnapshot>> {
-        self.outputs
+        // As production does: the primary first, then the head table's order.
+        let primary = self.groups.get(&output).map(|group| group.primary_head());
+        let mut heads = self
+            .outputs
             .get(&output)
             .into_iter()
             .flatten()
-            .map(|index| self.heads[*index].frames.presented())
-            .collect()
+            .map(|index| &self.heads[*index])
+            .collect::<Vec<_>>();
+        heads.sort_by_key(|head| Some(head.target.head) != primary);
+        heads.iter().map(|head| head.frames.presented()).collect()
     }
 }
 
