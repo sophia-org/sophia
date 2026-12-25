@@ -87,6 +87,21 @@ pub(super) fn flush(
     }
 }
 
+pub(super) fn activation_outcome(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+) -> (TransactionId, ShellIndicatorActivationOutcome) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        transport.poll_io().unwrap();
+        if let Some(outcome) = peer.poll_indicator_activation_outcome().unwrap() {
+            return outcome;
+        }
+        assert!(Instant::now() < deadline, "indicator outcome missing");
+        std::thread::yield_now();
+    }
+}
+
 pub(super) fn consumed(action: &ContentAction) -> ContentActionAck {
     ContentActionAck {
         grant: action.grant,
@@ -116,20 +131,25 @@ pub(super) fn send(
 
 /// Shell r10 with owned CPU images over an afid-authenticated attach.
 pub(super) fn client(socket: std::path::PathBuf, slot: usize) -> (ShellConnection, ContentLimits) {
-    client_revision(socket, slot, 10, 0)
+    client_revision(socket, slot, 10, 0, true)
 }
 
-/// `extra` capabilities are required beside the role's own.
-fn options(slot: usize, revision: u16, extra: u64) -> ShellClientOptions {
+/// `extra` capabilities are required beside the role's own. A peer without
+/// `input` activates indicators directly, with no issued action.
+fn options(slot: usize, revision: u16, extra: u64, input: bool) -> ShellClientOptions {
     if slot == 3 {
-        assert_eq!((revision, extra), (10, 0));
+        assert_eq!((revision, extra, input), (10, 0, true));
         return ShellClientOptions::edge(Duration::from_secs(3));
     }
     let capabilities = extra
         | SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
         | (1 << 15)
         | if revision == 13 { 1 << 18 } else { 0 }
-        | SOPHIA_SHELL_CAPABILITY_CONTENT_DISCRETE_INPUT
+        | if input {
+            SOPHIA_SHELL_CAPABILITY_CONTENT_DISCRETE_INPUT
+        } else {
+            0
+        }
         | match slot {
             0 => {
                 SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
@@ -160,9 +180,10 @@ fn client_revision(
     slot: usize,
     revision: u16,
     extra: u64,
+    input: bool,
 ) -> (ShellConnection, ContentLimits) {
     let mut peer =
-        sdk_image::authenticated_client(&socket, options(slot, revision, extra)).unwrap();
+        sdk_image::authenticated_client(&socket, options(slot, revision, extra, input)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Some((_, record)) = peer.poll_content().unwrap() {
@@ -213,7 +234,7 @@ fn refused_negotiations_space_only_the_failing_role() {
         assert_ne!(previous, Some(key.grant));
         previous = Some(key.grant);
         let worker = std::thread::spawn(move || {
-            let offer = options(0, 10, SOPHIA_SHELL_CAPABILITY_TAB_GROUPS);
+            let offer = options(0, 10, SOPHIA_SHELL_CAPABILITY_TAB_GROUPS, true);
             assert!(sdk_image::authenticated_client(&socket, offer).is_err());
         });
         let began = Instant::now();
@@ -270,7 +291,13 @@ fn connect_capabilities(
     let (key, socket) = owner
         .processes
         .reconnect_fixture_endpoint(slot, owner.policy);
-    let worker = std::thread::spawn(move || client_revision(socket, slot, revision, extra));
+    let input = matches!(
+        owner.policy,
+        ShellContentAdmissionPolicy::Granted {
+            discrete_input: true
+        }
+    );
+    let worker = std::thread::spawn(move || client_revision(socket, slot, revision, extra, input));
     let deadline = Instant::now() + Duration::from_secs(5);
     let welcome = negotiation(owner, key).unwrap();
     while !worker.is_finished() {

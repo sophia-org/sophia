@@ -1,5 +1,6 @@
 use super::*;
-use crate::live_session::LiveIndicatorAdmission;
+use crate::live_session::{LiveIndicatorAdmission, LiveOutputTopologyPhase};
+use crate::session_lock::SessionLockState;
 
 pub(super) fn lock_cover() -> sophia_engine::SessionLockCover {
     sophia_engine::SessionLockCover::fill(
@@ -204,24 +205,104 @@ fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
                     })
                     .unwrap()
                 );
-                let deadline = Instant::now() + Duration::from_secs(5);
-                loop {
-                    t.poll_io().unwrap();
-                    if let Some((reply, outcome)) =
-                        peer.poll_indicator_activation_outcome().unwrap()
-                    {
-                        assert_eq!(
-                            (reply, outcome.event_id, outcome.status),
-                            (tx, action.event_id, expected)
-                        );
-                        break;
-                    }
-                    assert!(Instant::now() < deadline, "indicator outcome missing");
-                    std::thread::yield_now();
-                }
+                let (reply, outcome) = wire::activation_outcome(t, &mut peer);
+                assert_eq!(
+                    (reply, outcome.event_id, outcome.status),
+                    (tx, action.event_id, expected)
+                );
             })
             .unwrap();
         assert_eq!(queue.len(), usize::from(expected == Accepted));
         assert_eq!(next, 100 + u64::from(expected == Accepted));
+    }
+}
+
+/// A bar without content input activates directly, so no issued action is there
+/// for the lock to revoke. The component pass and WM admission are Session's
+/// own; the lock's cover pixels and the WM process are not run.
+#[test]
+fn locked_session_refuses_a_direct_bar_activation() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    let (_root, mut wm) = LiveWmSession::supplied();
+    let public = wm.public.as_mut().unwrap();
+    public.selected_capabilities |= SOPHIA_WM_CAPABILITY_OUTPUT_ACTIONS;
+    let request = public.reducer.issue_request(vec![output().id]).unwrap();
+    assert_eq!(
+        public.reducer.apply_proposal(&PolicyProjectionProposal {
+            transaction: TransactionId::from_raw(70),
+            connection_epoch: request.connection_epoch,
+            request_id: request.request_id,
+            base_generation: request.scene_generation,
+            active_output: output().id,
+            outputs: vec![PolicyOutputProjection {
+                output: output().id,
+                placements: vec![],
+                focus: None,
+            }],
+            presentation: None,
+            launch_contexts: vec![],
+            output_launch_contexts: vec![],
+            translation_groups: vec![],
+            tab_groups: vec![],
+            indicators: Harness::publication().indicators,
+            output_statuses: vec![],
+        }),
+        PolicyProjectionOutcome::Committed
+    );
+
+    let mut h = Harness::inventory(1, None);
+    h.owner.policy = ShellContentAdmissionPolicy::Granted {
+        discrete_input: false,
+    };
+    h.wm = Some(wm);
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    h.service();
+    let shown = h.read_indicators(key, &mut peer);
+
+    // The unlocked row shows that this same request reaches the WM.
+    let mut lock = SessionLockState::new();
+    for (event_id, locked, expected) in [(1, false, Accepted), (2, true, Stale)] {
+        if locked {
+            lock.lock().unwrap();
+            h.owner.revoke_pending_actions().unwrap();
+        }
+        let tx = TransactionId::from_raw(80 + event_id);
+        let activation = ShellIndicatorActivation {
+            connection_epoch: shown.connection_epoch,
+            snapshot_generation: shown.generation,
+            output: shown.indicators[0].output,
+            indicator: shown.indicators[0].indicator,
+            action: shown.indicators[0].action,
+            event_id,
+        };
+        let admission = peer
+            .enqueue_indicator_activation_tracked(tx, &activation)
+            .unwrap();
+        h.owner
+            .with_service(key, |_, t| wire::flush(t, &mut peer, admission))
+            .unwrap();
+        h.service_in(
+            &[output()],
+            ComponentPresentation::for_turn(
+                true,
+                LiveOutputTopologyPhase::Stable,
+                lock.cover_epoch().is_some(),
+                false,
+            ),
+        );
+        let queue = &mut h.wm.as_mut().unwrap().public.as_mut().unwrap().queue;
+        assert_eq!(
+            queue.drain(..).count(),
+            usize::from(expected == Accepted),
+            "WM causes queued with locked={locked}"
+        );
+        let (reply, outcome) = h
+            .owner
+            .with_service(key, |_, t| wire::activation_outcome(t, &mut peer))
+            .unwrap();
+        assert_eq!(
+            (reply, outcome.event_id, outcome.status),
+            (tx, event_id, expected)
+        );
     }
 }

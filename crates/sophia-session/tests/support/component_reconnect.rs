@@ -6,7 +6,8 @@
 use super::*;
 use crate::live_session::component_service::ComponentPresentation;
 use crate::live_session::{
-    PersistentXtermSessionConfig, SessionLaunchQueue, component_catalog, component_service,
+    LiveWmSession, PersistentXtermSessionConfig, SessionLaunchQueue, component_catalog,
+    component_service,
 };
 use sophia_backend_live::{
     LiveProductionCpuScene, LiveShellContentFrame, LiveShellContentLayer,
@@ -101,6 +102,7 @@ struct Harness {
     catalog: component_catalog::ComponentCatalog,
     launches: SessionLaunchQueue,
     config: PersistentXtermSessionConfig,
+    wm: Option<LiveWmSession>,
     /// Gate 4 C3b: how often `service` ran, the witnessed call's iteration.
     #[cfg(all(
         feature = "experimental-combined-frame-job",
@@ -204,6 +206,7 @@ impl Harness {
                 format!("--desktop-profile={}", profile.display()),
             ])
             .unwrap(),
+            wm: None,
             #[cfg(all(
                 feature = "experimental-combined-frame-job",
                 feature = "experimental-native-frame-transaction",
@@ -375,6 +378,15 @@ impl Harness {
             Some(output().id),
             key.grant.connection_epoch,
         );
+        assert_eq!(self.read_indicators(key, peer), snapshot);
+        self.issue_published(key, peer)
+    }
+
+    fn read_indicators(
+        &mut self,
+        key: ComponentConnectionKey,
+        peer: &mut ShellConnection,
+    ) -> ShellIndicatorSnapshot {
         self.owner
             .with_service(key, |_, transport| {
                 let deadline = Instant::now() + Duration::from_secs(5);
@@ -382,15 +394,13 @@ impl Harness {
                     transport.service_owner_turn().unwrap();
                     transport.poll_io().unwrap();
                     if let Some((_, received)) = peer.poll_indicators().unwrap() {
-                        assert_eq!(received, snapshot);
-                        break;
+                        return received;
                     }
                     assert!(Instant::now() < deadline, "indicator object missing");
                     std::thread::yield_now();
                 }
             })
-            .unwrap();
-        self.issue_published(key, peer)
+            .unwrap()
     }
 
     fn issue_published(
@@ -474,7 +484,7 @@ impl Harness {
             None,
             outputs,
             &crate::live_session::wm_output_bounds(outputs),
-            &mut None,
+            &mut self.wm,
             presentation,
             &mut self.launches,
             &mut Vec::new(),
@@ -510,7 +520,7 @@ impl Harness {
             None,
             outputs,
             &crate::live_session::wm_output_bounds(outputs),
-            &mut None,
+            &mut self.wm,
             presentation,
             &mut self.launches,
             &mut Vec::new(),

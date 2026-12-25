@@ -73,6 +73,15 @@ struct ReloadFixture {
     source: ConfigFixture,
 }
 
+impl LiveWmSession {
+    /// A configured WM owner with no process, for service tests elsewhere in
+    /// Session. Bind the root first: it must be released last.
+    pub(in crate::live_session) fn supplied() -> (impl Sized, Self) {
+        let ReloadFixture { wm, source } = ReloadFixture::new();
+        (source, wm)
+    }
+}
+
 impl ReloadFixture {
     fn new() -> Self {
         Self::from_config_fixture(ConfigFixture::new(&[]))
