@@ -1,14 +1,14 @@
-tree 1c9bab63ab6a6700d239e077af9e5403e030da3d
-parent adca8abce42fc57eb80b19c10f769ee90ab3496b
-author Mason Green <mason@greenm01.net> 1798170761 -0500
-committer Mason Green <mason@greenm01.net> 1798170761 -0500
+tree b3b5fc21d848392c0d47d08332a1332228803857
+parent 58ea089e34a2cb9a84eea6256db87e5b44468f10
+author Mason Green <mason@greenm01.net> 1798172409 -0500
+committer Mason Green <mason@greenm01.net> 1798172409 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3oiRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJi1gD+MaAl59J1PQ6kH1gbPcpW
- txj2oLveWV0iPKbdLY3hzEQA/i8aBktTcaQHTvIvEn56aj3rt0JqOH26xqu+gvga
- 4QEK
- =Sraf
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3u+RsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJWiQEA0mzQF2piIOGNFg1W+sCw
+ o27qEK4dDs7sTAbHs/YeW6YBAILooqKlScaW5PWcR1L7+Th/hKnpWjl1CyQoFzge
+ VyYM
+ =CsnJ
  -----END PGP SIGNATURE-----
 
-Track direct activation intervals across lock (Sophia t402)
+Describe shell journal credit and queue order (Sophia t405)

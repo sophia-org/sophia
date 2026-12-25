@@ -1,5 +1,12 @@
 # Extraction and contract provenance
 
+## Shell journal credit and order, 2026-12-24
+
+Signed Sophia commit `1a8f80e4509981dc0f5eefd3626420bf5c88b370` supplies
+`spec/sophia-shell-files.md`. It describes how journal credit, queue order,
+visibility and acknowledgement work, including ring offers refused at
+admission. The wire format is unchanged. See `spec/SHA256SUMS` for the digest.
+
 ## Indicator activation intervals, 2026-12-24
 
 Signed Sophia commit `2670ab26da1c4387756a127cb4521fac0f9853ed` supplies

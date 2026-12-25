@@ -476,14 +476,34 @@ The rules are the WM journal's: strictly increasing sequences, byte offsets,
 whole records, reads that block at the tail, `EINVAL` past it and `ESTALE`
 below the retention floor. Acknowledgement releases transport retention only.
 
-Shell traffic is denser than WM traffic: frame permits, candidate outcomes and
-resource statuses. A component journal holds at most 256 records. 64 of them
-are the terminal reserve, equal to `max_control_records`
-(enforced in aggregate by `crates/sophia-runtime/src/shell_transport/control_budget.rs`). Only
-records that already hold a counted credit may use the reserve, so every
-promised response always has space. The other 192 hold unsolicited Session
-events (snapshot announcements, allocation invalidation, focus revocation,
-opening, content actions, closed) and unacknowledged history.
+A component journal holds at most 256 records. The terminal reserve is 64
+records, equal to `max_control_records`. An ordinary record such as an
+`Outputs` announcement can enter only if the resulting journal fits within
+192 records and the ordinary byte limit. **All retained records count**
+toward those limits, including unacknowledged control records. Content
+actions and allocation invalidations are control records and may use the
+reserve. Outstanding reservations reduce the room for other control records.
+
+For a queued response, distinguish three steps.
+
+1. **Admission.** Session takes responsibility for the record in its
+   output queue. A control credit covers this obligation. It does not
+   guarantee immediate publication.
+2. **Publication.** Session drains the queue in order. A blocked `Outputs`
+   announcement therefore holds up a credited response behind it. Once
+   the journal takes the response, the queue credit is free again. The
+   journal retains the record even if a frame transaction defers its
+   visibility to readers.
+3. **Acknowledgement.** The component frees the journal place by
+   acknowledging that sequence or a later one. Reading alone frees
+   nothing.
+
+An admitted [ring offer](sophia-owned-ring.md) has reserved places for its
+status and slot release. Its status waits its turn in the output queue,
+and the slot release follows the status. A refusal at admission writes
+both records directly to the journal, in that same order. The component
+can therefore receive a stale refusal before the queued `Outputs`
+announcement for the new generation.
 
 Byte bounds are derived from the largest Session-to-client record of each role
 profile. The file envelope's 32-byte header (as in [WM files](sophia-wm-files.md))
@@ -494,15 +514,18 @@ bound is 256 times that record, rounded up to the next power of two and capped a
 1 MiB. The terminal reserve is 64 times the largest terminal record. Snapshot
 objects are not journal records; their events only name the object.
 
-To bound a stalled reader, `journal_ack_progress_timeout` is 2000 ms. It is a
-separate constant from the 2000 ms peer-write timeout, which the socket layer
-owns; the same value treats a stalled reader like a stalled socket. When Session
-must append an unsolicited record and the non-reserve part of the journal is
-full, it waits for acknowledgement progress. If no acknowledgement advances
-within the deadline, that component alone is closed and revoked, as saturation
-does today. A reader that keeps acknowledging is never closed by this rule.
-Credited records never wait. There is no fake acknowledgement, overwrite,
-invented outcome or dropped owed record.
+The journal progress timeout (`journal_ack_progress_timeout`) is 2000 ms,
+independent of the socket's peer-write timeout. Session checks it after
+servicing input if the output queue is still blocked. The clock starts
+when the journal is created and restarts only when an acknowledgement
+advances. Neither a read nor a repeated acknowledgement restarts it.
+A visit that serves no input does not judge the deadline.
+
+An idle queue alone cannot trigger this timeout. Idle time still counts,
+so the first blocked check can reach the deadline immediately. At 2000 ms
+or more without progress, Session closes and revokes the affected
+component. Session does not acknowledge on the reader's behalf, overwrite
+records or invent outcomes to make room.
 
 ### Status
 

@@ -1,14 +1,14 @@
-tree d084f9ff7e74797164b5747e5b5e51533d0f73be
-parent 0ce06a26784d81dac27656520f894c782fe4e3c5
-author Mason Green <mason@greenm01.net> 1798170761 -0500
-committer Mason Green <mason@greenm01.net> 1798170761 -0500
+tree abc033c49a5adf8ad8a5f2bdceb63f2afaffd779
+parent 5ce2abc9c2eda73f464faef18d70f44675aa3feb
+author Mason Green <mason@greenm01.net> 1798172409 -0500
+committer Mason Green <mason@greenm01.net> 1798172409 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3oiRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGIn7QEAyO6iMaMAVCxvsUURh52J
- JIB/GOGXyQgEsUiTVfNuYTMBAMHOBkSOFiaMgUV89NMjZm5GtRXDG2PQtSTT9peG
- gggI
- =3Ui7
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3u+RsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJfowEAkvG0q8O6XK/ZaZAZBDoB
+ vi9lpGJeNAatzR3rdilzkmEA/1wRrjjGRZrzyGY/MocrOiASa5Ecnow1VM9DJ4uq
+ BMMD
+ =ipp/
  -----END PGP SIGNATURE-----
 
-Track direct activation intervals across lock (Sophia t402)
+Describe shell journal credit and queue order (Sophia t405)
