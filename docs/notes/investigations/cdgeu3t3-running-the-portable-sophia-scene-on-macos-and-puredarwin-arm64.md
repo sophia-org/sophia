@@ -9,11 +9,18 @@ tags: [investigation]
 
 ## Current resumption
 
-The native half-hour CPU measurement is complete on the M4 Pro. The guest
-framebuffer and virtual input checks below cover the macOS-built ARM64 scene
-on PureDarwin. Before admitting an untrusted client, agree on t378/t379 file
-ownership and the candidate revision with the Linux lead, then establish peer
-lifetime, descriptor custody and buffer immutability on Darwin.
+Keep untrusted client admission on hold on macOS and PureDarwin. The
+[Darwin probes](#darwin-side-channels-25-december-2026) at `df9a69701`
+observed child identity and exit on both hosts. Session launch binding,
+descriptor custody and a suitable image source remain open. The trusted
+CPU scene passed the [half-hour run](#native-half-hour-timing-25-december-2026)
+and two headless guest replays.
+
+Before proposing a Darwin client adapter, establish how Session can
+independently verify the connector against its live launch at each offer.
+Coordinate any shared transport work with the Linux owner. The Redox
+portion of [t378](xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378)
+requires its own evidence.
 
 ## Question
 
@@ -62,13 +69,111 @@ files. Mini generated `SHA256SUMS` after completion and verified all four
 entries with `shasum -a 256 -c SHA256SUMS`. The manifest's SHA-256 is
 `88593ea733d99459b8a809fafb8da63f94d65da87c9aea05bf8700305567dfeb`.
 
+## Darwin side channels, 25 December 2026
+
+### Reproduce the headless checks
+
+Run these commands from the checkout on an ARM64 Mac with the dependencies
+listed above. Each guest run builds the probe once, runs it on macOS and
+checks the injected file against those same bytes before booting the VM.
+
+```sh
+tools/darwin/run check-headless
+tools/darwin/run probe
+tools/darwin/run guest
+```
+
+The first command runs the selected Rust tests and Clippy. The second emits
+one JSON object on stdout. The last emits a JSON object per host alongside
+the scene and readback results. Match the objects by `probe_sha256`.
+Exit zero means the experiment completed. The `decision` field concerns
+untrusted clients. It stays at `hold` because this fixture cannot establish
+a Session launch binding. In the observations, 1 means the named event
+occurred and 0 means it did not. Error numbers appear in `*_errno` fields.
+
+### Decisions by host
+
+| Host | Launch identity | Stream descriptor channel | CPU image sources |
+| --- | --- | --- | --- |
+| macOS 27.2.1, Darwin 27.2.0 arm64 | Hold | Hold | Hold for ISB and owned rings |
+| PureDarwin 2026.12.1, Darwin 25.5.0 ARM64_VIRT | Hold | Hold | Hold for ISB and owned rings |
+
+Both kernels gave the observations below. The earlier same-process socket
+check in `pd/peer-2` established only that a PID could be queried.
+
+**Peer lifetime.** A child connected to a private Unix listener after fork.
+The parent matched the connecting PID to the child and checked its effective
+user and group. The socket audit token matched the child's own task token.
+The parent registered `EVFILT_PROC` for its known child before releasing it
+to send the fixtures. It observed both socket EOF and `NOTE_EXIT`, then
+reaped the child. The PID query after exit no longer matched.
+
+The token comparison relies on a cooperative child for its reference.
+A supervised launch still needs an independent binding between the live
+assignee, the connector and the authenticated 9P epoch. Recheck that binding
+at each admission. A PID lookup or a peer-supplied token alone cannot grant
+access.
+
+**Descriptor custody.** `SOCK_SEQPACKET` returned errno 43. On a stream,
+two queued, fragmented records each delivered the expected pipe. The
+receiver rejected missing, extra and late rights and EOF in mid-record.
+After each refusal, a nonblocking read of the witness pipe returned EOF.
+With truncated ancillary data, the receiver saw `MSG_CTRUNC` and rejected the
+record. The immediate pipe read after teardown returned `EAGAIN`, leaving
+release of the final writer unconfirmed. The test runs this case last.
+The two valid source descriptors arrived with `FD_CLOEXEC` clear.
+
+Keep stream transport disabled. A future proposal must bind rights to a
+specific record, handle partial writes without resending rights, bound reads
+and ancillary storage, and refuse ambiguous records, truncation and early
+EOF. It must establish complete cleanup and close-on-exec before any
+inheritance. These two-byte fixtures cover a subset of those requirements.
+Changing a public transport needs agreement on the contract and both SDKs.
+
+**Source policy.** The producer retained a writable mapping and sent a
+separately opened read-only handle. The reader duplicated the descriptor
+and tried to write, resize, map shared writable pages and upgrade a read-only
+mapping. All four operations failed for both the unlinked temporary file and
+the POSIX shared-memory object. The reader observed a subsequent producer
+write in both cases. Reject both as immutable shared buffers.
+
+After unmapping, the producer could grow and shrink the file. The POSIX
+object refused both operations, but its descriptor failed the regular-file
+requirement for an owned ring. Neither source qualifies under the current
+contract. The POSIX result warrants a separate review of fixed-size source
+semantics before any proposed contract change. Keep images off the 9P stream.
+
+### Evidence and repeatability
+
+Mini tested `df9a69701a4bed2be564f3a30ffc1f4bc33252fc` in a fresh Cargo
+slot. The headless run passed 438 selected tests and both Clippy commands.
+The standalone native probe and two guest runs used the same ARM64 executable
+with SHA-256 `90972064d21cc62bc317fad11e3ca13366247f914c26f0baac027df98e014341`.
+The reports repeated exactly per host. Both guest runs matched the reset
+and stepped RGB images, including the guest USB Space input. The rebuilt
+scene matched the half-hour executable hash above.
+
+An earlier development run failed the first RGB comparison while the long
+probe report preceded display readback. The launcher now emits that report
+after both comparisons. The cause of the initial mismatch remains uncertain.
+
+On Mini, `~/.local/state/sophia-mini/t378-20261225.KYCj0b/verified/` holds
+the logs, host reports, revision and scene hashes. Run
+`shasum -a 256 -c SHA256SUMS` there to verify all nine files. The manifest
+has SHA-256 `f0f347c48f4a792735f76409b57a99dec93f9cb01d681eb68f2c6db624e5203e`.
+
 ## Validation and remaining work
 
-Crunch owns the Linux gate at the timed revision. Its earlier targeted
-checks are under `~/.local/state/t331/t018-87cca80a5` on Crunch.
+Crunch reported a successful Linux `cargo xtask check` at `546913619`
+with 901 passing test suites. The completed rerun is under
+`~/.local/state/t331/crunch-reboot-20261225/gate-rerun` on Crunch.
 Native desktop presentation, GPU timing, client isolation and physical
 device acceptance each require separate evidence.
 
 ## Connections
 
-Review t378 and t379 before expanding the client boundary. The local socket probe returned errno 43 for SOCK_SEQPACKET and succeeded at reading the peer PID for a same-process stream. These results leave peer lifetime, descriptor custody and immutable buffers unproved. Keep the shared 9P contract and existing isolation checks intact.
+The [image channel](../../sophia-image-channel.md) defines connection
+custody and immutable backing. The [owned ring](../../sophia-owned-ring.md)
+defines the producer source requirements. The separate
+[native application task](ks8kqzcr-how-puredarwin-applications-would-reach-sophia.md#t379)
+requires an independent client through the production owners.
