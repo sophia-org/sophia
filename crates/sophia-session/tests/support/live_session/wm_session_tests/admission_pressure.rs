@@ -496,6 +496,14 @@ fn a_window_sharing_a_queued_group_leaves_with_the_one_given_up() {
         .unwrap();
     assert!(shared.superseded);
     assert_eq!(shared.present_submissions.len(), 2);
+    // Both admissions are counted, though only one met the limit.
+    assert_eq!(
+        layout.admission_pressure_reports.occurrences(
+            crate::live_session::PRE_ADMISSION_SURFACE_GROUPS,
+            sophia_protocol::CapacitySaturationCause::DepthExhausted,
+        ),
+        2
+    );
 }
 
 #[test]

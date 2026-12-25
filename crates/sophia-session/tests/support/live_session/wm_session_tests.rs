@@ -1358,6 +1358,7 @@ include!("wm_session_tests/direct_map.rs");
 include!("wm_session_tests/geometry.rs");
 include!("wm_session_tests/pre_admission.rs");
 include!("wm_session_tests/admission_pressure.rs");
+include!("wm_session_tests/admission_random.rs");
 include!("wm_session_tests/recovery.rs");
 
 #[path = "../policy_output_ownership.rs"]
