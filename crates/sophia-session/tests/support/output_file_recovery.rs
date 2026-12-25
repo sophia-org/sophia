@@ -260,7 +260,7 @@ fn run_peer(socket: &Path, steps: &Receiver<Step>, seen: &SyncSender<Seen>) {
 
 struct Rig {
     fixture: ReloadFixture,
-    capability: LibdrmNativeOutputCapability,
+    capabilities: Vec<LibdrmNativeOutputCapability>,
     snapshot: OutputAuthoritySnapshot,
     alternate: DisplayModeId,
     socket: PathBuf,
@@ -270,6 +270,11 @@ struct Rig {
 /// published topology on the current mode, the real file service with its
 /// first epoch at EPOCH, and an initially idle supervisor.
 fn rig(label: &str) -> Rig {
+    rig_with_heads(label, &[(11, "DP-1")])
+}
+
+/// The same rig with one mirrored output on every given head.
+fn rig_with_heads(label: &str, heads: &[(u32, &str)]) -> Rig {
     let mut fixture = ReloadFixture::new();
     let public = fixture.wm.public.as_mut().unwrap();
     let output = public.outputs[0];
@@ -281,34 +286,32 @@ fn rig(label: &str) -> Rig {
         )
     };
     let current = size(60_000);
-    let capability = LibdrmNativeOutputCapability::new(
-        output.id,
-        11,
-        "DP-1",
-        [current, size(75_000)],
-        Some(current),
-        current,
-        LibdrmNativeVrrPropertyDiscoveryStatus::Discovered,
-    )
-    .unwrap()
-    .bind_head(sophia_engine::RenderHeadId::from_raw(11))
-    .unwrap();
+    let capabilities = heads
+        .iter()
+        .map(|&(id, connector)| {
+            LibdrmNativeOutputCapability::new(
+                output.id,
+                id,
+                connector,
+                [current, size(75_000)],
+                Some(current),
+                current,
+                LibdrmNativeVrrPropertyDiscoveryStatus::Discovered,
+            )
+            .unwrap()
+            .bind_head(sophia_engine::RenderHeadId::from_raw(u64::from(id)))
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
     let snapshot = project_live_output_authority_snapshot(
-        std::slice::from_ref(&capability),
+        &capabilities,
         &[output],
         TOPOLOGY_EPOCH,
     )
     .unwrap();
-    let head = &snapshot.heads[0];
-    assert_eq!(head.modes.len(), 2, "two supplied modes");
-    let alternate = head
-        .modes
-        .iter()
-        .map(|mode| mode.mode)
-        .find(|mode| Some(*mode) != head.current_mode)
-        .unwrap();
+    let alternate = other_mode(&snapshot.heads[0]);
     public.output_authority = Some(LiveOutputAuthorityOwner::new(EPOCH, snapshot.clone()).unwrap());
-    public.output_capabilities = vec![capability.clone()];
+    public.output_capabilities = capabilities.clone();
     let directory = std::env::temp_dir().join(format!(
         "sophia-output-recovery-{}-{label}",
         std::process::id()
@@ -337,11 +340,20 @@ fn rig(label: &str) -> Rig {
     });
     Rig {
         fixture,
-        capability,
+        capabilities,
         snapshot,
         alternate,
         socket,
     }
+}
+
+fn other_mode(head: &sophia_protocol::OutputHeadDescriptor) -> DisplayModeId {
+    assert_eq!(head.modes.len(), 2, "two supplied modes");
+    head.modes
+        .iter()
+        .map(|mode| mode.mode)
+        .find(|mode| Some(*mode) != head.current_mode)
+        .unwrap()
 }
 
 impl Rig {
@@ -363,21 +375,25 @@ impl Rig {
         Peer::spawn(self.socket.clone())
     }
 
-    /// An apply that changes only the refresh rate of the one head.
+    /// An apply that changes only the refresh rate of each head.
     fn apply(&self) -> OutputTopologyCandidate {
-        let head = &self.snapshot.heads[0];
         let group = &self.snapshot.groups[0];
         OutputTopologyCandidate {
             base_topology_epoch: self.snapshot.topology_epoch,
             intent: OutputTopologyIntent::Apply,
             primary_group_index: 0,
-            heads: vec![OutputHeadTargetProposal {
-                head: head.head,
-                head_generation: head.generation,
-                mode: self.alternate,
-                transform: OutputTransform::Normal,
-                vrr: OutputVrrPolicy::Disabled,
-            }],
+            heads: self
+                .snapshot
+                .heads
+                .iter()
+                .map(|head| OutputHeadTargetProposal {
+                    head: head.head,
+                    head_generation: head.generation,
+                    mode: other_mode(head),
+                    transform: OutputTransform::Normal,
+                    vrr: OutputVrrPolicy::Disabled,
+                })
+                .collect(),
             groups: vec![OutputLogicalGroupProposal {
                 output: group.output,
                 logical: group.logical,
@@ -423,7 +439,7 @@ impl Rig {
     /// Debt is outstanding: nothing may publish and the connection epoch
     /// waits for local settlement.
     fn assert_debt(&mut self, transaction: u64) {
-        let capability = self.capability.clone();
+        let capabilities = self.capabilities.clone();
         let snapshot = self.snapshot.clone();
         let public = self.public();
         assert!(public.output_candidate_active());
@@ -436,7 +452,7 @@ impl Rig {
         assert!(!public.take_output_topology_reload_request());
         assert!(
             public
-                .publish_output_authority_snapshot(snapshot.clone(), vec![capability])
+                .publish_output_authority_snapshot(snapshot.clone(), capabilities)
                 .is_err(),
             "publication must not race cancellation debt"
         );
@@ -764,6 +780,45 @@ fn disconnect_after_apply_settles_only_after_rollback() {
     rig.assert_debt(11);
     rig.public()
         .observe_output_topology_rolled_back(transaction, &heads)
+        .unwrap();
+    rig.assert_preserved();
+    let snapshot = rig.snapshot.clone();
+    rig.replacement(&snapshot, qid).close();
+}
+
+/// C1: Session restores the last applied card first and reports each card on
+/// its own. The first report settles nothing; the last one settles.
+#[test]
+fn rollback_reported_card_by_card_settles_only_after_the_last_card() {
+    let mut rig = rig_with_heads("two-card-rollback", &[(11, "DP-1"), (12, "DP-2")]);
+    let mut first = rig.peer();
+    let (_, _, qid) = first.negotiate();
+    first.propose(11, rig.apply());
+    rig.admitted(11);
+    let heads = rig.dispatch(11);
+    assert_eq!(heads.len(), 2, "one head on each card");
+    rig.apply_heads(11, &heads);
+    first.close();
+    rig.cancellation_requested(11);
+    let transaction = TransactionId::from_raw(11);
+    assert_eq!(
+        rig.cancel_execution(
+            11,
+            Execution::AwaitingFirstPresentation,
+            sophia_backend_live::LiveProductionNativeTopologyPreparationPhase::RollingBack,
+        ),
+        Execution::RollingBack
+    );
+    rig.public()
+        .observe_output_topology_rolled_back(transaction, &heads[1..])
+        .expect("the first of two restored cards is in order");
+    assert_eq!(
+        rig.authority().active_phase(),
+        Some(OutputTopologyTransactionPhase::RollingBack)
+    );
+    rig.assert_debt(11);
+    rig.public()
+        .observe_output_topology_rolled_back(transaction, &heads[..1])
         .unwrap();
     rig.assert_preserved();
     let snapshot = rig.snapshot.clone();

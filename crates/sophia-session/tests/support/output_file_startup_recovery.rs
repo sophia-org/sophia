@@ -40,7 +40,7 @@ fn startup_rejection_stays_local_with_a_connected_observer() {
 fn startup(label: &str) -> Rig {
     let mut rig = rig(label);
     let candidate = rig.apply();
-    let capability = rig.capability.clone();
+    let capability = rig.capabilities[0].clone();
     let public = rig.public();
     let admission = public
         .output_authority
