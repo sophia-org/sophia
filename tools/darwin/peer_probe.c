@@ -185,6 +185,43 @@ static void refusal(const char *name, int count, int tail_rights) {
            name, fd < 0, remaining == 0, truncated);
 }
 
+// A disposable single-threaded receiver has no concurrent spawn. Check the
+// last writer after it exits, including any rights outside the visible prefix.
+static void isolated_refusal(void) {
+    int channel[2], witness[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, channel) || pipe(witness) ||
+        fcntl(witness[0], F_SETFL, O_NONBLOCK))
+        fail("isolated refusal setup");
+    pid_t child = fork();
+    if (child < 0)
+        fail("fork receiver");
+    if (!child) {
+        alarm(5);
+        close(channel[0]);
+        close(witness[0]);
+        close(witness[1]);
+        int truncated = 0;
+        int fd = receive_record(channel[1], 'X', &truncated);
+        close(channel[1]);
+        _exit(fd < 0 && truncated ? 0 : 1);
+    }
+    close(channel[1]);
+    send_fragment(channel[0], 'X', witness[1], 8);
+    send_byte(channel[0], '.');
+    close(witness[1]);
+    close(channel[0]);
+    int status;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status))
+        invalid("isolated receiver failed");
+    char byte;
+    ssize_t remaining = read(witness[0], &byte, 1);
+    if (remaining < 0 && errno != EAGAIN)
+        fail("isolated cleanup witness");
+    close(witness[0]);
+    printf(",\"isolated_overflow\":{\"rejected_truncated\":%d,\"pipe_eof_after_exit\":%d}",
+           WEXITSTATUS(status) == 0, remaining == 0);
+}
+
 // Each source has a retained producer and an independently opened reader.
 // Remove the name before transferring anything. The regular file is a
 // mutable control for the POSIX shared-memory experiment.
@@ -490,9 +527,16 @@ static void memory_entry(const char *kind, vm_prot_t mode, vm_size_t page) {
            original, updated, clean, upgrade);
 }
 
-int main(void) {
+int send_frames(void);
+void transfer_frames(const char *executable);
+
+int main(int argc, char **argv) {
     alarm(20);
     signal(SIGPIPE, SIG_IGN);
+    if (argc == 2 && !strcmp(argv[1], "--send-frames"))
+        return send_frames();
+    if (argc != 1)
+        invalid("unexpected arguments");
     struct utsname host;
     if (uname(&host))
         fail("uname");
@@ -539,11 +583,13 @@ int main(void) {
     close(peer);
     memory_entry("mach_share", MAP_MEM_VM_SHARE, size);
     memory_entry("mach_copy", MAP_MEM_VM_COPY, size);
+    transfer_frames(argv[0]);
     printf("\"stream\":{\"associated\":%d", associated());
     refusal("missing", 0, 0);
     refusal("extra", 2, 0);
     refusal("late", 0, 1);
     refusal("partial", 1, -1);
+    isolated_refusal();
     // Run truncation last so any unaccounted reference dies with the probe.
     refusal("overflow", 8, 0);
     puts("}}");

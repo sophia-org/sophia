@@ -48,7 +48,7 @@ def report_probe(host, output):
     with open("peer-probe", "rb") as binary:
         digest = hashlib.file_digest(binary, "sha256").hexdigest()
     # A supervised fixture has no Session epoch or negotiated Mach transport.
-    blockers = ["session_binding_unproved", "mach_transport_unproved"]
+    blockers = ["session_binding_unproved", "mach_transport_unnegotiated"]
     supervisor = result["supervisor"]
     if (not supervisor["initial"] or not supervisor["recheck"] or supervisor["other_matched"]
             or not supervisor["observed_exit"] or supervisor["stale_matched"]):
@@ -91,7 +91,8 @@ def report_probe(host, output):
 
 
 def native_probe():
-    run("clang", "-Wall", "-Wextra", "-Werror", HERE / "peer_probe.c", "-o", "peer-probe")
+    run("clang", "-Wall", "-Wextra", "-Werror", HERE / "peer_probe.c",
+        HERE / "frame_transfer.c", "-o", "peer-probe")
     output = subprocess.check_output(["./peer-probe"], timeout=25)
     report_probe("macOS", output)
 
