@@ -142,6 +142,40 @@ The signed `PENDING.SHA256SUMS` record beside the second build
 and the count check. These runs establish neither a hardware result
 nor a regression relative to the installed release.
 
+Four workload rehearsals (`s6f`, `s3f`, `lc1`, `lu1`) also recorded
+the same fatal capacity error without the switcher restart option.
+The count table above covers only the four reference runs.
+
+## Installed wrapper in a guest
+
+Opening the terminals one at a time let each receive Enter before the
+next opened. The first such run (`ref8`) passed its driver steps, but
+the archive included a named pipe and extraction stopped before the
+profiles. The driver now removes its pipes before export.
+
+The complete run (`native/ref9` under the same rehearsal directory)
+used the rebuilt release at its normal path inside the guest. The
+wrapper ran on guest tty4. Both heads completed, the wrapper returned
+zero, and the recovery report recorded restored terminal settings.
+The profile digest starts with `6607fc1f92c8`. The signed record
+`REFERENCE.SHA256SUMS` beside the second build starts with
+`7ea49df44713`. It includes the hash of the guest manifest, driver
+revision, profiles, log hashes, checker and terminal receipts.
+
+Hagia and the metadata broker stayed up. Each had its own mount
+namespace distinct from the live Narthex peer at both observations.
+The revision 8 peer at epoch 1 exited after presentation 31. Peer
+581 replaced peer 352 at epoch 2. The old click left focus on Third.
+After presentation 35, the broker validated activation 4 and the WM
+committed transaction 17 for surface 4194316. Right received Enter.
+Six altered copies failed the same checker when the inert click,
+activation, epoch, peer retirement, terminal receipt or selected
+executable disagreed.
+
+This tests the script, process identities, recovery and input with
+virtual devices. It does not test the host installation, host PAM or
+the simultaneous launches in t407.
+
 ## Remaining evidence
 
 Keep the [installed checks](4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md)
