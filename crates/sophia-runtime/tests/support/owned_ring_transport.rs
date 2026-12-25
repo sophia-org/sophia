@@ -883,3 +883,6 @@ fn supply_allocation(epochs: &mut ContentEpochRegistry) {
 ))]
 #[path = "owned_ring_demand.rs"]
 mod mapped;
+
+#[path = "owned_ring_credit_wait.rs"]
+mod credit_wait;
