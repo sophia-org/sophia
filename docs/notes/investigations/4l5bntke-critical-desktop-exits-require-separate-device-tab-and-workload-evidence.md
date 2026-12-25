@@ -374,6 +374,47 @@ expectation. Run `python3 -IB verify.py` for the four completed sequences
 and 58 rejected omissions. These records establish hit testing on the
 first output. Bar pixels and physical alignment still need inspection.
 
+### Second output and floating occlusion on 2026-12-24
+
+The guest used Sophia `7f3867e0f` (binary SHA-256 prefix
+`e20d5b0e155d`) with the Hagia and Narthex executables from
+`niltempus-e0c40c629c30d0563944`. Both virtual outputs used the
+same scale. The initial split-tree setup selected the second output
+at startup. None of eight button edges reached chrome or a client.
+The startup primary and the WM's initial active output are chosen
+separately. That could explain the miss. The records do not locate
+the windows in that run.
+
+A separate guest for each layout moved both terminals with WM
+actions before clicking. In frame-tree, notion, i3 and split-tree,
+all four fullscreen button edges reached the application. After
+restoration all four reached chrome. One click changed the focused
+tab and Enter followed it. The first restored click hit the selected
+tab. The committed moves and pointer path from the right edge identify
+the second output indirectly.
+
+In another frame-tree guest a floating terminal covered the first
+output. Both clicks at the tab positions went to the client and
+both Enters went to the floating terminal. After moving it away,
+both clicks went to chrome and each remaining terminal received
+one Enter. This checks routing under full occlusion and after
+restoration. It cannot show whether the bar was drawn underneath
+or what happens before the uncovered frame presents.
+
+Signed evidence on Crunch under `~/.local/state/t331/` follows.
+Each manifest and signature verified. The passing checkers also
+rejected each listed omission of a required record.
+
+| Guest | Directory | SHA256SUMS prefix | Omissions rejected |
+| --- | --- | --- | --- |
+| Inconclusive startup | `t018-output2.P6JbXcVh` | `7dcd4ec9da59` | — |
+| Split-tree | `t018-output2-moves.Kr4GLRM2` | `94bbc2ec5365` | 22 |
+| Frame-tree, notion, i3 | `t018-output2-layouts.DVYW0pxU` | `9c36bb2526ce` | 21, 21, 22 |
+| Floating terminal | `t018-floating.H5yHyI64` | `fb3384c673a6` | 19 |
+
+The runs used injected input. They leave the installed multi-scale
+check, partial occlusion and the presentation boundary open.
+
 ### Workspace checks for the tab fixes on 2026-12-24
 
 Crunch ran `cargo fmt --all --check` and `cargo xtask check` once on

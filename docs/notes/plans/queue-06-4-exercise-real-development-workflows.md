@@ -53,6 +53,11 @@ and its sibling on frame-tree.
   The [fullscreen guests](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#fullscreen-tab-routing-on-2026-12-24)
   showed application clicks during fullscreen and tab clicks after
   restoration in all four layouts. Check the pixels on the release.
+  The [second-output guests](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#second-output-and-floating-occlusion-on-2026-12-24)
+  covered all four layouts at one scale and full floating occlusion
+  in frame-tree. Check partial occlusion and a click before the next
+  presentation separately. Include empty and nested groups, movement
+  and resizing in the installed run.
   The single-application input grant ends when a second window appears.
 - **Physical.** One agent-driven run on the installed signed release can
   cover all four layouts. Capture results for each layout in the
