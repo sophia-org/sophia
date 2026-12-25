@@ -447,6 +447,82 @@ and `research/`. The top manifest SHA-256 is
 `a41e63ea522b0b6e97603fe5de7d38d4bbedb8d73a1122bee4817456e7464b64`.
 The research directory includes the source URLs and archived input hashes.
 
+## Shared memory and CPU profiles on 25 December 2026
+
+The independent SDK candidates are Rust `d22fe0b29` on `36f763649` and
+C `ca2012c31` on `d855b3cc`. Both are local and signed. The SDKs use
+matching geometry cases. The Linux fixture passed a sealed file and a
+reused ring from Rust to a C process across exec. The Rust workspace
+passed 1,107 Linux tests, Clippy and formatting. The C SDK passed
+`make check` on Linux. Mini and the isolated PureDarwin ARM64 guest
+passed seven Rust custody tests and the native C checks. Both Rust
+verifiers ran in the guest. The full Mac SDK builds still stop at
+Linux seals and fork advice in Rust `sophia-isb` and at `fcntl` and
+`F_DUPFD_CLOEXEC` in C `src/image_producer/offers.c` line 151.
+
+Linux verifies immutable imports. Darwin can freeze a local allocation.
+An external read-only view does not prove exclusive custody. Lowering
+one mapping's permissions left a writable alias on all three hosts.
+Reversible transfer stays unavailable. Every reusable source still needs
+one private capture, full validation and an authenticated release. The
+tests establish neither session binding nor independent Mach handoff.
+No pin, admission or production transport changed.
+
+The two-process fixture at Rust `d29b09cec` compared a staged producer
+with direct slot fill. Both consumers checked every private pixel.
+The primary case used two slots, one retained 640×360 BGRA image,
+32 warmup frames and 12 alternating pairs of 2,000 frames per arm.
+Combined user and system CPU fell by 15.06 µs per completed frame on
+Mini and 11.48 µs on Crunch. The upper limit of the paired 95% interval
+for consumer CPU change on Crunch reached +7.29%, above the +1% gate.
+All 24 Mini burst cases saved combined CPU. Only 13 also met every
+process and latency limit. Keep this path experimental.
+
+The Rust follow-up allocates directly into each private buffer. Four
+4 MiB destinations needed five allocation requests in the isolated
+construction test, down from nine. An optional reduction compares every
+pixel with the fixture's expected value. In separate paired runs that
+check saved 43.34 µs per direct-fill frame on Mini and 32.14 µs on
+Crunch. Producer CPU rose 8.65% on Crunch. Keep the scalar control for
+comparable results. Sophia's bounded premultiplication scan checks
+different properties. Its isolated 640×360 unit loop measured 8.14 µs
+of CPU for opaque pixels and 79.13 µs for partial alpha on Mini.
+Private capture took about 52 µs in both cases using 32 KiB Mach reads.
+Every tested size above 32 KiB brought back producer page faults.
+
+A separate Mini experiment sent two complete releases together. Producer
+CPU fell by about 15%, but a single outstanding offer could wait forever
+under that rule. Combine only already completed releases if pursuing
+this idea. Never delay a lone completion to wait for a second frame.
+
+### Translucent solid rectangles
+
+Sampling the headless scene at `84de91506` showed repeated frame ownership
+and bounds checks in translucent solid blending. The candidate at
+`8f29dee21` checks the clipped extent and borrows the destination once.
+It keeps the original fallback for shared storage and irregular ranges.
+The release build matched the measured candidate by SHA256.
+The two builds produced the same bytes across 133 pipe frames. A scratch
+comparison against the old function matched 20,480 cases including all
+opacity values. Two public composition tests also passed alongside the
+491-test Mac headless suite.
+
+In 12 alternating pairs of one-second runs, process CPU per two-output
+update fell from 293.72 to 219.94 µs. The paired 95% interval for savings
+was 61.53 to 86.02 µs. Mean run p95 moved from 333.42 to 343.17 µs with
+a change interval of −17.44 to +36.94 µs. These short synthetic runs
+include startup and periodic reference checks. They do not establish
+a tail latency improvement or qualify physical output. Keep the earlier
+half-hour timing result attributed to its original revision.
+
+Mini evidence lives under
+`~/.local/state/sophia-mini/shared-memory.JFc1Xs`. The `scene` directory
+holds the build hashes, reference replay, paired timings and headless
+logs. The SDK checks, verifier comparisons and stage profiles are separate.
+Crunch holds the SDK bundles and Linux logs under
+`~/.local/state/sophia-mini-crunch/shared-memory-JFc1Xs` and the sibling
+directory ending in `-rust`.
+
 ## Validation and remaining work
 
 Crunch reported a successful Linux `cargo xtask check` at `546913619`
