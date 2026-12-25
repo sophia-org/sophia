@@ -9,16 +9,16 @@ tags: [investigation]
 
 ## Current resumption
 
-Keep untrusted client admission on hold on macOS and PureDarwin. The
-[supervisor and Mach probes](#supervised-child-and-mach-views-25-december-2026)
-at `dccaffef7` matched a known child independently and distinguished a
-snapshot from a live view on both systems. The trusted CPU scene passed the
+Keep untrusted client admission on hold on macOS and PureDarwin.
+The [frame transfer](#transferred-frames-and-native-adapters-25-december-2026)
+at `ab5079323` survived producer exit on both hosts. It checked the
+post-exec sender and discarded a second offer after local revocation.
+Session still needs to bind the wrapper and assignee to an authenticated
+grant. The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
-Before proposing a Darwin client adapter, test the wrapper and child
-relationship across exec and revocation. Session must bind the peer to a
-current authenticated launch. A separate experiment must establish custody
-of a Mach entry transferred between independently launched processes.
+The [X11 build](#x11-build-boundary) awaits an upstream Rust SDK decision.
+After the pin is agreed, repeat the locked Mac check before testing clients.
 Coordinate any shared transport work with the Linux owner. The Redox
 portion of [t378](xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378)
 requires its own evidence.
@@ -59,8 +59,8 @@ SHA-256 was `cf788f75bee039c211ded5f9eddcc0781d314c77387c45eafa5b37f3875694c0`.
 
 The first 128 pairs checked both outputs against full redraws. During timing,
 633 more pairs underwent the same check, accounting for the other 1,266
-checked frames. The histogram counts only the timed pairs. The handoff's
-expected count of 256 covered initialization alone.
+checked frames. The histogram counts only the timed pairs. The handoff
+required more than the 256 frames checked during initialization.
 
 The timing wrapper recorded 1,800.14 seconds wall time, 665.85 seconds user
 CPU, 1.96 seconds system CPU and 7,094,272 bytes maximum resident set size.
@@ -219,8 +219,82 @@ memfd and file seals. The portal dependency reaches `sophia-linux-peer`
 through the runtime, including descriptor and process supervision code.
 The pinned Rust 9P client requests socket creation flags unavailable on
 this target. The log is `x-authority-check.log` beside the verified
-directory. The X11 socket adapter also returns no peer credentials on
-Darwin. An AppKit-hosted X11 session remains a separate porting effort.
+directory. At that revision the X11 socket adapter also returned no peer
+credentials on Darwin.
+
+## Transferred frames and native adapters, 25 December 2026
+
+At `ab50793233fe8bcbab423f2aa3cb38df51666c53`, the probe launches itself
+as a separate producer with `posix_spawn`. The child receives a private
+bootstrap send right and a synchronization socket. The frame memory first
+exists after exec. The producer fills a 640 × 360 BGRA-sized pattern, sends
+one read-only Mach copy entry, overwrites its local bytes and unmaps them.
+
+On macOS and PureDarwin, the receiver compared the kernel audit trailer
+on each message to the live task token for the supervised producer. It
+mapped the first frame read-only, withdrew the fixture grant and discarded
+the second entry without mapping it. Both received names became invalid
+after deallocation. After control EOF and successful producer exit, the
+receiver verified all 921,600 bytes and the zero-filled tail, then unmapped
+the retained frame. The producer needs no system services. A normal
+application may need its original bootstrap environment.
+
+The test covers direct supervision across exec and a local revocation
+decision. Session's wrapper relationship, authenticated grant, concurrent
+revocation and validation of third-party entries remain open. Keep untrusted
+clients on hold on both systems.
+
+The stream truncation test now has a separate receiver process as a
+control. After that process exited the witness pipe reported EOF on both
+systems. The in-process test still could not confirm immediate cleanup.
+The macOS adapter refuses ancillary receives, sealed mappings and protected
+launch operations whose guarantees it cannot provide. It also refuses
+MIT-SHM CreateSegment while retaining the tested SysV mapping operations.
+
+### X11 build boundary
+
+The three libraries `sophia-wake`, `sophia-linux-peer` and `sophia-sysv-shm`
+build independently on macOS. The Darwin connection wait uses kqueue to
+observe disconnect and half-close while preserving queued input. A local
+datagram socket carries wakeups. X11 receives the kernel's PID, UID and GID
+with no start-time assertion. A temporary isolated harness passed twelve
+existing wait tests and one credential check with warnings denied. The
+harness excluded tests requiring the full X authority.
+
+The pinned Rust SDK still blocks the X11 build at
+`vendor/rust-desktop-sdk/source/crates/sophia-9p-client/src/client_codec.rs`,
+line 440, columns 22 and 46. The original compiler diagnostics were
+
+```text
+error[E0599]: no associated function or constant named `NONBLOCK` found for struct `SocketFlags` in the current scope
+error[E0599]: no associated function or constant named `CLOEXEC` found for struct `SocketFlags` in the current scope
+```
+
+Proposed upstream change for Darwin only. Create the Unix socket without
+the unavailable flags. Use `fcntl` to preserve existing flags while adding
+`O_NONBLOCK` and `FD_CLOEXEC` before connecting. Close on either failure
+and keep the absolute deadline. Review concurrent fork/exec exclusion
+during setup before accepting a pin change. Resume the complete build
+after SDK coordination. The portal-to-runtime dependency remains in place.
+
+### Headless verification
+
+The headless commands above now include the three Darwin libraries in
+the Rust test and Clippy runs. A guest replay at `5e8bdc7ff` reproduced
+the first-frame mismatch even with probe output deferred. The driver now
+allows one second for presentation, checks the complete PPM payload and
+requires exact RGB equality before sending the guest Space key. A simulated
+persistent mismatch failed and a delayed match passed.
+
+At `ab5079323` the clean slot passed 459 tests and all three Clippy
+commands. Both guest replays passed the USB and exact RGB checks. The
+first frame took two readbacks in one run. The other three matched on
+the first readback. Both systems ran the same probe with SHA-256
+`ec64e8c25d305b1b072a54b38528f917d50c4a4ccb1398bf3586679a458fb517`.
+Reports repeated exactly per host. On Mini, run `shasum -a 256 -c SHA256SUMS`
+in `~/.local/state/sophia-mini/darwin-host.ZIEOIC/qualification/`.
+The manifest SHA-256 is
+`961b2cbec956bc645cc860a75ad978193e5d94b38cdd7292a711df1e8a35ce97`.
 
 ## Validation and remaining work
 
