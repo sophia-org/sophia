@@ -4,7 +4,8 @@ use sophia_backend_live::{
     LiveProductionCpuScene, LiveProductionNativeScanout, LiveProductionVisualRuntime,
 };
 use sophia_engine::{
-    HeadlessOutput, PolicyIndicatorPublication, PresentedContentBinding, PresentedContentTarget,
+    HeadlessOutput, PolicyIndicatorPublication, PresentedContentBinding, PresentedContentDismissal,
+    PresentedContentTarget,
 };
 use sophia_protocol::{ContentGrant, OutputId, Rect};
 use sophia_runtime::{ShellTransportConnection, ShellTransportError};
@@ -161,6 +162,20 @@ impl PanelComponentService {
         let next = &mut self.next_transaction;
         self.content
             .issue_presented_activation(transport, target, runtime, &mut || {
+                take_shell_transaction(next)
+            })
+    }
+
+    pub(in crate::live_session) fn issue_dismissal(
+        &mut self,
+        transport: &mut ShellTransportConnection<'_>,
+        popout: PresentedContentDismissal,
+        runtime: &LiveProductionVisualRuntime,
+    ) -> ServiceResult<Option<u64>> {
+        self.validate(transport)?;
+        let next = &mut self.next_transaction;
+        self.content
+            .issue_presented_dismissal(transport, popout, runtime, &mut || {
                 take_shell_transaction(next)
             })
     }

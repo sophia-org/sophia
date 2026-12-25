@@ -30,6 +30,8 @@ mod budget;
 mod bundled_probe;
 #[path = "component_reconnect/coordination.rs"]
 mod coordination;
+#[path = "component_reconnect/dismissal.rs"]
+mod dismissal;
 #[path = "component_reconnect/edge.rs"]
 mod edge;
 pub(crate) use edge::PortalEdge;

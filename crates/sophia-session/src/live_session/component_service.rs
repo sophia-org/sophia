@@ -724,32 +724,61 @@ pub(super) fn issue_component_activation(
     if !metadata_shell::current_content_target(runtime, &target) {
         return Ok(None);
     }
+    issue_component_input(
+        components,
+        target.grant,
+        |service, transport| match service {
+            ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar) => {
+                bar.issue_activation(transport, target, runtime)
+            }
+            ShellComponentService::Dock(dock) => dock.issue_activation(transport, target, runtime),
+            ShellComponentService::Launcher { actions, .. } => {
+                let transaction = catalog.mint_transaction()?;
+                let now = catalog.action_now_msec()?;
+                Ok(actions.issue(transport, target, transaction, now)?)
+            }
+        },
+    )
+}
+
+pub(super) fn issue_component_dismissal(
+    components: &mut ShellComponentSession,
+    popout: sophia_engine::PresentedContentDismissal,
+    runtime: &LiveProductionVisualRuntime,
+) -> Result<Option<u64>, Box<dyn std::error::Error>> {
+    issue_component_input(components, popout.grant, |service, transport| {
+        // Edge shares the panel service but only a bar can present popouts.
+        let ShellComponentService::Bar(bar) = service else {
+            return Ok(None);
+        };
+        bar.issue_dismissal(transport, popout, runtime)
+    })
+}
+
+fn issue_component_input(
+    components: &mut ShellComponentSession,
+    grant: sophia_protocol::ContentGrant,
+    issue: impl FnOnce(
+        &mut ShellComponentService,
+        &mut sophia_runtime::ShellTransportConnection<'_>,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error>>,
+) -> Result<Option<u64>, Box<dyn std::error::Error>> {
     let Some((key, _role)) = components
         .connected_roles()
         .into_iter()
         .flatten()
-        .find(|(key, _)| key.grant == target.grant)
+        .find(|(key, _)| key.grant == grant)
     else {
         return Ok(None);
     };
-    let result = components.with_service(key, |service, transport| match service {
-        ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar) => {
-            bar.issue_activation(transport, target, runtime)
-        }
-        ShellComponentService::Dock(dock) => dock.issue_activation(transport, target, runtime),
-        ShellComponentService::Launcher { actions, .. } => {
-            let transaction = catalog.mint_transaction()?;
-            let now = catalog.action_now_msec()?;
-            Ok(actions.issue(transport, target, transaction, now)?)
-        }
-    })?;
+    let result = components.with_service(key, issue)?;
     match result {
         Ok(event) => Ok(event),
         Err(error) => {
             crate::session_eprintln!(
                 "sophia_shell_component schema=1 status=input_failed slot={} cause={} reason={error}",
                 key.slot,
-                crate::component_start_cause::service_error("activation", error.as_ref()),
+                crate::component_start_cause::service_error("input", error.as_ref()),
             );
             components.stop_after_failure(key)?;
             Ok(None)

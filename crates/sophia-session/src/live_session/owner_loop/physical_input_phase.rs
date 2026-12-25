@@ -526,6 +526,9 @@ macro_rules! drain_physical_input {
                 }
             }
             if let (Some(components), Some(runtime)) = (shell_components.as_mut(), runtime.as_ref()) {
+                for popout in report.content_dismissals.iter().cloned() {
+                    component_service::issue_component_dismissal(components, popout, runtime)?;
+                }
                 for target in report.content_activations.iter().cloned() {
                     if component_service::issue_component_activation(components, target, runtime, component_catalog)?.is_none() {
                         crate::session_eprintln!("sophia_shell_component schema=1 status=input_rejected reason=inactive_or_capacity");
