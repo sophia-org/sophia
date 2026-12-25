@@ -29,10 +29,20 @@ impl LiveWmSession {
         true
     }
 
-    /// A refused update changed nothing, and the claim that prompted it is
-    /// already stored, so the owner must ask again when there is room.
-    pub(super) fn work_area_refresh_refused(&self) -> bool {
-        self.work_area_refresh_refused
+    /// Retry against the owner's current bounds. After a refused rollback
+    /// the WM may still have the old bounds, even with the same output IDs.
+    fn refresh_shell_work_areas(
+        &mut self,
+        changed: bool,
+        layout: &PersistentLiveLayout,
+        outputs: &[sophia_engine::HeadlessOutput],
+        bounds: &[(sophia_protocol::OutputId, Rect)],
+        primary: sophia_engine::HeadlessOutput,
+    ) -> Result<LiveWmRequestAdmission, Box<dyn std::error::Error>> {
+        if !changed && !self.work_area_refresh_refused {
+            return Ok(LiveWmRequestAdmission::Duplicate);
+        }
+        self.update_output_work_areas_at(layout, outputs, bounds, primary)
     }
 
     /// How many bands the shell's claim currently contributes.

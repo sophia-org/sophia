@@ -560,10 +560,15 @@ fn a_refused_topology_update_keeps_the_old_outputs_until_a_retry_has_room() {
         facts(wm) == before,
         "a refused update changed the WM's view"
     );
-    // Room for one cause: the identical update now goes in whole.
+    // Rollback has restored the owner's bounds. The shell claim is unchanged.
+    assert_eq!(
+        wm.refresh_shell_work_areas(false, &layout, &outputs, &moved, left)
+            .unwrap(),
+        LiveWmRequestAdmission::RejectedCapacity
+    );
     wm.public.as_mut().unwrap().queue.pop_back();
     assert_eq!(
-        wm.update_output_work_areas_at(&layout, &outputs, &moved, left)
+        wm.refresh_shell_work_areas(false, &layout, &outputs, &moved, left)
             .unwrap(),
         LiveWmRequestAdmission::Admitted
     );
@@ -654,9 +659,10 @@ fn a_reservation_refused_by_a_full_queue_stays_owed_until_there_is_room() {
             },
         },
     }];
+    let bounds = wm_output_bounds(&outputs);
     assert!(wm.set_shell_reservation_bands(&claim));
     assert_eq!(
-        wm.refresh_reserved_work_areas(&layout, &outputs, left)
+        wm.refresh_shell_work_areas(true, &layout, &outputs, &bounds, left)
             .unwrap(),
         LiveWmRequestAdmission::RejectedCapacity
     );
@@ -664,16 +670,16 @@ fn a_reservation_refused_by_a_full_queue_stays_owed_until_there_is_room() {
     // The owner's own test for "changed" is now false for good.
     assert!(!wm.set_shell_reservation_bands(&claim));
     assert!(
-        wm.work_area_refresh_refused(),
+        wm.work_area_refresh_refused,
         "nothing records that the reduction is still owed"
     );
     wm.public.as_mut().unwrap().queue.pop_back();
     assert_eq!(
-        wm.refresh_reserved_work_areas(&layout, &outputs, left)
+        wm.refresh_shell_work_areas(false, &layout, &outputs, &bounds, left)
             .unwrap(),
         LiveWmRequestAdmission::Admitted
     );
-    assert!(!wm.work_area_refresh_refused());
+    assert!(!wm.work_area_refresh_refused);
     assert_eq!(
         wm.public.as_ref().unwrap().work_areas[&left.id],
         Rect {

@@ -649,26 +649,18 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             components.discard_readiness();
         }
         if let Some(wm) = wm_session.as_mut() {
-            // The shell's committed claim reaches the reduction here. Only a
-            // change reprojects: an unchanged claim every tick would relayout
-            // the desktop forever.
             let changed = if let Some(bands) = shell_work_area_bands.take() {
                 let changed = wm.set_shell_reservation_bands(&bands);
                 shell_band_scratch = bands;
                 changed
             } else { false };
-            if changed
-            {
+            if changed {
                 crate::session_println!(
                     "sophia_live_metadata_shell schema=1 status=reservation_reduced bands={}",
                     wm.shell_reservation_band_count(),
                 );
             }
-            // A full request queue refuses the reduction after the claim is
-            // stored, and a rollback discards the same refusal: ask again.
-            if changed || wm.work_area_refresh_refused() {
-                wm.refresh_reserved_work_areas(&layout, &outputs, output)?;
-            }
+            wm.refresh_shell_work_areas(changed, &layout, &outputs, &output_bounds, output)?;
         }
         service_core_config_reload!();
         service_session_controls!();
