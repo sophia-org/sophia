@@ -30,7 +30,6 @@ struct LiveAuthorityLayoutObservation {
     withdrawn_surfaces: Vec<SurfaceId>,
     output_reservations_changed: bool,
     admission_group_error: Option<&'static str>,
-    admission_group_overflowed: bool,
     client_route_invalid: bool,
 }
 
@@ -59,6 +58,9 @@ fn escaped_key_names_candidate(
 }
 
 const PRE_ADMISSION_GROUP_CAPACITY: usize = 256;
+/// Entries one waiting window may hold. Draws are folded and never reach it;
+/// it bounds Presents, which a client normally paces on their completion.
+const PRE_ADMISSION_SURFACE_GROUP_CAPACITY: usize = 64;
 
 /// How many escaped pre-admission Presents are remembered at once.
 ///
@@ -130,6 +132,12 @@ struct PersistentLiveLayout {
     /// whoever was waiting on them. Drained rather than read, so an
     /// abandoned launch is told once and not once per owner-loop turn.
     withdrawn_admissions: Vec<SurfaceId>,
+    /// Windows given up under quarantine pressure whose client has not yet
+    /// been asked to withdraw, with the transaction that decided it.
+    pressure_withdrawals: Vec<(SurfaceId, TransactionId)>,
+    /// Transactions folded into a later draw since the current authority run
+    /// began. Projection holds them back as it does the groups still queued.
+    folded_in_run: Vec<TransactionId>,
     /// Surfaces whose `Manage` request the window manager answered by placing
     /// nothing. Keyed by the facts it answered against, so a fact change retires
     /// the entry rather than any timer.

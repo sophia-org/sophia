@@ -103,7 +103,7 @@ fn pre_admission_pixels_are_quarantined_from_layout_and_runtime() {
     assert!(projected.present_submissions.is_empty());
     assert!(released.is_empty());
     assert_eq!(layout.pre_admission_groups.len(), 1);
-    assert!(!observation.admission_group_overflowed);
+    assert!(layout.pressure_withdrawals.is_empty());
     assert_eq!(layout.next_unmanaged_surface(), Some(surface));
     // Request and Present arrived in one batch, and intents are applied before
     // the quarantine decision, so the surface was already pending by the time

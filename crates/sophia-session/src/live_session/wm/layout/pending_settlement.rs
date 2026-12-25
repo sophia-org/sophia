@@ -252,42 +252,14 @@ impl PersistentLiveLayout {
             // The most likely of the three to be gone: these are surfaces
             // already on their way out, so losing the route before the
             // withdrawal is delivered is the expected ending, not a fault.
-            let Some(client) = self.client_routes.client_for_surface(*surface) else {
+            if !self.withdraw_admission(
+                session_controls,
+                pending.transaction,
+                *surface,
+                "retries_exhausted",
+            )? {
                 rollback_withdrawn += 1;
-                continue;
-            };
-            session_controls
-                .enqueue(
-                    AuthorityClientControlCommand {
-                        client,
-                        command: AuthorityControlCommand::WithdrawSurface {
-                            transaction: pending.transaction,
-                            surface: *surface,
-                        },
-                    },
-                    Instant::now(),
-                )
-                .map_err(|error| {
-                    format!("failed to queue terminal WM admission withdrawal: {error:?}")
-                })?;
-            // Giving up on a surface is a decision, and it was silent: the
-            // coordinator erased an admission with nothing on the record, so a
-            // launch that owned it went on waiting for a surface that no longer
-            // existed. Say so, and keep the surface for whoever is waiting.
-            crate::session_println!(
-                "sophia_live_surface_admission schema=1 status=withdrawn transaction={} surface={} reason=retries_exhausted",
-                pending.transaction.raw(),
-                surface.index(),
-            );
-            self.withdrawn_admissions.push(*surface);
-            self.admissions.remove(*surface);
-            self.planning_surfaces.remove(surface);
-            self.authority_surface_facts.remove(surface);
-            self.unmanaged_surfaces.remove(surface);
-            self.admission_retries.remove(surface);
-            self.manage_settlements.remove(surface);
-            self.layout_epochs.remove(*surface);
-            self.remove_admission_groups(*surface);
+            }
         }
         let resize_state = pending
             .requested_sizes
@@ -349,5 +321,57 @@ impl PersistentLiveLayout {
             source: pending.source,
             policy_settlement: pending.policy_settlement,
         }))
+    }
+
+    /// Give up on one window's admission and ask its client to withdraw it.
+    /// False when the client is already gone, which leaves nothing to ask.
+    fn withdraw_admission(
+        &mut self,
+        session_controls: &mut SessionControlQueue,
+        transaction: TransactionId,
+        surface: SurfaceId,
+        reason: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let Some(client) = self.client_routes.client_for_surface(surface) else {
+            return Ok(false);
+        };
+        session_controls
+            .enqueue(
+                AuthorityClientControlCommand {
+                    client,
+                    command: AuthorityControlCommand::WithdrawSurface {
+                        transaction,
+                        surface,
+                    },
+                },
+                Instant::now(),
+            )
+            .map_err(|error| {
+                format!("failed to queue terminal WM admission withdrawal: {error:?}")
+            })?;
+        // Giving up on a surface is a decision, and it was silent: the
+        // coordinator erased an admission with nothing on the record, so a
+        // launch that owned it went on waiting for a surface that no longer
+        // existed. Say so, and keep the surface for whoever is waiting.
+        crate::session_println!(
+            "sophia_live_surface_admission schema=1 status=withdrawn transaction={} surface={} reason={reason}",
+            transaction.raw(),
+            surface.index(),
+        );
+        self.forget_admission(surface);
+        Ok(true)
+    }
+
+    /// Drop every local trace of an admission that will not complete.
+    fn forget_admission(&mut self, surface: SurfaceId) {
+        self.withdrawn_admissions.push(surface);
+        self.admissions.remove(surface);
+        self.planning_surfaces.remove(&surface);
+        self.authority_surface_facts.remove(&surface);
+        self.unmanaged_surfaces.remove(&surface);
+        self.admission_retries.remove(&surface);
+        self.manage_settlements.remove(&surface);
+        self.layout_epochs.remove(surface);
+        self.remove_admission_groups(surface);
     }
 }

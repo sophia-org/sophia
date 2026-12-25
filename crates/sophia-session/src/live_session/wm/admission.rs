@@ -107,6 +107,24 @@ impl LiveAdmissionAuthorityGroup {
                 .any(|submission| submission.surface == surface)
     }
 
+    /// Whether a client is waiting on a completion from this group.
+    fn owes_present(&self) -> bool {
+        !self.present_submissions.is_empty() || !self.software_present_submissions.is_empty()
+    }
+
+    fn surfaces(&self) -> BTreeSet<SurfaceId> {
+        self.transactions
+            .iter()
+            .map(|transaction| transaction.surface)
+            .chain(self.present_submissions.iter().map(|submission| submission.surface))
+            .chain(
+                self.software_present_submissions
+                    .iter()
+                    .map(|submission| submission.surface),
+            )
+            .collect()
+    }
+
     fn contains_any_surface(&self, surfaces: &BTreeSet<SurfaceId>) -> bool {
         self.transactions
             .iter()
@@ -127,6 +145,29 @@ impl LiveAdmissionAuthorityGroup {
                 transaction.target_geometry = geometry;
             }
         }
+    }
+
+    /// The surface and CPU buffer of a group that is one draw into a window's
+    /// backing: one transaction, one buffer, and no Present whose buffer or
+    /// fences are owed to the client.
+    fn backing_draw(&self) -> Option<(SurfaceId, u64)> {
+        let [transaction] = self.transactions.as_slice() else {
+            return None;
+        };
+        let [variant] = transaction.content.variants() else {
+            return None;
+        };
+        let BufferSource::CpuBuffer { handle } = variant.source else {
+            return None;
+        };
+        (!self.superseded
+            && self.present_submissions.is_empty()
+            && self.software_present_submissions.is_empty()
+            && self
+                .cpu_buffer_updates
+                .iter()
+                .all(|update| update.handle() == handle))
+        .then_some((transaction.surface, handle))
     }
 
     fn dma_bufs(&self) -> impl Iterator<Item = sophia_protocol::BufferHandle> + '_ {
@@ -353,7 +394,7 @@ impl PersistentLiveLayout {
     fn observe_pre_admission_groups(
         &mut self,
         batch: &AuthorityObservedTransactionBatch,
-    ) -> Result<bool, &'static str> {
+    ) -> Result<(), &'static str> {
         self.record_escaped_pre_admission(batch);
         let transactions = batch
             .transactions
@@ -391,7 +432,7 @@ impl PersistentLiveLayout {
             && present_submissions.is_empty()
             && software_present_submissions.is_empty()
         {
-            return Ok(false);
+            return Ok(());
         }
         let group = LiveAdmissionAuthorityGroup {
             transaction: batch.transaction,
@@ -402,11 +443,12 @@ impl PersistentLiveLayout {
             superseded: false,
         };
         group.validate()?;
-        if self.pre_admission_groups.len() >= PRE_ADMISSION_GROUP_CAPACITY {
-            return Ok(true);
+        let mut group = group;
+        self.fold_backing_predecessor(&mut group);
+        if let Some(group) = self.settle_admission_pressure(group, batch.transaction) {
+            self.pre_admission_groups.push_back(group);
         }
-        self.pre_admission_groups.push_back(group);
-        Ok(false)
+        Ok(())
     }
 
     fn release_admission_groups(
@@ -512,9 +554,7 @@ impl PersistentLiveLayout {
                             })
                 });
             if covered_by_later_present {
-                if !group.present_submissions.is_empty()
-                    || !group.software_present_submissions.is_empty()
-                {
+                if group.owes_present() {
                     group.superseded = true;
                     self.released_admission_groups.push_back(group);
                 }

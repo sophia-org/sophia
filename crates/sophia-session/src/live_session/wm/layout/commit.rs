@@ -286,6 +286,7 @@ impl PersistentLiveLayout {
             .iter()
             .chain(self.released_admission_groups.iter())
             .map(|group| group.transaction)
+            .chain(self.folded_in_run.iter().copied())
             .collect::<BTreeSet<_>>();
         let mut projected = project_authority_batch_onto_layout(batch.clone(), &self.layers);
         projected.transactions.retain(|transaction| {

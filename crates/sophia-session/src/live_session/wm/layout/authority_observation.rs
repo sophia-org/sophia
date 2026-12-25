@@ -24,7 +24,6 @@ impl PersistentLiveLayout {
     ) -> LiveAuthorityLayoutObservation {
         let mut output_reservations_changed = false;
         let mut admission_group_error = None;
-        let mut admission_group_overflowed = false;
         let mut new_surfaces = BTreeSet::new();
         let mut withdrawn_surfaces = BTreeSet::new();
         let client_route_invalid = self.client_routes.observe(batch).is_err();
@@ -167,9 +166,8 @@ impl PersistentLiveLayout {
                 }
             }
         }
-        match self.observe_pre_admission_groups(batch) {
-            Ok(overflowed) => admission_group_overflowed |= overflowed,
-            Err(error) => admission_group_error = Some(error),
+        if let Err(error) = self.observe_pre_admission_groups(batch) {
+            admission_group_error = Some(error);
         }
         for handle in &batch.released_dma_bufs {
             if self.admission_groups_reference_dma_buf(*handle) {
@@ -415,7 +413,6 @@ impl PersistentLiveLayout {
             withdrawn_surfaces: withdrawn_surfaces.into_iter().collect(),
             output_reservations_changed,
             admission_group_error,
-            admission_group_overflowed,
             client_route_invalid,
         }
     }
