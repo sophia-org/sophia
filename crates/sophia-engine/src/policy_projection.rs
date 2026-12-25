@@ -700,6 +700,10 @@ impl PolicyProjectionReducer {
             }
             output_indicators.push(indicator.clone());
         }
+        // The shell publishes the whole set, including outputs this proposal keeps.
+        if indicators.values().map(Vec::len).sum::<usize>() > POLICY_MAX_INDICATORS {
+            return Err(PolicyProjectionError::ExcessiveIndicators);
+        }
         for output_indicators in indicators.values_mut() {
             output_indicators.sort_by_key(|indicator| indicator.slot);
         }
