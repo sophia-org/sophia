@@ -366,7 +366,7 @@ head at once and do not reach this.
 The X authority advertises the private `SOPHIA-PRESENT` request to every
 client. Its response names only the pixmap, and its ticket is taken
 before the runtime lock. A later draw can therefore patch a buffer that
-Session has dropped, which ends the session. [t018](queue-02-cp-14-3-development-session-readiness-and-milestone-14-c.md)
+Session has dropped, which ends the session. [t018](queue-06-4-exercise-real-development-workflows.md#t018)
 made the next draw carry such a buffer whole, but a second connection
 drawing to the same window can still arrive in the wrong order.
 
