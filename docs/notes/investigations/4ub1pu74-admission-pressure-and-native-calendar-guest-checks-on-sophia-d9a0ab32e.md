@@ -164,4 +164,25 @@ and wakeups from scoring. Neither boot exercised PAM, the installed
 wrapper, real display widths or the 30-minute budget. Both logout replies
 were unknown, followed by recorded logout and exit zero. In the capture
 guest Lom reported PeerClosed during shutdown and exited as a failure.
-The clean Session shutdown leaves the component exit cause open.
+
+### Lom exit during logout
+
+The binary journal in `captures/boot2` records completed logout at
+62,361 ms, slot 0 reaped with `exit=failure` at 62,435 ms and quiescent
+components and cleanup at 62,458 ms. The process exit row timestamps
+reaping. The console contains `indicator receive failed: PeerClosed`.
+The earlier `t081-guest-8b0aa4ac/boot4` shows the same sequence on Lom
+`dd1f45a`, before the calendar change. In `workload/boot1` and the earlier
+`boot5`, both slots instead reported `exit=signal` after completed logout.
+All four journals record quiescent component shutdown.
+
+At Sophia `d9a0ab32e`, `ShellComponentProcesses::request_stop` in
+`crates/sophia-session/src/shell_component_processes.rs` closes the
+connection before requesting process termination. Lom can therefore see
+the closed endpoint and exit before the wrapper receives the stop signal.
+The journal timestamps neither operation, so this ordering between
+processes is inferred. A client sees the same error on unexpected
+disconnect. Keep the client error and the acceptance checks unchanged.
+The completed logout, quiescent shutdown and clean session outcome
+support treating this specific exit as teardown. A mid-session exit
+still needs separate recovery evidence.
