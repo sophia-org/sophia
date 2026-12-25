@@ -392,3 +392,22 @@ change. It has not been reproduced in a test, and timing decides it.
 Reproduce it in process first: two windows, their answers in separate
 batches, the second draw withheld. Then place the window when the layout
 commits.
+
+## t414
+
+`tools/check_shell_c_wire.sh` failed a full check on an unloaded host at
+`portal_handoff_test.c:773` in the vendored C SDK: the forked scripted
+server did not exit cleanly. Every Rust test in that run passed, and the
+steps after the script did not run. Two older logs show the same
+assertion on other commits, and other runs pass.
+
+By reading, not yet reproduced: in the early-descriptor case the test's
+server sends a descriptor and then writes its reply. The library refuses
+the early descriptor, as the test intends, and the test closes the
+stream. A close that lands before the server's write kills the server
+with SIGPIPE. The library is correct; the test's server is what dies.
+
+Reproduce it first, with the child's wait status captured. Then let the
+server tolerate a closed stream in that one case and keep every other
+case strict. The fix belongs in the C SDK and reaches Sophia with a pin
+move.
