@@ -14,6 +14,18 @@ pub(super) fn commit_cpu_surface(
     generation: u64,
     geometry: Rect,
 ) {
+    commit_shaped_cpu_surface(runtime, scene, surface, handle, generation, geometry, None);
+}
+
+pub(super) fn commit_shaped_cpu_surface(
+    runtime: &mut LiveProductionVisualRuntime,
+    scene: &mut LiveProductionCpuScene,
+    surface: SurfaceId,
+    handle: u64,
+    generation: u64,
+    geometry: Rect,
+    input_region: Option<Region>,
+) {
     let size = Size {
         width: geometry.width,
         height: geometry.height,
@@ -47,7 +59,7 @@ pub(super) fn commit_cpu_surface(
         readiness: SurfaceTransactionReadiness::Ready,
         timeout_msec: 250,
         previous_committed_generation: generation - 1,
-        input_region: None,
+        input_region,
     };
     runtime
         .prepare_authority_transactions(transaction.transaction, &[transaction], &[])
