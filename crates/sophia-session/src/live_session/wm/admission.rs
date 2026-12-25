@@ -129,6 +129,29 @@ impl LiveAdmissionAuthorityGroup {
         }
     }
 
+    /// The surface and CPU buffer of a group that is one draw into a window's
+    /// backing: one transaction, one buffer, and no Present whose buffer or
+    /// fences are owed to the client.
+    fn backing_draw(&self) -> Option<(SurfaceId, u64)> {
+        let [transaction] = self.transactions.as_slice() else {
+            return None;
+        };
+        let [variant] = transaction.content.variants() else {
+            return None;
+        };
+        let BufferSource::CpuBuffer { handle } = variant.source else {
+            return None;
+        };
+        (!self.superseded
+            && self.present_submissions.is_empty()
+            && self.software_present_submissions.is_empty()
+            && self
+                .cpu_buffer_updates
+                .iter()
+                .all(|update| update.handle() == handle))
+        .then_some((transaction.surface, handle))
+    }
+
     fn dma_bufs(&self) -> impl Iterator<Item = sophia_protocol::BufferHandle> + '_ {
         self.present_submissions
             .iter()
@@ -402,6 +425,8 @@ impl PersistentLiveLayout {
             superseded: false,
         };
         group.validate()?;
+        let mut group = group;
+        self.fold_backing_predecessor(&mut group);
         if self.pre_admission_groups.len() >= PRE_ADMISSION_GROUP_CAPACITY {
             return Ok(true);
         }
