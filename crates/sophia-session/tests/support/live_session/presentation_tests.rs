@@ -470,12 +470,11 @@ fn software_admission_release(superseded: bool) {
                 indicator_publication: None,
                 staged_cpu_buffer_handles: &[],
             };
-            let (_, _, progress) = if path == "cpu" {
-                runtime.run_cpu_production_cycle(request)
+            let progress = if path == "cpu" {
+                runtime.run_cpu_production_cycle(request).unwrap().2
             } else {
-                runtime.run_gpu_production_cycle(request)
-            }
-            .unwrap();
+                runtime.run_gpu_production_cycle(request).unwrap().2
+            };
             assert_eq!(progress.accepted_updates, 0);
         }
         assert!(
