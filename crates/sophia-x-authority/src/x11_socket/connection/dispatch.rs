@@ -1170,7 +1170,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
             });
             let mut pending_msc_deliveries = Vec::new();
             let mut pending_timed_admission = false;
-            let mut pending_metadata_candidate = None;
+            let mut metadata_candidate_sent = None;
             let mut explicit_pointer_completion = None;
             let mut explicit_pointer_release_completion = None;
             let mut parse_failed = false;
@@ -2862,7 +2862,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         && atoms
                             .name(property)
                             .is_some_and(crate::is_metadata_candidate_name)
-                        && protocol_routing.is_some()
+                        && let Some(routing) = protocol_routing.as_ref()
                     {
                         let surface = surface_windows
                             .lock()
@@ -2901,7 +2901,11 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                     generation,
                                 });
                                 candidate.generation = generation;
-                                pending_metadata_candidate = Some(candidate);
+                                // The control writer numbers this window too, so
+                                // the property lock covers the nonblocking send.
+                                // A failure waits: here it would end the service.
+                                metadata_candidate_sent =
+                                    Some(routing.emit_metadata_candidate(candidate));
                             }
                         }
                     }
@@ -3188,16 +3192,12 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     peer_msc_deliveries.push(delivery);
                 }
             }
-            if let Some(candidate) = pending_metadata_candidate {
-                protocol_routing
-                    .as_ref()
-                    .expect("metadata route registry")
-                    .emit_metadata_candidate(candidate)
-                    .map_err(|error| {
-                        X11SetupSocketError::client_failure(format!(
-                            "failed to publish reduced X11 metadata: {error:?}"
-                        ))
-                    })?;
+            if let Some(sent) = metadata_candidate_sent {
+                sent.map_err(|error| {
+                    X11SetupSocketError::client_failure(format!(
+                        "failed to publish reduced X11 metadata: {error:?}"
+                    ))
+                })?;
             }
             // Dispatch effects are already detached from the runtime. Arbitration
             // may now wait without letting another dispatch steal those effects.
