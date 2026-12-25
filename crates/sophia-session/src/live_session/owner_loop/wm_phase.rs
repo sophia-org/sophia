@@ -556,6 +556,9 @@
                                     .unwrap_or_default();
                                 scene.compose(&committed, None, pointer.position())?;
                             }
+                            // The rebind emptied the presented input, and neither
+                            // this modeset nor policy brings another frame.
+                            schedule_topology_repaint(scene, &mut primary_frame_pacer, Instant::now());
                             if execution.frontend_candidate_published {
                                 let generation = output_topology_owner
                                     .publication_generation
