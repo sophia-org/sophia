@@ -75,8 +75,17 @@ impl XAuthorityRuntime {
                     context.generation == 0 || context.output == sophia_protocol::OutputId::INVALID
                 })
                 || window.identity.is_some_and(|identity| {
-                    rustix::fs::major(identity.device_number) != window.device.major
-                        || rustix::fs::minor(identity.device_number) != window.device.minor
+                    // Darwin cannot validate a Linux DRM render node identity.
+                    #[cfg(target_os = "macos")]
+                    {
+                        let _ = identity;
+                        true
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        rustix::fs::major(identity.device_number) != window.device.major
+                            || rustix::fs::minor(identity.device_number) != window.device.minor
+                    }
                 })
             {
                 return U::Invalid;

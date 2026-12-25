@@ -7,6 +7,7 @@
 extern crate self as sophia_runtime;
 
 pub mod authenticated_files;
+#[cfg(not(target_os = "macos"))]
 pub mod broker_files;
 #[cfg(target_os = "linux")]
 #[cfg(target_os = "linux")]
@@ -15,6 +16,7 @@ mod control;
 pub mod developer_launch;
 mod error;
 #[cfg(feature = "experimental-native-frame-transaction")]
+#[cfg(not(target_os = "macos"))]
 pub mod frame_credits;
 #[cfg(target_os = "linux")]
 mod host_domain;
@@ -29,6 +31,7 @@ pub mod inspection;
     target_has_atomic = "64"
 ))]
 pub mod local_transport;
+#[cfg(not(target_os = "macos"))]
 pub mod lock_files;
 #[cfg(target_os = "linux")]
 pub mod namespace_publication;
@@ -62,6 +65,7 @@ mod shared_pixels;
 pub use shared_pixels::{SharedPixels, SharedPixelsWatch};
 #[cfg(target_os = "linux")]
 mod shell_transport;
+#[cfg_attr(target_os = "macos", path = "darwin_supervisor.rs")]
 mod supervisor;
 mod tracing;
 
@@ -71,8 +75,11 @@ pub(crate) mod raw_file_test_peer;
 
 mod prelude {
     pub(crate) use core::fmt;
+    #[cfg(not(target_os = "macos"))]
     pub(crate) use std::ffi::OsString;
+    #[cfg(not(target_os = "macos"))]
     pub(crate) use std::process::{Child, Command};
+    #[cfg(not(target_os = "macos"))]
     pub(crate) use std::time::Duration;
 
     pub(crate) use sophia_protocol::{
@@ -114,7 +121,9 @@ pub use shell_transport::*;
 pub use supervisor::*;
 pub use tracing::*;
 
+#[cfg(not(target_os = "macos"))]
 mod shell_content;
+#[cfg(not(target_os = "macos"))]
 pub use shell_content::*;
 
 #[cfg(all(test, target_os = "linux"))]

@@ -20,11 +20,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+#[cfg(not(target_os = "macos"))]
 use rustix::pipe::{PipeFlags, pipe_with};
 
 use crate::connection::{Connection, ConnectionId, InPlaceTarget};
 use crate::export::{Export, PeerCredentials};
 use crate::records::Limits;
+
+#[cfg(target_os = "macos")]
+#[path = "darwin.rs"]
+mod darwin;
 
 /// Wakes a running [`Server`] from any thread.
 #[derive(Clone)]
@@ -142,7 +147,7 @@ fn peer_credentials(stream: &UnixStream) -> Option<PeerCredentials> {
     })
 }
 
-#[cfg(target_os = "freebsd")]
+#[cfg(any(target_os = "freebsd", target_os = "macos"))]
 fn peer_credentials(stream: &UnixStream) -> Option<PeerCredentials> {
     let (pid, uid, gid) = sophia_linux_peer::socket_peer_credentials(stream.as_fd()).ok()?;
     Some(PeerCredentials { pid, uid, gid })
@@ -174,7 +179,10 @@ impl<E: Export> Server<E> {
         let identity = NEXT_SERVER
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| io::Error::other("server identity exhausted"))?;
+        #[cfg(not(target_os = "macos"))]
         let (reader, writer) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
+        #[cfg(target_os = "macos")]
+        let (reader, writer) = darwin::wake_pair()?;
         Ok(Self {
             export,
             limits,

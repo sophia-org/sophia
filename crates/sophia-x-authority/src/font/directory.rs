@@ -139,6 +139,11 @@ fn read_regular_file(path: &Path) -> Result<Vec<u8>, ()> {
     )
     .map_err(|_| ())?;
     let stat = rustix::fs::fstat(&file).map_err(|_| ())?;
+    #[cfg(target_os = "macos")]
+    if rustix::fs::FileType::from_raw_mode(stat.st_mode) != rustix::fs::FileType::RegularFile {
+        return Err(());
+    }
+    #[cfg(not(target_os = "macos"))]
     if stat.st_mode & libc_file_type_mask() != libc_regular_file() {
         return Err(());
     }
@@ -160,10 +165,12 @@ fn read_regular_file(path: &Path) -> Result<Vec<u8>, ()> {
     Ok(out)
 }
 
+#[cfg(not(target_os = "macos"))]
 const fn libc_file_type_mask() -> u32 {
     0o170_000
 }
 
+#[cfg(not(target_os = "macos"))]
 const fn libc_regular_file() -> u32 {
     0o100_000
 }

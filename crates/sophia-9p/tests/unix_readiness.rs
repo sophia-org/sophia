@@ -67,6 +67,13 @@ fn settle(server: &mut Server<StaticExport>) {
 
 fn adopted(limits: Limits) -> (Server<StaticExport>, UnixStream) {
     let (ours, theirs) = UnixStream::pair().unwrap();
+    // The fixture sends a whole burst before the first server turn.
+    #[cfg(target_os = "macos")]
+    for socket in [&ours, &theirs] {
+        rustix::net::sockopt::set_socket_send_buffer_size(socket, 256 * 1024).unwrap();
+        rustix::net::sockopt::set_socket_recv_buffer_size(socket, 256 * 1024).unwrap();
+        socket.set_write_timeout(Some(PROMPT)).unwrap();
+    }
     ours.set_read_timeout(Some(PROMPT)).unwrap();
     let mut server = Server::new(StaticExport::new(), limits).unwrap();
     server

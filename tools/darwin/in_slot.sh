@@ -7,6 +7,8 @@ case "$mode" in
     cargo test --locked -p sophia-wake -p sophia-linux-peer -p sophia-sysv-shm
     cargo clippy --locked --all-targets -p sophia-wake -p sophia-linux-peer -p sophia-sysv-shm -- -D warnings
     cargo test --locked -p sophia-protocol
+    cargo test --locked -p sophia-9p --lib --test unix_driver --test unix_readiness \
+        --test unix_readiness_allocations
     cargo test --locked -p sophia-9p --test version_and_framing --test fids_and_walks \
         --test waiting_and_bounds --test directories --test journal --test authentication \
         --test buffered_reads --test guarded_delivery --test journal_read_cost \

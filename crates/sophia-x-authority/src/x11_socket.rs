@@ -1,3 +1,5 @@
+#[cfg(all(unix, not(target_os = "macos")))]
+use std::io::IoSliceMut;
 #[cfg(unix)]
 use std::net::Shutdown;
 #[cfg(unix)]
@@ -13,7 +15,7 @@ use std::sync::mpsc::{
 #[cfg(unix)]
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    io::{ErrorKind, IoSlice, IoSliceMut, Read, Write},
+    io::{ErrorKind, IoSlice, Read, Write},
     mem::MaybeUninit,
     num::NonZeroUsize,
     os::fd::{AsFd, OwnedFd},
@@ -367,7 +369,14 @@ fn x11_peer_credentials(
 }
 
 #[cfg(target_os = "macos")]
+mod darwin_io;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "../tests/support/darwin_io.rs"]
+mod darwin_io_tests;
+#[cfg(target_os = "macos")]
 mod darwin_peer;
+#[cfg(target_os = "macos")]
+pub use darwin_io::read_x11_core_request;
 #[cfg(target_os = "macos")]
 use darwin_peer::x11_peer_credentials;
 
@@ -474,6 +483,7 @@ mod routing_tests;
 include!("x11_socket/connection/observations.rs");
 include!("x11_socket/connection/io.rs");
 include!("x11_socket/connection/output_spill.rs");
+#[cfg(not(target_os = "macos"))]
 #[path = "../tests/support/present_layout_comparison.rs"]
 mod present_layout_comparison_tests;
 

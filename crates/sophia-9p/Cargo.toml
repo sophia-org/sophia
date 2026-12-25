@@ -26,5 +26,5 @@ panel-control-ring = ["dep:sophia-ring-transport"]
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dependencies]
 sophia-ring-transport = { path = "../../vendor/rust-desktop-sdk/source/crates/sophia-ring-transport", optional = true }
 
-[target.'cfg(target_os = "freebsd")'.dependencies]
+[target.'cfg(any(target_os = "freebsd", target_os = "macos"))'.dependencies]
 sophia-linux-peer = { path = "../sophia-linux-peer" }

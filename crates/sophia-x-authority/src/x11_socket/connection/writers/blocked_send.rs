@@ -257,6 +257,10 @@ fn send_pending_frame<B: AsRef<[u8]>>(
         // return, and this is the one interval where the wire can be ahead of
         // everything that describes it.
         frame.progress = X11OrderedSendProgress::Unknown { from: offset };
+        #[cfg(target_os = "macos")]
+        let attempt = darwin_io::send_flags(socket, 0)
+            .and_then(|flags| rustix::net::send(socket, &frame_bytes[offset..], flags));
+        #[cfg(not(target_os = "macos"))]
         let attempt = rustix::net::send(
             socket,
             &frame_bytes[offset..],

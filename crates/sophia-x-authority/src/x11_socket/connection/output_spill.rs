@@ -145,6 +145,9 @@ impl X11ClientOutput {
     /// which is why they are given only while nothing of the record has been
     /// sent. `WouldBlock` means the kernel took nothing.
     fn try_send(&self, bytes: &[u8], fds: &[OwnedFd], from: usize) -> std::io::Result<usize> {
+        #[cfg(target_os = "macos")]
+        let flags = darwin_io::send_flags(&self.stream, fds.len())?;
+        #[cfg(not(target_os = "macos"))]
         let flags = rustix::net::SendFlags::DONTWAIT | rustix::net::SendFlags::NOSIGNAL;
         let remaining = &bytes[from..];
         loop {
@@ -209,6 +212,9 @@ impl X11ClientOutput {
     }
 
     fn send_from(stream: &UnixStream, record: &X11SpilledRecord) -> std::io::Result<usize> {
+        #[cfg(target_os = "macos")]
+        let flags = darwin_io::send_flags(stream, record.fds.len())?;
+        #[cfg(not(target_os = "macos"))]
         let flags = rustix::net::SendFlags::DONTWAIT | rustix::net::SendFlags::NOSIGNAL;
         let remaining = &record.bytes[record.sent..];
         loop {

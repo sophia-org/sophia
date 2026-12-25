@@ -162,6 +162,7 @@ pub struct X11ReceivedCoreRequest {
 /// Reads one request. `big_requests` is whether this connection has enabled
 /// BIG-REQUESTS: only then does a zero length field mean that a 32-bit
 /// length follows it.
+#[cfg(not(target_os = "macos"))]
 pub fn read_x11_core_request(
     stream: &mut UnixStream,
     byte_order: crate::XByteOrder,
@@ -288,7 +289,7 @@ pub fn read_x11_core_request(
 /// client's declared length end the connection -- and answered once. Reading
 /// stays blocking and a peer that leaves mid-frame is an ordinary end of
 /// stream, as for any other request.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn read_x11_extended_request(
     stream: &mut UnixStream,
     byte_order: crate::XByteOrder,

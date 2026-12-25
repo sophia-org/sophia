@@ -30,7 +30,6 @@ pub mod export;
 pub mod journal;
 // Darwin has no admitted socket peer adapter. Keep the bounded codec and
 // per-connection state usable without exposing a less strict transport.
-#[cfg(not(target_os = "macos"))]
 pub mod unix;
 pub mod wire;
 

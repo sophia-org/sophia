@@ -6,7 +6,9 @@ use std::sync::{Arc, Weak};
 #[derive(Clone)]
 enum Backing {
     Bytes(Arc<[u8]>),
+    #[cfg(not(target_os = "macos"))]
     Isb(Arc<sophia_linux_peer::SealedMapping>),
+    #[cfg(not(target_os = "macos"))]
     Owned(Arc<Box<[u8]>>),
 }
 
@@ -22,7 +24,9 @@ pub struct SharedPixelsWatch(WeakBacking);
 
 enum WeakBacking {
     Bytes(Weak<[u8]>),
+    #[cfg(not(target_os = "macos"))]
     Isb(Weak<sophia_linux_peer::SealedMapping>),
+    #[cfg(not(target_os = "macos"))]
     Owned(Weak<Box<[u8]>>),
 }
 
@@ -30,7 +34,9 @@ impl SharedPixelsWatch {
     pub fn released(&self) -> bool {
         match &self.0 {
             WeakBacking::Bytes(bytes) => bytes.strong_count() == 0,
+            #[cfg(not(target_os = "macos"))]
             WeakBacking::Isb(mapping) => mapping.strong_count() == 0,
+            #[cfg(not(target_os = "macos"))]
             WeakBacking::Owned(bytes) => bytes.strong_count() == 0,
         }
     }
@@ -49,12 +55,15 @@ impl SharedPixels {
     pub fn watch(&self) -> SharedPixelsWatch {
         SharedPixelsWatch(match &self.0 {
             Backing::Bytes(bytes) => WeakBacking::Bytes(Arc::downgrade(bytes)),
+            #[cfg(not(target_os = "macos"))]
             Backing::Isb(mapping) => WeakBacking::Isb(Arc::downgrade(mapping)),
+            #[cfg(not(target_os = "macos"))]
             Backing::Owned(bytes) => WeakBacking::Owned(Arc::downgrade(bytes)),
         })
     }
 
     // Keep the Box allocation intact: Arc<[u8]>::from(Box) would copy pixels.
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn owned(bytes: Box<[u8]>) -> Self {
         Self(
             Backing::Owned(Arc::new(bytes)),
@@ -62,6 +71,7 @@ impl SharedPixels {
         )
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn isb(mapping: sophia_linux_peer::SealedMapping) -> Self {
         Self(
             Backing::Isb(Arc::new(mapping)),
@@ -75,7 +85,9 @@ impl Deref for SharedPixels {
     fn deref(&self) -> &[u8] {
         match &self.0 {
             Backing::Bytes(bytes) => bytes,
+            #[cfg(not(target_os = "macos"))]
             Backing::Isb(mapping) => mapping.bytes(),
+            #[cfg(not(target_os = "macos"))]
             Backing::Owned(bytes) => bytes,
         }
     }
