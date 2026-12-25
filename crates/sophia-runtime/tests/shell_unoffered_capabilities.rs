@@ -21,8 +21,8 @@ const RLERROR: u8 = 7;
 const ENOENT: u32 = 2;
 const EPOCH: u64 = 1;
 const REVISION: u16 = 10;
-/// Unallocated bits that the bar's optional features are drafted to use.
-const UNALLOCATED: [u64; 2] = [1 << 21, 1 << 22];
+/// Reserved bar capabilities, neither offered by this fixture.
+const UNOFFERED: [u64; 2] = [1 << 21, 1 << 22];
 /// Drafted name of the file that would offer them.
 const OFFER: &[u8] = b"offer";
 
@@ -231,9 +231,9 @@ fn every_role_negotiates_after_a_failed_offer_walk() {
 
 /// Each new bit is refused on its own, beside an otherwise valid request.
 #[test]
-fn every_role_refuses_each_unallocated_bit() {
+fn every_role_refuses_each_unoffered_bit() {
     for role in &ROLES {
-        for extra in UNALLOCATED {
+        for extra in UNOFFERED {
             let mut server = Server::new(role, &format!("{extra:x}"));
             let socket = server.transport.socket_path().to_owned();
             let required = role.required | extra;
