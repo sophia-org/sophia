@@ -261,6 +261,127 @@ fn direct_activation(shown: &ShellIndicatorSnapshot, event_id: u64) -> ShellIndi
     }
 }
 
+/// Session accepts one request for an issued event. Nothing is admitted yet.
+fn send_linked(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    transaction: u64,
+    activation: &ShellIndicatorActivation,
+) {
+    let admission = peer
+        .enqueue_indicator_activation_tracked(TransactionId::from_raw(transaction), activation)
+        .unwrap();
+    h.owner
+        .with_service(key, |_, t| wire::flush(t, peer, admission))
+        .unwrap();
+}
+
+/// One unlocked component pass answers it.
+fn serve_linked(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    event_id: u64,
+    expected: ShellIndicatorActivationStatus,
+    case: &str,
+) {
+    h.service();
+    let accepted = expected == ShellIndicatorActivationStatus::Accepted;
+    let queue = &mut h.wm.as_mut().unwrap().public.as_mut().unwrap().queue;
+    assert_eq!(
+        queue.drain(..).count(),
+        usize::from(accepted),
+        "{case}: WM causes queued for event {event_id}"
+    );
+    let (_, outcome) = h
+        .owner
+        .with_service(key, |_, t| wire::activation_outcome(t, peer))
+        .unwrap();
+    let reason = if accepted {
+        0
+    } else {
+        ContentReason::Stale as u16
+    };
+    assert_eq!(
+        (outcome.event_id, outcome.status, outcome.reason),
+        (event_id, expected, reason),
+        "{case}"
+    );
+}
+
+/// With ordinary input the lock revokes the issued event itself, so its answer
+/// does not depend on a pass having seen the lock. The unlocked rows show that
+/// the same records reach the WM. The cover's pixels are not run.
+#[test]
+fn linked_requests_queued_across_an_unseen_lock_are_refused_for_good() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    for (name, ack_first, ack_last) in [
+        ("ack, request", true, false),
+        ("request, ack", false, true),
+        ("request without an ack", false, false),
+    ] {
+        for locked in [false, true] {
+            let case = format!("{name}, locked={locked}");
+            let (_root, wm) = wm_with_indicator();
+            let mut h = Harness::new();
+            let (key, mut peer, _lease) = h.connect(0);
+            h.candidate(key, &mut peer, 1);
+            h.backend.simulate_submit(output().id);
+            h.complete(key, &mut peer, 1);
+            h.wm = Some(wm);
+            h.service();
+            let shown = h.read_indicators(key, &mut peer);
+
+            let old = h.issue_published(key, &mut peer);
+            let request = direct_activation(&shown, old.event_id);
+            let ack = |h: &mut Harness, peer: &mut ShellConnection, action: &ContentAction| {
+                let record = ShellContentRecord::ActionAck(wire::consumed(action));
+                h.owner
+                    .with_service(key, |_, t| wire::send(t, peer, record))
+                    .unwrap();
+            };
+            if ack_first {
+                ack(&mut h, &mut peer, &old);
+            }
+            send_linked(&mut h, key, &mut peer, 80, &request);
+            if ack_last {
+                ack(&mut h, &mut peer, &old);
+            }
+            if locked {
+                // No pass runs between these.
+                h.lock.lock().unwrap();
+                h.owner.revoke_pending_actions().unwrap();
+                unlock(&mut h.lock);
+            }
+            let expected = if locked { Stale } else { Accepted };
+            serve_linked(&mut h, key, &mut peer, old.event_id, expected, &case);
+            if locked && !ack_first && !ack_last {
+                let (_, record) = h
+                    .owner
+                    .with_service(key, |_, t| wire::read(t, &mut peer))
+                    .unwrap();
+                let cancel = ContentAction {
+                    kind: 3,
+                    ..old.clone()
+                };
+                assert_eq!(record, ShellContentRecord::Action(cancel), "{case}");
+            }
+
+            // The event is spent either way, and a new click works at once. Its
+            // Action is the next content record, so no other Cancel was sent.
+            send_linked(&mut h, key, &mut peer, 81, &request);
+            serve_linked(&mut h, key, &mut peer, old.event_id, Stale, &case);
+            let fresh = h.issue_published(key, &mut peer);
+            assert!(fresh.event_id > old.event_id, "{case}");
+            ack(&mut h, &mut peer, &fresh);
+            let request = direct_activation(&shown, fresh.event_id);
+            send_linked(&mut h, key, &mut peer, 82, &request);
+            serve_linked(&mut h, key, &mut peer, fresh.event_id, Accepted, &case);
+        }
+    }
+}
+
 /// A bar without content input activates directly, so no issued action is there
 /// for the lock to revoke. The component pass and WM admission are Session's
 /// own; the lock's cover pixels and the WM process are not run.
