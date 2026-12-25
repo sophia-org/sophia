@@ -633,3 +633,63 @@ the default build. Check image holds, ordering, recovery on acknowledgement
 and the existing stall deadline. Reconcile the contract with observed
 admission and publication, including how actions and allocation
 invalidation are counted. Do not infer loss from a delayed reply.
+
+**Closed 2026-12-24.** The [journal contract](../../sophia-shell-files.md#events-snapshots-and-acknowledgement)
+now distinguishes the output queue's credit from the journal's retained
+records. A credited action can wait behind `Outputs` even with the reserve
+free. Published actions and cancellations can occupy all 256 places while
+the queue has all its credits back. At equal occupancy an allocation
+invalidation could use the reserve while `Outputs` waited. A read alone
+freed no room. The tests observed delay and recovery on acknowledgement.
+
+On the ring wire, admitted copies kept both holds until the queue could
+publish `Outputs` and the status in order, followed by the slot release.
+Refusing an offer at admission took a different path. Its stale status
+and release reached the reader first, leaving 194 records. Only the
+third acknowledgement made room for the new `Outputs` announcement.
+These checks cover the transport and ring owner. They do not establish
+how often Session reaches these states.
+
+The signed Bean records under `~/.local/state/t331/` are
+`credit-wait.9PODxeqK` and `credit-controls.lIJJt6mj` for the queue,
+`credit-stall.GdnMLhN1` for the deadline, and `credit-ring.NnjvHHe2`
+and `credit-admission.t9RRbxQM` for the ring and allocation cases.
+At `5622a4f76` the default runtime library passed 197 tests with one
+ignored child fixture. The nine selected cases also passed with
+`panel-control-ring` and with all features. The workspace check at
+`87851fb50` includes both SDK copies of the contract. See
+`journal-integration.9lfFzVSv`, manifest prefix `09fcd56f9a5e`.
+
+## t406
+
+The [t405](#t405) deadline tests started with 192 unacknowledged
+records. With an empty queue a visit at 120 seconds still succeeded.
+The first blocked visit at that same time returned
+`ContentQueueSaturated`. Only an advancing acknowledgement restarted
+the 2000 ms clock. These tests supplied the time and observed the
+transport result.
+
+Check a different starting state. A reader acknowledges every record,
+then remains idle for at least 2000 ms. Can a burst block the queue and
+trigger revocation before the reader gets a chance to acknowledge new
+work? Account for owner visits, socket service, direct journal writes
+and both byte and record bounds.
+
+Also check direct indicator publication. At `87851fb50`,
+`LiveIndicatorState::service_publication` retries
+`ActivationQueueSaturated` only while opening a direct activation
+interval. An ordinary update propagates the error. A failed attempt to
+publish an object need not put anything in the queue that triggers
+the timeout check. Verify both paths with the component owner.
+
+**Exit.** Reproduce the burst or establish the bound that prevents it.
+Compare a caught-up reader with a stalled one. Test ordinary indicator
+publication and the first set after unlock, including a fresh
+acknowledgement and an empty queue. Evaluate a full 2000 ms from the
+first blockage or the most recent advancing acknowledgement, whichever
+is later. Test one clock per connection. A role visit may record
+blockage, but only a visit that services input may judge the deadline.
+Retrying cannot extend it. A direct obligation ends when the set is
+published or no longer owed. Clear the clock only when neither path
+is blocked. Preserve publication order and keep the activation interval
+closed until publication succeeds.

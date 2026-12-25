@@ -84,4 +84,4 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 
 2026-12-24 Publish changes to X input shapes without waiting for a client redraw. +candidate @planning id:t404 order:404 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t404)
 
-2026-12-24 Check journal space and delivery order for shell responses with reserved credit. +candidate @planning id:t405 order:405 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t405)
+2026-12-24 Check shell stall timing after idle and during direct indicator publication. +candidate @planning id:t406 order:406 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t406)
