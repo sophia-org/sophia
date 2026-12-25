@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Run only the qualified subset. Keep a single bounded cache on the Mini.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export CARGO_SLOTS=1
+toolchain=$(rustup which cargo)
+export PATH="${toolchain%/*}:$PATH"
+sdk=$(xcrun --sdk macosx --show-sdk-path)
+export SDKROOT="$sdk"
+exec cargo-slot sophia bash tools/darwin/in_slot.sh "$@"
