@@ -358,6 +358,7 @@
                     continue;
                 }
                 let mut removed_surfaces = Vec::new();
+                layout.folded_in_run.clear();
                 for batch in &authority_run {
                     if !owner_only_cycle {
                         last_authority_update = Instant::now();
@@ -461,9 +462,9 @@
                     if let Some(error) = layout_observation.admission_group_error {
                         return Err(error.into());
                     }
-                    if layout_observation.admission_group_overflowed {
-                        return Err("pre-admission authority-group capacity exceeded".into());
-                    }
+                    // A window that filled the quarantine has lost its own
+                    // admission; the session and its neighbours carry on.
+                    layout.request_pressure_withdrawals(&mut session_controls);
                     // Handled here, at the observation boundary, rather than
                     // after production: pending focus can advance during layout
                     // service, and a surface must not still be a focus
@@ -637,6 +638,9 @@
                         );
                     }
                 }
+                // Again each cycle, for a withdrawal the control queue had no
+                // room for when it was decided.
+                layout.request_pressure_withdrawals(&mut session_controls);
                 if wm_update.is_none()
                     && let Some(result) =
                         layout.expire_pending(&mut session_controls)?

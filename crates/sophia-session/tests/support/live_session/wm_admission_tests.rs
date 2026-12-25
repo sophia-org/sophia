@@ -160,7 +160,7 @@ fn exact_armed_launch_candidate_bypasses_a_different_standing_target() {
 }
 
 #[test]
-fn pre_admission_group_queue_fails_closed_at_its_fixed_capacity() {
+fn a_window_past_its_own_present_limit_is_withdrawn_and_the_queue_stays_bounded() {
     let surface = SurfaceId::new(8, 1);
     let geometry = Rect {
         x: 0,
@@ -204,11 +204,10 @@ fn pre_admission_group_queue_fails_closed_at_its_fixed_capacity() {
             generation: 1,
         });
     let mut layout = PersistentLiveLayout::default();
-    let first_observation = layout.observe_authority_batch(&batch);
-    assert!(!first_observation.admission_group_overflowed);
+    layout.observe_authority_batch(&batch);
+    assert!(layout.pressure_withdrawals.is_empty());
 
-    let mut overflowed = false;
-    for index in 0..=crate::live_session::PRE_ADMISSION_GROUP_CAPACITY {
+    for index in 0..=crate::live_session::PRE_ADMISSION_SURFACE_GROUP_CAPACITY {
         let transaction = TransactionId::from_raw(u64::try_from(index + 21).unwrap());
         let mut present = crate::live_session::wm_update_coordinator_batch(transaction);
         present.transactions.push(SurfaceTransaction {
@@ -248,16 +247,29 @@ fn pre_admission_group_queue_fails_closed_at_its_fixed_capacity() {
                 acquire_fence: None,
                 idle_fence: None,
             });
-        overflowed |= layout
-            .observe_authority_batch(&present)
-            .admission_group_overflowed;
+        layout.observe_authority_batch(&present);
     }
 
-    assert!(overflowed);
+    // The Present that would have been the window's 65th entry costs that
+    // window its admission, and nobody else pays. Every Present it had
+    // waiting, that one included, is handed on to be answered as superseded.
+    let withdrawn = layout
+        .pressure_withdrawals
+        .iter()
+        .map(|(surface, _)| *surface)
+        .collect::<Vec<_>>();
+    assert_eq!(withdrawn, [surface]);
     assert_eq!(
-        layout.pre_admission_groups.len(),
-        crate::live_session::PRE_ADMISSION_GROUP_CAPACITY
+        layout.released_admission_groups.len(),
+        crate::live_session::PRE_ADMISSION_SURFACE_GROUP_CAPACITY + 1
     );
+    assert!(
+        layout
+            .released_admission_groups
+            .iter()
+            .all(|group| group.superseded)
+    );
+    assert!(layout.pre_admission_groups.is_empty());
 }
 
 #[test]
