@@ -1165,7 +1165,13 @@ fn a_synthetic_drag_stays_on_the_pressed_surface_until_release() {
     let seat = sophia_protocol::SeatId::from_raw(1);
     let device = sophia_protocol::DeviceId::from_raw(9);
     let scene = crate::live_session::x_frontend::xtest::LiveXTestPointerScene::default();
-    scene.publish(1, &layers);
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        width: 300,
+        height: 100,
+    };
+    scene.publish(&[(OutputId::from_raw(1), bounds)], &[projection(layers)]);
     let at = |x| Point { x, y: 10.0 };
 
     assert_eq!(

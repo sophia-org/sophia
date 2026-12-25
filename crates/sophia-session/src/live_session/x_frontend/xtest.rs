@@ -12,10 +12,11 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use sophia_backend_live::LivePresentedInputProjection;
 use sophia_protocol::authority::{InjectionAccepted, InjectionIssueRefusal, InjectionRefusal};
 use sophia_protocol::{
     ClientAdmissionContext, DeviceId, InputEventKind, InputEventPacket, LayerSnapshot, NamespaceId,
-    Point, SeatId, SurfaceId,
+    OutputId, Point, Rect, SeatId, SurfaceId,
 };
 use sophia_x_authority::{
     PrivateRequestBarrier, RoutedXTestInjector, XAuthorityRoutedInputSender, XServerFrontendConfig,
@@ -58,6 +59,10 @@ impl LiveXTestEvidence {
 /// pointer is over; a surface that has just appeared becomes reachable on
 /// the next pass.
 ///
+/// PER OUTPUT. A window may hang over an output that does not present it, so
+/// a point is tested only against the layers of the output it is on, as a
+/// physical pointer is (t401).
+///
 /// IMPLICIT GRAB. While any XTEST button is down, motion and buttons stay on
 /// the surface the first press landed on, positioned against that surface's
 /// origin at the press, until the last button is released -- the core
@@ -69,8 +74,18 @@ impl LiveXTestEvidence {
 /// client drives it.
 #[derive(Debug, Default)]
 pub(crate) struct LiveXTestPointerScene {
-    published: Mutex<(u64, Arc<[LayerSnapshot]>)>,
+    /// One entry for each output of the current topology, and no others.
+    published: Mutex<Vec<PublishedOutput>>,
     held: Mutex<Option<HeldPointer>>,
+}
+
+/// What one output presents, and where it lies on the desktop.
+#[derive(Debug)]
+struct PublishedOutput {
+    output: OutputId,
+    bounds: Rect,
+    epoch: u64,
+    layers: Arc<[LayerSnapshot]>,
 }
 
 /// The surface an XTEST press landed on, where its origin was, and which
@@ -95,14 +110,45 @@ impl HeldPointer {
 }
 
 impl LiveXTestPointerScene {
-    /// Replace the layers when `epoch` has moved. The owner calls this every
-    /// pass; an unchanged epoch costs a lock and a compare.
-    pub(crate) fn publish(&self, epoch: u64, layers: &[LayerSnapshot]) {
+    /// Take the desktop's outputs and what each presents. The owner calls this
+    /// every pass; it copies only the layers of an output whose epoch moved.
+    /// Bounds are taken every time, since a topology change can move an output
+    /// without moving its epoch. An output with no projection has no layers.
+    pub(crate) fn publish(
+        &self,
+        outputs: &[(OutputId, Rect)],
+        projections: &[LivePresentedInputProjection],
+    ) {
         let Ok(mut published) = self.published.lock() else {
             return;
         };
-        if published.0 != epoch || published.1.len() != layers.len() {
-            *published = (epoch, Arc::from(layers));
+        published.truncate(outputs.len());
+        for (index, &(output, bounds)) in outputs.iter().enumerate() {
+            let (epoch, layers) = projections
+                .iter()
+                .find(|projection| projection.output == output)
+                .map_or((0, &[][..]), |projection| {
+                    (projection.epoch, projection.layers.as_slice())
+                });
+            if let Some(kept) = published.get_mut(index)
+                && kept.output == output
+                && kept.epoch == epoch
+                && kept.layers.len() == layers.len()
+            {
+                kept.bounds = bounds;
+                continue;
+            }
+            let fresh = PublishedOutput {
+                output,
+                bounds,
+                epoch,
+                layers: Arc::from(layers),
+            };
+            if index < published.len() {
+                published[index] = fresh;
+            } else {
+                published.push(fresh);
+            }
         }
     }
 
@@ -121,7 +167,14 @@ impl LiveXTestPointerScene {
         {
             return held.place(global);
         }
-        resolve_pointer_target(&self.layers(), seat, device, planned, global, local)
+        resolve_pointer_target(
+            &self.layers_at(global),
+            seat,
+            device,
+            planned,
+            global,
+            local,
+        )
     }
 
     /// Where a synthetic button goes, opening the grab on the first press and
@@ -138,7 +191,14 @@ impl LiveXTestPointerScene {
         local: Point,
     ) -> (SurfaceId, Point) {
         let Ok(mut held) = self.held.lock() else {
-            return resolve_pointer_target(&self.layers(), seat, device, planned, global, local);
+            return resolve_pointer_target(
+                &self.layers_at(global),
+                seat,
+                device,
+                planned,
+                global,
+                local,
+            );
         };
         if let Some(grab) = held.as_mut() {
             let placed = grab.place(global);
@@ -152,8 +212,14 @@ impl LiveXTestPointerScene {
             }
             return placed;
         }
-        let (surface, position) =
-            resolve_pointer_target(&self.layers(), seat, device, planned, global, local);
+        let (surface, position) = resolve_pointer_target(
+            &self.layers_at(global),
+            seat,
+            device,
+            planned,
+            global,
+            local,
+        );
         if pressed {
             *held = Some(HeldPointer {
                 surface,
@@ -167,11 +233,16 @@ impl LiveXTestPointerScene {
         (surface, position)
     }
 
-    fn layers(&self) -> Arc<[LayerSnapshot]> {
-        self.published.lock().map_or_else(
-            |_| Arc::from(Vec::new()),
-            |published| Arc::clone(&published.1),
-        )
+    /// The layers of the output `global` is on, or none off every output.
+    pub(crate) fn layers_at(&self, global: Point) -> Arc<[LayerSnapshot]> {
+        let Ok(published) = self.published.lock() else {
+            return Arc::from(Vec::new());
+        };
+        let layers = published
+            .iter()
+            .find(|output| crate::live_session::point_is_inside_rect(global, output.bounds))
+            .map(|output| Arc::clone(&output.layers));
+        layers.unwrap_or_else(|| Arc::from(Vec::new()))
     }
 }
 

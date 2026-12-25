@@ -24,10 +24,21 @@ enum Answer {
     Fallback(SurfaceId),
 }
 
+/// A 100-wide output at `x`.
+fn at(x: i32) -> Rect {
+    Rect {
+        x,
+        y: 0,
+        width: 100,
+        height: 100,
+    }
+}
+
 struct Script {
     scene: LiveXTestPointerScene,
-    first: sophia_backend_live::LivePresentedInputProjection,
-    second: sophia_backend_live::LivePresentedInputProjection,
+    outputs: Vec<(OutputId, Rect)>,
+    /// What output 1 and output 2 present.
+    heads: [sophia_backend_live::LivePresentedInputProjection; 2],
     beside: LayerSnapshot,
     focus: SurfaceId,
 }
@@ -51,8 +62,8 @@ impl Script {
         second.epoch = 9;
         let script = Self {
             scene: LiveXTestPointerScene::default(),
-            first: projection(vec![wide, focused]),
-            second,
+            outputs: vec![(OutputId::from_raw(1), at(0)), (second.output, at(100))],
+            heads: [projection(vec![wide, focused]), second],
             beside,
             focus: FOCUSED,
         };
@@ -60,17 +71,15 @@ impl Script {
         script
     }
 
-    /// As `owner_loop/lifecycle.rs` publishes on every pass, from
-    /// `input_presentation_epoch` and `input_layers`: the first output's own.
-    /// Keep the two the same.
+    /// The owner loop's own call, made on every pass.
     fn publish(&self) {
-        self.scene.publish(self.first.epoch, &self.first.layers);
+        self.scene.publish(&self.outputs, &self.heads);
     }
 
     /// A flip on output 2 alone, presenting `layers`.
     fn flip_second(&mut self, layers: Vec<LayerSnapshot>) {
-        self.second.layers = layers;
-        self.second.epoch += 1;
+        self.heads[1].layers = layers;
+        self.heads[1].epoch += 1;
         self.publish();
     }
 
@@ -130,7 +139,7 @@ fn a_synthetic_pointer_misses_an_overhang_its_output_does_not_present() {
     for epoch in [0, 9] {
         for focus in [FOCUSED, WIDE] {
             let mut script = Script::new();
-            script.second.epoch = epoch;
+            script.heads[1].epoch = epoch;
             script.focus = focus;
             script.publish();
             for x in [100.0, 139.0, 199.0] {
@@ -164,8 +173,8 @@ fn a_synthetic_pointer_follows_what_the_second_output_presents() {
 #[test]
 fn a_synthetic_pointer_follows_what_the_first_output_presents() {
     let mut script = Script::new();
-    script.first.layers.remove(0);
-    script.first.epoch += 1;
+    script.heads[0].layers.remove(0);
+    script.heads[0].epoch += 1;
     script.publish();
     assert_eq!(script.point_at(50.0), Answer::Fallback(FOCUSED));
     assert_eq!(script.point_at(10.0), Answer::Hit(FOCUSED, 10.0));
@@ -180,4 +189,62 @@ fn a_synthetic_drag_onto_the_second_output_stays_with_its_window() {
     assert_eq!(script.button(50.0, true), Answer::Hit(WIDE, 30.0));
     assert_eq!(script.motion(150.0), Answer::Hit(WIDE, 130.0));
     assert_eq!(script.button(150.0, false), Answer::Hit(WIDE, 130.0));
+}
+
+/// The topology moves under unchanged epochs: the outputs trade places, one
+/// goes, and it returns.
+#[test]
+fn a_synthetic_pointer_follows_the_topology_without_an_epoch_change() {
+    let mut script = Script::new();
+    script.flip_second(vec![script.beside.clone()]);
+    let both = script.outputs.clone();
+    assert_eq!(script.point_at(120.0), Answer::Hit(BESIDE, 20.0));
+
+    // Output 1 now shows x 100..200, where only the wide window reaches.
+    script.outputs = vec![(both[1].0, at(0)), (both[0].0, at(100))];
+    script.publish();
+    assert_eq!(script.point_at(120.0), Answer::Hit(WIDE, 100.0));
+    assert_eq!(script.point_at(50.0), Answer::Fallback(FOCUSED));
+
+    // Output 2 is gone, though its projection is still offered.
+    script.outputs = vec![both[0]];
+    script.publish();
+    assert_eq!(script.point_at(120.0), Answer::Fallback(FOCUSED));
+    assert_eq!(script.point_at(50.0), Answer::Hit(WIDE, 30.0));
+
+    script.outputs = both;
+    script.publish();
+    assert_eq!(script.point_at(120.0), Answer::Hit(BESIDE, 20.0));
+}
+
+/// A pass copies nothing unless an output's epoch moved, then only that
+/// output's layers. An output that leaves takes its copy with it.
+#[test]
+fn publishing_copies_only_the_output_that_changed_and_keeps_no_other() {
+    let mut script = Script::new();
+    script.flip_second(vec![script.beside.clone()]);
+    let copy = |script: &Script, x| script.scene.layers_at(Point { x, y: 10.0 });
+    let (first, second) = (copy(&script, 50.0), copy(&script, 150.0));
+
+    script.publish();
+    // Taller, in place: bounds alone need no copy.
+    script.outputs[1].1.height = 200;
+    script.publish();
+    assert!(std::sync::Arc::ptr_eq(&first, &copy(&script, 50.0)));
+    assert!(std::sync::Arc::ptr_eq(&second, &copy(&script, 150.0)));
+
+    script.flip_second(vec![script.beside.clone()]);
+    assert!(std::sync::Arc::ptr_eq(&first, &copy(&script, 50.0)));
+    assert!(!std::sync::Arc::ptr_eq(&second, &copy(&script, 150.0)));
+
+    let replaced = std::sync::Arc::downgrade(&second);
+    drop(second);
+    assert!(replaced.upgrade().is_none(), "a replaced copy is not kept");
+    let removed = std::sync::Arc::downgrade(&copy(&script, 150.0));
+    script.outputs.truncate(1);
+    script.publish();
+    assert!(
+        removed.upgrade().is_none(),
+        "a removed output keeps no copy"
+    );
 }
