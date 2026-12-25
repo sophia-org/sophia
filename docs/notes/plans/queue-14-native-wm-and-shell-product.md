@@ -131,8 +131,12 @@ Each retains its own exit. Use the [shared release checklist](queue-16-portals-a
 
 ## t040
 
-**Scope review, 2026-12-24, at `ac174e802`.** This is a proposal. It
-promotes nothing and approves no wire change.
+**Decision, 2026-12-24.** Deliver wheel steps to the presented shell
+target. Lom's `workspaces` module is the first consumer. Scrolling
+over it switches workspaces on the corresponding output. Drag inside
+shell content remains outside this change.
+
+**Source review at `ac174e802`.**
 
 | Original part | State | Evidence |
 | --- | --- | --- |
@@ -145,14 +149,11 @@ promotes nothing and approves no wire change.
 The WM wire also reserves Drag and Scroll interaction kinds. Session
 sends neither, and no WM has asked for them.
 
-**Remaining gap.** Only the last row is open. The nearest consumer is
-Lom's `workspaces` module, where a wheel step could select the next
-workspace. Lom has not requested it.
-
-**Exit if promoted.** One negotiated event reports whole wheel steps for
-an exact presented target. It carries no coordinates or raw deltas. Lom
-or a minimal independent client uses it. The contract, both SDKs and the
-fixtures change together. Tests cover:
+**Exit.** A negotiated event reports whole wheel steps for the exact
+presented target without coordinates or raw deltas. Demonstrate workspace
+switching in both directions in Lom. Keep Sophia independent of the
+component implementation. Update the contract, both SDKs and fixtures
+together. Tests cover the following cases.
 
 - Partial steps accumulate for one target and clear when its identity,
   transform, grant or presentation changes.
@@ -168,11 +169,6 @@ send two half steps over one target and expect one step. Repeat with the
 target replaced between them and expect none. This needs no wire change.
 Do not copy the launcher's accumulator as it stands: it discards any
 remainder and emits at most one step per event.
-
-**Owner decision.** Should the wheel act on bar content? If yes, narrow
-this task to that one gesture. If no, retire it as t038 was retired and
-give any later request a fresh ID. The recommendation is to retire it
-until a client asks.
 
 ### Original scope
 
@@ -241,8 +237,13 @@ this reconciliation retires the obsolete implementation proposal only.
 
 ## t043
 
-**Scope review, 2026-12-24, at `ac174e802`.** This is a proposal. It
-promotes nothing and approves no disclosure or wire change.
+**Decision, 2026-12-24.** Configure focused-window labels per component.
+Each granted bar can show the application class (default), the full
+window title or neither, separately for each output's focus. A component
+setting cannot widen the broker's disclosure ceiling. Without a grant
+the bar gets no label.
+
+**Source review at `ac174e802`.**
 
 | Original part | State | Evidence |
 | --- | --- | --- |
@@ -256,16 +257,12 @@ promotes nothing and approves no disclosure or wire change.
 authorized feed exists" (`dd1f45a`, `src/config.rs`). Lom t011 owns the
 client work.
 
-**Proposed scope.** Give an admitted bar one optional read-only label for
-each output. The minimum fields are the connection epoch, publication
-generation, output and output generation, and the label or its absence.
-Take the window from that output's committed `PolicyOutputProjection`
-focus and the label from its current broker descriptor. Send no window
-identity, list, icon, trust level or action. Lom needs none of them.
-
-The broker's production default is `ClassOnly`, so Lom would show the
-application's class rather than its window title. No profile setting
-raises that rule today.
+**Scope.** Publish at most one read-only label per output. Bind it to
+the connection epoch, publication generation, output and output generation.
+Use the committed focus from `PolicyOutputProjection` and the current
+broker descriptor. Send no window identity, list, icon, trust level or
+action. Test two components with different settings against the same
+focus. Clear stale text immediately when disclosure falls or focus changes.
 
 **Exit.** The shell contract states who may receive the label, when it
 clears and what `None`, `ClassOnly` and `Full` each allow. The bit needs
@@ -281,14 +278,7 @@ and a synthetic broker view. Move focus to the window whose descriptor
 has not arrived. The projection must clear the label instead of keeping
 the previous one. Then supply the descriptor and expect its label once.
 
-**Owner decisions.**
-
-1. May a bar receive the focused window's label at all? The
-   recommendation is yes, by explicit grant.
-2. Is the application class enough? The recommendation is yes. Allowing
-   full titles is a separate privacy decision.
-3. May the dock feed leave this task? The recommendation is yes. Open it
-   under a fresh ID when Provlita schedules running windows.
+A running-window feed or actions for the dock need a separate decision.
 
 Labels drawn over WM previews are separate work under
 [t282](kgo1ugnz-held-capture-and-blind-wm-capabilities-for-niri-parity.md#t282).

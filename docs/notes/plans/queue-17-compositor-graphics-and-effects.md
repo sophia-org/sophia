@@ -18,10 +18,12 @@ Historical candidate identities in the details require revalidation before use.
 
 ## t047
 
-**Scope review, 2026-12-24, at `ac174e802`.** This is a proposal. It
-retires nothing until niltempus decides.
+**Decision, 2026-12-24.** Implement configurable background blur, off by
+default. The Engine samples the scene and retains the pixels. Keep
+transition work under t285 and t287. Blur is the reference effect for
+[t048](#t048).
 
-This task mixes transitions with effects that sample the scene.
+**Source review at `ac174e802`.**
 
 | Original part | Current owner or state |
 | --- | --- |
@@ -39,16 +41,12 @@ translation.
 `c501482` do not request blur. Narthex `11eb033` mentions it only to
 explain why Engine must own it.
 
-**Proposed disposition.** Fold the transition parts into t285 and t287.
-Retire the rest with t048. Modelling an effect protocol without an effect
-or a client would only guess at its parameters.
-
-**Reopening.** Use a fresh ID when a client names one effect. The model
-and the effect then belong in one task. Its exit is under
-[t048](#t048).
-
-**Owner decision.** Retire this task as described? The recommendation is
-yes.
+**Exit.** Define the allowed region, radius, cost limits, supersession
+and fallback. Keep protected content out of sampling. Compare the same
+scene with blur disabled and enabled, recording GPU time, damage and
+direct scanout eligibility. Inactive blur must leave direct scanout
+available. Measure GPU cost before considering broader enablement.
+Use the [pixel and damage tests](#t048) for the first implementation.
 
 ### Original scope
 
@@ -58,25 +56,32 @@ absence/failure, deterministic fallback, and atomic multi-head presentation.
 
 ## t048
 
-**Scope review, 2026-12-24, at `ac174e802`.** This is a proposal. It
-retires nothing until niltempus decides.
+**Decision, 2026-12-24.** Allow independently developed effect providers
+to describe effects through a bounded, versioned 9P interface. Session
+admits providers. The Engine controls rendering, GPU memory,
+synchronization and protection of scene content. Providers receive no
+framebuffer access and cannot submit renderer programs. This replaces
+the original build-linked-only proposal below.
+
+**Source review at `ac174e802`.**
 
 | Original part | State |
 | --- | --- |
 | One transition on the Engine's clock | Superseded. `crates/sophia-engine/src/translation.rs` ships the position spring. [t285](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t285) owns its extension to size, clip and opacity. |
 | Direct-scanout fallback for transitions | Done for translation. `set_translation_motion_active` disables direct scanout during motion. |
 | One scene-sampling effect | Not implemented, with no client. See [t047](#t047). |
-| Registry and provider interface | Not implemented. One effect does not need either. The [graphics contract](../../compositor-graphics.md#visual-policy-and-effect-extensibility) keeps them as target architecture. |
+| Registry and provider interface | Still to implement. See the [graphics design](../../compositor-graphics.md#visual-policy-and-effect-extensibility). |
 
 `crates/sophia-engine/tests/translation.rs` covers retargeting, identical
 requests, motion off, and output, epoch and size changes. Physical
 acceptance of window translation is still open in its own contract. This
 review does not claim it.
 
-**Exit for a future effect.** A named client requests one effect, such as
-blur behind its panel. Engine draws it as one built-in operator with
-bounded parameters. Add a registry only when a second implementation
-needs one. Tests must show:
+**Exit.** Define admission, version negotiation, request limits,
+revocation and recovery on the shared 9P core. Update the contract,
+fixtures and both SDKs together. Exercise [blur](#t047) through an
+independent provider. Test refusal of oversized or unauthorized work,
+provider stalls and restart under load. Verify the following properties.
 
 - CPU reference pixels, and native pixels within a stated tolerance.
 - Damage below the effect grows by its sampling radius. Unrelated damage
@@ -93,10 +98,6 @@ blurred rectangle. Change one pixel just outside the rectangle but inside
 the sampling radius. The edge inside must repaint, and pixels beyond the
 radius must not change.
 
-**Owner decision.** Is background blur wanted now? If yes, name the client
-and open one task with the exit above. If no, retire t048 with t047. The
-recommendation is to retire both.
-
 ### Original scope
 
 Implement one protocol-neutral Engine effect registry and private
@@ -106,8 +107,12 @@ fallback. Do not expose shader programs or reopen frozen WM revision 3.
 
 ## t049
 
-**Scope review, 2026-12-24, at `ac174e802`.** This is a proposal. It
-promotes nothing and approves no component role.
+**Decision, 2026-12-24.** Support an independent background provider with
+separate settings for each output. Start with solid colours and static
+wallpapers. Follow with slideshows and animated or procedural backgrounds.
+Use the configured solid colour if the provider fails.
+
+**Source review at `ac174e802`.**
 
 | Original part | State | Evidence |
 | --- | --- | --- |
@@ -135,35 +140,23 @@ Two costs need an answer before a role is designed:
   must be removed from that frame's plan, or fullscreen applications lose
   direct scanout.
 
-**Proposed scope.** Narrow this task to the background contract. Use one
-grant, one full-output surface per output and discrete updates.
+**Exit.** Demonstrate separate backgrounds on two outputs. Set explicit
+memory and update limits before choosing the image transfer mechanism.
+Keep the other roles' grants unchanged. Verify the following cases.
 
-**Exit.** A minimal independent producer shows a still image on two
-outputs. Tests cover:
-
-- Applications, WM previews, other components and the lock cover all draw
-  above it.
-- It reserves no work area. Pointer input and focus behave as they do on
-  an empty desktop.
-- A missing or foreign grant is refused.
-- Output resize, scale, removal and return use current geometry.
-- Disconnect shows the plain fill and releases storage after retirement.
-- Its memory limit is explicit and leaves the other roles' grants unchanged.
-- An opaque fullscreen window keeps direct scanout.
+- The background sits below applications and shell content, reserves no
+  work area and takes no input or focus. Refuse missing and foreign grants.
+- Resize, scale changes, removal and return use the current output geometry.
+- Omit fully obscured backgrounds from rendering. An opaque fullscreen
+  window retains direct scanout eligibility. Pause animation while hidden
+  or locked and resume only on a visible output.
+- A provider crash restores the configured fill and releases storage
+  after retirement.
 
 **Smallest first test.** An Engine head-plan test with a background image
 below one opaque fullscreen DMA-BUF window. The plan must omit the hidden
 image and remain eligible for direct scanout. Shrink the window and the
 image must return below it. This needs no protocol change.
-
-**Owner decisions.**
-
-1. Is a desktop image wanted now? If not, leave the task as a candidate.
-   The recommendation is to wait for a named producer.
-2. Would a plain colour from the profile be enough? That needs no client,
-   role or image memory, and would replace this task.
-3. If an image is wanted, choose the memory limit first. Decide whether
-   the producer may send a smaller image for Engine to scale.
 
 ### Original scope
 
