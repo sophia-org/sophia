@@ -690,3 +690,169 @@ fn a_reservation_refused_by_a_full_queue_stays_owed_until_there_is_room() {
     );
     assert_eq!(wm.public.as_ref().unwrap().queue.len(), filled);
 }
+
+/// Two connected outputs with a full request queue, and the policy that a
+/// hotplug resolves once the right one is unplugged.
+fn unplugged_behind_a_full_queue() -> (
+    ReloadFixture,
+    PersistentLiveLayout,
+    sophia_engine::HeadlessOutput,
+    output_realization::OutputPolicyLayout,
+) {
+    use super::output_realization_policy::capability;
+    let (mut fixture, layout, [left, right]) = occupied_outputs();
+    let public = fixture.wm.public.as_mut().unwrap();
+    public.output_capabilities = vec![capability(left, "DP-1"), capability(right, "DP-2")];
+    public.output_policy_keys = [("DP-1".into(), 1), ("DP-2".into(), 2)].into();
+    let surface = surface_on(&fixture.wm, left.id);
+    let filled = fill_queue(&mut fixture.wm, &layout, left, surface);
+    assert_eq!(filled, WM_OWNER_REQUEST_CAPACITY);
+    let policy = output_realization::OutputPolicyLayout {
+        bounds: wm_output_bounds(&[left]),
+        primary: left.id,
+        keys: [("DP-1".into(), 1)].into(),
+        capabilities: vec![capability(left, "DP-1")],
+        timings: BTreeMap::new(),
+    };
+    (fixture, layout, left, policy)
+}
+
+/// The call the topology phase makes after an unplug (t031). A full queue
+/// refuses it without changing the WM's outputs, and the same call is admitted
+/// once there is room. So the refusal is an ordinary, recoverable result.
+#[test]
+fn an_unplug_refused_by_a_full_queue_is_admitted_once_there_is_room() {
+    let (mut fixture, layout, left, policy) = unplugged_behind_a_full_queue();
+    let wm = &mut fixture.wm;
+    let live = wm.public.as_ref().unwrap().live_output_ids.clone();
+    assert_eq!(live.len(), 2);
+    assert_eq!(
+        wm.update_output_work_areas_for_realization(&layout, &[left], &policy)
+            .unwrap(),
+        LiveWmRequestAdmission::RejectedCapacity
+    );
+    assert_eq!(wm.public.as_ref().unwrap().live_output_ids, live);
+    assert!(wm.work_area_refresh_refused);
+
+    wm.public.as_mut().unwrap().queue.pop_back();
+    assert_eq!(
+        wm.update_output_work_areas_for_realization(&layout, &[left], &policy)
+            .unwrap(),
+        LiveWmRequestAdmission::Admitted
+    );
+    let public = wm.public.as_ref().unwrap();
+    assert_eq!(public.live_output_ids, [left.id].into());
+    assert_eq!(public.output_policy_keys, policy.keys);
+}
+
+/// The owner loop has no device-free driver, so its answer to that refusal is
+/// checked in the source, as `native_replacement_seam.rs` does. Returning the
+/// error here ends the whole session because a monitor was unplugged while the
+/// WM was busy.
+#[test]
+fn the_topology_phase_does_not_end_the_session_when_the_queue_is_full() {
+    let phase = include_str!("../../src/live_session/owner_loop/topology_phase.rs");
+    let update = "wm.update_output_work_areas_for_realization(&layout, &outputs, &policy_layout)?;";
+    assert_eq!(phase.matches(update).count(), 1);
+    let answer = phase.split(update).nth(1).unwrap();
+    let answer = &answer[..answer.find("policy_required =").unwrap()];
+    assert!(
+        !answer.contains("return Err("),
+        "a full WM queue ends the session on an unplug:{answer}"
+    );
+    assert!(
+        phase.contains("policy_required = admission != LiveWmRequestAdmission::Duplicate"),
+        "a refused update must still hold input until the WM answers it"
+    );
+}
+
+/// The owner's ordinary per-pass retry carries no resolved output policy. Used
+/// for an owed unplug, it must still leave the WM with that unplug's policy.
+#[test]
+fn the_owed_unplug_keeps_its_output_policy_through_the_owners_retry() {
+    let (mut fixture, layout, left, policy) = unplugged_behind_a_full_queue();
+    let wm = &mut fixture.wm;
+    assert_eq!(
+        wm.update_output_work_areas_for_realization(&layout, &[left], &policy)
+            .unwrap(),
+        LiveWmRequestAdmission::RejectedCapacity
+    );
+    wm.public.as_mut().unwrap().queue.pop_back();
+    assert_eq!(
+        wm.refresh_shell_work_areas(false, &layout, &[left], &policy.bounds, left)
+            .unwrap(),
+        LiveWmRequestAdmission::Admitted
+    );
+    let public = wm.public.as_ref().unwrap();
+    assert_eq!(public.live_output_ids, [left.id].into());
+    assert_eq!(
+        public.output_policy_keys, policy.keys,
+        "the retry kept the policy of the unplugged output"
+    );
+}
+
+/// A dock that changes its reservation while the unplug is owed. The WM still
+/// has the old output bounds then, which no longer fit the owner's outputs.
+#[test]
+fn a_dock_change_while_an_unplug_is_owed_waits_for_the_same_retry() {
+    let (mut fixture, mut layout, left, policy) = unplugged_behind_a_full_queue();
+    let wm = &mut fixture.wm;
+    assert_eq!(
+        wm.update_output_work_areas_for_realization(&layout, &[left], &policy)
+            .unwrap(),
+        LiveWmRequestAdmission::RejectedCapacity
+    );
+    let full = policy.bounds[0].1;
+    let dock = surface_on(wm, left.id);
+    layout.output_reservations.observe_presentation(
+        dock,
+        sophia_protocol::SurfacePresentationRole::ClientPositioned,
+        true,
+    );
+    layout
+        .output_reservations
+        .observe_reservations(sophia_protocol::SurfaceOutputReservations {
+            surface: dock,
+            reservations: vec![sophia_protocol::OutputReservation {
+                edge: sophia_protocol::OutputEdge::Top,
+                depth: 24,
+                span: sophia_protocol::AxisSpan {
+                    start: full.x,
+                    end: full.x + full.width,
+                },
+            }],
+        });
+    assert_eq!(
+        wm.refresh_reserved_work_areas(&layout, &[left], left)
+            .map_err(|error| error.to_string()),
+        Ok(LiveWmRequestAdmission::Duplicate),
+        "the owed update already covers this change"
+    );
+    wm.public.as_mut().unwrap().queue.pop_back();
+    assert_eq!(
+        wm.refresh_shell_work_areas(false, &layout, &[left], &policy.bounds, left)
+            .unwrap(),
+        LiveWmRequestAdmission::Admitted
+    );
+    assert_eq!(
+        wm.public.as_ref().unwrap().work_areas[&left.id],
+        Rect {
+            y: full.y + 24,
+            height: full.height - 24,
+            ..full
+        }
+    );
+}
+
+/// The WM keeps answering for the old outputs until the owed update is in, and
+/// those answers are what makes room. Input may resume only on an answer for
+/// the new ones, so each retry moves the commit the topology phase waits past.
+#[test]
+fn answers_for_the_old_outputs_do_not_settle_an_owed_unplug() {
+    let pass = include_str!("../../src/live_session/owner_loop/physical_input_loop.rs");
+    let retry = pass.split("wm.refresh_shell_work_areas(").nth(1).unwrap();
+    let rebase = retry
+        .find("output_topology_policy_commit_baseline = wm.topology_policy_commit_serial();")
+        .expect("an answer for the old outputs would release the input quarantine");
+    assert!(rebase < retry.find("include!(\"topology_phase.rs\")").unwrap());
+}

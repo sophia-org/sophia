@@ -96,7 +96,7 @@ fn reservation_changes_preserve_realized_output_positions() {
     }
 }
 
-fn capability(
+pub(super) fn capability(
     output: sophia_engine::HeadlessOutput,
     connector: &str,
 ) -> LibdrmNativeOutputCapability {
