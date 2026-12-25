@@ -64,12 +64,18 @@ profile in t018 and the Lom/Bemenu profile in t081.
 | Row | What to verify on the installed release |
 | --- | --- |
 | t018 | Check bars and hidden-member clicks in each tab layout, on both outputs and scales. Include fullscreen, floating occlusion, shell restart and logout. |
-| t041 | A delayed child launched from Kitty stays on its origin output. A real dialog follows its parent. |
-| t045 | Open, save and cancel in the selector. Verify Kitty and Firefox grants and recovery. |
+| [t039](queue-14-native-wm-and-shell-product.md#t039) | Use the t018 reference login if it selects the signed Narthex build. Bind the profile and program hash to the session. Verify descriptor negotiation, revocation, retirement and recovery at a fresh epoch. Check that the WM receives no shell metadata. |
+| [t041](queue-14-native-wm-and-shell-product.md#t041) | Switch away before a delayed Kitty child maps. Verify the originating output and workspace, unchanged focus on the new view, and the geometry, stacking and focus of a real dialog relative to its parent. |
+| [t045](#t045) | On the release selector verify open, save, cancellation without publication and URI delivery to the chosen handler. Check Kitty and Firefox grants, recovery and cleanup. Keep trusted prompts outside the input driver. |
 | [t056](queue-21-other-deferred-work.md#t056) | With VRR enabled on the Dell S3222DGM, verify that display refresh intervals follow the content. The current packaged profile requests VRR off. |
-| t060 | Check where one menu opens and complete one drag. |
-| t062 | Identify Brave and use it normally after clicking. Check the grab records for repeated rejections. |
+| [t060](queue-11-parallel-production-readiness.md#t060) | Check menu placement against the pointer and complete one drag past a window edge. |
+| [t062](../investigations/744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md#grab-cycles-on-an-unidentified-surface-2026-12-23) | Identify Brave in that session, verify continued interaction after clicks and check for repeated grab rejections. Timing alone cannot identify the surface in the December 11 recording. |
 | t081 | Run the agent-driven Lom matrix and soak with the candidate and budgets specified for that task. |
+
+Discover the available grants before each workflow. A single-window
+grant ends when a second window appears. Record any unavailable step
+and continue with the independent checks. Keep a separate result for
+each row even when the sessions or actions overlap.
 
 Keep a single human checklist for observations the capture cannot supply.
 

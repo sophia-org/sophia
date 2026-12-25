@@ -453,9 +453,10 @@ repair remains `ae7b0929`; completing its child field is outside this repair.
   and button mask during a drag past the window edge. The
   [test record](../investigations/knjco01f-pointer-queries-must-share-admitted-namespace-state.md#headless-menu-and-drag-check-2026-12-23)
   also covers the repaired event coordinates of a grabbed press over another
-  client's window. Two related paths,
-  [a peer's child selection and a passive root grab](../investigations/knjco01f-pointer-queries-must-share-admitted-namespace-state.md#grabbed-events-over-another-clients-window-2026-12-23),
-  still report the wrong local point.
+  client's window. The socket checks for
+  [a peer's child selection and a passive root grab](../investigations/knjco01f-pointer-queries-must-share-admitted-namespace-state.md#grabbed-events-over-another-clients-window-2026-12-23)
+  failed at `cc56c2215` and passed after the coordinate fix at `a772c7af0`.
+  Both passed again on the combined candidate `b097a794e`.
 - **Physical.** Check menu placement and one drag on the installed candidate
   during the [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
 

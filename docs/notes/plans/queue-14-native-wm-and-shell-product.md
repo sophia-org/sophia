@@ -126,7 +126,7 @@ revisions to one session. Observe descriptor negotiation, revocation,
 retirement and recovery at a fresh epoch. Verify that the WM receives
 no shell metadata. A t018 reference run or t101 rollback can supply
 matching observations if it actually selects that signed installation.
-Each retains its own exit.
+Each retains its own exit. Use the [shared release checklist](queue-16-portals-and-confined-applications.md#one-release-visit).
 
 
 ## t040
