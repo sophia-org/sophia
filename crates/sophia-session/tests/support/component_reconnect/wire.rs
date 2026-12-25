@@ -109,6 +109,9 @@ pub(super) fn activation_outcome(
 ) -> (TransactionId, ShellIndicatorActivationOutcome) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
+        // The client reads events in order, so it must first fetch any set
+        // announced ahead of the outcome. Only an owner turn reads its requests.
+        transport.service_owner_turn().unwrap();
         transport.poll_io().unwrap();
         if let Some(outcome) = peer.poll_indicator_activation_outcome().unwrap() {
             return outcome;
