@@ -141,7 +141,7 @@ shell content remains outside this change.
 | Original part | State | Evidence |
 | --- | --- | --- |
 | Move and resize | Done for floating application windows. | `live_session/input/floating_pointer.rs` captures the gesture and `wm/session.rs` sends Begin, Update, End and Cancel. Tests: `floating_pointer_gesture_is_captured_until_one_atomic_completion`, `public_pointer_updates_replace_only_the_latest_matching_update` and `public_security_cancel_purges_stale_values_and_preempts_unrelated_work`. |
-| Launcher scrolling | Done. The wheel becomes Next or Previous for the focused launcher. | `chrome/launcher_capture/native.rs`. Test: `pointer_targets_precede_modal_fallback_and_wheel_does_not_cross_focus`. |
+| Launcher scrolling | The Engine fallback handled wheel selection. Session consumed it over the menu until [t394](#t394). | `chrome/launcher_capture/native.rs`. Test: `pointer_targets_precede_modal_fallback_and_wheel_does_not_cross_focus`. |
 | Wheel delivery to applications | Not part of this task. [t121](../investigations/4cv3tvhj-which-other-input-paths-carry-the-per-event-and-blocking-commit-faults.md#t121) keeps individual deltas. | That trial's guest run. |
 | Drag inside shell content | No client asks for it. Provlita lists drag and drop as deferred. Lom has no draggable control. | Provlita `01035e6` `ARCHITECTURE.md`, Lom `dd1f45a` `src/config.rs`. |
 | Wheel over a bar, dock or edge provider | Missing. `content_capture.rs` consumes the event and the client receives nothing. | `resolve_content_pointer_event` returns `Consumed` for wheel events over shell content. |
@@ -319,6 +319,11 @@ must work on the bar and in an application. Removing an unrelated device
 must preserve the original capture. Keep the application lease rules from
 t390 unchanged. Injected removal covers software only.
 
+The Session tests at `d40e41259` cover removal during normal and locked
+input. Without cleanup, a new device lost clicks and a reused ID could
+complete the old click. The tests supply a removal without the usual
+release. They do not establish how often a real device loses its release.
+
 ## t394
 
 The [launcher guide](../../application-launcher.md) promises wheel
@@ -327,3 +332,12 @@ vertical wheel step must select once beside the menu, over its background
 and over a row. Test both directions, partial steps and horizontal input.
 Keep held clicks, revoked content and application-owned input out of this
 path. No wheel event may activate a row or reach the window underneath.
+
+The routing test at `29619f202` failed over the menu with the original
+code. It passed after Session let the focused launcher handle wheel
+selection over its own content. Removing the held-click or revoked-content
+check independently broke the corresponding case.
+
+Both input fixes passed the offline workspace check at `0fd0537b5`.
+The signed Crunch record is `t393-t394-gate.wwfpyNVi` with manifest prefix
+`486eb175c240`. These are software checks with injected events.

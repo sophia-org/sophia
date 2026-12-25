@@ -217,3 +217,17 @@ resource generations on every current head before claiming presentation
 on all heads. Check removal against newer frames on every head. Test that
 supersession and topology changes settle pending work without leaking a
 retirement claim. Keep single-head receipt timing unchanged.
+
+## t395
+
+Changing which connector is primary can leave it later in the head table.
+The target list follows table order and the frame list starts with the
+primary. Pairing them by index can reject a visible tab bar and a Session
+notice on mirrors of unequal size. The fixture at `74f277c5d` reproduces
+both refusals with supplied flips.
+
+**Exit.** Check each enabled head against its own retired frame. Exercise
+both primary choices and both flip orders with equal and unequal sizes.
+A missing frame or an empty output must fail the check. Ignore disabled
+heads and heads of other outputs. Preserve primary-first observations for
+existing callers and keep [receipt timing](#t392) separate.
