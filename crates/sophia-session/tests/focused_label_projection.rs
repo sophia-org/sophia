@@ -1,13 +1,17 @@
 //! The focused-window label a granted bar may see (t043).
 
+#[path = "../src/focused_label_projection.rs"]
+mod projection;
+
+use projection::{
+    DisclosedIdentity, FocusedLabelError, FocusedLabelPublication, FocusedLabelSetting as Setting,
+    FocusedLabelState,
+};
 use sophia_broker::{MetadataBroker, MetadataBrokerCommand, MetadataBrokerEvent};
 use sophia_engine::ChromeDescriptorTable;
 use sophia_protocol::{
-    DisplayLabel, MetadataDisclosure, NamespaceProfile, OutputId, PolicyOutputSnapshot, Rect,
-    ReducedMetadataCandidate, SurfaceId,
-};
-use sophia_session::focused_label_projection::{
-    DisclosedIdentity, FocusedLabelPublication, FocusedLabelSetting as Setting, FocusedLabelState,
+    DisplayLabel, MetadataDisclosure, NamespaceProfile, OutputId, POLICY_MAX_OUTPUTS,
+    PolicyOutputSnapshot, Rect, ReducedMetadataCandidate, SurfaceId,
 };
 use std::collections::BTreeMap;
 
@@ -120,22 +124,58 @@ fn bar(setting: Setting) -> FocusedLabelState {
     FocusedLabelState::new(7, Some(setting))
 }
 
-fn update<'a>(
-    bar: &'a mut FocusedLabelState,
+/// Updates through a publisher that accepts, and returns what it was given.
+fn update(
+    bar: &mut FocusedLabelState,
     outputs: &[PolicyOutputSnapshot],
     broker: &Broker,
-) -> Option<&'a FocusedLabelPublication> {
-    bar.update(outputs, |surface| broker.identity(surface))
+) -> Option<FocusedLabelPublication> {
+    let mut accepted = None;
+    let published = bar
+        .update(
+            outputs,
+            |surface| broker.identity(surface),
+            |publication| {
+                accepted = Some(publication.clone());
+                Ok::<_, ()>(())
+            },
+        )
+        .unwrap();
+    assert_eq!(published, accepted.is_some());
+    accepted
+}
+
+/// Updates through a full journal, and returns what it refused.
+fn refused(
+    bar: &mut FocusedLabelState,
+    outputs: &[PolicyOutputSnapshot],
+    broker: &Broker,
+) -> FocusedLabelPublication {
+    let mut offered = None;
+    let result = bar.update(
+        outputs,
+        |surface| broker.identity(surface),
+        |publication| {
+            offered = Some(publication.clone());
+            Err("saturated")
+        },
+    );
+    assert_eq!(result, Err(FocusedLabelError::Publish("saturated")));
+    offered.expect("a publication was offered")
 }
 
 /// The labels of a publication that must exist.
-fn labels(publication: Option<&FocusedLabelPublication>) -> Vec<Option<&str>> {
+fn labels(publication: Option<FocusedLabelPublication>) -> Vec<Option<String>> {
     publication
         .expect("a publication")
         .labels
-        .iter()
-        .map(|row| row.label.as_ref().map(|label| label.text.as_str()))
+        .into_iter()
+        .map(|row| row.label.map(|label| label.text))
         .collect()
+}
+
+fn rows<const N: usize>(rows: [Option<&str>; N]) -> Vec<Option<String>> {
+    rows.map(|label| label.map(str::to_owned)).to_vec()
 }
 
 #[test]
@@ -147,18 +187,20 @@ fn focus_on_an_undescribed_window_clears_the_previous_label() {
     let mut bar = bar(Setting::default());
 
     let on_a = [output(1, 1, Some(A))];
-    assert_eq!(labels(update(&mut bar, &on_a, &broker)), [Some("Editor")]);
+    assert_eq!(
+        labels(update(&mut bar, &on_a, &broker)),
+        rows([Some("Editor")])
+    );
     assert!(update(&mut bar, &on_a, &broker).is_none(), "unchanged");
 
     let on_b = [output(1, 1, Some(B))];
-    assert_eq!(labels(update(&mut bar, &on_b, &broker)), [None]);
+    assert_eq!(labels(update(&mut bar, &on_b, &broker)), rows([None]));
     assert!(update(&mut bar, &on_b, &broker).is_none(), "cleared once");
 
     broker.describe(B, 1, text("Browser"));
-    let published = update(&mut bar, &on_b, &broker);
-    assert_eq!(published.unwrap().generation, 3);
-    assert_eq!(published.unwrap().connection_epoch, 7);
-    assert_eq!(labels(published), [Some("Browser")]);
+    let published = update(&mut bar, &on_b, &broker).unwrap();
+    assert_eq!((published.connection_epoch, published.generation), (7, 3));
+    assert_eq!(labels(Some(published)), rows([Some("Browser")]));
     assert!(update(&mut bar, &on_b, &broker).is_none(), "published once");
 }
 
@@ -177,7 +219,7 @@ fn each_component_sees_its_own_setting_for_the_same_focus() {
     ] {
         assert_eq!(
             labels(update(&mut bar(setting), &outputs, &broker)),
-            [expected],
+            rows([expected]),
             "{setting:?}"
         );
     }
@@ -192,7 +234,7 @@ fn a_class_setting_never_shows_a_label_that_may_be_a_title() {
     let outputs = [output(1, 1, Some(A))];
     assert_eq!(
         labels(update(&mut bar(Setting::Class), &outputs, &broker)),
-        [None]
+        rows([None])
     );
 }
 
@@ -204,20 +246,23 @@ fn a_title_setting_stays_under_the_brokers_ceiling() {
     broker.describe(A, 1, text("Calc"));
     assert_eq!(
         labels(update(&mut bar(Setting::Title), &outputs, &broker)),
-        [Some("Calc")]
+        rows([Some("Calc")])
     );
 
     // Even if text were left behind, a rule of `None` shows nothing.
     let left_behind = text("Salary.ods");
-    let mut bar = bar(Setting::Title);
-    let published = bar.update(&outputs, |_| {
+    let identity = |_| {
         Some(DisclosedIdentity {
             ceiling: MetadataDisclosure::None,
             label: Some(&left_behind),
             class: Some(&left_behind),
         })
+    };
+    let published = bar(Setting::Title).update(&outputs, identity, |publication| {
+        assert_eq!(publication.labels[0].label, None);
+        Ok::<_, ()>(())
     });
-    assert_eq!(labels(published), [None]);
+    assert_eq!(published, Ok(true));
 }
 
 #[test]
@@ -229,13 +274,16 @@ fn a_lowered_rule_clears_the_title_until_a_class_arrives() {
     let mut bar = bar(Setting::Title);
     assert_eq!(
         labels(update(&mut bar, &outputs, &broker)),
-        [Some("Salary.ods")]
+        rows([Some("Salary.ods")])
     );
 
     broker.rule(A, MetadataDisclosure::ClassOnly);
-    assert_eq!(labels(update(&mut bar, &outputs, &broker)), [None]);
+    assert_eq!(labels(update(&mut bar, &outputs, &broker)), rows([None]));
     broker.describe(A, 2, text("Calc"));
-    assert_eq!(labels(update(&mut bar, &outputs, &broker)), [Some("Calc")]);
+    assert_eq!(
+        labels(update(&mut bar, &outputs, &broker)),
+        rows([Some("Calc")])
+    );
 }
 
 #[test]
@@ -249,14 +297,14 @@ fn outputs_keep_separate_labels_as_focus_and_topology_change() {
     let both = [output(1, 1, Some(A)), output(2, 1, Some(B))];
     assert_eq!(
         labels(update(&mut bar, &both, &broker)),
-        [Some("Editor"), Some("Browser")]
+        rows([Some("Editor"), Some("Browser")])
     );
 
     // Focus leaves one output; the other keeps its own label.
     let one_empty = [output(1, 1, None), output(2, 1, Some(B))];
     assert_eq!(
         labels(update(&mut bar, &one_empty, &broker)),
-        [None, Some("Browser")]
+        rows([None, Some("Browser")])
     );
 
     // The same output id at a new generation is a new output.
@@ -265,7 +313,7 @@ fn outputs_keep_separate_labels_as_focus_and_topology_change() {
     assert_eq!(published.labels[1].output_generation, 2);
 
     let removed = [output(1, 1, None)];
-    assert_eq!(labels(update(&mut bar, &removed, &broker)), [None]);
+    assert_eq!(labels(update(&mut bar, &removed, &broker)), rows([None]));
 }
 
 #[test]
@@ -277,10 +325,10 @@ fn a_closed_window_clears_even_if_focus_still_names_it() {
     let mut bar = bar(Setting::Class);
     assert_eq!(
         labels(update(&mut bar, &outputs, &broker)),
-        [Some("Editor")]
+        rows([Some("Editor")])
     );
     broker.close(A);
-    assert_eq!(labels(update(&mut bar, &outputs, &broker)), [None]);
+    assert_eq!(labels(update(&mut bar, &outputs, &broker)), rows([None]));
 }
 
 #[test]
@@ -309,5 +357,71 @@ fn a_truncated_label_keeps_its_mark_and_unsafe_text_is_absent() {
     // Engine's table accepts a bidi override; the shell text rule does not.
     broker.describe(A, 2, text("gpj.\u{202e}exe"));
     assert!(broker.table.get(A).unwrap().label.is_some());
-    assert_eq!(labels(update(&mut bar, &outputs, &broker)), [None]);
+    assert_eq!(labels(update(&mut bar, &outputs, &broker)), rows([None]));
+}
+
+#[test]
+fn a_refused_clear_is_offered_again_until_it_is_accepted() {
+    let mut broker = Broker::default();
+    broker.admit(A, MetadataDisclosure::ClassOnly);
+    broker.describe(A, 1, text("Editor"));
+    let mut bar = bar(Setting::Class);
+    assert!(update(&mut bar, &[output(1, 1, Some(A))], &broker).is_some());
+
+    let cleared = [output(1, 1, None)];
+    let first = refused(&mut bar, &cleared, &broker);
+    assert_eq!(first.labels[0].label, None);
+    assert_eq!(refused(&mut bar, &cleared, &broker), first);
+    assert_eq!(update(&mut bar, &cleared, &broker), Some(first));
+    assert!(update(&mut bar, &cleared, &broker).is_none(), "sent once");
+}
+
+#[test]
+fn newer_focus_replaces_a_refused_update() {
+    let mut broker = Broker::default();
+    for (surface, label) in [(A, "Editor"), (B, "Browser")] {
+        broker.admit(surface, MetadataDisclosure::ClassOnly);
+        broker.describe(surface, 1, text(label));
+    }
+    let on_a = [output(1, 1, Some(A))];
+    let on_b = [output(1, 1, Some(B))];
+    let mut bar = bar(Setting::Class);
+    assert!(update(&mut bar, &on_a, &broker).is_some());
+
+    // The refused clear is never sent once another window has focus.
+    let clear = refused(&mut bar, &[output(1, 1, None)], &broker);
+    let published = update(&mut bar, &on_b, &broker).unwrap();
+    assert_eq!(published.generation, clear.generation);
+    assert_eq!(labels(Some(published)), rows([Some("Browser")]));
+
+    // Focus back where the reader already is leaves nothing to send.
+    refused(&mut bar, &[output(1, 1, None)], &broker);
+    assert!(update(&mut bar, &on_b, &broker).is_none());
+}
+
+#[test]
+fn a_reconnected_bar_gets_a_complete_publication() {
+    let mut broker = Broker::default();
+    broker.admit(A, MetadataDisclosure::ClassOnly);
+    broker.describe(A, 1, text("Editor"));
+    let outputs = [output(1, 1, Some(A))];
+    assert!(update(&mut bar(Setting::Class), &outputs, &broker).is_some());
+
+    let mut next = FocusedLabelState::new(8, Some(Setting::Class));
+    let published = update(&mut next, &outputs, &broker).unwrap();
+    assert_eq!((published.connection_epoch, published.generation), (8, 1));
+    assert_eq!(labels(Some(published)), rows([Some("Editor")]));
+}
+
+#[test]
+fn more_outputs_than_a_scene_admits_are_refused() {
+    let broker = Broker::default();
+    let outputs: Vec<_> = (1..=POLICY_MAX_OUTPUTS as u64 + 1)
+        .map(|id| output(id, 1, None))
+        .collect();
+    let mut bar = bar(Setting::Class);
+    let result = bar.update(&outputs, |_| None, |_| Ok::<_, ()>(()));
+    assert_eq!(result, Err(FocusedLabelError::TooManyOutputs));
+    let admitted = update(&mut bar, &outputs[1..], &broker).unwrap();
+    assert_eq!(admitted.labels.len(), POLICY_MAX_OUTPUTS);
 }

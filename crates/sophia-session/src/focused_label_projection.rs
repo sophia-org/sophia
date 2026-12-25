@@ -8,8 +8,8 @@
 //! windows with the same label are one publication.
 
 use sophia_protocol::{
-    DisplayLabel, MAX_CHROME_LABEL_LEN, MetadataDisclosure, OutputId, PolicyOutputSnapshot,
-    SurfaceId, shell_launcher_text_valid,
+    DisplayLabel, MAX_CHROME_LABEL_LEN, MetadataDisclosure, OutputId, POLICY_MAX_OUTPUTS,
+    PolicyOutputSnapshot, SurfaceId, shell_launcher_text_valid,
 };
 
 /// What the operator lets one granted component show.
@@ -67,11 +67,25 @@ pub struct FocusedLabelPublication {
     pub labels: Vec<FocusedLabel>,
 }
 
+/// Why an update was not recorded. The next update starts from current facts.
+#[derive(Debug, Eq, PartialEq)]
+pub enum FocusedLabelError<E> {
+    /// More outputs than Engine admits to a scene.
+    TooManyOutputs,
+    GenerationExhausted,
+    /// The publisher refused, and the reader still has the earlier labels.
+    Publish(E),
+}
+
 /// One component connection's view. A reconnect starts a new one.
+///
+/// The grant and setting are fixed for the connection. Revoking them means
+/// ending the connection: this type cannot withdraw labels already published.
 #[derive(Debug)]
 pub struct FocusedLabelState {
     connection_epoch: u64,
     grant: Option<FocusedLabelSetting>,
+    /// What the reader has: only a publication its publisher accepted.
     last: Option<FocusedLabelPublication>,
 }
 
@@ -85,16 +99,27 @@ impl FocusedLabelState {
         }
     }
 
-    /// Returns a publication only when it differs from the last one.
+    /// Publishes the current labels when they differ from the last accepted
+    /// ones, and returns whether it did.
+    ///
+    /// A refused publication is not recorded or queued. Calling again compares
+    /// current facts with what the reader has, so a refused clear is retried
+    /// and newer focus replaces it.
     ///
     /// `identity` is asked about the window focused now. When it has no answer
     /// the label is absent; the previous window's text is never kept.
-    pub fn update<'a>(
+    pub fn update<'a, E>(
         &mut self,
         outputs: &[PolicyOutputSnapshot],
         identity: impl Fn(SurfaceId) -> Option<DisclosedIdentity<'a>>,
-    ) -> Option<&FocusedLabelPublication> {
-        let setting = self.grant?;
+        publish: impl FnOnce(&FocusedLabelPublication) -> Result<(), E>,
+    ) -> Result<bool, FocusedLabelError<E>> {
+        let Some(setting) = self.grant else {
+            return Ok(false);
+        };
+        if outputs.len() > POLICY_MAX_OUTPUTS {
+            return Err(FocusedLabelError::TooManyOutputs);
+        }
         let rows = || {
             outputs.iter().map(|output| {
                 let label = output.focus.and_then(&identity);
@@ -114,9 +139,14 @@ impl FocusedLabelState {
                             && old.label.as_ref() == label
                     })
         }) {
-            return None;
+            return Ok(false);
         }
-        let generation = self.last.as_ref().map_or(1, |last| last.generation + 1);
+        let generation = self
+            .last
+            .as_ref()
+            .map_or(0, |last| last.generation)
+            .checked_add(1)
+            .ok_or(FocusedLabelError::GenerationExhausted)?;
         let labels = rows()
             .map(|(output, label)| FocusedLabel {
                 output: output.output,
@@ -124,10 +154,13 @@ impl FocusedLabelState {
                 label: label.cloned(),
             })
             .collect();
-        Some(self.last.insert(FocusedLabelPublication {
+        let next = FocusedLabelPublication {
             connection_epoch: self.connection_epoch,
             generation,
             labels,
-        }))
+        };
+        publish(&next).map_err(FocusedLabelError::Publish)?;
+        self.last = Some(next);
+        Ok(true)
     }
 }
