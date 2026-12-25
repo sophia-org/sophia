@@ -1,4 +1,16 @@
+const PRE_ADMISSION_SURFACE_GROUPS: sophia_protocol::CapacityResourceId =
+    sophia_protocol::CapacityResourceId("cli.live_session.pre_admission_surface_groups");
+const PRE_ADMISSION_GROUPS: sophia_protocol::CapacityResourceId =
+    sophia_protocol::CapacityResourceId("cli.live_session.pre_admission_groups");
+
 impl PersistentLiveLayout {
+    /// Forget what was only held back until the last run's batches were all
+    /// projected.
+    fn begin_authority_run(&mut self) {
+        self.folded_in_run.clear();
+        self.pressure_victims_in_run.clear();
+    }
+
     /// Fold a waiting window's previous draw into its next one (t407).
     ///
     /// A client may draw any number of times before its window is shown. Each
@@ -149,9 +161,15 @@ impl PersistentLiveLayout {
         mut group: LiveAdmissionAuthorityGroup,
         transaction: TransactionId,
     ) -> Option<LiveAdmissionAuthorityGroup> {
+        // A window given up earlier in this run is still drawing: what it
+        // sends is settled the same way, not queued and not passed on raw.
+        let after_withdrawal = !self.pressure_victims_in_run.is_empty()
+            && group.contains_any_surface(&self.pressure_victims_in_run);
         // Below the smaller limit neither can be reached: the ordinary draw
-        // pays one comparison.
-        if self.pre_admission_groups.len() < PRE_ADMISSION_SURFACE_GROUP_CAPACITY {
+        // pays these two comparisons.
+        if !after_withdrawal
+            && self.pre_admission_groups.len() < PRE_ADMISSION_SURFACE_GROUP_CAPACITY
+        {
             return Some(group);
         }
         let touched = group.surfaces();
@@ -161,30 +179,62 @@ impl PersistentLiveLayout {
                 .filter(|queued| queued.contains_surface(surface))
                 .count()
         };
-        let victim = touched
+        let own = touched
             .iter()
             .copied()
-            .find(|surface| held(*surface) >= PRE_ADMISSION_SURFACE_GROUP_CAPACITY)
-            .or_else(|| {
-                (self.pre_admission_groups.len() >= PRE_ADMISSION_GROUP_CAPACITY).then(|| {
-                    let mut counts = BTreeMap::<SurfaceId, usize>::new();
-                    for queued in &self.pre_admission_groups {
-                        for surface in queued.surfaces() {
-                            *counts.entry(surface).or_default() += 1;
-                        }
-                    }
-                    // Ties go to the lowest surface, so the choice repeats.
-                    counts
-                        .into_iter()
-                        .max_by_key(|(surface, count)| (*count, std::cmp::Reverse(*surface)))
-                        .map(|(surface, _)| surface)
-                        .expect("a full queue holds at least one surface")
-                })
-            });
+            .find(|surface| held(*surface) >= PRE_ADMISSION_SURFACE_GROUP_CAPACITY);
+        let victim = if after_withdrawal {
+            touched.first().copied()
+        } else if own.is_some() {
+            own
+        } else if self.pre_admission_groups.len() >= PRE_ADMISSION_GROUP_CAPACITY {
+            let mut counts = BTreeMap::<SurfaceId, usize>::new();
+            for queued in &self.pre_admission_groups {
+                for surface in queued.surfaces() {
+                    *counts.entry(surface).or_default() += 1;
+                }
+            }
+            // Ties go to the lowest surface, so the choice repeats.
+            counts
+                .into_iter()
+                .max_by_key(|(surface, count)| (*count, std::cmp::Reverse(*surface)))
+                .map(|(surface, _)| surface)
+        } else {
+            None
+        };
         // Inside both limits: the common case past the fast path.
         let Some(victim) = victim else {
             return Some(group);
         };
+        if !after_withdrawal {
+            let (resource, capacity) = if own.is_some() {
+                (
+                    PRE_ADMISSION_SURFACE_GROUPS,
+                    PRE_ADMISSION_SURFACE_GROUP_CAPACITY,
+                )
+            } else {
+                (PRE_ADMISSION_GROUPS, PRE_ADMISSION_GROUP_CAPACITY)
+            };
+            let cause = sophia_protocol::CapacitySaturationCause::DepthExhausted;
+            // Coalesced: sustained pressure must not fill the log as well.
+            if let Some(occurrences) = self.admission_pressure_reports.observe(resource, cause) {
+                print_capacity_saturation(&sophia_protocol::CapacitySaturationReport {
+                    resource,
+                    cause,
+                    disposition:
+                        sophia_protocol::CapacitySaturationDisposition::EndpointEpochClosed,
+                    depth: if own.is_some() {
+                        held(victim)
+                    } else {
+                        self.pre_admission_groups.len()
+                    },
+                    capacity,
+                    // Admissions given up for this limit, this one included.
+                    discarded: usize::try_from(occurrences).unwrap_or(usize::MAX),
+                    waited_msec: 0,
+                });
+            }
+        }
         let mut victims = BTreeSet::from([victim]);
         let mut dropped = touched.contains(&victim);
         // Grow until no remaining group names a window that is leaving.
@@ -214,6 +264,7 @@ impl PersistentLiveLayout {
         if dropped && group.owes_present() {
             owed.push(group.clone());
         }
+        victims.retain(|surface| !self.pressure_victims_in_run.contains(surface));
         for surface in &victims {
             crate::session_println!(
                 "sophia_live_surface_admission schema=1 status=withdrawn transaction={} surface={} reason=quarantine_pressure",
@@ -222,6 +273,7 @@ impl PersistentLiveLayout {
             );
             self.forget_admission(*surface);
             self.pressure_withdrawals.push((*surface, transaction));
+            self.pressure_victims_in_run.insert(*surface);
         }
         if let Some(pending) = self.pending.as_mut() {
             // The pending layout must neither wait on these windows nor

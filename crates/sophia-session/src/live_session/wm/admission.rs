@@ -396,22 +396,27 @@ impl PersistentLiveLayout {
         batch: &AuthorityObservedTransactionBatch,
     ) -> Result<(), &'static str> {
         self.record_escaped_pre_admission(batch);
+        // A window given up in this run is still held back, to be settled.
+        let quarantined = |surface: SurfaceId| {
+            self.surface_requires_admission(surface)
+                || self.pressure_victims_in_run.contains(&surface)
+        };
         let transactions = batch
             .transactions
             .iter()
-            .filter(|transaction| self.surface_requires_admission(transaction.surface))
+            .filter(|transaction| quarantined(transaction.surface))
             .cloned()
             .collect::<Vec<_>>();
         let present_submissions = batch
             .present_submissions
             .iter()
-            .filter(|submission| self.surface_requires_admission(submission.surface))
+            .filter(|submission| quarantined(submission.surface))
             .copied()
             .collect::<Vec<_>>();
         let software_present_submissions = batch
             .software_present_submissions
             .iter()
-            .filter(|submission| self.surface_requires_admission(submission.surface))
+            .filter(|submission| quarantined(submission.surface))
             .copied()
             .collect::<Vec<_>>();
         let cpu_handles = transactions
@@ -748,8 +753,10 @@ impl PersistentLiveLayout {
     fn remove_admission_groups(&mut self, surface: SurfaceId) {
         self.pre_admission_groups
             .retain(|group| !group.contains_surface(surface));
+        // A superseded group is only a completion its client is still owed;
+        // the window going away does not cancel that.
         self.released_admission_groups
-            .retain(|group| !group.contains_surface(surface));
+            .retain(|group| group.superseded || !group.contains_surface(surface));
         // Withdrawal clears admission state, so a remap starts inactive again.
         // Carrying an authorization across that would let a stale key skip a
         // frame the new window legitimately presented.

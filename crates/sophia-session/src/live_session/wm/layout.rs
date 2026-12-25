@@ -138,6 +138,10 @@ struct PersistentLiveLayout {
     /// Transactions folded into a later draw since the current authority run
     /// began. Projection holds them back as it does the groups still queued.
     folded_in_run: Vec<TransactionId>,
+    /// Windows given up under pressure since the current authority run began.
+    /// Nothing they drew in this run may be projected raw.
+    pressure_victims_in_run: BTreeSet<SurfaceId>,
+    admission_pressure_reports: sophia_protocol::CapacityReportLedger,
     /// Surfaces whose `Manage` request the window manager answered by placing
     /// nothing. Keyed by the facts it answered against, so a fact change retires
     /// the entry rather than any timer.

@@ -101,6 +101,9 @@ impl PersistentLiveLayout {
         &mut self,
         session_controls: &mut SessionControlQueue,
     ) -> Result<Option<LiveWmCommitResult>, Box<dyn std::error::Error>> {
+        // Every cycle comes through here, so a request the control queue had
+        // no room for is offered again without a call site of its own.
+        self.request_pressure_withdrawals(session_controls);
         if self
             .pending
             .as_ref().is_none_or(|pending| Instant::now() < pending.deadline)
