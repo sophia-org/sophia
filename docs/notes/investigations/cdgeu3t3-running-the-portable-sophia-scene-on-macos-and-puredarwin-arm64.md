@@ -13,8 +13,9 @@ Keep untrusted client admission on hold on macOS and PureDarwin.
 The [frame transfer](#transferred-frames-and-native-adapters-25-december-2026)
 at `ab5079323` survived producer exit on both hosts. It checked the
 post-exec sender and discarded a second offer after local revocation.
-Session still needs to bind the wrapper and assignee to an authenticated
-grant. The trusted CPU scene passed the
+The [Darwin role checks](#direct-darwin-launch-and-role-checks) now
+require a pinned direct child and an active registration. A protected
+launcher and live endpoint integration remain open. The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
 The [local SDK and build](#sdk-and-build) passed a scratch build of
@@ -432,6 +433,53 @@ transport negotiation or untrusted client admission is implied. See
 `~/.local/state/sophia-mini/shared-memory.JFc1Xs/darwin/` for the
 source, driver, binary digest, native checks and guest serial log.
 
+### Direct Darwin launch and role checks
+
+The candidate `2e266ad5d` on `514dfa8be` adds a prerequisite to the
+Session role checks on macOS. The trusted direct spawn owner must call
+`pin_darwin_child` while the matching reservation is spawning. The
+parent records a task name and the full opaque audit token after exec.
+It rechecks the task token and uses a nonblocking, non-reaping wait for
+the direct child. Failure to capture the task revokes the reservation.
+Both activation turns require a live pin and the usual supervisor check.
+
+Before the first authentication attempt, the trusted transport owner
+must call `bind_darwin_connector` for the active launch and its actual
+accepted Unix stream. The binding retains a duplicate of the endpoint,
+checks `LOCAL_PEERTOKEN` and compares the specific registration's live
+flag by allocation identity. Each qualification and retained admission
+rechecks that binding alongside Session's existing Factotum and custody
+checks. An independent grant or wrapper without a direct assignee has
+no supported path. A stream identifies its original connector. It gives
+no per-message proof if that connector delegates the stream.
+
+On Tversion the Darwin role drops its admitted verdict and preserves
+the pinned identity, attempt budget and connector. A fresh attach must
+qualify again. This follows the [9P profile](../../sophia-9p-profile.md).
+No Linux path changed.
+
+The release peer test passed 20 consecutive runs on the Mini and one
+on headless PureDarwin. Two separately executed children under one
+account matched only their own connections. Checks failed after exit
+and the parent collected both statuses. The connector tests used the
+real 9P authentication state with supplied verdicts. The isolated owner
+test compiled the changed launch and role methods and used the real
+queue ingress, relay, authorization and 9P code. Scripted replies and
+a socket pair supplied the supervisor and custody observations. Both
+test programs passed on the Mini and PureDarwin with the worker dispatch
+path included in the owner test. Five core authentication tests passed.
+Seven additional wire tests passed in isolation with the scratch SDK.
+
+**Live clients remain disabled.** Full native Session still stops with
+the pinned SDK's `SocketFlags` errors. A disposable build using the
+previously staged `36f763649` reached libseat, libudev, unsupported
+Factotum host operations and Linux renderer dependencies. The trusted
+Darwin protected launcher and the production endpoint owner still need
+to supply the child and accepted transport. Neither the isolated tests
+nor the Linux gate can qualify those paths. Reproduction files, earlier
+failures and guest serial logs are in
+`~/.local/state/sophia-mini/shared-memory.JFc1Xs/launch/`.
+
 ### SDK and build
 
 The signed local Rust SDK branch `darwin-socket-flags` starts at
@@ -453,6 +501,15 @@ Crunch reported 1,099 passing Linux SDK tests in 195 groups, strict
 Clippy and formatting. The full Mac SDK suite, workspace Clippy and
 Sophia runtime unit tests stop in `sophia-isb` on memfd, sealing APIs
 and `LinuxDontFork`. No seal emulation was enabled.
+
+Later local test branches build on the image guards `06d4d3c50` (Rust)
+and `97ebe1bbe` (C). The Mini passed 984 enabled Rust tests at
+`1f083e6a6`, all-target Clippy and formatting. The C checks at
+`b9b131790` passed, including 53 notification scenarios. The Darwin
+build reports four excluded Linux descriptor fixtures. Positive
+memfd, sealed image and packet transfer tests still require Linux.
+A stream listener verified the Rust image adapter refused before
+connecting. These revisions leave the Sophia pins untouched.
 
 The scratch checkout used Sophia's original SDK import and verification
 modules in isolation because the normal xtask depends on runtime.
