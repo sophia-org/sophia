@@ -230,6 +230,12 @@ check is to drive hotplug and WM-initiated rollback separately through
 the running owner with pending work. Verify the final placement, the
 applied reservation and that focus handoff does not replay.
 
+The isolated workspace check on `e882f835b` passed with 896 successful
+test summaries. The deliberately interrupted replacement child logged
+a connection reset and its parent passed. The signed log is in
+`~/.local/state/t331/t031-older-gate.A9kNSjun` on Crunch, manifest
+prefix `06c178b5ffc6`.
+
 ## t032
 
 On 2026-12-24 the input receipt path remained the testable question at
