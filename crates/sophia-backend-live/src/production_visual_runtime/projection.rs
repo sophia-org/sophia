@@ -555,6 +555,7 @@ pub(super) fn same_interaction_projection(
                 && previous.namespace == next.namespace
                 && previous.stack_rank == next.stack_rank
                 && previous.geometry == next.geometry
+                && previous.input_region == next.input_region
                 && previous.transform == next.transform
                 && (previous.opacity > 0.0) == (next.opacity > 0.0)
                 && (previous.source != BufferSource::None) == (next.source != BufferSource::None)
