@@ -18,6 +18,13 @@ impl NativeCompositionTarget for Fixture {
     fn head_targets(&self, output: OutputId) -> Vec<HeadRenderTarget> {
         Fixture::head_targets(self, output)
     }
+    fn every_presented_head(
+        &self,
+        output: OutputId,
+        check: impl FnMut(HeadRenderTarget, &OutputFrameDamageSnapshot) -> bool,
+    ) -> bool {
+        Fixture::every_presented_head(self, output, check)
+    }
     fn has_in_flight_direct(&self) -> bool {
         self.heads.iter().any(|head| head.submitted_direct)
     }

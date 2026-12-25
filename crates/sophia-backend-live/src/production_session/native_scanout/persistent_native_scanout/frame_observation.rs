@@ -185,6 +185,20 @@ impl LiveProductionNativeScanout {
             .collect()
     }
 
+    /// See [`native_facts::every_presented_head`]. Pairing the two lists by
+    /// position is wrong: the one above starts with the primary, and a
+    /// topology change can make any head in the table the primary.
+    pub(crate) fn every_presented_head(
+        &self,
+        output: OutputId,
+        check: impl FnMut(
+            sophia_engine::HeadRenderTarget,
+            &sophia_engine::OutputFrameDamageSnapshot,
+        ) -> bool,
+    ) -> bool {
+        native_facts::every_presented_head(&self.heads, output, check)
+    }
+
     pub fn presented_frame(&self, output: OutputId) -> Option<LiveProductionNativeFrameId> {
         self.heads[self.primary_head_index(output)?]
             .presented_content
