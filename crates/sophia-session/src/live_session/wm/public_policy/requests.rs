@@ -66,7 +66,7 @@ impl LiveWmSession {
                 }
                 None
             }
-            Ok(Some(PolicyTransportEvent::Projection(projection))) => {
+            Ok(Some(PolicyTransportEvent::Projection(projection))) => 'projection: {
                 let source = public
                     .in_flight_source
                     .ok_or("public WM projection has no owner cause")?;
@@ -94,13 +94,23 @@ impl LiveWmSession {
                     if let LiveWmProposalSource::Manage(surface) = source {
                         layout.synchronize_admission_extent(surface);
                     }
-                    let reconciliation = reconcile_public_policy_proposal(
+                    let reconciliation = match reconcile_public_policy_proposal(
                         layout,
                         &projection,
                         &public.work_areas,
                         &public.output_bounds,
                         chrome_style,
-                    )?;
+                    ) {
+                        Err(error) if crate::diagnostics::wm_geometry::proposal_too_small(error.as_ref()) => {
+                            defer_cycle = true;
+                            public.settle_rejected_projection(
+                                &projection,
+                                sophia_protocol::PolicyProjectionOutcome::RejectedInvalid,
+                            )?;
+                            break 'projection None;
+                        }
+                        reconciliation => reconciliation?,
+                    };
                     if reconciliation.adjusted_surfaces != 0 {
                         crate::session_println!(
                             "sophia_live_wm schema=1 status=constraints_reconciled transaction={} adjusted_surfaces={}",
