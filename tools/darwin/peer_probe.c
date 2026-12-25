@@ -292,6 +292,14 @@ static void inspect_source(int socket_fd, int shared, size_t size) {
            upgraded, writable != MAP_FAILED, wrote, resized, grow, shrink);
 }
 
+static kern_return_t task_token(mach_port_t task, audit_token_t *token) {
+    mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
+    kern_return_t result = task_info(task, TASK_AUDIT_TOKEN, (task_info_t)token, &count);
+    if (result == KERN_SUCCESS && count != TASK_AUDIT_TOKEN_COUNT)
+        invalid("unexpected audit token size");
+    return result;
+}
+
 static void connect_child(const struct sockaddr_un *address, size_t size) {
     alarm(12);
     int client = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -299,17 +307,27 @@ static void connect_child(const struct sockaddr_un *address, size_t size) {
         fail("connect");
     // This self-report is a fixture cross-check, never a credential.
     audit_token_t token = {0};
-    mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
-    kern_return_t result = task_info(mach_task_self(), TASK_AUDIT_TOKEN,
-                                     (task_info_t)&token, &count);
-    send_byte(client, result == KERN_SUCCESS && count == TASK_AUDIT_TOKEN_COUNT ? '1' : '0');
+    send_byte(client, task_token(mach_task_self(), &token) == KERN_SUCCESS ? '1' : '0');
     if (write(client, &token, sizeof(token)) != sizeof(token))
         fail("send reference");
     expect_byte(client, 'G');
     produce(client, 0, size);
+    expect_byte(client, 'S');
     produce(client, 1, size);
     close(client);
     _exit(0);
+}
+
+// The supervisor owns this unreaped child. Query its task name directly,
+// independently of both the path connector and the child's self-report.
+static int matches_live_child(int peer, pid_t child, mach_port_t task) {
+    audit_token_t expected, actual;
+    socklen_t length = sizeof(actual);
+    siginfo_t status = {0};
+    return MACH_PORT_VALID(task) && task_token(task, &expected) == KERN_SUCCESS &&
+           !getsockopt(peer, SOL_LOCAL, LOCAL_PEERTOKEN, &actual, &length) &&
+           length == sizeof(actual) && !memcmp(&expected, &actual, sizeof(actual)) &&
+           !waitid(P_PID, child, &status, WEXITED | WNOHANG | WNOWAIT) && status.si_pid == 0;
 }
 
 static void observe_child(int peer, pid_t child, size_t size) {
@@ -334,8 +352,18 @@ static void observe_child(int peer, pid_t child, size_t size) {
     struct kevent event;
     EV_SET(&event, child, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
     int watch_error = queue < 0 || kevent(queue, &event, 1, NULL, 0, NULL) < 0 ? errno : 0;
+    mach_port_t task = MACH_PORT_NULL;
+    kern_return_t lookup = task_name_for_pid(mach_task_self(), child, &task);
+    if (lookup != KERN_SUCCESS)
+        task = MACH_PORT_NULL;
+    int initial = matches_live_child(peer, child, task);
+    // Same uid and gid, different task. Use the socket's actual peer token.
+    int other = matches_live_child(peer, child, mach_task_self());
     send_byte(peer, 'G');
     inspect_source(peer, 0, size);
+    // The sender waits for the next acknowledgement while the check runs.
+    int recheck = matches_live_child(peer, child, task);
+    send_byte(peer, 'S');
     inspect_source(peer, 1, size);
     char byte;
     int eof = read(peer, &byte, 1) == 0;
@@ -345,6 +373,15 @@ static void observe_child(int peer, pid_t child, size_t size) {
                  !(event.flags & EV_ERROR) && (event.fflags & NOTE_EXIT);
     if (queue >= 0)
         close(queue);
+    siginfo_t exit_info = {0};
+    int observed = !waitid(P_PID, child, &exit_info, WEXITED | WNOWAIT) &&
+                   exit_info.si_pid == child;
+    int stale = matches_live_child(peer, child, task);
+    if (MACH_PORT_VALID(task))
+        mach_port_deallocate(mach_task_self(), task);
+    printf("\"supervisor\":{\"task_name_kr\":%d,\"initial\":%d,\"recheck\":%d,"
+           "\"other_matched\":%d,\"observed_exit\":%d,\"stale_matched\":%d},",
+           lookup, initial, recheck, other, observed, stale);
     int status;
     if (waitpid(child, &status, 0) != child)
         fail("waitpid");
@@ -358,6 +395,99 @@ static void observe_child(int peer, pid_t child, size_t size) {
            "\"watch_errno\":%d,\"exit_event\":%d,\"eof\":%d,\"pid_after_exit\":%d},",
            pid_error, pid_matches, credentials, token_error, reference_ok, token_matches,
            watch_error, exited, eof, retained);
+}
+
+// Use the same tight BGRA extent as one scene output. Check the rounded
+// tail separately so padding cannot masquerade as part of the image.
+enum { IMAGE_BYTES = 640 * 360 * 4 };
+
+static void read_view(int channel, vm_address_t view, vm_size_t size) {
+    alarm(10);
+    expect_byte(channel, 'D');
+    const unsigned char *bytes = (const unsigned char *)view;
+    int original = 1, updated = 1, clean = 1;
+    for (vm_size_t i = 0; i < IMAGE_BYTES; i++) {
+        original &= bytes[i] == 'A';
+        updated &= bytes[i] == 'B';
+    }
+    for (vm_size_t i = IMAGE_BYTES; i < size; i++)
+        clean &= bytes[i] == 0;
+    int upgrade = vm_protect(mach_task_self(), view, size, FALSE, VM_PROT_DEFAULT);
+    send_byte(channel, original ? '1' : '0');
+    send_byte(channel, updated ? '1' : '0');
+    send_byte(channel, clean ? '1' : '0');
+    send_byte(channel, upgrade == KERN_SUCCESS ? '1' : '0');
+    _exit(0);
+}
+
+// The reader inherits only the read-only view. No Mach port crosses a
+// public endpoint. Compare a snapshot with a live view of the same pattern.
+static void memory_entry(const char *kind, vm_prot_t mode, vm_size_t page) {
+    mach_port_t self = mach_task_self();
+    vm_size_t size = (IMAGE_BYTES + page - 1) / page * page;
+    vm_address_t producer = 0;
+    if (vm_allocate(self, &producer, size, VM_FLAGS_ANYWHERE) ||
+        vm_inherit(self, producer, size, VM_INHERIT_NONE))
+        invalid("VM source allocation");
+    memset((void *)producer, 'A', IMAGE_BYTES);
+    memory_object_size_t extent = size;
+    mach_port_t entry = MACH_PORT_NULL;
+    kern_return_t created = mach_make_memory_entry_64(self, &extent, producer,
+                                                      mode | VM_PROT_READ, &entry, MACH_PORT_NULL);
+    printf("\"%s\":{\"create_kr\":%d,\"bytes\":%llu,\"image_bytes\":%d",
+           kind, created, (unsigned long long)extent, IMAGE_BYTES);
+    if (created != KERN_SUCCESS) {
+        vm_deallocate(self, producer, size);
+        printf("},");
+        return;
+    }
+    vm_address_t view = 0, extra = 0;
+    kern_return_t mapped = vm_map(self, &view, size, 0, VM_FLAGS_ANYWHERE, entry, 0,
+                                  FALSE, VM_PROT_READ, VM_PROT_READ, VM_INHERIT_SHARE);
+    kern_return_t larger = vm_map(self, &extra, size + page, 0, VM_FLAGS_ANYWHERE, entry, 0,
+                                  FALSE, VM_PROT_READ, VM_PROT_READ, VM_INHERIT_NONE);
+    if (larger == KERN_SUCCESS)
+        vm_deallocate(self, extra, size + page);
+    extra = 0;
+    kern_return_t writable = vm_map(self, &extra, size, 0, VM_FLAGS_ANYWHERE, entry, 0,
+                                    FALSE, VM_PROT_DEFAULT, VM_PROT_DEFAULT, VM_INHERIT_NONE);
+    if (writable == KERN_SUCCESS)
+        vm_deallocate(self, extra, size);
+    mach_port_deallocate(self, entry);
+    printf(",\"read_kr\":%d,\"oversize_kr\":%d,\"write_kr\":%d", mapped, larger, writable);
+    if (mapped != KERN_SUCCESS) {
+        vm_deallocate(self, producer, size);
+        printf("},");
+        return;
+    }
+    if (extent != size || memcmp((void *)producer, (void *)view, size))
+        invalid("unexpected initial Mach entry");
+
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair))
+        fail("Mach reader channel");
+    pid_t child = fork();
+    if (child < 0)
+        fail("fork reader");
+    if (child == 0) {
+        close(pair[0]);
+        read_view(pair[1], view, size);
+    }
+    close(pair[1]);
+    memset((void *)producer, 'B', IMAGE_BYTES);
+    if (vm_deallocate(self, producer, size) || vm_deallocate(self, view, size))
+        invalid("VM source release");
+    send_byte(pair[0], 'D');
+    int original = read_flag(pair[0]);
+    int updated = read_flag(pair[0]);
+    int clean = read_flag(pair[0]);
+    int upgrade = read_flag(pair[0]);
+    close(pair[0]);
+    int status;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status))
+        invalid("Mach reader failed");
+    printf(",\"original\":%d,\"updated\":%d,\"zero_padding\":%d,\"reader_upgrade\":%d},",
+           original, updated, clean, upgrade);
 }
 
 int main(void) {
@@ -407,6 +537,8 @@ int main(void) {
            host.release, host.machine, seq_error);
     observe_child(peer, child, size);
     close(peer);
+    memory_entry("mach_share", MAP_MEM_VM_SHARE, size);
+    memory_entry("mach_copy", MAP_MEM_VM_COPY, size);
     printf("\"stream\":{\"associated\":%d", associated());
     refusal("missing", 0, 0);
     refusal("extra", 2, 0);

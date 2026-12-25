@@ -47,8 +47,17 @@ def report_probe(host, output):
     result = json.loads(output)
     with open("peer-probe", "rb") as binary:
         digest = hashlib.file_digest(binary, "sha256").hexdigest()
-    # These observations cannot by themselves bind a Session launch.
-    blockers = ["launch_binding_unproved"]
+    # A supervised fixture has no Session epoch or negotiated Mach transport.
+    blockers = ["session_binding_unproved", "mach_transport_unproved"]
+    supervisor = result["supervisor"]
+    if (not supervisor["initial"] or not supervisor["recheck"] or supervisor["other_matched"]
+            or not supervisor["observed_exit"] or supervisor["stale_matched"]):
+        blockers.append("supervised_child_match_unproved")
+    for kind, expected in (("mach_share", "updated"), ("mach_copy", "original")):
+        entry = result[kind]
+        if (entry["create_kr"] or entry["read_kr"] or not entry["zero_padding"] or not entry["oversize_kr"]
+                or not entry["write_kr"] or entry["reader_upgrade"] or not entry[expected]):
+            blockers.append(f"{kind}_view_unproved")
     if result["seqpacket_errno"]:
         blockers.append("seqpacket_unavailable")
     peer = result["peer"]
