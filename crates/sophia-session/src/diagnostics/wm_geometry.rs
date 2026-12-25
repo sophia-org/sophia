@@ -113,6 +113,21 @@ pub(crate) fn report_failure(context: Context, cause: ChromeLayoutError) -> Fail
     failure
 }
 
+/// Whether the WM's own allocation leaves no room inside its frame. Failures in
+/// Session's geometry are not the WM's to answer for and stay owner errors.
+#[cfg(feature = "native-session")]
+pub(crate) fn proposal_too_small(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.downcast_ref::<Failure>().is_some_and(|failure| {
+        matches!(
+            (failure.context.operation, failure.cause),
+            (
+                Operation::ProposalContent,
+                ChromeLayoutError::AllocationTooSmall
+            )
+        )
+    })
+}
+
 fn code(error: ChromeLayoutError) -> &'static str {
     match error {
         ChromeLayoutError::CoordinateOverflow => CODES[0],

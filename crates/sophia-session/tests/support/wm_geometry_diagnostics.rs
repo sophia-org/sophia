@@ -1,4 +1,5 @@
 use super::*;
+use crate::diagnostics::wm_geometry::proposal_too_small;
 use crate::diagnostics::{
     SessionFailurePhase, failure_code, reduced_record, session_failure_record,
 };
@@ -185,6 +186,40 @@ fn bare_chrome_failures_have_stable_codes() {
 }
 
 #[test]
+fn only_a_too_small_wm_allocation_is_the_proposals_fault() {
+    use crate::diagnostics::wm_geometry::{Context, Failure, Operation::*};
+    use sophia_engine::ChromeLayoutError::*;
+    let mut refused = Vec::new();
+    for operation in [
+        SnapshotConstraints,
+        SnapshotGeometry,
+        AllocationBounds,
+        ProposalContent,
+        ReconciledOuter,
+    ] {
+        for cause in [CoordinateOverflow, AllocationTooSmall, InvalidClearance] {
+            let failure = Failure {
+                context: Context {
+                    operation,
+                    surface: SNAPSHOT_SURFACE,
+                    output: None,
+                    clearance: 2,
+                    geometry: SNAPSHOT_GEOMETRY,
+                    constraints: None,
+                    requested_size: None,
+                },
+                cause,
+            };
+            if proposal_too_small(&failure) {
+                refused.push(format!("{operation:?} {cause:?}"));
+            }
+        }
+    }
+    assert_eq!(refused, ["ProposalContent AllocationTooSmall"]);
+    assert!(!proposal_too_small(&AllocationTooSmall));
+}
+
+#[test]
 fn proposal_and_output_failures_report_distinct_origins() {
     let surface = SurfaceId::new(92, 5);
     let output = OutputId::from_raw(2);
@@ -224,12 +259,24 @@ fn proposal_and_output_failures_report_distinct_origins() {
         indicators: vec![],
         output_statuses: vec![],
     };
-    for (area, operation, origin, expected_code) in [
+    for (area, operation, origin, expected_code, refused) in [
         (
             bounds,
             "proposal_content",
             "wm_proposal",
             "chrome_allocation_too_small",
+            true,
+        ),
+        (
+            Rect {
+                width: 1,
+                height: 1,
+                ..bounds
+            },
+            "allocation_bounds",
+            "output_bounds",
+            "chrome_allocation_too_small",
+            false,
         ),
         (
             Rect {
@@ -239,6 +286,7 @@ fn proposal_and_output_failures_report_distinct_origins() {
             "allocation_bounds",
             "output_bounds",
             "chrome_coordinate_overflow",
+            false,
         ),
     ] {
         let error = reconcile_public_policy_proposal(
@@ -251,6 +299,7 @@ fn proposal_and_output_failures_report_distinct_origins() {
         .err()
         .expect("the chosen geometry must fail at the chrome boundary");
         assert_eq!(failure_code(error.as_ref()), expected_code);
+        assert_eq!(proposal_too_small(error.as_ref()), refused);
         let record = format!("sophia_wm_geometry_failure schema=1 status=failed {error}");
         assert_eq!(reduced_record(&record).as_deref(), Some(record.as_str()));
         assert!(record.contains(&format!("operation={operation}")));
