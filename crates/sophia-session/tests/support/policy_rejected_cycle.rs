@@ -219,3 +219,131 @@ fn an_engine_refusal_drops_one_change_and_the_connection_serves_the_next_cause()
     assert_eq!(wm.restarts, 0);
     assert!(!wm.force_transport_restart);
 }
+
+const SURFACE: SurfaceId = SurfaceId::new(91, 4);
+
+/// One policy-managed window and a cycle for it. The peer has answered with a
+/// single placement of `size`; Session has not read the answer yet.
+fn answered_with_placement(size: Size) -> (Desk, PolicyProjectionProposal) {
+    let mut fixture = ReloadFixture::new();
+    assert!(fixture.wm.candidate_chrome_style().clearance() > 0);
+    let public = fixture.wm.public.as_mut().unwrap();
+    let (worker, peer) = receipt_credit_peer::configured(public.connection_epoch);
+    public.worker = Some(worker);
+    let output = sophia_engine::HeadlessOutput::deterministic();
+    let bounds = public.work_areas[&output.id];
+
+    let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(1));
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
+    batch.client = Some(client);
+    batch
+        .surface_routes
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
+            surface: SURFACE,
+            client,
+            admission: batch.admission,
+        });
+    batch
+        .presentation_intents
+        .push(sophia_protocol::SurfacePresentationIntent {
+            surface: SURFACE,
+            kind: sophia_protocol::SurfacePresentationIntentKind::Request,
+            role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
+            surface_kind: sophia_protocol::LayoutNodeKind::Toplevel,
+            placement_preference: sophia_protocol::SurfacePlacementPreference::Default,
+            presentation_owner: None,
+            stack_rank: 1,
+            geometry: bounds,
+            constraints: sophia_protocol::SurfaceConstraints { min_size: None, max_size: None },
+            generation: 1,
+        });
+    let mut layout = PersistentLiveLayout::default();
+    layout.observe_authority_batch(&batch);
+
+    let mut desk = Desk {
+        fixture,
+        layout,
+        output,
+        peer,
+    };
+    let request = desk.begin(
+        LiveWmProposalSource::Relayout,
+        PolicyRequestCause::SceneChanged,
+    );
+    let surface_generation = desk
+        .public()
+        .reducer
+        .scene()
+        .surfaces
+        .iter()
+        .find(|surface| surface.surface == SURFACE)
+        .expect("the window is in the cycle's snapshot")
+        .generation;
+    let mut proposal = desk.proposal(&request, 20, 0, "");
+    proposal.outputs[0]
+        .placements
+        .push(sophia_protocol::PolicySurfacePlacement {
+            surface: SURFACE,
+            surface_generation,
+            geometry: Rect {
+                width: size.width,
+                height: size.height,
+                ..bounds
+            },
+            requested_size: None,
+            crop: None,
+            transform: sophia_protocol::PolicyTransform::Identity,
+            presentation: sophia_protocol::PolicyPresentationState::default(),
+        });
+    desk.peer.submit_projection(3, &proposal);
+    (desk, proposal)
+}
+
+#[test]
+fn a_usable_placement_stages() {
+    let (mut desk, _) = answered_with_placement(Size {
+        width: 200,
+        height: 200,
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while desk.poll().is_none() {
+        assert!(Instant::now() < deadline, "the placement stages");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_placement_smaller_than_its_frame_is_refused_without_an_owner_error() {
+    let (mut desk, proposal) = answered_with_placement(Size {
+        width: 1,
+        height: 1,
+    });
+    let serial = desk.public().reducer.commit_serial();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while desk.public().in_flight_request.is_some() {
+        assert!(Instant::now() < deadline, "the refusal settles");
+        // The owner loop returns this error, which ends the desktop session.
+        match desk
+            .fixture
+            .wm
+            .poll_request(&mut desk.layout, desk.output, true)
+        {
+            Ok(staged) => assert!(staged.is_none(), "a frameless placement staged"),
+            Err(error) => panic!(
+                "a WM proposal became an owner error: {error}; WM state kept: {}",
+                desk.fixture.wm.public.is_some()
+            ),
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    desk.assert_outcome(&proposal, PolicyProjectionOutcome::RejectedInvalid);
+    assert_eq!(desk.public().reducer.commit_serial(), serial);
+    desk.poll_until("ready after a refusal", |public| public.transport_ready);
+    assert!(desk.poll().is_none());
+    assert_eq!(desk.fixture.wm.requests, 1, "no replacement cycle");
+    desk.begin(
+        LiveWmProposalSource::Relayout,
+        PolicyRequestCause::SceneChanged,
+    );
+    assert_eq!(desk.fixture.wm.restarts, 0);
+}
