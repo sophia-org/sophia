@@ -17,8 +17,10 @@ Session still needs to bind the wrapper and assignee to an authenticated
 grant. The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
-The [X11 build](#x11-build-boundary) awaits an upstream Rust SDK decision.
-After the pin is agreed, repeat the locked Mac check before testing clients.
+The [local SDK and build](#sdk-and-build) passed a scratch build of
+X authority. The branch still uses the original SDK pin. Keep live X11
+requests disabled. See the [shared memory review](#choosing-a-shared-memory-implementation)
+before selecting an image or ring implementation.
 Coordinate any shared transport work with the Linux owner. The Redox
 portion of [t378](xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378)
 requires its own evidence.
@@ -295,6 +297,155 @@ Reports repeated exactly per host. On Mini, run `shasum -a 256 -c SHA256SUMS`
 in `~/.local/state/sophia-mini/darwin-host.ZIEOIC/qualification/`.
 The manifest SHA-256 is
 `961b2cbec956bc645cc860a75ad978193e5d94b38cdd7292a711df1e8a35ce97`.
+
+## Choosing a shared memory implementation
+
+**Recommendation.** Share the rules for buffer size, ownership and release
+across hosts. Implement the kernel operations separately. Keep the existing
+9P roles and Linux image contracts. No new public capability or dependency
+is proposed for the current pin.
+
+A read-only mapping answers what one reader may do. It says nothing about
+writes through an alias retained by the producer. The distinction matters
+for the [image channel](../../sophia-image-channel.md) and the
+[owned ring](../../sophia-owned-ring.md).
+
+| Use | Required property | Candidate to test |
+| --- | --- | --- |
+| Immutable image | Fixed contents and extent for the lifetime of every renderer lease | Linux sealed memfd. On Darwin, try a snapshot made by a trusted owner. |
+| Producer ring | Fixed extent, producer writes, reader cannot widen access. The accepted destination is immutable. | Linux grow and shrink seals with a restricted reader. On Darwin, examine a fixed Mach allocation with a separate reader entry. |
+| Queue and reclamation | Bounded indices, ordered publication, explicit wake and final release | Reuse Sophia's existing queue rules. Compare the Redox implementations below. |
+
+Keep these distinctions at the interface. A writable allocation can be
+published as a snapshot only through an operation with a proved stability
+guarantee. A ring reader can copy a committed slot to an owned destination.
+It must never turn the live slot into a permanent immutable lease. Preserve
+the logical length separately from the mapping size. Close the received
+handle, retire the last view and account for each allocation until its
+final reference goes away.
+
+### Libraries and source code reviewed on Mini
+
+- [Chromium's shared memory interface](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/base/memory/platform_shared_memory_region.h)
+  separates writable, read-only and unrestricted shared handles. Its
+  [Apple implementation](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/base/memory/platform_shared_memory_region_apple.cc)
+  creates a named Mach allocation, limits protection on a reader entry
+  and checks the supplied handle's mapping permissions. This is the
+  closest model for a ring reader. It does not prove all other writers
+  have disappeared. [mach2 0.5.0](https://docs.rs/crate/mach2/0.5.0/source/src/vm.rs)
+  exposes the lower-level calls to Rust. Any use would need a reviewed
+  ownership wrapper and a PureDarwin link test.
+- [shared_memory 0.12.4](https://docs.rs/crate/shared_memory/0.12.4/source/src/unix.rs)
+  opens existing POSIX objects read/write. The
+  [iceoryx2 0.7.0 POSIX layer](https://docs.rs/crate/iceoryx2-bb-posix/0.7.0/source/src/shared_memory.rs)
+  offers read access on open. Neither observation proves an immutable
+  source. [ipc-channel 0.20.2](https://docs.rs/crate/ipc-channel/0.20.2/source/src/platform/macos/mod.rs)
+  is useful for studying Mach message and mapping ownership. Adopting its
+  channel would still leave Sophia's grant, size and revocation checks.
+- [Redox rings](https://gitlab.redox-os.org/redox-os/redox-rings/-/blob/ca86de024e2d1eec3e2777653949125f50408cce/src/raw.rs)
+  use acquire and release operations to publish progress. The
+  [wait interface](https://gitlab.redox-os.org/redox-os/redox-rings/-/blob/ca86de024e2d1eec3e2777653949125f50408cce/src/sync/mod.rs)
+  separates notification from the queue. The
+  [buffer pool](https://gitlab.redox-os.org/redox-os/redox-buffer-pool/-/blob/717f6a7d1fa3b6db27c8924b6e5237f1f505d9f1/src/lib.rs)
+  provides slice guards and reclamation. These mechanisms require
+  backing memory with suitable permissions. The existing
+  [Sophia probe](../../../tools/probes/redox_ring_fit.rs) and
+  [stable Rust investigation](sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#stable-rust-and-ownership-probe-december-16)
+  document the earlier comparison. The reviewed rings revision still
+  declares a nightly feature.
+- [Orbital](https://gitlab.redox-os.org/redox-os/orbital/-/blob/56620bba7dfd2652bd6b4e97909faecfcde2e27d/src/scheme.rs#L464)
+  tracks mappings of a [mutable window image](https://gitlab.redox-os.org/redox-os/orbital/-/blob/56620bba7dfd2652bd6b4e97909faecfcde2e27d/src/window.rs#L391).
+  [Redox relibc](https://gitlab.redox-os.org/redox-os/relibc/-/blob/05799d8d7a27115eacd6d69ade31714cee382d05/src/platform/redox/socket.rs#L473)
+  passes the close-on-exec request to descriptor reception.
+  Neither establishes a whole-object seal. This was a source review.
+  Redox still needs a native test of handle transfer, mapping limits,
+  sender identity, truncation and surviving aliases.
+
+### Quartz as a reference
+
+| Open question | How the comparison applies |
+| --- | --- |
+| Session and peer identity | Use the Mach message audit trailer to identify the sender at send time. Check the live task, authorized wrapper, assignee, epoch and current grant separately. A token or PID alone cannot establish them. |
+| Image lifetime | Apple's `IOSurfaceRef.h` documents that an IOSurface port holds a reference. Lookup retains a surface and leaves the port to release separately. This illustrates lifetime management. It does not freeze producer writes. PureDarwin probes use Mach directly. |
+| Missing seals and fixed ring extent | A port is not evidence that an arbitrary producer supplied a copy entry. Have the trusted owner create or snapshot the backing, check bounds and keep padding inaccessible or zero. A port also cannot satisfy the existing regular-file requirement without a separately negotiated change. |
+| Descriptor custody | A Mach right can avoid ancillary data for a future image protocol. It cannot repair existing stream framing, cleanup after truncation, atomic close-on-exec or the SDK creation window. |
+| Presentation and timing | Compare work per presented frame at a display deadline, including wakeups and copies. Keep window policy separate. Neither the CPU benchmark nor the virtual readback measured display pacing. |
+| Protected launch and X11 | Quartz supplies no portable replacement for supervision, a protected role service, or 9P authentication. No WindowServer, IOSurface or private protocol dependency was added. |
+
+The next useful experiment is to make the trusted receiver take its own
+snapshot while the source remains writable. Test a retained writable
+alias, producer exit, changes during publication, duplicate or oversize
+offers, page padding, revocation and final release on both kernels. A
+stable copy of a torn frame would still fail the publication test. Require
+a coherent commit boundary. Keep C and Rust SDK behavior aligned before
+any new public transport is selected.
+
+## Mini qualification of 25 December 2026
+
+### Mach presentation
+
+At `51cee5351`, two clean-slot guest replays each presented ten frames
+through read-only Mach copy entries. A supervised sender drives the
+portable scene over private pipes. The display helper checks each
+message's sequence, task token and child lifetime, copies the view into
+PDGOP, then releases it. Eight virtual USB Space presses advance through
+the first focus change. R restores the initial image. Return ends the
+fixture after the final comparison. All 20 cropped 640 × 360 RGB images
+matched the Mac control on the 1280 × 800 virtual display. One initial
+image needed a second readback. This remains a trusted scene fixture.
+
+### SDK and build
+
+The signed local Rust SDK branch `darwin-socket-flags` starts at
+`74cfbf4a`. Commit `2d4510a` sets close-on-exec first and then nonblocking
+on macOS, preserving existing flags. Owned descriptors close on setup
+failure. Both 9P and image callers can be multithreaded. No SDK production
+process launch was found. An external inheriting fork between creation and
+`F_SETFD` can retain the descriptor across exec. Callers need to exclude
+such launches or use explicit descriptor inheritance. Namespace directory
+access is already Linux-only. The image producer shares a private source
+file within the full SDK tree. Standalone packaging needs separate review.
+
+On macOS, a closed peer can leave a readable reply while setting or
+clearing socket timeouts fails with `EINVAL`. Commit `36f763649` checks
+for kernel hangup as well. It drains pending bytes without blocking and
+reports a disconnected writer. A silent live peer still times out.
+The 9P, launch and namespace packages passed 82 tests and strict Clippy.
+Crunch reported 1,099 passing Linux SDK tests in 195 groups, strict
+Clippy and formatting. The full Mac SDK suite, workspace Clippy and
+Sophia runtime unit tests stop in `sophia-isb` on memfd, sealing APIs
+and `LinuxDontFork`. No seal emulation was enabled.
+
+The scratch checkout used Sophia's original SDK import and verification
+modules in isolation because the normal xtask depends on runtime.
+The local signed SDK was staged there only. With the crate sources at
+`a76157c1c`, the locked offline build of runtime, portal and X authority
+passed. The portal dependency is intact. Runtime keeps the supervisor
+policy reducer. Protected process launch, broker and lock service,
+shell content and their image paths are unavailable on macOS. Darwin
+9P uses a nonblocking socket pair for wake and kernel peer metadata for
+observation. DRM identities are refused. Linux DRM layout comparison
+tests were excluded on macOS.
+
+The X authority library tests linked with the Homebrew libxkbcommon
+library directory on `LIBRARY_PATH`. Strict library Clippy passed across
+four crates. The scratch run passed 32 9P tests, 24 portal tests and
+44 selected X authority tests. The other 1,342 X authority tests were
+filtered. The headless command with the original pin passed 491 tests
+after combining the 9P invocations to avoid double counting.
+
+**Live X11 requests remain disabled.** With a zero-length control buffer,
+the Mac socket probe received four payload bytes, no reported rights and
+no truncation flag. The witness pipe reported EAGAIN while the receiver
+lived and EOF after it exited. The Darwin reader refuses before consuming
+the header. The writer refuses rights and sets socket-local SIGPIPE
+suppression for plain output.
+
+Evidence is under `~/.local/state/sophia-mini/scene-mach.Sjpbms/` on Mini.
+Run `shasum -a 256 -c SHA256SUMS` there and separately in `qualification/`
+and `research/`. The top manifest SHA-256 is
+`a41e63ea522b0b6e97603fe5de7d38d4bbedb8d73a1122bee4817456e7464b64`.
+The research directory includes the source URLs and archived input hashes.
 
 ## Validation and remaining work
 
