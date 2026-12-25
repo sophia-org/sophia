@@ -9,7 +9,13 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
+#[cfg(not(target_os = "macos"))]
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+#[cfg(target_os = "macos")]
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+#[cfg(target_os = "macos")]
+mod darwin;
 
 pub mod channel;
 mod sender;
@@ -21,6 +27,7 @@ pub struct Wake {
 }
 
 impl Wake {
+    #[cfg(not(target_os = "macos"))]
     pub fn new() -> io::Result<Self> {
         Ok(Self {
             fd: Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?),
@@ -34,6 +41,7 @@ impl Wake {
     }
 
     /// Consume accumulated notifications, without discarding any queued work.
+    #[cfg(not(target_os = "macos"))]
     pub fn clear(&self) -> io::Result<()> {
         let mut counter = [0u8; 8];
         loop {
@@ -76,6 +84,7 @@ impl Notifier {
             .try_clone_to_owned()
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub fn notify(&self) {
         let Some(fd) = self.fd.upgrade() else { return };
         loop {

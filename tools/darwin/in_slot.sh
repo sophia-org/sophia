@@ -4,6 +4,8 @@ mode=${1:-check}
 case "$mode" in
   probe) exec python3 tools/darwin/puredarwin.py --probe ;;
   check|check-headless)
+    cargo test --locked -p sophia-wake -p sophia-linux-peer -p sophia-sysv-shm
+    cargo clippy --locked --all-targets -p sophia-wake -p sophia-linux-peer -p sophia-sysv-shm -- -D warnings
     cargo test --locked -p sophia-protocol
     cargo test --locked -p sophia-9p --test version_and_framing --test fids_and_walks \
         --test waiting_and_bounds --test directories --test journal --test authentication \

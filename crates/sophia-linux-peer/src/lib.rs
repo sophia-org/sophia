@@ -6,9 +6,13 @@
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
+#[cfg(target_os = "macos")]
+mod darwin;
 mod exec_gate;
 mod producer_ring;
 mod rights;
+#[cfg(target_os = "macos")]
+pub use darwin::*;
 mod sealed_mapping;
 pub use exec_gate::{ExecGate, ExecGateChild};
 #[cfg(target_has_atomic = "64")]
@@ -68,6 +72,7 @@ pub fn socket_peer_pidfd(socket: BorrowedFd<'_>) -> io::Result<OwnedFd> {
 
 /// Receive only ordinary bytes. Kernel-installed rights are closed before
 /// rejecting ancillary data, even on a truncated message or peek.
+#[cfg(not(target_os = "macos"))]
 pub fn recv_plain(socket: BorrowedFd<'_>, buffer: &mut [u8], peek: bool) -> io::Result<usize> {
     let mut iov = libc::iovec {
         iov_base: buffer.as_mut_ptr().cast(),
@@ -162,7 +167,7 @@ pub fn socket_peer_credentials(socket: BorrowedFd<'_>) -> io::Result<(i32, u32, 
 
 /// Return the UID only for the expected socket peer. The caller must
 /// independently pin the process.
-#[cfg(target_os = "freebsd")]
+#[cfg(any(target_os = "freebsd", target_os = "macos"))]
 pub fn socket_peer_uid(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u32> {
     match socket_peer_credentials(socket)? {
         (peer, uid, _) if peer as u32 == pid => Ok(uid),
@@ -464,6 +469,7 @@ pub fn inherit_launch_fds_on_exec(
 }
 
 /// Called only from the child pre-exec hooks above.
+#[cfg(not(target_os = "macos"))]
 fn mark_non_stdio_cloexec() -> io::Result<()> {
     // SAFETY: close_range with CLOEXEC changes flags, not ownership or memory.
     #[cfg(target_os = "freebsd")]

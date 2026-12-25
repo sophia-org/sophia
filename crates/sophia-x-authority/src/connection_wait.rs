@@ -5,14 +5,25 @@
 //! The primitives here let a paused connection wait on all three at once, in
 //! one `poll`.
 
+#[cfg(not(target_os = "macos"))]
 use std::io;
+#[cfg(target_os = "macos")]
+use std::os::fd::BorrowedFd;
+#[cfg(not(target_os = "macos"))]
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::{Arc, Weak};
+#[cfg(not(target_os = "macos"))]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
+mod darwin;
+#[cfg(target_os = "macos")]
+use darwin::notify_descriptor;
+#[cfg(not(target_os = "macos"))]
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 
 /// Flags that mean the peer is gone rather than merely quiet.
+#[cfg(not(target_os = "macos"))]
 const DEPARTED: PollFlags = PollFlags::HUP.union(PollFlags::ERR).union(PollFlags::NVAL);
 
 /// A wake source that can share a `poll` set with a connection's socket.
@@ -22,10 +33,14 @@ const DEPARTED: PollFlags = PollFlags::HUP.union(PollFlags::ERR).union(PollFlags
 /// noticing that its peer left. This notices both.
 #[derive(Debug)]
 pub struct ConnectionNotifier {
+    #[cfg(target_os = "macos")]
+    descriptor: Arc<sophia_wake::Wake>,
+    #[cfg(not(target_os = "macos"))]
     descriptor: Arc<OwnedFd>,
 }
 
 impl ConnectionNotifier {
+    #[cfg(not(target_os = "macos"))]
     pub fn new() -> io::Result<Self> {
         let descriptor = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
         Ok(Self {
@@ -44,6 +59,7 @@ impl ConnectionNotifier {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn drain(&self) {
         let mut counter = [0u8; 8];
         let _ = rustix::io::read(&*self.descriptor, &mut counter);
@@ -53,6 +69,9 @@ impl ConnectionNotifier {
 /// A registry's reference to one waiter.
 #[derive(Clone, Debug)]
 pub struct NotifierSubscription {
+    #[cfg(target_os = "macos")]
+    descriptor: Weak<sophia_wake::Wake>,
+    #[cfg(not(target_os = "macos"))]
     descriptor: Weak<OwnedFd>,
 }
 
@@ -169,6 +188,7 @@ pub fn deliver_wake(mut write_once: impl FnMut() -> Result<usize, rustix::io::Er
 }
 
 /// Raise a wake, reporting whether the descriptor can still carry one.
+#[cfg(not(target_os = "macos"))]
 fn notify_descriptor(descriptor: &OwnedFd) -> bool {
     deliver_wake(|| rustix::io::write(descriptor, &1u64.to_ne_bytes()))
 }
@@ -228,6 +248,7 @@ impl<'fd> ConnectionWait<'fd> {
     /// done anything. Departure is concluded from the hangup flags instead,
     /// which is also the only way to tell a peer that left from one that is
     /// merely talkative.
+    #[cfg(not(target_os = "macos"))]
     pub fn wait_until(&mut self, deadline: Option<Instant>) -> io::Result<ConnectionWake> {
         loop {
             let remaining = match deadline {
@@ -291,6 +312,7 @@ impl<'fd> ConnectionWait<'fd> {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn timespec_of(duration: Duration) -> Timespec {
     Timespec {
         tv_sec: i64::try_from(duration.as_secs()).unwrap_or(i64::MAX),

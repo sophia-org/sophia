@@ -1,3 +1,4 @@
+#![cfg(not(target_os = "macos"))]
 use sophia_linux_peer::SealedMapping;
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};

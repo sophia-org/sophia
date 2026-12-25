@@ -1,3 +1,4 @@
+#![cfg(not(target_os = "macos"))]
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::net::UnixStream;
 

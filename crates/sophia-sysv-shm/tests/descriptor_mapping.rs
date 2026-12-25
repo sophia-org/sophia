@@ -1,3 +1,4 @@
+#![cfg(not(target_os = "macos"))]
 use sophia_sysv_shm::{AccessError, DescriptorMapping, MAX_SEGMENT_BYTES};
 use std::os::fd::AsFd;
 

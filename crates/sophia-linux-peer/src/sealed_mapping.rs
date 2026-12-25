@@ -1,5 +1,9 @@
 //! Read-only views of immutable, size-checked kernel backing objects.
+#[cfg(not(target_os = "macos"))]
 use std::io;
+#[cfg(target_os = "macos")]
+use std::os::fd::OwnedFd;
+#[cfg(not(target_os = "macos"))]
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::ptr::NonNull;
 
@@ -21,6 +25,7 @@ impl SealedMapping {
     /// so no producer can race truncation against the subsequent mapping.
     /// A sealed regular file with the wrong length returns EMSGSIZE, separately
     /// from type/seal/mapping failures so role owners preserve refusal reasons.
+    #[cfg(not(target_os = "macos"))]
     pub fn map(file: OwnedFd, expected_bytes: usize) -> io::Result<Self> {
         if expected_bytes == 0 || expected_bytes > isize::MAX as usize {
             return Err(io::Error::from_raw_os_error(libc::EINVAL));

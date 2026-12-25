@@ -366,7 +366,12 @@ fn x11_peer_credentials(
     }))
 }
 
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod darwin_peer;
+#[cfg(target_os = "macos")]
+use darwin_peer::x11_peer_credentials;
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 fn x11_peer_credentials(
     _stream: &UnixStream,
 ) -> Result<Option<XServerFrontendPeerCredentials>, X11SetupSocketError> {

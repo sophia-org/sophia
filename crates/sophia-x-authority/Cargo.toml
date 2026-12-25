@@ -33,3 +33,6 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 sophia-linux-peer = { path = "../sophia-linux-peer" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sophia-linux-peer = { path = "../sophia-linux-peer" }

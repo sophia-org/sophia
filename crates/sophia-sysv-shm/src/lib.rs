@@ -11,7 +11,13 @@
 //! anything that does not need a raw pointer belongs somewhere else.
 
 use core::ptr::NonNull;
+#[cfg(not(target_os = "macos"))]
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+#[cfg(target_os = "macos")]
+use std::os::fd::{AsRawFd, BorrowedFd};
+
+#[cfg(target_os = "macos")]
+mod darwin;
 
 /// The largest segment this adapter will map.
 ///
@@ -200,6 +206,7 @@ impl DescriptorMapping {
     /// what stands in for it.
     ///
     /// Returns the mapping and the descriptor to hand back to the client.
+    #[cfg(not(target_os = "macos"))]
     pub fn create_sealed(len: usize) -> Result<(Self, OwnedFd), AccessError> {
         if len == 0 || len > MAX_SEGMENT_BYTES {
             return Err(AccessError::TooLarge);

@@ -1,6 +1,13 @@
 //! Inspect every kernel control message, including kinds rustix skips.
+#[cfg(not(target_os = "macos"))]
 use std::io;
+#[cfg(target_os = "macos")]
+use std::os::fd::OwnedFd;
+#[cfg(not(target_os = "macos"))]
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+
+#[cfg(target_os = "macos")]
+pub use crate::darwin::receive_rights;
 
 pub struct ReceivedRights {
     pub bytes: usize,
@@ -10,12 +17,13 @@ pub struct ReceivedRights {
 
 /// `cmsg_len` is a `size_t` on Linux and a `socklen_t` on FreeBSD.
 #[allow(clippy::unnecessary_cast)]
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn cmsg_len(header: &libc::cmsghdr) -> usize {
     header.cmsg_len as usize
 }
 
 /// Linux SEQPACKET always keeps message boundaries and reports truncation.
-#[cfg(not(target_os = "freebsd"))]
+#[cfg(not(any(target_os = "freebsd", target_os = "macos")))]
 pub(crate) fn whole_record(
     _socket: BorrowedFd<'_>,
     _bytes: usize,
@@ -60,6 +68,7 @@ pub(crate) fn whole_record(
 /// Nonblocking recvmsg with CLOEXEC. Only SCM_RIGHTS is accepted. All installed
 /// rights (including an unexpected Linux SCM_PIDFD) are owned before returning
 /// an error. The fixed control buffer bounds parsing even for hostile peers.
+#[cfg(not(target_os = "macos"))]
 pub fn receive_rights(socket: BorrowedFd<'_>, bytes: &mut [u8]) -> io::Result<ReceivedRights> {
     let mut result = ReceivedRights {
         bytes: 0,

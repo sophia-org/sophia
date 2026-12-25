@@ -1,4 +1,5 @@
 //! Kernel-generated control messages must not bypass the SCM_RIGHTS policy.
+#![cfg(not(target_os = "macos"))]
 use std::io::Write;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
