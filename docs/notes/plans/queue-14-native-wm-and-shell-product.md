@@ -341,3 +341,50 @@ check independently broke the corresponding case.
 Both input fixes passed the offline workspace check at `0fd0537b5`.
 The signed Crunch record is `t393-t394-gate.wwfpyNVi` with manifest prefix
 `486eb175c240`. These are software checks with injected events.
+
+## t396
+
+A partial update for output nine can add one indicator to the 256
+already retained on eight other outputs. Each proposal fits on the wire
+but the resulting bar snapshot exceeds its limit.
+
+**Exit.** Count the complete candidate after replacing affected outputs.
+Accept exactly 256, including a replacement in place and space reclaimed
+in the same update. Refuse 257 atomically. Preserve the layout, serial
+and published indicators. Keep the per-output and wire limits.
+
+## t397
+
+The [WM file contract](../../sophia-wm-files.md) groups `RejectedInvalid`
+with disconnection. Session's rearm decision only rules out replaying the
+failed work. Establish what the next independent cause does on the same
+connection.
+
+**Exit.** Exercise a committed cycle, a well-formed proposal rejected by
+Engine and a later successful cycle on the same epoch. Check that rejection
+preserves the publication and schedules no automatic retry. Distinguish a
+malformed submission, configuration failure and a disconnected peer.
+Update the contract, the owner comment and both SDK copies together.
+
+## t398
+
+The control writer and request thread number a window's metadata under
+the property lock. If they release the lock before enqueueing, a newer
+candidate can reach the broker first. Session treats a broker refusal as
+fatal.
+
+**Exit.** Force the two sends to contend and show ordered delivery.
+Check both paths for lock ordering and nonblocking admission. A full
+queue must remain a client failure. Verify that another client keeps
+working and that broker refusal handling stays intact.
+
+## t399
+
+Trace a wire-valid one-pixel placement through the owner and geometry
+checks. Determine whether the owner propagates a geometry error before
+the reducer can refuse the proposal.
+
+**Exit.** Exercise a too-small placement and a valid control. If the
+proposal alone causes the failure, preserve the last layout and check
+that a later independent cycle can succeed. Keep errors in Session's own
+output state distinct.

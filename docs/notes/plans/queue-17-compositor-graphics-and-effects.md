@@ -231,3 +231,10 @@ both primary choices and both flip orders with equal and unequal sizes.
 A missing frame or an empty output must fail the check. Ignore disabled
 heads and heads of other outputs. Preserve primary-first observations for
 existing callers and keep [receipt timing](#t392) separate.
+
+At `6b5bba6f6` both checks visit each enabled head with its own frame.
+Restoring positional pairing broke both unequal-size cases. Allowing
+a missing frame broke the head-table test. Bean passed the workspace
+check at `bd838302d`. The signed record is `bean-mirrors.EsaPTMAr`,
+manifest prefix `7b98c0bbfc61`. These tests supply retired frames.
+They establish no physical display behaviour.
