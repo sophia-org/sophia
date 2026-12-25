@@ -131,19 +131,21 @@ fn two_waiting_windows_can_keep_drawing_without_exhausting_the_quarantine() {
         layout.observe_authority_batch(&first);
         assert!(layout.pressure_withdrawals.is_empty());
     }
-    for draw in 0..200_u8 {
+    const DRAWS: u64 = 400;
+    for draw in 1..=DRAWS {
         for surface in windows {
             transaction += 1;
             let patch = backing_draw(
                 surface,
                 transaction,
-                u64::from(draw) + 2,
-                draw,
+                draw + 1,
+                draw.to_le_bytes()[0],
                 false,
                 false,
             );
             let observation = layout.observe_authority_batch(&patch);
             assert_eq!(observation.admission_group_error, None);
+            assert_eq!(layout.pre_admission_groups.len(), windows.len());
             assert!(
                 layout.pressure_withdrawals.is_empty(),
                 "draw {draw} overflowed"
@@ -152,24 +154,16 @@ fn two_waiting_windows_can_keep_drawing_without_exhausting_the_quarantine() {
     }
 
     // Each window holds its latest pixels once, not one entry per draw.
-    assert!(layout.pre_admission_groups.len() <= 4);
     for surface in windows {
         let mut expected = vec![7; 64];
-        expected[..16].fill(199);
+        expected[..16].fill(DRAWS.to_le_bytes()[0]);
         assert_eq!(queued_backing(&layout, surface), expected);
         // The newest draw is still the one admission would select.
         let selected = layout
             .selected_pre_admission_transaction(surface, PRESSURE_SIZE)
             .expect("the latest draw stays selectable");
-        assert_eq!(
-            selected.transaction,
-            layout
-                .pre_admission_groups
-                .iter()
-                .rfind(|group| group.contains_surface(surface))
-                .unwrap()
-                .transaction
-        );
+        let last = transaction - u64::from(surface == windows[0]);
+        assert_eq!(selected.transaction, TransactionId::from_raw(last));
     }
 }
 
