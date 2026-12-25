@@ -103,15 +103,44 @@ during reload and records the two providers before replacing each in
 turn. An initial harness rejected the unlock agent's startup message
 as a lock. The guest journal supplied the regression. The new guard
 accepts that exact startup row and still stops on a lock transition.
-The updated driver and workload preparations are pinned by
-`VISIT.SHA256SUMS` in the second record, prefix `d30b3d17546e`.
-Both tty4 preflights were read-only.
+The [workload verifier](https://github.com/sophia-org/niltempus/commit/58651704dfe65bb979aee876dcd93e5bcd96521c)
+now allows one unlock agent failure strictly after completed logout
+(t380). Two guest journals contained this sequence. A crash at teardown
+can look the same. A failure during the workload still fails the check.
+The current signed preparations are in `VISIT3.SHA256SUMS` in the
+second record, prefix `3af2868727d7`. Both tty4 preflights were read-only.
 
 The pinned Lom revision still lacks a native calendar allocation.
 [Sophia t099](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t099)
 proved the protocol with a diagnostic peer. Calendar opening and
 dismissal need Lom t005. Neither a preview image nor a workspace
 action proves that interaction.
+
+## Three terminals starting together
+
+In four two-output guest rehearsals, the wrapper started three xterms
+together in a frame-tree cell. The WM kept one window placed. The final
+snapshot had three surfaces and two unassigned. Each run ended with
+`pre-admission authority-group capacity exceeded` and bounded cleanup.
+The two surfaces other than the last focused one accounted for 257
+CPU buffer selections in each log. The counts are observations of
+selection. The logs do not measure queue occupancy per surface.
+
+| Guest | First output | Layout commits | Selections on the two other surfaces |
+| --- | --- | ---: | ---: |
+| ref6 | 2560×1440 | 145 | 171 + 86 |
+| ref7 | 2560×1440 | 176 | 158 + 99 |
+| sm1 | 1280×800 | 126 | 151 + 106 |
+| s3a | 1280×800 | 117 | 151 + 106 |
+
+The owner stops if the layout reports a full 256-group queue.
+The source and counts suggest that windows hidden during admission
+retain drawing work while the WM continues committing. The cause of
+the repeated updates remains open under [t407](../plans/queue-14-native-wm-and-shell-product.md#t407).
+The signed `PENDING.SHA256SUMS` record beside the second build
+(prefix `655de08671cb`) covers the profiles, driver and session logs
+and the count check. These runs establish neither a hardware result
+nor a regression relative to the installed release.
 
 ## Remaining evidence
 

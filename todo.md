@@ -85,3 +85,5 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-24 Publish changes to X input shapes without waiting for a client redraw. +candidate @planning id:t404 order:404 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t404)
 
 2026-12-24 Check shell stall timing after idle and during direct indicator publication. +candidate @planning id:t406 order:406 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t406)
+
+2026-12-25 Keep a terminal hidden during initial placement from filling the pending drawing queue and ending the session. +candidate @planning id:t407 order:407 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t407)
