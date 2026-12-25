@@ -318,24 +318,29 @@ impl LivePublicPolicyState {
             .ok_or_else(|| "output authority preview did not commit a snapshot".into())
     }
 
+    /// Records restored heads. Cards are restored one at a time, so this
+    /// settles, and returns true, only when the last head is reported.
     fn observe_output_topology_rolled_back(
         &mut self,
         transaction: TransactionId,
         heads: &[sophia_engine::RenderHeadId],
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<bool, Box<dyn std::error::Error>> {
         let authority = self
             .output_authority
             .as_mut()
             .ok_or("output rollback observation has no authority owner")?;
-        if authority.active_transaction() != Some(transaction)
-            || authority.mark_rolled_back_batch(heads)?
-                != sophia_engine::OutputTopologyTransactionTransition::PhaseReady
-        {
+        if authority.active_transaction() != Some(transaction) {
             return Err("output rollback observation violated transaction order".into());
+        }
+        match authority.mark_rolled_back_batch(heads)? {
+            sophia_engine::OutputTopologyTransactionTransition::Accepted => return Ok(false),
+            sophia_engine::OutputTopologyTransactionTransition::PhaseReady => {}
+            _ => return Err("output rollback observation violated transaction order".into()),
         }
         let settlement = authority.settle_terminal()?;
         self.output_effect_dispatched = false;
-        self.finish_output_settlement(settlement)
+        self.finish_output_settlement(settlement)?;
+        Ok(true)
     }
 
     fn observe_output_topology_rollback_failed(

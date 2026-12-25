@@ -601,7 +601,9 @@
                             if let Err(error) = output_readback_proof.observe(native, "restored", transaction) {
                                 output_readback_proof.fail(transaction, error);
                             }
-                            wm.observe_output_topology_rolled_back(transaction, &heads)?;
+                            if !wm.observe_output_topology_rolled_back(transaction, &heads)? {
+                                return Err("output rollback ended with a card unreported".into());
+                            }
                             retain_execution = false;
                             tracing::warn!(
                                 "sophia_live_output_authority schema=2 status=rolled_back transaction={} card={} reason={reason:?} published=false input=enabled",

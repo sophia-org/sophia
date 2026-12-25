@@ -228,7 +228,7 @@ impl LiveWmSession {
         &mut self,
         transaction: TransactionId,
         heads: &[sophia_engine::RenderHeadId],
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<bool, Box<dyn std::error::Error>> {
         self.public
             .as_mut()
             .ok_or("output rollback requires the public policy owner")?
