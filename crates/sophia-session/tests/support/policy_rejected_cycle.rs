@@ -223,8 +223,9 @@ fn an_engine_refusal_drops_one_change_and_the_connection_serves_the_next_cause()
 const SURFACE: SurfaceId = SurfaceId::new(91, 4);
 
 /// One policy-managed window and a cycle for it. The peer has answered with a
-/// single placement of `size`; Session has not read the answer yet.
-fn answered_with_placement(size: Size) -> (Desk, PolicyProjectionProposal) {
+/// single placement of `size`; Session has not read the answer yet. `minimum`
+/// is the client's own declaration, before Engine adds the frame.
+fn answered_with_placement(minimum: Option<Size>, size: Size) -> (Desk, PolicyProjectionProposal) {
     let mut fixture = ReloadFixture::new();
     assert!(fixture.wm.candidate_chrome_style().clearance() > 0);
     let public = fixture.wm.public.as_mut().unwrap();
@@ -254,7 +255,10 @@ fn answered_with_placement(size: Size) -> (Desk, PolicyProjectionProposal) {
             presentation_owner: None,
             stack_rank: 1,
             geometry: bounds,
-            constraints: sophia_protocol::SurfaceConstraints { min_size: None, max_size: None },
+            constraints: sophia_protocol::SurfaceConstraints {
+                min_size: minimum,
+                max_size: None,
+            },
             generation: 1,
         });
     let mut layout = PersistentLiveLayout::default();
@@ -301,10 +305,13 @@ fn answered_with_placement(size: Size) -> (Desk, PolicyProjectionProposal) {
 
 #[test]
 fn a_usable_placement_stages() {
-    let (mut desk, _) = answered_with_placement(Size {
-        width: 200,
-        height: 200,
-    });
+    let (mut desk, _) = answered_with_placement(
+        None,
+        Size {
+            width: 200,
+            height: 200,
+        },
+    );
     let deadline = Instant::now() + Duration::from_secs(2);
     while desk.poll().is_none() {
         assert!(Instant::now() < deadline, "the placement stages");
@@ -314,10 +321,13 @@ fn a_usable_placement_stages() {
 
 #[test]
 fn a_placement_smaller_than_its_frame_is_refused_without_an_owner_error() {
-    let (mut desk, proposal) = answered_with_placement(Size {
-        width: 1,
-        height: 1,
-    });
+    let (mut desk, proposal) = answered_with_placement(
+        None,
+        Size {
+            width: 1,
+            height: 1,
+        },
+    );
     let serial = desk.public().reducer.commit_serial();
     let deadline = Instant::now() + Duration::from_secs(2);
     while desk.public().in_flight_request.is_some() {
@@ -346,4 +356,128 @@ fn a_placement_smaller_than_its_frame_is_refused_without_an_owner_error() {
         PolicyRequestCause::SceneChanged,
     );
     assert_eq!(desk.fixture.wm.restarts, 0);
+}
+
+/// The WM answers with exactly the minimum its snapshot carries, at the work
+/// area's origin. The window must stage there, at the size the client declared.
+fn assert_stages_at_its_minimum(minimum: Size, overhangs: bool) {
+    let clearance = sophia_engine::SurfaceChromeStyle::default().clearance();
+    let allocation = Size {
+        width: minimum.width + 2 * clearance,
+        height: minimum.height + 2 * clearance,
+    };
+    let (mut desk, proposal) = answered_with_placement(Some(minimum), allocation);
+    let public = desk.public();
+    let constraints = public
+        .reducer
+        .scene()
+        .surfaces
+        .iter()
+        .find(|surface| surface.surface == SURFACE)
+        .unwrap()
+        .constraints;
+    assert_eq!(
+        constraints.min_size,
+        Some(allocation),
+        "what the WM was told"
+    );
+    assert_eq!(constraints.max_size, None);
+    let area = public.work_areas[&desk.output.id];
+    let placed = proposal.outputs[0].placements[0].geometry;
+    assert_eq!((placed.x, placed.y), (area.x, area.y));
+    assert_eq!(placed.width > area.width, overhangs);
+    assert!(placed.height <= area.height);
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let staged = loop {
+        assert!(Instant::now() < deadline, "the placement stages");
+        match desk
+            .fixture
+            .wm
+            .poll_request(&mut desk.layout, desk.output, true)
+        {
+            Ok(Some(staged)) => break staged,
+            Ok(None) => std::thread::sleep(Duration::from_millis(1)),
+            Err(error) => panic!(
+                "a client's minimum size became an owner error: {error}; WM state kept: {}",
+                desk.fixture.wm.public.is_some()
+            ),
+        }
+    };
+    let layer = staged
+        .layers
+        .iter()
+        .find(|layer| layer.surface == SURFACE)
+        .expect("the window is staged");
+    assert_eq!(
+        layer.geometry,
+        Rect {
+            x: area.x + clearance,
+            y: area.y + clearance,
+            width: minimum.width,
+            height: minimum.height,
+        }
+    );
+    assert_eq!(layer.output, Some(desk.output.id));
+}
+
+#[test]
+fn a_minimum_that_fits_the_work_area_stages() {
+    assert_stages_at_its_minimum(
+        Size {
+            width: 400,
+            height: 200,
+        },
+        false,
+    );
+}
+
+#[test]
+fn a_minimum_wider_than_the_work_area_overhangs_it() {
+    // The deterministic output is 1280 wide.
+    assert_stages_at_its_minimum(
+        Size {
+            width: 1600,
+            height: 200,
+        },
+        true,
+    );
+}
+
+#[test]
+fn an_oversized_minimum_keeps_the_position_the_wm_chose() {
+    // A column scrolled past the right edge, answered shorter than the client
+    // can be. Raising the height must not pull the column back on screen.
+    let (desk, mut proposal) = answered_with_placement(
+        Some(Size {
+            width: 400,
+            height: 900,
+        }),
+        Size {
+            width: 404,
+            height: 300,
+        },
+    );
+    let public = desk.public();
+    let area = public.work_areas[&desk.output.id];
+    assert!(area.height < 900);
+    let offscreen = area.x + area.width + 100;
+    proposal.outputs[0].placements[0].geometry.x = offscreen;
+    let reconciled = reconcile_public_policy_proposal(
+        &desk.layout,
+        &proposal,
+        &public.work_areas,
+        &public.output_bounds,
+        sophia_engine::SurfaceChromeStyle::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        reconciled.policy.outputs[0].placements[0].geometry,
+        Rect {
+            x: offscreen,
+            y: area.y,
+            width: 404,
+            height: 904,
+        }
+    );
 }
