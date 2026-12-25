@@ -1,5 +1,12 @@
 # Extraction and contract provenance
 
+## WM projection outcomes, 2026-12-24
+
+Signed Sophia commit `1bdd76db6dec39d01b08aa558e4f68af0b657519` supplies
+`spec/sophia-wm-files.md`. A rejected projection leaves the WM connected
+for the next independent cause. The wire format is unchanged. See
+`spec/SHA256SUMS` for the digest.
+
 ## File layout checks, 2026-12-24
 
 Sophia `ca51da154048d53c78cd55a7f971e0ca6debd7a5` supplies the WM file KDL and complete record

@@ -1,16 +1,14 @@
-tree 7d542b52309cdd40ad4022cd9c278ca6ea979bc7
-parent 64ef7f17d68dc78b1a22c1efa9e7897d014d7304
-author Mason Green <mason@greenm01.net> 1798153664 -0500
-committer Mason Green <mason@greenm01.net> 1798153664 -0500
+tree 03ad9583a0e18c652a261561b671b94f19a9e1d9
+parent 7b8ce6c536826ac93b98296393f1827716cfb641
+author Mason Green <mason@greenm01.net> 1798167990 -0500
+committer Mason Green <mason@greenm01.net> 1798167990 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay2lwBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJONAD+PcqMWvPVMuawS0Z7Nv33
- 4suaODQm+Fa3OW0NxntkXaQBAMBoIiMuebIWC7w+nPfaMhrAu1LakUdJp5OkBqGV
- HCIN
- =Nx/V
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3dthsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJxAQEAu00LJHe4CDlpWNzCWnLV
+ xJcUz7fD+t3eu8sy/SrXipoBALjHpyjduz1M1hGsRcrg2werkS6BSkxKRjgvEm5k
+ E7AM
+ =gZPK
  -----END PGP SIGNATURE-----
 
-Read the broker status line on a lane of its own (t257)
-
-sophia_br_request_status and sophia_br_take_status read the optional status line on an established session. The read takes a fourth request slot and a sixth fid, beyond what the event, acknowledgement and transaction lanes can fill; a smaller wire gets SOPHIA_BR_NO_CAPACITY before anything is sent and keeps working at the old minimum. Only ENOENT at walk means an older server; any other refusal or a contradictory line ends the session during dispatch. spec/sophia-broker-files.md is the signed Sophia copy at 91793c19c, with checksum and provenance.
+Track the WM projection outcome clarification (Sophia t397)

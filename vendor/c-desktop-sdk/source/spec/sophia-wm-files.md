@@ -721,11 +721,15 @@ or the projection is invalid.
 
 ### Outcomes and the end of a session
 
+The table covers projection outcomes. If Session reports a configuration
+outcome other than `Committed`, it ends the connection.
+
 | Outcome | What follows |
 | --- | --- |
 | Committed | The projection is in force. |
 | RejectedStale, TimedOut | Session sends another Cycle. Wait for it and do not resend. |
-| RejectedInvalid, Disconnected | Final for this connection. Stop. Session sends no replacement Cycle. |
+| RejectedInvalid | Discard this proposal and keep the last committed state. Stay connected. Session sends no replacement Cycle for this rejection. Wait for a new cause and do not resend. |
+| Disconnected | Stop. The connection has ended. |
 
 Session can end the epoch at any point, including while an outcome is due.
 A normal logout and a revocation look the same: a waiting read answers

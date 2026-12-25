@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "https://github.com/sophia-org/sophia-desktop-sdk-rs",
-  "revision": "eef85273ef6ded2ac7a17f1b1c75b579a759915e",
+  "revision": "0ce06a26784d81dac27656520f894c782fe4e3c5",
   "files": {
     ".gitignore": "44c92e3a70ad3307b7056871c2bdb096d8bfa9373f5bf06a79bb6324a20ff2fb",
     "AGENTS.md": "aeebcb4bf168bd735ff668ff95693b1a25ea46a8538cc70a077e1e4ccb3c6a28",
@@ -530,11 +530,11 @@
     "docs/parity/transport.md": "a573f148cf3031442325a55227ba95971996ec9d6b3e028733c13693bf0e5c21",
     "docs/parity/wm.md": "bb0be8c1d286f8711bb6ac8ebe55a41d443ff0ec05451bdfd7b5bb3b3f05d845",
     "docs/platforms.md": "b98bf88defc04ac2ab1f59ed20a73377d68f6ede559e3b4cd7d03fd077c0835a",
-    "docs/provenance.md": "6dfa3c97246aa612c16062e2a6f69780cdae2b034502db090637ef981efb7da0",
+    "docs/provenance.md": "00a90ea87aab38f344e5efc96f89ab096415bd9a17e234414e574c4cb21ba897",
     "docs/release-notes.md": "5d84662a66a69e496651ac281ce4d8de5b606d9f174e82ff0d13395d3c64dd00",
     "docs/release-qualification.md": "92e71d20570ce54743db71b9bc973f872e795dd68d6fd40665a8f6e0072f6c9e",
     "rust-toolchain.toml": "4d0674575b116a100c7d0ad754308dc6dea178b4808c760afc43136db967c7a6",
-    "spec/SHA256SUMS": "80d6667aeb47b840ac6897dd29f51c7ce6bbee8146519d74ea1b9c8e06db9822",
+    "spec/SHA256SUMS": "29f1fdccdd8e31a2ff7bb8086207711a7146b5f323156bca17dac2ca1ad1dc24",
     "spec/factotum-launch-authentication.md": "5e82373a066e023b04e7b9ef77150cf437d0161807ddd668780357718b30aba4",
     "spec/golden/sophia-frame-transactions-v1.tsv": "3e36d247d3f47a60509d15a99ee4c6fc8abb8b2a680748d8f4d7e278709f40e7",
     "spec/golden/sophia-image-channel-v1.tsv": "b7bdc6723e1eceda94da0bbb13868571590c3d47cd0b7fc976c2393026da29d8",
@@ -576,7 +576,7 @@
     "spec/sophia-shell-files.md": "c3aeb43404334d72ed5041f0194fb41aa29975c15a9f82ac8412647e5572a124",
     "spec/sophia-wm-api.md": "d862758ffa1ff6fd40d738c676dfaef4f836f2fbd4128086fd40df666e6090cd",
     "spec/sophia-wm-files-v1.kdl": "dbc91db9712c945e88c9288bfa6f3163bc16e59db7d983490f55dd5835253eb1",
-    "spec/sophia-wm-files.md": "c10cd16f8e17093a22d4efb48c9685fd43d41fbca8bd6e62b01081c59260597a",
+    "spec/sophia-wm-files.md": "e45682eb5f8587fb0a13fbee25eff035f9a5dd2b93c6b8ee1e7c1a74670d832d",
     "spec/transport-v1.txt": "b5d6ffe41bf4e72011d283e8a22a6a062733419f24650120a2c4a2c8db19ad49",
     "tests/encoded_size_allocations.rs": "ff4800e3675dbfb0740410a085850fe6e57d096ba7fef7fdf5c8805beeb3f590"
   }
