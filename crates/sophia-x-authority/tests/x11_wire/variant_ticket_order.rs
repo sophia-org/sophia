@@ -263,3 +263,79 @@ fn a_draw_still_holding_an_earlier_ticket_carries_the_variant_whole() {
     assert!(!whole(&later, variant), "from then on, draws patch");
     assert!(later.iter().any(|update| update.handle() == variant));
 }
+
+#[test]
+fn a_draw_after_an_unseen_pixmap_present_carries_the_variant_whole() {
+    let (mut runtime, mut atoms, mut properties) = (
+        XAuthorityRuntime::new(),
+        XAtomTable::new(),
+        XPropertyTable::new(),
+    );
+    let order = XByteOrder::LittleEndian;
+    let (namespace, window) = (NamespaceId::from_raw(174), 0x235001);
+    line_then_variant(
+        namespace,
+        window,
+        5,
+        &mut runtime,
+        &mut atoms,
+        &mut properties,
+    );
+    let pixmap = XResourceId::new(u64::from(window + 2), 1);
+    runtime
+        .create_dri3_pixmap(namespace, pixmap, 1, 80 * 40 * 4, 80, 40, 320, 24, 32)
+        .unwrap();
+
+    // Run order 10, 8, 12, 9, 11; Session applies them in ticket order. The
+    // Present names no variant, so Session may drop one that draw 9 sent.
+    let present = runtime.present_standard_pixmap(
+        TransactionId::from_raw(10),
+        namespace,
+        XResourceId::new(u64::from(window), 1),
+        pixmap,
+        0,
+        0,
+        None,
+        None,
+    );
+    assert!(matches!(
+        present.transactions[0].target_buffer(),
+        BufferSource::DmaBuf { .. }
+    ));
+    put_image_dispatch(
+        namespace,
+        8,
+        70,
+        &poly_fill_rectangle_request(order, window, window + 1, &[(0, 0, 80, 40)]),
+        &mut runtime,
+        &mut atoms,
+        &mut properties,
+    );
+    runtime.take_cpu_buffer_updates();
+    let response = expect_satisfied_raster(
+        runtime
+            .apply_surface_raster_requirements(
+                TransactionId::from_raw(12),
+                &density_requirement(SurfaceId::new(window, 1), 4, &[750]),
+            )
+            .unwrap(),
+        "the full fill makes the window replayable again",
+    );
+    let variant = response.cpu_buffer_updates[0].handle();
+
+    for ticket in [9, 11] {
+        let updates = draw_line(
+            namespace,
+            window,
+            ticket,
+            20,
+            &mut runtime,
+            &mut atoms,
+            &mut properties,
+        );
+        assert!(
+            whole(&updates, variant),
+            "draw {ticket} must carry the whole variant: {updates:?}"
+        );
+    }
+}
