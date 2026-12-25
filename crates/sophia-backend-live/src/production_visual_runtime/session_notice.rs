@@ -198,6 +198,15 @@ impl Installed {
     }
 }
 
+impl Drop for Installed {
+    fn drop(&mut self) {
+        // Closing is not enough: a forked child holds a copy until it execs.
+        if let Some(watch) = &self.watch {
+            let _ = watch.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
 /// Borrowing both owners prevents carrying a receipt across a frame transition.
 pub struct PresentedSessionNotice<'a>(&'a mut Installed);
 
