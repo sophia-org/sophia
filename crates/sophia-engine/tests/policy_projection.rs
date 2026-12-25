@@ -1,10 +1,11 @@
 use sophia_engine::PolicyProjectionReducer;
 use sophia_protocol::{
-    LayoutNodeCapabilities, OutputId, PolicyOutputProjection, PolicyOutputSnapshot,
-    PolicyPresentationState, PolicyProjectionIndicator, PolicyProjectionOutcome,
-    PolicyProjectionOutputStatus, PolicyProjectionProposal, PolicyRequestCause,
-    PolicySceneSnapshot, PolicySurfaceKind, PolicySurfacePlacement, PolicySurfaceSnapshot,
-    PolicyTransform, Rect, SurfaceConstraints, SurfaceId, TransactionId, WmActionId,
+    LayoutNodeCapabilities, OutputId, POLICY_MAX_INDICATORS, POLICY_MAX_INDICATORS_PER_OUTPUT,
+    PolicyOutputProjection, PolicyOutputSnapshot, PolicyPresentationState,
+    PolicyProjectionIndicator, PolicyProjectionOutcome, PolicyProjectionOutputStatus,
+    PolicyProjectionProposal, PolicyRequestCause, PolicySceneSnapshot, PolicySurfaceKind,
+    PolicySurfacePlacement, PolicySurfaceSnapshot, PolicyTransform, Rect, SurfaceConstraints,
+    SurfaceId, TransactionId, WmActionId,
 };
 
 fn instance_presentation() -> sophia_protocol::PolicyPresentation {
@@ -591,6 +592,146 @@ fn invalid_descriptor_preserves_the_last_good_projection_and_publication() {
     );
     assert_eq!(reducer.indicator_publication(), before);
     assert_eq!(reducer.commit_serial(), 0);
+}
+
+/// Eight outputs at the per-output limit hold exactly the 256 rows one bar
+/// snapshot may carry, so a ninth output is the fewest that can pass it.
+fn reducer_at_the_indicator_limit() -> PolicyProjectionReducer {
+    assert_eq!(8 * POLICY_MAX_INDICATORS_PER_OUTPUT, POLICY_MAX_INDICATORS);
+    let mut nine = scene(1, &[surface(1)]);
+    nine.outputs = (1..=9)
+        .map(|raw| PolicyOutputSnapshot {
+            output: output(raw),
+            ..nine.outputs[0]
+        })
+        .collect();
+    let mut reducer = PolicyProjectionReducer::new(nine).unwrap();
+    reducer.connect(1).unwrap();
+    let full = (1..=8)
+        .map(|raw| (raw, POLICY_MAX_INDICATORS_PER_OUTPUT))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        commit_indicators(&mut reducer, 1, &full, "a"),
+        PolicyProjectionOutcome::Committed
+    );
+    assert_eq!(
+        reducer.indicator_publication().indicators.len(),
+        POLICY_MAX_INDICATORS
+    );
+    reducer
+}
+
+/// Replaces the indicators of the named outputs only.
+fn commit_indicators(
+    reducer: &mut PolicyProjectionReducer,
+    transaction: u64,
+    counts: &[(u64, usize)],
+    label: &str,
+) -> PolicyProjectionOutcome {
+    let request = reducer
+        .issue_request(counts.iter().map(|(raw, _)| output(*raw)).collect())
+        .unwrap();
+    let mut candidate = proposal(
+        &request,
+        transaction,
+        counts
+            .iter()
+            .map(|(raw, _)| projected(output(*raw), Vec::new(), None))
+            .collect(),
+    );
+    candidate.indicators = counts
+        .iter()
+        .flat_map(|(raw, count)| (0..*count as u32).map(move |slot| (*raw, slot)))
+        .map(|(raw, slot)| PolicyProjectionIndicator {
+            output: output(raw),
+            slot,
+            indicator: u64::from(slot) + 1,
+            action: None,
+            state_bits: 0,
+            label: label.into(),
+        })
+        .collect();
+    reducer.apply_proposal(&candidate)
+}
+
+#[test]
+fn indicators_at_the_total_limit_can_be_replaced_in_place() {
+    let mut reducer = reducer_at_the_indicator_limit();
+
+    // The rows being replaced must not count against their replacements.
+    assert_eq!(
+        commit_indicators(&mut reducer, 2, &[(8, 32)], "b"),
+        PolicyProjectionOutcome::Committed
+    );
+    let published = reducer.indicator_publication().indicators;
+    assert_eq!(published.len(), POLICY_MAX_INDICATORS);
+    assert!(
+        published
+            .iter()
+            .all(|row| (row.label == "b") == (row.output == output(8)))
+    );
+}
+
+/// Each update is within the limit, but the kept total would not fit the bar.
+#[test]
+fn an_update_past_the_indicator_total_preserves_the_last_good_projection() {
+    let mut reducer = reducer_at_the_indicator_limit();
+    let publication = reducer.indicator_publication();
+    let committed = reducer.committed();
+    let serial = reducer.commit_serial();
+
+    let request = reducer.issue_request(vec![output(9)]).unwrap();
+    let mut excess = proposal(
+        &request,
+        2,
+        vec![projected(
+            output(9),
+            vec![placed(surface_id(1), 1, rect(0, 0))],
+            None,
+        )],
+    );
+    excess.indicators.push(PolicyProjectionIndicator {
+        output: output(9),
+        slot: 0,
+        indicator: 1,
+        action: None,
+        state_bits: 0,
+        label: "a".into(),
+    });
+
+    assert_eq!(
+        reducer.apply_proposal(&excess),
+        PolicyProjectionOutcome::RejectedInvalid
+    );
+    assert_eq!(reducer.indicator_publication(), publication);
+    assert_eq!(reducer.committed(), committed);
+    assert_eq!(reducer.commit_serial(), serial);
+}
+
+#[test]
+fn replacing_indicators_reclaims_room_for_another_output() {
+    // Freed by an earlier update.
+    let mut reducer = reducer_at_the_indicator_limit();
+    for (transaction, counts) in [(2, [(1, 31)]), (3, [(9, 1)])] {
+        assert_eq!(
+            commit_indicators(&mut reducer, transaction, &counts, "b"),
+            PolicyProjectionOutcome::Committed
+        );
+    }
+    assert_eq!(
+        reducer.indicator_publication().indicators.len(),
+        POLICY_MAX_INDICATORS
+    );
+
+    // Freed within the same update, with the growing output listed first.
+    let mut reducer = reducer_at_the_indicator_limit();
+    assert_eq!(
+        commit_indicators(&mut reducer, 2, &[(9, 32), (1, 0)], "b"),
+        PolicyProjectionOutcome::Committed
+    );
+    let published = reducer.indicator_publication().indicators;
+    assert_eq!(published.len(), POLICY_MAX_INDICATORS);
+    assert!(published.iter().all(|row| row.output != output(1)));
 }
 
 #[test]
