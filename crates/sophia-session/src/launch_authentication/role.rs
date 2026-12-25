@@ -14,6 +14,8 @@ use sophia_factotum::launch::{
 };
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
+mod darwin;
 mod lock;
 
 pub struct RoleScope {
@@ -42,6 +44,8 @@ struct Cancellation {
 /// transport whose owner returns ESTALE, and retain its slot until drained().
 /// Endpoint/global transport admission is deliberately outside this object.
 pub struct RoleAuthentication {
+    #[cfg(target_os = "macos")]
+    darwin: Option<darwin::Connector>,
     scope: RoleScope,
     state: Authentication,
     ingress: Ingress,
@@ -71,6 +75,8 @@ impl RoleAuthentication {
         )
         .map_err(|_| Errno::EINVAL)?;
         Ok(Self {
+            #[cfg(target_os = "macos")]
+            darwin: None,
             scope,
             state,
             ingress,
@@ -234,6 +240,8 @@ impl RoleAuthentication {
             .as_mut()
             .filter(|c| c.attempt == attempt)
             .ok_or(Errno::ESTALE)?;
+        #[cfg(target_os = "macos")]
+        darwin::qualify(self.darwin.as_ref(), authority, attempt, current.verdict)?;
         let verdict = current.verdict.ok_or(Errno::EACCES)?;
         authority
             .authorize(verdict, now)
@@ -254,6 +262,13 @@ impl RoleAuthentication {
     ) -> Result<Identity, Errno> {
         self.poll(now)?;
         let verdict = self.admitted.ok_or(Errno::EACCES)?;
+        #[cfg(target_os = "macos")]
+        darwin::qualify(
+            self.darwin.as_ref(),
+            authority,
+            verdict.attempt,
+            Some(verdict),
+        )?;
         authority.authorize(verdict, now).map_err(|_| Errno::ESTALE)
     }
 
@@ -266,6 +281,13 @@ impl RoleAuthentication {
     ) -> Result<Identity, Errno> {
         self.poll(now)?;
         let verdict = self.admitted.ok_or(Errno::EACCES)?;
+        #[cfg(target_os = "macos")]
+        darwin::qualify(
+            self.darwin.as_ref(),
+            &Authority::Worker(worker),
+            verdict.attempt,
+            Some(verdict),
+        )?;
         worker
             .authorize_in_dispatch(verdict, dispatch)
             .map_err(|_| Errno::ESTALE)
@@ -287,6 +309,11 @@ impl RoleAuthentication {
         }
     }
     pub fn reset(&mut self, now: Instant) -> Result<(), Errno> {
+        #[cfg(target_os = "macos")]
+        {
+            // Tversion burns verdicts. Preserve the identity pin and connector.
+            self.admitted = None;
+        }
         if let Some(c) = &self.conversation {
             self.release(c.attempt, now);
         }
@@ -295,6 +322,11 @@ impl RoleAuthentication {
             .map_err(|_| Errno::ESTALE)
     }
     pub fn close(&mut self, now: Instant) {
+        #[cfg(target_os = "macos")]
+        {
+            self.admitted = None;
+            self.darwin = None;
+        }
         if let Some(c) = &self.conversation {
             self.release(c.attempt, now);
         }

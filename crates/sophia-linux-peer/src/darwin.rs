@@ -3,7 +3,9 @@ use crate::{ReceivedRights, SealedMapping};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 
+mod launch;
 mod wait;
+pub use launch::DarwinChild;
 pub use wait::{SocketEvents, wait_socket};
 
 /// Connection metadata only. The caller still has to pin the live launch.

@@ -23,6 +23,11 @@ pub struct WorkerAuthority {
 }
 
 impl WorkerAuthority {
+    #[cfg(target_os = "macos")]
+    pub(super) fn darwin_registration(&self) -> &Arc<AtomicBool> {
+        &self.active
+    }
+
     /// Neither host clients nor independent observation grants are confined
     /// operator launches, even if they use the same authentication service.
     pub(crate) fn operator_launch(&self, ingress: &Ingress) -> Option<(Identity, u64)> {

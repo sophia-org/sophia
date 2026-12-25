@@ -17,6 +17,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod custody;
+#[cfg(target_os = "macos")]
+mod darwin;
 pub(crate) mod grants;
 pub use custody::{Authority, WorkerAuthority};
 mod coordinator;
@@ -77,6 +79,8 @@ impl From<std::io::Error> for Error {
 }
 
 struct Record {
+    #[cfg(target_os = "macos")]
+    darwin_child: Option<Arc<sophia_linux_peer::DarwinChild>>,
     worker_active: Arc<AtomicBool>,
     delegation: Delegation,
     audiences: Audiences,
@@ -233,6 +237,8 @@ impl LaunchBook {
         };
         let ticket = self.ingress.submit(command, now, deadline)?;
         self.records.push(Record {
+            #[cfg(target_os = "macos")]
+            darwin_child: None,
             worker_active: Arc::new(AtomicBool::new(false)),
             delegation,
             audiences,
@@ -277,6 +283,15 @@ impl LaunchBook {
         let record = self.record(id)?;
         if !matches!(record.phase, Phase::Spawning | Phase::Activating) || now >= record.deadline {
             return Err(Error::NotReady);
+        }
+        #[cfg(target_os = "macos")]
+        if record
+            .darwin_child
+            .as_ref()
+            .is_none_or(|child| child.check_live().is_err())
+        {
+            self.revoke(id, now)?;
+            return Err(Error::Stale);
         }
         if !supervisor
             .has_live_launch(&record.reservation, record.role)
