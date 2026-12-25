@@ -373,3 +373,22 @@ drawing to the same window can still arrive in the wrong order.
 No client outside Sophia's own tests and proof commands was found
 sending the request. Stop advertising and accepting it in live sessions.
 Keep it available to the tests and proof commands that use it.
+
+## t413
+
+A guest run that unplugged an output left one of two windows at its old
+place for the remaining 38 seconds. The composed frame held one window's
+pixels where a passing run held two, and a click at the window's new
+place found no target.
+
+By reading: when a relayout resizes two windows, the layout waits for
+both. The first window's new-size pixels are committed against the old
+layout while it waits. When the second answers and the layout commits,
+Engine declines to move the first window because its size also changed,
+and waits for pixels that have already arrived. The window stays where
+it was until it draws again. Nothing in this depends on an output
+change. It has not been reproduced in a test, and timing decides it.
+
+Reproduce it in process first: two windows, their answers in separate
+batches, the second draw withheld. Then place the window when the layout
+commits.

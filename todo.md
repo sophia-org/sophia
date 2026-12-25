@@ -90,3 +90,5 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-25 Accept each card's report while an output rollback covers several cards, and settle on the last, so a two-card rollback no longer ends the session. +candidate @development id:t411 order:411 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t411)
 
 2026-12-25 Stop advertising and accepting the private SOPHIA-PRESENT request in live sessions; keep it for tests and proof commands. +candidate +security @development id:t412 order:412 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t412)
+
+2026-12-25 Place a resized window when its layout commits even if its new-size pixels arrived first, so a relayout of two windows cannot leave one at its old place. +candidate @development id:t413 order:413 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t413)
