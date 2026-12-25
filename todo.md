@@ -81,10 +81,9 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-24 Design owner-approved agent viewing and input for an application in the ordinary personal session, including local takeover and privacy checks. +candidate +9p @planning id:t388 order:388 depends:t364 [details](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t388)
 2026-12-24 Wait for the earliest key repeat deadline when repeat alone caps the owner wait at 1 ms. +candidate +input @development id:t391 order:391 [details](docs/notes/investigations/4cv3tvhj-which-other-input-paths-carry-the-per-event-and-blocking-commit-faults.md#t391)
 2026-12-24 Check when a mirrored output may report shell content presented or removed while one head still shows the previous frame. +candidate @planning id:t392 order:392 [details](docs/notes/plans/queue-17-compositor-graphics-and-effects.md#t392)
-(B) 2026-12-24 Keep the complete indicator snapshot within 256 rows after partial WM updates. +parallel @development id:t396 order:396 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t396)
 
-(B) 2026-12-24 Align the WM rejection contract and both SDKs with recovery on the same connection. +parallel @development id:t397 order:397 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t397)
+(B) 2026-12-24 Reconcile an application minimum larger than the work area with a valid overhanging WM placement. +parallel @development id:t400 order:400 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t400)
 
-(B) 2026-12-24 Publish X window metadata in generation order when property changes race a new disclosure rule. +parallel @development id:t398 order:398 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t398)
+2026-12-24 Select the presented input list for the output under a synthetic pointer on a native desktop. +candidate @planning id:t401 order:401 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t401)
 
-(B) 2026-12-24 Check whether an undersized WM placement can end Session before the reducer sees it. +parallel @development id:t399 order:399 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t399)
+2026-12-24 Define when Session must refuse bar activations across lock and unlock. +candidate @planning id:t402 order:402 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t402)

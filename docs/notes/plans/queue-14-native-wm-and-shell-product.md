@@ -353,6 +353,11 @@ Accept exactly 256, including a replacement in place and space reclaimed
 in the same update. Refuse 257 atomically. Preserve the layout, serial
 and published indicators. Keep the per-output and wire limits.
 
+The nine-output test at `1cd7afa75` committed 257 before the fix.
+At `154e80778` Engine refuses the excess after replacement. The same
+test checks the committed placement, publication and serial. Both
+replacement cases still fit at 256.
+
 ## t397
 
 The [WM file contract](../../sophia-wm-files.md) groups `RejectedInvalid`
@@ -366,6 +371,18 @@ preserves the publication and schedules no automatic retry. Distinguish a
 malformed submission, configuration failure and a disconnected peer.
 Update the contract, the owner comment and both SDK copies together.
 
+A scripted peer exercised Session, the worker and Engine at `3ae102ecf`.
+Engine refused 33 indicators on one output. The peer received
+`RejectedInvalid`, stayed connected and committed the next independent
+cycle. A malformed submission instead received `EINVAL` and the peer
+corrected it within that cycle. The test supplies the layout commit.
+It does not run an installed WM.
+
+The [WM contract](../../sophia-wm-files.md) and architecture now distinguish
+projection refusal from a failed configuration or disconnection. The C
+and Rust SDK pins at `c2d67b785` carry the same text. The wire and client
+implementations are unchanged.
+
 ## t398
 
 The control writer and request thread number a window's metadata under
@@ -378,6 +395,14 @@ Check both paths for lock ordering and nonblocking admission. A full
 queue must remain a client failure. Verify that another client keeps
 working and that broker refusal handling stays intact.
 
+On Bean, the fixture at `9a858164e` received generation 2 before 1.
+At `bd0ea86ab` two real senders contend at a test barrier. Restoring
+the old control writer reversed only the first pair. Restoring the old
+request path reversed only the second. With a full queue, only the
+client whose property changed lost its connection. An independent client
+could still publish. These tests establish ordering under contention,
+without estimating how often the race occurs.
+
 ## t399
 
 Trace a wire-valid one-pixel placement through the owner and geometry
@@ -388,3 +413,66 @@ the reducer can refuse the proposal.
 proposal alone causes the failure, preserve the last layout and check
 that a later independent cycle can succeed. Keep errors in Session's own
 output state distinct.
+
+The scripted peer at `2192d723d` reached an owner error with a 1×1
+placement. At `a586cd8f4` only a proposal whose frame leaves no room
+for content takes the ordinary `RejectedInvalid` path. The next cause
+succeeds. An unusable output area remains an owner error. When the
+presentation cause is also stale, this earlier refusal takes precedence.
+An oversized application minimum is [separate](#t400).
+
+The combined offline workspace check for t396 through t399 passed at
+`aeae8c363`. The signed Crunch record is `wm-rejection.gZcwekpQ`
+(manifest prefix `402e88888829`). The Bean checks and controls are in
+`bean-metadata-order.O8C0dwRw` (manifest prefix `18b8b0eebe32`).
+These are software tests without an installed session or physical display.
+
+## t400
+
+The test-only revision `2a12d8b79` on Bean staged a 400×200 minimum.
+With 1600×200 on a 1280×720 output, the owner returned an error and
+lost its WM state. The signed record is `placement-minimum.JTWhp4dv`,
+manifest prefix `a92fa566a020`. The fixture stops at staging.
+
+On the separate t400 branch, `6fc7bd963` staged the oversized placement
+and preserved the requested position. At `d5f436572` the native backend
+clipped a partly visible window on its own output and excluded it from
+the neighbour's display and input lists. The signed Bean checks are
+`overhang.QgfWH5nJ`, manifest prefix `75243f24242a`. They exercise
+display lists and per-output hit tests. The headless input path, final
+pointer routing and rendered pixels remain outside this evidence.
+
+A client can declare a finite minimum larger than the available work
+area. The [WM placement rules](../../sophia-wm-api.md) permit windows
+that extend beyond it. Check the owner's reconciliation before assigning
+a refusal to policy.
+
+**Exit.** Test an ordinary oversized minimum with a matching placement
+and a control that fits. Preserve the client's minimum and the WM
+connection for a representable overhang. Verify that only the visible
+part receives input and paints on the output. Keep arithmetic overflow
+and invalid output bounds distinct.
+
+## t401
+
+Source review suggests that optional XTEST pointer routing sees the first
+output's list even when the pointer is on a second output. Reproduce this
+with a fixture before changing the path. Keep an empty-space fallback
+distinct from a hit on a surface.
+
+**Exit.** Demonstrate selection by position with an overhang, an empty
+neighbour and a neighbour with its own window. Check freshness after a
+flip on either output. Preserve the existing grant, budgets, wire and
+single-output behaviour. Track the focused-window fallback explicitly.
+
+## t402
+
+Review the shared bar and metadata shell activation path while the
+session is locked. Keep activation policy separate from the question of
+whether the indicator object changes during lock.
+
+**Exit.** Specify the lock boundary for every grant mode, including
+draining and queued requests. A refused activation must never enter WM
+admission or replay after unlock. Require an observable boundary for
+pending requests and account for unread socket data. Check that a fresh
+unlocked activation succeeds. No change to grants.
