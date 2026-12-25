@@ -443,3 +443,41 @@ fn a_minimum_wider_than_the_work_area_overhangs_it() {
         true,
     );
 }
+
+#[test]
+fn an_oversized_minimum_keeps_the_position_the_wm_chose() {
+    // A column scrolled past the right edge, answered shorter than the client
+    // can be. Raising the height must not pull the column back on screen.
+    let (desk, mut proposal) = answered_with_placement(
+        Some(Size {
+            width: 400,
+            height: 900,
+        }),
+        Size {
+            width: 404,
+            height: 300,
+        },
+    );
+    let public = desk.public();
+    let area = public.work_areas[&desk.output.id];
+    assert!(area.height < 900);
+    let offscreen = area.x + area.width + 100;
+    proposal.outputs[0].placements[0].geometry.x = offscreen;
+    let reconciled = reconcile_public_policy_proposal(
+        &desk.layout,
+        &proposal,
+        &public.work_areas,
+        &public.output_bounds,
+        sophia_engine::SurfaceChromeStyle::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        reconciled.policy.outputs[0].placements[0].geometry,
+        Rect {
+            x: offscreen,
+            y: area.y,
+            width: 404,
+            height: 904,
+        }
+    );
+}

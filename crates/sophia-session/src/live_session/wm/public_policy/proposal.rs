@@ -46,6 +46,21 @@ fn reconcile_public_policy_proposal(
             let content_bounds =
                 sophia_engine::content_surface_geometry(allocation_bounds, chrome)
                     .map_err(|cause| report_failure(geometry_context, cause))?;
+            // A client's declared minimum can exceed this area, and then no size
+            // satisfies both. Reconcile against room for the minimum alone; the
+            // window overhangs, and its owning output clips it.
+            let oversized_minimum = layout
+                .layout_epochs
+                .declared_constraints(placement.surface)
+                .min_size
+                .filter(|minimum| {
+                    minimum.width > content_bounds.width || minimum.height > content_bounds.height
+                });
+            let content_bounds = oversized_minimum.map_or(content_bounds, |minimum| Rect {
+                width: content_bounds.width.max(minimum.width),
+                height: content_bounds.height.max(minimum.height),
+                ..content_bounds
+            });
             let transaction = sophia_protocol::LayoutTransaction {
                 transaction: proposal.transaction,
                 requested_sizes: placement
@@ -97,12 +112,19 @@ fn reconcile_public_policy_proposal(
                 )?,
                 None => layout.layout_epochs.reconcile_transaction(&transaction, content_bounds)?,
             };
-            let content_geometry = reconciliation
+            let mut content_geometry = reconciliation
                 .transaction
                 .render_positions
                 .first()
                 .map(|placement| placement.geometry)
                 .ok_or("public WM reconciliation dropped a placement")?;
+            if oversized_minimum.is_some() {
+                // Moving it back cannot make it fit, so the WM's position stands.
+                // Engine still refuses edges that are not representable.
+                let chosen = transaction.render_positions[0].geometry;
+                content_geometry.x = chosen.x;
+                content_geometry.y = chosen.y;
+            }
             let content_requested_size = reconciliation
                 .transaction
                 .requested_sizes
