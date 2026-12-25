@@ -11,9 +11,11 @@
 //!
 //! | Contract text | Observed here |
 //! | --- | --- |
-//! | "Credited records never wait." | An admitted Action stays unpublished until an acknowledgement (both tests) |
+//! | "Credited records never wait." | An admitted Action stays unpublished until an acknowledgement (`Outputs` and history tests) |
 //! | "every promised response always has space" | There is room the queue head blocks (`Outputs` test), or no room at all (history test) |
+//! | The other 192 places hold "allocation invalidation" and "content actions" | Both are control records and use the reserve |
 use super::*;
+use crate::ContentAllocationSnapshot;
 use std::time::{Duration, Instant};
 
 /// The stall limit, written out so a change to it fails here.
@@ -302,4 +304,134 @@ fn an_idle_connection_stays_open_until_a_record_has_to_wait() {
         Err(ShellTransportError::ContentQueueSaturated)
     );
     assert_eq!((published(t), t.state.output.records()), (general, 1));
+}
+
+/// Fills the ordinary part with an allocation already granted, so that only
+/// the invalidation or the ordinary record under test comes after it.
+fn filled_with_allocation(t: &mut ShellSessionTransport) -> (u64, ContentAllocationId) {
+    let grant = t.state.content_grant.unwrap();
+    let output = ContentOutputId {
+        id: 1,
+        generation: 1,
+    };
+    let allocation = ContentAllocationId {
+        id: 1,
+        generation: 1,
+    };
+    let last = fill_ordinary(t);
+    let store = t.content_epochs.allocations_mut(grant).unwrap();
+    store
+        .request(
+            TransactionId::from_raw(600),
+            ContentAllocationRequest {
+                grant,
+                output,
+                allocation_request_id: 1,
+                operation: 1,
+                role: 1,
+                edge: 1,
+                prior: ContentAllocationId::default(),
+                parent: ContentAllocationId::default(),
+                parent_presentation_epoch: 0,
+                anchor_parent_rect: ContentPixelRect::default(),
+                desired_width: 100,
+                desired_height: 20,
+                margins: ContentMargins::default(),
+            },
+            &[],
+            0,
+        )
+        .unwrap();
+    store
+        .grant(
+            1,
+            ContentAllocationSnapshot {
+                native_opening: None,
+                output,
+                allocation,
+                scale_generation: 1,
+                scale_numerator: 1,
+                scale_denominator: 1,
+                role: 1,
+                edge: 1,
+                margins: ContentMargins::default(),
+                logical: ContentLogicalRect {
+                    x: 0,
+                    y: 0,
+                    width: 100,
+                    height: 20,
+                },
+                pixel: ContentPixelRect {
+                    x: 0,
+                    y: 0,
+                    width: 100,
+                    height: 20,
+                },
+                parent: ContentAllocationId::default(),
+                anchor_parent_rect: ContentPixelRect::default(),
+                allowed_reservation_extent: 20,
+            },
+            &[],
+        )
+        .unwrap();
+    // The peer is not told of the grant, which would use a journal place.
+    assert!(store.take_event().is_some());
+    assert!(store.take_event().is_none());
+    (last, allocation)
+}
+
+fn journal_use(t: &mut ShellSessionTransport) -> (usize, usize) {
+    let facts = t.state.files_mut().unwrap().export().journal().facts();
+    (facts.records, facts.bytes)
+}
+
+/// The contract lists allocation invalidation with the unsolicited events that
+/// may only use the other 192 places. The code counts it as a control record.
+/// From the same full ordinary part, it is published and `Outputs` is not.
+#[test]
+fn an_allocation_invalidation_uses_the_reserve_where_outputs_must_wait() {
+    let mut ordinary = Fixture::new(64);
+    let t = &mut ordinary.transport;
+    let _ordinary_peer = attach_files(t);
+    let (last, _) = filled_with_allocation(t);
+    let full = journal_use(t);
+    publish_outputs(t, last + 1);
+    assert!(!t.state.output.front().unwrap().control);
+    assert!(!Peer::drain(&mut t.state));
+    assert_eq!((journal_use(t), t.state.output.records()), (full, 1));
+
+    let mut invalidated = Fixture::new(64);
+    let t = &mut invalidated.transport;
+    let mut peer = attach_files(t);
+    let (_, allocation) = filled_with_allocation(t);
+    assert_eq!(journal_use(t), full, "both start with the same room");
+    t.invalidate_content_allocation(
+        TransactionId::from_raw(601),
+        allocation,
+        ContentReason::AllocationLost,
+    )
+    .unwrap();
+    let queued = t.state.output.front().unwrap();
+    assert!(queued.control);
+    let (kind, body) = queued.record.native().unwrap();
+    let size = SHELL_FILE_HEADER_BYTES + body.len();
+    assert_eq!(kind, ShellFileKind::AllocationResult);
+    // The class decides, not the size: as an ordinary record it would wait.
+    assert!(journal_fits(t, size, true));
+    assert!(!journal_fits(t, size, false));
+    assert!(Peer::drain(&mut t.state));
+    assert_eq!(
+        (journal_use(t), t.state.output.records()),
+        ((full.0 + 1, full.1 + size), 0)
+    );
+
+    let events = peer.read(&mut t.state, full.0 + 1);
+    let event = decode_shell_file_allocation_result(&events[full.0]).unwrap();
+    assert_eq!(event.transaction.raw(), 601);
+    let ShellContentRecord::AllocationResult(result) = event.record else {
+        panic!("expected AllocationResult record");
+    };
+    assert_eq!((result.allocation_request_id, result.status), (0, 4));
+    assert_eq!(result.reason, ContentReason::AllocationLost as u16);
+    assert_eq!(result.allocation, allocation);
 }
