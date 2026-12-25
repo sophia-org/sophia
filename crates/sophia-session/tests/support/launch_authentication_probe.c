@@ -42,9 +42,9 @@ static void exchange(unsigned kind) {
     assert(buf[4] == kind && number(5, 2) == tag);
     ++tag;
 }
-int main(int argc, char **argv) {
-    alarm(15);
-    assert(argc == 2 && strlen(argv[1]) == 64);
+/* One complete relay conversation. Tversion makes it repeatable. */
+static void relay(const char *nonce) {
+    assert(strlen(nonce) == 64);
     const char *fd = getenv("SOPHIA_LAUNCH_AUTH_FD"); assert(fd);
     channel = atoi(fd); assert(channel > 2);
     assert(fcntl(channel, F_SETFD, FD_CLOEXEC) == 0);
@@ -55,12 +55,17 @@ int main(int argc, char **argv) {
     begin(12); put(2, 4); put(2, 4); exchange(13);
     begin(118); put(2, 4); put(0, 8); put(40, 4); put(1, 4); put(1, 4);
     for (unsigned i = 0; i < 32; ++i) {
-        char hex[3] = {argv[1][2*i], argv[1][2*i+1], 0};
+        char hex[3] = {nonce[2*i], nonce[2*i+1], 0};
         put(strtoul(hex, NULL, 16), 1);
     }
     exchange(119); assert(number(7, 4) == 40);
     begin(116); put(2, 4); put(0, 8); put(8, 4); exchange(117);
     assert(number(7, 4) == 8 && number(11, 4) == 1 && number(15, 4) == 0);
+}
+int main(int argc, char **argv) {
+    alarm(15);
+    assert(argc == 2);
+    relay(argv[1]);
     /* Keep the actual protected child alive for the parent's final custody check. */
     for (;;) pause();
 }

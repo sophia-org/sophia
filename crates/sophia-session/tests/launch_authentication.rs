@@ -486,6 +486,9 @@ fn all_relay_slots_share_a_wait_and_idle_observations_do_not_hide_retirement() {
     assert!(waits.is_empty());
 }
 
+#[path = "support/authentication_wire_reset.rs"]
+mod authentication_wire_reset;
+
 #[path = "support/authentication_custody_wait.rs"]
 mod authentication_custody_wait;
 
