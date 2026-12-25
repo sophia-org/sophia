@@ -394,6 +394,44 @@ fixture after the final comparison. All 20 cropped 640 × 360 RGB images
 matched the Mac control on the 1280 × 800 virtual display. One initial
 image needed a second readback. This remains a trusted scene fixture.
 
+### Transfer between executed peers
+
+The standalone `tools/darwin/mach_peers.c` probe uses a trusted launcher
+and two separately executed children. Reproduce it headlessly on Mini
+from the checkout.
+
+```sh
+(
+  set -e
+  build=$(mktemp -d)
+  trap 'rm -f "$build/peers" && rmdir "$build"' EXIT
+  xcrun clang -O2 -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror \
+    tools/darwin/mach_peers.c -o "$build/peers"
+  "$build/peers"
+)
+```
+
+The producer creates the 640×360 backing after exec. The launcher supplies
+private bootstrap rights and checks hello messages against live post-exec
+task identities. The receiver checks the expected producer's audit token
+on each offer. It discards a right from the launcher and a separate offer
+after revocation. Neither discarded right remains in its name space.
+
+The receiver maps the producer's entry read-only with read-only maximum
+protection. It observes generation 2 before and after copying 921,600
+bytes privately in pieces no larger than 32 KiB. After the producer
+mutates its pixels and exits, the alias reads generation 4 with the new
+contents. Retiring that mapping leaves the original private bytes intact.
+The handshake deliberately sequences the mutation. Generation checks
+cannot constrain a producer that lies about its writes.
+
+The same executable ran 20 times on Mini and once on a headless
+PureDarwin ARM64 guest with no network. Both roles are trusted test
+processes. No public service, Session grant, per-client budget, Mach
+transport negotiation or untrusted client admission is implied. See
+`~/.local/state/sophia-mini/shared-memory.JFc1Xs/darwin/` for the
+source, driver, binary digest, native checks and guest serial log.
+
 ### SDK and build
 
 The signed local Rust SDK branch `darwin-socket-flags` starts at
