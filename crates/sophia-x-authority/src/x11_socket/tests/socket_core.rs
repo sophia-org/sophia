@@ -91,6 +91,52 @@ fn listener_transaction_ids_are_global_across_client_workers() {
     assert_eq!(second.raw() + 1, third.raw());
 }
 
+/// A requirement can drop a density variant that an earlier draw still
+/// patched, so its answer must reach Session after that draw (t018).
+#[test]
+fn a_requirement_takes_a_later_ticket_than_every_draw_that_ran_before_it() {
+    let state = X11CoreSocketServerState::new();
+    let requirements = sophia_protocol::SurfaceRasterRequirements {
+        surface: SurfaceId::new(1, 1),
+        committed_content_generation: 1,
+        requirement_generation: 1,
+        logical_extent: Size {
+            width: 8,
+            height: 8,
+        },
+        classes: vec![sophia_protocol::SurfaceRasterClass {
+            density_millis: 1_500,
+            transform: sophia_protocol::SurfaceRasterTransform::Normal,
+        }],
+    };
+    let next_ticket = || state.next_transaction_id.load(Ordering::Relaxed);
+    let before = next_ticket();
+
+    // A draw holds the runtime while the service answers the requirement.
+    let runtime = state.runtime.lock().unwrap();
+    let service = {
+        let state = state.clone();
+        std::thread::spawn(move || {
+            service_raster_requirements(&state, &requirements)
+                .unwrap()
+                .0
+        })
+    };
+    // Give the service time to take a ticket too early.
+    let deadline = Instant::now() + Duration::from_millis(250);
+    while next_ticket() == before && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let draw = state.allocate_transaction().unwrap();
+    drop(runtime);
+
+    let answer = service.join().unwrap();
+    assert!(
+        answer.raw() > draw.raw(),
+        "the draw ran first under {draw:?}, the requirement after it under {answer:?}"
+    );
+}
+
 #[test]
 fn pointer_target_prefers_mapped_button_selecting_content_child() {
     let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);

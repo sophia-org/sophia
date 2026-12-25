@@ -172,15 +172,8 @@ fn drive_routed_service(
 
                 match broker.broker()?.try_recv_raster_requirements() {
                     Ok(requirements) => {
-                        let transaction = frontend.state.allocate_transaction()?;
-                        let response = frontend
-                            .state
-                            .runtime
-                            .lock()
-                            .map_err(|_| {
-                                X11SetupSocketError::new("X11 authority runtime lock poisoned")
-                            })?
-                            .apply_surface_raster_requirements(transaction, &requirements);
+                        let (transaction, response) =
+                            service_raster_requirements(&frontend.state, &requirements)?;
                         match response {
                             Ok(crate::XSurfaceRasterOutcome::Satisfied(response)) => {
                                 raster_fallbacks.report_satisfied(
