@@ -67,6 +67,9 @@ mod output_realization_policy;
 #[path = "output_loss_policy.rs"]
 mod output_loss_policy;
 
+#[path = "focused_label_facts.rs"]
+mod focused_label_facts;
+
 struct ReloadFixture {
     // Fragments and their directory must be released before the fixture root.
     wm: LiveWmSession,

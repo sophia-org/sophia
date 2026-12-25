@@ -9,7 +9,7 @@ use sophia_protocol::{
 
 // Supplied committed policy and authority facts; no card, WM process or pixel
 // retirement. The topology update, scene validation and outgoing cycle are real.
-fn occupied_outputs() -> (
+pub(super) fn occupied_outputs() -> (
     ReloadFixture,
     PersistentLiveLayout,
     [sophia_engine::HeadlessOutput; 2],
