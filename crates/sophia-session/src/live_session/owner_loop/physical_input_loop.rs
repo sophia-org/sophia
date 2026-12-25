@@ -663,6 +663,10 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                     "sophia_live_metadata_shell schema=1 status=reservation_reduced bands={}",
                     wm.shell_reservation_band_count(),
                 );
+            }
+            // A full request queue refuses the reduction after the claim is
+            // stored, and a rollback discards the same refusal: ask again.
+            if changed || wm.work_area_refresh_refused() {
                 wm.refresh_reserved_work_areas(&layout, &outputs, output)?;
             }
         }

@@ -532,54 +532,8 @@ fn reply_to_a_drag_in_flight(moves: bool) {
 fn a_refused_topology_update_keeps_the_old_outputs_until_a_retry_has_room() {
     let (mut fixture, layout, outputs @ [left, right]) = occupied_outputs();
     let wm = &mut fixture.wm;
-    let surface = wm
-        .public
-        .as_ref()
-        .unwrap()
-        .reducer
-        .scene()
-        .surfaces
-        .iter()
-        .find(|s| s.current_output == Some(left.id))
-        .unwrap()
-        .surface;
-    // Fill the queue through the ordinary admission, with gestures on the
-    // output that will not change, so the update's own filter keeps them.
-    let bounds = wm.public.as_ref().unwrap().output_bounds[&left.id];
-    let start = sophia_protocol::WmPointerPosition {
-        x: bounds.x + 20,
-        y: bounds.y + 20,
-    };
-    let mut filled = 0;
-    loop {
-        let phase = if filled % 2 == 0 {
-            Phase::Begin
-        } else {
-            Phase::End
-        };
-        let interaction = FloatingPointerPolicyInteraction {
-            surface,
-            mode: sophia_protocol::WmPointerGestureMode::Move,
-            phase,
-            start,
-            current: start,
-            geometry: Rect {
-                x: bounds.x + 10,
-                y: bounds.y + 10,
-                width: 80,
-                height: 80,
-            },
-        };
-        match wm
-            .enqueue_pointer_interaction(interaction, &layout)
-            .unwrap()
-        {
-            LiveWmRequestAdmission::Admitted => filled += 1,
-            LiveWmRequestAdmission::RejectedCapacity => break,
-            other => panic!("unexpected admission {other:?} after {filled}"),
-        }
-        assert!(filled < 4096, "the queue never filled");
-    }
+    let surface = surface_on(wm, left.id);
+    let filled = fill_queue(wm, &layout, left, surface);
     let facts = |wm: &LiveWmSession| {
         let public = wm.public.as_ref().unwrap();
         (
@@ -623,4 +577,110 @@ fn a_refused_topology_update_keeps_the_old_outputs_until_a_retry_has_room() {
         public.queue.back().unwrap().cause,
         PolicyRequestCause::SceneChanged
     );
+}
+
+fn surface_on(wm: &LiveWmSession, output: OutputId) -> SurfaceId {
+    wm.public
+        .as_ref()
+        .unwrap()
+        .reducer
+        .scene()
+        .surfaces
+        .iter()
+        .find(|s| s.current_output == Some(output))
+        .unwrap()
+        .surface
+}
+
+/// Fills the request queue through the ordinary admission, with gestures on
+/// one output, and returns how many were admitted.
+fn fill_queue(
+    wm: &mut LiveWmSession,
+    layout: &PersistentLiveLayout,
+    output: sophia_engine::HeadlessOutput,
+    surface: SurfaceId,
+) -> usize {
+    let bounds = wm.public.as_ref().unwrap().output_bounds[&output.id];
+    let start = sophia_protocol::WmPointerPosition {
+        x: bounds.x + 20,
+        y: bounds.y + 20,
+    };
+    let mut filled = 0;
+    loop {
+        let interaction = FloatingPointerPolicyInteraction {
+            surface,
+            mode: sophia_protocol::WmPointerGestureMode::Move,
+            phase: if filled % 2 == 0 {
+                Phase::Begin
+            } else {
+                Phase::End
+            },
+            start,
+            current: start,
+            geometry: Rect {
+                x: bounds.x + 10,
+                y: bounds.y + 10,
+                width: 80,
+                height: 80,
+            },
+        };
+        match wm.enqueue_pointer_interaction(interaction, layout).unwrap() {
+            LiveWmRequestAdmission::Admitted => filled += 1,
+            LiveWmRequestAdmission::RejectedCapacity => return filled,
+            other => panic!("unexpected admission {other:?} after {filled}"),
+        }
+        assert!(filled < 4096, "the queue never filled");
+    }
+}
+
+/// The owner reduces a shell claim only when the claim changes, and the
+/// claim is stored before the reduction is tried. A full queue must leave
+/// the reduction owed rather than lost (t031).
+#[test]
+fn a_reservation_refused_by_a_full_queue_stays_owed_until_there_is_room() {
+    let (mut fixture, layout, outputs @ [left, _]) = occupied_outputs();
+    let wm = &mut fixture.wm;
+    let surface = surface_on(wm, left.id);
+    let filled = fill_queue(wm, &layout, left, surface);
+    let before = wm.public.as_ref().unwrap().work_areas[&left.id];
+    let claim = [sophia_engine::ShellReservationBand {
+        output: left.id,
+        band: sophia_protocol::OutputReservation {
+            edge: sophia_protocol::OutputEdge::Top,
+            depth: 24,
+            span: sophia_protocol::AxisSpan {
+                start: before.x,
+                end: before.x + before.width,
+            },
+        },
+    }];
+    assert!(wm.set_shell_reservation_bands(&claim));
+    assert_eq!(
+        wm.refresh_reserved_work_areas(&layout, &outputs, left)
+            .unwrap(),
+        LiveWmRequestAdmission::RejectedCapacity
+    );
+    assert_eq!(wm.public.as_ref().unwrap().work_areas[&left.id], before);
+    // The owner's own test for "changed" is now false for good.
+    assert!(!wm.set_shell_reservation_bands(&claim));
+    assert!(
+        wm.work_area_refresh_refused(),
+        "nothing records that the reduction is still owed"
+    );
+    wm.public.as_mut().unwrap().queue.pop_back();
+    assert_eq!(
+        wm.refresh_reserved_work_areas(&layout, &outputs, left)
+            .unwrap(),
+        LiveWmRequestAdmission::Admitted
+    );
+    assert!(!wm.work_area_refresh_refused());
+    assert_eq!(
+        wm.public.as_ref().unwrap().work_areas[&left.id],
+        Rect {
+            y: before.y + 24,
+            height: before.height - 24,
+            ..before
+        }
+    );
+    assert_eq!(wm.public.as_ref().unwrap().queue.len(), filled);
 }

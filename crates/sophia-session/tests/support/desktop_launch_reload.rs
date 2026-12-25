@@ -224,6 +224,7 @@ impl ReloadFixture {
             uncertain_seats: BTreeSet::new(),
             keyboard_matching: true,
             stale_responses: 0,
+            work_area_refresh_refused: false,
             work_area_relayout_required: false,
             shell_reservation_bands: Vec::new(),
             shell_indicator_publication: None,

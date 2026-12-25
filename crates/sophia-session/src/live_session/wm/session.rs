@@ -116,6 +116,8 @@ struct LiveWmSession {
     chord_ledger: BTreeMap<sophia_engine::WmChordToken, LiveChordRecord>,
     stale_responses: usize,
     work_area_relayout_required: bool,
+    /// The last topology or reservation update found the request queue full.
+    work_area_refresh_refused: bool,
     /// The shell's presented work-area claim, mirrored here because the WM
     /// session owns the reduction. The coordinator that admits it lives with
     /// the shell connection; this is the committed result only.
