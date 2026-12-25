@@ -673,6 +673,49 @@ failed sequence and its retrospective check. `t020-phases.1YOaUbAB`
 (`40de253a91f4`) keeps the second plan, results and six omission
 controls. Run `python3 -IB verify.py` inside each directory.
 
+### Present workload across a shell restart on 2026-12-24
+
+One private guest ran the signed `7f3867e0f` Session build and its
+Present workload with the installed Hagia and Narthex programs.
+Two clients each requested five presentations per second for
+85 seconds after five seconds of warm-up. Guest Narthex stopped
+at uptime 52.04 s. The protected shell connection advanced from
+epoch 1 to 2 at 53.079 s. The reduced journal retained the new
+epoch without a status field. The first checker expected that field.
+The revised checker requires both protected epochs in order across
+the stop. It rejected six omissions on the unchanged recording.
+
+| Observation | Uptime 25 to 50 s | Uptime 60 to 85 s |
+| --- | ---: | ---: |
+| RSS in KiB | 244,948 to 244,952 | 245,176 |
+| CPU registry | 2 buffers, 614,400 bytes | 2 buffers, 614,400 bytes |
+| Leased frame slots | 2 | 2 to 3 |
+| Live snapshot and import entries | 0 | 0 |
+| Unclocked pairs | 24 | 24 |
+| Largest sample gap including edges | 1.192 s | 1.193 s |
+| Accepted to ready, observed range | 7.981 to 20.392 ms | 8.473 to 28.302 ms |
+
+The client reported completion. Session and journal export returned
+zero. The final native record showed zero leased slots and zero live
+capture, snapshot and import entries. The health record reported zero
+discards, suppressions and storage errors. The short intervals show
+the sampled inventories across one replacement. They cannot bound
+all allocations or prove that the replacement drew a frame.
+
+Nineteen cadence records reported 13,333 µs. Of 88 paired samples
+across the run, 87 were unclocked and one used a fake clock. None
+establishes latency against a native display refresh. The measured
+ranges describe sampled server completions only.
+
+The first guest used an incompatible process-accounting option and
+depended on live records redirected to the journal. It yielded only
+seven timing samples and no restart marker. The second used a timed
+restart, checked the workload's JSON result and exported the journal
+after shutdown. Both signed records are on Crunch in
+`~/.local/state/t331/`. The first is `t020-clocked.TiG3stnr`
+(manifest prefix `feb52fcbb613`) and the second is
+`t020-wm.2SWzDdot` (`3be13e6af99d`).
+
 ## Evidence review is not milestone completion
 
 The [t020/t021 plan](../plans/queue-07-5-close-milestone-14.md) requires an evidence

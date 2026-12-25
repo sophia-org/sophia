@@ -46,6 +46,13 @@ check each phase for gaps. One eligible completion per second per class
 can show how server timing changes during the run. It cannot establish
 percentiles for all frames or input-to-display latency.
 
+The [restart workload](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#present-workload-across-a-shell-restart-on-2026-12-24)
+on `7f3867e0f` supplies marked guest phases, paired timing coverage
+and terminal counters on one build. Keep t020 and t021 open until
+the installed candidate also has the t018 workflow results, warmed
+resource evidence and usable timing from a named native mode. Record
+which checks still apply if the selected build differs.
+
 ### Workload checks
 
 - **Software.** Use an identified build and mark workload phases. Check
