@@ -746,6 +746,10 @@ pub(super) fn issue_component_dismissal(
     popout: sophia_engine::PresentedContentDismissal,
     runtime: &LiveProductionVisualRuntime,
 ) -> Result<Option<u64>, Box<dyn std::error::Error>> {
+    // The previous projection can still be visible until the cover retires.
+    if runtime.session_lock().is_some() {
+        return Ok(None);
+    }
     issue_component_input(components, popout.grant, |service, transport| {
         // Edge shares the panel service but only a bar can present popouts.
         let ShellComponentService::Bar(bar) = service else {

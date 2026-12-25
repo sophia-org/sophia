@@ -236,6 +236,15 @@ fn the_presented_component_popout_gets_its_action_then_one_outside_dismissal() {
 }
 
 #[test]
+fn a_queued_lock_cover_stops_component_dismissal_before_the_flip() {
+    let mut h = Harness::new();
+    let (_key, _peer, _child) = open_popout(&mut h);
+    let current = outside(&h, &mut ContentCaptureState::default());
+    h.backend.queue_lock(Some(lock::lock_cover()));
+    assert_eq!(issue(&mut h, &current), None);
+}
+
+#[test]
 fn a_component_dismissal_cannot_cross_a_presentation_or_connection_boundary() {
     let mut h = Harness::new();
     let (key, peer, child) = open_popout(&mut h);
