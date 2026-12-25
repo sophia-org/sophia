@@ -13,6 +13,8 @@ use std::sync::mpsc::SyncSender;
 
 #[path = "native_text.rs"]
 mod native_text;
+#[path = "two_output_xtest.rs"]
+mod two_output_xtest;
 #[path = "window_driver.rs"]
 mod window_driver;
 #[cfg(all(feature = "operator-trial", feature = "remote-login"))]
