@@ -119,6 +119,10 @@ exercised whole-release rollback without selecting Narthex. Neither
 discharges the signed installed requirement here. The
 [December check](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#installed-descriptor-client-december-18)
 identifies an installed executable that authenticates in isolation.
+The [December 25 guest checks](../investigations/pyoghtg5-guest-evidence-for-descriptor-recovery-and-the-two-component-desktop-on-sophia-59997fe69.md)
+found and repaired a Narthex startup exit when an object changed before
+open. The packaged client passed the isolated two-epoch check both
+before and after that fix.
 
 In the [separate reference session](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md),
 bind the release, selected profile, executable hash and signed source

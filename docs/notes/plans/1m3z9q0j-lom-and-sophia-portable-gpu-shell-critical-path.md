@@ -1030,6 +1030,11 @@ Frozen review and a new exact-source canonical run are pending for this successo
 
 ### t101
 
+The [December 25 package and guest checks](../investigations/pyoghtg5-guest-evidence-for-descriptor-recovery-and-the-two-component-desktop-on-sophia-59997fe69.md)
+cover terminal reload and launcher replacement with the candidate
+components. They also record the separate Narthex repair and the
+remaining Lom calendar dependency.
+
 The [installed component record for 2026-12-24](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#installed-component-evidence-on-2026-12-24)
 links the exact release, negotiated GPU grants, bar replacement, five
 rejection checks and the installation and rollback procedure.
