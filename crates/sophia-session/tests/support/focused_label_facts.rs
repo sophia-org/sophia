@@ -10,9 +10,10 @@ use crate::live_session::metadata_broker::MetadataBrokerView;
 use sophia_broker::{MetadataBroker, MetadataBrokerCommand};
 use sophia_protocol::{
     AuthorityClientId, BrokerToplevelActionGrant, LayoutNodeKind, MetadataDisclosure,
-    MetadataDisclosureRule, NamespaceId, NamespaceProfile, PolicyProjectionOutcome,
-    PolicyProjectionProposal, SurfaceConstraints, SurfacePlacementPreference,
-    SurfacePresentationIntentKind, SurfacePresentationRole, broker_files::BrokerFileRequest,
+    MetadataDisclosureRule, NamespaceId, NamespaceProfile, PolicyOutputProjection,
+    PolicyProjectionOutcome, PolicyProjectionProposal, SurfaceConstraints,
+    SurfacePlacementPreference, SurfacePresentationIntentKind, SurfacePresentationRole,
+    broker_files::BrokerFileRequest,
 };
 use sophia_x_authority::{
     XAtomTable, XPropertyChange, XPropertyMode, XPropertyTable, XResourceId, reduce_window_metadata,
@@ -22,6 +23,8 @@ use sophia_x_authority::{
 const EDITOR: SurfaceId = SurfaceId::new(91, 1);
 const BROWSER: SurfaceId = SurfaceId::new(92, 1);
 const DIALOG: SurfaceId = SurfaceId::new(93, 1);
+// The editor's window id again, after its first window was destroyed.
+const REOPENED: SurfaceId = SurfaceId::new(91, 2);
 const NAMESPACE: NamespaceId = NamespaceId::from_raw(7);
 
 #[derive(Default)]
@@ -253,6 +256,31 @@ fn observe(
     assert!(!layout.observe_authority_batch(&batch).client_route_invalid);
 }
 
+/// Commits one output's projection as the policy's answer to a new request.
+fn commit(wm: &mut LiveWmSession, projection: PolicyOutputProjection) {
+    let output = projection.output;
+    let reducer = &mut wm.public.as_mut().unwrap().reducer;
+    let request = reducer.issue_request(vec![output]).unwrap();
+    assert_eq!(
+        reducer.apply_proposal(&PolicyProjectionProposal {
+            transaction: TransactionId::from_raw(70),
+            connection_epoch: request.connection_epoch,
+            request_id: request.request_id,
+            base_generation: request.scene_generation,
+            active_output: output,
+            outputs: vec![projection],
+            presentation: None,
+            launch_contexts: vec![],
+            output_launch_contexts: vec![],
+            translation_groups: vec![],
+            tab_groups: vec![],
+            indicators: vec![],
+            output_statuses: vec![],
+        }),
+        PolicyProjectionOutcome::Committed
+    );
+}
+
 #[test]
 fn a_hidden_focused_window_loses_its_label_while_policy_is_stalled() {
     // An unanswered cycle, and a policy Session has given up restarting.
@@ -359,6 +387,91 @@ fn only_the_class_is_shown_and_a_cleared_class_is_not_kept() {
 }
 
 #[test]
+fn a_title_setting_shows_only_the_class_under_the_class_only_rule() {
+    let (fixture, layout, _) = output_loss_policy::occupied_outputs();
+    let wm = &fixture.wm;
+    let mut broker = Broker::default();
+    let mut bar = FocusedLabelState::new(7, Some(FocusedLabelSetting::Title));
+    broker.admit(EDITOR);
+    broker.set_property(EDITOR, "WM_NAME", b"Salary.ods");
+    assert_eq!(
+        broker.rule(EDITOR).unwrap().disclosure,
+        MetadataDisclosure::ClassOnly
+    );
+    // A title alone is not offered in place of the missing class.
+    assert_eq!(
+        publish(&mut bar, wm, &layout, &broker),
+        Some(vec![row(1, 1, None), row(2, 1, None)])
+    );
+    broker.set_property(EDITOR, "WM_CLASS", b"editor\0Editor\0");
+    assert_eq!(
+        publish(&mut bar, wm, &layout, &broker),
+        Some(vec![row(1, 1, Some("Editor")), row(2, 1, None)])
+    );
+    broker.set_property(EDITOR, "WM_NAME", b"Reviews.ods");
+    assert_eq!(publish(&mut bar, wm, &layout, &broker), None);
+}
+
+#[test]
+fn a_reused_window_id_does_not_inherit_or_lend_a_label() {
+    let (mut fixture, mut layout, [left, _]) = output_loss_policy::occupied_outputs();
+    let wm = &mut fixture.wm;
+    let mut broker = described();
+    let mut bar = bar();
+    assert_eq!(
+        publish(&mut bar, wm, &layout, &broker),
+        Some(vec![row(1, 1, Some("Editor")), row(2, 1, Some("Browser"))])
+    );
+    let mut projection = wm
+        .public
+        .as_ref()
+        .unwrap()
+        .reducer
+        .committed()
+        .into_iter()
+        .find(|projection| projection.output == left.id)
+        .unwrap();
+
+    // The window goes, with its properties, and its id is used again.
+    assert_eq!(window(EDITOR), window(REOPENED));
+    broker.properties.remove_window(NAMESPACE, window(EDITOR));
+    broker.request(BrokerFileRequest::SurfaceRemoved { surface: EDITOR });
+    let mut batch = wm_update_coordinator_batch(TransactionId::from_raw(41));
+    batch.client = Some(AuthorityClientId::from_raw(1));
+    batch.removed_surfaces.push(EDITOR);
+    assert!(!layout.observe_authority_batch(&batch).client_route_invalid);
+    observe(&mut layout, REOPENED, LayoutNodeKind::Toplevel, None, true);
+    broker.admit(REOPENED);
+    broker.reduce(REOPENED);
+    let reopened = broker.focused_identity(&layout, REOPENED).unwrap();
+    assert_eq!(reopened.ceiling, MetadataDisclosure::ClassOnly);
+    assert_eq!(reopened.label, None, "the old class is not inherited");
+
+    // Policy still names the old window, which must not show the new class.
+    broker.set_property(REOPENED, "WM_CLASS", b"viewer\0Viewer\0");
+    assert_eq!(broker.described(REOPENED), Some("Viewer"));
+    assert_eq!(scene(wm).outputs[0].focus, Some(EDITOR));
+    assert_eq!(
+        publish(&mut bar, wm, &layout, &broker),
+        Some(vec![row(1, 1, None), row(2, 1, Some("Browser"))])
+    );
+
+    let chrome = wm.candidate_chrome_style();
+    let public = wm.public.as_mut().unwrap();
+    let observed = public.snapshot(&layout, chrome).unwrap();
+    public.reducer.observe_scene(observed).unwrap();
+    assert_eq!(projection.placements.len(), 1);
+    projection.placements[0].surface = REOPENED;
+    projection.focus = Some(REOPENED);
+    commit(wm, projection);
+    assert_eq!(scene(wm).outputs[0].focus, Some(REOPENED));
+    assert_eq!(
+        publish(&mut bar, wm, &layout, &broker),
+        Some(vec![row(1, 1, Some("Viewer")), row(2, 1, Some("Browser"))])
+    );
+}
+
+#[test]
 fn a_focused_dialog_without_a_class_does_not_borrow_its_owners() {
     let (mut fixture, mut layout, [left, _]) = output_loss_policy::occupied_outputs();
     let wm = &mut fixture.wm;
@@ -379,7 +492,6 @@ fn a_focused_dialog_without_a_class_does_not_borrow_its_owners() {
     let public = wm.public.as_mut().unwrap();
     let observed = public.snapshot(&layout, chrome).unwrap();
     public.reducer.observe_scene(observed).unwrap();
-    let request = public.reducer.issue_request(vec![left.id]).unwrap();
     let mut projection = public
         .reducer
         .committed()
@@ -392,24 +504,7 @@ fn a_focused_dialog_without_a_class_does_not_borrow_its_owners() {
     dialog.geometry.x += 120;
     projection.placements.push(dialog);
     projection.focus = Some(DIALOG);
-    assert_eq!(
-        public.reducer.apply_proposal(&PolicyProjectionProposal {
-            transaction: TransactionId::from_raw(70),
-            connection_epoch: request.connection_epoch,
-            request_id: request.request_id,
-            base_generation: request.scene_generation,
-            active_output: left.id,
-            outputs: vec![projection],
-            presentation: None,
-            launch_contexts: vec![],
-            output_launch_contexts: vec![],
-            translation_groups: vec![],
-            tab_groups: vec![],
-            indicators: vec![],
-            output_statuses: vec![],
-        }),
-        PolicyProjectionOutcome::Committed
-    );
+    commit(wm, projection);
     assert_eq!(scene(wm).outputs[0].focus, Some(DIALOG));
     assert_eq!(
         publish(&mut bar, wm, &layout, &broker),
