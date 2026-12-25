@@ -326,6 +326,19 @@ fn authority_batch_commits_once_and_fans_out_one_snapshot() {
 
 #[test]
 fn same_iteration_software_admission_release_replaces_original_observation() {
+    software_admission_release(false);
+}
+
+#[test]
+fn superseded_software_admission_skips_once_without_committing_pixels() {
+    software_admission_release(true);
+}
+
+fn software_admission_release(superseded: bool) {
+    use sophia_backend_live::{
+        LivePresentBufferDisposition, LivePresentProtocolFeedback,
+        LiveProductionCursorPresentation, LiveProductionCycleRequest,
+    };
     let transaction = TransactionId::from_raw(190);
     let surface = SurfaceId::new(191, 1);
     let geometry = Rect {
@@ -402,7 +415,7 @@ fn same_iteration_software_admission_release_replaces_original_observation() {
             cpu_buffer_updates: vec![cpu_update],
             present_submissions: Vec::new(),
             software_present_submissions: vec![software_present],
-            superseded: false,
+            superseded,
         });
 
     let (projected, released) = layout.projected_batch(&observed);
@@ -417,6 +430,60 @@ fn same_iteration_software_admission_release_replaces_original_observation() {
     assert_eq!(production.groups[0].cpu_buffer_updates.len(), 1);
     assert_eq!(production.groups[0].software_present_submissions.len(), 1);
     production.validate().unwrap();
+    if !superseded {
+        return;
+    }
+    let size = Size {
+        width: 500,
+        height: 500,
+    };
+    let outputs = [sophia_engine::HeadlessOutput {
+        id: sophia_protocol::OutputId::from_raw(1),
+        size,
+        scale: 1,
+    }];
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let mut scene = LiveProductionCpuScene::new(size);
+    let (_, committed, progress) = runtime
+        .run_cpu_production_cycle(LiveProductionCycleRequest {
+            batch: &production,
+            scene: &mut scene,
+            raised_surface: None,
+            focused_surface: None,
+            cursor_presentation: LiveProductionCursorPresentation::Software(None),
+            defer_frame: false,
+            output_descriptors: &outputs,
+            native_scanout: None,
+            wm_update: None,
+            presentation_layout: &[],
+            geometry_routed_surfaces: &[],
+            chrome_surfaces: &[],
+            indicator_publication: None,
+            staged_cpu_buffer_handles: &[],
+        })
+        .unwrap();
+    assert!(
+        committed.is_empty(),
+        "a superseded admission committed its pixels"
+    );
+    assert_eq!(progress.accepted_updates, 0);
+    assert_eq!(scene.resident_buffer_count(), 0);
+    let mut outcomes = Vec::new();
+    runtime.drain_present_feedback_into(&mut outcomes).unwrap();
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(
+        outcomes[0].feedback,
+        [
+            LivePresentProtocolFeedback::Complete {
+                transaction,
+                ust: 0,
+                msc: 0,
+                disposition: LivePresentBufferDisposition::Skipped
+            },
+            LivePresentProtocolFeedback::Idle { transaction },
+        ]
+    );
+    assert_eq!(runtime.diagnostics().live_presentations, 0);
 }
 
 #[test]
