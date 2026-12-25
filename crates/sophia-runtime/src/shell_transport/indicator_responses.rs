@@ -14,10 +14,31 @@ use sophia_protocol::{
 pub(super) struct PendingIndicatorResponse {
     transaction: TransactionId,
     activation: ShellIndicatorActivation,
+    interval: Option<u64>,
     outcome: Option<ShellIndicatorActivationOutcome>,
 }
 
 impl ShellComponentTransport {
+    /// The lock epoch whose activation interval is open on this connection.
+    pub fn indicator_interval(&self) -> Option<u64> {
+        self.wire
+            .as_ref()
+            .and_then(|files| files.export().indicator_interval)
+    }
+
+    /// Opens the interval for `lock_epoch`. Call it right after the opening
+    /// `Indicators` object commits, with no service of this connection between.
+    pub fn open_indicator_interval(&mut self, lock_epoch: u64) {
+        if let Some(files) = self.wire.as_mut() {
+            files.export_mut().indicator_interval = Some(lock_epoch);
+        }
+    }
+
+    /// The interval in which the polled, still unanswered request was accepted.
+    pub fn polled_indicator_interval(&self) -> Option<u64> {
+        self.indicator_response.and_then(|pending| pending.interval)
+    }
+
     pub fn poll_indicator_activation(
         &mut self,
         epochs: &mut crate::ContentEpochRegistry,
@@ -36,7 +57,7 @@ impl ShellComponentTransport {
         if self.indicator_response.is_some() {
             return Ok(None);
         }
-        let Some((transaction, activation)) = self.peek_indicator_activate()? else {
+        let Some((transaction, activation, interval)) = self.peek_indicator_activate()? else {
             return self.nothing_inbound();
         };
         let capacity = if self.content_limits.is_some() {
@@ -50,6 +71,7 @@ impl ShellComponentTransport {
         self.indicator_response = Some(PendingIndicatorResponse {
             transaction,
             activation,
+            interval,
             outcome: None,
         });
         self.take_indicator_activate();
@@ -132,6 +154,18 @@ mod tests;
 macro_rules! transport_facade {
     ($transport:ty) => {
         impl $transport {
+            pub fn indicator_interval(&self) -> Option<u64> {
+                self.state.indicator_interval()
+            }
+
+            pub fn open_indicator_interval(&mut self, lock_epoch: u64) {
+                self.state.open_indicator_interval(lock_epoch);
+            }
+
+            pub fn polled_indicator_interval(&self) -> Option<u64> {
+                self.state.polled_indicator_interval()
+            }
+
             pub fn poll_indicator_activation(
                 &mut self,
             ) -> Result<Option<(TransactionId, ShellIndicatorActivation)>, ShellTransportError>

@@ -685,7 +685,7 @@ fn borrowed_panel_service_uses_the_shared_registry_and_refuses_another_attempt()
             assert!(PanelComponentService::new(t, 30, false).is_err());
             assert!(
                 service
-                    .service_indicators(t, Some(&publication), None)
+                    .service_indicators(t, Some(&publication), None, &Default::default())
                     .is_err()
             );
         })
@@ -693,7 +693,7 @@ fn borrowed_panel_service_uses_the_shared_registry_and_refuses_another_attempt()
     h.owner
         .with_connection(panel, |t| {
             service
-                .service_indicators(t, Some(&publication), None)
+                .service_indicators(t, Some(&publication), None, &Default::default())
                 .unwrap();
             t.poll_io().unwrap();
         })
@@ -725,7 +725,7 @@ fn borrowed_panel_service_uses_the_shared_registry_and_refuses_another_attempt()
     h.owner
         .with_connection(panel, |t| {
             service
-                .service_indicators(t, Some(&publication), None)
+                .service_indicators(t, Some(&publication), None, &Default::default())
                 .unwrap();
             t.poll_io().unwrap();
         })
@@ -767,7 +767,7 @@ fn borrowed_panel_service_uses_the_shared_registry_and_refuses_another_attempt()
         .with_connection(replacement, |t| {
             assert!(
                 service
-                    .service_indicators(t, Some(&publication), None)
+                    .service_indicators(t, Some(&publication), None, &Default::default())
                     .is_err()
             );
             assert_eq!(

@@ -1,6 +1,6 @@
 #[path = "../src/shell_indicator_projection.rs"]
 mod projection;
-use projection::{indicator_snapshot, indicator_snapshot_matches};
+use projection::{indicator_contents_match, indicator_snapshot};
 use sophia_protocol::{
     OutputId, PolicyProjectionIndicator, PolicyProjectionOutputStatus, WmActionId,
 };
@@ -9,7 +9,7 @@ use sophia_protocol::{
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
 #[test]
-fn unchanged_projection_is_allocation_free_and_every_wire_field_is_compared() {
+fn unchanged_projection_is_allocation_free_and_every_content_field_is_compared() {
     let output = OutputId::from_raw(1);
     let publication = sophia_engine::PolicyIndicatorPublication {
         tab_groups: vec![],
@@ -32,12 +32,7 @@ fn unchanged_projection_is_allocation_free_and_every_wire_field_is_compared() {
     let snapshot = indicator_snapshot(&publication, Some(output), 5);
     let before = ALLOCATOR.stats();
     for _ in 0..1000 {
-        assert!(indicator_snapshot_matches(
-            &snapshot,
-            &publication,
-            Some(output),
-            5
-        ));
+        assert!(indicator_contents_match(&snapshot, &publication));
     }
     let after = ALLOCATOR.stats();
     assert_eq!(after.allocations, before.allocations);
@@ -68,41 +63,28 @@ fn unchanged_projection_is_allocation_free_and_every_wire_field_is_compared() {
     let after = ALLOCATOR.stats();
     assert_eq!(after.allocations, before.allocations);
     assert_eq!(after.reallocations, before.reallocations);
-    for change in 0..12 {
+    for change in 0..9 {
         let mut s = snapshot.clone();
         match change {
-            0 => s.connection_epoch += 1,
-            1 => s.generation += 1,
-            2 => s.active_output = None,
-            3 => s.statuses[0].output = OutputId::from_raw(2),
-            4 => s.statuses[0].focus_bits = 0,
-            5 => s.statuses[0].layout.push('x'),
-            6 => s.indicators[0].output = OutputId::from_raw(2),
-            7 => s.indicators[0].indicator += 1,
-            8 => s.indicators[0].action = 0,
-            9 => s.indicators[0].slot += 1,
-            10 => s.indicators[0].state_bits = 0,
+            0 => s.statuses[0].output = OutputId::from_raw(2),
+            1 => s.statuses[0].focus_bits = 0,
+            2 => s.statuses[0].layout.push('x'),
+            3 => s.indicators[0].output = OutputId::from_raw(2),
+            4 => s.indicators[0].indicator += 1,
+            5 => s.indicators[0].action = 0,
+            6 => s.indicators[0].slot += 1,
+            7 => s.indicators[0].state_bits = 0,
             _ => s.indicators[0].label.push('x'),
         }
         assert!(
-            !indicator_snapshot_matches(&s, &publication, Some(output), 5),
+            !indicator_contents_match(&s, &publication),
             "field {change}"
         );
     }
     let mut removed = publication.clone();
     removed.indicators.clear();
-    assert!(!indicator_snapshot_matches(
-        &snapshot,
-        &removed,
-        Some(output),
-        5
-    ));
+    assert!(!indicator_contents_match(&snapshot, &removed));
     removed = publication.clone();
     removed.output_statuses.clear();
-    assert!(!indicator_snapshot_matches(
-        &snapshot,
-        &removed,
-        Some(output),
-        5
-    ));
+    assert!(!indicator_contents_match(&snapshot, &removed));
 }

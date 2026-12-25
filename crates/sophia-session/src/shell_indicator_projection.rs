@@ -8,19 +8,15 @@
 
 use sophia_protocol::{OutputId, ShellIndicator, ShellIndicatorSnapshot, ShellOutputStatus};
 
-/// Compare the wire projection without cloning labels or building a snapshot.
-/// Focus may change without an indicator generation change.
+/// Compare the statuses and indicators without cloning labels or building a
+/// snapshot. The generation is left out: a direct bar's is its connection's own
+/// count, so the caller compares the policy generation it last published from.
 #[cfg_attr(not(feature = "native-session"), allow(dead_code))]
-pub fn indicator_snapshot_matches(
+pub fn indicator_contents_match(
     snapshot: &ShellIndicatorSnapshot,
     publication: &sophia_engine::PolicyIndicatorPublication,
-    active_output: Option<OutputId>,
-    connection_epoch: u64,
 ) -> bool {
-    snapshot.connection_epoch == connection_epoch
-        && snapshot.generation == publication.generation
-        && snapshot.active_output == active_output
-        && snapshot.statuses.len() == publication.output_statuses.len()
+    snapshot.statuses.len() == publication.output_statuses.len()
         && snapshot
             .statuses
             .iter()

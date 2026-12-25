@@ -237,7 +237,7 @@ fn a_file_wire_bar_receives_the_indicators_object_when_session_publishes() {
     h.owner
         .with_connection(bar, |t| {
             service
-                .service_indicators(t, Some(&publication), None)
+                .service_indicators(t, Some(&publication), None, &Default::default())
                 .unwrap();
             t.poll_io().unwrap();
         })
@@ -252,8 +252,12 @@ fn a_file_wire_bar_receives_the_indicators_object_when_session_publishes() {
         std::thread::yield_now();
     }
     let received = peer.join().unwrap();
-    let expected =
-        sophia_session::shell_indicator_publication::indicator_snapshot(&publication, None, epoch);
+    // This bar has no ordinary input, so the set carries its connection's own
+    // count and not the policy's generation 9.
+    let expected = ShellIndicatorSnapshot {
+        generation: 1,
+        ..sophia_session::shell_indicator_publication::indicator_snapshot(&publication, None, epoch)
+    };
     assert_eq!(received.snapshot, expected);
 
     h.owner.close(bar).unwrap();

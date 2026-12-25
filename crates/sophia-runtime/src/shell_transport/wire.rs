@@ -202,7 +202,8 @@ impl ShellComponentTransport {
 
     pub(super) fn peek_indicator_activate(
         &self,
-    ) -> Result<Option<(TransactionId, ShellIndicatorActivation)>, ShellTransportError> {
+    ) -> Result<Option<(TransactionId, ShellIndicatorActivation, Option<u64>)>, ShellTransportError>
+    {
         match self.wire.as_ref() {
             None => Ok(None),
             Some(files) => Ok(files.export().peek_indicator_activate()),

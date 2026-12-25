@@ -52,6 +52,7 @@ pub(super) fn service_components(
     bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
     wm: &mut Option<LiveWmSession>,
     presentation: ComponentPresentation,
+    lock: &crate::session_lock::SessionLockState,
     launches: &mut SessionLaunchQueue,
     children: &mut Vec<ManagedSessionChild>,
     config: &PersistentXtermSessionConfig,
@@ -478,7 +479,7 @@ pub(super) fn service_components(
             let is_bar = role == sophia_config::ShellComponentRole::Bar;
             let content = (|| -> Result<(), Box<dyn std::error::Error>> {
                 if is_bar {
-                    bar.service_indicators(transport, publication.as_deref(), active_output)?;
+                    bar.service_indicators(transport, publication.as_deref(), active_output, lock)?;
                 }
                 let presented = runtime
                     .input_projections()
@@ -550,7 +551,7 @@ pub(super) fn service_components(
             if !is_bar {
                 return Ok(());
             }
-            bar.service_indicator_activation(transport, |action, output| {
+            bar.service_indicator_activation(transport, lock, |action, output| {
                 wm.as_mut()
                     .map_or(Ok(LiveIndicatorAdmissionResult::unavailable()), |wm| {
                         wm.enqueue_indicator_action(action, output)
@@ -867,6 +868,7 @@ pub(super) fn service_components_witnessed(
     bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
     wm: &mut Option<LiveWmSession>,
     presentation: ComponentPresentation,
+    lock: &crate::session_lock::SessionLockState,
     launches: &mut SessionLaunchQueue,
     children: &mut Vec<ManagedSessionChild>,
     config: &PersistentXtermSessionConfig,
@@ -898,6 +900,7 @@ pub(super) fn service_components_witnessed(
         bounds,
         wm,
         presentation,
+        lock,
         launches,
         children,
         config,

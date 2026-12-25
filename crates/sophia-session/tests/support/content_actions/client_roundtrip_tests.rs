@@ -251,11 +251,19 @@ fn content_peer_without_optional_indicators_survives_indicator_service() {
     assert!(!connection.supports_indicator_activation());
     assert!(
         indicators
-            .poll_request(&mut connection, true)
+            .poll_request(&mut connection, true, &Default::default())
             .unwrap()
             .is_none()
     );
     assert_eq!(connection.content_grant(), Some(h.limits.grant));
+}
+
+fn lock_state(locked: bool) -> crate::session_lock::SessionLockState {
+    let mut lock = crate::session_lock::SessionLockState::new();
+    if locked {
+        lock.lock().unwrap();
+    }
+    lock
 }
 
 fn ack(action: &ContentAction) -> ContentActionAck {
@@ -477,6 +485,7 @@ fn real_client_roundtrip_keeps_receipt_and_activation_independent() {
                 &mut h.transport.connection(),
                 &mut indicators,
                 true,
+                &Default::default(),
                 1,
                 |action, output| {
                     let result = LiveIndicatorAdmission {
@@ -706,16 +715,26 @@ fn owner_decision_finishes_refusals_without_replaying_wm_admission() {
     use crate::live_session::metadata_shell::indicators::LiveIndicatorState;
     use crate::shell_indicator_projection::indicator_snapshot;
     use ShellIndicatorActivationStatus as Status;
-    for (initial, linked, admission, expected, calls) in [
+    for (initial, linked, locked, admission, expected, calls) in [
         (
             Status::Unknown,
             true,
+            false,
             Admission::Admitted,
             Status::Unknown,
             0,
         ),
         (
             Status::Accepted,
+            true,
+            true,
+            Admission::Admitted,
+            Status::Stale,
+            0,
+        ),
+        (
+            Status::Accepted,
+            false,
             false,
             Admission::Admitted,
             Status::Stale,
@@ -724,6 +743,7 @@ fn owner_decision_finishes_refusals_without_replaying_wm_admission() {
         (
             Status::Accepted,
             true,
+            false,
             Admission::RejectedCapacity,
             Status::Unknown,
             1,
@@ -731,6 +751,7 @@ fn owner_decision_finishes_refusals_without_replaying_wm_admission() {
         (
             Status::Accepted,
             true,
+            false,
             Admission::Duplicate,
             Status::Stale,
             1,
@@ -738,6 +759,7 @@ fn owner_decision_finishes_refusals_without_replaying_wm_admission() {
         (
             Status::Accepted,
             true,
+            false,
             Admission::Admitted,
             Status::Accepted,
             1,
@@ -787,6 +809,7 @@ fn owner_decision_finishes_refusals_without_replaying_wm_admission() {
                 &mut h.transport.connection(),
                 &mut indicators,
                 true,
+                &lock_state(locked),
                 1,
                 |_, _| {
                     invoked += 1;
@@ -819,12 +842,25 @@ fn direct_mode_keeps_snapshot_and_event_high_water_checks() {
     use crate::shell_indicator_projection::indicator_snapshot;
     let mut h = Harness::new();
     let mut indicators = LiveIndicatorState::default();
+    // As the first set committed on a session that has never locked does.
+    h.transport.open_indicator_interval(0);
     let mut calls = 0;
-    for (index, event, fresh, expected) in [
-        (0, 1, true, ShellIndicatorActivationStatus::Accepted),
-        (1, 1, true, ShellIndicatorActivationStatus::Stale),
-        (2, 2, false, ShellIndicatorActivationStatus::Stale),
-        (3, 2, true, ShellIndicatorActivationStatus::Accepted),
+    use ShellIndicatorActivationStatus::{Accepted, Stale, Unknown};
+    // An unlocked refusal leaves its event usable; a lock refusal spends it,
+    // whatever it named, and never lowers the mark.
+    for (index, event, names, locked, expected) in [
+        (0, 1, Accepted, false, Accepted),
+        (1, 1, Accepted, false, Stale),
+        (2, 2, Stale, false, Stale),
+        (3, 2, Accepted, false, Accepted),
+        (4, 4, Accepted, true, Stale),
+        (5, 4, Accepted, false, Stale),
+        (6, 6, Unknown, true, Stale),
+        (7, 6, Accepted, false, Stale),
+        (8, 8, Stale, true, Stale),
+        (9, 5, Accepted, true, Stale),
+        (10, 8, Accepted, false, Stale),
+        (11, 9, Accepted, false, Accepted),
     ] {
         let activation = ShellIndicatorActivation {
             connection_epoch: h.target.grant.connection_epoch,
@@ -839,8 +875,10 @@ fn direct_mode_keeps_snapshot_and_event_high_water_checks() {
             Some(activation.output),
             activation.connection_epoch,
         );
-        if !fresh {
-            snapshot.generation += 1;
+        match names {
+            Stale => snapshot.generation += 1,
+            Unknown => snapshot.indicators.clear(),
+            _ => {}
         }
         indicators.last_published = Some(snapshot);
         // Direct mode has no content ledger entry. The paired generic sender
@@ -863,6 +901,7 @@ fn direct_mode_keeps_snapshot_and_event_high_water_checks() {
                     &mut h.transport.connection(),
                     &mut indicators,
                     false,
+                    &lock_state(locked),
                     1,
                     |_, _| {
                         calls += 1;
@@ -875,10 +914,7 @@ fn direct_mode_keeps_snapshot_and_event_high_water_checks() {
                 )
                 .unwrap()
         );
-        assert_eq!(
-            calls - before,
-            usize::from(expected == ShellIndicatorActivationStatus::Accepted)
-        );
+        assert_eq!(calls - before, usize::from(expected == Accepted));
         h.transport.poll_io().unwrap();
         let (tx, outcome) = h.indicator_outcome();
         assert_eq!((tx, outcome.status), (transaction, expected));
@@ -888,12 +924,13 @@ fn direct_mode_keeps_snapshot_and_event_high_water_checks() {
                     &mut h.transport.connection(),
                     &mut indicators,
                     false,
+                    &lock_state(locked),
                     1,
                     |_, _| panic!("empty intake must not replay admission"),
                 )
                 .unwrap()
         );
     }
-    assert_eq!(calls, 2);
+    assert_eq!(calls, 3);
     assert!(h.ledger.live.is_empty());
 }
