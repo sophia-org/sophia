@@ -46,3 +46,36 @@ fn poly_text_stays_solid_under_fill_solid() {
     assert!(pixels.iter().all(|pixel| *pixel == 0 || *pixel == foreground));
     assert!(pixels.contains(&foreground));
 }
+
+#[test]
+fn text_on_the_old_cursor_row_after_a_child_shrinks_is_clipped() {
+    let mut f = InferiorsFixture::new();
+    let ns = NamespaceId::from_raw(0x5403);
+    let order = f.order;
+    let (top, child, gc) = (0x700021, 0x700022, 0x700023);
+    f.send(ns, 1, create_window_request(order, top, 0, 0, 80, 80));
+    f.send(ns, 1, create_window_request_with_parent(order, child, top, 0, 0, 80, 80));
+    f.send(ns, 8, map_window_request(order, child));
+    f.send(ns, 8, map_window_request(order, top));
+    f.gc(ns, gc, child, 0x00ff_ffff, false);
+    let old_row = image_text8_request(order, child, gc, 4, 64, b"A");
+    f.send(ns, 76, old_row.clone());
+    f.send(ns, 12, configure_window_request(order, child, 1 << 3, &[40]));
+    f.fill(ns, child, gc, (0, 0, 80, 40));
+
+    let before = f.updates.len();
+    for (opcode, request) in [
+        (76, old_row),
+        (74, poly_text8_request(order, child, gc, 80, 16, b"A")),
+    ] {
+        let response = f.send(ns, opcode, request).response.unwrap();
+        assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
+        assert!(response.transactions.is_empty());
+        assert_eq!(f.updates.len(), before);
+    }
+    // The bottom row is still writable through a partially clipped background.
+    assert_eq!(f.read(ns, child, 4, 39), 0x00ff_ffff);
+    f.send(ns, 76, image_text8_request(order, child, gc, 4, 45, b" "));
+    assert_eq!(f.read(ns, child, 4, 39), 0);
+    assert_eq!(f.read(ns, child, 4, 30), 0x00ff_ffff);
+}
