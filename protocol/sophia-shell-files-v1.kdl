@@ -38,6 +38,7 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
     event "NativeClosed" kind=43
     event "CatalogActivationOutcome" kind=44
     event "IndicatorActivationOutcome" kind=45
+    event "WheelSteps" kind=59
     candidate "Negotiate" kind=256
     candidate "AllocationRequest" kind=257
     // Historical assignments. The r10 CPU export refuses Begin and End
@@ -57,6 +58,7 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
     candidate "CatalogCandidate" kind=270 max-bytes=8192
     candidate "CatalogActivate" kind=271
     candidate "IndicatorActivate" kind=272
+    candidate "IndicatorStep" kind=282
 
     // Shared image kinds require negotiated shell r9.
     // Their explicit classes override the ordinary numeric class ranges.
@@ -1189,6 +1191,38 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
         field "indicator" type="u64" offset=32
         field "action" type="u64" offset=40
         field "event_id" type="u64" offset=48
+    }
+
+    // Workspace wheel for a bar with capability bit 21. The identity through
+    // event_id is the Action body's. One event allows one IndicatorStep, before
+    // its ActionAck. The answer is an IndicatorActivationOutcome.
+    // Normative (a reader refuses otherwise):
+    //   steps is not 0. Positive means next.
+    body "WheelSteps" size=120 {
+        field "transaction" type="u64" offset=0 nonzero=#true
+        field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+        field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+        field "output_id" type="u64" offset=24 nonzero=#true
+        field "output_generation" type="u64" offset=32 nonzero=#true
+        field "candidate_generation" type="u64" offset=40 nonzero=#true
+        field "presentation_epoch" type="u64" offset=48 nonzero=#true
+        field "interaction_generation" type="u64" offset=56 nonzero=#true
+        field "allocation_id" type="u64" offset=64 nonzero=#true
+        field "allocation_generation" type="u64" offset=72 nonzero=#true
+        field "target_id" type="u64" offset=80
+        field "target_generation" type="u64" offset=88
+        field "action_id" type="u64" offset=96
+        field "event_id" type="u64" offset=104 nonzero=#true
+        field "steps" type="i16" offset=112 min=-16 max=16 nonzero=#true
+        field "reserved_a" type="u16" offset=114 value=0
+        field "reserved" type="u32" offset=116 value=0
+    }
+    body "IndicatorStep" size=40 {
+        field "transaction" type="u64" offset=0 nonzero=#true
+        field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+        field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+        field "event_id" type="u64" offset=24 nonzero=#true
+        field "snapshot_generation" type="u64" offset=32 nonzero=#true
     }
 
     // Focused-window labels for a bar with capability bit 22. row_count rows

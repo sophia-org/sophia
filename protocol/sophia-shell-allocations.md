@@ -15,7 +15,7 @@ vendored snapshots retain their historical contracts and evidence.
 | 13 | 18 (`FRAME_TRANSACTIONS`, `0x40000`) | Sophia Frame Transactions (SFT), native CPU profile | Allocated for default-off integration; codecs, owner/producer integration and qualification pending |
 | 13 | 19 (`FRAME_TERMINAL_ONLY`, `0x80000`) | Terminal-only SFT notices; requires bit 18 | Allocated explicit owner/peer opt-in; qualification pending |
 | 13 | 20 (`FRAME_LEAN`, `0x100000`) | Lean SFT commits: header-word ACK, no Submitted; requires bits 18 and 19 | Allocated explicit owner/peer opt-in; qualification pending |
-| 10 | 21 (`WORKSPACE_WHEEL`, `0x200000`) | t040 workspace wheel steps | Reserved for an explicitly enabled bar with bits 7, 8, 9 and 10 |
+| 10 | 21 (`WORKSPACE_WHEEL`, `0x200000`) | t040 workspace wheel steps | Allocated for an explicitly enabled bar with bits 7, 8, 9 and 10; default off |
 | 10 | 22 (`FOCUSED_LABEL`, `0x400000`) | t043 per-output focused label | Allocated for an explicitly enabled bar with bits 7 and 9; default off |
 
 Revision 11 / bit 16 remains owned by draw even while t341 is deferred. Its
@@ -183,17 +183,19 @@ not enable SFT by default or qualify CPU savings.
 ## Bar extensions, 2026-12-24
 
 Bits 21 and 22 are independent assignments for the revision 10 bar.
-Bit 21 stays reserved until its own contract text lands.
 Neither applies to other roles or revisions, including revision 13.
 Each requires a separate operator setting on that component. An existing
-content or input grant enables neither. The proposed read-only `offer`
-file describes what the connection may request. Only negotiation grants
+content or input grant enables neither. Only negotiation grants
 a requested capability.
 
 Shell file **object kind 8** is allocated to `FocusedLabels` under bit 22.
 The first delivery is limited to application classes. It conveys no
 window identity, title or action. Bit 21 reserves no WM identifier and
 does not authorize an arbitrary indicator action.
+
+Shell event **kind 59** is allocated to `WheelSteps` and submission
+**kind 282** to `IndicatorStep`, both under bit 21. The answer to a step
+reuses `IndicatorActivationOutcome`, kind 45.
 
 These assignments do not enable either extension. Keep the server,
 both SDKs, the schema and the fixtures in step when adding support.

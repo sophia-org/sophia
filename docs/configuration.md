@@ -974,6 +974,21 @@ the metadata broker allows. See
 [focused-window labels](sophia-shell-files.md#focused-window-labels-normative)
 for what the bar receives and when a label can be out of date.
 
+A bar can be allowed to turn wheel movement over a workspace indicator into one
+step to the next or previous workspace:
+
+```kdl
+shell-component "panel" "bar" {
+    executable "/absolute/path/to/bar-client"
+    workspace-wheel #true
+}
+```
+
+The default is `#false`. `#true` is a configuration error on another role or
+without shell `content #true` and `content-input #true`. The setting is read at
+startup. It has no effect with a window manager that offers no steps. See
+[workspace wheel](sophia-shell-files.md#workspace-wheel-normative).
+
 The optional [edge provider](sophia-shell-files.md#edge-provider-trial-t109)
 requires revision 10 and capability mask `0x8182`. It uses discrete input
 and sends CPU images through the [owned ring](sophia-owned-ring.md).
