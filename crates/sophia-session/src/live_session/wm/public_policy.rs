@@ -320,10 +320,9 @@ struct StartedPublicPolicyRuntime {
 /// the owner considers itself idle, and the owner is the party that observed
 /// the scene move.
 ///
-/// An invalid rejection deliberately does not re-arm. The scene did not move,
-/// so re-offering the cycle would spin on the same faulty proposal; ending the
-/// connection and letting the supervisor replace the client is the fail-closed
-/// answer. A disconnected client has no cycle to receive.
+/// Retrying an invalid projection could spin on the same faulty proposal.
+/// The connection stays ready for a new cause. A disconnected client has
+/// no cycle to receive.
 const fn public_policy_rearm_after_outcome(
     outcome: sophia_protocol::PolicyProjectionOutcome,
 ) -> bool {

@@ -288,7 +288,10 @@ reseeded from committed Engine state. The bundled Rust proof policy is a
 stateless pure projection of each received snapshot and therefore needs no
 private-model rebuild. In either case, no speculative policy state survives
 `RejectedStale` or `TimedOut`.
-`RejectedInvalid` and `Disconnected` remain fatal transport outcomes.
+A `RejectedInvalid` projection leaves the committed layout in force. The WM
+discards the proposed change and can serve the next independent cause on
+the same connection. Session does not replay the request. A failed
+configuration or a `Disconnected` outcome ends the connection.
 
 Owner completion evidence separates child-reap and physical-input phase maxima
 from WM transport round-trip and queue-dwell measurements. A slow policy
