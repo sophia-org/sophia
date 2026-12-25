@@ -638,6 +638,17 @@ impl CombinedNativeFixture {
         native_facts::head_render_targets(&self.heads, output)
     }
 
+    pub(crate) fn every_presented_head(
+        &self,
+        output: OutputId,
+        check: impl FnMut(
+            sophia_engine::HeadRenderTarget,
+            &sophia_engine::OutputFrameDamageSnapshot,
+        ) -> bool,
+    ) -> bool {
+        native_facts::every_presented_head(&self.heads, output, check)
+    }
+
     /// `frame_queue_ready` for a singleton output with no preview failure.
     pub(crate) fn queue_ready(&self, output: OutputId) -> bool {
         !native_facts::heads_pending_frame(&self.heads, &self.exporters, &self.deferred, output)

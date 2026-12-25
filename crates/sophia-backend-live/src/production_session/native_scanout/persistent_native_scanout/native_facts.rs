@@ -13,29 +13,55 @@ pub(crate) fn enabled_heads(heads: &Heads, output: OutputId) -> impl Iterator<It
     )
 }
 
+fn head_render_target(
+    head: &LiveProductionNativeHead,
+    output: OutputId,
+) -> Option<sophia_engine::HeadRenderTarget> {
+    reduce_live_production_head_render_target(
+        LiveProductionNativeTopologyCurrentHead::new_with_target(
+            head.head,
+            head.enabled,
+            head.group,
+            output,
+            head.selection,
+            head.target_generation,
+            head.scale,
+            head.refresh_millihz,
+            head.transform,
+            head.mapping,
+            head.vrr,
+        ),
+    )
+}
+
 pub(crate) fn head_render_targets(
     heads: &Heads,
     output: OutputId,
 ) -> Vec<sophia_engine::HeadRenderTarget> {
     enabled_heads(heads, output)
-        .filter_map(|index| {
-            reduce_live_production_head_render_target(
-                LiveProductionNativeTopologyCurrentHead::new_with_target(
-                    heads[index].head,
-                    heads[index].enabled,
-                    heads[index].group,
-                    output,
-                    heads[index].selection,
-                    heads[index].target_generation,
-                    heads[index].scale,
-                    heads[index].refresh_millihz,
-                    heads[index].transform,
-                    heads[index].mapping,
-                    heads[index].vrr,
-                ),
-            )
-        })
+        .filter_map(|index| head_render_target(&heads[index], output))
         .collect()
+}
+
+/// Whether `output` has heads and every one has retired a frame that passes
+/// `check` beside that same head's target. Visits heads in physical order,
+/// the order of `head_render_targets`.
+pub(crate) fn every_presented_head(
+    heads: &Heads,
+    output: OutputId,
+    mut check: impl FnMut(
+        sophia_engine::HeadRenderTarget,
+        &sophia_engine::OutputFrameDamageSnapshot,
+    ) -> bool,
+) -> bool {
+    let mut indices = enabled_heads(heads, output).peekable();
+    indices.peek().is_some()
+        && indices.all(|index| {
+            let head = &heads[index];
+            head_render_target(head, output)
+                .zip(head.output_frames.presented())
+                .is_some_and(|(target, frame)| check(target, frame))
+        })
 }
 
 /// Each render target with its head index, and the first head's contents
@@ -163,3 +189,6 @@ pub(crate) fn combined_capture_active<R: RenderDeviceDiscoveryBackend>(
     });
     shell_capture || queued || exporter.combined_capture_pending()
 }
+
+#[path = "../../../../tests/support/native_presented_heads.rs"]
+mod presented_heads_tests;
