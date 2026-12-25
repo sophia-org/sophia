@@ -210,9 +210,6 @@ impl XAuthorityRuntime {
         // ended the session over.
         self.raster_store
             .invalidate_unjournaled_presentation(target_window, presentation_extent);
-        // This content names no variant, whatever its buffer. Record its ticket
-        // so a later variant is not taken as held across it.
-        self.raster_store.publish(target_window, transaction.raw());
         let mut update = XDrawingUpdate::present_buffer(
             transaction,
             namespace,

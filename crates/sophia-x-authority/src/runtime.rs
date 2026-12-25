@@ -746,6 +746,9 @@ impl XAuthorityRuntime {
                 self.windows
                     .advance_generation(*window, *previous_committed_generation)?;
                 self.retire_window_frame(*window);
+                let mut updates = core::mem::take(&mut self.last_cpu_buffer_updates);
+                self.send_unheld_buffers_whole(*window, &transaction, &mut updates);
+                self.last_cpu_buffer_updates = updates;
                 response.transactions.push(transaction);
             }
             XAuthorityRequestKind::SetSelectionOwner {

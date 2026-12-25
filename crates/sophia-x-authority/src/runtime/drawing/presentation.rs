@@ -351,7 +351,7 @@ impl XAuthorityRuntime {
     fn publish_drawing(
         &mut self,
         update: XDrawingUpdate,
-        mut cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
+        cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
     ) -> XAuthorityResponsePacket {
         let transaction_id = update.transaction;
         let window = update.target_window;
@@ -393,12 +393,6 @@ impl XAuthorityRuntime {
             transaction.content = self
                 .raster_store
                 .content_set_with_canonical_damage(window, canonical, damage);
-            // A variant sent whole replaces this draw's patch to it: Session
-            // may hold no base for the patch.
-            let whole = self.raster_store.publish(window, transaction_id.raw());
-            cpu_buffer_updates
-                .retain(|update| whole.iter().all(|sent| sent.handle() != update.handle()));
-            cpu_buffer_updates.extend(whole);
             self.cpu_publications.insert(
                 window,
                 CpuPublication {
@@ -409,10 +403,39 @@ impl XAuthorityRuntime {
                 },
             );
         }
-        self.last_cpu_buffer_updates.extend(cpu_buffer_updates);
+        let mut updates = core::mem::take(&mut self.last_cpu_buffer_updates);
+        updates.extend(cpu_buffer_updates);
+        self.send_unheld_buffers_whole(window, &transaction, &mut updates);
+        self.last_cpu_buffer_updates = updates;
         let mut response = XAuthorityResponsePacket::accepted(transaction_id);
         response.transactions.push(transaction);
         response
+    }
+
+    /// Every transaction that gives a window content passes through here. A
+    /// buffer Session may not hold when it arrives goes out whole, in place
+    /// of this dispatch's patches to it.
+    pub(crate) fn send_unheld_buffers_whole(
+        &mut self,
+        window: crate::XResourceId,
+        transaction: &sophia_protocol::SurfaceTransaction,
+        updates: &mut Vec<AuthorityCpuBufferUpdate>,
+    ) {
+        let unheld = self.raster_store.publish(
+            window, transaction.transaction.raw(), &transaction.content);
+        for handle in unheld {
+            let Some(snapshot) = self.software_buffers.presentation_snapshot(window)
+                .filter(|canonical| canonical.handle == handle)
+                .or_else(|| self.raster_store.variant_snapshot(window, handle))
+            else {
+                continue;
+            };
+            let whole = AuthorityCpuBufferUpdate::Replace(snapshot.clone());
+            let at = updates.iter().position(|update| update.handle() == handle)
+                .unwrap_or(updates.len());
+            updates.retain(|update| update.handle() != handle);
+            updates.insert(at, whole);
+        }
     }
 
     /// Applies one protocol-neutral Engine raster requirement to the
@@ -481,7 +504,7 @@ impl XAuthorityRuntime {
         let satisfied =
             match self
                 .raster_store
-                .satisfy(record.id, requirements, canonical.bytes.len(), transaction.raw())
+                .satisfy(record.id, requirements, canonical.bytes.len())
             {
                 Ok(outcome) => outcome,
                 Err(_) => {
@@ -491,7 +514,7 @@ impl XAuthorityRuntime {
                     });
                 }
             };
-        let updates = match satisfied {
+        let mut updates = match satisfied {
             crate::XRasterSatisfyOutcome::Satisfied(updates) => updates,
             crate::XRasterSatisfyOutcome::Fallback(cause) => {
                 return Ok(XSurfaceRasterOutcome::SampledFallback {
@@ -547,6 +570,7 @@ impl XAuthorityRuntime {
             .windows
             .advance_generation(record.id, record.generation)
             .map_err(XAuthorityRuntimeError::from)?;
+        self.send_unheld_buffers_whole(record.id, &surface_transaction, &mut updates);
         // A density update keeps the canonical CPU image but breaks consecutive Presents.
         self.cpu_publications.insert(
             record.id,

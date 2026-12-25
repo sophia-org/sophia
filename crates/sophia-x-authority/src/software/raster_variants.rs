@@ -529,30 +529,39 @@ fn translate_gc_clip(gc: &mut XGraphicsContextValues, x: i32, y: i32) {
 struct VariantBacking {
     variant: u32,
     snapshot: AuthorityCpuBufferSnapshot,
-    /// The highest ticket this presentation published under before the
-    /// buffer existed. Those transactions name no such buffer, so Session
-    /// may drop it when one arrives.
-    omitted_through: u64,
-    /// The ticket from which Session is known to hold the buffer. Tickets
-    /// are allocated before the runtime lock, so transactions reach Session
-    /// in an order other than the one they ran in here.
-    base: u64,
 }
 
-impl VariantBacking {
+/// One buffer named by every transaction of its window since `omitted_through`.
+#[derive(Clone, Copy, Debug)]
+struct HeldBuffer {
+    /// The highest ticket the window had published under when a transaction
+    /// first named the buffer. Session may drop it at any of those.
+    omitted_through: u64,
+    /// The ticket from which Session is known to hold the buffer, if any.
+    base: Option<u64>,
+}
+
+impl HeldBuffer {
     /// Whether a transaction under `ticket` must carry the buffer whole,
     /// because a patch could reach Session with no base to apply to.
     fn owes_whole(&mut self, ticket: u64) -> bool {
-        if ticket > self.base {
+        // Equal: this same dispatch already sent it whole.
+        if self.base.is_some_and(|base| ticket >= base) {
             return false;
         }
-        self.base = if ticket > self.omitted_through {
-            ticket
-        } else {
-            u64::MAX
-        };
+        self.base = (ticket > self.omitted_through).then_some(ticket);
         true
     }
+}
+
+/// What one window has published. Tickets are allocated before the runtime
+/// lock, so transactions reach Session in an order other than the one they
+/// ran in here.
+#[derive(Debug, Default)]
+struct PublishedWindow {
+    highest: u64,
+    /// The buffers its last transaction named.
+    held: BTreeMap<u64, HeldBuffer>,
 }
 
 #[derive(Clone, Debug)]
@@ -597,10 +606,7 @@ impl SurfaceRasterState {
 pub(crate) struct XAuthorityRasterStore {
     next_handle: u64,
     surfaces: BTreeMap<XResourceId, SurfaceRasterState>,
-    /// The highest ticket each presentation has published under. Tickets are
-    /// allocated before the runtime lock, so a draw can run before a
-    /// requirement whose ticket is lower and reach Session after it.
-    published: BTreeMap<XResourceId, u64>,
+    published: BTreeMap<XResourceId, PublishedWindow>,
 }
 
 impl Default for XAuthorityRasterStore {
@@ -620,25 +626,53 @@ impl XAuthorityRasterStore {
         self.published.remove(&presentation);
     }
 
-    /// Records a transaction that names this presentation's variants, and
-    /// returns whole every variant Session may not hold when it arrives.
+    /// Records a transaction's content and returns every buffer it must carry
+    /// whole. Session keeps a buffer only while content names it, so one this
+    /// content leaves out is forgotten here and sent whole when next named.
     pub(crate) fn publish(
         &mut self,
         presentation: XResourceId,
         ticket: u64,
-    ) -> Vec<AuthorityCpuBufferUpdate> {
-        let highest = self.published.entry(presentation).or_insert(ticket);
-        *highest = (*highest).max(ticket);
-        self.surfaces
-            .get_mut(&presentation)
+        content: &SurfaceContentSet,
+    ) -> Vec<u64> {
+        let named = content
+            .variants()
+            .iter()
+            .filter_map(|variant| match variant.source {
+                sophia_protocol::BufferSource::CpuBuffer { handle } => Some(handle),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let window = self.published.entry(presentation).or_default();
+        let omitted_through = window.highest;
+        window.highest = window.highest.max(ticket);
+        window.held.retain(|handle, _| named.contains(handle));
+        named
             .into_iter()
-            .flat_map(|state| state.variants.values_mut())
-            .filter_map(|backing| {
-                backing
+            .filter(|handle| {
+                window
+                    .held
+                    .entry(*handle)
+                    .or_insert(HeldBuffer {
+                        omitted_through,
+                        base: None,
+                    })
                     .owes_whole(ticket)
-                    .then(|| AuthorityCpuBufferUpdate::Replace(backing.snapshot.clone()))
             })
             .collect()
+    }
+
+    pub(crate) fn variant_snapshot(
+        &self,
+        presentation: XResourceId,
+        handle: u64,
+    ) -> Option<&AuthorityCpuBufferSnapshot> {
+        self.surfaces
+            .get(&presentation)?
+            .variants
+            .values()
+            .map(|backing| &backing.snapshot)
+            .find(|snapshot| snapshot.handle == handle)
     }
 
     /// Invalidates semantic replay after pixels arrive through a presentation
@@ -772,7 +806,6 @@ impl XAuthorityRasterStore {
         presentation: XResourceId,
         requirements: &SurfaceRasterRequirements,
         canonical_bytes: usize,
-        ticket: u64,
     ) -> Result<XRasterSatisfyOutcome, &'static str> {
         requirements
             .validate()
@@ -810,17 +843,7 @@ impl XAuthorityRasterStore {
                 .map(|variant| variant.snapshot.bytes.len())
                 .sum::<usize>(),
         );
-        // A retained variant Session may not hold goes out whole again.
-        let mut updates = candidate
-            .variants
-            .values_mut()
-            .filter_map(|backing| {
-                backing
-                    .owes_whole(ticket)
-                    .then(|| AuthorityCpuBufferUpdate::Replace(backing.snapshot.clone()))
-            })
-            .collect::<Vec<_>>();
-        let omitted_through = self.published.get(&presentation).copied().unwrap_or(0);
+        let mut updates = Vec::new();
         // Classes iterate in `BTreeSet` order, so a multi-class requirement
         // reports the same cause on every run.
         let mut fallback_cause: Option<XRasterFallbackCause> = None;
@@ -870,21 +893,9 @@ impl XAuthorityRasterStore {
             let variant = candidate.next_variant.max(2);
             candidate.next_variant = variant.saturating_add(1).max(2);
             updates.push(AuthorityCpuBufferUpdate::Replace(snapshot.clone()));
-            candidate.variants.insert(
-                *class,
-                VariantBacking {
-                    variant,
-                    snapshot,
-                    omitted_through,
-                    // A draw that ran first under a later ticket reaches
-                    // Session after this response and names no variant.
-                    base: if ticket > omitted_through {
-                        ticket
-                    } else {
-                        u64::MAX
-                    },
-                },
-            );
+            candidate
+                .variants
+                .insert(*class, VariantBacking { variant, snapshot });
         }
         let all_satisfied = candidate.required.iter().all(|class| {
             (class.transform == SurfaceRasterTransform::Normal

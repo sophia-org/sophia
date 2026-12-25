@@ -52,11 +52,15 @@ fn line_then_variant(
             .unwrap(),
         "the 0.75 class must replay from the journal",
     );
-    let [AuthorityCpuBufferUpdate::Replace(derived)] = response.cpu_buffer_updates.as_slice()
-    else {
-        panic!("a new variant must be published whole");
+    let variants = response.transaction.content.variants();
+    let BufferSource::CpuBuffer { handle } = variants[1].source else {
+        panic!("a density variant is a CPU buffer");
     };
-    derived.handle
+    assert!(
+        whole(&response.cpu_buffer_updates, handle),
+        "a new variant must be published whole"
+    );
+    handle
 }
 
 /// Draws one line under ticket `sequence` and returns its updates.
