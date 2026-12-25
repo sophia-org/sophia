@@ -606,3 +606,96 @@ fn presents_of_a_window_given_up_are_answered_once_and_never_raw() {
     let (_, again) = layout.projected_batch(&last);
     assert!(again.is_empty(), "nothing is delivered twice");
 }
+
+#[test]
+fn nothing_a_window_given_up_drew_in_the_run_is_projected_raw() {
+    let surface = SurfaceId::new(36, 1);
+    let limit = crate::live_session::PRE_ADMISSION_SURFACE_GROUP_CAPACITY as u64;
+    let mut layout = PersistentLiveLayout::default();
+    layout.begin_authority_run();
+    // Patches with no replacement before them cannot be folded, so each is
+    // queued; none carries a Present.
+    let draws = (0..=limit)
+        .map(|index| backing_draw(surface, 1 + index, 1 + index, 9, false, index == 0))
+        .collect::<Vec<_>>();
+    for draw in &draws {
+        layout.observe_authority_batch(draw);
+    }
+    assert_eq!(layout.pressure_withdrawals.len(), 1);
+    // It keeps drawing before it learns it was withdrawn: a plain draw, then
+    // a Present, which is still owed its completion.
+    let later = backing_draw(surface, 500, 500, 9, false, false);
+    let presented = waiting_present(surface, 501);
+    layout.observe_authority_batch(&later);
+    layout.observe_authority_batch(&presented);
+    assert_eq!(layout.pressure_withdrawals.len(), 1, "given up once");
+    assert!(layout.pre_admission_groups.is_empty());
+
+    let mut answered = Vec::new();
+    for batch in draws.iter().chain([&later, &presented]) {
+        let (projected, released) = layout.projected_batch(batch);
+        assert!(projected.transactions.is_empty());
+        assert!(projected.cpu_buffer_updates.is_empty());
+        assert!(projected.present_submissions.is_empty());
+        answered.extend(released);
+    }
+    assert_eq!(answered.len(), 1);
+    assert!(answered[0].superseded);
+    assert_eq!(answered[0].transaction.raw(), 501);
+
+    // The next run starts clean: the window is an ordinary withdrawn one.
+    layout.begin_authority_run();
+    let (projected, _) = layout.projected_batch(&later);
+    assert_eq!(projected.transactions.len(), 1);
+}
+
+#[test]
+fn removing_a_window_given_up_keeps_the_completions_it_is_owed() {
+    let surface = SurfaceId::new(37, 1);
+    let mut layout = PersistentLiveLayout::default();
+    layout.begin_authority_run();
+    layout.observe_authority_batch(&backing_draw(surface, 1, 1, 7, true, true));
+    exhaust_with_presents(&mut layout, surface, 100);
+    let owed = layout.released_admission_groups.len();
+    // Every Present sent, the one that met the limit included.
+    assert_eq!(
+        owed,
+        crate::live_session::PRE_ADMISSION_SURFACE_GROUP_CAPACITY + 1
+    );
+
+    // The client destroys the window before the run is projected.
+    layout.remove_surfaces(&[surface]);
+
+    let mut removal =
+        crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(900));
+    removal.removed_surfaces.push(surface);
+    let (projected, released) = layout.projected_batch(&removal);
+    assert!(projected.transactions.is_empty());
+    assert_eq!(released.len(), owed);
+    assert!(released.iter().all(|group| group.superseded));
+}
+
+#[test]
+fn pressure_is_reported_once_per_power_of_two_with_a_running_count() {
+    let mut layout = PersistentLiveLayout::default();
+    for window in 0..5_u32 {
+        let surface = SurfaceId::new(60 + window, 1);
+        layout.observe_authority_batch(&backing_draw(
+            surface,
+            1_000 * u64::from(window) + 1,
+            1,
+            7,
+            true,
+            true,
+        ));
+        exhaust_with_presents(&mut layout, surface, 1_000 * u64::from(window) + 100);
+    }
+    assert_eq!(layout.pressure_withdrawals.len(), 5);
+    assert_eq!(
+        layout.admission_pressure_reports.occurrences(
+            crate::live_session::PRE_ADMISSION_SURFACE_GROUPS,
+            sophia_protocol::CapacitySaturationCause::DepthExhausted,
+        ),
+        5
+    );
+}

@@ -289,15 +289,19 @@ impl PersistentLiveLayout {
             .chain(self.folded_in_run.iter().copied())
             .collect::<BTreeSet<_>>();
         let mut projected = project_authority_batch_onto_layout(batch.clone(), &self.layers);
-        projected.transactions.retain(|transaction| {
-            !quarantined_transactions.contains(&transaction.transaction)
-        });
-        projected.present_submissions.retain(|submission| {
-            !quarantined_transactions.contains(&submission.transaction)
-        });
-        projected.software_present_submissions.retain(|submission| {
-            !quarantined_transactions.contains(&submission.transaction)
-        });
+        let held_back = |transaction: TransactionId, surface: SurfaceId| {
+            quarantined_transactions.contains(&transaction)
+                || self.pressure_victims_in_run.contains(&surface)
+        };
+        projected
+            .transactions
+            .retain(|transaction| !held_back(transaction.transaction, transaction.surface));
+        projected
+            .present_submissions
+            .retain(|submission| !held_back(submission.transaction, submission.surface));
+        projected
+            .software_present_submissions
+            .retain(|submission| !held_back(submission.transaction, submission.surface));
         let projected_cpu_handles = projected
             .transactions
             .iter()
