@@ -17,6 +17,9 @@ mod frame_negotiation;
 #[path = "shell_permit_replacement.rs"]
 mod permit_replacement;
 
+#[path = "shell_credited_wait.rs"]
+mod credited_wait;
+
 fn attach_files(transport: &mut ShellSessionTransport) -> Peer {
     Peer::attach(
         &mut transport.state,
