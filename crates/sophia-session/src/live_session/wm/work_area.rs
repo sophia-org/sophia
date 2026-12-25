@@ -56,6 +56,11 @@ impl LiveWmSession {
         outputs: &[sophia_engine::HeadlessOutput],
         primary: sophia_engine::HeadlessOutput,
     ) -> Result<LiveWmRequestAdmission, Box<dyn std::error::Error>> {
+        if self.work_area_refresh_refused {
+            // The owed update reads these reservations when it is retried, with
+            // the owner's bounds. The WM's own may still be the old outputs'.
+            return Ok(LiveWmRequestAdmission::Duplicate);
+        }
         let public = self.public.as_ref().ok_or("missing public WM topology")?;
         let bounds: Vec<_> = public
             .output_bounds
@@ -114,9 +119,14 @@ impl LiveWmSession {
         if output_ids != bound_ids || bound_ids.len() != full_bounds.len() {
             return Err("live WM output bounds do not cover the logical outputs".into());
         }
+        let owed = self.work_area_refused_policy.take();
+        let policy = policy.or(owed.as_ref());
         let admission =
             self.update_public_work_areas_at(layout, outputs, full_bounds, primary, policy)?;
         self.work_area_refresh_refused = admission == LiveWmRequestAdmission::RejectedCapacity;
+        if self.work_area_refresh_refused {
+            self.work_area_refused_policy = policy.cloned();
+        }
         Ok(admission)
     }
 }

@@ -412,10 +412,9 @@
                 if let Some(wm) = wm_session.as_mut()
                 {
                     let admission = wm.update_output_work_areas_for_realization(&layout, &outputs, &policy_layout)?;
-                    if admission == LiveWmRequestAdmission::RejectedCapacity {
-                        return Err("output topology relayout exceeded WM owner capacity".into());
-                    }
-                    policy_required = admission == LiveWmRequestAdmission::Admitted
+                    // A full queue keeps the update owed. Later passes retry it,
+                    // and input stays quarantined until the WM answers it.
+                    policy_required = admission != LiveWmRequestAdmission::Duplicate
                         || wm.has_current_relayout_request(&layout);
                     output_topology_policy_commit_baseline =
                         wm.topology_policy_commit_serial();

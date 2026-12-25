@@ -52,6 +52,7 @@ pub(in crate::live_session) fn matches_presented(
 
 /// One WM-facing view of a replacement. Capabilities here join opaque outputs
 /// to realized keys; they do not replace the output authority's published view.
+#[derive(Clone)]
 pub(in crate::live_session) struct OutputPolicyLayout {
     pub bounds: Vec<(OutputId, Rect)>,
     pub primary: OutputId,

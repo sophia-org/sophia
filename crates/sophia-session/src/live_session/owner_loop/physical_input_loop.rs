@@ -660,7 +660,12 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                     wm.shell_reservation_band_count(),
                 );
             }
+            let owed = wm.work_area_refresh_refused;
             wm.refresh_shell_work_areas(changed, &layout, &outputs, &output_bounds, output)?;
+            if owed {
+                // Answers so far were for the outputs before the owed update.
+                output_topology_policy_commit_baseline = wm.topology_policy_commit_serial();
+            }
         }
         service_core_config_reload!();
         service_session_controls!();

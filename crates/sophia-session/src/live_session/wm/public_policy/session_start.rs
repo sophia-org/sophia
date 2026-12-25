@@ -219,6 +219,7 @@ impl LiveWmSession {
             stale_responses: 0,
             work_area_relayout_required: false,
             work_area_refresh_refused: false,
+            work_area_refused_policy: None,
             shell_reservation_bands: Vec::new(),
             shell_indicator_publication: None,
             shortcuts: None,
