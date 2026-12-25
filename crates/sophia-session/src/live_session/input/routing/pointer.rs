@@ -261,8 +261,14 @@
                         }
                     }
                 }
+                // The native launcher owns wheel selection even over its own rows.
+                // A held click or quarantined device still belongs to content.
+                let launcher_wheel = is_axis && native_focus.is_some()
+                    && !control_plane_applied && !application_owned
+                    && content_binding.first().is_some_and(|binding| binding.authority_current);
                 if pointer_routing_enabled
                     && let Some(state) = content_captures.as_deref_mut()
+                    && (!launcher_wheel || state.holds_motion(event.seat, event.device))
                 {
                     let disposition = sophia_engine::resolve_content_pointer_stack(
                         state,

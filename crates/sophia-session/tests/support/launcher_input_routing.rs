@@ -315,3 +315,226 @@ fn native_capture_uses_real_text_composition_and_retains_modal_pointer_accountin
     assert_eq!(report.pointer_routed, 0);
     assert_eq!(report.keys_routed, 0);
 }
+
+/// The native launcher covers 0..100 on both axes. The top 20 pixels are a row.
+fn native_launcher_pointer_commands(
+    x: f64,
+    y: f64,
+    authority_current: bool,
+    inputs: &[InputEventKind],
+) -> Vec<sophia_engine::NativeLauncherCommand> {
+    use sophia_protocol::{
+        ContentAllocationId, ContentGrant, ContentLogicalRect, ContentOutputId, ContentPixelRect,
+        NativeLauncherBinding,
+    };
+    let grant = ContentGrant {
+        connection_epoch: 4,
+        content_grant_epoch: 9,
+    };
+    let output = ContentOutputId {
+        id: 1,
+        generation: 1,
+    };
+    let allocation = ContentAllocationId {
+        id: 5,
+        generation: 2,
+    };
+    let logical = ContentLogicalRect {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+    };
+    let pixel = |height| ContentPixelRect {
+        x: 0,
+        y: 0,
+        width: 100,
+        height,
+    };
+    let content = sophia_engine::PresentedContentBinding {
+        grant,
+        output,
+        candidate_generation: 11,
+        presentation_epoch: 13,
+        interaction_generation: 1,
+        transform: sophia_engine::PresentedContentTransform {
+            viewport: Rect {
+                x: 0,
+                y: 0,
+                width: 300,
+                height: 100,
+            },
+            layout_generation: 1,
+        },
+        authority_current,
+        targets: vec![sophia_engine::PresentedContentTarget {
+            continuity: sophia_engine::ContentTargetContinuity::mint(),
+            scale_generation: 1,
+            grant,
+            output,
+            candidate_generation: 11,
+            presentation_epoch: 13,
+            interaction_generation: 1,
+            allocation,
+            allocation_logical: logical,
+            allocation_pixel: pixel(100),
+            target_id: 1,
+            target_generation: 1,
+            action_id: 1,
+            bounds_px: pixel(20),
+        }],
+        popouts: vec![],
+        allocations: vec![(allocation, logical, pixel(100))],
+    };
+    let scene = sophia_backend_live::LivePresentedInputProjection {
+        policy_publication: None,
+        frame_completed: false,
+        policy_visible: false,
+        presented_keyboard: Default::default(),
+        output: OutputId::from_raw(1),
+        epoch: 13,
+        layers: vec![],
+        chrome_targets: vec![],
+        chrome_occlusion: None,
+        descriptor_targets: vec![],
+        descriptor_occlusion: None,
+        content: vec![content],
+        descriptor_projection: None,
+        tab_occlusions: vec![],
+    };
+    let outputs = [sophia_engine::HeadlessOutput {
+        id: scene.output,
+        size: Size {
+            width: 300,
+            height: 100,
+        },
+        scale: 1,
+    }];
+    let mut capture = LauncherCapture::default();
+    capture.present_native(Some(NativeLauncherBinding {
+        grant,
+        opening: 3,
+        output,
+        allocation,
+        catalog_generation: 7,
+        candidate_generation: 11,
+        presentation_epoch: 13,
+        interaction_generation: 1,
+        state_revision: 8,
+        focus_lease: 6,
+    }));
+    let mut keyboard = LauncherKeyboard::new(
+        "evdev",
+        "pc105",
+        "us",
+        "",
+        "",
+        std::ffi::OsStr::new("C.UTF-8"),
+    )
+    .unwrap();
+    let mut pointer = SessionPointerPlacement::default();
+    let centre = pointer.center_on_primary_output(outputs[0].size);
+    let events = inputs
+        .iter()
+        .enumerate()
+        .map(|(i, &kind)| InputEventPacket {
+            serial: i as u64 + 1,
+            seat: SeatId::from_raw(1),
+            device: DeviceId::from_raw(1),
+            time_msec: i as u64 + 1,
+            kind,
+            global_position: Some(Point {
+                x: x - centre.x,
+                y: y - centre.y,
+            }),
+            target_surface: None,
+            local_position: None,
+        })
+        .collect();
+    let (sender, receiver) = sync_channel(8);
+    let (mut repeat, keymap) = test_key_repeat_parts();
+    let report = route_input_events_with_launcher(
+        events,
+        &InputFocusState::new(),
+        &[],
+        &[],
+        &Default::default(),
+        &Default::default(),
+        &sender,
+        &mut FrontendKeyMapper::new(),
+        &mut repeat,
+        &keymap,
+        &mut SessionClientKeyState::default(),
+        &mut EmergencyChordState::awaiting_arm(),
+        &mut VirtualTerminalChordState::default(),
+        &mut PhysicalKeyboardCoverage::default(),
+        None,
+        &mut pointer,
+        true,
+        false,
+        false,
+        PhysicalInputRoutingMode::Full,
+        &mut 1,
+        10,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(&mut sophia_engine::ContentCaptureState::default()),
+        None,
+        Some(scene.output),
+        scene.epoch,
+        Some(std::slice::from_ref(&scene)),
+        Some(&outputs),
+        None,
+        Some((&mut capture, &mut keyboard)),
+        None,
+        &mut sophia_engine::RoutedInputCoalescer::new(),
+        true,
+        &mut None,
+        std::time::Duration::ZERO,
+        None,
+    )
+    .unwrap();
+    assert_eq!(pointer.position(), Some(Point { x, y }));
+    assert_eq!(report.chrome_events_consumed, inputs.len());
+    assert!(report.content_activations.is_empty());
+    assert_eq!(receiver.try_iter().count(), 0, "no application sees it");
+    report
+        .launcher_events
+        .into_iter()
+        .map(|event| match event.input {
+            LauncherInput::Native { command, .. } => command,
+            other => panic!("unexpected launcher input: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_wheel_selects_in_a_native_launcher_wherever_the_pointer_is() {
+    use sophia_protocol::NativeLauncherInputKind::{Next, Previous};
+    let axis = |horizontal_v120, vertical_v120| InputEventKind::PointerAxis {
+        horizontal_v120,
+        vertical_v120,
+    };
+    let command = |kind| sophia_engine::NativeLauncherCommand::Input {
+        kind,
+        text: String::new(),
+    };
+    for (x, y) in [(200.0, 50.0), (50.0, 50.0), (50.0, 10.0)] {
+        let at = |events: &[InputEventKind]| native_launcher_pointer_commands(x, y, true, events);
+        assert_eq!(at(&[axis(0, 120)]), [command(Next)], "at ({x}, {y})");
+        assert_eq!(at(&[axis(0, -60), axis(0, -60)]), [command(Previous)]);
+        assert!(at(&[axis(120, 0), axis(0, 60)]).is_empty());
+    }
+    let down = InputEventKind::PointerButton {
+        button: sophia_engine::CHROME_PRIMARY_BUTTON,
+        pressed: true,
+    };
+    assert!(native_launcher_pointer_commands(50.0, 10.0, true, &[down, axis(0, 120)]).is_empty());
+    assert!(native_launcher_pointer_commands(50.0, 10.0, false, &[axis(0, 120)]).is_empty());
+}
