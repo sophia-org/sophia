@@ -290,6 +290,7 @@ impl RoleAuthentication {
         if let Some(c) = &self.conversation {
             self.release(c.attempt, now);
         }
+        self.admitted = None;
         self.state
             .reset(self.clock(now)?)
             .map_err(|_| Errno::ESTALE)
