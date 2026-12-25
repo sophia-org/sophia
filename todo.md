@@ -94,3 +94,5 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-25 Place a resized window when its layout commits even if its new-size pixels arrived first, so a relayout of two windows cannot leave one at its old place. +candidate @development id:t413 order:413 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t413)
 
 2026-12-25 Stop the C SDK portal handoff test's scripted server dying on a closed stream in the early-descriptor case, so the full check no longer fails at random. +candidate @development id:t414 order:414 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t414)
+
+2026-12-25 Drop a role transport's admitted verdict on a version reset, as the 9P profile requires, so nothing can consult it before a fresh attach. +candidate +security @development id:t415 order:415 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t415)

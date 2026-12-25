@@ -411,3 +411,23 @@ Reproduce it first, with the child's wait status captured. Then let the
 server tolerate a closed stream in that one case and keep every other
 case strict. The fix belongs in the C SDK and reaches Sophia with a pin
 move.
+
+## t415
+
+`docs/sophia-9p-profile.md` says `Tversion` "notifies the admission owner
+to invalidate attempts and verdicts". `RoleAuthentication::reset` releases
+the current conversation and resets the authentication state, but keeps
+`admitted`, the verdict of the last committed attach. `check_admitted`
+then still returns it while the authority authorizes it.
+
+By reading, this is not reachable today: the check runs for operations
+on fids, `Tversion` frees every fid, and a new fid needs an attach, which
+qualifies a fresh verdict and replaces the kept one. No caller was found
+that consults the verdict without a fid. That was read in three files and
+is not shown by a test.
+
+The Darwin launch binding (t378) clears the verdict on reset under its
+own platform condition, so the platforms now differ. Clear it on reset
+everywhere. Keep a test in which a check after reset is refused until a
+new attach commits, and one showing the transport's pinned principal and
+custody survive the reset.
