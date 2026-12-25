@@ -10,14 +10,15 @@ tags: [investigation]
 ## Current resumption
 
 Keep untrusted client admission on hold on macOS and PureDarwin. The
-[Darwin probes](#darwin-side-channels-25-december-2026) at `df9a69701`
-observed child identity and exit on both hosts. Session launch binding,
-descriptor custody and a suitable image source remain open. The trusted
-CPU scene passed the [half-hour run](#native-half-hour-timing-25-december-2026)
-and two headless guest replays.
+[supervisor and Mach probes](#supervised-child-and-mach-views-25-december-2026)
+at `dccaffef7` matched a known child independently and distinguished a
+snapshot from a live view on both systems. The trusted CPU scene passed the
+[half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
-Before proposing a Darwin client adapter, establish how Session can
-independently verify the connector against its live launch at each offer.
+Before proposing a Darwin client adapter, test the wrapper and child
+relationship across exec and revocation. Session must bind the peer to a
+current authenticated launch. A separate experiment must establish custody
+of a Mach entry transferred between independently launched processes.
 Coordinate any shared transport work with the Linux owner. The Redox
 portion of [t378](xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378)
 requires its own evidence.
@@ -88,8 +89,9 @@ one JSON object on stdout. The last emits a JSON object per host alongside
 the scene and readback results. Match the objects by `probe_sha256`.
 Exit zero means the experiment completed. The `decision` field concerns
 untrusted clients. It stays at `hold` because this fixture cannot establish
-a Session launch binding. In the observations, 1 means the named event
-occurred and 0 means it did not. Error numbers appear in `*_errno` fields.
+a Session launch binding. Boolean observations use 1 for true and 0 for
+false. Fields ending in `_errno` hold Unix errors. Fields ending in `_kr`
+hold Mach return codes, where zero means success.
 
 ### Decisions by host
 
@@ -161,6 +163,64 @@ On Mini, `~/.local/state/sophia-mini/t378-20261225.KYCj0b/verified/` holds
 the logs, host reports, revision and scene hashes. Run
 `shasum -a 256 -c SHA256SUMS` there to verify all nine files. The manifest
 has SHA-256 `f0f347c48f4a792735f76409b57a99dec93f9cb01d681eb68f2c6db624e5203e`.
+
+## Supervised child and Mach views, 25 December 2026
+
+The headless commands above at `dccaffef7926ec36245b6312cf77e383d4e0c2c5`
+gave the same results on macOS and PureDarwin.
+
+**Independent identity check.** The supervisor used the PID returned by
+`fork` to obtain a task name for its own unreaped child. It compared
+`TASK_AUDIT_TOKEN` for that task with `LOCAL_PEERTOKEN` on the accepted
+socket and polled the child's status with `waitid` before each transfer.
+The child waited for the supervisor between transfers. Both live checks
+matched. Substituting the parent's task failed, as did repeating the
+check after observing exit and before reaping. The child-supplied token
+from the earlier experiment played no part in these decisions.
+
+This establishes a match at two observation points for a direct child.
+Session still needs the [launch owner's checks](../../factotum-launch-authentication.md#current-launch-authority-across-workers)
+for the wrapper, assignee, active registration and withdrawal of authority.
+
+**Fixed-size views.** The producer filled 921,600 bytes, the size of a
+640 × 360 BGRA frame. Each 933,888-byte Mach entry covered 57 pages.
+The producer created a read-only view, released the entry port and forked
+a reader. Only the view was inheritable among the two mappings. The
+producer then changed every image byte and released both mappings before
+signalling the reader.
+
+| Entry | Reader saw | Last 12,288 bytes | Writable map | One extra page | Reader write upgrade |
+| --- | --- | --- | --- | --- | --- |
+| `MAP_MEM_VM_COPY` | All original bytes | All zero | Refused | Refused | Refused |
+| `MAP_MEM_VM_SHARE` | All updated bytes | All zero | Refused | Refused | Refused |
+
+The copy is a candidate for snapshots and the shared view for a live
+producer ring. These are inherited mappings of synthetic data. Passing
+a Mach right, verifying an externally supplied entry, enforcing logical
+image bounds and retiring the last reference remain open. The existing
+file-based image contracts still apply.
+
+**Replay evidence.** A fresh Cargo slot passed 438 selected tests and
+both Clippy commands. The native probe and two guest runs used executable
+SHA-256 `e6c242e8dbe567ee8b09a03c63539fea4e36c85a0b0dc87d3913c9ef2fe9aa93`.
+The observations repeated per host, including the stream cleanup and
+close-on-exec limitations. Both replays matched the two RGB frames and
+guest USB input. All nine files verified in
+`~/.local/state/sophia-mini/t378-mach-20261225.bAjhJr/verified/`.
+The SHA-256 of `SHA256SUMS` is
+`91f9d791c4851765ab312f2980a9c17e61aff6396b12e94344a2bfc8622146c0`.
+
+## X11 build on Mini, 25 December 2026
+
+With Rust 1.96.1 and SDK 27.3 at the same revision,
+`cargo check --locked --offline --lib -p sophia-x-authority` stopped in
+four dependencies. `sophia-wake` uses eventfd. `sophia-sysv-shm` uses
+memfd and file seals. The portal dependency reaches `sophia-linux-peer`
+through the runtime, including descriptor and process supervision code.
+The pinned Rust 9P client requests socket creation flags unavailable on
+this target. The log is `x-authority-check.log` beside the verified
+directory. The X11 socket adapter also returns no peer credentials on
+Darwin. An AppKit-hosted X11 session remains a separate porting effort.
 
 ## Validation and remaining work
 
