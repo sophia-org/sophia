@@ -84,6 +84,10 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 
 (B) 2026-12-24 Reconcile an application minimum larger than the work area with a valid overhanging WM placement. +parallel @development id:t400 order:400 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t400)
 
-2026-12-24 Select the presented input list for the output under a synthetic pointer on a native desktop. +candidate @planning id:t401 order:401 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t401)
+(B) 2026-12-24 Select the presented input list for the output under a synthetic pointer on a native desktop. +parallel @development id:t401 order:401 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t401)
 
-2026-12-24 Define when Session must refuse bar activations across lock and unlock. +candidate @planning id:t402 order:402 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t402)
+(B) 2026-12-24 Refuse locked and stale bar activations across lock and unlock. +parallel @development id:t402 order:402 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t402)
+
+(B) 2026-12-24 Advance the input epoch when a window changes its input region. +parallel @development id:t403 order:403 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t403)
+
+2026-12-24 Publish changes to X input shapes without waiting for a client redraw. +candidate @planning id:t404 order:404 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t404)

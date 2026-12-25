@@ -455,10 +455,19 @@ and invalid output bounds distinct.
 
 ## t401
 
-Source review suggests that optional XTEST pointer routing sees the first
-output's list even when the pointer is on a second output. Reproduce this
-with a fixture before changing the path. Keep an empty-space fallback
-distinct from a hit on a surface.
+Bean reproduced two wrong hits at `187319302`. A synthetic pointer
+on the second output hit an overhanging window from the first output,
+both on an empty second output and above its own window. At
+`e3bbb70b7` all nine selection tests passed. These use a scripted
+scene. An empty hit retains the planned focus fallback, which can
+name the same window. The tests distinguish it by its local point.
+A synthetic drag keeps its initial target across the boundary.
+
+The single-output headless selection, overshoot and menu runs passed
+on Bean at `e3bbb70b7`. The two self-tests rejected seven mutations.
+The signed record is `pointer-outputs.7VqLOuhC`, manifest prefix
+`3478b854ec66`. Follow changes to the input region separately in
+[t403](#t403) and [t404](#t404).
 
 **Exit.** Demonstrate selection by position with an overhang, an empty
 neighbour and a neighbour with its own window. Check freshness after a
@@ -467,12 +476,61 @@ single-output behaviour. Track the focused-window fallback explicitly.
 
 ## t402
 
-Review the shared bar and metadata shell activation path while the
-session is locked. Keep activation policy separate from the question of
-whether the indicator object changes during lock.
+Check activation in the shared bar and metadata shell path before
+calling the WM. While the session lock covers the desktop, including
+during draining, consume the event ID and answer Stale with reason 0.
+Retrying a pending answer must never repeat admission. Keep publishing
+indicators under the existing rules. Leave grants unchanged.
+
+With ordinary content input, lock revokes outstanding actions. The
+first fresh press after unlock must work without an extra cycle.
+
+For direct activation, record the connection's open interval when
+Session accepts a submission. A lock ends that interval even if the
+whole lock and unlock fall between service passes. Open the next
+interval only when the new indicator set and its announcement commit
+together after unlock. Require both the submission's interval and the
+connection's last publication for that interval to match the latest
+lock epoch. A queued request cannot become valid by predicting the
+new generation before publication. Keep the original stamp on retry.
+
+Use checked numbering per direct connection and track the policy
+generation separately. A rotation gets a fresh number even with
+unchanged contents. On exhaustion end the connection. While a
+rotation is owed, retry journal saturation at most once per service
+pass and keep admission closed. Preserve all other errors and the
+existing stalled-reader limit.
+
+Session observes acceptance. The client’s send time is unknown.
+After rotation an unread request naming an old set is stale. An unread
+request that guessed the new number can be indistinguishable from a
+new request. A send-time guarantee would require a different protocol.
 
 **Exit.** Specify the lock boundary for every grant mode, including
 draining and queued requests. A refused activation must never enter WM
 admission or replay after unlock. Require an observable boundary for
 pending requests and account for unread socket data. Check that a fresh
 unlocked activation succeeds. No change to grants.
+
+## t403
+
+A committed input region can change where a window accepts a pointer
+without moving its rectangle. At `7b7a5d7b0` on Bean, both committed
+and presented lists changed but their epochs stayed the same. Rebinding
+an output in one pass did advance the epoch. An injector that caches by
+epoch can continue using the old region.
+
+**Exit.** Advance the affected output's epoch when the effective region
+changes. Check committed and retired frames, unchanged repaints and the
+return of an output. Keep the existing rules for revalidating captures.
+
+## t404
+
+On Bean at `7b7a5d7b0`, changing an X input shape alone produced no
+surface update. A subsequent draw carried the region. The backend
+cannot act on a change it has yet to receive.
+
+**Exit.** Publish an input-only change without waiting for another draw.
+Verify the new hit region and retained pixels for CPU and GPU windows.
+Keep a bounding shape distinct from an input shape and preserve the
+current behaviour for unchanged regions.
