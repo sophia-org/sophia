@@ -194,7 +194,7 @@
         // Every pass, whether or not physical input runs: an XTEST session
         // is often `--no-input`, and its pointer is hit-tested against this.
         if let Some(runtime) = runtime.as_ref() {
-            xtest_scene.publish(runtime.input_presentation_epoch(), runtime.input_layers());
+            xtest_scene.publish(&output_bounds, runtime.input_projections());
         }
         let input_phase_started = Instant::now();
         #[cfg(feature = "remote-login")]
