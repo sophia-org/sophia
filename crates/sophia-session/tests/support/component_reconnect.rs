@@ -58,7 +58,7 @@ mod wire;
 ))]
 #[path = "component_reconnect/combined.rs"]
 mod combined;
-use super::super::content::reconnect_fixture::prepare;
+use super::super::{LiveMetadataShell, content::reconnect_fixture::prepare};
 
 const OUTPUT: ContentOutputId = ContentOutputId {
     id: 1,
@@ -388,18 +388,7 @@ impl Harness {
         peer: &mut ShellConnection,
     ) -> ShellIndicatorSnapshot {
         self.owner
-            .with_service(key, |_, transport| {
-                let deadline = Instant::now() + Duration::from_secs(5);
-                loop {
-                    transport.service_owner_turn().unwrap();
-                    transport.poll_io().unwrap();
-                    if let Some((_, received)) = peer.poll_indicators().unwrap() {
-                        return received;
-                    }
-                    assert!(Instant::now() < deadline, "indicator object missing");
-                    std::thread::yield_now();
-                }
-            })
+            .with_service(key, |_, transport| wire::indicators(transport, peer))
             .unwrap()
     }
 
@@ -868,17 +857,14 @@ fn replacement_with_retained_predecessor(has_dock: bool) {
     assert!(h.owner.collect().quiescent());
 }
 
-#[test]
-fn legacy_disconnect_keeps_its_distinct_revocation_join_and_deferred_claim() {
-    use super::super::LiveMetadataShell;
+/// The older single shell over the same client, with its real negotiation.
+fn connect_legacy(input: bool) -> (LiveMetadataShell, ShellConnection) {
     use sophia_runtime::{ProtectionBackendKind, ProtectionDomainEvidence, ProtectionDomainRole};
-    let mut h = Harness::new();
-    let (_neighbor, _neighbor_peer, neighbor_pixels) = h.connect(1);
     let mut legacy = LiveMetadataShell::prepare(
         "/bin/false",
         Some(8),
         true,
-        true,
+        input,
         ShellGpuMode::Denied,
         None,
         None,
@@ -910,14 +896,14 @@ fn legacy_disconnect_keeps_its_distinct_revocation_join_and_deferred_claim() {
     )
     .unwrap();
     let socket = legacy.transport.socket_path().to_owned();
-    let worker = std::thread::spawn(move || wire::client(socket, 0));
+    let worker = std::thread::spawn(move || wire::client(socket, 0, input));
     let welcome = legacy
         .transport
         .accept_files_with_content_policy(
             9,
             Duration::from_secs(3),
             ShellContentAdmissionPolicy::Granted {
-                discrete_input: true,
+                discrete_input: input,
             },
         )
         .unwrap();
@@ -930,9 +916,17 @@ fn legacy_disconnect_keeps_its_distinct_revocation_join_and_deferred_claim() {
         assert!(Instant::now() < deadline, "legacy file handshake missing");
         std::thread::yield_now();
     }
-    let (mut peer, limits) = worker.join().unwrap();
+    let (peer, limits) = worker.join().unwrap();
     assert_eq!(peer.welcome(), welcome);
     assert_eq!(Some(&limits), legacy.transport.content_limits());
+    (legacy, peer)
+}
+
+#[test]
+fn legacy_disconnect_keeps_its_distinct_revocation_join_and_deferred_claim() {
+    let mut h = Harness::new();
+    let (_neighbor, _neighbor_peer, neighbor_pixels) = h.connect(1);
+    let (mut legacy, mut peer) = connect_legacy(true);
     wire::allocate(&mut legacy.transport.connection(), &mut peer);
     let retained = wire::upload(&mut legacy, &mut peer);
     for generation in [1, 2] {

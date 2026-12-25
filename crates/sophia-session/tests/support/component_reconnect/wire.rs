@@ -87,6 +87,22 @@ pub(super) fn flush(
     }
 }
 
+pub(super) fn indicators(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+) -> ShellIndicatorSnapshot {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        transport.service_owner_turn().unwrap();
+        transport.poll_io().unwrap();
+        if let Some((_, received)) = peer.poll_indicators().unwrap() {
+            return received;
+        }
+        assert!(Instant::now() < deadline, "indicator object missing");
+        std::thread::yield_now();
+    }
+}
+
 pub(super) fn activation_outcome(
     transport: &mut ShellTransportConnection<'_>,
     peer: &mut ShellConnection,
@@ -130,8 +146,12 @@ pub(super) fn send(
 }
 
 /// Shell r10 with owned CPU images over an afid-authenticated attach.
-pub(super) fn client(socket: std::path::PathBuf, slot: usize) -> (ShellConnection, ContentLimits) {
-    client_revision(socket, slot, 10, 0, true)
+pub(super) fn client(
+    socket: std::path::PathBuf,
+    slot: usize,
+    input: bool,
+) -> (ShellConnection, ContentLimits) {
+    client_revision(socket, slot, 10, 0, input)
 }
 
 /// `extra` capabilities are required beside the role's own. A peer without

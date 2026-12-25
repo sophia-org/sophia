@@ -217,13 +217,10 @@ fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
     }
 }
 
-/// A bar without content input activates directly, so no issued action is there
-/// for the lock to revoke. The component pass and WM admission are Session's
-/// own; the lock's cover pixels and the WM process are not run.
-#[test]
-fn locked_session_refuses_a_direct_bar_activation() {
-    use ShellIndicatorActivationStatus::{Accepted, Stale};
-    let (_root, mut wm) = LiveWmSession::supplied();
+/// A WM owner whose committed publication offers one action. Bind the root
+/// first: it must be released last.
+fn wm_with_indicator() -> (impl Sized, LiveWmSession) {
+    let (root, mut wm) = LiveWmSession::supplied();
     let public = wm.public.as_mut().unwrap();
     public.selected_capabilities |= SOPHIA_WM_CAPABILITY_OUTPUT_ACTIONS;
     let request = public.reducer.issue_request(vec![output().id]).unwrap();
@@ -249,7 +246,28 @@ fn locked_session_refuses_a_direct_bar_activation() {
         }),
         PolicyProjectionOutcome::Committed
     );
+    (root, wm)
+}
 
+fn direct_activation(shown: &ShellIndicatorSnapshot, event_id: u64) -> ShellIndicatorActivation {
+    let indicator = &shown.indicators[0];
+    ShellIndicatorActivation {
+        connection_epoch: shown.connection_epoch,
+        snapshot_generation: shown.generation,
+        output: indicator.output,
+        indicator: indicator.indicator,
+        action: indicator.action,
+        event_id,
+    }
+}
+
+/// A bar without content input activates directly, so no issued action is there
+/// for the lock to revoke. The component pass and WM admission are Session's
+/// own; the lock's cover pixels and the WM process are not run.
+#[test]
+fn locked_session_refuses_a_direct_bar_activation() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    let (_root, wm) = wm_with_indicator();
     let mut h = Harness::inventory(1, None);
     h.owner.policy = ShellContentAdmissionPolicy::Granted {
         discrete_input: false,
@@ -267,14 +285,7 @@ fn locked_session_refuses_a_direct_bar_activation() {
             h.owner.revoke_pending_actions().unwrap();
         }
         let tx = TransactionId::from_raw(80 + event_id);
-        let activation = ShellIndicatorActivation {
-            connection_epoch: shown.connection_epoch,
-            snapshot_generation: shown.generation,
-            output: shown.indicators[0].output,
-            indicator: shown.indicators[0].indicator,
-            action: shown.indicators[0].action,
-            event_id,
-        };
+        let activation = direct_activation(&shown, event_id);
         let admission = peer
             .enqueue_indicator_activation_tracked(tx, &activation)
             .unwrap();
@@ -300,6 +311,57 @@ fn locked_session_refuses_a_direct_bar_activation() {
             .owner
             .with_service(key, |_, t| wire::activation_outcome(t, &mut peer))
             .unwrap();
+        assert_eq!(
+            (reply, outcome.event_id, outcome.status),
+            (tx, event_id, expected)
+        );
+    }
+}
+
+/// The older single shell on the same direct path. Its owner-loop block is
+/// inline, so this repeats that block's publication and activation calls. The
+/// only lock fact that reaches this shell today is the revocation at lock start.
+#[test]
+fn locked_session_refuses_a_direct_activation_from_the_older_shell() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    let (_root, mut wm) = wm_with_indicator();
+    let (mut shell, mut peer) = connect_legacy(false);
+    let publication = wm.indicator_publication();
+    let active = wm.active_output();
+    shell
+        .service_indicators(publication.as_ref(), active)
+        .unwrap();
+    let shown = wire::indicators(&mut shell.transport.connection(), &mut peer);
+
+    let mut lock = SessionLockState::new();
+    for (event_id, locked, expected) in [(1, false, Accepted), (2, true, Stale)] {
+        if locked {
+            lock.lock().unwrap();
+            shell.revoke_pending_actions();
+        }
+        assert_eq!(lock.holds_input(), locked);
+        let tx = TransactionId::from_raw(80 + event_id);
+        let admission = peer
+            .enqueue_indicator_activation_tracked(tx, &direct_activation(&shown, event_id))
+            .unwrap();
+        wire::flush(&mut shell.transport.connection(), &mut peer, admission);
+        shell
+            .service_indicators(publication.as_ref(), active)
+            .unwrap();
+        assert!(
+            shell
+                .service_indicator_activation(|action, output| {
+                    wm.enqueue_indicator_action(action, output)
+                })
+                .unwrap()
+        );
+        assert_eq!(
+            wm.public.as_mut().unwrap().queue.drain(..).count(),
+            usize::from(expected == Accepted),
+            "WM causes queued with locked={locked}"
+        );
+        let (reply, outcome) =
+            wire::activation_outcome(&mut shell.transport.connection(), &mut peer);
         assert_eq!(
             (reply, outcome.event_id, outcome.status),
             (tx, event_id, expected)
