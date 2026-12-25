@@ -142,16 +142,29 @@ def command(stream, name, **args):
             return
 
 
-def compare(stream, reference):
+def frame_matches(stream, reference):
     # The guest console owns the pixels outside the scene.
     command(stream, "screendump", filename="screen.ppm")
     magic, size, maximum, data = Path("screen.ppm").read_bytes().split(b"\n", 3)
     width, height = map(int, size.split())
-    if (magic, maximum) != (b"P6", b"255") or width < 640 or height < 360:
+    if ((magic, maximum) != (b"P6", b"255") or width < 640 or height < 360
+            or len(data) != width * height * 3):
         raise ValueError("unexpected virtual head")
     pixels = b"".join(data[y*width*3:y*width*3+1920] for y in range(360))
-    if any(pixels[channel::3] != reference[2-channel::4] for channel in range(3)):
-        raise ValueError("QEMU pixels differ from the native scene")
+    return all(pixels[channel::3] == reference[2-channel::4] for channel in range(3))
+
+
+def compare(stream, reference):
+    # The serial marker can precede the virtual head's next refresh. Keep
+    # the guest on this frame until the exact image arrives or time expires.
+    deadline = time.monotonic() + 1
+    attempts = 1
+    while not frame_matches(stream, reference):
+        if time.monotonic() >= deadline:
+            raise ValueError("QEMU pixels differ from the native scene")
+        attempts += 1
+        time.sleep(.05)
+    print(f"Exact frame match after {attempts} readback(s)")
 
 
 def exercise(vm, reference):
