@@ -82,10 +82,6 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-24 Wait for the earliest key repeat deadline when repeat alone caps the owner wait at 1 ms. +candidate +input @development id:t391 order:391 [details](docs/notes/investigations/4cv3tvhj-which-other-input-paths-carry-the-per-event-and-blocking-commit-faults.md#t391)
 2026-12-24 Check when a mirrored output may report shell content presented or removed while one head still shows the previous frame. +candidate @planning id:t392 order:392 [details](docs/notes/plans/queue-17-compositor-graphics-and-effects.md#t392)
 
-(B) 2026-12-24 Select the presented input list for the output under a synthetic pointer on a native desktop. +parallel @development id:t401 order:401 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t401)
-
 (B) 2026-12-24 Refuse locked and stale bar activations across lock and unlock. +parallel @development id:t402 order:402 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t402)
-
-(B) 2026-12-24 Advance the input epoch when a window changes its input region. +parallel @development id:t403 order:403 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t403)
 
 2026-12-24 Publish changes to X input shapes without waiting for a client redraw. +candidate @planning id:t404 order:404 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t404)

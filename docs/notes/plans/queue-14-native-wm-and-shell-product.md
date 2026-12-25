@@ -487,6 +487,15 @@ neighbour and a neighbour with its own window. Check freshness after a
 flip on either output. Preserve the existing grant, budgets, wire and
 single-output behaviour. Track the focused-window fallback explicitly.
 
+**Closed 2026-12-24.** The full workspace check passed at
+`0e98b7b83`, including both pointer suites. The signed record is
+`input-projection-gate.VGXx0zST`, manifest prefix `327cc368b046`.
+On the same tree Bean passed 11 backend cases, 11 routing cases and
+the single-output client checks with their controls. See
+`joined-output-checks.HQw0yoSj`, manifest prefix `e1317f22c304`.
+Only the simulated scenes cover two outputs. A point outside every
+output keeps the focus fallback. XTEST remains opt-in.
+
 ## t402
 
 Check activation in the shared bar and metadata shell path before
@@ -525,6 +534,16 @@ admission or replay after unlock. Require an observable boundary for
 pending requests and account for unread socket data. Check that a fresh
 unlocked activation succeeds. No change to grants.
 
+**Development, 2026-12-24.** At `8dcc5847c` both direct paths
+queued one WM cause under lock. This checks Session admission without
+running a WM process. The signed Bean record is
+`bar-lock.mRQBGR6q`, manifest prefix `7425337271f4`.
+The first guard on the separate branch (`882f32e9d`) passed 174 tests
+with two ignored. Removing the lock decision and the spent-ID check
+restored both failures. See `bar-guard.1m7t4uH3`, manifest
+prefix `57bc85ab9c5d`. Requests taken after unlock need their own
+checks before integration.
+
 ## t403
 
 A committed input region can change where a window accepts a pointer
@@ -537,11 +556,24 @@ epoch can continue using the old region.
 changes. Check committed and retired frames, unchanged repaints and the
 return of an output. Keep the existing rules for revalidating captures.
 
+**Closed 2026-12-24.** At `cbb7debcb` both changed-region
+cases and the output replacement case passed on Bean. Repainting the
+same region preserved its epoch. See `shape-epoch.SYS1VjmV`,
+manifest prefix `8b24340579cc`. The full [t401](#t401) integration
+check also passed. A new region must reach the backend for this
+invalidation to take effect.
+
 ## t404
 
-On Bean at `7b7a5d7b0`, changing an X input shape alone produced no
-surface update. A subsequent draw carried the region. The backend
-cannot act on a change it has yet to receive.
+At `7b7a5d7b0` the dispatch test in the [t403](#t403) Bean run
+received no response to an input shape change. A subsequent draw
+carried the region. Test the region observed by Session independently
+of the mechanism used to publish it. A shape change does not imply a
+new drawing operation.
+
+Bound the retained region consistently with the drawing path. A
+deferred draw must never restore an older shape. Check reuse of a
+window ID and withdrawal of the surface.
 
 **Exit.** Publish an input-only change without waiting for another draw.
 Verify the new hit region and retained pixels for CPU and GPU windows.
