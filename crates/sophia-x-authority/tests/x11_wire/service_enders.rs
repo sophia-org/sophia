@@ -1,5 +1,5 @@
 // Further ways one client ends the service for every client. These fail until
-// they are fixed (t425).
+// they are fixed (t425, t428).
 
 #[cfg(unix)]
 mod service_enders {
@@ -75,6 +75,37 @@ mod service_enders {
             Err(format!("bystander served: {bystander_served}, service: {service:?}"))
         };
         (acted, fence_queries, outcome)
+    }
+
+    /// The first connection, counted from one, that was not given a setup.
+    fn first_refused(path: &Path, last: usize) -> Option<(usize, String)> {
+        // The bystander was the first.
+        (2..=last).find_map(|number| {
+            let attempt = || {
+                let mut client = UnixStream::connect(path)?;
+                client.set_read_timeout(Some(Duration::from_secs(5)))?;
+                client.write_all(&setup_request(ORDER, 11, 0, b"", b""))?;
+                let mut status = [0u8; 8];
+                client.read_exact(&mut status)?;
+                Ok::<_, std::io::Error>(status[0])
+            };
+            match attempt() {
+                Ok(1) => None,
+                other => Some((number, format!("{other:?}"))),
+            }
+        })
+    }
+
+    #[test]
+    fn a_long_session_keeps_admitting_clients() {
+        let (refused, _, _) = beside_a_bystander("ranges-admit", |path| first_refused(path, 2100));
+        assert_eq!(refused, None);
+    }
+
+    #[test]
+    fn running_out_of_client_ranges_costs_no_connected_client() {
+        let (_, _, outcome) = beside_a_bystander("ranges-end", |path| first_refused(path, 2100));
+        assert_eq!(outcome, Ok(()));
     }
 
     /// Presents a pixmap that waits on `fence`, as a client using DRI3 does.
