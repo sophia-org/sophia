@@ -17,6 +17,7 @@ struct Peer {
     info: Vec<u8>,
     status: Vec<u8>,
     short_write: bool,
+    refusal: Option<Errno>,
 }
 impl Export for Peer {
     type Node = u8;
@@ -78,12 +79,25 @@ impl Export for Peer {
         Ok(ReadOutcome::Ready(bytes[start..end].to_vec()))
     }
     fn write(&mut self, _: &u8, _: &mut (), _: u64, bytes: &[u8]) -> Result<u32, Errno> {
-        Ok(bytes.len() as u32 - u32::from(self.short_write))
+        match self.refusal {
+            Some(errno) => Err(errno),
+            None => Ok(bytes.len() as u32 - u32::from(self.short_write)),
+        }
     }
     fn release(&mut self, _: u8, _: Option<()>) {}
 }
 
 fn with_peer(info: &[u8], status: &[u8], short_write: bool, check: impl FnOnce(&std::path::Path)) {
+    let peer = Peer {
+        info: info.to_vec(),
+        status: status.to_vec(),
+        short_write,
+        refusal: None,
+    };
+    serve(peer, check);
+}
+
+fn serve(peer: Peer, check: impl FnOnce(&std::path::Path)) {
     let path = std::env::temp_dir().join(format!(
         "admin-refusal-{}-{}",
         std::process::id(),
@@ -92,11 +106,6 @@ fn with_peer(info: &[u8], status: &[u8], short_write: bool, check: impl FnOnce(&
     let listener = UnixListener::bind(&path).unwrap();
     let stopped = Arc::new(AtomicBool::new(false));
     let worker_stop = stopped.clone();
-    let peer = Peer {
-        info: info.to_vec(),
-        status: status.to_vec(),
-        short_write,
-    };
     let worker = std::thread::spawn(move || {
         let mut server = Server::new(peer, Limits::default()).unwrap();
         server.listen(listener).unwrap();
@@ -160,6 +169,36 @@ fn partial_write_reply_is_not_a_terminal_command_result() {
             assert!(client.invocation_pending());
         },
     );
+}
+
+#[test]
+fn a_refused_write_is_certain_and_keeps_the_wire_numbers_meaning() {
+    use std::io::ErrorKind;
+    for (number, kind) in [
+        (11, ErrorKind::WouldBlock),
+        (16, ErrorKind::ResourceBusy),
+        (116, ErrorKind::StaleNetworkFileHandle),
+    ] {
+        let peer = Peer {
+            info: b"v1 info 1 2 7 10000 2000 60000\n".to_vec(),
+            status: Vec::new(),
+            short_write: false,
+            refusal: Some(Errno(number)),
+        };
+        serve(peer, |path| {
+            let mut client = AdminClient::connect(path).unwrap();
+            let error = client
+                .invoke(ControlCommand {
+                    owner: ControlOwner::Policy,
+                    name: "focus next".into(),
+                })
+                .unwrap_err();
+            assert_eq!(error.kind(), kind);
+            assert_eq!(error.raw_os_error(), None);
+            assert!(!client.invocation_pending());
+            assert!(client.commands().is_err());
+        });
+    }
 }
 
 #[test]

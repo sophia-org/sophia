@@ -28,6 +28,7 @@ extern crate self as sophia_9p;
 pub mod connection;
 pub mod export;
 pub mod journal;
+mod refusal;
 pub mod unix;
 pub mod wire;
 
@@ -41,3 +42,4 @@ pub use export::{
 pub use records::{
     Errno, Fid, Limits, LimitsError, OpenAccess, OpenFlags, Qid, QidKind, Reply, Request, Tag,
 };
+pub use refusal::refusal_error;

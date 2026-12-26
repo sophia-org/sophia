@@ -2,7 +2,7 @@
 //! creates socketpairs; there is no listener or peer-selected admission record.
 use crate::files::*;
 use sophia_9p::{
-    Errno, Limits,
+    Errno, Limits, refusal_error,
     unix::{Server, Wake},
 };
 use sophia_protocol::{NamespaceId, portal_files::PortalFileLimits};
@@ -119,8 +119,7 @@ impl SessionPortalFileService {
             .ok()
             .and_then(std::num::NonZeroU64::new)
             .ok_or_else(|| std::io::Error::other("portal authority registrations exhausted"))?;
-        let export = PortalFileExport::new(authority, limits)
-            .map_err(|e| std::io::Error::from_raw_os_error(e.0 as i32))?;
+        let export = PortalFileExport::new(authority, limits).map_err(refusal_error)?;
         let mut server = Server::new(export, Limits::default())?;
         let wake = server.wake();
         tests::capture_probe!(probe);

@@ -1,6 +1,6 @@
 //! One adopted namespace-client transport, using the shared authentication owner.
 use super::*;
-use sophia_9p::{Limits, unix::Server};
+use sophia_9p::{Limits, refusal_error, unix::Server};
 use sophia_runtime::authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory};
 #[cfg(all(
     feature = "portal-transport",
@@ -110,7 +110,7 @@ impl PortalClientConnection {
         epoch: u64,
         mut factory: Box<dyn FileAuthenticationFactory>,
     ) -> io::Result<Self> {
-        let files = PortalClientFiles::new(namespace, objects, epoch).map_err(refused)?;
+        let files = PortalClientFiles::new(namespace, objects, epoch).map_err(refusal_error)?;
         let limits = Limits::new(64 * 1024, 512, 8, 16, 128 * 1024, 1)
             .map_err(|_| io::Error::other("invalid portal client limits"))?;
         let mut server = Server::new(AuthenticatedFiles::pending(files), limits)?;
@@ -119,14 +119,14 @@ impl PortalClientConnection {
             .export_mut()
             .files_mut()
             .bind_connection(connection)
-            .map_err(refused)?;
+            .map_err(refusal_error)?;
         let authentication = factory
             .create(connection, Instant::now(), server.wake())
-            .map_err(refused)?;
+            .map_err(refusal_error)?;
         server
             .export_mut()
             .install(authentication)
-            .map_err(refused)?;
+            .map_err(refusal_error)?;
         Ok(Self {
             server,
             factory,
@@ -212,8 +212,4 @@ impl Drop for PortalClientConnection {
     fn drop(&mut self) {
         self.close();
     }
-}
-
-fn refused(error: Errno) -> io::Error {
-    io::Error::from_raw_os_error(error.0 as i32)
 }
