@@ -727,6 +727,66 @@ Order of work:
 3. Reuse freed ranges. Exhaustion with every range truly in use must
    refuse the newcomer and leave the service running.
 
+### Proved on 2026-12-26
+
+- Connection 2048 is refused, and before the fix the refusal ended the
+  service. On branch `x11-service-enders-fix` only the newcomer is
+  refused, with an X setup failure.
+- An XC-MISC range is of no use to its client. New resources are checked
+  against the setup range alone, so a window made from the granted range
+  gets BadIDChoice.
+- One connected client that repeats `GetXIDRange` uses up every range.
+  Every newcomer is then refused.
+
+### Design: reuse the range that has been free longest
+
+Decided on 2026-12-26: a freed range is given out again only when no
+unused one is left, the one free longest first. An ordinary session
+behaves as before, and old ids have the most time to go out of use.
+
+A range is free when both hold:
+
+1. Its connection has finished its whole departure without an error:
+   resources, routes and subscriptions are gone. If a step failed, the
+   range stays taken.
+2. It is not kept by `SetCloseDownMode`. `KillClient` makes a kept range
+   free, after its destroys have been sent.
+
+XC-MISC has two possible rules, and the choice is open:
+
+- **Unused ids from the client's own range (proposed).** This is what
+  XC-MISC is for. No client then holds a second range, so none needs
+  recording, and one client cannot use up the ranges. It also cures the
+  BadIDChoice above.
+- Extra ranges recorded against their client and freed with it. The id
+  check must then accept them, each release must cover all of them, and
+  the count needs a limit per client.
+
+Surface generations belong to the range. A `SurfaceId` is the window's
+id and a generation that today starts at 1 for each connection. Session
+remembers every retired `SurfaceId` and ignores routes for it, so a
+reused range would give windows that never appear. A freed range keeps
+one number, the highest generation any of its surfaces reached. The next
+client's surfaces start above it. A range whose number is at its limit
+is not reused.
+
+Other state is named by raw id and can outlive its client: event and
+Present selections other clients made on its windows, their save sets,
+and pixmap memory a Present in flight still holds. Each must be gone
+before the range is free, or be shown not to reach the new owner.
+
+Tests, each shown to fail first:
+
+1. Connection 2048 succeeds after an earlier client left.
+2. A kept range is not reused. After `KillClient` it is.
+3. With every range in use, only the newcomer is refused.
+4. A new window in a reused range, with the same id as an old one, is
+   live in Session.
+5. An old selection, save set entry or Present on that id does not
+   reach the new window or pixmap.
+6. A client that repeats `GetXIDRange` does not stop newcomers, and a
+   window made from the ids it was given is accepted.
+
 ## t433
 
 The Rust SDK test
