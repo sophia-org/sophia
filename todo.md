@@ -88,7 +88,6 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 
 2026-12-25 Accept each card's report while an output rollback covers several cards, and settle on the last, so a two-card rollback no longer ends the session. +candidate @development id:t411 order:411 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t411)
 
-2026-12-25 Stop advertising and accepting the private SOPHIA-PRESENT request in live sessions; keep it for tests and proof commands. +candidate +security @development id:t412 order:412 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t412)
 
 2026-12-25 Place a resized window when its layout commits even if its new-size pixels arrived first, so a relayout of two windows cannot leave one at its old place. +candidate @development id:t413 order:413 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t413)
 
@@ -104,6 +103,5 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 
 2026-12-26 Run the X Test Suite against the X authority and record a baseline against a real X server, so protocol faults are found by the suite and not by clients dying. +candidate @development id:t420 order:420 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t420)
 
-2026-12-26 Unmap a window's children bottom to top in UnmapSubwindows, as the X server does, and correct the tests and notes that state the opposite order. +candidate @development id:t421 order:421 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t421)
 2026-12-26 Make the start-failure acceptance test wait for the worker's join to be published, so it stops failing when it reads the state between handle taken and joined. +candidate @development id:t422 order:422 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t422)
 2026-12-26 Find why the clipboard INCR refusal test sometimes receives no bytes for eight seconds, and fix the test or the product accordingly. +candidate @development id:t423 order:423 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t423)

@@ -374,6 +374,19 @@ No client outside Sophia's own tests and proof commands was found
 sending the request. Stop advertising and accepting it in live sessions.
 Keep it available to the tests and proof commands that use it.
 
+Result: done in `cbaf50d08`, merged in `254c482c2`. A server offers and
+accepts the request only when its configuration asks for it, and live
+sessions do not ask. The new wire test
+`only_a_server_that_asks_for_the_private_present_request_offers_or_accepts_it`
+covers both ways, and the core conformance profile, which no longer
+expects the extension, passed 164 of 164. `9795ddf90` stops
+`x-authority-present-pixmap-smoke` from waiting forever for an event the
+server no longer sends. The full check passed on `cbaf50d08` (10579
+passed, 0 failed, 290 ignored).
+
+`live-session-composition-smoke` no longer hangs, but still exits 1 with
+`AuthorityBatchNotCommitted`. That fault is older than this change.
+
 ## t413
 
 A guest run that unplugged an output left one of two windows at its old
@@ -556,6 +569,12 @@ Xvfb (t420): of 19 differing cases this is the one Sophia fault.
 
 Reverse the order, correct the tests, comments and notes in the same
 patch, and confirm against Xvfb.
+
+Result: fixed in `8f0556730`, merged in `5bdabb728`. The corrected socket
+test and wire case fail on the old code and pass with the fix, and the
+wire case passes on Xvfb 21.1.26 in both byte orders. The full check
+passed on `8f0556730` (10581 passed, 0 failed, 290 ignored) and on the
+merged tree `5bdabb728`, on bean-void.
 
 ## t422
 
