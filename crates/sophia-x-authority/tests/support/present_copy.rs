@@ -853,3 +853,55 @@ fn the_worker_keeps_what_the_present_leaves_and_lets_go_of_the_rest() {
         }
     }
 }
+
+/// Nothing drawn is nothing to mask, not a failure.
+#[test]
+fn a_shaped_window_accepts_a_draw_that_shows_nothing() {
+    let mut world = World::new(1);
+    let child = crate::XResourceId::new(0x500010, 1);
+    world.window(child, 2);
+    world.runtime.set_window_parent(NS, child, WINDOW).unwrap();
+    put(&mut world, WINDOW, WHOLE);
+    let _ = shape(&mut world, WINDOW, vec![part(0, 0, 900, 900)]);
+    put(&mut world, WINDOW, WHOLE);
+    let shown = world.shown().clone();
+    // The child is not mapped, so none of this is seen.
+    put(&mut world, child, part(0, 0, 50, 50));
+    let id = world.ready(Some(Vec::new()));
+    world.execute(id, None);
+    assert!(Arc::ptr_eq(&shown.bytes, &world.shown().bytes), "copied to change nothing");
+}
+
+/// As a page that draws many small things beside a video does.
+#[test]
+fn small_draws_all_over_the_window_cost_no_frame() {
+    let mut world = World::new(1);
+    let first = world.ready(None);
+    world.execute(first, None);
+    let mut seed = 437u64;
+    let mut below = |limit: i32| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 33) % limit as u64) as i32
+    };
+    for draws in [48, 64, 1000] {
+        let id = world.ready(None);
+        world.start(id);
+        for _ in 0..draws {
+            put(&mut world, WINDOW, part(below(SIZE.width), below(SIZE.height), 1, 1));
+        }
+        let carried = world.runtime.software_buffers.changed_meanwhile();
+        assert!(carried <= draws * 6_000, "{draws} draws are {carried} bytes");
+        let XPresentCopyStep::Execute(images @ Some(_)) = world.next_answer(id) else {
+            panic!("{draws} draws cost a try");
+        };
+        world.execute(id, images);
+        assert!(*world.shown().bytes == world.seen, "{draws} draws");
+    }
+    // Tiles at the edge count for what is inside the window.
+    let id = world.ready(None);
+    let _held = world.runtime.hold_present_copy_for_test(id);
+    world.runtime.software_buffers.images_for_present(PIXMAP, WINDOW);
+    put(&mut world, WINDOW, WHOLE);
+    let carried = world.runtime.software_buffers.changed_meanwhile();
+    assert_eq!(carried, 1100 * (1920 * 4 + 32));
+}

@@ -27,6 +27,16 @@ pub(super) struct Band<'a> {
 pub(super) fn for_each_band(
     size: Size,
     areas: &[Rect],
+    visit: impl FnMut(Band<'_>) -> Option<()>,
+) -> Option<()> {
+    for_each_band_outside(size, areas, &[], visit)
+}
+
+/// The same, leaving out the pixels that `covers` cover.
+fn for_each_band_outside(
+    size: Size,
+    areas: &[Rect],
+    covers: &[Rect],
     mut visit: impl FnMut(Band<'_>) -> Option<()>,
 ) -> Option<()> {
     let bounds = Rect {
@@ -35,31 +45,36 @@ pub(super) fn for_each_band(
         width: size.width,
         height: size.height,
     };
-    // Where areas begin and end: row, column, and how many more cover the
-    // columns from there on.
-    let mut edges = Vec::with_capacity(areas.len().saturating_mul(4));
-    for area in areas
+    // Where areas and covers begin and end: row, column, and how many more of
+    // each there are over the columns from there on.
+    let mut edges = Vec::with_capacity((areas.len() + covers.len()).saturating_mul(4));
+    let kinds = areas
         .iter()
-        .filter_map(|area| intersect_rects(*area, bounds))
+        .map(|area| (area, [1, 0]))
+        .chain(covers.iter().map(|cover| (cover, [0, 1])));
+    for (area, more) in
+        kinds.filter_map(|(area, more)| Some((intersect_rects(*area, bounds)?, more)))
     {
+        let less = more.map(|count: i32| -count);
         let [left, top, right, bottom] =
             [area.x, area.y, area.x + area.width, area.y + area.height].map(|edge| edge as usize);
         edges.extend([
-            (top, left, 1),
-            (top, right, -1),
-            (bottom, left, -1),
-            (bottom, right, 1),
+            (top, left, more),
+            (top, right, less),
+            (bottom, left, less),
+            (bottom, right, more),
         ]);
     }
     edges.sort_unstable();
-    let mut columns: Vec<(usize, i32)> = Vec::new();
+    let mut columns: Vec<(usize, [i32; 2])> = Vec::new();
+    let add = |a: [i32; 2], b: [i32; 2]| [a[0] + b[0], a[1] + b[1]];
     let mut spans = Vec::new();
     for (index, &(row, column, change)) in edges.iter().enumerate() {
         match columns.binary_search_by_key(&column, |entry| entry.0) {
-            Ok(at) if columns[at].1 + change == 0 => {
+            Ok(at) if add(columns[at].1, change) == [0, 0] => {
                 columns.remove(at);
             }
-            Ok(at) => columns[at].1 += change,
+            Ok(at) => columns[at].1 = add(columns[at].1, change),
             Err(at) => columns.insert(at, (column, change)),
         }
         let Some(&(next, ..)) = edges.get(index + 1) else {
@@ -69,14 +84,17 @@ pub(super) fn for_each_band(
             continue;
         }
         spans.clear();
-        let (mut covering, mut start) = (0, 0);
+        let (mut counts, mut start) = ([0, 0], None);
         for &(column, change) in &columns {
-            if covering == 0 {
-                start = column;
-            }
-            covering += change;
-            if covering == 0 {
-                spans.push(start..column);
+            counts = add(counts, change);
+            let inside = counts[0] > 0 && counts[1] == 0;
+            match start {
+                None if inside => start = Some(column),
+                Some(from) if !inside => {
+                    spans.push(from..column);
+                    start = None;
+                }
+                _ => {}
             }
         }
         if !spans.is_empty() {
@@ -95,6 +113,18 @@ pub(super) fn copy_areas(
     source: &AuthorityCpuBufferSnapshot,
     destination: &mut AuthorityCpuBufferSnapshot,
     areas: &[Rect],
+    origin: (i32, i32),
+) -> Option<Vec<Rect>> {
+    copy_areas_outside(source, destination, areas, &[], origin)
+}
+
+/// The same, leaving the pixels of the destination that `covers` cover. The
+/// answer does not leave them out.
+pub(super) fn copy_areas_outside(
+    source: &AuthorityCpuBufferSnapshot,
+    destination: &mut AuthorityCpuBufferSnapshot,
+    areas: &[Rect],
+    covers: &[Rect],
     origin: (i32, i32),
 ) -> Option<Vec<Rect>> {
     let extent = |x, y, size: Size| Rect {
@@ -121,6 +151,7 @@ pub(super) fn copy_areas(
     let in_source = |at: usize, origin: i32| (at as i64 - i64::from(origin)) as usize;
     let size = destination.size;
     let whole = (source.size, source.stride, origin) == (size, destination.stride, (0, 0))
+        && covers.is_empty()
         && areas.contains(&extent(0, 0, size));
     if whole && Arc::get_mut(&mut destination.bytes).is_none() {
         // Nothing of the old image to keep, so it is not copied first.
@@ -128,7 +159,7 @@ pub(super) fn copy_areas(
         return Some(areas);
     }
     let target = bytes_mut(destination);
-    for_each_band(size, &areas, |band| {
+    for_each_band_outside(size, &areas, covers, |band| {
         for row in band.rows {
             let from = in_source(row, origin.1) * source_stride;
             for span in band.spans {
@@ -197,6 +228,15 @@ pub(super) fn mask_to_shape(
 ) -> Option<()> {
     /// The alpha of a damaged pixel until it is known to be inside.
     const UNDECIDED: u8 = 1;
+    // Only the shape near the damage, and no part of it more than once.
+    let mut near = coalesce_damage(damage.to_vec(), AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS);
+    let Some(around) = union_rects(&near) else {
+        // Not even a look: a shared image would be copied for it.
+        return Some(());
+    };
+    if coverage_area(&near) > coverage_area(&[around]) {
+        near = vec![around];
+    }
     let size = buffer.size;
     let stride = usize::try_from(buffer.stride).ok()?;
     let bytes = bytes_mut(buffer);
@@ -215,12 +255,6 @@ pub(super) fn mask_to_shape(
         })
     };
     each_pixel(damage, |pixel| pixel[3] = UNDECIDED)?;
-    // Only the shape near the damage, and no part of it more than once.
-    let mut near = coalesce_damage(damage.to_vec(), AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS);
-    let around = union_rects(&near)?;
-    if coverage_area(&near) > coverage_area(&[around]) {
-        near = vec![around];
-    }
     for near in near {
         let inside = shape
             .iter()
