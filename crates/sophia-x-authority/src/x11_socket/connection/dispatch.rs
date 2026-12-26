@@ -1295,7 +1295,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     pending_request_fds.extend(ancillary_fds);
                     const MAX_PENDING_REQUEST_FDS: usize = sophia_protocol::DMA_BUF_MAX_PLANES * 16;
                     if pending_request_fds.len() > MAX_PENDING_REQUEST_FDS {
-                        return Err(X11SetupSocketError::new(
+                        return Err(X11SetupSocketError::client_failure(
                             "X11 request stream carried too many pending file descriptors",
                         ));
                     }
@@ -1304,7 +1304,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         received_fds.extend(pending_request_fds.drain(..take));
                     }
                     if required_fd_count != received_fds.len() {
-                        return Err(X11SetupSocketError::new(format!(
+                        return Err(X11SetupSocketError::client_failure(format!(
                             "X11 request opcode {major_opcode} required {} file descriptors but received {}",
                             required_fd_count,
                             received_fds.len()
@@ -2946,22 +2946,20 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             changed_surfaces.remove(surface);
                         }
                     }
+                    // A window kept after its owner left has no route. A draw
+                    // on it is still legal and names no owner (t425).
                     let surface_routes = if let Some(routing) = protocol_routing.as_ref() {
                         changed_surfaces
                             .into_iter()
-                            .map(|surface| {
+                            .filter_map(|surface| {
                                 routing
                                     .surface_route_observation(surface)
                                     .map_err(|error| {
                                         X11SetupSocketError::new(format!(
                                             "failed to resolve X11 surface owner route: {error}"
                                         ))
-                                    })?
-                                    .ok_or_else(|| {
-                                        X11SetupSocketError::new(format!(
-                                            "accepted X11 surface has no frontend owner route: {surface:?}"
-                                        ))
                                     })
+                                    .transpose()
                             })
                             .collect::<Result<Vec<_>, _>>()?
                     } else {

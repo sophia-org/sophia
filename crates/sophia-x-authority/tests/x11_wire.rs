@@ -109,6 +109,7 @@ include!("x11_wire/color_allocations.rs");
 include!("x11_wire/server_controls.rs");
 include!("x11_wire/hierarchy_requests.rs");
 include!("x11_wire/client_lifetime.rs");
+include!("x11_wire/client_ends_service.rs");
 include!("x11_wire/input_maps.rs");
 include!("x11_wire/reparent_notify.rs");
 include!("x11_wire/colormap_notify.rs");

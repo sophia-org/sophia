@@ -199,7 +199,7 @@ pub fn read_x11_core_request(
         return Ok(None);
     }
     if received.flags.contains(rustix::net::ReturnFlags::CTRUNC) {
-        return Err(X11SetupSocketError::new(
+        return Err(X11SetupSocketError::client_failure(
             "X11 request carried too many ancillary file descriptors",
         ));
     }
@@ -210,7 +210,7 @@ pub fn read_x11_core_request(
         }
     }
     if fds.len() > sophia_protocol::DMA_BUF_MAX_PLANES {
-        return Err(X11SetupSocketError::new(
+        return Err(X11SetupSocketError::client_failure(
             "X11 request carried too many file descriptors",
         ));
     }
