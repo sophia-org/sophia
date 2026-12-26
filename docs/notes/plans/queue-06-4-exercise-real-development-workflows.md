@@ -131,3 +131,26 @@ failures preventing those tasks or safe recovery. Unrecoverable sessions, lost
 input, application-blocking failures, visible corruption, undrained work, and
 unbounded resource growth are blockers. Longer sessions are useful evidence,
 not mandatory hour/day counters that restart after every fix.
+
+## t429
+
+The guest matrix uses two outputs because Crunch has two monitors, and a
+rehearsal should match the machine it rehearses. Two outputs hide
+several faults:
+
+- Next output and previous output are the same move.
+- No output has two neighbours, so no pointer crossing, bar edge or
+  placement lies between two others.
+- Losing an output always leaves exactly one, so nothing chooses which
+  survivor takes the windows.
+
+Add one short session to the niltempus native driver, beside the matrix
+and not in place of it. It runs in a guest with three outputs:
+
+1. Focus each output going forward, then going back, and check the order.
+2. Move a window from the left output to the right through the middle.
+3. Cross the pointer over both inner edges.
+4. Remove the middle output and check where its windows go.
+
+The four layouts stay on two outputs. This session can have no hardware
+confirmation on Crunch, so its evidence is guest evidence only.
