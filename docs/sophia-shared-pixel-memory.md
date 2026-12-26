@@ -727,7 +727,7 @@ of the shipping record, under the new magic. The application uses its own
 
 ### Shell files
 
-**PROPOSED** with shell revision 14. The rule is the one that revision 10
+This belongs to shell revision 14. The rule is the one that revision 10
 has today:
 
 - The shell's `pixel-ring-v1` is write only. It takes the control records.
@@ -1615,15 +1615,14 @@ like any other [old source](#old-sources). This cost was accepted on 2026-12-26.
   required guarantee needs a new version. A build or package version is never
   compared.
 - A shell client must request the revision and the capability bit of this
-  contract. Neither implies the other. **PROPOSED:** shell revision 14 and
-  shell capability bit 23. The
-  [allocation ledger](../protocol/sophia-shell-allocations.md) gives revision 11
-  to draw, 12 to W2 and 13 to frame transactions, and shell bits 15 to 22 are
-  assigned. Neither number is allocated until that ledger says so.
-- **PROPOSED:** revision 14 names capability bits 21 (workspace wheel) and 22
-  (focused label) again, with their meaning, records and conditions unchanged.
-  Today the ledger limits both to revision 10. Bits 18 to 20 stay limited to
-  revision 13, so a revision 14 connection has no frame transactions.
+  contract. Neither implies the other. They are shell revision 14 and shell
+  capability bit 23, reserved on 2026-12-26 in the
+  [allocation ledger](../protocol/sophia-shell-allocations.md). Nothing offers
+  them yet.
+- Revision 14 may also carry capability bits 21 (workspace wheel) and 22
+  (focused label), with their meaning, records and conditions unchanged. Bits
+  18 to 20 stay limited to revision 13, so a revision 14 connection has no
+  frame transactions.
 - An application opens the version it speaks. A version that Session does not
   serve is a file that does not exist, and answers `ENOENT`.
 - One connection uses one ring contract. A connection granted source kind 8 is
@@ -1899,7 +1898,7 @@ counts cover applications.
 | 7 | The handle carrier without `SOCK_SEQPACKET` (t378) | macOS, PureDarwin, Redox |
 | 8 | Page discard on FreeBSD, OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | Those hosts |
 | 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin | Those hosts |
-| 10 | Record sizes, magics, reasons and causes: the draft byte contract and its corpus exist and two codecs agree; freeze them. Shell revision 14, bit 23, and bits 21 and 22 on revision 14: entered in the allocation ledger | Both SDKs |
+| 10 | Record sizes, magics, reasons and causes: the draft byte contract and its corpus exist and two codecs agree; freeze them | Both SDKs |
 | 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | Qualifying Linux. Calling any charge a total bound |
 | 17 | On Linux a client can keep Session's copy faulting with collapses that fail. Find a mechanism that prevents it, or bound the delay and say who bears it. Also the storage tests with swap in use, not run | Qualifying Linux |
 

@@ -15,8 +15,9 @@ vendored snapshots retain their historical contracts and evidence.
 | 13 | 18 (`FRAME_TRANSACTIONS`, `0x40000`) | Sophia Frame Transactions (SFT), native CPU profile | Allocated for default-off integration; codecs, owner/producer integration and qualification pending |
 | 13 | 19 (`FRAME_TERMINAL_ONLY`, `0x80000`) | Terminal-only SFT notices; requires bit 18 | Allocated explicit owner/peer opt-in; qualification pending |
 | 13 | 20 (`FRAME_LEAN`, `0x100000`) | Lean SFT commits: header-word ACK, no Submitted; requires bits 18 and 19 | Allocated explicit owner/peer opt-in; qualification pending |
-| 10 | 21 (`WORKSPACE_WHEEL`, `0x200000`) | t040 workspace wheel steps | Allocated for an explicitly enabled bar with bits 7, 8, 9 and 10; default off |
-| 10 | 22 (`FOCUSED_LABEL`, `0x400000`) | t043 per-output focused label | Allocated for an explicitly enabled bar with bits 7 and 9; default off |
+| 10, 14 | 21 (`WORKSPACE_WHEEL`, `0x200000`) | t040 workspace wheel steps | Allocated for an explicitly enabled bar with bits 7, 8, 9 and 10; default off |
+| 10, 14 | 22 (`FOCUSED_LABEL`, `0x400000`) | t043 per-output focused label | Allocated for an explicitly enabled bar with bits 7 and 9; default off |
+| 14 | 23 (`0x800000`; its constant is named with the codec) | [Shared pixel memory contract](../docs/sophia-shared-pixel-memory.md), version 1 | Reserved, 2026-12-26. Not enabled: no codec, SDK or host offers it, and its byte contract is a draft |
 
 Revision 11 / bit 16 remains owned by draw even while t341 is deferred. Its
 DrawSettled event kind 54 also remains assigned to draw. Deferral does not make
@@ -67,6 +68,7 @@ These are explicit target rows for integration, not a `>=` rule:
 | 11 | Image revision 10, source kind 4, existing D4 layouts | t341 draw-v1 and DrawSettled 54 | Not available |
 | 12 | Image revision 10, source kind 4, existing D4 layouts | Same t341 draw vocabulary; optional explicit grant | Candidate flag/trailer above |
 | 13 | Image revision 10, source kind 4, existing D4 layouts | Existing r11 assignment; optional explicit grant | Existing r12 assignment; optional explicit grant, separate from SFT's own predecessor field |
+| 14 | No mapping. Its pixel ring is that of the shared pixel memory contract, source kind 8, when bit 23 is granted | No mapping established | No mapping established |
 | Unallocated later revision | No mapping established | No mapping established | No mapping established |
 
 No bit 15 means no owned-ring source, including on a draw-only connection.
@@ -182,8 +184,9 @@ not enable SFT by default or qualify CPU savings.
 
 ## Bar extensions, 2026-12-24
 
-Bits 21 and 22 are independent assignments for the revision 10 bar.
-Neither applies to other roles or revisions, including revision 13.
+Bits 21 and 22 are independent assignments for the bar at revision 10, and
+since 2026-12-26 at [revision 14](#shared-pixel-memory-2026-12-26).
+Neither applies to other roles or to any other revision, including 13.
 Each requires a separate operator setting on that component. An existing
 content or input grant enables neither. Only negotiation grants
 a requested capability.
@@ -202,3 +205,23 @@ both SDKs, the schema and the fixtures in step when adding support.
 The existing `ObjectPublished` schema lists 1 through 4. The pinned
 codecs also accept descriptor kinds 5 through 7. Cover that discrepancy
 when adding kind 8, including refusal of unsupported roles and grants.
+
+## Shared pixel memory, 2026-12-26
+
+niltempus approved these reservations on 2026-12-26. Nothing is switched on.
+
+Shell revision 14 and shell capability bit 23 are reserved for the [shared
+pixel memory contract](../docs/sophia-shared-pixel-memory.md). Bit 23 selects
+exactly revision 14. Neither implies the other: a client asks for both, and
+only negotiation grants the bit. Its records, file and source kind are in the
+[draft byte contract](sophia-shared-pixel-memory-v1.kdl), which is not frozen.
+
+Bits 21 and 22 may also be used at revision 14, for the bar only, with the same
+meaning, records and conditions as at revision 10. Bits 18, 19 and 20 stay
+limited to revision 13, so revision 14 has no frame transactions. Bits 15, 16
+and 17 have no assignment at revision 14.
+
+A server that does not offer revision 14 refuses a client that requires it. A
+required bit 23 at another revision is refused, and so is a required bit at
+revision 14 that this ledger does not assign there. An unsolicited grant of bit
+23 is invalid.

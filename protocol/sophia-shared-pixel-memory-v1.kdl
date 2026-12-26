@@ -1,8 +1,8 @@
 // DRAFT. Shared pixel memory byte contract, version 1 (t444). Sizes, magics and
 // codes are not frozen, nothing negotiates them, no SDK pin carries them and no
 // host is qualified to offer a pixel ring.
-// PROPOSED, not allocated: shell revision 14 and shell capability bit 23.
-// protocol/sophia-shell-allocations.md assigns such numbers; this file does not.
+// Shell revision 14 and shell capability bit 23 are reserved for this contract in
+// protocol/sophia-shell-allocations.md, which assigns such numbers. Not enabled.
 //
 // Meaning, order of checks and lifecycle: docs/sophia-shared-pixel-memory.md.
 // Golden bytes: protocol/golden/sophia-shared-pixel-memory-v1.tsv, with the
@@ -30,7 +30,7 @@ protocol "sophia_shared_pixel_memory_v1" status="draft" version=1 byte-order="li
         carrier "shell" channel="image" rights=1
     }
     // The shell's events are part of its one journal and share its sequence,
-    // acknowledgement and custody. PROPOSED with shell revision 14: this magic
+    // acknowledgement and custody. With shell revision 14 this magic
     // is looked at before the ordinary shell header, and only on a connection
     // with capability bit 23. An application's sequence belongs to its file.
     family "event" framing="ring" magic="PXE1" roles="application shell" {
