@@ -92,43 +92,24 @@ impl XAuthorityRuntime {
                         XAuthorityRuntimeError::InvalidResource,
                     );
                 };
+                let read = |rows: std::ops::Range<usize>, columns: std::ops::Range<usize>| {
+                    let start = usize::try_from(binding.offset)
+                        .ok()?
+                        .checked_add(rows.start.checked_mul(stride)?)?;
+                    binding
+                        .mapping
+                        .copy_rows(start, stride, columns.start * 4, columns.len() * 4, rows.len())
+                        .ok()
+                };
                 if self
                     .software_buffers
-                    .ensure_image_backing(pixmap, binding.size)
+                    .update_image_backing(pixmap, binding.size, &source_damage, read)
                     .is_none()
                 {
                     return XAuthorityResponsePacket::rejected(
                         transaction,
                         XAuthorityRuntimeError::InvalidResource,
                     );
-                }
-                for rect in &source_damage {
-                    let packed = usize::try_from(binding.offset).ok().and_then(|offset| {
-                        let row_offset = usize::try_from(rect.x).ok()?.checked_mul(4)?;
-                        let row_bytes = usize::try_from(rect.width).ok()?.checked_mul(4)?;
-                        let rows = usize::try_from(rect.height).ok()?;
-                        let source_y = usize::try_from(rect.y).ok()?.checked_mul(stride)?;
-                        binding
-                            .mapping
-                            .copy_rows(
-                                offset.checked_add(source_y)?,
-                                stride,
-                                row_offset,
-                                row_bytes,
-                                rows,
-                            )
-                            .ok()
-                    });
-                    if packed.as_ref().is_none_or(|bytes| {
-                        self.software_buffers
-                            .put_image_backing(pixmap, binding.size, *rect, bytes)
-                            .is_none()
-                    }) {
-                        return XAuthorityResponsePacket::rejected(
-                            transaction,
-                            XAuthorityRuntimeError::InvalidResource,
-                        );
-                    }
                 }
             }
             let shape = match self.effective_shape(target_window, crate::X_SHAPE_KIND_BOUNDING) {

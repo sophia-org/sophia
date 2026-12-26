@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use sophia_protocol::{Rect, Size};
 
+use super::areas::{copy_areas, for_each_band};
 use super::raster_ops::copy_buffer_region;
 use super::render_ops::mask_rect_to_shape;
 use super::{
@@ -129,46 +130,30 @@ impl XSoftwareBufferStore {
         }
         let source = self.buffers.get(&source)?;
         let presentation_buffer = self.presentations.get_mut(&presentation)?;
-        let mut presentation_damage = Vec::with_capacity(damage.len());
-        for rect in damage {
-            let rect = match stacking.source_clip {
-                Some(clip) => {
-                    let Some(visible) = intersect_rects(
-                        translate_rect(*rect, source_offset_x, source_offset_y),
-                        clip,
-                    ) else {
-                        continue;
-                    };
-                    translate_rect(visible, -source_offset_x, -source_offset_y)
-                }
-                None => *rect,
+        let areas = damage
+            .iter()
+            .filter_map(|rect| {
+                let placed = translate_rect(*rect, source_offset_x, source_offset_y);
+                stacking
+                    .source_clip
+                    .map_or(Some(placed), |clip| intersect_rects(placed, clip))
+            })
+            .collect::<Vec<_>>();
+        let presentation_damage = copy_areas(
+            source,
+            presentation_buffer,
+            &areas,
+            (source_offset_x, source_offset_y),
+        )?;
+        for layer in &stacking.above {
+            let Some(buffer) = self.buffers.get(&layer.window) else {
+                continue;
             };
-            if let Some(rect) = copy_buffer_region(
-                source,
-                presentation_buffer,
-                rect,
-                source_offset_x,
-                source_offset_y,
-            ) {
-                presentation_damage.push(rect);
-            }
-        }
-        for rect in &presentation_damage {
-            for layer in &stacking.above {
-                let Some(part) = intersect_rects(*rect, layer.clip) else {
-                    continue;
-                };
-                let Some(buffer) = self.buffers.get(&layer.window) else {
-                    continue;
-                };
-                copy_buffer_region(
-                    buffer,
-                    presentation_buffer,
-                    translate_rect(part, -layer.x, -layer.y),
-                    layer.x,
-                    layer.y,
-                );
-            }
+            let covered = presentation_damage
+                .iter()
+                .filter_map(|rect| intersect_rects(*rect, layer.clip))
+                .collect::<Vec<_>>();
+            copy_areas(buffer, presentation_buffer, &covered, (layer.x, layer.y))?;
         }
         Self::finish_presentation(presentation_buffer, presentation_damage, replace, shape)
     }
@@ -218,9 +203,18 @@ impl XSoftwareBufferStore {
             // Only the damaged rectangles are masked. Everything outside them
             // was masked when it was drawn, and re-masking the whole buffer
             // every frame would cost the window's area per damage event.
-            for rect in &presentation_damage {
-                mask_rect_to_shape(presentation_buffer, *rect, shape);
-            }
+            for_each_band(presentation_buffer.size, &presentation_damage, |band| {
+                for span in band.spans {
+                    let covered = Rect {
+                        x: i32::try_from(span.start).ok()?,
+                        y: i32::try_from(band.rows.start).ok()?,
+                        width: i32::try_from(span.len()).ok()?,
+                        height: i32::try_from(band.rows.len()).ok()?,
+                    };
+                    mask_rect_to_shape(presentation_buffer, covered, shape);
+                }
+                Some(())
+            })?;
         }
         let replace = replace || format_changed;
         presentation_buffer.generation = presentation_buffer.generation.checked_add(1)?;
@@ -240,30 +234,25 @@ impl XSoftwareBufferStore {
                 presentation_buffer.clone(),
             ));
         }
-        let presentation_damage = if presentation_damage.len() > AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS
-        {
-            let coalesced =
-                coalesce_damage(presentation_damage, AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS);
-            // Past a point a merged cover stops being cheaper than the buffer.
-            // Half the area is where it has lost the argument: the batch still
-            // carries per-rectangle headers and the receiver still walks them,
-            // for a saving that is no longer most of the frame.
-            //
-            // Only a coalesced list is measured. A short damage list is sent as
-            // it stands whatever it covers, which is the behaviour every
-            // existing caller and regression already depends on.
-            let buffer_area = usize::try_from(presentation_buffer.size.width)
-                .ok()?
-                .saturating_mul(usize::try_from(presentation_buffer.size.height).ok()?);
-            if coverage_area(&coalesced).saturating_mul(2) >= buffer_area {
-                return Some(AuthorityCpuBufferUpdate::Replace(
-                    presentation_buffer.clone(),
-                ));
-            }
-            coalesced
-        } else {
-            presentation_damage
-        };
+        let coalesced = presentation_damage.len() > AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS;
+        let presentation_damage =
+            coalesce_damage(presentation_damage, AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS);
+        // Past a point a merged cover stops being cheaper than the buffer.
+        // Half the area is where it has lost the argument: the batch still
+        // carries per-rectangle headers and the receiver still walks them,
+        // for a saving that is no longer most of the frame.
+        //
+        // A short damage list is sent as it stands, unless it overlaps itself
+        // so much that its patches hold more than the buffer does.
+        let buffer_area = usize::try_from(presentation_buffer.size.width)
+            .ok()?
+            .saturating_mul(usize::try_from(presentation_buffer.size.height).ok()?);
+        let covered = coverage_area(&presentation_damage);
+        if covered > buffer_area || (coalesced && covered.saturating_mul(2) >= buffer_area) {
+            return Some(AuthorityCpuBufferUpdate::Replace(
+                presentation_buffer.clone(),
+            ));
+        }
         let patches = presentation_damage
             .into_iter()
             .map(|rect| packed_patch_region(presentation_buffer, rect))

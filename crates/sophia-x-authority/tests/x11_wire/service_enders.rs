@@ -1,5 +1,5 @@
 // What one client does must not end the service for the others
-// (t425, t428, t434, t436).
+// (t425, t428, t434, t436), nor keep them waiting (t437).
 
 #[cfg(unix)]
 mod service_enders {
@@ -326,5 +326,43 @@ mod service_enders {
         });
         assert_eq!(outcome, Ok(()));
         assert_eq!(refusals.map(|refusal| refusal.is_some()), [false, true]);
+    }
+
+    /// Another client's longest wait while one Present of a 1080p image from
+    /// the client's own file runs, its update area `areas` full images.
+    fn longest_wait(path: &Path, areas: usize) -> Duration {
+        let (mut client, base) = connected(path, ORDER);
+        let (mut other, _) = connected(path, ORDER);
+        let [window, segment, pixmap, region] = [1, 2, 3, 4].map(|n| base + n);
+        client.write_all(&create_window_request(ORDER, window, 0, 0, 1920, 1080)).unwrap();
+        send_with(&client, &mit_shm_attach_fd_request(ORDER, segment, false), &memory_file(MemfdFlags::empty(), 1920 * 1080 * 4));
+        let mut create = mit_shm_create_pixmap_request(ORDER, pixmap, window, segment, 0);
+        create[12..14].copy_from_slice(&1920u16.to_le_bytes());
+        create[14..16].copy_from_slice(&1080u16.to_le_bytes());
+        client.write_all(&create).unwrap();
+        let whole = Rect { x: 0, y: 0, width: 1920, height: 1080 };
+        client.write_all(&xfixes_create_region_request(ORDER, region, &vec![whole; areas])).unwrap();
+        let mut present = present_pixmap_request(ORDER, XResourceId::new(window.into(), 1), XResourceId::new(pixmap.into(), 1), 1);
+        present[20..24].copy_from_slice(&region.to_le_bytes());
+        assert_eq!(refusal(&mut client), None);
+        client.write_all(&present).unwrap();
+        let began = std::time::Instant::now();
+        let mut longest = Duration::ZERO;
+        while began.elapsed() < Duration::from_millis(500) {
+            let asked = std::time::Instant::now();
+            assert!(served(ORDER, &mut other));
+            longest = longest.max(asked.elapsed());
+        }
+        assert_eq!(refusal(&mut client), None, "the Present itself is legal");
+        longest
+    }
+
+    /// It used to wait for 2,048 copies of the image (t437).
+    #[test]
+    fn a_present_that_names_the_same_area_again_and_again_keeps_nobody_waiting() {
+        let ((once, often), _, outcome) =
+            beside_a_bystander("areas", |path| (longest_wait(path, 1), longest_wait(path, 2048)));
+        assert_eq!(outcome, Ok(()));
+        assert!(often < once * 4 + Duration::from_millis(150), "one area {once:?}, 2,048 areas {often:?}");
     }
 }
