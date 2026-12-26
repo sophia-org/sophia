@@ -1,4 +1,5 @@
 //! One read-only node, available only through the authenticated root.
+use crate::storage;
 use sophia_9p::{
     Access, AttachContext, Attachment, ConnectionId, Entry, Epoch, Errno, Export, NodeKind,
     ReadOutcome, WalkName, records::OpenFlags,
@@ -14,6 +15,7 @@ pub(super) struct Status {
     pub pending: bool,
     pub frame_wait: bool,
     pub approved_frames: Option<usize>,
+    acknowledged: usize,
     pub release: bool,
     pub resets: usize,
     pub initial_resets: usize,
@@ -107,12 +109,34 @@ impl Export for Status {
             }
             return Ok(ReadOutcome::Ready(Vec::new()));
         }
-        // Withhold the reply until Session consumes this exact snapshot.
-        if self.approved_frames == Some(self.reads) {
-            self.frame_wait = true;
-            return Ok(ReadOutcome::Pending);
-        }
-        let data = CONTENT.get(offset as usize..).unwrap_or_default();
+        // Each tag releases one exact offer. Only a completed batch
+        // advances the attach/reset script. The status-only mode is unchanged.
+        let data = if let Some(approved) = self.approved_frames {
+            let step = self
+                .acknowledged
+                .checked_sub(self.reads * storage::BATCH)
+                .ok_or(Errno::EIO)?;
+            if step >= storage::BATCH {
+                return Err(Errno::EIO);
+            }
+            if offset != storage::offset(self.reads, step) || (count as usize) < CONTENT.len() {
+                return Err(Errno::EINVAL);
+            }
+            if approved == self.acknowledged {
+                self.frame_wait = true;
+                return Ok(ReadOutcome::Pending);
+            }
+            if approved != self.acknowledged + 1 {
+                return Err(Errno::EIO);
+            }
+            self.acknowledged += 1;
+            if step + 1 != storage::BATCH {
+                return Ok(ReadOutcome::Ready(CONTENT.to_vec()));
+            }
+            CONTENT
+        } else {
+            CONTENT.get(offset as usize..).unwrap_or_default()
+        };
         if self.reads == 0 {
             self.initial_resets = self.resets;
         }

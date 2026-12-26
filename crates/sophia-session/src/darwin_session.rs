@@ -23,3 +23,7 @@ fn main() -> std::io::Result<()> {
 fn main() -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
+
+#[cfg(target_os = "macos")]
+#[path = "darwin_headless/snapshot.rs"]
+mod storage;

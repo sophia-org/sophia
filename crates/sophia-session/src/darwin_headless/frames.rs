@@ -1,10 +1,11 @@
 //! Trusted, private witness. Only accepted private bytes reach the adapter.
 //! The 9P status read is a barrier. No memory rights travel on the wire.
 use super::*;
+use crate::storage::{self, BATCH};
 use sha2::{Digest, Sha256};
 use sophia_9p::ConnectionId;
 use sophia_engine::CompositorRgb8;
-use sophia_linux_peer::{FRAME_BYTES, publish_snapshot};
+use sophia_linux_peer::FRAME_BYTES;
 use sophia_protocol::{Rect, Size};
 use sophia_renderer_live::{
     LiveCpuCompositionElementRef as Element, compose_live_cpu_display_list_frame as compose,
@@ -30,7 +31,8 @@ fn render(sequence: i32) -> io::Result<Arc<Vec<u8>>> {
     let left = match sequence {
         1 => 42,
         3 => 184,
-        _ => 110,
+        2 | 4 => 110,
+        n => 54 + n * 7,
     };
     let elements = [
         solid(0, 0, 640, 360, 22, 43, 59),
@@ -47,13 +49,27 @@ fn render(sequence: i32) -> io::Result<Arc<Vec<u8>>> {
     Ok(pixels)
 }
 
-pub(super) fn publish(sequence: i32) -> io::Result<()> {
-    publish_snapshot(sequence, &render(sequence)?)
+fn scene(phase: usize, step: usize) -> i32 {
+    if step + 1 == BATCH {
+        2 * phase as i32 + 1
+    } else {
+        5 + (phase * BATCH + step) as i32
+    }
+}
+
+pub(super) fn publish(writer: &mut storage::Writer, phase: usize, step: usize) -> io::Result<()> {
+    writer.publish(step, &render(scene(phase, step))?)
+}
+
+pub(super) fn queue(writer: storage::Writer, phase: usize) -> io::Result<()> {
+    writer.queue(&render(2 * phase as i32 + 2)?)
 }
 
 #[derive(Default)]
 pub(super) struct Frames {
-    images: Vec<Vec<u8>>,
+    reader: storage::Reader,
+    images: Vec<storage::Frame>,
+    accepted: usize,
     discarded: usize,
 }
 
@@ -66,34 +82,43 @@ impl Frames {
         export: &mut Export,
         id: ConnectionId,
     ) -> io::Result<()> {
-        let index = self.images.len();
+        let phase = self.images.len();
+        let step = self
+            .accepted
+            .checked_sub(phase * BATCH)
+            .ok_or(io::ErrorKind::InvalidData)?;
         require(
-            index < 2 && export.files().reads == index && self.discarded == index,
+            phase < 2
+                && step < BATCH
+                && export.files().reads == phase
+                && export.files().approved_frames == Some(self.accepted),
             "out-of-order frame",
         )?;
-        let sequence = if index == 0 { 1 } else { 3 };
-        if index == 1 {
-            // A previous sequence from this same, still-live peer is not fresh.
-            require(
-                matches!(child.receive_frame(sequence), Err(e) if e.kind() == io::ErrorKind::InvalidData),
-                "accepted repeated frame sequence",
-            )?;
-            self.discarded += 1;
-        }
-        let offer = child.receive_frame(sequence)?;
         let admitted = export
             .check_side_channel(id, Instant::now())
             .map_err(error)?;
-        let mut pixels = vec![0; FRAME_BYTES];
-        offer.copy_into(&mut pixels)?;
+        let pixels = self.reader.capture(child, phase, step)?;
+        if phase == 1 && step == 0 {
+            // Both adapters require the stale-offer refusal on reattach.
+            self.discarded += 1;
+        }
+        if step + 1 < BATCH {
+            require(
+                pixels.bytes() == render(scene(phase, step))?.as_slice(),
+                "reused slot mismatch",
+            )?;
+        }
         let current = export
             .check_side_channel(id, Instant::now())
             .map_err(error)?;
         require(current == admitted, "authority changed while reading")?;
-        self.images.push(pixels);
+        if step + 1 == BATCH {
+            self.images.push(pixels);
+        }
+        self.accepted += 1;
         let status = export.files_mut();
         status.frame_wait = false;
-        status.approved_frames = Some(self.images.len());
+        status.approved_frames = Some(self.accepted);
         Ok(())
     }
 
@@ -111,6 +136,7 @@ impl Frames {
             export.check_side_channel(id, Instant::now()).is_err(),
             "frame survived withdrawal",
         )?;
+        self.reader.retire();
         drop(offer);
         self.discarded += 1;
         Ok(())
@@ -118,25 +144,33 @@ impl Frames {
 
     pub fn finish(self, raw: bool) -> io::Result<()> {
         require(
-            self.images.len() == 2 && self.discarded == 3 && self.images[0] != self.images[1],
+            self.accepted == BATCH * 2
+                && self.images.len() == 2
+                && self.discarded == 3
+                && self.images[0].bytes() != self.images[1].bytes(),
             "frame lifecycle",
         )?;
         // Re-render after child exit to check all retained bytes independently
         // of the producer's address space. Only approved snapshots may leave.
         for (image, sequence) in self.images.iter().zip([1, 3]) {
-            require(image == render(sequence)?.as_ref(), "snapshot mismatch")?;
+            require(
+                image.bytes() == render(sequence)?.as_slice(),
+                "snapshot mismatch",
+            )?;
         }
         if raw {
             let mut out = io::stdout().lock();
             for image in self.images {
-                out.write_all(&image)?;
+                out.write_all(image.bytes())?;
             }
             return out.flush();
         }
         crate::report(format_args!(
-            r#"{{"case":"frames","accepted":2,"discarded":3,"stale_denied":true,"bytes_per_frame":{FRAME_BYTES},"reset_denied":true,"revoked":true,"reaped":true,"sha256":["{:x}","{:x}"]}}"#,
-            Sha256::digest(&self.images[0]),
-            Sha256::digest(&self.images[1])
+            r#"{{"case":"{}","accepted":{},"discarded":3,"stale_denied":true,"bytes_per_frame":{FRAME_BYTES},"reset_denied":true,"revoked":true,"reaped":true,"sha256":["{:x}","{:x}"]}}"#,
+            storage::CASE,
+            self.accepted,
+            Sha256::digest(self.images[0].bytes()),
+            Sha256::digest(self.images[1].bytes())
         ))
     }
 }

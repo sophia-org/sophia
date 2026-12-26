@@ -1,5 +1,6 @@
 //! The fixed peer has no copies of the parent's registration or policy.
 use super::*;
+use crate::storage;
 use sophia_9p_client::pipeline::{PipelineError, Reply};
 use sophia_launch_client::{Authenticated, Client};
 use sophia_runtime::inherited_launch_channel;
@@ -66,20 +67,38 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
             matches!(pipe.wait(tag, end), Ok(Reply::Lopen { .. })),
             "open",
         )?;
-        if mode == "frames" {
-            if index == 1 {
-                frames::publish(1)?;
+        let mut writer = (mode == "frames")
+            .then(|| storage::Writer::new(index))
+            .transpose()?;
+        let count = if writer.is_some() { storage::BATCH } else { 1 };
+        for step in 0..count {
+            let offset = if let Some(writer) = &mut writer {
+                frames::publish(writer, index, step)?;
+                storage::offset(index, step)
+            } else {
+                0
+            };
+            if index == 1 && step == 0 && writer.is_some() && offset != storage::offset(0, 0) {
+                // Repeat a genuine first-attachment offer. It must fail on
+                // the wire without consuming the newly registered ring.
+                let old = pipe.read(fid, storage::offset(0, 0), 64).map_err(error)?;
+                require(
+                    matches!(pipe.wait(old, end), Ok(Reply::Error(errno)) if sophia_9p::Errno(errno.0) == sophia_9p::Errno::EINVAL),
+                    "status accepted previous ring epoch",
+                )?;
             }
-            frames::publish(2 * index + 1)?;
+            let tag = pipe.read(fid, offset, 64).map_err(error)?;
+            require(
+                matches!(pipe.wait(tag, end), Ok(Reply::Read(ref data)) if data == files::CONTENT),
+                "status",
+            )?;
+            if let Some(writer) = &mut writer {
+                writer.release(step)?;
+            }
         }
-        let tag = pipe.read(fid, 0, 64).map_err(error)?;
-        require(
-            matches!(pipe.wait(tag, end), Ok(Reply::Read(ref data)) if data == files::CONTENT),
-            "status",
-        )?;
         // Queue an extra offer before wire reset or launch withdrawal.
-        if mode == "frames" {
-            frames::publish(2 * index + 2)?;
+        if let Some(writer) = writer {
+            frames::queue(writer, index)?;
         }
         if index == 1 {
             let tag = pipe.read(fid, 0, 64).map_err(error)?;
