@@ -2,6 +2,7 @@
 
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 
+#[cfg(not(target_os = "macos"))]
 use rustix::fs::{SealFlags, fcntl_add_seals, fcntl_get_seals, fstat};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,10 +40,17 @@ impl core::fmt::Display for XShmFenceQueryError {
 
 impl std::error::Error for XShmFenceQueryError {}
 
+/// Darwin has no file seals to keep an imported fence from shrinking.
+#[cfg(target_os = "macos")]
+pub fn admit(_fd: &OwnedFd) -> Result<(), XShmFenceQueryError> {
+    Err(XShmFenceQueryError::Unsealable)
+}
+
 /// Checks a descriptor another process sent as a fence, before anything keeps
 /// it. The seals stop its sender from shrinking the file, which would turn a
 /// later access into SIGBUS, and from sealing it against our mappings. They
 /// belong to the file, so every duplicate has them.
+#[cfg(not(target_os = "macos"))]
 pub fn admit(fd: &OwnedFd) -> Result<(), XShmFenceQueryError> {
     let wanted = SealFlags::SHRINK | SealFlags::SEAL;
     let sealed = fcntl_get_seals(fd).is_ok_and(|seals| seals.contains(wanted));
