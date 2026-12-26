@@ -1394,3 +1394,20 @@ its filesystem. Read, not run. Ways to bound it: refuse files that are
 not anonymous memory, or give the read its own thread and let the
 worker move on after a deadline, at the cost of one stuck thread for
 each such client.
+
+## t452
+
+sophia-session's `independent_observer_isolation_child` sometimes fails:
+its first participant sends two `issue` requests at once on two
+connections, and one result comes back without a grant
+(`grant_isolation.rs` lines 153 and 154). The other participants then
+time out at line 143 and the parent at line 79. Seen in
+`~/.local/state/t331/t364-console-r1Gyq1qc/supervised-session.log`
+(2026-12-21), `~/.local/state/t331/t040/session-3-with-t410.log`
+(2026-12-25), `~/.local/state/t331/master-recheck-b63a717e6/log` and
+`~/.local/state/t331/t447-ab-isolation/hostlayer-15.log` (2026-12-26).
+The cause is not known. `Issuer::issue` in
+`crates/sophia-session/src/namespace_launch/issuer.rs` returns `None`
+from many places without saying which, so first make the refusal name
+its reason, then repeat the test. If a real client can meet this, it is
+a fault in Session and not in the test.

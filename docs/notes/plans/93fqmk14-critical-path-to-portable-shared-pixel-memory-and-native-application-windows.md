@@ -255,9 +255,16 @@ t448 baseline tests, past a full check that had ended with status 1:
 my landing script used `set -e`, which has no effect in the shell it
 ran in. A rerun on that master failed as well, in sophia-session's
 grant isolation tests, which is not the known intermittent SDK test
-(t435) of the first run. Master was reverted to the tree of
-`068254813` in `771e8ab82`. Whether the branch causes the isolation
-failure is being measured by repeated runs against the reverted master.
+(t433) of the first run. Master was reverted to the tree of
+`068254813` in `771e8ab82`. The same
+failure, at the same lines, is in logs of 2026-12-21 and 2026-12-25,
+before the branch existed (t452); whether the branch makes it more
+frequent is being measured.
+
+A third full check, of `5102f7012`, ended with status 0 but tested
+neither branch. The reverted merges left both as ancestors of master,
+so merging them again changed nothing. They must be restored by a
+commit that brings their files back, as `fd99ce7e7` does for t448.
 
 ### t451
 
