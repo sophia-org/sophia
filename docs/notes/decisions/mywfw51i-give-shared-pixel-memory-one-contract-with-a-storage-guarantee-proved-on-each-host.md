@@ -356,3 +356,12 @@ bound, two images for each ring, was too small a count and was corrected.
 The rule is checked on paper only, and no code or test exists for windows.
 It relies on Engine and Session sharing one process in version 1. A separate
 Engine first needs its own proof on each host.
+
+## How an application learns its image settings, decided on 2026-12-26
+
+niltempus chose one small read-only file, `pixel-channel-v1`, which an
+application reads when it connects, over giving applications the shell's three
+files. It shows only the limits of the application's own image grant. The
+Mini's Codex agreed, with conditions on reopening, flushing, the time limit of
+Hello and delivery after the grant has ended. They are in the contract's
+[section on the file](../../sophia-shared-pixel-memory.md#the-settings-file-of-an-application).

@@ -5,6 +5,8 @@
 # means every fault on this list and no more.
 # The inputs mark a refused admission with 0, which hides an accepted image of
 # width or height 0. The reduced tables say reject.
+# The records of pixel-channel-v1 came later. No codec has them, so no fault of
+# theirs was run.
 # fault	full	reduced
 RingRequest request may be 0	caught	caught
 ShellOffer offer may be 0	caught	caught

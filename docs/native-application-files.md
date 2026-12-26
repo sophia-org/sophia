@@ -45,9 +45,11 @@ The root holds these nodes. The application can never create one.
 | --- | --- | --- |
 | `app-v1` | Read/write, one open | Window requests and their answers |
 | `keymap` | Read | The keymap that interprets key codes |
+| `pixel-channel-v1` | Read, one open | The application's image settings: endpoint, epochs, and the limits of its own image grant. Absent where the host has no proved pixel path. Its records are in the [pixel memory contract](sophia-shared-pixel-memory.md#the-settings-file-of-an-application) |
 | `windows/` | Directory | One directory per live window of this application |
 | `windows/<name>/events` | Read/write, one open | Configuration, focus, input and close for that window |
 | `windows/<name>/frames` | Read/write, one open | Content offers and their outcomes |
+| `windows/<name>/pixel-ring-v1` | Read/write, one open | Requests for pixel memory and their answers, by the same contract |
 | `windows/<name>/label` | Write, one open | The class and title the application claims |
 
 A window name is 16 lowercase hexadecimal digits, never all zeroes, as
@@ -61,7 +63,8 @@ niltempus chose this on 2026-12-24: no negotiation. The file name carries
 the contract version, as the trials do. A Session that serves several
 versions exports several files, and an application opens the one it
 speaks. A version Session does not serve is a file that does not
-exist. Reserved header flags must be zero, and a record that sets one
+exist. Reading `pixel-channel-v1` keeps to this: the application asks for
+nothing there. Reserved header flags must be zero, and a record that sets one
 is refused. The version names this contract, never a build: iceoryx2
 compares its crate version for equality, so a patch release breaks its
 peers.
@@ -556,8 +559,9 @@ has the sources.
 
 1. Pixel format and source reference. Awaits measurement.
 2. Whether the frontend carries owned bytes or an accepted-buffer
-   reference, and how the image channel authenticates the application
-   grant.
+   reference. How the image channel authenticates the application grant
+   is settled in the
+   [pixel memory contract](sophia-shared-pixel-memory.md#the-settings-file-of-an-application).
 3. Whether three sources per window holds under measurement.
 4. The record layout for the layout group.
 5. Whether the transition bound and deadline hold, and whether an

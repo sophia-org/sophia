@@ -326,6 +326,15 @@ Backing is never lent to another client and never reused after revocation.
 | 10 | Session | Ring events | RingReady | 120 | Offers may begin |
 | 11 | Client | Offer file | Offer | 152 or 80 | The first frame |
 
+Steps 1 to 3 are the shell's. An application negotiates nothing. It has these
+steps instead, through [its settings file](#the-settings-file-of-an-application):
+
+| Step | Sender | Carrier | Record | Bytes | Meaning |
+| ---: | --- | --- | --- | ---: | --- |
+| 1 | Session | `pixel-channel-v1` | Channel | 160 | The three identity words, the endpoint and the grant's limits |
+| 2 | Client | Image channel | Hello | 40 | Existing record, with role 3. No handle |
+| 3 | Session | `pixel-channel-v1` | Ready | 160 | RingRequest may follow |
+
 Session must not map or read the source before step 9 has succeeded. This rule
 is the same on every host, including one where step 9 only maps.
 
@@ -338,12 +347,12 @@ covers the whole extent, whatever the client removed, before the first frame.
 It does not cover removed pages that the client keeps alive by other means. See
 [What is charged](#what-is-charged).
 
-The client consumes ChannelReady before RingRequest, RingGranted before it uses
-a received RingSource, and RingReady before its first Offer. Order on one
-stream says nothing about delivery on the other, so a RingSource that arrives
-first is held until its RingGranted is read. One [deadline](#deadlines), set
-when RingRequest is accepted, bounds steps 4 to 10. No later record or retry
-extends it.
+The client consumes ChannelReady, or an application Ready, before RingRequest,
+RingGranted before it uses a received RingSource, and RingReady before its first
+Offer. Order on one stream says nothing about delivery on the other, so a
+RingSource that arrives first is held until its RingGranted is read. One
+[deadline](#deadlines), set when RingRequest is accepted, bounds steps 4 to 10.
+No later record or retry extends it.
 
 Immediately before RingReady, Session checks again that the connection, the
 image grant, the channel and the window are live and unchanged. If they are
@@ -378,9 +387,10 @@ returned memory and every record that Session owes stay as they were.
 ### Deadlines
 
 Two deadlines belong to this contract. Both have the length of
-`validation_timeout_ms` in the role's own
-[ImageLimits](sophia-image-channel.md#image-limits-136-bytes). For the shell
-the length is the smaller of that and its `transfer_timeout_ms`, as today.
+`validation_timeout_ms`. An application reads it in
+[Channel](#the-settings-file-of-an-application). The shell reads it in its
+[ImageLimits](sophia-image-channel.md#image-limits-136-bytes), and its length
+is the smaller of that and its `transfer_timeout_ms`, as today.
 
 | Deadline | Starts | Bounds |
 | --- | --- | --- |
@@ -820,8 +830,92 @@ Released carries the same 16 bytes and replaces SlotReleased for that role.
 An application's image channel is a new role on the existing checked path:
 channel role code 3, and a Hello joined to the verified afid connection and the
 pinned peer process exactly as for the shell. It has its own image grant and
-limits object. Possession of a socket or handle inherited at launch is not a
-credential.
+limits. Possession of a socket or handle inherited at launch is not a
+credential. Only the path that serves applications accepts role 3. The readers
+of the shell and of the lock go on refusing it.
+
+### The settings file of an application
+
+An application learns what it needs for its image channel from one file in its
+root, `pixel-channel-v1`. niltempus chose this on 2026-12-26. The file is read
+only and has one open at a time: a second open answers `EBUSY`, and a write or
+an open for writing `EACCES`. The application asks for nothing and chooses
+nothing in it. A shell or lock connection never has this file, and no server
+offers it today.
+
+**The file exists only where the host has a proved pixel path** and the
+connection was admitted with an image grant. Otherwise the first lookup of the
+name answers `ENOENT`, and the application has no image path.
+
+Every record is 160 bytes with the 16-byte `SAW1` header. Flags, unused bytes
+and the tail are zero.
+
+| Kind | Name | Field | Offset | Rule |
+| ---: | --- | --- | ---: | --- |
+| 1 to 3 | All | `u64` serial | 8 | Nonzero |
+| 1 | Channel | `u64` connection epoch, content grant epoch, channel generation | 16, 24, 32 | Nonzero. The "current values" of every record that carries them |
+| | | `u64` largest bytes per slot | 40 | A multiple of four, 4 to 33,177,600 |
+| | | `u64` bytes of the image grant | 48 | Nonzero. Sources and private images together, as [charged](#what-is-charged) |
+| | | `u32` largest width, height | 56, 60 | Nonzero, in buffer pixels |
+| | | `u32` largest slots | 64 | 2 to 4 |
+| | | `u32` `hello_timeout_ms`, `validation_timeout_ms` | 68, 72 | Nonzero |
+| | | `u32` length of the endpoint name | 76 | 1 to 64 |
+| | | Endpoint name | 80 | 64 bytes. Letters, digits, `_`, `-` and `.`, but not `.` or `..`. Zero after its length |
+| 2 | Ready | `u64` channel generation | 16 | Nonzero. Hello was accepted |
+| 3 | Closed | `u64` channel generation | 16 | Nonzero. No channel for the rest of this connection |
+| | | `u32` reason | 24 | 1 peer disconnected, 2 protocol fault, 3 Hello timeout, 4 image grant ended. The reasons of ChannelClosed |
+
+**The limits are ceilings, fixed for the connection.** They are those of its
+image grant and of nothing else. They do not say how much of the grant is free,
+and the file tells nothing about a launch account, the total for all
+applications or what is left of either. A request inside the ceilings can still
+be refused. Session checks each request against its own copy, never against
+what the client says it read.
+
+**What a read returns:**
+
+- One whole record, or it waits. A read with room for fewer than 160 bytes
+  answers `EINVAL` and uses up nothing.
+- The first record of every open is Channel. It is a snapshot that Session can
+  make again at any time, the same each time but for its serial.
+- After Channel comes the state of the channel **now**. Before Hello is
+  accepted the read waits. While the channel is open it is Ready, once in each
+  open. Once the channel has ended it is Closed, and never Ready, also when
+  Ready was not read before.
+- After Closed, every further read of that open returns no bytes. A new open
+  gives Channel and Closed again.
+- Serials increase within the file, across opens, and are never used twice.
+  They may skip values.
+- A read that is flushed before its reply was sent has returned nothing. The
+  next read gives that record again, or the newer state.
+
+**Opening, closing and flushing change nothing else.** They start and extend no
+time limit, give no new channel generation and need no second Hello. An
+application may close the file after Ready and go on using its rings.
+
+**Hello and its time limit.** The endpoint is one name, resolved only in the
+directory of the 9P socket, as for the shell. Session first checks that whoever
+connects there is the process pinned for this 9P connection, and that the
+connection and its image grant are live. Anyone else is dropped, and changes
+nothing. `hello_timeout_ms` starts when Session has accepted that connection,
+and not at any read of the file. Within it a Hello must arrive with role 3 and the
+connection epoch and channel generation of Channel. If it does not, the channel
+has ended: Closed reason 3, or reason 2 for a wrong Hello. A Hello that comes
+later is not read. The generation has one channel, so a second connection is
+dropped while the first is live and after it has ended.
+
+A RingRequest before Hello was accepted answers `EAGAIN`. After Closed it
+answers `ESTALE`.
+
+**Closed outlives the image grant.** Session reserves two event places for the
+file, one for Ready and one for Closed, when it admits the connection. They
+belong to the connection and not to the grant. So Closed can be read after the
+grant is gone, for as long as the 9P connection lives. If that ends, nothing can
+be delivered. Another image grant needs a new connection.
+
+If the host breaks a guarantee, the channel stays as it is, and a RingRequest is
+refused as under [Failures](#failures). Connections admitted after that do not
+have the file.
 
 ### What changes from today
 
@@ -841,9 +935,10 @@ created.
 | `Event`, D4E1, 120 bytes | Same size and identity words. RingAdmitted becomes RingGranted with geometry and guarantees. RingRefused and RingReady gain the request number. RingClosed is new. SlotReleased is unchanged. Offset 112 also carries `reused` in RingGranted |
 | `owned-ring-v1` file | Kept for shell revision 10. A new shell revision uses `pixel-ring-v1` |
 | `image-channel` discovery, version 1 | Field set and order kept. `source_kinds` gains bit 3 (value 8) for this contract, shown only to a connection that negotiated it, because today's decoder refuses an unknown bit |
-| ChannelReady granted mask | Gains the same bit |
-| ImageLimits | Layout kept, reserved word stays zero. `max_sealed_backing_bytes` covers source extents and private images for this source kind |
-| Channel packet header role | Gains 3, application |
+| ChannelReady granted mask | Gains the same bit. Shell only, like the discovery file above |
+| ImageLimits | Layout kept, reserved word stays zero. `max_sealed_backing_bytes` covers source extents and private images for this source kind. Shell only |
+| `pixel-channel-v1` | New. An application reads there what the shell reads in the three rows above and in its content limits |
+| Channel packet header role | Gains 3, application, in the reader for applications only |
 | `frames` Offer and Released | The 16-byte source gets a layout. Outcome gets the results in [section 6](#outcomes-and-release) |
 | `app-v1` Refused | Gains cause 4, this host has no pixel path, and cause 5, a limit cannot admit the window before Session ends, with the meaning of RingRefused reason 2. Cause 2 stays for a budget that may clear. The last 20 bytes of its body stay zero, and a reader refuses a record where they are not |
 | `app-v1` Retire and Retired, and End on `events` | Unchanged. The window's `frames` and `pixel-ring-v1` are stale at once |
@@ -937,9 +1032,9 @@ application's in the order of [its own table](#the-offer-of-an-application).
    highest one accepted; the generation as even, nonzero and above the slot's
    last; and that Session's own record shows the slot free.
 5. Check `width * height * 4` with checked arithmetic against the ring's actual
-   capacity, the image's sides against `max width` and `max height` of the
-   role's ImageLimits, and, for an application, its Configure and its
-   [damage](#damage).
+   capacity, the image's sides against the largest width and height of the
+   role's ImageLimits or of Channel, and, for an application, its Configure and
+   its [damage](#damage).
 6. Shell: reserve the final status, the release, one copy job and one private
    image. If any is unavailable, answer `EAGAIN` and change nothing.
    Application: the ring already holds a queue place and records for every
@@ -1391,7 +1486,8 @@ on paper only:
 | Total bytes for one launch account | A limit is required. **Open:** its number. See [What each total admits](#what-each-total-admits) |
 | Total bytes for all applications | The same. Apart from the shell's 64 MiB store |
 | Copy unit | At most 1 MiB between deadline checks |
-| Time from RingRequest to RingReady, and time for one copy | `validation_timeout_ms` of the role's ImageLimits. See [Deadlines](#deadlines) |
+| Time from RingRequest to RingReady, and time for one copy | `validation_timeout_ms` of ImageLimits or of Channel. See [Deadlines](#deadlines) |
+| Records of `pixel-channel-v1` that are owed | Two places for a connection, Ready and Closed. Channel is made when it is read and needs none |
 
 A larger capacity than 4 MiB exists only where a grant states it. It is an
 opt-in by Session's policy for that role, never a default that follows from a
@@ -1771,9 +1867,9 @@ like any other [old source](#old-sources). This cost was accepted on 2026-12-26.
 | Event | Session must | The client may rely on |
 | --- | --- | --- |
 | Window closed | As under [Closing a window](#closing-a-window) | Retired. Every ring not completely returned is invalidated |
-| Image grant revoked, connection live | Revoke its rings and its returned memory. Refuse every record naming the grant with `ESTALE`. Cancel queued offers. Drop its handles and views after the last running copy. An image that Engine has used [stays](#handing-the-accepted-image-to-engine) | Outcomes already owed, then RingClosed. No release follows |
+| Image grant revoked, connection live | Revoke its rings and its returned memory. Refuse every record naming the grant with `ESTALE`. Cancel queued offers. Drop its handles and views after the last running copy. An image that Engine has used [stays](#handing-the-accepted-image-to-engine) | Outcomes already owed, then RingClosed. No release follows. In its settings file an application reads Closed reason 4 |
 | Admission revoked | The same, and end every window and the connection's rights at once | Nothing. Every slot is invalidated |
-| Image channel lost | Disable image admission for that connection epoch, as today. Then as for a revoked image grant | ChannelClosed, and what is owed as above |
+| Image channel lost | Disable image admission for that connection epoch, as today. Then as for a revoked image grant | ChannelClosed, or Closed for an application, and what is owed as above |
 | 9P connection lost | As for a revoked admission. Discard records that cannot be delivered | Nothing. Every slot is invalidated |
 | Client exits | As connection loss. Running copies finish on their own. The charge stays | Nothing |
 | Client stops but lives | Nothing special. Its records and slots wait, within their bounds | As before, once it runs |
@@ -1828,7 +1924,9 @@ like any other [old source](#old-sources). This cost was accepted on 2026-12-26.
   18 to 20 stay limited to revision 13, so a revision 14 connection has no
   frame transactions.
 - An application opens the version it speaks. A version that Session does not
-  serve is a file that does not exist, and answers `ENOENT`.
+  serve is a file that does not exist, and answers `ENOENT`. `pixel-channel-v1`
+  and `pixel-ring-v1` are one version and appear together. Reading a limit in
+  the first is not negotiation.
 - One connection uses one ring contract. A connection granted source kind 8 is
   not granted kind 4, and the reverse.
 
@@ -1845,8 +1943,8 @@ and none to bytes in 9P or to sealed buffers.
 
 On a host without the four required guarantees:
 
-- The capability is denied, source kind 8 is absent, and `pixel-ring-v1` does
-  not exist. No ring record is accepted.
+- The capability is denied, source kind 8 is absent, and `pixel-channel-v1` and
+  `pixel-ring-v1` do not exist. No ring record is accepted.
 - Shell roles that carry only metadata negotiate and work as contracted.
 - An application's Create is refused with a cause that says there is no pixel
   path, because a window is never shown without an accepted frame.
@@ -1900,8 +1998,10 @@ set, a RingGranted with `reused` set, a RingReturn and a RingClosed with reason
 The draft of this corpus is `protocol/golden/sophia-shared-pixel-memory-v1.tsv`
 with the tables beside it, for
 [the byte contract](../protocol/sophia-shared-pixel-memory-v1.kdl). An
-independent C and an independent Rust codec agree on every row. Its claim is
-limited to the 275 single faults listed there.
+independent C and an independent Rust codec agree on every row except those of
+`pixel-channel-v1`, which came later and which no codec has read yet. Its claim
+is limited to the 275 single faults listed there, and none of them is in that
+file's records.
 
 There is one Rust implementation of layout, records and copy, used by Sophia
 and the Rust SDK. The C implementation is independent and shares only the
@@ -2034,6 +2134,29 @@ These run in the same way, each with its control.
 | Memory returned with format 1 and used again with format 2, and the reverse | Each frame follows the rules of the new format | The format kept with the memory |
 | Reuse, then an offer at the old last generation of a slot, and one above it, for two slots with different last values | `EALREADY`, then admitted, for each slot by itself | Generations begun again; one value for the whole ring |
 | A connection that asks for source kinds 4 and 8; a revision 14 connection that asks for bit 18, 19 or 20 | Never both kinds granted. The bits are refused | The bits granted by revision number |
+
+### State tests for the settings file
+
+These run in the same way, each with its control.
+
+| Case | Required result | Control that must fail |
+| --- | --- | --- |
+| Open, Hello, Ready, close, open again | Channel, then Ready, with higher serials and all else equal. No second Hello, and the rings go on | A new generation for each open |
+| Open, close before Hello, open again, then Hello | Channel each time, then a wait, then Ready | Ready queued at the open |
+| Ready is owed and not read, and the channel ends; the same with a new open in between | Closed, and never Ready | A queue of events in place of the state |
+| Read Closed, read again, open again | No bytes; then Channel and Closed | A read that waits for ever |
+| A read is flushed before its reply: of Channel, of Ready, of Closed | The next read gives that record. After a flushed Ready it is Closed if the channel ended meanwhile | The record used up by the flush |
+| A read with room for 159 bytes, then one with room for 160 | `EINVAL`, then the same record whole | A part of the record returned |
+| A second open while the first is held; a write; an open for writing | `EBUSY`; `EACCES`; `EACCES` | A queue shared by two opens |
+| The client connects to the endpoint and sends Hello just before and just after its time; the same with opens, closes and flushes in between | Ready; Closed reason 3. The file's use moves neither | A time limit that starts at a read |
+| The client reads Channel and connects only much later | Ready. No time has run | A time limit that starts at the open |
+| Another process connects first and sends a right Hello | Dropped. The client's own channel still opens | The generation used up by a stranger |
+| Hello with role 1, with another epoch, with another generation | Closed reason 2 | Each check left out in turn |
+| A Hello with role 3 to the shell's and to the lock's endpoint | Refused as today | Role 3 added to a shared list |
+| The image grant is revoked while 9P lives, with both event places in use | Closed reason 4 can be read | The place given back with the grant |
+| RingRequest before Hello, and after Closed | `EAGAIN`; `ESTALE` | Only the epochs checked |
+| A grant half used, and a launch account nearly full | Channel says what it said at first | Free bytes in place of the ceiling |
+| A host without a proved pixel path; a shell connection; a lock connection | `ENOENT` at the first lookup | A file that exists and is empty |
 
 ### State tests for Engine's references
 

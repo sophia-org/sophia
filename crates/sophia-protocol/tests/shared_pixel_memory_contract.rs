@@ -60,7 +60,7 @@ struct Field<'a> {
 impl<'a> Field<'a> {
     fn value(&self, bytes: &[u8]) -> u64 {
         if self.size > 8 {
-            // Only runs that must be zero are longer than a word.
+            // Only names and runs that must be zero are longer than a word.
             return bytes[self.at..self.at + self.size]
                 .iter()
                 .fold(0, |any, byte| any | u64::from(*byte));
@@ -87,7 +87,37 @@ impl<'a> Field<'a> {
         rules
     }
 
+    /// The length that this name has in these bytes, if the field is a name.
+    fn name_length(&self, record: &Record<'a>, bytes: &[u8]) -> Option<usize> {
+        self.node.get("length")?;
+        Some(record.field(text(self.node, "length")).value(bytes) as usize)
+    }
+
+    /// The name uses only its characters, is no path, and zeros follow it.
+    fn valid_name(&self, length: usize, bytes: &[u8]) -> bool {
+        let allowed = |byte: u8| {
+            text(self.node, "chars")
+                .split(' ')
+                .any(|part| match part.as_bytes() {
+                    [one] => byte == *one,
+                    [low, b'-', high] => (*low..=*high).contains(&byte),
+                    other => panic!("unaccounted characters {other:?}"),
+                })
+        };
+        let run = &bytes[self.at..self.at + self.size];
+        run.split_at_checked(length).is_some_and(|(name, rest)| {
+            name.iter().all(|byte| allowed(*byte))
+                && !matches!(name, b"." | b"..")
+                && rest.iter().all(|byte| *byte == 0)
+        })
+    }
+
     fn valid(&self, record: &Record<'a>, role: &str, bytes: &[u8]) -> bool {
+        if let Some(length) = self.name_length(record, bytes)
+            && !self.valid_name(length, bytes)
+        {
+            return false;
+        }
         let value = self.value(bytes);
         let absent = self
             .optional
@@ -138,7 +168,7 @@ fn records(root: &KdlNode) -> Vec<Record<'_>> {
         "u16" => 2,
         "u32" => 4,
         "u64" => 8,
-        "bytes" => int(field, "size").unwrap() as usize,
+        "bytes" | "name" => int(field, "size").unwrap() as usize,
         other => panic!("unaccounted field type {other}"),
     };
     let offset = |field: &KdlNode| int(field, "offset").unwrap() as usize;
@@ -355,6 +385,27 @@ fn witnesses<'t>(records: &[Record], table: &[Row<'t>]) -> BTreeMap<String, BTre
             }
         }
 
+        // Rule 7. Each byte of a name is checked, and each byte after one.
+        for field in &record.fields {
+            if field.node.get("length").is_none() {
+                continue;
+            }
+            for (at, inside) in (0..field.size).flat_map(|at| [(at, true), (at, false)]) {
+                if !inside && at == 0 {
+                    continue; // A name is never empty.
+                }
+                let rows = changes()
+                    .filter(|(_, base, _, change)| {
+                        let length = field.name_length(record, &base.bytes).unwrap();
+                        (change.0, change.1) == (field.at + at, 1) && (at < length) == inside
+                    })
+                    .map(|(name, ..)| *name)
+                    .collect();
+                let place = if inside { "in" } else { "after" };
+                note(format!("{}: byte {at} {place} the name", field.name), rows);
+            }
+        }
+
         // Rule 2. In one accepted row of each role no two words are equal.
         for role in &record.roles {
             let rows = accepted
@@ -501,9 +552,9 @@ fn contract_is_a_draft_that_claims_no_allocation() {
     assert!(root.get("shell-revision").is_none());
     assert!(root.get("capability-bit").is_none());
     let records = records(root);
-    assert_eq!(records.len(), 16);
+    assert_eq!(records.len(), 19);
     let kinds: BTreeSet<_> = records.iter().map(|r| (r.family, r.kind)).collect();
-    assert_eq!(kinds.len(), 16);
+    assert_eq!(kinds.len(), 19);
     assert_eq!(names(root), NAMES);
     // Each list of codes is the exact range that its field allows.
     for (record, field, list) in [
@@ -516,6 +567,7 @@ fn contract_is_a_draft_that_claims_no_allocation() {
         ("Presented", "result", "presented-result"),
         ("Presented", "cause", "never-shown-cause"),
         ("CreateRefused", "cause", "create-refused-cause"),
+        ("Closed", "reason", "channel-closed-reason"),
     ] {
         let record = records.iter().find(|r| r.name == record).unwrap();
         let node = record.field(field).node;
@@ -557,6 +609,8 @@ const NAMES: &[&str] = &[
     "- carrier application file=windows/<name>/frames access=read-write",
     "family app framing=window magic=SAW1 roles=application",
     "- carrier application file=app-v1 access=read-write",
+    "family channel framing=window magic=SAW1 roles=application",
+    "- carrier application file=pixel-channel-v1 access=read sequence=file",
     "framing ring size=8",
     "- field total_bytes type=u32 offset=0",
     "- field magic type=ascii offset=4 size=4",
@@ -580,6 +634,9 @@ const NAMES: &[&str] = &[
     "record Released family=frames writer=session kind=3 size=80 roles=application",
     "record Presented family=frames writer=session kind=4 size=80 roles=application",
     "record CreateRefused family=app writer=session kind=3 size=48 roles=application",
+    "record Channel family=channel writer=session kind=1 size=160 roles=application",
+    "record Ready family=channel writer=session kind=2 size=160 roles=application",
+    "record Closed family=channel writer=session kind=3 size=160 roles=application",
     "format premultiplied_bgra8 value=1",
     "format opaque_bgrx8 value=2",
     "guarantee SIZE_FIXED bit=0 required=#true",
@@ -615,6 +672,10 @@ const NAMES: &[&str] = &[
     "create-refused-cause not_permitted value=3",
     "create-refused-cause no_pixel_path value=4",
     "create-refused-cause budget_until_session_ends value=5",
+    "channel-closed-reason peer_disconnect value=1",
+    "channel-closed-reason protocol_fault value=2",
+    "channel-closed-reason hello_timeout value=3",
+    "channel-closed-reason grant_revoked value=4",
 ];
 
 /// Writes the named nodes out, so that one comparison covers all of them.
@@ -670,6 +731,14 @@ fn an_altered_code_is_noticed() {
             "\"flags\" type=\"u16\" offset=6",
             "\"flags\" type=\"u16\" offset=4",
         ),
+        (
+            "channel-closed-reason \"hello_timeout\" value=3",
+            "channel-closed-reason \"hello_timeout\" value=2",
+        ),
+        (
+            "file=\"pixel-channel-v1\" access=\"read\"",
+            "file=\"pixel-channel-v1\" access=\"read-write\"",
+        ),
         ("file=\"events\"", "file=\"pixel-ring-v1\""),
         (
             "\"FrameOffer\" family=\"frames\" writer=\"client\"",
@@ -707,9 +776,12 @@ fn every_record_row_follows_from_the_contract_and_its_name() {
                 .fields
                 .iter()
                 .filter(|field| record.ring_framing || field.name != "reserved")
-                .flat_map(|field| {
-                    // A run of zero bytes is listed word by word.
-                    std::iter::repeat_n(field.value(&row.bytes), field.size.div_ceil(8))
+                // A longer run is listed word by word.
+                .flat_map(|field| row.bytes[field.at..field.at + field.size].chunks(8))
+                .map(|part| {
+                    let mut word = [0; 8];
+                    word[..part.len()].copy_from_slice(part);
+                    u64::from_le_bytes(word)
                 })
                 .collect();
             if !record.ring_framing {
@@ -740,8 +812,8 @@ fn every_record_row_follows_from_the_contract_and_its_name() {
         );
     }
     let accepted = table.iter().filter(|row| row.accepted).count();
-    assert_eq!(literals.len(), 122);
-    assert_eq!((accepted, table.len() - accepted), (225, 989));
+    assert_eq!(literals.len(), 136);
+    assert_eq!((accepted, table.len() - accepted), (254, 1501));
 }
 
 #[test]
@@ -751,7 +823,7 @@ fn every_rule_has_its_rows_and_a_lost_row_is_noticed() {
     let table = rows(RECORDS);
     assert_eq!(unmet(&records, &table), Vec::<String>::new());
     let found = witnesses(&records, &table);
-    assert_eq!(found.len(), 904);
+    assert_eq!(found.len(), 1373);
     // Take out the witnesses of one rule of each sort: that rule is then unmet.
     for sort in [
         ": byte",
@@ -760,6 +832,8 @@ fn every_rule_has_its_rows_and_a_lost_row_is_noticed() {
         ": zero refused",
         "low half",
         "high half",
+        "in the name",
+        "after the name",
     ] {
         let (rule, lost) = found
             .iter()

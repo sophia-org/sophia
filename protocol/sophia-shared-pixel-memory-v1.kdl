@@ -44,6 +44,11 @@ protocol "sophia_shared_pixel_memory_v1" status="draft" version=1 byte-order="li
     family "app" framing="window" magic="SAW1" roles="application" {
         carrier "application" file="app-v1" access="read-write"
     }
+    // How an application learns its image settings. One open at a time. A shell
+    // or lock connection never has this file. No server offers it.
+    family "channel" framing="window" magic="SAW1" roles="application" {
+        carrier "application" file="pixel-channel-v1" access="read" sequence="file"
+    }
 
     // total_bytes equals the size of the record.
     framing "ring" size=8 {
@@ -262,6 +267,42 @@ protocol "sophia_shared_pixel_memory_v1" status="draft" version=1 byte-order="li
         field "reserved" type="bytes" offset=28 size=20 value=0
     }
 
+    // The first record of every open: a snapshot, the same each time but for its
+    // serial. The limits are the fixed ceilings of this connection's image
+    // grant. They are not what is left of it, and no other account is stated.
+    record "Channel" family="channel" writer="session" kind=1 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "epochs" type="Epochs" offset=16
+        field "max_slot_bytes" type="u64" offset=40 min=4 max=33177600 multiple-of=4
+        // Source extents and private images together, as they are charged.
+        field "max_grant_bytes" type="u64" offset=48 nonzero=#true
+        field "max_width" type="u32" offset=56 nonzero=#true
+        field "max_height" type="u32" offset=60 nonzero=#true
+        field "max_slots" type="u32" offset=64 min=2 max=4
+        field "hello_timeout_ms" type="u32" offset=68 nonzero=#true
+        field "validation_timeout_ms" type="u32" offset=72 nonzero=#true
+        field "endpoint_length" type="u32" offset=76 min=1 max=64
+        // A single name beside the 9P socket, never a path. The first
+        // endpoint_length bytes are in chars, a list of characters and ranges,
+        // and are not "." or "..". The rest are zero.
+        field "endpoint" type="name" offset=80 size=64 length="endpoint_length" chars="A-Z a-z 0-9 _ - ."
+        field "reserved" type="bytes" offset=144 size=16 value=0
+    }
+    // Hello was accepted, and the channel is open now.
+    record "Ready" family="channel" writer="session" kind=2 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "channel_generation" type="u64" offset=16 nonzero=#true
+        field "reserved" type="bytes" offset=24 size=136 value=0
+    }
+    // Final for this connection. The reasons are those of ChannelClosed on the
+    // image channel.
+    record "Closed" family="channel" writer="session" kind=3 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "channel_generation" type="u64" offset=16 nonzero=#true
+        field "reason" type="u32" offset=24 min=1 max=4
+        field "reserved" type="bytes" offset=28 size=132 value=0
+    }
+
     format "premultiplied_bgra8" value=1
     format "opaque_bgrx8" value=2
 
@@ -305,6 +346,11 @@ protocol "sophia_shared_pixel_memory_v1" status="draft" version=1 byte-order="li
     create-refused-cause "not_permitted" value=3
     create-refused-cause "no_pixel_path" value=4
     create-refused-cause "budget_until_session_ends" value=5
+
+    channel-closed-reason "peer_disconnect" value=1
+    channel-closed-reason "protocol_fault" value=2
+    channel-closed-reason "hello_timeout" value=3
+    channel-closed-reason "grant_revoked" value=4
 
     // slot extent = header-bytes + round_up(capacity, header-bytes)
     // slot n starts at n * extent; source length = slots * extent
