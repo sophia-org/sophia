@@ -164,7 +164,17 @@ fn a_descriptor_that_is_not_a_socket_has_no_portable_answer() {
         events(&file, libc::POLLRDHUP) & libc::POLLNVAL != 0,
         cfg!(target_os = "freebsd")
     );
-    let (reader, writer) = sophia_linux_peer::wake_pair().unwrap();
+}
+
+#[path = "support/wake_pipe.rs"]
+mod wake_pipe;
+
+#[test]
+fn the_wake_pipe_reports_the_last_writer_closing() {
+    let _guard = no_forks();
+    let Some((reader, writer)) = wake_pipe::open() else {
+        return;
+    };
     assert!(!gone(&reader));
     drop(writer);
     assert!(gone(&reader));

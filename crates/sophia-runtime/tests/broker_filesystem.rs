@@ -68,6 +68,9 @@ fn protected_evidence_exact_peer_and_single_attach_are_required() {
         Err(Errno::EACCES)
     ));
     let mut e = export();
+    let mut absent = context();
+    absent.peer = None;
+    assert!(matches!(e.attach(&absent), Err(Errno::EACCES)));
     let mut wrong = context();
     wrong.peer.as_mut().unwrap().pid = 43;
     assert!(matches!(e.attach(&wrong), Err(Errno::EACCES)));

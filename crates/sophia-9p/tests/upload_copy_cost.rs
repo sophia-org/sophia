@@ -16,6 +16,8 @@ static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::I
 fn queued_upload_owns_payload_before_socket_progress() {
     for payload_len in [256, 4096, 65513] {
         let (client, mut peer) = UnixStream::pair().unwrap();
+        #[cfg(target_os = "macos")]
+        support::reserve_burst(&client, &peer);
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let handshake = std::thread::spawn(move || {
             let mut version = [0; 21];

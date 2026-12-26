@@ -15,6 +15,7 @@ fn every_socket_and_mapping_operation_refuses() {
     let file = std::fs::File::open("/dev/null").unwrap();
     let kinds = [
         unsupported::socket_peer_credentials(stream.as_fd()).err(),
+        #[cfg(not(target_os = "macos"))]
         unsupported::wake_pair().err(),
         #[cfg(not(target_os = "macos"))]
         unsupported::peer_gone(stream.as_fd()).err(),

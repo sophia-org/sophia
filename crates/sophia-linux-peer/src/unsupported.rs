@@ -12,6 +12,7 @@ pub fn socket_peer_credentials(_socket: BorrowedFd<'_>) -> io::Result<(i32, u32,
     Err(io::ErrorKind::Unsupported.into())
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
     Err(io::ErrorKind::Unsupported.into())
 }
