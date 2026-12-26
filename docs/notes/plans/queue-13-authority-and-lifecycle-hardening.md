@@ -1265,6 +1265,23 @@ servers running at once; how long another client waited:
   Present left it, so a client that wrote to the segment since sees old
   pixels. That is a fault of its own.
 
+### Part one landed on 2026-12-26
+
+The region part is on master as `fc0ea03f1`. The merge `35953130f`
+passed the full check on Crunch with no failures. The task stays open:
+one full copy still holds other clients up for about 36 ms at 4K and
+85 ms at 64 MB. Part two, copying outside the lock, is being built
+with these conditions: the swap under the retaken lock copies no pixel;
+every recheck has a test that makes it fail; a Present that fails its
+recheck three times ends as a skip to that client alone, never a copy
+under the lock, and is logged; a waiting Present cannot hold up input
+routing; two Presents to one window complete in the order sent; the
+queue is bounded so that a flooding client pays alone. The task closes
+when a bystander waits less than 16.7 ms during a 4K Present and
+during a 64 MB one. The delay one flooding client can cause another
+client's large Presents through the single worker is to be measured
+and stated, not fixed here.
+
 ## t438
 
 `sophia-xshmfence` declares two functions of `libxshmfence` with the
@@ -1316,3 +1333,36 @@ Two test children print a panic while their parent tests pass
 Find out whether each parent expects its child to fail. If it does,
 the child should end without a panic so that a real one stands out. If
 it does not, the parent is passing without checking what it claims to.
+
+## t441
+
+Found while fixing t437 on 2026-12-26: other requests loop over a list
+the client supplies while holding the runtime lock, and stall every
+other client far longer than t437 did. One request each, at 1080p:
+
+| Request | Everyone waits |
+| --- | --- |
+| PolyFillRectangle with 2,048 full rectangles | 9.4 s |
+| One full fill of a window shaped by 2,048 rectangles | 7.0 s |
+| XFixes union of 2,048 thin columns | 198 ms |
+| ShmPutImage of one pixel from a 64 MB image | 48 ms |
+
+Probes: `~/.local/state/t331/t437/others.py` (cases `fill-1`,
+`fill-2048`, `union-regions`, `shape-2048-then-fill-1`,
+`shm-put-1px-of-64MB`; run as `others.py HOST TMPDIR CASE` against the
+release example `x11_conformance_host`), with output in `others.txt`.
+RENDER FillRectangles and clip lists show the same pattern by reading;
+they were not timed and have no probe.
+
+The t437 fix is the model: make the cost follow the pixels changed and
+not the length of the list, with the exact-pixel comparison against the
+unoptimised result as the test. `region_algebra` took 1.9 s on 2,048
+thin columns, so it is part of the problem and not the tool.
+
+## t442
+
+Read on 2026-12-26, not run: CopyArea from a shared-memory pixmap does
+not reread the segment, so it can copy pixels older than the client's
+last write. No probe exists. First write the failing test: a client
+writes to its segment, then copies from the pixmap without a Present in
+between, and the copy must show the new bytes if X.Org's does.

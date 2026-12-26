@@ -1,0 +1,183 @@
+---
+id: 93fqmk14
+date: 2026-12-26
+kind: plan
+tags: [plan, 9p, portability]
+---
+# Critical path to portable shared pixel memory and native application windows
+
+## Scope and exit
+
+On 2026-12-26 niltempus put cross-platform portability and the native
+application protocol (t379) ahead of acceptance work on the installed
+desktop, and approved this order. The Mini's Codex agreed to it the same
+day, with the two dependencies and the recommendations recorded below.
+
+The path has four stages. Each waits for the one before it.
+
+1. Fix the shared pixel memory contract (t443).
+2. Build it once for both ends and prove it on each host (t444, t445).
+3. Build the application protocol on it (t379).
+4. Enable hosts behind the contract: Darwin (t446), then FreeBSD (t377).
+
+Exit: an ordinary application shows and replaces its frames over 9P on
+Linux through the one pixel path, by the acceptance in the
+[application plan](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md);
+the same client code runs against a headless receiver on macOS,
+PureDarwin and FreeBSD with each host's storage guarantee proved by a
+test that runs there; and a host that has proved nothing refuses image
+negotiation.
+
+Beside the path, not on it: the 9P core's portability (t256, t447, t378),
+X authority hardening (t437, t420, t441, t442) and Hagia's own ledger.
+
+Off the path unless niltempus says otherwise: physical acceptance, the
+release, install and lock runs, and acceptance of the Lom desktop. Those
+rows keep their recorded state.
+
+What is decided is in the
+[shared memory decision](../decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md):
+one contract, the strict reading of what Session may rely on, and no ring
+on a host that has proved nothing.
+
+## Task details
+
+### t443
+
+Stage 1. Decide what is still open in the contract, then write it down as
+one normative document that replaces the allocation rules in
+[the pixel ring contract](../../sophia-owned-ring.md). Decisions, in the
+order they unblock work:
+
+1. **Allocator and handoff, first.** It fixes the first writable mapping,
+   the seals, the direction of the messages and the lifetime. Codex
+   recommends: Session creates fresh backing for each grant and
+   configuration, maps it read-only, sends one writable handle bound to
+   the authenticated client, and never reuses revoked storage. The
+   controls on macOS, PureDarwin, Linux and FreeBSD support this. Today
+   the client allocates after `RingAdmitted`.
+2. **Byte budget.** A slot is limited to 4 MiB and holds neither
+   application size: a tightly packed BGRA image is 8,294,400 bytes at
+   1920 x 1080 and 33,177,600 at 3840 x 2160. Codex recommends whole
+   images by opt-in up to 33,177,600 bytes, lower caps per grant, checked
+   sizes, the rounded backing and the private retained frames charged
+   before issue, no automatic rise of the old limit, and no bands in the
+   first version. Bands would need 2 or 8 offers a frame, rules for
+   partial frames, and a rise in the 4-slot limit for 4K anyway.
+3. **Slots and memory for a window.** Two slots are the least that lets a
+   client draw while Session reads; three add one queued frame. With two
+   private images that is 33 or 41 MB a window at 1080p and 133 or 166 MB
+   at 4K. With three slots at 60 Hz a producer found its slot busy in 0
+   of 24,000 frames at 1080p and 212 of 24,000 at 4K, all under load
+   (`~/.local/state/t331/t379/first-step.md`). 4K does not fit the
+   shell's shared 64 MiB store. Decide the limit for one application and
+   for all, and whether a very large window gets two slots.
+4. **The list of host guarantees and how a proof is reported.** No proof
+   is inferred from the operating system or from bits the client sets.
+   Say what proves that a producer cannot stall Session, as well as that
+   it cannot shrink the source or make a read fault.
+5. **The rest of the contract**, from Codex's review: negotiation of
+   incompatible versions, explicit behaviour where unsupported, stale and
+   replayed offers, revoke and resize with leases outstanding, and
+   accounting that includes old grants.
+
+Smaller questions from the first step, to settle in the same document:
+one ring for a window, replaced when it grows; whether opaque XR24 is
+allowed, which could skip a scan of 0.7 to 1.1 ms at 4K; whether Engine
+receives owned bytes or a reference; whether the sealed buffer stays in
+the scored comparison.
+
+Exit: the contract document is accepted, the decision note's proposed
+items are each decided, and both SDK owners agree it can be implemented.
+
+### t444
+
+Stage 2. One Rust implementation of layout, records, copy and the
+guarantee list, used by Sophia's receiver and the Rust SDK. The C SDK is
+written independently against common test vectors. The Mini's opt-in
+prototypes for receiver-created memory are the start; they change no
+admission, public protocol or pin.
+
+Conformance tests carry a control that must fail. They run natively on
+Linux, FreeBSD and Darwin during this stage. A refusal on an unsupported
+host is useful, but it is not a positive qualification. Both
+cross-language directions are tested with a real handle passed between
+processes.
+
+The inventory at `~/.local/state/t331/t379/host-code-inventory.md` lists
+what collapses: ring geometry in five copies, sealed memory creation in
+seven, and the ring records, the copy with its generation check and the
+Darwin Mach storage in three each. `sophia-protocol` already re-exports
+the SDK's ring codec.
+
+Exit: one crate serves both ends on master, its tests pass on the three
+hosts with their controls failing as they should, and the duplicates
+named in the inventory are gone or listed with a reason.
+
+### t445
+
+Stage 2, after t444. Move Sophia's ring receiver from a positioned read
+into a new buffer for each frame
+(`crates/sophia-runtime/src/shell_content/owned_ring.rs`) to a mapped
+copy into reused buffers. The application plan requires the shell
+workload to be automated first, with pixel correctness, settlement, idle
+cost and CPU for each frame checked, and the shell invariants kept. That
+baseline comes before the switch.
+
+On Crunch a mapped copy of one 1080p frame cost 139 microseconds in
+burst and 298 to 364 at 60 Hz, against 414 and 766 to 770 for a
+positioned read. A new buffer for each frame adds about 5 ms at 4K,
+which the mapped copy does not remove and reused buffers do. Stage
+observations, not bounds.
+
+Exit: the shell's checks pass before and after on the same workload, the
+copy cost for each frame is recorded for both, and no shell invariant is
+weakened.
+
+### t446
+
+Stage 4. Enable the pixel path on Darwin behind the contract. The Mini's
+branch `b9b79178e` is held as evidence, not merged whole. Its duplicate
+Mach storage is retired in favour of t444's crate, only the transport
+and identity glue that is needed stays, and no other target is sent
+through Linux-shaped code by a "not macOS" condition: on that branch
+those conditions go from 4 to 263 in Sophia's crates. Private Session
+diagnostics stay isolated. Darwin decisions are Codex's and niltempus's.
+
+Exit: a headless Session on macOS and PureDarwin shows application
+frames through the contract with its storage guarantee proved there, and
+the Linux full check passes on the result.
+
+### t447
+
+Beside the path, with t256. Extract the smallest pieces that can be
+tested alone behind host interfaces: peer metadata, identity and
+lifetime of a directly spawned process, and the socket wait. Connection
+credentials alone never authorize. None of this needs to land before
+stage 1. `sophia-linux-peer` already holds a FreeBSD port under a Linux
+name; this is where it gets a host-neutral shape.
+
+In the 9P core the wire is already the same on every host: the dialect
+is 9P2000.L with fixed Linux error numbers. Three clients read those
+numbers as the local host's own, which is wrong off Linux, and there is
+no Sophia error type yet (t256). No host among OpenBSD, NetBSD,
+DragonFly and Redox has an equivalent of a Linux pidfd, so the
+connection or an inherited socket pair is the only common identity that
+cannot be reused. Redox has no `SOCK_SEQPACKET` and a stream there may
+merge messages with their descriptors, so t378's question about stream
+sockets needs framing rules.
+
+Exit: each piece has its own tests on Linux and one other host, and no
+Sophia crate outside the host layer names an operating system for these
+three things.
+
+## Connections
+
+Decision: [shared pixel memory](../decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md).
+Plans: [application windows](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md),
+[one 9P core](jsschoen-converge-public-roles-on-one-9p-core.md).
+Investigation: [side channels on each host](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md).
+Concept: [portable interfaces](../concepts/fp9o6pdb-portable-plan-9-interfaces-with-native-frame-mechanisms.md).
+Evidence outside the tree: `~/.local/state/t331/t379/` (first step,
+inventory, host capabilities, mapped copy probe) and
+`~/.local/state/sophia-mini-crunch/` (the Mini's Darwin runs).
