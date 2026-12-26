@@ -663,3 +663,26 @@ client ends X for every other client.
 2. Show whether a live session behaves as the test host does.
 3. Fix the cause. No request a client can send may end the service;
    the client gets an X error or loses its own connection.
+
+## t427
+
+On 2026-12-26 a guest split-tree session on the pin candidate
+`d121dd085` passed all 19 steps and then failed at logout with
+`sophia_live_session_runtime_fatal ... error="X Authority raster route
+disconnected"`. Four reruns passed. It was the first sighting in 120
+guest runs.
+
+At logout the X frontend drains and both of its channels close.
+`live_session/shutdown.rs` already treats the closed transaction channel
+as the drain signal during quiescence. The raster route in
+`owner_loop/authority_production.rs` has no such allowance: a
+requirement still pending after the drain finds the route closed and the
+session fails. The frontend drained after 55 ms in the failing run and
+after 1 to 3 ms in the passing ones.
+
+The pin branch changes no line in the owner loop, the shutdown code, the
+X frontend or the routing code, and the fatal line dates from August.
+
+Fix: during quiescence, once the frontend has drained, drop pending
+raster requirements. Outside quiescence a closed route stays fatal. Add
+a test that closes the route with a requirement pending.
