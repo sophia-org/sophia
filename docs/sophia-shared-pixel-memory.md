@@ -1,9 +1,10 @@
 # Shared pixel memory contract, version 1
 
 **Draft for t443: decisions of 2026-12-26 are in; record sizes, codes and byte
-vectors are not final until the codec and vectors exist.** Nothing here is
-implemented, and no host may offer a ring under it yet. The decisions, and the
-evidence behind the observations below, are in the
+vectors stay a draft until they are frozen, which is item 10 of the
+[moved list](#moved-to-other-tasks).** Nothing here is implemented, and no host
+may offer a ring under it yet. The decisions, and the evidence behind the
+observations below, are in the
 [decision note](notes/decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md).
 What is not decided is marked **Open** in place and collected under
 [Open under t443](#open-under-t443).
@@ -340,8 +341,9 @@ It does not cover removed pages that the client keeps alive by other means. See
 The client consumes ChannelReady before RingRequest, RingGranted before it uses
 a received RingSource, and RingReady before its first Offer. Order on one
 stream says nothing about delivery on the other, so a RingSource that arrives
-first is held until its RingGranted is read. One deadline, set when RingRequest
-is accepted, bounds steps 4 to 10. No later record or retry extends it.
+first is held until its RingGranted is read. One [deadline](#deadlines), set
+when RingRequest is accepted, bounds steps 4 to 10. No later record or retry
+extends it.
 
 Immediately before RingReady, Session checks again that the connection, the
 image grant, the channel and the window are live and unchanged. If they are
@@ -372,6 +374,21 @@ it turns out that it can never fit, Session refuses it at once.
 
 **A refusal changes nothing else.** The ready ring, the image on screen,
 returned memory and every record that Session owes stay as they were.
+
+### Deadlines
+
+Two deadlines belong to this contract. Both have the length of
+`validation_timeout_ms` in the role's own
+[ImageLimits](sophia-image-channel.md#image-limits-136-bytes). For the shell
+the length is the smaller of that and its `transfer_timeout_ms`, as today.
+
+| Deadline | Starts | Bounds |
+| --- | --- | --- |
+| Ring | When Session accepts the RingRequest | Everything up to RingReady, a wait for memory included |
+| Copy | Shell: when Session admits the Offer, as today. Application: when a worker takes the offer | The copy and its checks, up to acceptance |
+
+**Open, left to t379:** the number that Session's policy puts there for an
+application. The shell's own value is not a decision about it.
 
 ### Create and Secure on each kind of host
 
@@ -442,6 +459,9 @@ returned memory and no reuse. It closes a ring with
 
 - From the moment Session accepts RingReturn, the ring takes no new offer.
 - If a revocation arrives before the return is complete, the ring is revoked.
+- Session counts the returned sources of the connection when a return completes,
+  not when it accepts RingReturn. If [32](#7-limits-and-accounting) are there,
+  claimed ones included, the ring is revoked, with RingClosed reason 5.
 - Returned memory becomes revoked when its connection, image grant or image
   channel ends.
 - Returned memory belongs to the connection. Closing its window later does not
@@ -535,8 +555,10 @@ see the next window's pixels must not name that memory again.
    connection, checks it, and **claims** it for this request. A claim is
    exclusive across all windows of the connection. Session
    [reserves](#reserving-before-creating) the new private images, records and
-   live resources before the claim, in the same step. The source is already
-   charged and counted, and adds nothing.
+   live resources before the claim, in the same step. The live resources are
+   only those that the returned memory does not already hold: its kept handle
+   is charged once. The source is already charged and counted, and adds
+   nothing.
 5. Session publishes RingGranted with a **fresh ring id and ring generation**,
    the old slot count, the old capacity, and `reused` set to 1. There is no
    RingSource and no RingMapped.
@@ -564,14 +586,22 @@ capacity, because an offer may use all of it.
 
 | Request that names memory | Answer | The memory |
 | --- | --- | --- |
+| A ring of the connection that was granted or is ready, and was not returned | `EAGAIN` | Unchanged |
 | Return not yet complete, or claimed by another request, or named by one that waits | `EAGAIN` | Unchanged |
 | Unknown, revoked, already in use again, or another connection's | `ESTALE` | Unchanged |
 | Slot count differs, or capacity asked is larger | `EINVAL` | Stays returned |
 | Old extent or capacity is above the limits in force | RingRefused reason 2 | Stays returned |
 | Images, records or live resources cannot be reserved | It may wait. Then RingRefused reason 1, 2 or 3 | Stays returned |
 | Window closes before RingReady, while the connection, grant and channel live and the backing is still good | None can be delivered | Back to returned |
+| The deadline passes after the claim, and Secure itself did not fail | RingRefused reason 3 | Back to returned |
 | The client discards the **new** ring before RingReady | RingRefused reason 5 | Revoked |
-| Secure fails, or the grant, channel or connection ends | RingRefused if it can be delivered | Revoked |
+| Secure itself fails, also after the deadline | RingRefused reason 4 | Revoked |
+| The grant, channel or connection ends | RingRefused reason 5, if it can be delivered | Revoked |
+
+**Only a failure of Secure costs the client memory that was good.** If the
+deadline passes while Secure runs, Session sends the refusal when Secure has
+stopped, so that the reason says which of the two it was. Before memory goes
+back to returned, Session drops the view that it made for the claim.
 
 **Generations continue across a reuse, for each physical slot.** Session keeps
 the last offered generation, and the first offer under the new identity must be
@@ -681,7 +711,11 @@ that cannot clear before Session ends.
 | 4 | The host could not create, protect or fully back the source | The client discarded the memory |
 | 5 | The request was cancelled: by RingDiscard, or because the grant or channel ended | Session closed the ring for another reason |
 
-Every RingClosed reason except 1 means revoked.
+Every RingClosed reason except 1 means revoked. Version 1 names one use of
+RingClosed reason 5: a ring returned [above the limit of
+32](#returned-and-revoked). If Session ever closes a ring for another reason of
+its own, offers still unread or being copied end as they do for an ended grant.
+Accepted images go on as usual, because the grant lives.
 
 A limit in reasons 1 and 2 is any that applies: the bytes and the count of
 sources of the launch account and of all applications, the bytes of the image
@@ -696,7 +730,9 @@ files are stale.
 cause 5 where it cannot before Session ends.
 
 **Order of checks.** Every control record is checked in this order, and the
-first failure is the answer:
+first failure is the answer. An application's Offer is not a control record. It
+has [a table of its own](#the-offer-of-an-application) with the same first
+steps.
 
 1. Shape, length, reserved words and target: `EINVAL`.
 2. A live file, then the record's own identity: epochs, channel generation and,
@@ -707,9 +743,20 @@ first failure is the answer:
 3. Exact repeat: the same bytes as the last record accepted through this same
    open of this file. Success. Nothing is done again, no event is sent again
    and no deadline is renewed.
-4. Request number: `EALREADY`.
+4. Request number, or the offer number of a shell Offer: `EALREADY`.
 5. The returned ring that a RingRequest names as an argument, then state,
    limits and room.
+
+What step 5 answers when a ring is in the wrong state:
+
+| Record that is not an exact repeat | State of the ring | Answer |
+| --- | --- | --- |
+| RingMapped | Granted, and Session has not sent its RingSource yet | `EAGAIN` |
+| RingMapped | Granted or ready, and no longer waiting for one. A reused ring never waits for one | `EALREADY` |
+| RingReturn | Granted and not ready | `EAGAIN` |
+| RingReturn | An earlier RingReturn is still settling | `EAGAIN` |
+| RingReturn | Its memory sits returned | `EALREADY` |
+| Either | Ended in any other way | `ESTALE`, from step 2 |
 
 So a stale identity is refused before a repeat is recognised, and a repeat is
 recognised before the returned ring is looked up. A repeated RingReturn
@@ -758,6 +805,11 @@ offset zero, one whole record a read or the read waits, and `EINVAL` for a
 wrong length, kind or reserved word. The `frames` records keep the `SAW1`
 header and their 80 bytes.
 
+**Closing a file loses no record.** `frames` and `pixel-ring-v1` can each be
+closed and opened again while the window lives. Records not yet read are still
+there, in order. A read that is flushed before its reply was sent has returned
+nothing, and its record is still the next one.
+
 The 16-byte source field of `frames` records is `u32` ring id at 0, `u32` slot
 at 4 and `u64` slot generation at 8. It names one exact use of a slot, so a late
 release cannot free a newer one.
@@ -794,7 +846,7 @@ created.
 | Channel packet header role | Gains 3, application |
 | `frames` Offer and Released | The 16-byte source gets a layout. Outcome gets the results in [section 6](#outcomes-and-release) |
 | `app-v1` Refused | Gains cause 4, this host has no pixel path, and cause 5, a limit cannot admit the window before Session ends, with the meaning of RingRefused reason 2. Cause 2 stays for a budget that may clear. The last 20 bytes of its body stay zero, and a reader refuses a record where they are not |
-| `app-v1` Retire and Retired | Unchanged. The window's files are stale at once |
+| `app-v1` Retire and Retired, and End on `events` | Unchanged. The window's `frames` and `pixel-ring-v1` are stale at once |
 
 ## 5. Layout
 
@@ -871,23 +923,27 @@ generation.
 
 ### Session, on the owner thread
 
-Session reads nothing from shared memory here. In this order:
+Session reads nothing from shared memory here. It does the following. The
+shell's Offer is checked in the order of [control records](#records), and an
+application's in the order of [its own table](#the-offer-of-an-application).
 
 1. Take the whole record into private memory and check its shape.
-2. Match the connection epoch, grant epoch, channel generation and ring
-   identity against Session's own state. The ring must be ready.
+2. Match the identity in the record against Session's own state: the ring, and
+   for the shell also the epochs, the channel generation and the ring
+   generation. The ring must be ready.
 3. Check the window or allocation, the output and topology where the role has
    them, and the configuration.
 4. Check the slot against the granted count; the offer number against the
    highest one accepted; the generation as even, nonzero and above the slot's
    last; and that Session's own record shows the slot free.
 5. Check `width * height * 4` with checked arithmetic against the ring's actual
-   capacity, the granted dimensions and, for an application, its Configure and
-   its [damage](#damage).
+   capacity, the image's sides against `max width` and `max height` of the
+   role's ImageLimits, and, for an application, its Configure and its
+   [damage](#damage).
 6. Shell: reserve the final status, the release, one copy job and one private
    image. If any is unavailable, answer `EAGAIN` and change nothing.
    Application: the ring already holds a queue place and records for every
-   slot, so an offer that passed step 4 always has room.
+   slot, so an offer whose slot is free always has room.
 7. Record the offer number, slot and generation as spent, and queue the offer.
 
 An application's offer is admitted, and its slot spent, **before** any wait for
@@ -897,11 +953,66 @@ it waits.
 The size and position of the copy come only from these private values. No
 length, offset or format is ever read from the slot.
 
+### The Offer of an application
+
+Every Offer written to `frames` is checked in this order. The first failure is
+the answer, and then nothing is admitted, spent or changed.
+
+| | Check | If it fails |
+| ---: | --- | --- |
+| 1 | Shape: length, kind, reserved bytes, nonzero frame number, serial, width, height and ring id, a slot from 0 to 3, a nonzero even generation | `EINVAL` |
+| 2 | The window's file is live, and the ring id names a ring of this window that was granted and has not ended. A ring ends when Session queues its RingClosed or RingRefused | `ESTALE` |
+| 3 | Not an exact repeat, that is, the same bytes as the last Offer admitted through this same open of the file | Success. Nothing is done again |
+| 4 | The frame number is above every one admitted for this window | `EALREADY` |
+| 5 | The ring is ready | `EAGAIN` |
+| 6 | The ring still takes offers: it was not returned or discarded, and no newer ring of the window is ready | `ESTALE` |
+| 7 | The slot is below the granted count | `EINVAL` |
+| 8 | The generation is above the last one offered in the slot | `EALREADY` |
+| 9 | Session has sent a Configure with this serial | `EINVAL` |
+| 10 | That Configure is [current](#when-a-configure-is-current) | `ESTALE` |
+| 11 | The size is [that of the Configure](#size-in-pixels), inside the grant's largest width and height and inside the ring's capacity | `EINVAL` |
+| 12 | The [damage](#damage) lies inside the image, and covers it where that is required | `EINVAL` |
+| 13 | The slot is free | `EAGAIN` |
+
+- **An exact repeat is treated as for a control record.** It succeeds while its
+  ring has not ended, also when the ring no longer takes offers. After that it
+  answers `ESTALE`. A client that lost a reply can always ask again.
+- **Frame numbers belong to the window.** They go on across rings, and across
+  closing and opening the file.
+- **A slot is free again when a read has returned its Released**, and not when
+  Session queues that record. A client that offers without reading gets
+  `EAGAIN`, and Session never owes it more records than it has reserved.
+- What can pass by itself is checked last, so `EAGAIN` for a slot means that the
+  same Offer is otherwise good.
+
+#### When a Configure is current
+
+A Configure stays current until a frame that answers a newer one has been
+**accepted**. Sending a newer one does not end it. So a client whose
+RingRequest was refused can go on drawing at the old size.
+
+An Offer that passed check 10 can still lose its Configure while it waits, in
+one case only: the client first offered for a newer Configure, then for an
+older one, and the first was accepted. The second is then refused with cause 4.
+
+#### Size in pixels
+
+An Offer gives its size in buffer pixels. Configure gives logical pixels and a
+scale in 120ths. For each side, in checked 64-bit integers:
+
+`buffer = max(1, floor((logical * scale + 60) / 120))`
+
+That rounds to the nearest pixel, and a half goes up. 1,001 logical pixels at a
+scale of 150 are 1,251. **Open, left to t379:** this is a proposal for Codex to
+confirm, because neither this contract nor the
+[application draft](native-application-files.md#configure-and-resize) had a
+rule. Session and both SDKs must use the same one.
+
 ### Session, on the copy worker
 
-1. Recheck cancellation and the original deadline. For an application the
-   deadline starts when the worker takes the offer, and a worker takes it only
-   when a private image of the ring is free.
+1. Recheck cancellation and the [copy deadline](#deadlines). For an application
+   a worker takes the offer, and so starts that deadline, only when a private
+   image of the ring is free.
 2. Load the generation once, with acquire ordering, into private memory. If it
    differs from the offered value, stop: the generation changed.
 3. Copy the image once, from slot offset 4096 into the private image, in
@@ -950,27 +1061,47 @@ reserved for another.
 | Generation differs at step 2 or 5 | ResourceStatus 3, then SlotReleased with a reason and `changed_generation` 1 | Refused, cause 1 | Released | Kept |
 | Pixels break the format's rules | ResourceStatus 3, then SlotReleased | Refused, cause 2 | Released | Kept |
 | Deadline passed | ResourceStatus 3, then SlotReleased | Refused, cause 3 | Released after the copy has stopped | Kept |
-| Cancelled, or configuration no longer current | ResourceStatus 4, then SlotReleased | Refused, cause 4 | Released after the copy has stopped | Kept |
+| Cancelled, or configuration [no longer current](#when-a-configure-is-current) | ResourceStatus 4, then SlotReleased | Refused, cause 4 | Released after the copy has stopped | Kept |
 | Newer offer replaced it unread | Not used by the shell | Superseded | Released | Kept until the newer image is accepted |
-| Host reports an error on a proved read path | ResourceStatus 3, RingClosed | Refused, cause 5, then RingClosed reason 3 | Invalidated for good by RingClosed. No Released | Kept |
-| Image grant or channel ends, connection live | As its contract says | Refused, cause 4, then RingClosed reason 2 | Invalidated for good by RingClosed. No Released | Kept until its window ends |
+| Host reports an error on a proved read path | ResourceStatus 3, then RingClosed reason 3 | Refused, cause 5, then RingClosed reason 3 | Invalidated for good by RingClosed. No SlotReleased or Released | Kept |
+| Image grant or channel ends, connection live | ResourceStatus 4, then RingClosed reason 2 | Refused, cause 4, then RingClosed reason 2 | Invalidated for good by RingClosed. No SlotReleased or Released | Application: kept until its window ends. Shell: by its resource rules, which this contract does not change |
 | Window closed, admission revoked, or connection lost | None can be delivered | None can be delivered | Invalidated for good | Removed with the window |
 
-An error on a proved read path is a broken guarantee. Session closes the ring
-and must stop offering rings on that host until it restarts and its self-check
-passes.
+SlotReleased carries the reason of the ResourceStatus before it, and zero after
+an acceptance.
+
+**An error on a proved read path is a broken guarantee, and it ends every pixel
+ring on that host.** The guarantees are the host's, not one ring's. In one step
+Session:
+
+- closes **every** ring under this contract, of every client and role, with
+  RingClosed reason 3. That includes rings that are being returned;
+- refuses every request in progress with RingRefused reason 4, waiting ones
+  included;
+- revokes all returned memory;
+- stops every running copy at its next check, and starts none.
+
+It offers no ring until it has restarted and its self-check has passed. Until
+then a RingRequest gets RingRefused reason 4, and a Create gets Refused cause 4,
+as on a host without the guarantees. Accepted images are private to Session and
+stay.
 
 ### Damage
 
-These rules apply to applications. The client states damage relative to its last
-accepted frame, whether or not that frame was shown.
+These rules apply to applications. The client states at least what changed since
+the last Offer that it had admitted. It need not know what became of that one.
 
 - The rectangle must lie inside the image, computed without wrapping. An offer
-  that breaks this is refused with an errno, and nothing is admitted.
+  that breaks this answers `EINVAL`, and nothing is admitted.
 - An empty rectangle inside the image means that nothing changed. The offer is
   otherwise like any other: it is admitted, settled and reported.
-- The first frame after a Configure must cover the whole image. An empty
-  rectangle does not.
+- **Until a frame that answers a Configure has been accepted, each Offer that
+  answers it must cover the whole image.** An empty rectangle does not. This is
+  what "first frame after a Configure" means here. An Offer that was only
+  written, admitted or refused does not end it.
+- Session adds the damage of every offer that was **superseded or refused**
+  since the last accepted image. If one of those had another size, the damage
+  is the whole image.
 
 **A withdrawn frame forces full damage.** Its changes were accepted, so the
 client will not state them again, and they were never shown. From the moment a
@@ -994,10 +1125,11 @@ These rules apply to applications. The newest frame wins.
   older one is released, and nothing brings it back. If the newer copy then
   fails, the image on screen stays.
 - A superseded offer never waits for a private image.
-- Damage accumulates over superseded offers from the last accepted image. A
-  whole-image copy already contains it. A partial copy must cover the union of
-  every skipped change, or Session copies the whole image. After a withdrawal
-  the damage is always [full](#damage).
+- Damage accumulates over superseded and refused offers from the last accepted
+  image. A whole-image copy already contains the pixels, but Engine must still
+  be told the whole union. A partial copy must cover the union of every skipped
+  change, or Session copies the whole image. After a withdrawal the damage is
+  always [full](#damage).
 - The older offer gets its Outcome, superseded, before its release.
 - A slot that a worker has taken is never reclaimed.
 
@@ -1040,7 +1172,7 @@ shown frame may be zero: a reader does not refuse them.
 | 1 | The generation changed | Withdrawn to make room for newer work. That work may still fail, so this does not say that a newer image was accepted |
 | 2 | The pixels break the format's rules | Engine ended while it had the image |
 | 3 | The deadline passed | The window may no longer be shown |
-| 4 | Cancelled, or the configuration or grant is no longer current | Not used |
+| 4 | Cancelled, the grant ended, or the Configure is [no longer current](#when-a-configure-is-current) | Not used |
 | 5 | The host broke a guarantee | Not used |
 
 A superseded or refused offer has no Presented. A client that draws once per
@@ -1050,12 +1182,14 @@ refresh waits for Presented, not for Outcome.
 queue places, N Outcome, N Released and N + 2 Presented records, and its
 RingGranted or RingRefused, RingReady and RingClosed. The place for RingGranted
 or RingRefused is reserved before the request is accepted, the others [before
-Create or the claim](#reserving-before-creating). They stay reserved until each
-record is delivered or can no longer be, as when the window closes. A window
-holds reserved or unread records for at most two rings. A third RingRequest
-answers `EAGAIN` until the client has read what the oldest one left. A client
-that reuses a slot only after it has read its Released never meets a full
-bound. This bounds records and nothing else. Private images have [a bound of
+Create or the claim](#reserving-before-creating). A ring that is refused after
+its RingGranted sends RingRefused in the place of its RingReady, which then
+never comes. The places stay reserved until each record is delivered or can no
+longer be, as when the window closes. A window holds reserved or unread records
+for at most two rings. A third RingRequest answers `EAGAIN` until the client has
+read what the oldest one left. No client can fill more than this, because a slot
+is [free again](#the-offer-of-an-application) only when its Released has been
+read. This bounds records and nothing else. Private images have [a bound of
 their own](#private-images-are-counted-by-themselves).
 
 **A pending presentation is bounded in number, not in time.** Both private
@@ -1085,10 +1219,10 @@ Session never assumes that the withdrawal won.
 
 - It keeps the image and its charge until it is proved that the old Engine can
   no longer use the image.
-- Then the Engine column of [Cancellation](#cancellation) applies. The newest
-  accepted image is offered to the next Engine with full-window damage. An
-  unshown image that a newer one has displaced is settled once, as Presented
-  result 2 cause 2.
+- Then the Engine column of [Cancellation](#cancellation) applies. Exactly one
+  image goes to the next Engine, with full-window damage: the newest accepted
+  one, shown or not. An unshown image that a newer one has displaced is settled
+  once, as Presented result 2 cause 2.
 - A late answer from the old Engine is ignored.
 - If the frame was already reported as shown, that report stands.
 
@@ -1096,12 +1230,18 @@ Session never withdraws the first frame that answers a Configure.
 
 ### Cancellation
 
-| Offer is | Engine ends | Host breaks a guarantee | Image grant or channel ends | Window closed, admission revoked or connection lost |
+| Offer is | Engine ends | Host breaks a guarantee: every ring on it | Image grant or channel ends | Window closed, admission revoked or connection lost |
 | --- | --- | --- | --- | --- |
 | Waiting unread | Keeps waiting | Refused 5, invalidated | Refused 4, invalidated | Invalidated. Nothing delivered |
 | Being copied | The copy finishes. The image is kept for the next Engine | The copy stops. Refused 5, invalidated | The copy stops. Refused 4, invalidated | The copy stops. Invalidated. Nothing delivered |
 | Accepted, not shown | The newest is offered to the next Engine with full-window damage, and reported when shown. A withdrawal not yet answered changes nothing here. An older one gets Presented 2, cause 2 | Shown as usual. It is private | Not used: Presented 2, cause 3. Used: as on screen, and reported when shown | Discarded. Nothing delivered |
-| On screen | Offered to the next Engine. No second Presented | Stays | Stays until its window ends | Removed at once |
+| On screen | Offered to the next Engine if no newer image was accepted. No second Presented | Stays | Stays until its window ends | Removed at once |
+
+**A ring that is already being discarded keeps its reason.** If the grant ends
+or the host breaks a guarantee while its offers settle, its RingClosed still
+says reason 4. Offers not yet settled follow the table above, and are
+invalidated instead of released. A ring that is being **returned** is different:
+it is revoked, and its RingClosed gives the reason of the revocation.
 
 The Engine column follows the rule for
 [Engine's references](#handing-the-accepted-image-to-engine), which also says
@@ -1244,14 +1384,14 @@ on paper only:
 | Private images | 2 for each ring, each of the ring's capacity: one in use, one accepted next. A window has at most 4 outstanding, [whichever rings](#private-images-are-counted-by-themselves) they came from |
 | Live offers per ring | At most the granted slots, and at most 4 |
 | Rings per window | One ready, plus one during replacement |
-| Returned sources kept for reuse | At most 32 per connection, claimed ones included, a starting value. A ring returned above that is revoked |
+| Returned sources kept for reuse | At most 32 per connection, claimed ones included, a starting value. Counted when a return completes. A ring above that is revoked, with RingClosed reason 5 |
 | Charged sources, for one launch account | A limit is required. Its number is policy. See [Counting sources](#counting-sources) |
 | Charged sources, for all applications | The same |
 | Live resources | A budget is required, from the host's real limits. See [Live resources](#live-resources) |
 | Total bytes for one launch account | A limit is required. **Open:** its number. See [What each total admits](#what-each-total-admits) |
 | Total bytes for all applications | The same. Apart from the shell's 64 MiB store |
 | Copy unit | At most 1 MiB between deadline checks |
-| Time from RingRequest to RingReady | One deadline, the role's transfer timeout |
+| Time from RingRequest to RingReady, and time for one copy | `validation_timeout_ms` of the role's ImageLimits. See [Deadlines](#deadlines) |
 
 A larger capacity than 4 MiB exists only where a grant states it. It is an
 opt-in by Session's policy for that role, never a default that follows from a
@@ -1272,7 +1412,7 @@ An application cannot show a window larger than its granted capacity, such as
 | Charge | Amount | From | Until |
 | --- | --- | --- | --- |
 | Source | The whole extent, rounded to the host's allocation unit. The host adapter states the unit. On the Linux configuration measured it is 2 MiB, below | Before the source is created | There is a [release proof](#old-sources) for it |
-| Private images | Two for each ring, each the ring's capacity rounded to the host's ordinary unit. Spare images count | Before the source is created | For each image alone: its ring takes no more offers, and its last consumer has finished |
+| Private images | Two for each ring, each the ring's capacity rounded to the host's ordinary unit. Spare images count | Before the source is created | For each image alone: its ring takes no more offers, no admitted offer of the ring still needs it, and its last consumer has finished |
 | Queue places, records and events | All that the ring can owe, as listed in [section 6](#outcomes-and-release) | The place for RingGranted or RingRefused before the request is accepted. All others before Create or the claim | Each is delivered, or can no longer be. A replaced or closed ring keeps its own until then |
 | Live resources | The handles, mappings, proof state and queue places that the ring needs on this host | Before Create or the claim | Each is closed, unmapped or given back |
 
@@ -1387,9 +1527,11 @@ is refused with reason 1. A is not taken from Engine, however long it has been
 there.
 
 **The client makes room by ending B's ring**, which no longer fits the window
-anyway. B's unused images end with it: 1 + 2 = 3, and C fits. If one image of B
-was already accepted, it is 1 + 1 + 2 = 4, and C fits as well. Waiting alone
-need not help, because A stays until a newer image is used.
+anyway. B's unused images end with it, if no offer of B is waiting:
+1 + 2 = 3, and C fits. If one image of B was already accepted, it is
+1 + 1 + 2 = 4, and C fits as well. An offer of B that is admitted and still
+waits keeps the image that it needs until it has settled. Waiting alone need not
+help, because A stays until a newer image is used.
 
 When a window closes, its images stay charged to the launch account and to the
 total for all until their last reader has finished.
@@ -1480,10 +1622,10 @@ that it will not use again.
 The windows use the 2 MiB charge of the Linux configuration measured. They count
 current backing only. Bookkeeping is not included.
 
-**Replacing a ring holds two sources and four images.** The new images must be
-larger, or the ring would not be replaced, so the old pair can never serve the
-new ring. The old pair is still in use, or may be, until its last consumer has
-finished. With three slots, and sources charged at 2 MiB:
+**Replacing a ring that is too small holds two sources and four images.** The
+new images are larger, so the old pair can never serve the new ring. The old
+pair is still in use, or may be, until its last consumer has finished. With
+three slots, and sources charged at 2 MiB:
 
 | | 1920x1079 to 1920x1080 | 3840x2159 to 3840x2160 |
 | --- | ---: | ---: |
@@ -1562,7 +1704,8 @@ milliseconds at 4K, which is why the image comes from reserved storage.
    offers settle. An application then sends RingReturn, or RingDiscard if it
    will not use that memory again. The shell sends RingDiscard.
 4. The old ring's memory stays charged after either. Returning it first
-   does not make room for the new one. If the budget cannot hold both, the
+   makes no room by its source, only by its private images once they are
+   unused. If the budget cannot hold both, the
    request is refused, the old ring stays usable for images that fit it, and
    the last accepted image stays on screen. The window has then not answered
    its Configure, and may ask again when memory is free.
@@ -1572,10 +1715,13 @@ milliseconds at 4K, which is why the image comes from reserved storage.
 
 A ring is never resized. A smaller window does not shrink its ring.
 
-Each window has its own ring. A ring is replaced only when the image no longer
-fits, and a second exists only during that change. One stalled window therefore
-never holds another's slots. The replacement may be fresh memory, or returned
-memory that is large enough.
+Each window has its own ring. A second ring exists beside it only while one that
+is too small is being replaced. A client may need a new ring for another reason:
+it has unmapped the old one, the generations have run out, or it wants another
+format. It then ends the old ring first. This is a rule for the client, and
+Session's bounds hold without it. One stalled window never holds another's
+slots. The replacement may be fresh memory, or returned memory that is large
+enough.
 
 ### Closing a window
 
@@ -1587,9 +1733,10 @@ waits for nobody. In that step:
   answer `ESTALE`, as the [application draft](native-application-files.md) says.
 - Every ring of the window whose return is not complete is revoked. A request
   that is not ready is cancelled.
-- Records not yet read are discarded, and nothing more is sent for the window
-  except Retired on `app-v1`, if that can be delivered. The close wins over
-  every record already queued.
+- Records not yet read in `frames` and `pixel-ring-v1` are discarded, and
+  nothing more is sent for the window except End on its `events`, as the
+  application draft says, and Retired on `app-v1`, each if it can be delivered.
+  The close wins over every pixel record already queued.
 - A running copy stops at its next check. It keeps the source mapped until its
   last read, and is cleaned up afterwards. Neither it nor any other reader of
   the window's storage holds up the close.
@@ -1648,11 +1795,12 @@ like any other [old source](#old-sources). This cost was accepted on 2026-12-26.
 
 | Record | Answer |
 | --- | --- |
-| Offer for another epoch, grant, channel or ring generation | `ESTALE`. Nothing changes |
+| Any Offer of an application | As in [its table](#the-offer-of-an-application). The next four rows agree with it |
+| Offer for another epoch, grant, channel, ring or ring generation | `ESTALE`. Nothing changes |
 | Exact repeat of the last record accepted through the same open, its own identity still current | Success. Nothing is done again and no deadline is renewed |
-| Offer number or slot generation not above the last | `EALREADY` |
+| Offer number or slot generation not above the last, and not an exact repeat | `EALREADY` |
 | Offer for a slot not yet released | `EAGAIN`, nothing changes |
-| Second RingMapped, or one for a ring not awaiting it | `EALREADY` or `ESTALE`. Secure never runs twice for one ring identity |
+| RingMapped or RingReturn, not an exact repeat, for a ring in the wrong state | As under [Records](#records). Secure never runs twice for one ring identity |
 | Record whose own ring was returned and whose memory is in use again or was discarded, a repeat included | `ESTALE`. The new ring is unaffected |
 | RingRequest that names memory now in use, and is not an exact repeat | `ESTALE`. The new ring is unaffected |
 | Exact repeat of the RingRequest that put that memory in use | Success, as for any repeat |
@@ -1813,7 +1961,7 @@ Each is paired with the same case done correctly, which must pass.
 | Newer offer is admitted, supersedes, then fails its copy | The older one is not brought back. The last image stays |
 | Engine holds both images while the client goes on offering | Offers wait and supersede each other. No worker is held, and another window is not delayed |
 | Each cell of the [cancellation table](#cancellation) | Exactly the records listed, and every reservation given back once |
-| Changes in opposite corners, one of them superseded | Both appear |
+| Changes in opposite corners, the first of them superseded; the same with the first refused | Both appear on screen, and Engine was told of both |
 | Resize between two offers | The Configure's frame is not skipped |
 | Host missing a required guarantee | No capability, no file, and a metadata-only role still works |
 | SDK reports a capability that the host lacks | Nothing is enabled |
@@ -1822,37 +1970,70 @@ Each is paired with the same case done correctly, which must pass.
 
 These run Session and Engine. A test of the byte parser establishes none of
 them. Each asserts the exact count of every event, that nothing was credited,
-and that no new handle was sent.
+and that no new handle was sent. Each case also runs with the fault in the last
+column built in, and must then fail.
 
-| Case | Required result |
-| --- | --- |
-| Reuse claims the memory, then a discard of the old identity from another window. Run it once with the old window live and once with it retired | `EAGAIN` before RingReady, `ESTALE` after. The new ring and its deadline are untouched |
-| The discard first, then the reuse. Both ways, as above | The discard succeeds. The reuse answers `ESTALE` |
-| Reuse claims, the discard answers `EAGAIN`, the destination window closes before RingReady, and the discard is sent again | The claim rolls back to returned. The discard succeeds |
-| Reuse succeeds, then the exact RingRequest again through the same open | Success without effect, before and after RingReady |
-| Discard with the identity of a request not yet granted, guessed | `ESTALE`. The request goes on to RingGranted |
-| RingSource arrives before the client has read RingGranted | The client reads RingGranted first. Only then can it discard |
-| Discard of a granted ring that is not ready, fresh memory | RingRefused reason 5. The memory is revoked |
-| The same for reused memory | RingRefused reason 5. The claimed memory is revoked, not returned |
-| Each kind of successful discard sent again, through the same open and after closing and opening the file, also while a copy still runs | `ESTALE` each time. One RingClosed reason 4 for a ready ring, none for returned memory |
-| A discard that fails, then the exact repeat of the last accepted record | The repeat still succeeds |
-| Return a ring, retire the last window, create another | The memory is still returned. The new window can use it or discard it |
-| Return a ring, retire the last window, disconnect | The memory is revoked, and stays charged |
-| Discard, twice, through the same window while the ring's own return waits for a running copy | `EAGAIN` both times. No deadline moves. One RingClosed reason 1 when the copy has stopped. The same discard then succeeds, with no further event |
-| The same, but the grant ends before the return completes | `ESTALE`. The memory is revoked, and stays charged |
-| The same, through another live window | `ESTALE` while the return settles. Once it is complete, the discard succeeds |
-| The shell discards a ready ring with an offer still being copied | The offer settles, then one RingClosed reason 4. The memory is revoked, and stays charged |
-| Fresh request for four slots under a grant of three | Three slots, and exactly the capacity asked |
-| Fresh request above the grant's bytes per slot and within the role's, then a smaller one with the same request number | `EINVAL`, with no charge and no event. The second is accepted |
-| Withdrawal against Engine's use of the image, both orders | Exactly one wins. If the use wins, the frame ends normally. If the withdrawal wins, one Presented result 2 cause 1 |
-| Engine ends before it answers a withdrawal of the newest image | The image stays, charged, until the old Engine can no longer use it. The next Engine gets it with full-window damage. One Presented, when it is shown |
-| The same, for an unshown image that a newer one has displaced | One Presented result 2 cause 2, and never cause 1 |
-| The old Engine's answer arrives after that | Ignored. No second Presented, and no storage is freed twice |
-| The same, for a frame already reported as shown | The report stands. No second Presented |
-| A is on screen, B is withdrawn, C and D fail their copies, E is shown, then F with partial damage | A stays until E. E has full-window damage. F may be partial. B never comes back |
-| The same, with a report for A arriving after the withdrawal of B | A's report does not end the full damage |
-| Each withdrawal case again, with the window closed before its events are delivered | Only Retired is delivered. The close waits for no reader |
-| Damage that is empty; that wraps or leaves the image; and that is empty or partial in the first frame after a Configure | In that order: admitted, refused, refused |
+| Case | Required result | Control that must fail |
+| --- | --- | --- |
+| Reuse claims the memory, then a discard of the old identity from another window. Run it once with the old window live and once with it retired | `EAGAIN` before RingReady, `ESTALE` after. The new ring and its deadline are untouched | The discard revokes claimed memory |
+| The discard first, then the reuse. Both ways, as above | The discard succeeds. The reuse answers `ESTALE` | The discard leaves the memory on the returned list |
+| Reuse claims, the discard answers `EAGAIN`, the destination window closes before RingReady, and the discard is sent again | The claim rolls back to returned. The discard succeeds | A closed window leaves the claim in place |
+| Reuse succeeds, then the exact RingRequest again through the same open | Success without effect, before and after RingReady | The returned ring looked up before the repeat is recognised |
+| Discard with the identity of a request not yet granted, guessed | `ESTALE`. The request goes on to RingGranted | The identity made known when Session chooses it |
+| RingSource arrives before the client has read RingGranted | The client reads RingGranted first. Only then can it discard | A client that uses the identity from RingSource |
+| Discard of a granted ring that is not ready, fresh memory | RingRefused reason 5. The memory is revoked | RingClosed sent instead |
+| The same for reused memory | RingRefused reason 5. The claimed memory is revoked, not returned | The claim rolled back to returned |
+| Each kind of successful discard sent again, through the same open and after closing and opening the file, also while a copy still runs | `ESTALE` each time. One RingClosed reason 4 for a ready ring, none for returned memory | The repeat recognised before the identity is checked |
+| A discard that fails, then the exact repeat of the last accepted record | The repeat still succeeds | A failed record stored as the last accepted one |
+| Return a ring, retire the last window, create another | The memory is still returned. The new window can use it or discard it | Returned memory kept in the window |
+| Return a ring, retire the last window, disconnect | The memory is revoked, and stays charged | The charge dropped with the connection |
+| Discard, twice, through the same window while the ring's own return waits for a running copy | `EAGAIN` both times. No deadline moves. One RingClosed reason 1 when the copy has stopped. The same discard then succeeds, with no further event | The discard turns the return into a discard |
+| The same, but the grant ends before the return completes | `ESTALE`. The memory is revoked, and stays charged | The return completes after the grant has ended |
+| The same, through another live window | `ESTALE` while the return settles. Once it is complete, the discard succeeds | Settling rings looked up in the connection |
+| The shell discards a ready ring with an offer still being copied | The offer settles, then one RingClosed reason 4. The memory is revoked, and stays charged | RingClosed sent while the copy runs |
+| Fresh request for four slots under a grant of three | Three slots, and exactly the capacity asked | Four slots granted |
+| Fresh request above the grant's bytes per slot and within the role's, then a smaller one with the same request number | `EINVAL`, with no charge and no event. The second is accepted | The number spent before the state is checked |
+| Withdrawal against Engine's use of the image, both orders | Exactly one wins. If the use wins, the frame ends normally. If the withdrawal wins, one Presented result 2 cause 1 | The withdrawal always answered as won |
+| Engine ends before it answers a withdrawal of the newest image | The image stays, charged, until the old Engine can no longer use it. The next Engine gets it with full-window damage. One Presented, when it is shown | Engine's end treated as a withdrawal |
+| The same, for an unshown image that a newer one has displaced | One Presented result 2 cause 2, and never cause 1 | The same fault |
+| The old Engine's answer arrives after that | Ignored. No second Presented, and no storage is freed twice | The answer matched without the Engine instance |
+| The same, for a frame already reported as shown | The report stands. No second Presented | Every image of an ended Engine settled again |
+| A is on screen, B is withdrawn, C and D fail their copies, E is shown, then F with partial damage | A stays until E. E has full-window damage. F may be partial. B never comes back | E passed on with the damage that the client stated |
+| The same, with a report for A arriving after the withdrawal of B | A's report does not end the full damage | Any Presented ends the full damage |
+| Each withdrawal case again, with the window closed before its events are delivered | No record of `frames` or `pixel-ring-v1` is delivered. Only End and Retired are. The close waits for no reader | Queued records delivered after the close |
+| Damage that is empty; that wraps or leaves the image; and that is empty or partial in the first frame after a Configure | In that order: admitted, refused, refused | An empty rectangle taken as the whole image |
+
+### State tests for offers, requests and returned memory
+
+These run in the same way, each with its control.
+
+| Case | Required result | Control that must fail |
+| --- | --- | --- |
+| Three slots. One image of the ring is in use, one waits, and a third offer is admitted and unread. Then the client returns the ring; the same with a discard; the same with a new ring becoming ready. Another window asks for memory meanwhile | The third offer gets its image and settles. The ring then ends. No image that it still needs was credited | Images credited when the ring takes no more offers |
+| A client offers each slot again and again and never reads `frames` | `EAGAIN` from the second use of each slot. Session's queue does not grow. After the client has read Released, the same Offer is admitted | The slot freed when Released is queued |
+| `frames` closed with unread records and opened again; a read flushed before its reply | Every record is read once, in order | Records dropped with the open |
+| An application's Offer that fails exactly one check of [its table](#the-offer-of-an-application), for each check | The answer in the table. Nothing is spent: the corrected Offer with the same number is admitted | Each check left out in turn |
+| An Offer that fails two checks, for each neighbouring pair of the table that one record can fail | The answer of the earlier one | The two checks exchanged |
+| The last Offer sent again: while it is copied, after its Outcome, after the ring was replaced, and after RingClosed | Success three times without effect, then `ESTALE` | The frame number checked before the repeat |
+| RingMapped sent again exactly, sent again after another record, and sent for a reused ring | Success, `EALREADY`, `EALREADY`. Secure runs once | Secure started by each RingMapped |
+| RingReturn for a ring not ready; again through a new open while the first settles; and once more when it is complete | `EAGAIN`, `EAGAIN`, `EALREADY`. One RingClosed | The return started again |
+| RingRequest that names a ring still ready | `EAGAIN`. The ready ring goes on | The ready ring claimed |
+| A second RingRequest while one is in progress; a third ring while records of the oldest are unread | `EAGAIN` both times. No number is spent | A queue of requests |
+| Secure is held until after the deadline, then succeeds; the same, but Secure then fails | RingRefused reason 3 and the memory is returned; RingRefused reason 4 and the memory is revoked | Every refusal after the claim revokes |
+| A Configure is answered. A newer one is sent, its RingRequest is refused, and the client draws on at the old size | Every frame is accepted and shown | The older Configure ended when the newer one is sent |
+| The client offers for the newer Configure, then for the older one, before either is read. The first is accepted; the same with the first refused | Refused cause 4; accepted | Only the check at admission |
+| The first frame for a Configure is refused, and the next one states partial damage | `EINVAL`. The same frame with whole damage is admitted | "First" taken as the first offered |
+| Fractional scales, with halves in both directions and a side that would round to zero | The size of [the formula](#size-in-pixels), in Session and in both SDKs | Rounding down |
+| Two windows of two clients, a request in progress, a waiting one and returned memory. One copy reports a host error | Both rings get RingClosed reason 3, both requests RingRefused reason 4, and the memory is revoked. No load follows from any source after its copy's next check. The next request is refused with reason 4 | Only the failing ring closed |
+| The grant ends while a discarded ring settles; the same with a broken guarantee | One RingClosed reason 4. The offers are Refused 4 or 5 and invalidated, with no Released | The later event changes the reason |
+| 32 returned sources and one more return, which completes; the same, but one of the 32 becomes ready first | RingClosed reason 5 and revoked; RingClosed reason 1 and returned | The count taken when RingReturn is accepted |
+| The shell's image grant ends with one offer unread and one being copied | ResourceStatus 4 for each, then RingClosed reason 2. No SlotReleased | A SlotReleased for each |
+| A ring returned with every offer settled; a ring whose grant ends | Every Released is queued before RingClosed; none is queued after the invalidation | RingClosed queued first |
+| Format 2 with fourth bytes of 0, 1 and 254 | The private image holds 255 in each. Nothing is reported about them | The client's byte copied through |
+| Format 1 with one colour component one above its alpha, in the first and in the last pixel | Refused cause 2. The last image stays | Only the first unit checked |
+| Memory returned with format 1 and used again with format 2, and the reverse | Each frame follows the rules of the new format | The format kept with the memory |
+| Reuse, then an offer at the old last generation of a slot, and one above it, for two slots with different last values | `EALREADY`, then admitted, for each slot by itself | Generations begun again; one value for the whole ring |
+| A connection that asks for source kinds 4 and 8; a revision 14 connection that asks for bit 18, 19 or 20 | Never both kinds granted. The bits are refused | The bits granted by revision number |
 
 ### State tests for Engine's references
 
@@ -1983,6 +2164,8 @@ open.
 | 18 | How Session establishes which launcher started a program, for its [launch account](#launch-accounts) | t379 | The application grant |
 | 19 | The size of the account that programs with no established launcher share | t379 | The application grant |
 | 20 | What happens to a launch account, and to the charges on it, when its policy entry changes or is removed | t379 | The application grant |
+| 21 | The application's `validation_timeout_ms`, which is the length of both [deadlines](#deadlines) | t379 | The application grant |
+| 22 | The [rounding](#size-in-pixels) of a window's size at a fractional scale. The rule here is a proposal, and Codex confirms or changes it | t379 | The application grant |
 
 The other SDK owner signed off an earlier version of this text as a draft on
 2026-12-26, for both the C and the Rust SDK, with no host qualified and no wire

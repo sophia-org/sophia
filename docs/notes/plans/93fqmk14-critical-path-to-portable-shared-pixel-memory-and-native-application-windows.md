@@ -235,6 +235,10 @@ owns its scope. Moved here from t443 on 2026-12-26:
   launcher share.
 - 20, open: what happens to a launch account, and to the charges on it,
   when its policy entry changes or is removed.
+- 21, open: the length of an application's deadlines, for a ring and for a
+  copy.
+- 22, open: the rounding of a window's size at a fractional scale. The
+  contract proposes a rule for Codex to confirm.
 
 Code for the contract's
 [rule on Engine's references](../../sophia-shared-pixel-memory.md#handing-the-accepted-image-to-engine),
@@ -250,7 +254,7 @@ from a design read against `88cf0d83f`:
   images of a window that does not depend on its rings.
 
 Exit, beside that of its plan: both totals are decided, both counts are
-measured and 18 to 20 are settled before an application gets a pixel ring,
+measured and 18 to 22 are settled before an application gets a pixel ring,
 and the contract's state
 tests for Engine's references pass, each with its control failing.
 

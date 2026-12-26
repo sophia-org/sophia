@@ -286,9 +286,9 @@ copies privately.
 
 Accepted on 2026-12-26 by niltempus's decisions of that day: the
 approach, the four statements, the rule for a host that has proved
-nothing, and the fifteen items of the walk-through. Still open under
-t443: the numbers of the memory totals and the carrier of
-item 12. The Mini's
+nothing, and the fifteen items of the walk-through. Still open: the
+numbers of the memory totals, now under t379, and the carrier of
+item 12, now under t378. The Mini's
 Codex reviewed the Darwin statements and the unproved-host rule. Supporting evidence is under `~/.local/state/t331/t379/` and
 `~/.local/state/sophia-mini-crunch/`. Related:
 [side channels on each host](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md),
