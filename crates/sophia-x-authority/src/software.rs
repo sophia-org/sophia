@@ -5,6 +5,7 @@ use sophia_protocol::{Rect, Size};
 
 use crate::{XFontHandle, XGraphicsContextValues, XPoint, XResourceId};
 
+mod areas;
 mod copy_plane;
 pub(crate) mod fill_pattern;
 pub(crate) mod geometry;
@@ -390,11 +391,6 @@ impl XSoftwareBufferStore {
     /// The handle of a drawable's CPU buffer, when it has one.
     pub(crate) fn buffer_handle(&self, drawable: XResourceId) -> Option<u64> {
         self.buffers.get(&drawable).map(|buffer| buffer.handle)
-    }
-
-    pub fn ensure_image_backing(&mut self, drawable: XResourceId, size: Size) -> Option<()> {
-        let handle = self.allocate_handle();
-        self.ensure(drawable, size, handle).map(|_| ())
     }
 
     pub fn put_image_backing(
