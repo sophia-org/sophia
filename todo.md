@@ -103,6 +103,5 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 
 2026-12-26 Run the X Test Suite against the X authority and record a baseline against a real X server, so protocol faults are found by the suite and not by clients dying. +candidate @development id:t420 order:420 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t420)
 
-2026-12-26 Make the start-failure acceptance test wait for the worker's join to be published, so it stops failing when it reads the state between handle taken and joined. +candidate @development id:t422 order:422 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t422)
 2026-12-26 Find why the clipboard INCR refusal test sometimes receives no bytes for eight seconds, and fix the test or the product accordingly. +candidate @development id:t423 order:423 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t423)
 2026-12-26 Make the C SDK's DMA-BUF offer source build where fcntl.h is included only for Linux, so the SDK installs on macOS. +candidate +portability @development id:t424 order:424 depends:t378 [details](docs/notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t424)

@@ -303,26 +303,6 @@ for native GL/GBM export, and requires matching requested/exported checksums plu
 the existing submit-to-page-flip-retire verifier. Current evidence passes at
 1920x1200 with nonzero terminal pixels and no cleanup debt.
 
-The separate `--proof` implementation assembles a one-shot proof from
-boundaries Sophia already owns:
-
-- bind a generated Sophia X Authority display for one terminal proof;
-- launch one terminal client against that display;
-- drain X Authority transaction batches into runtime;
-- run the deterministic live composition/scanout path;
-- run a second real xterm with bounded core key events and require changed
-  terminal pixels;
-- emit reduced status for authority, runtime, composition, keyboard, and known
-  native-presentation/physical-input/persistence work.
-
-It is not a hardware-visible proof. It reports
-`status=bootstrap_cpu_pixels_x11_keyboard_ready_native_presentation_pending`
-when the terminal authority/runtime/composition and injected-keyboard pixel
-proofs pass.
-
-Proof mode intentionally uses a generated display and rejects `--display`.
-Explicit display ownership belongs to persistent mode.
-
 ## First Terminal Milestone
 
 The first app target is `xterm`, not GTK. Codex-in-session requires terminal

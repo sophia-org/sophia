@@ -1,4 +1,4 @@
-#[cfg(feature = "native-session-base")]
+#[cfg(feature = "atomic-scanout-smoke-live")]
 pub(crate) fn collect_x_authority_xterm_render_authority_batches(
     terminal: &str,
 ) -> Result<XAuthorityTerminalRenderProof, Box<dyn std::error::Error>> {
@@ -29,11 +29,6 @@ pub(crate) fn collect_x_authority_xterm_render_authority_batches(
     let authority_batches =
         authority_intakes_from_observed_transactions(&report.observed_transactions);
     Ok(XAuthorityTerminalRenderProof {
-        display: report.display,
-        requests: report.requests,
-        transactions: report.transactions,
-        runtime_committed: report.runtime_committed,
-        runtime_surfaces: report.runtime_surfaces,
         cpu_buffers: report.observed_cpu_buffers,
         authority_batches,
     })

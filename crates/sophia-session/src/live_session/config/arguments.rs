@@ -220,7 +220,8 @@ impl PersistentXtermSessionConfig {
         if client.is_none()
             && (!client_args.is_empty()
                 || expect_client_stdout.is_some()
-                || require_client_normal_exit)
+                || require_client_normal_exit
+                || proof_mode)
         {
             return Err("client proof options require --client".into());
         }
@@ -237,9 +238,7 @@ impl PersistentXtermSessionConfig {
             return Err("--terminal-exec-arg requires --terminal-exec".into());
         }
         if terminal_exec_args.len() > 32
-            || terminal_exec_args
-                .iter()
-                .any(|argument| argument.len() > 4_096)
+            || terminal_exec_args.iter().any(|arg| arg.len() > 4_096)
         {
             return Err("--terminal-exec accepts at most 32 bounded arguments".into());
         }

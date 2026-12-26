@@ -62,7 +62,7 @@ use sophia_backend_live::{
     LiveRenderedScanoutBufferExport, LiveRenderedScanoutBufferExporter,
     LiveRenderedScanoutBufferPrimeSource, LiveRenderedScanoutDmaBufFds,
     LiveRendererScanoutBufferExportDetail, LiveRuntimeRenderedScanoutEvidenceFailureReport,
-    LiveRuntimeRenderedScanoutEvidenceFailureStatus, LiveSessionCompositionSmokeStatus,
+    LiveRuntimeRenderedScanoutEvidenceFailureStatus,
     LiveTrackedRenderedPrimaryPlaneScanoutCleanupStatus,
     LiveTrackedRenderedPrimaryPlaneScanoutRetireStatus,
     LiveTrackedRenderedPrimaryPlaneScanoutSubmitStatus, NativeLibdrmAtomicScanoutCommitter,
@@ -92,9 +92,9 @@ use sophia_backend_live::{
     real_atomic_scanout_validation_smoke_report, real_libdrm_events_validation_gate,
     real_libdrm_events_validation_smoke_report, reduce_native_page_flip_event,
     resolve_native_output_mode_index, retire_native_primary_plane_scanout_after_page_flip,
-    retire_rendered_primary_plane_scanout_after_page_flip, run_live_session_composition_smoke,
-    select_native_primary_plane_target, select_native_primary_plane_targets,
-    select_real_atomic_scanout_card_from_dev_dri, submit_native_multi_head_topology,
+    retire_rendered_primary_plane_scanout_after_page_flip, select_native_primary_plane_target,
+    select_native_primary_plane_targets, select_real_atomic_scanout_card_from_dev_dri,
+    submit_native_multi_head_topology,
     submit_native_primary_plane_scanout_from_renderer_descriptor,
     submit_native_primary_plane_scanout_from_selection_and_renderer_descriptor,
     submit_native_primary_plane_scanout_from_selection_and_renderer_descriptor_with_policy,
@@ -130,13 +130,10 @@ use sophia_backend_live::{
     LiveRendererSelectionObservation, real_atomic_runtime_rendered_scanout_renderer_observation,
 };
 use sophia_engine::{
-    AuthorityTransactionIntake, HeadFrameCandidate, HeadFrameCandidateId, OutputNativeFramePhase,
-    OutputPresentationCohort, OutputPresentationTransition, RenderHeadId,
+    HeadFrameCandidate, HeadFrameCandidateId, OutputNativeFramePhase, OutputPresentationCohort,
+    OutputPresentationTransition, RenderHeadId,
 };
-use sophia_protocol::{
-    AuthorityKind, BufferSource, NamespaceId, Rect, Region, SurfaceId, SurfaceTransaction,
-    SurfaceTransactionReadiness, TransactionId,
-};
+use sophia_protocol::{BufferSource, Rect, SurfaceId, TransactionId};
 #[cfg(feature = "libinput-events")]
 use sophia_protocol::{InputEventKind, Point};
 use sophia_renderer_live::{

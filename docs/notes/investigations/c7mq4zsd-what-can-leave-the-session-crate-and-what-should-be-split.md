@@ -78,6 +78,12 @@ it out of the production crate. The wrapper `run_shell_gpu_content_proof` in
 Exit: each option above is deleted or has a named current user. Retained
 evidence that cites a deleted option names the last commit that supports it.
 
+2026-12-26: niltempus also approved retiring `live-session-composition-smoke`
+and `session run --proof` without a client. Both skipped the admission step
+that renumbers X authority updates, so the engine refused them as stale. The
+last commit with both is `e132fbaff`. `--proof` with `--client` stays. The
+options listed above are still to do.
+
 ## t373
 
 Decide where unwired input code belongs.

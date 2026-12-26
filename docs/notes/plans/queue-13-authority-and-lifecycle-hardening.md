@@ -385,7 +385,9 @@ server no longer sends. The full check passed on `cbaf50d08` (10579
 passed, 0 failed, 290 ignored).
 
 `live-session-composition-smoke` no longer hangs, but still exits 1 with
-`AuthorityBatchNotCommitted`. That fault is older than this change.
+`AuthorityBatchNotCommitted`. That fault is older than this change. The
+command was [retired](../investigations/c7mq4zsd-what-can-leave-the-session-crate-and-what-should-be-split.md#t372)
+on 2026-12-26.
 
 ## t413
 
@@ -593,6 +595,15 @@ Reproduce it first. If it is the test, let it wait for the join to be
 published; change tests only. If the product can report a lost handle,
 that is a different fault and gets its own todo. Log of the failure:
 `~/.local/state/t331/t421/run-020dd3c35/x-authority.log`.
+
+Result: it was the test. `a8b88d5b3` fixes it, merged in `e132fbaff`,
+tests only. With the reclaim paused for 200 ms the old test failed 10 of
+10 times before the handle was taken and 10 of 10 after it, the second
+time with the message above; the new test passed all 20. It still fails,
+6 of 6 times, when the idle reclaim is made to drop the handle. Without
+the pause it passed 40 single runs and 3 runs of the group. The full
+check passed on `e132fbaff` (10580 passed, 0 failed, 290 ignored).
+Evidence: `~/.local/state/t331/t422`.
 
 ## t423
 
