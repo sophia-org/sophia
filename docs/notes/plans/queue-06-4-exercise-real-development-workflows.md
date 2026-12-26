@@ -144,13 +144,32 @@ several faults:
 - Losing an output always leaves exactly one, so nothing chooses which
   survivor takes the windows.
 
-Add one short session to the niltempus native driver, beside the matrix
-and not in place of it. It runs in a guest with three outputs:
+What varies on real desks is the shape of the layout more than the
+count. People stack monitors vertically, build grids of four or six, and
+set a portrait monitor beside a landscape one. A row tests none of that.
 
-1. Focus each output going forward, then going back, and check the order.
-2. Move a window from the left output to the right through the middle.
-3. Cross the pointer over both inner edges.
-4. Remove the middle output and check where its windows go.
+Add short sessions to the niltempus native driver, beside the matrix and
+not in place of it. Each runs in its own guest:
 
-The four layouts stay on two outputs. This session can have no hardware
-confirmation on Crunch, so its evidence is guest evidence only.
+1. A row of three: focus each output going forward, then going back, and
+   check the order; move a window from left to right through the middle;
+   cross both inner edges; remove the middle output and check where its
+   windows go.
+2. A vertical stack of two: cross the pointer up and down, and check
+   what next output means.
+3. A grid of four: an output with neighbours on two axes, and two
+   outputs that share only a corner.
+4. An offset pair, one at a negative position: an edge that is shared
+   for only part of its length.
+
+Mixed scale is already on Crunch's own monitors. Rotation waits until
+Sophia supports it.
+
+The four layouts stay on two outputs. These sessions can have no
+hardware confirmation on Crunch, so their evidence is guest evidence
+only.
+
+Also settle one mismatch found on 2026-12-26: the configuration accepts
+32 outputs (`SOPHIA_CONFIG_MAX_OUTPUTS`), while topology records,
+inspection and capture each hold 16. What a profile with 17 outputs does
+has not been checked.
