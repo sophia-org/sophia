@@ -2,6 +2,7 @@
 //! window lifetimes and the commit path. No client can create a grant.
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
+use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -121,13 +122,11 @@ struct Peer {
 impl Peer {
     /// A hangup can precede the next server turn, even with unread bytes.
     fn connected(&self) -> bool {
-        use rustix::event::{PollFd, PollFlags, Timespec, poll};
-        #[cfg(target_os = "linux")]
-        let interest = PollFlags::RDHUP;
-        #[cfg(not(target_os = "linux"))]
-        let interest = PollFlags::empty();
-        let mut fds = [PollFd::new(&self.transport, interest)];
-        matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+        // A host that cannot answer gets no input.
+        matches!(
+            sophia_linux_peer::peer_gone(self.transport.as_fd()),
+            Ok(false)
+        )
     }
 
     fn current(&self) -> bool {

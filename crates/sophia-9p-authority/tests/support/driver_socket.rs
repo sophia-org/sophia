@@ -6,6 +6,9 @@ use sophia_9p_authority::driver::{
 };
 use sophia_protocol::{DeviceId, InputEventKind, Point, SeatId, SurfaceId};
 
+#[path = "driver_peer_gone.rs"]
+mod peer_gone;
+
 const KEY: [u8; 16] = [16, 0, 1, 1, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 fn target() -> Target {

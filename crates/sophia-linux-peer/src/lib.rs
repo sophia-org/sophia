@@ -26,7 +26,7 @@ pub use rights::receive_rights;
 pub use sealed_mapping::SealedMapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 pub use unsupported::{
-    SealedMapping, receive_rights, recv_plain, socket_peer_credentials, wake_pair,
+    SealedMapping, peer_gone, receive_rights, recv_plain, socket_peer_credentials, wake_pair,
 };
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 use unsupported::{
@@ -66,6 +66,27 @@ pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
     }
     // SAFETY: a successful pipe2 returns two fresh owned descriptors.
     Ok(unsafe { (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])) })
+}
+
+/// Whether the peer has stopped sending: it closed, or shut down its writing
+/// half. Bytes still unread stay unread and do not count as an answer.
+///
+/// A caller must treat an error as gone. Pass only a connected socket: for any
+/// other descriptor the answer means nothing and differs between hosts. A copy
+/// of the peer's end in another process keeps the peer present.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub fn peer_gone(socket: BorrowedFd<'_>) -> io::Result<bool> {
+    let mut state = libc::pollfd {
+        fd: socket.as_raw_fd(),
+        // Without this interest both kernels miss a peer that only half-closed.
+        events: libc::POLLRDHUP,
+        revents: 0,
+    };
+    // SAFETY: poll receives one live initialized descriptor record.
+    match unsafe { libc::poll(&mut state, 1, 0) } {
+        ready if ready < 0 => Err(io::Error::last_os_error()),
+        ready => Ok(ready != 0),
+    }
 }
 
 /// FreeBSD has no descriptor for a socket's connector, so a peer cannot be

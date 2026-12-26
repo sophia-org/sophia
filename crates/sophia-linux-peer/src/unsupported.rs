@@ -14,6 +14,11 @@ pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// A caller treats this refusal as a peer that is gone.
+pub fn peer_gone(_socket: BorrowedFd<'_>) -> io::Result<bool> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Nothing is read: the descriptors in a message could not be owned safely.
 pub fn recv_plain(_socket: BorrowedFd<'_>, _buffer: &mut [u8], _peek: bool) -> io::Result<usize> {
     Err(io::ErrorKind::Unsupported.into())

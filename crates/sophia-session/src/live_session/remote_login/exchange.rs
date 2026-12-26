@@ -11,7 +11,7 @@ use sophia_factotum::operator::{MAX_PROOF_BYTES, Proof, Purpose};
 use std::{
     io::{self, Read, Write},
     net::Shutdown,
-    os::unix::net::UnixStream,
+    os::{fd::AsFd, unix::net::UnixStream},
     sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
     thread::{self, JoinHandle},
     time::Instant,
@@ -80,10 +80,11 @@ impl Exchange {
     }
 
     pub(super) fn launcher_live(&self) -> bool {
-        use rustix::event::{PollFd, PollFlags, Timespec, poll};
         // Only the worker reads replies. Loss also cancels a review before SSH starts.
-        let mut fds = [PollFd::new(&self.channel, PollFlags::RDHUP)];
-        matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+        matches!(
+            sophia_linux_peer::peer_gone(self.channel.as_fd()),
+            Ok(false)
+        )
     }
 
     fn send(&self, req: Request) -> io::Result<()> {
