@@ -6,6 +6,8 @@ use std::os::fd::{BorrowedFd, OwnedFd};
 
 use crate::ReceivedRights;
 
+// On Darwin both LOCAL_PEERPID and LOCAL_PEERTOKEN can change after
+// handover. Neither identifies the original connector required by 9P.
 pub fn socket_peer_credentials(_socket: BorrowedFd<'_>) -> io::Result<(i32, u32, u32)> {
     Err(io::ErrorKind::Unsupported.into())
 }
