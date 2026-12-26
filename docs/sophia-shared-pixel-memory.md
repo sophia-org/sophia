@@ -218,7 +218,7 @@ not run at all.
 
 | Host | Mechanism | `SIZE_FIXED` | `PAGES_FIXED` | `READ_CANNOT_FAULT` | `PEER_CANNOT_BLOCK` |
 | --- | --- | --- | --- | --- | --- |
-| Linux | memfd: grow and shrink seals at creation, future-write seal after the client has mapped | Observed, with a failing control. Not qualified | Observed inside one process, with a failing control. Not qualified | Observed for shrinking only. Not qualified | Observed to **fail** with the size seals alone. With all four seals a hostile loop was measured, with copies that nobody has explained, as below. Not qualified |
+| Linux | memfd: grow and shrink seals at creation, future-write seal after the client has mapped | Observed, with a failing control. Not qualified | Observed inside one process, with a failing control. Not qualified | Observed for shrinking only. Not qualified | Observed to **fail** with the size seals alone. **Not held** with all four seals either, as below. Not qualified |
 | FreeBSD | memfd with grow and shrink seals. It has no future-write seal | Observed in a 15.2 guest, with a failing control. Not qualified | None. Not qualified | Observed for shrinking only. Not qualified | None. Not qualified |
 | macOS | Named memory entry created by Session, mapped read-only by Session | Read. Not qualified | **Not met.** Observed: the client's free calls are accepted and clear the dirty state. No page loss was seen. Not qualified | Observed only for a client that protects and unmaps its own view. Not qualified | None. Not qualified |
 | PureDarwin | As macOS | Read. Not qualified | Observed to **fail**, on a debug kernel. Not qualified | Observed only for a client that protects and unmaps its own view. Not qualified | None. Not qualified |
@@ -235,13 +235,30 @@ kernel replace backing pages with a huge page. Observed on one Linux 6.18 host:
 - The content never differed.
 - The slowest copy during the loop took 3.2 ms for 8,294,400 bytes and 15.4 ms
   for 33,177,600 bytes.
-- **Not explained:** in 9 of 39 runs the mean copy of 33,177,600 bytes took
-  about 6.5 ms during the loop, against 1.2 to 1.7 ms after it. Some runs
-  without the loop reached 4.4 ms.
-- **Not tested:** swap, because that host has none.
+- With frames written meanwhile, every load completed and no accepted copy mixed
+  two frames: 13,019 accepted copies. Without the odd generation 13,979 did.
 
-Until both are settled, the four conditions for a kernel that can replace pages
-are not proved there.
+**`PEER_CANNOT_BLOCK` does not hold there.** A collapse that succeeds was not
+found to be repeatable. One that is made to fail is, without limit, on a fully
+sealed source: the client watches the last, partial 2 MiB with `userfaultfd`,
+and the kernel gives up only after it has unmapped and locked the pages that
+Session reads. Session's copy then faults for as long as the client goes on. The
+slowest copy took 27 ms, against 7.9 ms in quiet. A separate probe whose client
+had 60,000 mappings stopped Session once for 1.49 s. No copy failed and none
+ended with a signal.
+
+- From reading the 6.18 source: such a fault needs no new data page, but it can
+  need a new page table. Failing to get one means waiting, not a signal. So
+  condition 3 above is not met either.
+- Session collapsing the whole extent itself in Secure stopped this attack in
+  most runs. It needs free huge pages, which a host may not have, and one run in
+  20 failed with faults that are not explained.
+- **Explained:** the slow copies of 33,177,600 bytes, about 6.5 ms instead of 1.2
+  to 1.7, also occur without any client. The C library picks its way of copying
+  by the size of the cache of the core where the program started, and one way is
+  slow when the target starts 16 to 64 bytes past a page. A page-aligned target
+  avoids it.
+- **Not tested:** swap, because that host has none.
 
 **macOS and PureDarwin are off.** Both were run by the other SDK owner on those
 hosts: macOS 27.2.1 (release kernel) and PureDarwin 25.5.0 (debug kernel).
@@ -671,6 +688,8 @@ has today:
   A reader looks at their magic before it decodes the ordinary shell header, and
   only on a connection that has the capability.
 - The final ResourceStatus of an offer comes before its SlotReleased.
+- An acknowledgement only ends Session's duty to keep a record. A slot may be
+  used again after its exact SlotReleased, not after an acknowledgement.
 
 An application reads its ring events from its own ring file, below, and the
 sequence there belongs to that file.
@@ -1509,12 +1528,19 @@ Sophia, the Rust SDK and the C SDK. It covers every record at its limits; both
 worked sizes; capacity 33,177,604; zero, odd and wrapped generations; one, two,
 four and five slots; a window name whose bytes differ in either order; every
 reserved word and every unused body byte; overflow in width, height and extent;
-and each guarantee word that a client must refuse. A second table lists slots,
+and, for an application, the guarantee words 0 to 31, each unknown bit alone
+added to the required four, and all bits set. A second table lists slots,
 capacity and extent. A third lists the admission checks of an application's
 offer: capacity, size, damage, first frame after a Configure, and generations.
 For the shell the vectors also hold a RingRequest with either returned word
 set, a RingGranted with `reused` set, a RingReturn and a RingClosed with reason
 1. Each is refused.
+
+The draft of this corpus is `protocol/golden/sophia-shared-pixel-memory-v1.tsv`
+with the tables beside it, for
+[the byte contract](../protocol/sophia-shared-pixel-memory-v1.kdl). An
+independent C and an independent Rust codec agree on every row. Its claim is
+limited to the 275 single faults listed there.
 
 There is one Rust implementation of layout, records and copy, used by Sophia
 and the Rust SDK. The C implementation is independent and shares only the
@@ -1680,9 +1706,9 @@ positioned read needs its own storage tests like any other read path.
 | 7 | The handle carrier without `SOCK_SEQPACKET` (t378) | macOS, PureDarwin, Redox |
 | 8 | Page discard on FreeBSD, OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | Those hosts |
 | 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin | Those hosts |
-| 10 | Record sizes, magics, reasons and causes: pinned by a codec and byte vectors. Shell revision 14, bit 23, and bits 21 and 22 on revision 14: entered in the allocation ledger | Both SDKs |
+| 10 | Record sizes, magics, reasons and causes: the draft byte contract and its corpus exist and two codecs agree; freeze them. Shell revision 14, bit 23, and bits 21 and 22 on revision 14: entered in the allocation ledger | Both SDKs |
 | 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | Qualifying Linux. Calling any charge a total bound |
-| 17 | The slow copies of 33,177,600 bytes on Linux, not explained, and the storage tests with swap in use, not run | Qualifying Linux |
+| 17 | On Linux a client can keep Session's copy faulting with collapses that fail. Find a mechanism that prevents it, or bound the delay and say who bears it. Also the storage tests with swap in use, not run | Qualifying Linux |
 
 The other SDK owner signed off an earlier version of this text as a draft on
 2026-12-26, for both the C and the Rust SDK, with no host qualified and no wire
