@@ -5,12 +5,21 @@
 //! answers its read `Pending`; a worker runs the job, sends the outcome and
 //! wakes the server, whose retry of the waiting read then finds it.
 
+#[cfg(not(target_os = "macos"))]
 use crate::pam_helper::PamHelper;
+#[cfg(not(target_os = "macos"))]
 use crate::proto::{Job, JobOutcome};
+#[cfg(not(target_os = "macos"))]
 use std::collections::HashMap;
+#[cfg(not(target_os = "macos"))]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(target_os = "macos"))]
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
+#[cfg(not(target_os = "macos"))]
 use std::sync::{Arc, Mutex};
+
+#[cfg(target_os = "macos")]
+use crate::proto::Job;
 
 /// Identifies the conversation a job serves.
 pub type ConversationId = u64;
@@ -25,6 +34,7 @@ pub trait JobSink {
     fn cancel(&mut self, conversation: ConversationId);
 }
 
+#[cfg(not(target_os = "macos"))]
 struct Queued {
     conversation: ConversationId,
     job: Job,
@@ -32,12 +42,14 @@ struct Queued {
 }
 
 /// A fixed set of workers behind a bounded queue.
+#[cfg(not(target_os = "macos"))]
 pub struct JobPool {
     queue: SyncSender<Queued>,
     cancels: HashMap<ConversationId, Arc<AtomicBool>>,
     _workers: Vec<std::thread::JoinHandle<()>>,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl JobPool {
     /// Starts `workers` threads. Outcomes arrive on the returned receiver,
     /// and `wake` is called after each is sent.
@@ -93,6 +105,7 @@ impl JobPool {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 impl JobSink for JobPool {
     fn submit(&mut self, conversation: ConversationId, job: Job) -> bool {
         let cancelled = Arc::new(AtomicBool::new(false));

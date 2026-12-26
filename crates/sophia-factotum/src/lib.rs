@@ -39,6 +39,7 @@
 //! `pass` and the Linux `pam` login (with `p9any` and `dp9ik` to follow); and
 //! `confirm` and `needkey` stay closed until a trusted prompt exists.
 
+#[cfg(not(target_os = "macos"))]
 pub mod agent;
 pub mod attr;
 pub mod client;
@@ -50,6 +51,7 @@ pub mod keyring;
 pub mod launch;
 pub mod logbuf;
 pub mod operator;
+#[cfg(not(target_os = "macos"))]
 pub mod pam_helper;
 pub mod pam_wire;
 pub mod proto;

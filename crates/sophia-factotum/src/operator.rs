@@ -142,9 +142,13 @@ impl Challenges {
             return Err(Refusal::Capacity);
         }
         let mut bytes = [0; 32];
+        #[cfg(target_os = "macos")]
+        getrandom::fill(&mut bytes).map_err(|_| Refusal::RandomUnavailable)?;
         // Never wait for entropy in the owner loop; short reads also refuse.
+        #[cfg(not(target_os = "macos"))]
         let filled = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::NONBLOCK)
             .map_err(|_| Refusal::RandomUnavailable)?;
+        #[cfg(not(target_os = "macos"))]
         if filled != bytes.len() {
             return Err(Refusal::RandomUnavailable);
         }

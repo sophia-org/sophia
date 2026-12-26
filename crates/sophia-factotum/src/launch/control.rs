@@ -63,6 +63,15 @@ impl LaunchControl {
             return Ok(Response::Done);
         }
         let owner = self.authority.as_mut().ok_or(Refusal::Invalid)?;
+        #[cfg(target_os = "macos")]
+        if matches!(
+            &command,
+            Command::OperatorBegin { .. }
+                | Command::OperatorVerify { .. }
+                | Command::OperatorCancel { .. }
+        ) {
+            return Err(Refusal::Invalid);
+        }
         match command {
             Command::Initialize { .. } => unreachable!(),
             Command::Reserve(d) => owner.reserve(d, now)?,

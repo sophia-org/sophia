@@ -271,6 +271,10 @@ impl Export for FactotumExport {
     }
 
     fn check(&mut self, access: &Access<'_, Node>) -> Result<(), Errno> {
+        #[cfg(target_os = "macos")]
+        if !matches!(access.node, Node::LaunchDir | Node::LaunchRpc) {
+            return Err(Errno::EACCES);
+        }
         let Some(class) = self.classes.get(&access.connection).copied() else {
             return Err(Errno::EACCES);
         };

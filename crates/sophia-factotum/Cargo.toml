@@ -15,5 +15,8 @@ ssh-key = { version = "0.7.1", default-features = false, features = ["ed25519", 
 tracing.workspace = true
 zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+getrandom = "0.4"
+
 [lints]
 workspace = true
