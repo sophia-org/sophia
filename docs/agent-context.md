@@ -93,6 +93,32 @@ either probe fails. Each probe has 180 seconds. The temporary kit is
 removed afterwards. To keep a [private kit](sophia-operator-security.md#disposable-desktop-check)
 for several experiments, use `agent-kit --build NEW_DIR`.
 
+## Check what exists before building a test tool
+
+Agents have planned a new harness more than once when one was already in
+the tree. Look here before writing a driver, probe or runner. Each row
+points at the text that owns the instructions; this table repeats none of
+them.
+
+| To test | Use | Read |
+|---|---|---|
+| A desktop experiment without a live login | `sophia-agent` | [Disposable development](#disposable-development) |
+| X11 protocol behavior on the wire, with no session or GPU | `tools/probes/x11_conformance/check.py` and `cargo xtask check x11-profile` | [X11 conformance profiles and XTS5](validation.md#x11-conformance-profiles-and-xts5), `tools/probes/x11_conformance/README.md` |
+| The X Test Suite (XTS5) against the X authority | `tools/probes/x11_conformance/xts.py` with a built `~/src/xts` | the same section |
+| Input on a guest seat with virtual devices | the native guest seat | [Disposable input on a native guest seat](validation.md#disposable-input-on-a-native-guest-seat) |
+| Login, lock and unlock in a guest | the QEMU flows | [Private remote login in QEMU](validation.md#private-remote-login-in-qemu), [Session lock in QEMU](validation.md#session-lock-in-qemu) |
+| A bounded run on the real displays | `tools/run_cpu_campaign.sh` with a run prepared by `tools/native_vt4/prepare.py` in the niltempus repository | `tools/native_vt4/README.md` there |
+
+XTS5 has no RENDER tests. A fault in a RENDER request needs a wire case of
+its own.
+
+A guest and the real desktop can run the same client differently. An
+xterm with `renderFont` draws through RENDER; one without it uses core
+requests only. Give a guest the client settings of the desktop it stands
+in for, or say which requests it cannot reach.
+
+Add a row in the patch that adds a reusable test tool.
+
 ## Retrieve only the needed section
 
 Run from the Sophia checkout. The command reads local Markdown without a model,

@@ -62,6 +62,10 @@ Put docs in `docs/`, and start from the [documentation map](docs/README.md). Kee
 If a change affects how developers build on Sophia, update
 [Building on Sophia](docs/building-on-sophia.md) in the same patch.
 
+If a change adds a reusable test tool, add its row to
+[the list of existing tools](docs/agent-context.md#check-what-exists-before-building-a-test-tool)
+in the same patch.
+
 ## Commits
 
 Use direct commit messages:

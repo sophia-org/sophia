@@ -21,6 +21,9 @@ over 9P. Check its grants first. It runs a pinned installation. To verify
 changes to Sophia, test a build from the working tree. Keep synthetic results
 separate from physical acceptance.
 
+Before writing a harness, driver or probe, read
+[what already exists](docs/agent-context.md#check-what-exists-before-building-a-test-tool).
+
 ## Finding your way
 
 - New to Sophia? Start with [Building on Sophia](docs/building-on-sophia.md).
