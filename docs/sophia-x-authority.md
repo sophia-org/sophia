@@ -902,7 +902,10 @@ checks dialog and menu pixels and dialog reuse with a real GTK3 client.
 A private `SOPHIA-PRESENT` extension remains as historical prototype evidence
 for the first explicit buffer-handoff reducer. It is not the forward path and
 must not be extended or used for application promotion. The CLI
-present-pixmap smoke retains only its bounded regression value.
+present-pixmap smoke retains only its bounded regression value. A frontend does
+not offer it unless its configuration asks (`with_private_present_request`), and
+no session asks: it is absent from `ListExtensions` and `QueryExtension`, and
+major opcode 130 answers `BadRequest`.
 
 Standard DRI3 1.3 and Present are the active path. The socket boundary uses
 `recvmsg`/`sendmsg` to carry bounded SCM_RIGHTS records in both directions,

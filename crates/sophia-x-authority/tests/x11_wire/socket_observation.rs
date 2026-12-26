@@ -645,6 +645,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
     });
     let config = XServerFrontendConfig::new_with_namespace_context(&server_path, first_namespace)
         .unwrap()
+        .with_private_present_request()
         .with_admission_policy(policy.clone())
         .with_max_concurrent_clients(NonZeroUsize::new(2).unwrap());
     let server = thread::spawn(move || {

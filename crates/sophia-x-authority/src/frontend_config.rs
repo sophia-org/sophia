@@ -79,6 +79,7 @@ pub struct XServerFrontendConfig {
     /// it on, and the request takes effect as it does on the reference server
     /// without a manager.
     client_toplevel_placement: bool,
+    private_present_request: bool,
     /// Directories searched for core fonts, before the built-in element.
     ///
     /// Session configuration, never client configuration: `SetFontPath` is
@@ -113,6 +114,7 @@ impl core::fmt::Debug for XServerFrontendConfig {
             .field("xkb_config", &self.xkb_config)
             .field("map_admission", &self.map_admission)
             .field("client_toplevel_placement", &self.client_toplevel_placement)
+            .field("private_present_request", &self.private_present_request)
             .field("font_path", &self.font_path)
             .finish()
     }
@@ -171,6 +173,7 @@ impl XServerFrontendConfig {
             xkb_config: crate::XkbRmlvoConfig::default(),
             map_admission: XMapAdmission::Immediate,
             client_toplevel_placement: false,
+            private_present_request: false,
             // No directories by default. A frontend serves text from the
             // built-in element until a session configures a path, which keeps
             // every test and probe independent of what the host has installed.
@@ -366,6 +369,17 @@ impl XServerFrontendConfig {
     pub fn with_client_toplevel_placement(mut self, client_places: bool) -> Self {
         self.client_toplevel_placement = client_places;
         self
+    }
+
+    /// Offer the private pixmap request, which only proofs and tests use.
+    /// Without this it is in no discovery answer and its opcode is unassigned.
+    pub fn with_private_present_request(mut self) -> Self {
+        self.private_present_request = true;
+        self
+    }
+
+    pub(crate) const fn private_present_request(&self) -> bool {
+        self.private_present_request
     }
 
     pub const fn client_toplevel_placement(&self) -> bool {

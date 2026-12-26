@@ -68,6 +68,7 @@ mod pointer_queries {
             let (stop, stopped) = mpsc::sync_channel(1);
             let mut config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(986))
                 .unwrap()
+                .with_private_present_request()
                 .with_policy_map_deferred(defer_maps)
                 .with_max_concurrent_clients(NonZeroUsize::new(4).unwrap());
             if confined {

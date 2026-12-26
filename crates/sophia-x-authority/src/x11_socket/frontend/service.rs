@@ -73,7 +73,8 @@ impl XServerFrontend {
             config.font_path(),
         )?
         .with_optional_render_device_provider(config.render_device_provider())
-        .with_optional_pixmap_allocator(config.pixmap_allocator());
+        .with_optional_pixmap_allocator(config.pixmap_allocator())
+        .with_private_present_request(config.private_present_request());
         state.install_configured_device_bundle(&mut config)?;
         state.set_map_admission(config.map_admission)?;
         state.set_client_toplevel_placement(config.client_toplevel_placement())?;

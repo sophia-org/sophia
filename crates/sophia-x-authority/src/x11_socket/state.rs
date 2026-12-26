@@ -22,6 +22,7 @@ pub struct X11CoreSocketServerState {
     clipboard_payload_limit: Arc<AtomicUsize>,
     /// Cross-namespace Xdnd, present only with both a hit test and a portal.
     xdnd: Arc<std::sync::OnceLock<crate::xdnd::XdndPortal>>,
+    private_present_request: bool,
 }
 
 #[cfg(unix)]
@@ -102,6 +103,7 @@ impl Default for X11CoreSocketServerState {
                 crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES,
             )),
             xdnd: Default::default(),
+            private_present_request: false,
         }
     }
 }
@@ -110,6 +112,12 @@ impl Default for X11CoreSocketServerState {
 impl X11CoreSocketServerState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// See [`XServerFrontendConfig::with_private_present_request`].
+    fn with_private_present_request(mut self, offered: bool) -> Self {
+        self.private_present_request = offered;
+        self
     }
 
     fn allocate_transaction(&self) -> Result<TransactionId, X11SetupSocketError> {

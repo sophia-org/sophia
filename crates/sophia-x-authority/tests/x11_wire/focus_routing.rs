@@ -25,6 +25,7 @@ fn routed_focus_notifies_both_clients_across_repeated_transitions() {
     let (service_sender, service_receiver) = std::sync::mpsc::sync_channel(1);
     let config = XServerFrontendConfig::new(&socket_path, NamespaceId::from_raw(856))
         .unwrap()
+        .with_private_present_request()
         .with_max_concurrent_clients(NonZeroUsize::new(2).unwrap());
     let server = thread::spawn(move || {
         run_x_server_frontend_routed_until_stopped(

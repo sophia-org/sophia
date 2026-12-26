@@ -1218,6 +1218,12 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         units,
                     })
                 }
+                // An unassigned opcode on a server that does not offer it.
+                _ if major_opcode == crate::X_SOPHIA_PRESENT_MAJOR_OPCODE
+                    && !state.private_present_request =>
+                {
+                    Err(crate::XWireParseError::UnknownOpcode(major_opcode))
+                }
                 X11RequestFraming::Ordinary | X11RequestFraming::Extended => {
                     decode_x11_core_request(
                         XWireClientContext {
@@ -1348,6 +1354,11 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         | crate::XWireRequest::Dri3(crate::XDri3Request::Dri3BuffersFromPixmap { pixmap }) => Some(*pixmap),
                         _ => None,
                     };
+                    let private_present_query = matches!(
+                        &request,
+                        crate::XWireRequest::Core(crate::XCoreRequest::QueryExtension { name })
+                            if name == crate::X_SOPHIA_PRESENT_EXTENSION_NAME
+                    );
                     let dri3_query = matches!(
                         &request,
                         crate::XWireRequest::Core(crate::XCoreRequest::QueryExtension { name })
@@ -2236,7 +2247,10 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     // enumeration are corrected here, from the one place that
                     // knows: a client that enumerates and then queries must not
                     // be told two different things about the same extension.
-                    if !state.has_render_device_provider() {
+                    // The private pixmap request is hidden the same way.
+                    let hide_dri3 = !state.has_render_device_provider();
+                    let hide_private_present = !state.private_present_request;
+                    if hide_dri3 || hide_private_present {
                         for client_output in &mut output.outputs {
                             match client_output {
                                 crate::XClientOutput::Reply(
@@ -2247,7 +2261,9 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                         first_error,
                                         ..
                                     },
-                                ) if dri3_query => {
+                                ) if (hide_dri3 && dri3_query)
+                                    || (hide_private_present && private_present_query) =>
+                                {
                                     *present = false;
                                     *major_opcode = 0;
                                     *first_event = 0;
@@ -2256,7 +2272,11 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                 crate::XClientOutput::Reply(
                                     crate::XClientReply::ListExtensions { names, .. },
                                 ) => {
-                                    names.retain(|name| name != crate::X_DRI3_EXTENSION_NAME);
+                                    names.retain(|name| {
+                                        !(hide_dri3 && name == crate::X_DRI3_EXTENSION_NAME
+                                            || hide_private_present
+                                                && name == crate::X_SOPHIA_PRESENT_EXTENSION_NAME)
+                                    });
                                 }
                                 _ => {}
                             }
