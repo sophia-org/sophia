@@ -13,7 +13,7 @@ mod client_ends_service {
     use std::time::Duration;
 
     /// A round trip that reports a lost connection instead of panicking.
-    fn served(byte_order: XByteOrder, client: &mut UnixStream) -> bool {
+    pub(super) fn served(byte_order: XByteOrder, client: &mut UnixStream) -> bool {
         let mut record = [0u8; 32];
         client.write_all(&get_input_focus(byte_order)).is_ok()
             && loop {

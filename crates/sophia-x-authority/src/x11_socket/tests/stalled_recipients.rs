@@ -176,6 +176,39 @@ mod stalled_recipients {
         assert_ended(&mut stalled, "lifecycle");
         assert_continues(&broker, &mut healthy, 4);
     }
+
+    #[test]
+    fn a_present_watcher_that_cannot_take_a_size_change_is_ended_and_the_rest_are_told() {
+        let resizer = AuthorityClientId::from_raw(1);
+        let stalled_id = AuthorityClientId::from_raw(2);
+        let healthy_id = AuthorityClientId::from_raw(3);
+        let window = XResourceId::new(0x300001, 1);
+        let healthy_event = XResourceId::new(0x500001, 1);
+        let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(1).unwrap());
+        let (_resizer_registration, _resizer_channels) =
+            broker.registry.register_client(resizer).unwrap();
+        let mut stalled = peer(&broker, stalled_id);
+        let mut healthy = peer(&broker, healthy_id);
+        for (client, event) in [(stalled_id, XResourceId::new(0x400001, 1)), (healthy_id, healthy_event)] {
+            broker.registry.select_present_input(client, event, window, 1).unwrap();
+        }
+        broker.registry.route_protocol(stalled_id, filler()).unwrap();
+
+        let geometry = Rect { x: 0, y: 0, width: 64, height: 32 };
+        route_x11_present_configure(&broker.registry, resizer, 1, window, geometry)
+            .expect("a stalled watcher is not the resizer's failure");
+        let event = healthy
+            .channels
+            .protocol
+            .recv_timeout(Duration::from_secs(1))
+            .expect("the healthy watcher is told");
+        assert!(
+            matches!(event, XClientEvent::PresentConfigureNotify { event_id, .. } if event_id == healthy_event),
+            "{event:?}"
+        );
+        assert_ended(&mut stalled, "size change");
+        assert_continues(&broker, &mut healthy, 4);
+    }
 }
 
 /// A client is owed a namespace-wide notice from the moment it is registered
