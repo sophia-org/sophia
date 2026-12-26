@@ -1,9 +1,26 @@
 // AppKit frontend for the portable CPU scene example. All events stay local.
 import AppKit
 
-final class Scene {
-    static let width = 640
-    static let height = 360
+protocol FrameSource {
+    func frame(_ command: String) throws -> CGImage
+}
+
+// A finite replay. There is no live child or input forwarding in this mode.
+final class Replay: FrameSource {
+    let images: [CGImage]
+    var index = 0
+
+    init() throws {
+        images = try Frame.snapshots(from: .standardInput)
+    }
+
+    func frame(_ command: String) -> CGImage {
+        index = command == "reset" ? 0 : (index + 1) % images.count
+        return images[index]
+    }
+}
+
+final class Scene: FrameSource {
     let worker = Process()
     let input = Pipe()
     let output = Pipe()
@@ -18,21 +35,7 @@ final class Scene {
 
     func frame(_ command: String) throws -> CGImage {
         try input.fileHandleForWriting.write(contentsOf: Data((command + "\n").utf8))
-        let expected = Self.width * Self.height * 4
-        var pixels = Data()
-        while pixels.count < expected {
-            guard let bytes = try output.fileHandleForReading.read(upToCount: expected - pixels.count),
-                  !bytes.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-            pixels.append(bytes)
-        }
-        guard let provider = CGDataProvider(data: pixels as CFData),
-              let result = CGImage(width: Self.width, height: Self.height,
-                  bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: Self.width * 4,
-                  space: CGColorSpaceCreateDeviceRGB(),
-                  bitmapInfo: [.byteOrder32Little, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)],
-                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { throw CocoaError(.fileReadCorruptFile) }
-        return result
+        return try Frame.read(from: output.fileHandleForReading)
     }
 
     func stop() {
@@ -42,13 +45,13 @@ final class Scene {
 }
 
 @MainActor final class Canvas: NSView {
-    let scene: Scene
+    let scene: any FrameSource
     var image: CGImage?
     override var acceptsFirstResponder: Bool { true }
 
-    init(_ scene: Scene) {
+    init(_ scene: any FrameSource) {
         self.scene = scene
-        super.init(frame: NSRect(x: 0, y: 0, width: Scene.width, height: Scene.height))
+        super.init(frame: NSRect(x: 0, y: 0, width: Frame.width, height: Frame.height))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -70,8 +73,8 @@ final class Scene {
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         guard bounds.contains(p) else { return }
-        let x = Int(p.x * CGFloat(Scene.width) / bounds.width)
-        let y = Scene.height - 1 - Int(p.y * CGFloat(Scene.height) / bounds.height)
+        let x = Int(p.x * CGFloat(Frame.width) / bounds.width)
+        let y = Frame.height - 1 - Int(p.y * CGFloat(Frame.height) / bounds.height)
         show("\(x) \(y)")
     }
 
@@ -89,8 +92,14 @@ final class Scene {
 
     static func main() throws {
         guard CommandLine.arguments.count >= 2 else { throw CocoaError(.fileNoSuchFile) }
-        let scene = try Scene(executable: CommandLine.arguments[1])
-        defer { scene.stop() }
+        let replay = CommandLine.arguments[1] == "--snapshots"
+        let scene: any FrameSource
+        if replay {
+            scene = try Replay()
+        } else {
+            scene = try Scene(executable: CommandLine.arguments[1])
+        }
+        defer { (scene as? Scene)?.stop() }
         if CommandLine.arguments.contains("--check") {
             let a = try scene.frame("reset")
             let b = try scene.frame("260 150")
@@ -124,7 +133,7 @@ final class Scene {
         let view = Canvas(scene)
         let window = NSWindow(contentRect: view.bounds, styleMask: [.titled, .closable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = "Sophia CPU scene  ·  Click to focus  ·  Space to step  ·  R to reset"
+        window.title = replay ? "Sophia Session snapshots  ·  Space to compare" : "Sophia CPU scene  ·  Click to focus  ·  Space to step  ·  R to reset"
         window.contentView = view
         window.contentAspectRatio = view.bounds.size
         window.isReleasedWhenClosed = false

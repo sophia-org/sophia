@@ -173,7 +173,7 @@ def compare(stream, reference):
     print(f"Exact frame match after {attempts} readback(s)")
 
 
-def exercise(vm, reference):
+def exercise(vm, reference, frames=None):
     def wait(marker):
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
@@ -187,13 +187,21 @@ def exercise(vm, reference):
 
     wait(b"2004h")
     if reference is None:
-        vm.stdin.write(b"uname -a; /session --check; echo EXIT=$?\r")
+        if frames is None:
+            vm.stdin.write(b"uname -a; /session --check; echo EXIT=$?\r")
+        else:
+            vm.stdin.write(b"uname -a; /session --frames; echo EXIT=$?\r")
         vm.stdin.flush()
         wait(b"\nEXIT=0")
         log = Path("serial").read_bytes()
         if b"DEBUG_ARM64_VIRT" not in log:
             raise ValueError("unexpected guest kernel")
         cases = [json.loads(line) for line in log.splitlines() if line.startswith(b'{"case":')]
+        if frames is not None:
+            if cases != [frames]:
+                raise ValueError(f"guest frames differ from native Session: {cases!r}")
+            print(json.dumps(frames, sort_keys=True))
+            return
         if [row["case"] for row in cases] != ["controls", "exit", "loss", "grant", "pending", "idle", "wrong-channel"]:
             raise ValueError("missing guest lifecycle result")
         for row in cases:
@@ -244,7 +252,7 @@ def main(binary):
     boot(binary, reference)
 
 
-def boot(binary, reference):
+def boot(binary, reference, frames=None):
     prepare(binary, session=reference is None)
     firmware = Path(subprocess.check_output(["brew", "--prefix", "qemu"], text=True).strip()) / "share/qemu/edk2-aarch64-code.fd"
     args = ["qemu-system-aarch64", "-machine", "virt,highmem=off,gic-version=3",
@@ -257,7 +265,7 @@ def boot(binary, reference):
         args.extend(["-device", "qemu-xhci", "-device", "usb-kbd", "-qmp", "unix:qmp,server=on,wait=off"])
     with open("serial","wb") as log, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=log, stderr=log) as vm:
         try:
-            exercise(vm, reference)
+            exercise(vm, reference, frames)
         finally:
             if vm.poll() is None:
                 vm.kill()
@@ -267,7 +275,14 @@ if __name__ == "__main__":
     binary = None if sys.argv[1] == "--probe" else Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        if sys.argv[2:] == ["--session"]:
+        if sys.argv[2:] == ["--frames"]:
+            frames = json.loads(subprocess.check_output([binary, "--frames"], timeout=10))
+            if (frames["case"] != "frames" or frames["accepted"] != 2 or frames["discarded"] != 3
+                    or frames["bytes_per_frame"] != FRAME or len(set(frames["sha256"])) != 2
+                    or not all(frames[key] for key in ("reset_denied", "revoked", "reaped", "stale_denied"))):
+                raise ValueError("incomplete native frame proof")
+            boot(binary, None, frames)
+        elif sys.argv[2:] == ["--session"]:
             boot(binary, None)
         else:
             native_probe()

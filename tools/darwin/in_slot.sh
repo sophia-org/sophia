@@ -2,11 +2,28 @@
 set -euo pipefail
 mode=${1:-check}
 case "$mode" in
-  session|session-guest)
+  session|session-guest|session-frames|session-frames-guest|session-replay)
     cargo build --offline --locked --release -p sophia-session --no-default-features \
         --features darwin-headless --bin sophia-darwin-session
     binary="$CARGO_TARGET_DIR/release/sophia-darwin-session"
     shasum -a 256 "$binary" >&2
+    if [[ $mode == session-frames-guest ]]; then
+        exec python3 tools/darwin/puredarwin.py "$binary" --frames
+    fi
+    if [[ $mode == session-replay ]]; then
+        ui="$CARGO_TARGET_DIR/release/Scene"
+        xcrun --sdk macosx swiftc -parse-as-library -warnings-as-errors \
+            tools/darwin/Frame.swift tools/darwin/Scene.swift -o "$ui"
+        "$binary" --frames-bgra | "$ui" --snapshots
+        exit 0
+    fi
+    if [[ $mode == session-frames ]]; then
+        adapter="$CARGO_TARGET_DIR/release/FrameCheck"
+        xcrun --sdk macosx swiftc -parse-as-library -warnings-as-errors \
+            tools/darwin/Frame.swift tools/darwin/FrameCheck.swift -o "$adapter"
+        "$binary" --frames-bgra | "$adapter"
+        exit 0
+    fi
     if [[ $mode == session-guest ]]; then
         exec python3 tools/darwin/puredarwin.py "$binary" --session
     fi
@@ -29,7 +46,7 @@ case "$mode" in
     fi
     ;;
   window|guest|bench) ;;
-  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N] | session-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
+  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-replay | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
 esac
 cargo build --locked --release -p sophia-renderer-live --example portable_scene
 scene="$CARGO_TARGET_DIR/release/examples/portable_scene"
@@ -42,7 +59,7 @@ case "$mode" in
     ;;
   check|window)
     ui="$CARGO_TARGET_DIR/release/Scene"
-    xcrun --sdk macosx swiftc -parse-as-library -warnings-as-errors tools/darwin/Scene.swift -o "$ui"
+    xcrun --sdk macosx swiftc -parse-as-library -warnings-as-errors tools/darwin/Frame.swift tools/darwin/Scene.swift -o "$ui"
     if [[ $mode == check ]]; then
         "$scene" 1
         exec "$ui" "$scene" --check
