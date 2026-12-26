@@ -478,8 +478,15 @@ fixed for the same fault in `f8fef6d63`, in the caller only.
 
 Clip in each remaining caller the same way and accept a draw with
 nothing visible. Unknown resources, wrong kinds and buffer limits stay
-errors. This was found while reading for t419 and is not shown to be its
-cause.
+errors.
+
+Wire cases run against Xvfb 21.1.26 as the oracle (t420) show the fault is
+wider than the three requests named above: PolyPoint, FillPoly and
+PolyFillArc outside the drawable were refused too, on pixmaps as well as
+windows. The same change accepts them, since they share the span fill.
+Xvfb passes all six executions, master none, master with the change all
+six. A guest whose terminals draw through RENDER reproduces t419 on the
+unfixed build, so this is its cause.
 
 ## t419
 
