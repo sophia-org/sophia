@@ -714,7 +714,13 @@ fn active_keyboard_grab_redirects_engine_routed_input_and_window() {
     let routed = grab_channels.input.recv().unwrap();
     assert_eq!(routed.client, grabber);
     assert_eq!(routed.target_window, Some(grab_window));
-    assert_eq!(routed.xi_event_type, Some(2));
+    // A core grab: the key is a core event there, whatever XI2 selection the
+    // grabber has.
+    assert_eq!(routed.xi_event_type, None);
+    assert_eq!(
+        routed.grab_target.map(|grab| (grab.window, grab.owner_events)),
+        Some((grab_window, false))
+    );
 }
 
 #[test]

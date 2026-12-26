@@ -3,6 +3,8 @@
 struct XResolvedKeyboardInput {
     client: AuthorityClientId,
     target_window: Option<XResourceId>,
+    /// The core grab the key is delivered under.
+    grab_target: Option<crate::XPointerGrabTarget>,
     event: XAuthorityInputEvent,
 }
 
@@ -32,6 +34,7 @@ fn resolve_x_keyboard_input(
 
     let mut client = surface_route.client;
     let mut target_window = Some(surface_route.window);
+    let mut grab_target = None;
     if let Some(grab) = input_authority
         .lock()
         .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
@@ -43,6 +46,7 @@ fn resolve_x_keyboard_input(
         } else {
             grab.window
         });
+        grab_target = core_key_grab_target(grab, grab.owner_events);
     }
 
     let mapped = if repeated {
@@ -92,6 +96,9 @@ fn resolve_x_keyboard_input(
         } else {
             grab.window
         });
+        // The press that takes a passive grab goes to its window even with
+        // owner_events set.
+        grab_target = core_key_grab_target(grab, false);
     }
     if !pressed && !repeated {
         input_authority
@@ -104,6 +111,7 @@ fn resolve_x_keyboard_input(
         XResolvedKeyboardInput {
             client,
             target_window,
+            grab_target,
             event: XAuthorityInputEvent::Key(XAuthorityKeyEvent {
                 keycode,
                 pressed,
@@ -113,4 +121,18 @@ fn resolve_x_keyboard_input(
             }),
         },
     ))
+}
+
+/// How a core grab of the keyboard delivers a key. An XI2 grab has a mask of
+/// its own and is left to the selections.
+#[cfg(unix)]
+fn core_key_grab_target(
+    grab: crate::XActiveInputGrab,
+    owner_events: bool,
+) -> Option<crate::XPointerGrabTarget> {
+    (grab.xi_event_mask_words == 0).then_some(crate::XPointerGrabTarget {
+        window: grab.window,
+        owner_events,
+        event_mask: grab.event_mask,
+    })
 }

@@ -44,11 +44,10 @@ fn pending_control_wins_the_request_runtime_lock_race() {
 
 #[test]
 fn xi_key_selection_bypasses_core_keyboard_startup_wait() {
-    assert!(x11_keyboard_route_ready(true, true, false, false));
-    assert!(x11_keyboard_route_ready(true, false, true, false));
-    assert!(!x11_keyboard_route_ready(true, false, false, false));
-    assert!(x11_keyboard_route_ready(true, false, false, true));
-    assert!(x11_keyboard_route_ready(false, false, false, false));
+    assert!(x11_keyboard_route_ready(true, true, false));
+    assert!(!x11_keyboard_route_ready(true, false, false));
+    assert!(x11_keyboard_route_ready(true, false, true));
+    assert!(x11_keyboard_route_ready(false, false, false));
 }
 
 #[test]

@@ -87,83 +87,36 @@ fn spawn_x11_input_event_writer(
             let receipt = X11InputDeliveryGuard {
                 receiver: &receiver, client, delivery, settled: std::cell::Cell::new(false),
             };
-            // A mapped GL client can expose its first frame before its event
-            // loop installs KeyPress/KeyReleaseMask. Keep physical keys
-            // boundedly pending across that startup race instead of writing
-            // core events which the client has not selected and will ignore.
             if !receiver.delivery_active(client, delivery) { continue; }
             let keyboard_wait_started = std::time::Instant::now();
-            let keyboard_deadline = keyboard_wait_started + Duration::from_secs(5);
-            let (
+            let Some(X11KeyTarget {
                 focused_window,
                 routed_keyboard_window,
                 keyboard_selected,
                 keyboard_discarded,
                 focus_names_a_window,
-            ) = loop {
-                if writer_stop.load(Ordering::Acquire) || !receiver.delivery_active(client, delivery) {
-                    return Ok(());
-                }
-                let selections = core_event_selections.lock().map_err(|_| {
-                    X11SetupSocketError::new("X11 core event selection lock poisoned")
-                })?;
-                let focused = XResourceId::new(focused_surface_window.load(Ordering::Acquire), 1);
-                // The focus projection sits at the root until a client sets a
-                // focus, and a client that never sets one is the ordinary
-                // case, not a broken one. Only the route knows which surface
-                // such a key belongs to, so the route still decides there.
-                let focus_names_a_window =
-                    focused != XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
-                // A key is selected by direction: KeyPress and KeyRelease are
-                // two masks, and a client holding one is owed only that half
-                // (XTS Xlib11 KeyPress 3).
-                let key_pressed = match event {
-                    XAuthorityInputEvent::Key(key) => key.pressed,
-                    XAuthorityInputEvent::Pointer(_) => true,
-                };
-                let focused_delivery = selections.keyboard_delivery(focused, key_pressed);
-                let routed_delivery =
-                    target_window.map(|window| selections.keyboard_delivery(window, key_pressed));
-                let focused_fallback = selections.keyboard_target(focused, key_pressed);
-                let routed_fallback =
-                    target_window.map(|window| selections.keyboard_target(window, key_pressed));
-                let keyboard_decided = selections.keyboard_selection_decided(focused)
-                    || target_window.is_some_and(|window| selections.keyboard_selection_decided(window));
-                drop(selections);
-                let selected = |delivery: XKeyDelivery| match delivery {
-                    XKeyDelivery::Window(window) => Some(window),
-                    XKeyDelivery::Discard(_) | XKeyDelivery::Unselected => None,
-                };
-                let focused_selected = selected(focused_delivery);
-                let routed_selected = routed_delivery.and_then(selected);
-                // A discard is a decision, not a startup race. Waiting the
-                // readiness deadline out would delay the event five seconds
-                // and then deliver exactly what the client asked us not to.
-                if let XKeyDelivery::Discard(reason) = focused_delivery {
-                    break (
-                        focused_fallback,
-                        None,
-                        false,
-                        Some(reason),
-                        focus_names_a_window,
-                    );
-                }
-                if x11_keyboard_route_ready(
-                    matches!(event, XAuthorityInputEvent::Key(_)),
-                    xi_event_type.is_some(),
-                    focused_selected.is_some() || routed_selected.is_some() || keyboard_decided,
-                    std::time::Instant::now() >= keyboard_deadline,
-                ) {
-                    break (
-                        focused_selected.unwrap_or(focused_fallback),
-                        routed_selected.or(routed_fallback),
-                        focused_selected.is_some() || routed_selected.is_some(),
-                        None,
-                        focus_names_a_window,
-                    );
-                }
-                std::thread::sleep(Duration::from_millis(5));
+                xi_window,
+            }) = x11_key_target(X11KeyTargetRequest {
+                receiver: &receiver,
+                writer_stop: &writer_stop,
+                namespace,
+                client,
+                delivery,
+                event,
+                target_window,
+                grab_target,
+                routed_xi_window: xi_event_type.and(xi_event_window),
+                focused_surface_window: &focused_surface_window,
+                core_event_selections: &core_event_selections,
+                input_authority: input_authority.as_ref(),
+            })?
+            else {
+                return Ok(());
             };
+            if let XAuthorityInputEvent::Key(key) = event {
+                xi_event_window = xi_window;
+                xi_event_type = xi_window.map(|_| xi_key_event_type(key.pressed));
+            }
             // The focus decided that this key goes nowhere. The delivery is
             // complete rather than refused: nothing failed, and a refusal
             // record would say a route was rejected when the protocol simply
@@ -626,7 +579,7 @@ fn spawn_x11_input_event_writer(
                 // A key nobody selected on the delivery path, once the
                 // selections have had their moment to arrive, is no event:
                 // the protocol generates none for it (XTS Xlib11 KeyPress 3).
-                (XAuthorityInputEvent::Key(_), _) => keyboard_selected || xi_event_type.is_some(),
+                (XAuthorityInputEvent::Key(_), _) => keyboard_selected,
                 (XAuthorityInputEvent::Pointer(_), _) => {
                     let selected_mask = pointer_grab_mask(event);
                     match grab_target {
@@ -975,16 +928,6 @@ fn spawn_x11_input_event_writer(
         Ok(())
     });
     Ok(X11InputEventWriter { stop, wake, thread })
-}
-
-#[cfg(unix)]
-fn x11_keyboard_route_ready(
-    is_key: bool,
-    xi_selected: bool,
-    core_selected: bool,
-    deadline_elapsed: bool,
-) -> bool {
-    !is_key || xi_selected || core_selected || deadline_elapsed
 }
 
 /// The StateNotify change bits between two keyboard states: the effective

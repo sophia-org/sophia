@@ -91,6 +91,7 @@ pub struct XAuthorityClientInputEvent {
     /// owner_events off every event goes to the grab window, relative to it;
     /// with it on, to the client's own window under the pointer when one
     /// selected the event, else to the grab window; the grab's mask decides.
+    /// A key names a core grab of the keyboard the same way, without a mask.
     pub grab_target: Option<XPointerGrabTarget>,
     /// The window a button event propagated to, decided once by the
     /// registry from the pointer window up to the first window any client

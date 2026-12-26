@@ -412,7 +412,8 @@ impl XServerFrontendRouteRegistry {
             _ => event,
         };
         let (xi_device, selected_type) = match event {
-            XAuthorityInputEvent::Key(key) => (3, Some(if key.pressed { 2 } else { 3 })),
+            // The writer finds a key's window from the focus, for core and XI2.
+            XAuthorityInputEvent::Key(_) => (3, None),
             XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
                 kind: XAuthorityPointerEventKind::Button { pressed, .. },
                 ..

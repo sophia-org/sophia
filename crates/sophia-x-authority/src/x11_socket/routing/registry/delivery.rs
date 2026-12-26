@@ -321,6 +321,7 @@ impl XServerFrontendRouteRegistry {
                 };
                 client = resolved.client;
                 target_window = resolved.target_window;
+                grab_target = resolved.grab_target;
                 resolved.event
             }
             InputEventKind::PointerMotion => {

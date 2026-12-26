@@ -10,6 +10,14 @@
  *                              the key's core row, first rewritten if given
  *   x11_keymap state           the keyboard state each query request reports
  *   x11_keymap lock GROUP      asks for that group; prints the error, if any
+ *   x11_keymap keys PARENT CHILD [GRAB]
+ *                              opens a window with a focused child and prints
+ *                              each key event and the window it names. PARENT
+ *                              and CHILD are selections: p and r for core
+ *                              presses and releases, P and R for XI2 ones, -
+ *                              for none. GRAB takes key 38 (K) or the whole
+ *                              keyboard (B) on the child, with o for owner
+ *                              events
  *   x11_keymap watch [xi]      opens a window and prints one line for each key
  *                              press and each XKB StateNotify, until killed;
  *                              with xi, XI2 key presses instead of core ones
@@ -240,6 +248,62 @@ static void print_xi(XIDeviceEvent *e) {
            e->group.locked);
 }
 
+static void select_keys(Display *d, Window w, const char *selection) {
+    long core = ExposureMask;
+    unsigned char mask[XIMaskLen(XI_LASTEVENT)] = {0};
+    XIEventMask events = {XIAllMasterDevices, sizeof(mask), mask};
+    if (strchr(selection, 'p'))
+        core |= KeyPressMask;
+    if (strchr(selection, 'r'))
+        core |= KeyReleaseMask;
+    if (strchr(selection, 'P'))
+        XISetMask(mask, XI_KeyPress);
+    if (strchr(selection, 'R'))
+        XISetMask(mask, XI_KeyRelease);
+    XSelectInput(d, w, core);
+    XISelectEvents(d, w, &events, 1);
+}
+
+static void keys(Display *d, const char *on_parent, const char *on_child, const char *grab) {
+    int opcode, event, error, major = 2, minor = 2;
+    XQueryExtension(d, "XInputExtension", &opcode, &event, &error);
+    XIQueryVersion(d, &major, &minor);
+    Window parent = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 200, 120, 0, 0, 0x257ab3);
+    Window child = XCreateSimpleWindow(d, parent, 0, 0, 100, 100, 0, 0, 0x257ab3);
+    select_keys(d, parent, on_parent);
+    select_keys(d, child, on_child);
+    XMapWindow(d, child);
+    XMapWindow(d, parent);
+    int owner_events = strchr(grab, 'o') != NULL, focused = 0;
+    for (;;) {
+        XEvent e;
+        XNextEvent(d, &e);
+        if (e.type == Expose) {
+            XClearWindow(d, e.xexpose.window);
+            XFlush(d);
+        }
+        if (e.type == Expose && !focused) {
+            focused = 1;
+            XSetInputFocus(d, child, RevertToParent, CurrentTime);
+            if (*grab == 'K')
+                XGrabKey(d, 38, 0, child, owner_events, GrabModeAsync, GrabModeAsync);
+            if (*grab == 'B')
+                XGrabKeyboard(d, child, owner_events, GrabModeAsync, GrabModeAsync, CurrentTime);
+            XSync(d, False);
+            puts("ready");
+        } else if (e.type == KeyPress || e.type == KeyRelease) {
+            printf("core %s %u on %s\n", e.type == KeyPress ? "press" : "release", e.xkey.keycode,
+                   e.xkey.window == parent ? "parent" : "child");
+        } else if (e.type == GenericEvent && XGetEventData(d, &e.xcookie)) {
+            XIDeviceEvent *key = e.xcookie.data;
+            printf("xi %s %d on %s\n", key->evtype == XI_KeyPress ? "press" : "release", key->detail,
+                   key->event == parent ? "parent" : "child");
+            XFreeEventData(d, &e.xcookie);
+        }
+        fflush(stdout);
+    }
+}
+
 static int watch(Display *d, int xi) {
     int opcode, event_base, error_base, major = XkbMajorVersion, minor = XkbMinorVersion;
     if (!XkbQueryExtension(d, &opcode, &event_base, &error_base, &major, &minor))
@@ -281,6 +345,8 @@ int main(int argc, char **argv) {
     }
     if (argc >= 2 && !strcmp(argv[1], "watch"))
         return watch(d, argc > 2);
+    if (argc >= 4 && !strcmp(argv[1], "keys"))
+        keys(d, argv[2], argv[3], argc > 4 ? argv[4] : "");
     if (argc == 2 && !strcmp(argv[1], "state"))
         return state(d);
     if (argc == 3 && !strcmp(argv[1], "lock"))
@@ -291,6 +357,6 @@ int main(int argc, char **argv) {
         return key(d, argv);
     if (argc >= 3 && !strcmp(argv[1], "core"))
         return core(d, argc, argv);
-    fputs("usage: x11_keymap map LAYOUT | key CODE MODIFIERS GROUP | core CODE [KEYSYM...] | state | lock GROUP | watch [xi]\n", stderr);
+    fputs("usage: x11_keymap map LAYOUT | key CODE MODIFIERS GROUP | core CODE [KEYSYM...] | state | lock GROUP | watch [xi] | keys PARENT CHILD [GRAB]\n", stderr);
     return 2;
 }

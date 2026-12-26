@@ -130,6 +130,8 @@ pub(crate) enum XPointerSelection {
 pub(crate) enum XKeyDelivery {
     /// Report the key with respect to this window.
     Window(XResourceId),
+    /// Report it on this window through XI2, and not as a core event.
+    Xi(XResourceId),
     /// Deliver nothing, and do not wait: a focus of `None` discards keyboard
     /// events until a focus is set again, and no amount of waiting changes
     /// what a client has decided.
@@ -528,7 +530,7 @@ impl XCoreEventSelectionState {
     fn selected_keyboard_target(&self, focused: XResourceId, pressed: bool) -> Option<XResourceId> {
         match self.keyboard_delivery(focused, pressed) {
             XKeyDelivery::Window(window) => Some(window),
-            XKeyDelivery::Discard(_) | XKeyDelivery::Unselected => None,
+            XKeyDelivery::Xi(_) | XKeyDelivery::Discard(_) | XKeyDelivery::Unselected => None,
         }
     }
 
@@ -553,10 +555,20 @@ impl XCoreEventSelectionState {
     /// mask here wrote presses to clients that had selected releases alone
     /// (XTS Xlib11 KeyPress 3).
     pub(crate) fn keyboard_delivery(&self, focused: XResourceId, pressed: bool) -> XKeyDelivery {
-        self.keyboard_delivery_selecting(
-            focused,
-            if pressed { Self::KEY_PRESS_MASK } else { Self::KEY_RELEASE_MASK },
-        )
+        self.key_delivery(focused, pressed, &|_| false)
+    }
+
+    /// The same rule for a client that may also select the key through XI2:
+    /// at each window XI2 is asked first, and the nearest window with either
+    /// one hears the key once.
+    fn key_delivery(
+        &self,
+        focused: XResourceId,
+        pressed: bool,
+        xi_selected: &dyn Fn(XResourceId) -> bool,
+    ) -> XKeyDelivery {
+        let mask = if pressed { Self::KEY_PRESS_MASK } else { Self::KEY_RELEASE_MASK };
+        self.keyboard_delivery_selecting(focused, mask, xi_selected)
     }
 
     /// Whether any keyboard selection at all decides delivery from `focused`.
@@ -564,14 +576,24 @@ impl XCoreEventSelectionState {
     /// not the direction's own rule: a client that selected releases alone
     /// has decided, and holding its presses for the deadline would only delay
     /// every event queued behind them.
-    pub(crate) fn keyboard_selection_decided(&self, focused: XResourceId) -> bool {
+    fn keyboard_selection_decided(
+        &self,
+        focused: XResourceId,
+        xi_selected: &dyn Fn(XResourceId) -> bool,
+    ) -> bool {
+        let either = Self::KEY_PRESS_MASK | Self::KEY_RELEASE_MASK;
         !matches!(
-            self.keyboard_delivery_selecting(focused, Self::KEY_PRESS_MASK | Self::KEY_RELEASE_MASK),
+            self.keyboard_delivery_selecting(focused, either, xi_selected),
             XKeyDelivery::Unselected
         )
     }
 
-    fn keyboard_delivery_selecting(&self, focused: XResourceId, key_mask: u32) -> XKeyDelivery {
+    fn keyboard_delivery_selecting(
+        &self,
+        focused: XResourceId,
+        key_mask: u32,
+        xi_selected: &dyn Fn(XResourceId) -> bool,
+    ) -> XKeyDelivery {
         let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
         let focus = match u32::try_from(focused.local.raw()) {
             // A focus of None discards keyboard events until a focus is set
@@ -614,7 +636,13 @@ impl XCoreEventSelectionState {
         let found = crate::key_routing::x_key_delivery_target::<()>(
             focus,
             &delivery_path,
-            &mut |window| Ok(self.selects(window, key_mask).then_some(true)),
+            &mut |window| {
+                Ok(if xi_selected(window) {
+                    Some(false)
+                } else {
+                    self.selects(window, key_mask).then_some(true)
+                })
+            },
             &|window| {
                 self.windows
                     .get(&window)
@@ -627,8 +655,11 @@ impl XCoreEventSelectionState {
             false,
         );
         match found {
-            Ok(crate::key_routing::XKeyTarget::Found { window, .. }) => {
+            Ok(crate::key_routing::XKeyTarget::Found { window, core: true }) => {
                 XKeyDelivery::Window(window)
+            }
+            Ok(crate::key_routing::XKeyTarget::Found { window, core: false }) => {
+                XKeyDelivery::Xi(window)
             }
             Ok(crate::key_routing::XKeyTarget::Blocked) => {
                 XKeyDelivery::Discard(XKeyDiscard::DoNotPropagate)

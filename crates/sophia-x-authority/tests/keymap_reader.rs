@@ -398,3 +398,130 @@ fn notify(changed: &str, mods: u8, group: u8, key: u8, event: u8) -> String {
          locked_group={group} buttons=0 key={key} event={event}"
     )
 }
+
+/// Who hears a key: each line is what Xvfb 21.1 sends for the same windows,
+/// selections and grab. The second round shows that nothing else was sent, and
+/// that no key a client did not select holds up the next one.
+#[test]
+fn a_key_reaches_a_client_once_and_as_a_real_server_sends_it() {
+    let mut wrong = Vec::new();
+    for (parent, child, grab, press, release) in [
+        (
+            "-",
+            "pr",
+            "",
+            "core press 38 on child",
+            "core release 38 on child",
+        ),
+        (
+            "-",
+            "PR",
+            "",
+            "xi press 38 on child",
+            "xi release 38 on child",
+        ),
+        (
+            "-",
+            "PRpr",
+            "",
+            "xi press 38 on child",
+            "xi release 38 on child",
+        ),
+        ("-", "P", "", "xi press 38 on child", ""),
+        ("-", "R", "", "", "xi release 38 on child"),
+        (
+            "-",
+            "Pr",
+            "",
+            "xi press 38 on child",
+            "core release 38 on child",
+        ),
+        (
+            "-",
+            "pR",
+            "",
+            "core press 38 on child",
+            "xi release 38 on child",
+        ),
+        (
+            "PR",
+            "pr",
+            "",
+            "core press 38 on child",
+            "core release 38 on child",
+        ),
+        (
+            "pr",
+            "PR",
+            "",
+            "xi press 38 on child",
+            "xi release 38 on child",
+        ),
+        (
+            "-",
+            "-",
+            "K",
+            "core press 38 on child",
+            "core release 38 on child",
+        ),
+        (
+            "-",
+            "PR",
+            "K",
+            "core press 38 on child",
+            "core release 38 on child",
+        ),
+        (
+            "-",
+            "PR",
+            "B",
+            "core press 38 on child",
+            "core release 38 on child",
+        ),
+        (
+            "-",
+            "PR",
+            "Ko",
+            "core press 38 on child",
+            "xi release 38 on child",
+        ),
+        (
+            "-",
+            "PR",
+            "Bo",
+            "xi press 38 on child",
+            "xi release 38 on child",
+        ),
+        (
+            "-",
+            "P",
+            "Bo",
+            "xi press 38 on child",
+            "core release 38 on child",
+        ),
+    ] {
+        let mut desktop = Desktop::new("keys", "us");
+        let client = desktop.watch(&["keys", parent, child, grab]);
+        assert_eq!(client.hears(), "ready");
+        // Twice, so that whatever came of the first round is seen.
+        let wanted: Vec<_> = [press, release, press, release]
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .collect();
+        for _ in 0..2 {
+            desktop.key(&client, 30, true, 0);
+            desktop.key(&client, 30, false, 0);
+        }
+        let mut heard = Vec::new();
+        while heard.len() < wanted.len() {
+            let Ok(line) = client.lines.recv_timeout(Duration::from_secs(1)) else {
+                break;
+            };
+            heard.push(line);
+        }
+        if heard != wanted {
+            wrong.push(format!("{parent} {child} {grab}: {heard:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
