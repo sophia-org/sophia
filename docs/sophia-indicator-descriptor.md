@@ -201,6 +201,9 @@ Optionality here does not repeat Wayland's mistake, because there is no
 alternative channel to fall back to. A policy either uses this interface or
 publishes nothing at all.
 
+A policy that also selects `indicator_steps` (bit 27) says what a wheel step
+over each indicator does. See [indicator steps](sophia-wm-files.md#indicator-steps).
+
 ## Historical rendering tiers
 
 The descriptor is the data. How it reaches a screen is separate, and three

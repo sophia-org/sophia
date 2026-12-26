@@ -269,6 +269,7 @@ fn dirty() -> PolicyDirtyRequest {
 }
 fn proposal() -> PolicyProjectionProposal {
     PolicyProjectionProposal {
+        indicator_steps: vec![],
         presentation: None,
         output_launch_contexts: vec![],
         launch_contexts: vec![],

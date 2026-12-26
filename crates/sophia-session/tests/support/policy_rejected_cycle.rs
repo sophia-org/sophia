@@ -67,6 +67,7 @@ impl Desk {
         label: &str,
     ) -> PolicyProjectionProposal {
         PolicyProjectionProposal {
+            indicator_steps: vec![],
             presentation: None,
             transaction: TransactionId::from_raw(transaction),
             connection_epoch: request.connection_epoch,

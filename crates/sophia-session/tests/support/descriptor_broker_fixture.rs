@@ -16,6 +16,9 @@ impl MetadataBrokerView for DescriptorFixture {
     fn descriptors(&self) -> &sophia_engine::ChromeDescriptorTable {
         &self.descriptors
     }
+    fn rule(&self, _: SurfaceId) -> Option<sophia_protocol::MetadataDisclosureRule> {
+        None
+    }
     fn grants(&self) -> &BTreeMap<SurfaceId, BrokerToplevelActionGrant> {
         &self.grants
     }

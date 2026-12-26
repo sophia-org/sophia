@@ -622,13 +622,13 @@ fn arrays(schema: &Schema) -> Vec<Sample> {
             "Projection",
             projection,
             |bytes| decode_wm_file_projection(bytes, ALL).is_ok(),
-            15,
+            16,
             vec![
                 ("transaction", 11),
                 ("request_id", 5),
                 ("base_generation", 7),
                 ("active_output", 1),
-                ("section_count", 15),
+                ("section_count", 16),
             ],
         ),
         (
@@ -857,7 +857,7 @@ fn encoded_sections_have_the_declared_row_sizes() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 24);
+    assert_eq!(seen, 25);
 }
 
 #[test]

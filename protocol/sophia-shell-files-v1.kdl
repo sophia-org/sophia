@@ -38,6 +38,7 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
     event "NativeClosed" kind=43
     event "CatalogActivationOutcome" kind=44
     event "IndicatorActivationOutcome" kind=45
+    event "WheelSteps" kind=59
     candidate "Negotiate" kind=256
     candidate "AllocationRequest" kind=257
     // Historical assignments. The r10 CPU export refuses Begin and End
@@ -57,6 +58,7 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
     candidate "CatalogCandidate" kind=270 max-bytes=8192
     candidate "CatalogActivate" kind=271
     candidate "IndicatorActivate" kind=272
+    candidate "IndicatorStep" kind=282
 
     // Shared image kinds require negotiated shell r9.
     // Their explicit classes override the ordinary numeric class ranges.
@@ -219,7 +221,7 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
         field "reserved" type="bytes" offset=10 size=6 value=0
     }
     body "ObjectPublished" size=24 {
-        field "object_kind" type="u16" offset=0 min=1 max=4
+        field "object_kind" type="u16" offset=0 min=1 max=8
         field "reserved" type="bytes" offset=2 size=6 value=0
         field "generation" type="u64" offset=8
         field "qid" type="u64" offset=16 nonzero=#true
@@ -1189,6 +1191,63 @@ protocol "sophia_shell_fs_v1" api-version=1 byte-order="little" max-object-bytes
         field "indicator" type="u64" offset=32
         field "action" type="u64" offset=40
         field "event_id" type="u64" offset=48
+    }
+
+    // Workspace wheel for a bar with capability bit 21. The identity through
+    // event_id is that of an Action of kind 1. One event allows one IndicatorStep, before
+    // its ActionAck. The answer is an IndicatorActivationOutcome.
+    // Normative (a reader refuses otherwise):
+    //   steps is not 0. Positive means next.
+    body "WheelSteps" size=120 {
+        field "transaction" type="u64" offset=0 nonzero=#true
+        field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+        field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+        field "output_id" type="u64" offset=24 nonzero=#true
+        field "output_generation" type="u64" offset=32 nonzero=#true
+        field "candidate_generation" type="u64" offset=40 nonzero=#true
+        field "presentation_epoch" type="u64" offset=48 nonzero=#true
+        field "interaction_generation" type="u64" offset=56 nonzero=#true
+        field "allocation_id" type="u64" offset=64 nonzero=#true
+        field "allocation_generation" type="u64" offset=72 nonzero=#true
+        field "target_id" type="u64" offset=80 nonzero=#true
+        field "target_generation" type="u64" offset=88 nonzero=#true
+        field "action_id" type="u64" offset=96 nonzero=#true
+        field "event_id" type="u64" offset=104 nonzero=#true
+        field "steps" type="i16" offset=112 min=-16 max=16 nonzero=#true
+        field "reserved" type="u16" offset=114 value=0
+        field "reserved_tail" type="u32" offset=116 value=0
+    }
+    body "IndicatorStep" size=40 {
+        field "transaction" type="u64" offset=0 nonzero=#true
+        field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+        field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+        field "event_id" type="u64" offset=24 nonzero=#true
+        field "snapshot_generation" type="u64" offset=32 nonzero=#true
+    }
+
+    // Focused-window labels for a bar with capability bit 22. row_count rows
+    // follow the prefix, with distinct output ids. A clear has row_count=0;
+    // an output with no row has no label. The largest record is
+    // 32 + 32 + 16 * 152 = 2496 bytes.
+    // Normative (a reader refuses otherwise):
+    //   connection_epoch equals the record header's epoch.
+    //   label_present=0 requires label_redacted=0 and an empty label.
+    //   label_present=1 requires a nonempty label that passes the CatalogEntry
+    //     text rule above. label_redacted=1 marks shortened or altered text.
+    object "FocusedLabels" kind=8 max-bytes=4096
+    body-prefix "FocusedLabels" size=32 {
+        field "transaction" type="u64" offset=0 nonzero=#true
+        field "connection_epoch" type="u64" offset=8 nonzero=#true
+        field "generation" type="u64" offset=16 nonzero=#true
+        field "row_count" type="u16" offset=24 max=16
+        field "reserved" type="bytes" offset=26 size=6 value=0
+    }
+    row "FocusedLabelEntry" size=152 {
+        field "output_id" type="u64" offset=0 nonzero=#true
+        field "output_generation" type="u64" offset=8 nonzero=#true
+        field "label_present" type="u16" offset=16 min=0 max=1
+        field "label_redacted" type="u16" offset=18 min=0 max=1
+        field "label" type="text" offset=20 size=128
     }
 
     // Descriptor profile: whole native objects and typed owner records.

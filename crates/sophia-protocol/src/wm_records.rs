@@ -9,6 +9,7 @@
 //!
 //! Raw generated rows and constants belong to `crate::wm_rows`.
 mod configuration;
+mod indicator_steps;
 mod launch_origins;
 mod output_launch_contexts;
 mod output_policy_keys;
@@ -24,6 +25,10 @@ pub use configuration::{
     CONFIGURATION_ACTION_LIFECYCLE_RECORD_KIND, CONFIGURATION_ACTION_LIFECYCLE_RECORD_LEN,
     CONFIGURATION_ACTION_LIFECYCLE_RECORD_MAX, decode_policy_configuration_records,
     encode_policy_configuration_records,
+};
+pub use indicator_steps::{
+    PROJECTION_INDICATOR_STEP_RECORD_KIND, PROJECTION_INDICATOR_STEP_RECORD_LEN,
+    decode_policy_indicator_steps_records, encode_policy_indicator_steps_records,
 };
 pub use launch_origins::{
     LAUNCH_CONTEXT_RECORD_LEN, PROJECTION_LAUNCH_CONTEXT_RECORD_KIND,
