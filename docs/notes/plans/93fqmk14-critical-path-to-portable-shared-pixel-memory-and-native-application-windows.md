@@ -209,7 +209,12 @@ Until then Linux offers no pixel ring, and t445 and the image part of t379 wait.
 
 ### t448
 
-Starts now; it needs neither the contract nor the shared crate. The
+**Done on 2026-12-26.** The checks A1, A2 and A4 passed in the full check of
+`066287c45`: exact pixels, settlement, idle cost, a stalled and a busy
+neighbour, and a panel killed in its own process. The numbers of A3 are
+recorded, and B1 is dropped. The two findings of A4 went to [t445](#t445).
+
+It needed neither the contract nor the shared crate. The
 baseline that t445 is measured against, then reused buffers alone so
 that their gain is known apart from the mapped copy. From the plan at
 `~/.local/state/t331/t379/t445-shell-baseline-plan.md`:
@@ -238,15 +243,6 @@ credited to it. The machine was loaded throughout. The slots were at most
 1920 x 512; the cost of a new 4K buffer is a question for application
 windows and stays open there.
 
-The A4 tests found two things that are not faults against a contract:
-
-- A neighbour that floods Session with requests costs it about 12 ms in each
-  owner pass, which held the panel to about 13 frames a second. That is a
-  debug build. Measure a release build, then decide whether one component
-  needs a smaller share of a pass.
-- When one owner pass finds two finished copies, it accepts them in job
-  table order, which can be the reverse of the offers.
-
 ### t445
 
 Stage 2, after t444 and t448. Requiring the further seal waits for
@@ -264,9 +260,20 @@ positioned read. A new buffer for each frame adds about 5 ms at 4K,
 which the mapped copy does not remove and reused buffers do. Stage
 observations, not bounds.
 
+Moved here from [t448](#t448) on 2026-12-26. Its neighbour tests found two
+things that are not faults against a contract:
+
+- A neighbour that floods Session with requests costs it about 12 ms in each
+  owner pass, which held the panel to about 13 frames a second. That is a
+  debug build. Measure a release build, then decide whether one component
+  needs a smaller share of a pass.
+- When one owner pass finds two finished copies, it accepts them in job
+  table order, which can be the reverse of the offers.
+
 Exit: the shell's checks pass before and after on the same workload, the
 copy cost for each frame is recorded for both, and no shell invariant is
-weakened.
+weakened. The release build with a flooding neighbour is measured, and the
+share of a pass is decided on it.
 
 ### t379
 
