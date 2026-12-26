@@ -51,6 +51,10 @@ impl Delivery {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn recipient_incr_assembles_text_for_both_selections_and_byte_orders() {
     for (selection, order) in [
         ("CLIPBOARD", XByteOrder::LittleEndian),
@@ -91,6 +95,10 @@ fn recipient_incr_assembles_text_for_both_selections_and_byte_orders() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn both_incr_ends_preserve_the_full_text_at_the_v1_limit() {
     use XByteOrder::{BigEndian, LittleEndian};
     let mut payload = text(65_536);
@@ -125,6 +133,10 @@ fn both_incr_ends_preserve_the_full_text_at_the_v1_limit() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn malformed_final_source_chunk_leaves_the_previous_property_intact() {
     for selection in ["CLIPBOARD", "PRIMARY"] {
         let mut d = Delivery::new(selection, Some(THRESHOLD), XByteOrder::BigEndian);
@@ -150,6 +162,10 @@ fn malformed_final_source_chunk_leaves_the_previous_property_intact() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn mime_second_choice_survives_both_incr_ends_and_mixed_orders() {
     use XByteOrder::{BigEndian, LittleEndian};
     for selection in ["CLIPBOARD", "PRIMARY"] {
@@ -163,6 +179,10 @@ fn mime_second_choice_survives_both_incr_ends_and_mixed_orders() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn mime_choice_requires_the_current_offer_and_recipient() {
     let mut d = Delivery::new("CLIPBOARD", None, XByteOrder::BigEndian);
     let binary = d.owner.atom(BINARY);
@@ -217,6 +237,10 @@ fn mime_choice_requires_the_current_offer_and_recipient() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn mime_offer_is_bounded_and_a_bad_refresh_cannot_leave_an_old_choice() {
     let mut d = Delivery::new("PRIMARY", None, XByteOrder::LittleEndian);
     let property = d.recipient.atom("OFFER");
@@ -236,6 +260,10 @@ fn mime_offer_is_bounded_and_a_bad_refresh_cannot_leave_an_old_choice() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn full_offer_table_releases_stale_entries_after_a_lock_cycle() {
     let mut d = Delivery::new("PRIMARY", None, XByteOrder::LittleEndian);
     let property = d.recipient.atom("OFFER");
@@ -265,6 +293,10 @@ fn full_offer_table_releases_stale_entries_after_a_lock_cycle() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn ordinary_replies_stay_one_property() {
     // Under the lowered threshold, a small reply and TARGETS stay whole.
     let mut delivery = Delivery::new("CLIPBOARD", Some(THRESHOLD), XByteOrder::LittleEndian);
@@ -291,6 +323,10 @@ fn ordinary_replies_stay_one_property() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn recipient_incr_advances_without_a_property_change_selection() {
     let mut delivery = Delivery::new("CLIPBOARD", Some(THRESHOLD), XByteOrder::LittleEndian);
     let property = delivery.recipient.atom("UNSUBSCRIBED");
@@ -314,6 +350,10 @@ fn recipient_incr_advances_without_a_property_change_selection() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn a_replaced_or_foreign_deleted_property_never_resumes() {
     let mut delivery = Delivery::new("CLIPBOARD", Some(THRESHOLD), XByteOrder::LittleEndian);
     delivery.recipient.select_property_changes();
@@ -364,6 +404,10 @@ fn a_replaced_or_foreign_deleted_property_never_resumes() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn lock_deadline_and_owner_change_stop_a_delivery_between_chunks() {
     for stop in ["lock", "deadline", "owner"] {
         let mut delivery = Delivery::new("CLIPBOARD", Some(THRESHOLD), XByteOrder::LittleEndian);
@@ -411,6 +455,10 @@ fn lock_deadline_and_owner_change_stop_a_delivery_between_chunks() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn abandoned_deliveries_are_swept_without_client_activity() {
     let mut delivery = Delivery::new("CLIPBOARD", Some(THRESHOLD), XByteOrder::LittleEndian);
     delivery.fill("ABANDONED");
@@ -428,6 +476,10 @@ fn abandoned_deliveries_are_swept_without_client_activity() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn incr_into_a_window_the_requester_does_not_own_is_refused() {
     // The recipient names the other client's window: INCR would be needed,
     // and no single oversized property is written there instead.
@@ -462,6 +514,10 @@ fn incr_into_a_window_the_requester_does_not_own_is_refused() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn deliveries_retire_with_their_window_or_client() {
     // A destroyed window frees its deliveries at once.
     let mut delivery = Delivery::new("CLIPBOARD", Some(THRESHOLD), XByteOrder::LittleEndian);
