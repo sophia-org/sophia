@@ -394,7 +394,8 @@ switched on.
 
 What stays open, and who has it:
 
-- t444: the Linux storage and release proofs, and freezing the byte contract.
+- t444: the Linux release proof, and freezing the byte contract.
+- t463: the Linux storage proofs against a client that does not cooperate.
 - t379: the memory totals and source counts for applications, the launch
   accounts and the length of an application's deadlines.
 - t377: whether a client can discard pages on FreeBSD.

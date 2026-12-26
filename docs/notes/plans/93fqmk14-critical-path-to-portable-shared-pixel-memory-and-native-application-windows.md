@@ -170,7 +170,6 @@ Moved here from t443 on 2026-12-26, by the numbers in the
 [contract's list](../../sophia-shared-pixel-memory.md#moved-to-other-tasks):
 
 - 5: a release proof on Linux, by `storage-release`.
-- 6: the four named storage tests on Linux, between two processes.
 - 10: freezing the record sizes and codes, with the SDK pin move. The pin
   move is a separate decision of niltempus's. The headers of two tables
   still say that no codec has read the rows of `pixel-channel-v1`. Both have.
@@ -178,14 +177,35 @@ Moved here from t443 on 2026-12-26, by the numbers in the
   later added `pixel-channel-v1` to both.
   The headers are corrected with the pin move, because the reviews name the
   tables by their hashes.
+
+The exit also needs these: 5 has a recorded result on Linux, and the
+byte contract is frozen or its freeze is waiting only for the pin decision.
+Items 6, 16 and 17 went to [t463](#t463) on 2026-12-26. On Linux the tests of
+this task use a cooperating client and qualify nothing. Until 5, 6, 16 and 17
+pass, Linux offers no pixel ring under the contract.
+
+### t463
+
+Split from [t444](#t444) on 2026-12-26 at niltempus's request. **Parked: it has
+no owner.** Two agents declined or stopped, so a person is to own it. It is not
+to be handed to another agent without niltempus's word.
+
+Qualify Linux against a client that does not cooperate. By the numbers in the
+[contract's list](../../sophia-shared-pixel-memory.md#moved-to-other-tasks):
+
+- 6: the four named storage tests on Linux, between two processes.
 - 16: old pages that a pin keeps alive beside a refill are bounded, charged
   or ruled out.
 - 17: Session's copy keeps its limit against a hostile client, and the
   storage tests also ran with swap in use.
 
-The exit also needs these: each has a recorded result on Linux, and the
-byte contract is frozen or its freeze is waiting only for the pin decision.
-Until 5, 6, 16 and 17 pass, Linux offers no pixel ring under the contract.
+The last recorded run failed its rules and stays failed. Test programs and
+their description stay private until a fix has been tested. An independent
+private reviewer is still to be chosen.
+
+Exit: 6, 16 and 17 each have a passing recorded result on Linux with the
+controls failing, under limits fixed before the run, and that reviewer agrees.
+Until then Linux offers no pixel ring, and t445 and the image part of t379 wait.
 
 ### t448
 
