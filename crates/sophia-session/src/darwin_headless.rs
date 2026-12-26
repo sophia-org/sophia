@@ -24,6 +24,7 @@ mod child;
 mod controls;
 mod factotum;
 mod files;
+mod frames;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const USER: &[u8] = b"diagnostic";
@@ -65,6 +66,7 @@ struct Session {
     role: Role,
     launches: LaunchCoordinator,
     end: Instant,
+    frames: Option<frames::Frames>,
 }
 impl Session {
     fn turn(&mut self) -> io::Result<()> {
@@ -136,6 +138,8 @@ fn grant(namespace: NamespaceId, registration: Registration) -> EndpointGrantPol
 
 fn launch(mode: &str) -> io::Result<()> {
     let start = Instant::now();
+    let raw = mode == "frames-bgra";
+    let mode = if raw { "frames" } else { mode };
     let role = Server::new(
         AuthenticatedFiles::pending(files::Status::default()),
         limits(),
@@ -152,7 +156,11 @@ fn launch(mode: &str) -> io::Result<()> {
         role,
         launches,
         end: start + TIMEOUT,
+        frames: (mode == "frames").then(frames::Frames::default),
     };
+    if session.frames.is_some() {
+        session.role.export_mut().files_mut().approved_frames = Some(0);
+    }
     loop {
         session.turn()?;
         if session.launches.ready() {
@@ -251,6 +259,9 @@ fn launch(mode: &str) -> io::Result<()> {
         &agent,
     )?;
     agent.stop()?;
+    if let Some(frames) = session.frames {
+        return frames.finish(raw);
+    }
     crate::report(format_args!(
         r#"{{"case":"{mode}","startup_us":{},"auth_us":{},"reauth_and_reads_us":{},"shutdown_us":{},"reads":2,"reset_denied":true,"revoked":true,"reaped":true}}"#,
         active.duration_since(start).as_micros(),
@@ -285,6 +296,9 @@ fn verify(
                 export.check_side_channel(id, Instant::now()).is_err(),
                 "stale verdict after Tversion",
             )?;
+            if let Some(frames) = &mut session.frames {
+                frames.discard(child, export, id, 2)?;
+            }
             reset = true;
         }
         if export.admitted() && (!reset || export.files().reads == 2) {
@@ -306,6 +320,12 @@ fn verify(
                 identity = Some(current);
                 first = Some(Instant::now());
             }
+        }
+        if export.files().frame_wait {
+            let frames = session.frames.as_mut().ok_or(io::ErrorKind::InvalidData)?;
+            frames.accept(child, export, id)?;
+            session.role.flush()?;
+            continue;
         }
         if export.files().pending {
             require(
@@ -363,6 +383,9 @@ fn retire(
             .revoke(registration, Instant::now())
             .map_err(error)?,
     }
+    if let Some(frames) = &mut session.frames {
+        frames.discard(child, session.role.export_mut(), id, 4)?;
+    }
     if mode != "exit" {
         // A live read would now complete. Require the core to send an
         // explicit refusal on this same fid, even before closing the owner.
@@ -401,8 +424,13 @@ pub(super) fn run() -> io::Result<()> {
     match &args[..] {
         [child, path, mode] if child == "--child" => child::run(path, mode),
         [] => launch("revoke"),
+        [arg] if arg == "--frames" => launch("frames"),
+        [arg] if arg == "--frames-bgra" => launch("frames-bgra"),
         [arg] if arg == "--check" => controls::run(),
-        [arg, n] if arg == "--iterations" => controls::repeat(n.parse().map_err(error)?),
+        [arg, n] if arg == "--iterations" => controls::repeat("revoke", n.parse().map_err(error)?),
+        [arg, option, n] if arg == "--frames" && option == "--iterations" => {
+            controls::repeat("frames", n.parse().map_err(error)?)
+        }
         _ => Err(io::ErrorKind::InvalidInput.into()),
     }
 }

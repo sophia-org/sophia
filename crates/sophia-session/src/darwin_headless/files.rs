@@ -12,6 +12,8 @@ pub(super) struct Status {
     next_qid: u64,
     pub reads: usize,
     pub pending: bool,
+    pub frame_wait: bool,
+    pub approved_frames: Option<usize>,
     pub release: bool,
     pub resets: usize,
     pub initial_resets: usize,
@@ -104,6 +106,11 @@ impl Export for Status {
                 return Ok(ReadOutcome::Pending);
             }
             return Ok(ReadOutcome::Ready(Vec::new()));
+        }
+        // Withhold the reply until Session consumes this exact snapshot.
+        if self.approved_frames == Some(self.reads) {
+            self.frame_wait = true;
+            return Ok(ReadOutcome::Pending);
         }
         let data = CONTENT.get(offset as usize..).unwrap_or_default();
         if self.reads == 0 {

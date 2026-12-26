@@ -170,11 +170,11 @@ pub(super) fn run() -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn repeat(count: usize) -> io::Result<()> {
+pub(super) fn repeat(mode: &str, count: usize) -> io::Result<()> {
     require((1..=1000).contains(&count), "iterations out of range")?;
     let before = DarwinProcess::open_descriptors()?;
     for _ in 0..count {
-        launch("revoke")?;
+        launch(mode)?;
     }
     require(
         before == DarwinProcess::open_descriptors()?,

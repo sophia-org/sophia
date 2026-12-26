@@ -98,6 +98,8 @@ sophia-xshmfence = { path = "../sophia-xshmfence" }
 x11rb = { version = "0.13.1", features = ["xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+sophia-engine = { path = "../sophia-engine" }
+sophia-renderer-live = { path = "../sophia-renderer-live" }
 sophia-launch-client.workspace = true
 sophia-9p-client.workspace = true
 

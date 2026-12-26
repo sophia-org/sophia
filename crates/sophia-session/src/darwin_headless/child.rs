@@ -66,11 +66,21 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
             matches!(pipe.wait(tag, end), Ok(Reply::Lopen { .. })),
             "open",
         )?;
+        if mode == "frames" {
+            if index == 1 {
+                frames::publish(1)?;
+            }
+            frames::publish(2 * index + 1)?;
+        }
         let tag = pipe.read(fid, 0, 64).map_err(error)?;
         require(
             matches!(pipe.wait(tag, end), Ok(Reply::Read(ref data)) if data == files::CONTENT),
             "status",
         )?;
+        // Queue an extra offer before wire reset or launch withdrawal.
+        if mode == "frames" {
+            frames::publish(2 * index + 2)?;
+        }
         if index == 1 {
             let tag = pipe.read(fid, 0, 64).map_err(error)?;
             let reply = pipe.wait(tag, end).map_err(error)?;
