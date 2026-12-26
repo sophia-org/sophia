@@ -1005,6 +1005,62 @@ process's descriptors are in use. The rest stay free for what the
 process cannot refuse. The small fix here is the same rule for fences
 and pixmaps. A limit for each client would be fairer and is more work.
 
+### Findings and fix on 2026-12-26
+
+On branch `x11-descriptor-headroom`. The fault was worse than first
+thought. Running out of 4,096 descriptors is not needed: the renderer
+refuses earlier, and its refusal ended the session. Whole sessions
+without a display ended in each of these cases before the fix
+(`crates/sophia-cli/tests/client_resources.rs`):
+
+- Two requests that name the same new pixmap. The second is refused, but
+  the first buffer was registered again. A faulty program can do this by
+  accident.
+- The 257th live fence, or the 257th live pixmap, of all clients
+  together.
+
+257 waiting Presents ended the backend's cycle too. X allows a client 64,
+so that takes five connections; it was shown in the backend only.
+
+The renderer keeps its limit of 256 buffers and 256 fences. The X service
+answers BadAlloc for a request that would pass it. It counts descriptors
+that anyone still holds, because the renderer lets go of a buffer later
+than the client does. A client that destroys and creates buffers quickly
+near the limit can therefore be refused for a moment.
+
+The rule of three quarters of the process's descriptors is now in one
+place, for every request that brings one and for buffers allocated for a
+client. No test covers it for allocated buffers.
+
+Open: whether 256 for all clients is right. One program can still use it
+up, and then others get BadAlloc for new buffers. A limit per client would
+stop that. The number that real programs hold is not measured, since a
+session without a GPU offers no DRI3.
+
+### Closed on 2026-12-26
+
+Landed as `5a5ea05a3`. The merge `4b55e3a07` passed the full check on
+Crunch with 10,671 passed, 0 failed, 290 ignored.
+
+On the GPU's render node, with no seat: the first-frame check and the
+kitty smoke pass on master and on this change alike. The vkcube
+admission smoke fails on both, six runs of six, because vkcube sends
+one ChangeProperty with atom 0 and the smoke treats any X error as
+fatal; that is older than this change and has no task yet. A new test
+on branch `t436-gpu-check` (`bfdba17ac`, unmerged) ran real clients
+through the real registry: kitty held 2 buffers and 2 fences for a
+window, vkcube 3 and 3, the process's descriptors stayed flat over 300
+to 900 frames, and the registry was empty after the clients left.
+
+Not covered: page flips and direct scanout on the real card. Whether
+256 for all clients is too low is not decided; at 2 or 3 buffers a
+window it is about a hundred GPU windows. A limit for each client was
+offered as half the total.
+
+The ledger was marked closed one commit before the code landed
+(`14f3d49a1`), by a command of mine that went on after a failed merge
+of the note. The code followed in the next commit.
+
 ## t437
 
 Found on 2026-12-26 during t434 and timed the same day. A Present of a
