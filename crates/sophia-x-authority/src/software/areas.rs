@@ -1,7 +1,9 @@
 //! Copies that cost what they change: a list of areas is a set of pixels,
 //! and each pixel is copied once however many areas name it (t437).
 
+use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use sophia_protocol::{Rect, Size};
 
@@ -116,6 +118,13 @@ pub(super) fn copy_areas(
     // Every area is inside the source, so neither difference is negative.
     let in_source = |at: usize, origin: i32| (at as i64 - i64::from(origin)) as usize;
     let size = destination.size;
+    let whole = (source.size, source.stride, origin) == (size, destination.stride, (0, 0))
+        && areas.contains(&extent(0, 0, size));
+    if whole && Arc::get_mut(&mut destination.bytes).is_none() {
+        // Nothing of the old image to keep, so it is not copied first.
+        destination.bytes = Arc::new(source.bytes.to_vec());
+        return Some(areas);
+    }
     let target = bytes_mut(destination);
     for_each_band(size, &areas, |band| {
         for row in band.rows {
@@ -150,10 +159,15 @@ impl XSoftwareBufferStore {
             return Some(());
         }
         let stride = usize::try_from(buffer.stride).ok()?;
-        let target = bytes_mut(buffer);
         for_each_band(size, areas, |band| {
             let columns = band.spans.first()?.start..band.spans.last()?.end;
             let packed = read(band.rows.clone(), columns.clone())?;
+            if band.spans.len() == 1 && packed.len() == buffer.bytes.len() {
+                // All of it: nothing of the old image to keep, or to copy.
+                buffer.bytes = Arc::new(packed);
+                return Some(());
+            }
+            let target = bytes_mut(buffer);
             for (row, pixels) in band.rows.zip(packed.chunks_exact(columns.len() * 4)) {
                 for span in band.spans {
                     let from = (span.start - columns.start) * 4;
@@ -169,5 +183,90 @@ impl XSoftwareBufferStore {
         buffer.generation = buffer.generation.checked_add(1)?;
         self.note_export_damage(drawable, false, union_rects(areas));
         Some(())
+    }
+
+    /// Handle and generation of a drawable's image, if it has one.
+    pub fn image_version(&self, drawable: XResourceId) -> Option<(u64, u64)> {
+        self.buffers
+            .get(&drawable)
+            .map(|image| (image.handle, image.generation))
+    }
+
+    /// About how many bytes a Present takes to copy: those it changes, or the
+    /// whole window's when its image has to be made anew or is still shared
+    /// with a reader.
+    pub fn present_copy_bytes(
+        &self,
+        window: XResourceId,
+        window_size: Size,
+        pixmap_size: Size,
+        offset: (i32, i32),
+        areas: &[Rect],
+    ) -> u64 {
+        // Each row of an area costs about as much as a few more pixels.
+        let bytes = |width: i32, height: i32| height.max(0) as u64 * (width.max(0) as u64 * 4 + 32);
+        let changed = areas
+            .iter()
+            .map(|area| bytes(area.width, area.height))
+            .fold(0, u64::saturating_add);
+        let size = self.presented_size(window, window_size, pixmap_size, offset);
+        let kept = self
+            .presentations
+            .get(&window)
+            .is_some_and(|image| image.size == size && Arc::strong_count(&image.bytes) == 1);
+        if kept {
+            changed
+        } else {
+            changed.max(bytes(size.width, size.height))
+        }
+    }
+
+    /// A store of its own for the copies of one Present: the two images it
+    /// changes, sharing their pixels until then, and the handles it may need.
+    pub fn images_for_present(&mut self, pixmap: XResourceId, window: XResourceId) -> Self {
+        let next_handle = self.allocate_handle();
+        // One for the pixmap's image and one for the window's.
+        self.allocate_handle();
+        let image = |images: &BTreeMap<_, AuthorityCpuBufferSnapshot>, key| {
+            images
+                .get(&key)
+                .cloned()
+                .map(|image| (key, image))
+                .into_iter()
+                .collect()
+        };
+        Self {
+            next_handle,
+            buffers: image(&self.buffers, pixmap),
+            presentations: image(&self.presentations, window),
+            // Always noted: somebody may start to follow the pixmap meanwhile.
+            export_damage: BTreeMap::from([(pixmap, Default::default())]),
+            ..Self::default()
+        }
+    }
+
+    /// Takes the images a Present's copies made and leaves the old ones in
+    /// their place. The pixmap may have a new key since.
+    pub fn swap_present_images(
+        &mut self,
+        pixmap: XResourceId,
+        window: XResourceId,
+        made: &mut Self,
+    ) {
+        if let Some((key, mut image)) = made.buffers.pop_first() {
+            image.drawable = pixmap.local;
+            made.buffers
+                .extend(self.buffers.insert(pixmap, image).map(|old| (key, old)));
+            if let Some(damage) = made.export_damage.remove(&key) {
+                self.restore_export_damage(pixmap, &damage.rects);
+            }
+        }
+        if let Some(image) = made.presentations.remove(&window) {
+            made.presentations.extend(
+                self.presentations
+                    .insert(window, image)
+                    .map(|old| (window, old)),
+            );
+        }
     }
 }

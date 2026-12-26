@@ -53,32 +53,15 @@ impl XSoftwareBufferStore {
         if presentation_size.width <= 0 || presentation_size.height <= 0 {
             return None;
         }
-        let source_extent = Size {
-            width: source_offset_x
-                .saturating_add(source_size.width)
-                .clamp(1, presentation_size.width),
-            height: source_offset_y
-                .saturating_add(source_size.height)
-                .clamp(1, presentation_size.height),
-        };
         let desired_size = if source_drawable == presentation.local {
             presentation_size
         } else {
-            self.presentations
-                .get(&presentation)
-                .map(|buffer| Size {
-                    width: buffer
-                        .size
-                        .width
-                        .max(source_extent.width)
-                        .min(presentation_size.width),
-                    height: buffer
-                        .size
-                        .height
-                        .max(source_extent.height)
-                        .min(presentation_size.height),
-                })
-                .unwrap_or(source_extent)
+            self.presented_size(
+                presentation,
+                presentation_size,
+                source_size,
+                (source_offset_x, source_offset_y),
+            )
         };
         let replace = self
             .presentations
@@ -156,6 +139,34 @@ impl XSoftwareBufferStore {
             copy_areas(buffer, presentation_buffer, &covered, (layer.x, layer.y))?;
         }
         Self::finish_presentation(presentation_buffer, presentation_damage, replace, shape)
+    }
+
+    /// The size of a window's image once a pixmap is presented at `offset`: it
+    /// grows with what is shown, up to the window.
+    pub(super) fn presented_size(
+        &self,
+        presentation: XResourceId,
+        presentation_size: Size,
+        source_size: Size,
+        offset: (i32, i32),
+    ) -> Size {
+        let extent = |offset: i32, source: i32, limit: i32| {
+            offset.saturating_add(source).clamp(1, limit.max(1))
+        };
+        let width = extent(offset.0, source_size.width, presentation_size.width);
+        let height = extent(offset.1, source_size.height, presentation_size.height);
+        let shown = self
+            .presentations
+            .get(&presentation)
+            .map(|image| image.size);
+        Size {
+            width: shown.map_or(width, |shown| {
+                shown.width.max(width).min(presentation_size.width)
+            }),
+            height: shown.map_or(height, |shown| {
+                shown.height.max(height).min(presentation_size.height)
+            }),
+        }
     }
 
     /// A map only changes the newly visible pixels. The parent drawable may

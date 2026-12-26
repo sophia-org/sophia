@@ -21,9 +21,12 @@ mod service_enders {
     const ORDER: XByteOrder = XByteOrder::LittleEndian;
 
     /// Runs `act` beside a bystander, over the loop and with the protocol
-    /// queue a session uses. Answers
-    /// how many fences were asked, and how the bystander and service ended.
-    fn beside_a_bystander<T>(name: &str, act: impl FnOnce(&Path) -> T) -> (T, u64, Result<(), String>) {
+    /// queue a session uses. Answers what the service counted, and how the
+    /// bystander and service ended.
+    pub(super) fn beside_a_bystander<T>(
+        name: &str,
+        act: impl FnOnce(&Path) -> T,
+    ) -> (T, XPresentTimingStatistics, Result<(), String>) {
         let path = std::env::temp_dir().join(format!("sophia-x-enders-{name}-{}.sock", std::process::id()));
         let config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(428)).unwrap();
         let (transactions, observed) = sync_channel(X_AUTHORITY_OBSERVED_TRANSACTION_CHANNEL_CAPACITY);
@@ -31,17 +34,28 @@ mod service_enders {
         let owner = sophia_wake::Wake::new().unwrap();
         let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(512).unwrap()).with_present_clock_admission(owner.notifier());
         let clock = broker.present_clock_router();
+        let feedback = broker.protocol_router();
         let server = std::thread::spawn(move || run_x_server_frontend_routed_until_stopped(config, transactions, broker, commands));
-        // The renderer's part: it ends the session on a buffer it already has.
+        // The renderer's part: it ends the session on a buffer it already has,
+        // and shows a frame in no time.
         let drain = std::thread::spawn(move || {
             let mut buffers = std::collections::BTreeSet::new();
-            observed.iter().flat_map(|batch| batch.dma_buf_registrations).all(|buffer| buffers.insert(buffer.descriptor.handle))
+            observed.iter().all(|batch| {
+                for shown in &batch.software_present_submissions {
+                    let shown = shown.transaction;
+                    let _ = feedback.route_present_idle(shown);
+                    // No tick of the window's own clock: its last one counts.
+                    let now = AuthorityPresentClockSample::background(u64::MAX / 2);
+                    let _ = feedback.route_clocked_present_complete(shown, now, AuthorityPresentCompletionMode::Copy, None);
+                }
+                batch.dma_buf_registrations.iter().all(|buffer| buffers.insert(buffer.descriptor.handle))
+            })
         });
         // The session's part: a running clock, given to each timed Present.
         let done = Arc::new(AtomicBool::new(false));
         let ended = done.clone();
         let clocks = std::thread::spawn(move || {
-            let mut fence_queries = 0;
+            let mut counted = XPresentTimingStatistics::default();
             for msc in 1.. {
                 let sample = AuthorityPresentClockSample {
                     source: AuthorityPresentClockSource::Hardware { domain: 1, incarnation: 1 },
@@ -52,15 +66,18 @@ mod service_enders {
                     let _ = clock.bind_admission(admission.request, sample, None);
                 }
                 let _ = clock.observe_source(sample);
-                if let Ok(statistics) = clock.wire_timing_statistics() {
-                    fence_queries = fence_queries.max(statistics.fence_queries);
+                // All zero again once the service is gone.
+                if let Ok(statistics) = clock.wire_timing_statistics()
+                    && statistics.service_runtime_locks >= counted.service_runtime_locks
+                {
+                    counted = statistics;
                 }
                 if ended.load(Ordering::Acquire) {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
-            fence_queries
+            counted
         });
         wait_for_socket(&path);
         let (mut bystander, _) = connected(&path, ORDER);
@@ -71,7 +88,7 @@ mod service_enders {
         let _ = stop.send(XServerFrontendServiceCommand::StopAndDisconnect);
         let service = server.join().unwrap();
         done.store(true, Ordering::Release);
-        let fence_queries = clocks.join().unwrap();
+        let counted = clocks.join().unwrap();
         let distinct = drain.join().unwrap();
         let _ = std::fs::remove_file(&path);
         let outcome = if !distinct {
@@ -81,10 +98,10 @@ mod service_enders {
         } else {
             Err(format!("bystander served: {bystander_served}, service: {service:?}"))
         };
-        (acted, fence_queries, outcome)
+        (acted, counted, outcome)
     }
 
-    fn send_with(client: &UnixStream, bytes: &[u8], descriptor: &OwnedFd) {
+    pub(super) fn send_with(client: &UnixStream, bytes: &[u8], descriptor: &OwnedFd) {
         let borrowed = [descriptor.as_fd()];
         let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut ancillary = rustix::net::SendAncillaryBuffer::new(&mut space);
@@ -126,7 +143,7 @@ mod service_enders {
         let (refusal, asked, outcome) = beside_a_bystander("real-fence", |path| present_waiting_on(path, &fence));
         assert_eq!(refusal, None);
         assert!(rustix::fs::ftruncate(&fence, 0).is_err(), "its sender can still shrink it");
-        assert!(asked > 0, "the Present never reached its fence");
+        assert!(asked.fence_queries > 0, "the Present never reached its fence");
         assert_eq!(outcome, Ok(()));
     }
 
@@ -136,7 +153,7 @@ mod service_enders {
         assert_eq!(outcome, Ok(()));
     }
 
-    fn memory_file(flags: MemfdFlags, size: u64) -> OwnedFd {
+    pub(super) fn memory_file(flags: MemfdFlags, size: u64) -> OwnedFd {
         let file = rustix::fs::memfd_create("fence", flags).unwrap();
         rustix::fs::ftruncate(&file, size).unwrap();
         file
@@ -162,7 +179,7 @@ mod service_enders {
 
     /// The next answer: the refusal as (error code, major, minor), or `None`
     /// for a reply that comes before any error.
-    fn refusal(client: &mut UnixStream) -> Option<(u8, u8, u8)> {
+    pub(super) fn refusal(client: &mut UnixStream) -> Option<(u8, u8, u8)> {
         client.write_all(&get_input_focus(ORDER)).unwrap();
         let mut refusal = None;
         let mut record = [0u8; 32];

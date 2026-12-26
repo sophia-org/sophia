@@ -10,6 +10,7 @@ fn x_lifecycle_records_keep_bounded_identity_and_exact_delivery_stage() {
     for record in [
         "sophia_x_window_lifecycle schema=1 client=2 transaction=9 sequence=4 major=1 surface=5 generation=1 window_token=99 requested_kind=input_only role=ClientPositioned mapped=false width=1 height=1",
         "sophia_x_present_submission schema=1 client=3 transaction=10 window_token=99 pixmap_token=88 serial=1 pending_count=3 status=accepted",
+        "sophia_x_present_copy schema=1 status=skipped cause=changed_meanwhile client=3 window_token=99 unreported=2",
         "sophia_x_present_delivery schema=1 client=3 transaction=0 sequence=4 window_token=99 subscription_token=77 pixmap_token=88 serial=1 kind=idle status=written",
     ] {
         assert_eq!(

@@ -193,7 +193,7 @@ impl XAuthorityRuntime {
             valid_region.as_ref(),
             update_region.as_ref(),
         ) {
-            Ok(request) => self.execute_standard_pixmap_request(request),
+            Ok(request) => self.execute_standard_pixmap_request(request, None),
             Err(error) => XAuthorityResponsePacket::rejected(transaction, error),
         }
     }
@@ -387,6 +387,17 @@ impl XAuthorityRuntime {
         preparation: TransactionId,
         execution: TransactionId,
     ) -> Result<Option<XPreparedPresentExecution>, XPresentExecutionError> {
+        self.execute_prepared_with_images(preparation, execution, None)
+    }
+
+    /// The same, with the images [`Self::advance_present_copy`] answered in
+    /// this lock hold.
+    pub(crate) fn execute_prepared_with_images(
+        &mut self,
+        preparation: TransactionId,
+        execution: TransactionId,
+        copied: Option<XPresentCopied>,
+    ) -> Result<Option<XPreparedPresentExecution>, XPresentExecutionError> {
         if !execution.is_valid()
             || execution.raw() <= preparation.raw()
             || self.prepared_presents.contains_key(&execution)
@@ -417,7 +428,7 @@ impl XAuthorityRuntime {
             pixmap_size: prepared.request.pixmap_size,
         };
         prepared.request.transaction = execution;
-        let response = self.execute_standard_pixmap_request(prepared.request);
+        let response = self.execute_standard_pixmap_request(prepared.request, copied);
         if schedule.is_some() && response.transactions.is_empty() {
             self.signal_present_idle_fence(prepared.fences.idle)
                 .map_err(XPresentExecutionError::Fence)?;

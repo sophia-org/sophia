@@ -11,7 +11,7 @@ impl XAuthorityRuntime {
     }
 
     pub(crate) fn prepared_present_service_pending(&self) -> bool {
-        let pending = !self.prepared_presents.is_empty() || !self.prepared_msc_notifies.is_empty();
+        let pending = self.present_copy.is_some() || !self.prepared_presents.is_empty() || !self.prepared_msc_notifies.is_empty();
         debug_assert!(pending || self.prepared_present_schedules.values().all(|s| s.queue.is_empty()),
             "a queued clock obligation must have a prepared owner");
         // Keep the queue check in release builds too: never sleep over debt.

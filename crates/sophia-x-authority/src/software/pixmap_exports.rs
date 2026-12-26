@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Debug, Default)]
 pub(super) struct XPixmapExportDamage {
-    rects: Vec<Rect>,
+    pub(super) rects: Vec<Rect>,
 }
 
 impl XSoftwareBufferStore {

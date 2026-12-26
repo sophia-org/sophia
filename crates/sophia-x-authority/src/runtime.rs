@@ -38,6 +38,7 @@ include!("runtime/drawing/include_inferiors.rs");
 include!("runtime/drawing/presentation.rs");
 include!("runtime/render_resources.rs");
 include!("runtime/present_pixmap.rs");
+include!("runtime/present_copy.rs");
 include!("runtime/prepared_present.rs");
 include!("runtime/present_schedule.rs");
 include!("runtime/present_service_demand.rs");
@@ -280,6 +281,11 @@ pub struct XAuthorityRuntime {
     render_pictures: BTreeMap<crate::XResourceId, XRenderPictureRecord>,
     retained_pixmap_backings: BTreeMap<crate::XResourceId, XRetainedPixmapBacking>,
     prepared_presents: BTreeMap<TransactionId, XQueuedPresent>,
+    present_copy: Option<XPresentCopyInFlight>,
+    /// By window, the first Present that needs the worker.
+    present_copy_waiting: BTreeMap<crate::XResourceId, TransactionId>,
+    last_present_copy_client: u64,
+    present_copies_given_up: (Option<std::time::Instant>, u64),
     prepared_msc_notifies: BTreeMap<TransactionId, XQueuedMscNotify>,
     prepared_present_schedules: BTreeMap<crate::XResourceId, XPreparedWindowSchedule>,
     present_clock_interests: XPresentClockInterests,
@@ -442,6 +448,10 @@ impl Default for XAuthorityRuntime {
             render_pictures: Default::default(),
             retained_pixmap_backings: Default::default(),
             prepared_presents: Default::default(),
+            present_copy: None,
+            present_copy_waiting: Default::default(),
+            last_present_copy_client: 0,
+            present_copies_given_up: (None, 0),
             prepared_msc_notifies: Default::default(),
             prepared_present_schedules: Default::default(),
             present_clock_interests: Default::default(),

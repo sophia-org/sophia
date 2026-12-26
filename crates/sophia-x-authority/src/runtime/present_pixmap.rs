@@ -2,6 +2,7 @@ impl XAuthorityRuntime {
     fn execute_standard_pixmap_request(
         &mut self,
         request: XPreparedPresent,
+        copied: Option<XPresentCopied>,
     ) -> XAuthorityResponsePacket {
         let damage_statistics = XPresentDamageStatistics::from_request(&request);
         let XPreparedPresent {
@@ -40,10 +41,6 @@ impl XAuthorityRuntime {
             );
         };
         let target_generation = presentation_record.generation;
-        let target_size = Size {
-            width: presentation_record.geometry.width,
-            height: presentation_record.geometry.height,
-        };
         let drawing_extent = Size {
             width: record.geometry.width,
             height: record.geometry.height,
@@ -78,56 +75,21 @@ impl XAuthorityRuntime {
                 pixmap_size,
             )
         } else {
-            if let Some(binding) = self.shm_pixmaps.get(&pixmap).cloned().or_else(|| {
-                self.retained_pixmap_backings
-                    .get(&pixmap)
-                    .and_then(|record| record._shm.clone())
-            }) {
-                let Some(stride) = usize::try_from(binding.size.width)
-                    .ok()
-                    .and_then(|width| width.checked_mul(4))
-                else {
-                    return XAuthorityResponsePacket::rejected(
-                        transaction,
-                        XAuthorityRuntimeError::InvalidResource,
-                    );
-                };
-                let read = |rows: std::ops::Range<usize>, columns: std::ops::Range<usize>| {
-                    let start = usize::try_from(binding.offset)
-                        .ok()?
-                        .checked_add(rows.start.checked_mul(stride)?)?;
-                    binding
-                        .mapping
-                        .copy_rows(start, stride, columns.start * 4, columns.len() * 4, rows.len())
-                        .ok()
-                };
-                if self
-                    .software_buffers
-                    .update_image_backing(pixmap, binding.size, &source_damage, read)
-                    .is_none()
-                {
-                    return XAuthorityResponsePacket::rejected(
-                        transaction,
-                        XAuthorityRuntimeError::InvalidResource,
-                    );
-                }
-            }
-            let shape = match self.effective_shape(target_window, crate::X_SHAPE_KIND_BOUNDING) {
-                (true, rects) => Some(rects),
-                (false, _) => None,
+            let basis = match self.present_copy_basis(namespace, window, pixmap, (x_offset, y_offset)) {
+                Ok(basis) => basis,
+                Err(error) => return XAuthorityResponsePacket::rejected(transaction, error),
             };
+            let shape = &basis.shape;
             let consecutive_cpu_present = self.current_cpu_publication(target_window)
                 .is_some_and(|frame| frame.from_present);
-            let Some(update) = self.software_buffers.present_window_damage(
-                target_window,
-                target_size,
-                pixmap,
-                child_x.saturating_add(i32::from(x_offset)),
-                child_y.saturating_add(i32::from(y_offset)),
-                &source_damage,
-                shape.as_deref(),
-                &crate::XPresentStacking::default(),
-            ) else {
+            let update = match copied {
+                Some(copied) => Some(copied.swap_into(&mut self.software_buffers, pixmap, target_window)),
+                None => {
+                    let binding = self.present_shm_binding(pixmap).cloned();
+                    copy_present_pixels(&mut self.software_buffers, pixmap, binding.as_ref(), &source_damage, &basis)
+                }
+            };
+            let Some(update) = update else {
                 return XAuthorityResponsePacket::rejected(
                     transaction,
                     XAuthorityRuntimeError::InvalidResource,
