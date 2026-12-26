@@ -177,12 +177,22 @@ record of the answers is `~/.local/state/t331/t379/decisions-walkthrough.txt`.
    recorded pass of its named test, with a control that must fail, for
    the host and kernel line, and by a self-check at Session start that
    withdraws the ring if a refusal is allowed.
-5. **An old source stays charged** until the application's lifetime
-   domain is verifiably gone. A process exit alone is not proof, since
-   another process may hold the handle. A live connection may be given
-   its own returned memory again under a new ring identity, with seals
-   and backing checked again. The Mini's Codex had not reviewed that
-   reuse when it was decided.
+5. **An old source stays charged** until the host proves, from the
+   memory object itself, that the last handle and mapping are gone. A
+   process exit is not proof, since another process may hold the
+   handle. A host with no such proof charges until Session ends, under
+   a stated limit, and the application is refused plainly at that
+   limit. On Linux the candidate is a watch on the object that fires
+   when its last reference goes; it counts only once a test qualifies
+   it. Darwin has none: the Mini's Codex showed that a no-senders
+   notice is refused on a named entry and that a handle passed on
+   outlives the process it was given to. A live connection may use its
+   own returned memory again under a new ring identity, with seals and
+   backing checked again. It keeps its mapping; no new handle is sent,
+   since the last Linux seal refuses a new writable mapping. Reuse
+   stays inside one disclosure domain, because whoever held the old
+   ring can read the later pixels. niltempus refined this item later on
+   2026-12-26, after both reviews.
 6. **A slot is released at acceptance**, after the copy. The outcome
    that precedes release is superseded, refused or accepted. A separate
    presented record follows for an accepted frame.
@@ -211,6 +221,11 @@ record of the answers is `~/.local/state/t331/t379/decisions-walkthrough.txt`.
     authority boundary is still to be designed.
 15. The sealed buffer is dropped from the scored comparison. The pixel
     ring is compared with niri only.
+16. **Closing a window.** A client that wants its memory back returns
+    the ring before it retires the window. Retire stays as the
+    application draft has it: the window's files are stale at once.
+    There is no draining phase. Memory left by a window that Session
+    closes by policy stays charged. The Mini's Codex found this sound.
 
 ### What the guarantees found on 2026-12-26
 
@@ -234,7 +249,8 @@ A release macOS kernel refuses the forced page-out but still clears the
 dirty flags. Both Darwin hosts fail the second guarantee and offer no
 ring until a mechanism is found.
 
-No host has all four guarantees proved. Linux has the first two, the
+No host has a guarantee qualified: the named tests have not run
+anywhere. On Linux the first two were observed in probe runs, the
 second in one process only.
 
 ## Alternatives
