@@ -68,6 +68,16 @@ impl DarwinProcess {
     /// The parent supplies a private socket, never an executable or environment.
     /// Reopen stdio to exclude accidental capabilities in the parent's stdio.
     pub fn spawn_self(path: &str, mode: &str, channel: UnixStream) -> io::Result<Self> {
+        Self::spawn_with_inbox(path, mode, channel, None)
+    }
+
+    /// Optionally give the fixed producer a private bootstrap send right.
+    pub fn spawn_with_inbox(
+        path: &str,
+        mode: &str,
+        channel: UnixStream,
+        frames: Option<&super::FrameInbox>,
+    ) -> io::Result<Self> {
         let image = CString::new(std::env::current_exe()?.as_os_str().as_bytes())?;
         let path = CString::new(path)?;
         let mode = CString::new(mode)?;
@@ -96,6 +106,9 @@ impl DarwinProcess {
             let mut raw = ptr::null_mut();
             checked(libc::posix_spawnattr_init(&mut raw))?;
             let mut attrs = Attributes(raw);
+            if let Some(frames) = frames {
+                checked(frames.install(&mut attrs.0))?;
+            }
             checked(libc::posix_spawnattr_setflags(
                 &mut attrs.0,
                 libc::POSIX_SPAWN_CLOEXEC_DEFAULT as i16,

@@ -12,3 +12,8 @@ libc = "0.2"
 [lints.rust]
 # Narrow Linux socket ABI adapters; consumers retain unsafe_code = forbid.
 unsafe_code = "allow"
+
+# The fixed child re-execs this binary with its own argument convention.
+[[test]]
+name = "darwin_frames"
+harness = false

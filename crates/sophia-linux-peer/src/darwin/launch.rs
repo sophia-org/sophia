@@ -107,6 +107,13 @@ impl DarwinChild {
         Ok(())
     }
 
+    pub(super) fn check_sender(&self, token: Token) -> io::Result<()> {
+        if token != self.initial {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.check_live()
+    }
+
     /// Compare the kernel's original connector to the pinned live task.
     /// A transferred socket identifies its connector, not every later writer.
     pub fn check_connector(&self, stream: &UnixStream) -> io::Result<()> {
@@ -125,9 +132,9 @@ impl DarwinChild {
         if result != 0 {
             return Err(io::Error::last_os_error());
         }
-        if len as usize != size_of::<Token>() || token != self.initial {
+        if len as usize != size_of::<Token>() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        self.check_live()
+        self.check_sender(token)
     }
 }

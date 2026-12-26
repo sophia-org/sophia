@@ -48,6 +48,7 @@ impl LaunchCustody {
 
 pub struct ProcessSupervisor {
     process: DarwinProcess,
+    frames: Option<sophia_linux_peer::FrameInbox>,
     reservation: LaunchReservation,
     custody: LaunchCustody,
 }
@@ -57,10 +58,15 @@ impl ProcessSupervisor {
         if channel.issuer.is_some() || channel.generation != channel.reservation.generation() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut process = DarwinProcess::spawn_self(path, mode, channel.child)?;
+        let frames = (mode == "frames")
+            .then(sophia_linux_peer::FrameInbox::new)
+            .transpose()?;
+        let mut process =
+            DarwinProcess::spawn_with_inbox(path, mode, channel.child, frames.as_ref())?;
         let (pin, exit) = process.watch()?;
         Ok(Self {
             process,
+            frames,
             reservation: channel.reservation,
             custody: LaunchCustody {
                 pin,
@@ -69,6 +75,15 @@ impl ProcessSupervisor {
             },
         })
     }
+    /// Delivery is scoped to this child's private receive right and task.
+    /// Session must separately authorize consumption of the offer.
+    pub fn receive_frame(&self, sequence: i32) -> io::Result<sophia_linux_peer::FrameOffer> {
+        self.frames
+            .as_ref()
+            .ok_or(io::ErrorKind::Unsupported)?
+            .receive(&self.custody.pin, sequence)
+    }
+
     pub fn has_live_launch(
         &mut self,
         reservation: &LaunchReservation,
