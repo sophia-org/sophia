@@ -676,6 +676,23 @@ just created the fence, in the client's own namespace, and both happen
 under one hold of the runtime lock. No other request can remove the
 fence in between, so a failure means the runtime's own records disagree.
 
+### Closed on 2026-12-26
+
+Landed as `6a4338396` (bad descriptors, a draw on a kept window, the
+DRI3 fence check with both seals, the Present watcher) and `3e265b0e3`
+(the macOS build of the fence check, from the Mini). The merge
+`233ad799d` passed the full check on bean-void with 10,643 passed, 0
+failed, 289 ignored; the chain `07964a7d8` passed with 10,652 passed, 0
+failed. The first run of an earlier merge, `9ee3f6b91`, failed one
+Rust SDK test that this work does not touch (t433); its second run
+passed.
+
+The rule this task set: no request a client can send may end the
+service. The further ways in found while doing it are t428 (client
+ranges), t434 (a shrunk shared-memory file), t436 (descriptors and the
+renderer's registry) and t437 (one Present that copies for a second).
+No live session with a GPU has run this code yet.
+
 ## t427
 
 On 2026-12-26 a guest split-tree session on the pin candidate
@@ -897,6 +914,22 @@ makes. A file from `AttachFd` is kept open and copied.
 against 458 on the large cache and 154 against 474 on the small one; 4K
 783 against 2,322 and 1,685 against 4,510.
 
+### Closed on 2026-12-26
+
+Landed as `4795eb732`. One `pread` for PutImage and Present, one
+`pwrite` for GetImage, no mapping of a client's file; System V attach
+is unchanged. A short file gives `BadAccess` with the segment's id. A
+Present on a shrunk file is skipped, since it copies after its request.
+GetImage checks the size first, because a write past the end would
+grow the file back. The chain `07964a7d8` passed the full check with
+10,652 passed, 0 failed, 289 ignored. `pwrite` was measured after the
+decision: 1080p 143 mapped against 458, 4K 783 against 2,322, median
+microseconds on the core with the large cache.
+
+Not tested: a file on a filesystem its client serves, which could make
+a read wait while the X service holds its lock. The mapped code had
+the same weakness.
+
 ## t435
 
 Found by reading on 2026-12-26 and reproduced in a guest the same day.
@@ -944,6 +977,17 @@ a negotiation that is followed at once by a rejected configuration.
 And the user should be shown the reason, at the least on the greeter
 or a console.
 
+### Correction on 2026-12-26
+
+Hagia h027 does not protect a session from this. Under Sophia the
+policy section Hagia receives holds no binds, so its new check never
+sees them at start or on reload. A mistyped action in the desktop
+profile is still first found by Session. Catching it before login
+needs a change here: the preflight in
+`crates/sophia-cli/src/commands/config/session_preflight.rs` hands the
+WM's checker the policy fragment alone, and would have to hand it the
+`policy:` bind targets as well.
+
 ## t436
 
 Found on 2026-12-26 during t434. Each DRI3 fence the service keeps
@@ -960,3 +1004,34 @@ it by refusing a new one with `BadAlloc` once three quarters of the
 process's descriptors are in use. The rest stay free for what the
 process cannot refuse. The small fix here is the same rule for fences
 and pixmaps. A limit for each client would be fairer and is more work.
+
+## t437
+
+Found on 2026-12-26 during t434 and timed the same day. A Present of a
+shared-memory pixmap may list up to 2,048 areas, each a copy of up to
+64 MB, and the copies run while the X service holds its runtime lock.
+One Present listing 2,048 full 1080p areas made another client wait
+1.1 s; 512 areas 338 ms; 128 areas 141 ms; one area 15 ms. One run
+each, on a release build of the mapped code from before t434, timing
+the other client's wait and not the lock. Script and numbers are in
+`~/.local/state/t331/t436/present-areas.txt`.
+
+This stalls every client; it does not end the session. It predates
+t434. To decide: a bound on the bytes one Present may copy, or copying
+outside the lock.
+
+## t438
+
+`sophia-xshmfence` declares two functions of `libxshmfence` with the
+wrong return types: `xshmfence_trigger` as returning nothing, where it
+returns `int`, and `xshmfence_unmap_shm` as returning `int`, where it
+returns nothing. A failed trigger is therefore ignored, and the value
+read after an unmap means nothing. Found on 2026-10-04 during t289 and
+still true on master.
+
+Branch `wip/t289-xshmfence-loader` (`07861ec22`) holds that work as it
+stood: the corrected types, a loader that keeps the library open, tests
+and its investigation note. The crate has changed since, so use it as
+a reference and not as a base. Keeping the library open saved 0.3 to
+0.4 microseconds a call with the library already resident, which is
+small; the return types are the reason to do this.
