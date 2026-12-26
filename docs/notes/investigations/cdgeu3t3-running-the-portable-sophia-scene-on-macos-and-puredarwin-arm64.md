@@ -20,7 +20,8 @@ joins these checks to a real SDK child on both systems.
 two frames from that child through the headless owner. The [SDK ring
 exercise](#reusable-sdk-rings-in-a-trusted-session) reuses two slots
 across eight frames per attachment on both systems. The [paced stream](#paced-streaming-on-the-authenticated-ring)
-then sustained 60 Hz for 3,600 frames on each host. Confinement
+then sustained 60 Hz for 3,600 frames on each host. [Direct slot fill](#rendering-directly-into-the-registered-producer-slot)
+reduced Mini CPU time in the opaque rectangle exercise. Confinement
 and live desktop endpoints remain open. The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
@@ -725,6 +726,71 @@ The endpoints are acknowledgements. No display, present fence, scanout
 or input latency was measured. The guest results include virtualization.
 These runs cover this fixture and size only. The Mini evidence is in
 `~/.local/state/sophia-mini/session-stream-3f8176ed9/evidence/`.
+
+### Rendering directly into the registered producer slot
+
+Use the same disposable SDK import as the [paced stream](#paced-streaming-on-the-authenticated-ring).
+The status-only, eight-frame ring and snapshot controls retain their
+original rendering path. The paced diagnostic chooses direct fill on
+the second authenticated attachment unless a comparison option is given.
+
+```sh
+tools/darwin/run session-stream 60
+tools/darwin/run session-stream 10 --slow
+tools/darwin/run session-stream-guest 60
+tools/darwin/run session-stream 4 --reference --profile
+tools/darwin/run session-stream 4 --staged --profile
+tools/darwin/run session-stream 4 --direct --profile
+```
+
+All three modes use the same scene and authenticated ring. Reference
+runs the original CPU compositor, including its exact nonzero count,
+allocates an owned frame and copies it into the slot. Staged draws the
+opaque rectangles into reusable scratch space and copies the result.
+Direct borrows the SDK slot, paints into it and publishes only after
+successful completion. The last two modes share a painter that requires
+an exact, tightly packed destination, an opaque full-frame base and
+only opaque solid rectangles. It rejects unsupported lists before
+writing any bytes. The diagnostic has no use for the exact nonzero
+count. The producer fills the full image every time, even on slot reuse.
+
+CPU figures below are means of four 240-frame Mini runs per path with
+profiling disabled. The order was reference, staged, direct, direct,
+staged, reference, staged, direct, reference, reference, direct, staged.
+All twelve completed without skips or late acknowledgements.
+
+| Producer path | Producer µs/frame | Session µs/frame | Combined µs/frame |
+| --- | ---: | ---: | ---: |
+| Reference | 770.25 | 784.37 | 1,554.62 |
+| Staged | 357.14 | 797.03 | 1,154.17 |
+| Direct | 246.06 | 764.73 | 1,010.79 |
+
+Direct used 35.0% less combined CPU than reference and 12.4% less
+than staged. These are short comparisons for a single size and scene.
+The reference comparison also changes allocation, rasterization and
+metrics work. Only staged versus direct keeps the painter constant.
+
+A separate four-second direct profile measured 122.5 µs/frame drawing
+and 9.2 µs/frame in slot acquisition and publication. Session spent
+494.6 µs/frame in SDK capture including the private copy and generation
+checks. The two surrounding authority checks took 36.0 µs combined
+and pixel probes took 3.1 µs. The remaining 232.0 µs of Session CPU
+includes the 9P service, event loop, other policy work and measurement
+overhead. These are process CPU measurements. The existing capture
+latency in the stream report also includes policy and probes.
+
+| 3,600 frames | FPS | Producer CPU µs/frame | Session CPU µs/frame | Render-to-ack p99 ms | Skipped ticks | Late replies |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mini | 59.999 | 254.94 | 776.77 | 1.429 | 0 | 0 |
+| PureDarwin guest | 59.995 | 342.25 | 1,992.38 | 3.219 | 0 | 0 |
+
+Both longer runs retained the pre- and post-capture authority checks,
+the SDK generation checks, the private receiver lease, the original
+full-image reference checks during warmup and after exit, and one
+outstanding read. In a separate slow test each host withheld 20 replies
+for at least 50 ms. This fixture measures CPU delivery to acknowledgement.
+It does not exercise a GPU, native windows or display pacing. See
+`~/.local/state/sophia-mini/session-direct-45845965f/evidence/` on the Mini.
 
 ### SDK and build
 
