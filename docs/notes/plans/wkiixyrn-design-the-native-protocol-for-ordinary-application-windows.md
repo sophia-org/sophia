@@ -674,6 +674,14 @@ changes land.
 - With the plain US layout, two things change for X clients that translate
   through XKB, both to what other X servers do. Keypad digits follow Num
   Lock, and Caps Lock gives capitals.
+- An X client hears a key once, through XI2 or core, as Xvfb sends it.
+  Before, a client that selected only XI2 presses held up the next key for
+  five seconds at each release.
+- A guest with an emulated keyboard switches from US to German and locks.
+  The password typed by key position unlocks it and a GTK client then reads
+  German text, three runs of three. Without the lock's layout the password
+  is refused, and without the layout on each key the text is wrong. No run
+  used a physical keyboard.
 - Not done: the native Focus and Layout records, which come with t379.
   The private input service does not follow the seat's layout. A client
   that asks for another group than the seat's is refused.
