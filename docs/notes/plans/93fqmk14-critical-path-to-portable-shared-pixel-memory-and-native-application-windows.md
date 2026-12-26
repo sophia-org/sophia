@@ -86,6 +86,22 @@ order they unblock work:
    replayed offers, revoke and resize with leases outstanding, and
    accounting that includes old grants.
 
+A finding of 2026-12-26 that the contract must carry, run on Linux
+6.18: the grow and shrink seals, which are all Sophia's receiver asks
+today (`crates/sophia-runtime/src/shell_content/owned_ring/setup.rs`),
+do not stop a producer from punching holes in the source. A mapped
+read must then allocate pages, so a source that cannot shrink can still
+make a read fault under a memory limit; that last step is inferred,
+not reproduced. `F_SEAL_FUTURE_WRITE` refuses the punch while a
+writable mapping made before the seal keeps working. If Session creates
+the memory, the handoff therefore needs an order: create, size, seal
+grow and shrink, send the handle; the client maps writable and says so;
+Session adds the future-write seal and checks the seals before it maps
+or reads. A client that sets `F_SEAL_SEAL` first makes that add fail,
+which is a refusal. "The producer cannot remove or replace backing
+pages" is a guarantee of its own in the list, with its own test and
+failing control. The Darwin and BSD equivalents are open.
+
 Smaller questions from the first step, to settle in the same document:
 one ring for a window, replaced when it grows; whether opaque XR24 is
 allowed, which could skip a scan of 0.7 to 1.1 ms at 4K; whether Engine
@@ -119,9 +135,33 @@ Exit: one crate serves both ends on master, its tests pass on the three
 hosts with their controls failing as they should, and the duplicates
 named in the inventory are gone or listed with a reason.
 
+### t448
+
+Starts now; it needs neither the contract nor the shared crate. The
+baseline that t445 is measured against, then reused buffers alone so
+that their gain is known apart from the mapped copy. From the plan at
+`~/.local/state/t331/t379/t445-shell-baseline-plan.md`:
+
+- A1: a harness that checks exact pixels for every frame and counts
+  settlement over a long run, built on the ring peer that already runs
+  against the real transport (`examples/shell_timing_peer_ring`).
+- A2: idle cost through the image owner.
+- A3: receiver CPU for each frame, in burst and at 60 Hz. A slot holds
+  at most 4 MiB today, so the baseline uses 1920 x 24 and 1920 x 512.
+- A4: a stalled neighbour and a busy one beside a panel sending ring
+  frames, and a producer killed mid-stream, first as a Session test.
+- B1: reused buffers, with tests that one frame's pixels can never
+  appear in another, since this is the first code that could do that.
+  Spare buffers are charged within the epoch limit, at most two.
+
+Exit: the numbers for today's receiver are recorded, every missing
+check named above exists and passes, and B1 is kept or dropped on the
+measured gain.
+
 ### t445
 
-Stage 2, after t444. Move Sophia's ring receiver from a positioned read
+Stage 2, after t444 and t448. Requiring the further seal waits for
+t443. Move Sophia's ring receiver from a positioned read
 into a new buffer for each frame
 (`crates/sophia-runtime/src/shell_content/owned_ring.rs`) to a mapped
 copy into reused buffers. The application plan requires the shell
@@ -171,6 +211,17 @@ connection or an inherited socket pair is the only common identity that
 cannot be reused. Redox has no `SOCK_SEQPACKET` and a stream there may
 merge messages with their descriptors, so t378's question about stream
 sockets needs framing rules.
+
+Run on macOS by the Mini on 2026-12-26, C SDK `4be5e9d20`
+(`~/.local/state/sophia-mini-crunch/sdk-portable-b9b79178e/t256-wire-mac.tar.gz`):
+at three portal sites and four read states, 8 of 28 outcomes were
+wrong. A wire 11 was taken as terminal and a wire 35 as idle. With the
+reply compared to the literal 11, 28 of 28 were right. The SDK's own
+tests send the host's `EAGAIN`, so they cannot see this. The rule for
+t256: wire numbers are named constants owned by the protocol, never the
+host's errno macros, and each peer test carries the literal positive
+and a wire-35 negative control. The design and its twelve steps before
+t443 are in `~/.local/state/t331/t379/9p-core-portability-design.md`.
 
 Exit: each piece has its own tests on Linux and one other host, and no
 Sophia crate outside the host layer names an operating system for these
