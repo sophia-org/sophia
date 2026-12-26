@@ -132,17 +132,7 @@ impl Subscription {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn peer_credentials(stream: &UnixStream) -> Option<PeerCredentials> {
-    let credentials = rustix::net::sockopt::socket_peercred(stream).ok()?;
-    Some(PeerCredentials {
-        pid: rustix::process::Pid::as_raw(Some(credentials.pid)),
-        uid: credentials.uid.as_raw(),
-        gid: credentials.gid.as_raw(),
-    })
-}
-
-#[cfg(target_os = "freebsd")]
+/// A peer the host cannot describe is `None`, which an export may only refuse.
 fn peer_credentials(stream: &UnixStream) -> Option<PeerCredentials> {
     let (pid, uid, gid) = sophia_linux_peer::socket_peer_credentials(stream.as_fd()).ok()?;
     Some(PeerCredentials { pid, uid, gid })

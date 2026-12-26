@@ -3,6 +3,7 @@
 //!
 //! Linux is the reference. FreeBSD implements what its kernel can guarantee
 //! equally; every other operation returns `ErrorKind::Unsupported` there.
+//! Any other host gets the refusals in `unsupported`.
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
@@ -10,12 +11,16 @@ mod exec_gate;
 mod producer_ring;
 mod rights;
 mod sealed_mapping;
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+mod unsupported;
 pub use exec_gate::{ExecGate, ExecGateChild};
 #[cfg(target_has_atomic = "64")]
 pub use producer_ring::AtomicRing;
 pub use producer_ring::ProducerRing;
 pub use rights::{ReceivedRights, receive_rights};
 pub use sealed_mapping::SealedMapping;
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+pub use unsupported::socket_peer_credentials;
 
 /// Duplicate an inherited descriptor without claiming ownership of its number.
 /// An invalid number returns EBADF; callers must authenticate the channel.
@@ -126,8 +131,42 @@ pub fn recv_plain(socket: BorrowedFd<'_>, buffer: &mut [u8], peek: bool) -> io::
     Ok(count as usize)
 }
 
+/// The PID, UID and GID the kernel recorded when the peer connected, or for
+/// both ends when a socket pair was created. The PID is a number only: nothing
+/// here pins the process, and a connector that this PID namespace cannot see
+/// is reported as 0.
+///
+/// METADATA, NEVER AUTHORITY. Credentials may refuse a peer. They must never
+/// admit one by themselves. A host without all three fields refuses.
+#[cfg(target_os = "linux")]
+pub fn socket_peer_credentials(socket: BorrowedFd<'_>) -> io::Result<(i32, u32, u32)> {
+    // SAFETY: zero initializes a plain credential record; getsockopt fills it.
+    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
+    // SAFETY: the output pointer and length refer to the live record above.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut length,
+        )
+    };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if length as usize != std::mem::size_of::<libc::ucred>() {
+        return Err(io::Error::other("SO_PEERCRED record"));
+    }
+    Ok((credentials.pid, credentials.uid, credentials.gid))
+}
+
 /// The PID, UID and GID the kernel recorded when the peer connected. The PID is
 /// a number only: nothing here pins the process.
+///
+/// METADATA, NEVER AUTHORITY. Credentials may refuse a peer. They must never
+/// admit one by themselves.
 #[cfg(target_os = "freebsd")]
 pub fn socket_peer_credentials(socket: BorrowedFd<'_>) -> io::Result<(i32, u32, u32)> {
     // From sys/un.h; absent from libc.
@@ -160,47 +199,15 @@ pub fn socket_peer_credentials(socket: BorrowedFd<'_>) -> io::Result<(i32, u32, 
     Ok((pid, credentials.cr_uid, credentials.cr_groups[0]))
 }
 
-/// Return the UID only for the expected socket peer. The caller must
-/// independently pin the process.
-#[cfg(target_os = "freebsd")]
+/// Return the UID only for the expected socket peer. Reject an invisible
+/// PID before converting it. The caller must independently pin the process.
 pub fn socket_peer_uid(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u32> {
     match socket_peer_credentials(socket)? {
-        (peer, uid, _) if peer as u32 == pid => Ok(uid),
+        (peer, uid, _) if peer > 0 && peer as u32 == pid => Ok(uid),
         _ => Err(io::Error::other(
             "process identity does not name the socket peer",
         )),
     }
-}
-
-/// Return the UID only for the expected socket peer. Reject an invisible
-/// PID before converting it. The caller must independently pin the process.
-#[cfg(target_os = "linux")]
-pub fn socket_peer_uid(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u32> {
-    // SAFETY: zero initializes a plain credential record; getsockopt fills it.
-    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
-    let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
-    // SAFETY: the output pointer and length refer to the live record above.
-    let result = unsafe {
-        libc::getsockopt(
-            socket.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut credentials as *mut libc::ucred).cast(),
-            &mut length,
-        )
-    };
-    if result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if length as usize != std::mem::size_of::<libc::ucred>()
-        || credentials.pid <= 0
-        || credentials.pid as u32 != pid
-    {
-        return Err(io::Error::other(
-            "process identity does not name the socket peer",
-        ));
-    }
-    Ok(credentials.uid)
 }
 
 /// Without a pinned connector the start time could belong to a reused PID.
