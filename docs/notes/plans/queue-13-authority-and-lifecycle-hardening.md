@@ -784,8 +784,7 @@ A range is free when both hold:
 XC-MISC answers from the client's own range, as X.Org does.
 `GetXIDRange` and `GetXIDList` give ids there that name no resource now.
 No client holds a second range, so there is none to record or to free,
-and one client cannot use up the ranges. When its own range is full the
-answer is a count of zero.
+and one client cannot use up the ranges.
 
 Surface generations belong to the range. A `SurfaceId` is the window's
 id and a generation that today starts at 1 for each connection. Session
@@ -812,6 +811,39 @@ Tests, each shown to fail first:
 6. An id from `GetXIDRange` or `GetXIDList` is accepted when used.
 7. Repeating either request takes no other client's range, and a
    newcomer still connects afterwards.
+
+### Built on 2026-12-26
+
+Branch `x11-range-reuse-code`, as designed, with these differences.
+
+- A client whose own range is full gets start 0 and count 1 from
+  `GetXIDRange`, not a count of zero. X.Org sends that
+  (`GetXIDRange` in `dix/resource.c`), and xcb reads exactly that pair as
+  "no ids left" (`xcb_generate_id`). A count of zero fails an assertion
+  there and ends the program. `GetXIDList` answers an empty list.
+- A client that connected and left during setup also lost its range for
+  good. Nothing was made in it, so it now goes back at once.
+- How a connection ended does not matter. A client dropped for a protocol
+  error gives its range back too, if its departure finished.
+- What other clients asked of the old windows is cleared when the range
+  is given out again, not when the old client leaves. An earlier clearing
+  could drop an event still owed to them. It covers core, XInput, RandR,
+  XFixes, Present and visibility selections, passive grabs and save sets.
+- Window backgrounds and graphics contexts keep their own copy of a
+  pixmap's pixels, and a pixmap still held by a Present, a picture or a
+  GLX pixmap moves to a key above the 32-bit ids. None of them can reach
+  a new pixmap with the old id, in the same namespace or another.
+
+The seven tests in `tests/x11_wire/client_ranges.rs` ran against the old
+code first and all failed. With the surface generations, the save-set
+clearing, the input clearing or the return during setup removed, one of
+them fails each time. The XInput selections, a full range and a range out
+of generations have unit tests only. Whether Session shows the new window
+was not run in a whole session: the test shows that its `SurfaceId`
+differs from every retired one, which is what Session compares.
+
+Nothing here rests on a host feature. It is the same on Linux, macOS,
+PureDarwin, the BSDs and Redox.
 
 ## t433
 
