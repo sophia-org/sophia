@@ -87,6 +87,11 @@ Every record starts with the same 16 bytes.
 | 6 | 2 | Flags |
 | 8 | 8 | Serial |
 
+The [draft schema](../protocol/sophia-application-files-v1.kdl) and its
+[literal rows](../protocol/golden/sophia-application-files-v1.tsv) state the
+records of `app-v1` and those of `events` for Configure, CloseRequested, End
+and Ack. In them a Configure never has a zero width, height or scale.
+
 Session issues nonzero serials that increase within one file and never
 wrap. A record the application writes carries the serial this document
 names for it.

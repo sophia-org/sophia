@@ -4,6 +4,7 @@
 //! the executable form of the data model in `docs/dod.md`.
 
 pub mod admin_files;
+pub mod application_files;
 pub mod authority;
 pub mod broker_files;
 mod byte_cursor;
