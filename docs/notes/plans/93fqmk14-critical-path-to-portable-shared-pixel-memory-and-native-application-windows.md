@@ -513,7 +513,8 @@ crate of its own, so the portal needs the runtime only on Linux.
 
 #### Results so far
 
-2026-12-26, X authority and portal in a FreeBSD 15.2 guest, at `9992ae751`:
+2026-12-26, X authority and portal in a FreeBSD 15.2 guest. Runs 1 and 2 and
+the Linux checks are of `9992ae751`:
 
 | Run | Result |
 | --- | --- |
@@ -521,6 +522,8 @@ crate of its own, so the portal needs the runtime only on Linux.
 | Guest run 2, the small application | Passed: 3 tests |
 | Guest run 2, portal | 146 passed, 3 ignored |
 | Guest run 2, X authority suite | Failed: 2467 passed, 32 failed, 1 hung. The time limit ended the suite, so some tests never ran |
+| Guest run 3, at `066287c45`, X authority suite without the test that hung | Failed: 2480 passed, 19 tests failed, 10 ignored |
+| Guest run 4, at `9be6cd307`, X authority suite, no test left out | Failed: 2487 passed, 19 tests failed, 10 ignored, none hung |
 | Full check on Linux, run 1 | Failed: 218 failures. The checkout was group-writable, which Session refuses for its configuration |
 | Full check on Linux, run 2 | Passed, after group write was removed. The commit was the same |
 
@@ -528,8 +531,8 @@ So a plain X11 application opened, drew, took a key, resized and closed on
 FreeBSD, with a test in the place of the Engine. Nothing was shown on a
 screen, and the suite does not pass there.
 
-Of the 32 failures, 17 need MIT-SHM, which is not offered there. The other
-15, sorted by reading; no later guest run has confirmed it:
+Of the 32 failures in run 2, 17 need MIT-SHM, which is not offered there. The
+other 15:
 
 - 13 tests assume Linux. Three need `ipcmk`, four count threads through
   `/proc`, one looks for headers in one place only, four expect a socket to
@@ -539,27 +542,42 @@ Of the 32 failures, 17 need MIT-SHM, which is not offered there. The other
   not have them on FreeBSD, and the live policy refuses a client without
   them. This is a gap in the product.
 
-#### Open: a stop may wait forever on FreeBSD (not proved)
+The 13 were changed (`bb4bb5ec9`, `6f84e52f5`): the socket ones now fill a
+socket until it blocks. In run 3 six of them passed on FreeBSD and seven were
+skipped, with the reason. The 19 that still fail in run 4 are the 17 and the
+2, by name. They stay until MIT-SHM is proved there or its tests are left out
+on that host, and until the credentials are read.
+
+#### Fixed: a stop could wait forever on FreeBSD
 
 `a_peers_copy_of_a_press_is_relative_to_the_window_it_selected_on` hung in
-guest run 2. It ends with an XTEST input that nobody waits for and then stops
-the server. By reading:
+runs 2 and 3. The server had shut the client's socket down and relied on
+`poll` to wake the waiting worker. A probe in the guest showed when it does
+not:
 
-- A stop shuts the client's socket down and expects `ConnectionWait` to wake
-  with `POLLHUP`. On Linux it does; a small probe showed that.
-- FreeBSD's kernel source reports only `POLLRDHUP` while the client keeps its
-  end open. `ConnectionWait` notes that, stops asking for it and waits
-  without a deadline. The stop then waits for the worker.
-- A client held by another client's server grab waits in the same place.
+- After our own shutdown, while the client keeps its end open, FreeBSD reports
+  `POLLRDHUP` once and no `POLLHUP`. The wait then asked for nothing more, and
+  such a `poll` never returns there, not even when the client closes.
+- The same holds for a client that ends its writing half and then leaves.
+- Darwin has no `POLLRDHUP`, and an empty interest is as silent there.
 
-No probe has run on FreeBSD, and no stack was kept from the hung test. First
-the probe there: one end shuts down, the other stays open, and `poll` is
-asked. If it confirms this, write the failing test before the fix. Prefer a
-wait that the server's own stop signal wakes to a case for one host.
+Two commits, with no case for one host:
 
-The tests that assumed Linux were changed on 2026-12-26 (`bb4bb5ec9`): the
-socket ones now fill a socket until it blocks, and seven are skipped on other
-hosts with the reason. None of this has run on FreeBSD yet.
+- `51a6000f2`: a stop, a drain or a revoked admission marks the connection as
+  ended and wakes its waits, beside shutting the socket down.
+- `9be6cd307`: a wait whose client has ended its writing half looks once a
+  second whether the client has gone. It never looks at what the caller waits
+  for, so a missing wake still shows as a hang.
+
+| `tests/connection_wait.rs` on FreeBSD | Result |
+| --- | --- |
+| Before the fix | 18 passed, 2 failed: our own shutdown, and the client that leaves |
+| After the fix | 21 passed |
+
+The test that hung for 45 s passes there in 0.01 s. On Linux the crate passes
+(2523 passed, 0 failed, 4 ignored). Without the wake, or without the service's
+mark, the test for it fails. Darwin was not run: the X authority does not
+build there yet.
 
 #### Settled: which path frees a blocked worker
 
