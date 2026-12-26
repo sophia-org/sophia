@@ -201,6 +201,17 @@ fn run_x_authority_external_probe_smoke(
             }
         }
     }
+    if label == "xterm_render" {
+        // The pixel proof reads the 6x13 core font; the user's X resources may choose another.
+        for name in [
+            "HOME",
+            "XENVIRONMENT",
+            "XAPPLRESDIR",
+            "XUSERFILESEARCHPATH",
+        ] {
+            command.env(name, "/dev/null");
+        }
+    }
     for (name, value) in extra_env {
         command.env(name, value);
     }
