@@ -1545,8 +1545,8 @@ Found on 2026-12-26 while fixing t437, and older than it: the same test
 gives the same pixel counts on `d4dad2fee` and on `908dfedf0`. A Present
 into a child window ignores the child's size, its ancestors, the windows
 above it and whether it is mapped. The test is
-`~/.local/state/t331/t455/present_child_clip.rs`; put it in
-`crates/sophia-x-authority/tests/`. One control passes, five cases fail:
+`crates/sophia-x-authority/tests/present_child_clip.rs`. Before the fix
+its control passed and five cases failed:
 
 | Case | Pixels changed that should not be |
 | --- | --- |
@@ -1572,8 +1572,43 @@ rechecked after a copy outside the lock. It lands before part three of
 t437, which changes the same code.
 
 Mapped children of the window must stay on top as well, not only the
-windows above it: X.Org copies a Present with the default
-`ClipByChildren` (p4's reading, to be shown by a test).
+windows above it: X.Org copies a Present with a fresh graphics context
+(`present_copy_region`, `Xext/present/present.c`), whose default
+`ClipByChildren` (`dix/gc.c`) selects the window's clip list
+(`mi/migc.c`).
+
+### What a Present changes, built on 2026-12-26
+
+A Present copies its areas cut to what the window's ancestors leave of
+it, without the parts that mapped windows over it or inside it hide
+(`present_visibility`). Hidden pixels keep what the toplevel's image has:
+they are not copied again from the other window's own buffer, which can
+be older than what that window presented. An InputOnly window hides
+nothing, and a shaped one only what is inside its shape. What is visible
+is one of the values a large copy is checked against, so a window mapped
+over it meanwhile costs a try and no wrong pixel.
+
+A Present to a child of which nothing is visible publishes nothing. It
+ends as a Skip, and the client gets its Complete and Idle events. A
+toplevel that is not mapped yet still takes its Presents, as before.
+
+Seven older tests, in `present_source.rs`, `present_cpu_damage.rs` and
+`dri3_dispatch.rs`, presented to a child they never mapped and expected
+to see it. The child is mapped now; what they check is unchanged.
+
+**DMA-BUF.** The same gap is in that path, and only a part is closed
+here. A buffer for a window nobody can see replaced the whole picture of
+the toplevel; now it publishes nothing. What remains, by reading: a
+partly visible or oversized child's buffer is placed at the child's
+offset and cut only to the toplevel (`production_present_scheduler.rs`),
+and it replaces the toplevel's content instead of lying in it. To close
+that, the visible region has to reach the renderer with the submission,
+and a surface has to show a buffer over its own pixels. Both are outside
+the X authority and need their own task.
+
+**Also not covered.** The child's own shape and those of its ancestors
+below the toplevel do not cut a Present, as they do not cut an ordinary
+draw today. The toplevel's shape does.
 
 ## t456
 
