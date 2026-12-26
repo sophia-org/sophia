@@ -75,8 +75,13 @@ impl XAuthorityRuntime {
                     context.generation == 0 || context.output == sophia_protocol::OutputId::INVALID
                 })
                 || window.identity.is_some_and(|identity| {
-                    rustix::fs::major(identity.device_number) != window.device.major
-                        || rustix::fs::minor(identity.device_number) != window.device.minor
+                    // The protocol carries a u64. A host dev_t can be narrower.
+                    #[allow(clippy::useless_conversion)]
+                    let number = rustix::fs::Dev::try_from(identity.device_number).ok();
+                    number.is_none_or(|device| {
+                        rustix::fs::major(device) != window.device.major
+                            || rustix::fs::minor(device) != window.device.minor
+                    })
                 })
             {
                 return U::Invalid;

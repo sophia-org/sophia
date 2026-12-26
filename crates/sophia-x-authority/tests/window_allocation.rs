@@ -64,6 +64,30 @@ fn preferences(runtime: &XAuthorityRuntime, generation: u64) -> AuthorityAllocat
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn an_unrepresentable_device_number_cannot_alias_a_valid_device() {
+    let mut runtime = runtime();
+    let mut snapshot = preferences(&runtime, 1);
+    let window = &mut snapshot.windows[0];
+    window.device = AuthorityDrmDeviceHint { major: 0, minor: 1 };
+    window.identity = Some(sophia_protocol::AuthorityRenderDeviceIdentity {
+        device: 1,
+        inode: 2,
+        device_number: (1_u64 << 32) | 1,
+    });
+    assert_eq!(
+        runtime.update_window_allocation_preferences(snapshot.clone()),
+        AuthorityAllocationUpdate::Invalid
+    );
+    // The same low bits must match, and the refusal must not spend the generation.
+    snapshot.windows[0].identity.as_mut().unwrap().device_number = 1;
+    assert_eq!(
+        runtime.update_window_allocation_preferences(snapshot),
+        AuthorityAllocationUpdate::Applied
+    );
+}
+
 fn dispatch(
     runtime: &mut XAuthorityRuntime,
     namespace: NamespaceId,
