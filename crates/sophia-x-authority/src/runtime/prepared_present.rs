@@ -324,7 +324,9 @@ impl XAuthorityRuntime {
         let Some(handle) = handle else { return Ok(true); };
         let fd = self.present_fence_descriptors.get(&handle)
             .ok_or("prepared Present fence descriptor missing")?;
-        sophia_xshmfence::query(fd).map_err(|_| "prepared Present fence query failed")
+        // An admitted fence stays mappable, so only we can be short of
+        // something here. Ask again later: that costs its own client alone.
+        Ok(sophia_xshmfence::query(fd).unwrap_or(false))
     }
 
     pub(crate) fn poll_prepared_present_fence(&mut self, preparation: TransactionId, now_usec: u64)

@@ -292,7 +292,7 @@ fn x_server_frontend_assigns_batched_scm_rights_to_fd_bearing_requests() {
         false,
     ));
     let pixmap_fd = File::open("/dev/null").unwrap();
-    let fence_fd = File::open("/dev/null").unwrap();
+    let fence_fd = sophia_xshmfence::allocate().unwrap();
     let borrowed = [pixmap_fd.as_fd(), fence_fd.as_fd()];
     let mut space = [MaybeUninit::uninit();
         rustix::cmsg_space!(ScmRights(sophia_protocol::DMA_BUF_MAX_PLANES))];

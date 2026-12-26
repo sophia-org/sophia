@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 libloading = "0.8"
+rustix = { workspace = true, features = ["std"] }
 
 [lints.clippy]
 new_without_default = "allow"

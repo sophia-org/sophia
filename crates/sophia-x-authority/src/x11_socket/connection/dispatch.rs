@@ -2661,6 +2661,33 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                 ))
                             })?;
                     }
+                    // Refused before anything keeps it, the renderer included:
+                    // the session maps this file.
+                    if dispatch_succeeded
+                        && let Some((fence, _)) = dri3_fence_request
+                        && let Some(cause) = match received_fds.first() {
+                            Some(fd) => sophia_xshmfence::admit(fd).err().map(|error| error.cause()),
+                            None => Some("no_descriptor"),
+                        }
+                    {
+                        tracing::warn!(
+                            "sophia_x11_dri3_fence schema=1 status=refused cause={cause} client={}",
+                            client.raw()
+                        );
+                        runtime.destroy_dri3_fence(namespace, fence).map_err(|error| {
+                            X11SetupSocketError::new(format!(
+                                "failed to forget a refused DRI3 fence: {error:?}"
+                            ))
+                        })?;
+                        output.outputs =
+                            vec![crate::XClientOutput::Error(crate::XClientError {
+                                code: crate::XErrorCode::BadValue,
+                                sequence,
+                                resource_id: u32::try_from(fence.local.raw()).unwrap_or(0),
+                                minor_code: u16::from(crate::X_DRI3_FENCE_FROM_FD_MINOR_OPCODE),
+                                major_code: crate::X_DRI3_MAJOR_OPCODE,
+                            })];
+                    }
                     let dri3_fence_import = dispatch_succeeded
                         .then_some(dri3_fence_request)
                         .flatten()

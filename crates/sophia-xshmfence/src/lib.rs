@@ -1,6 +1,8 @@
 //! Narrow safe adapter for querying classic DRI3 xshmfence file descriptors.
 
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+
+use rustix::fs::{SealFlags, fcntl_add_seals, fcntl_get_seals, fstat};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum XShmFenceQueryError {
@@ -9,6 +11,24 @@ pub enum XShmFenceQueryError {
     MapFailed,
     UnmapFailed,
     AllocationFailed,
+    DescriptorCloneFailed,
+    Unsealable,
+    TooSmall,
+}
+
+impl XShmFenceQueryError {
+    /// The word a log line gives as the cause.
+    pub const fn cause(self) -> &'static str {
+        match self {
+            Self::LibraryUnavailable | Self::SymbolUnavailable => "library_unavailable",
+            Self::MapFailed => "cannot_map",
+            Self::UnmapFailed => "cannot_unmap",
+            Self::AllocationFailed => "cannot_allocate",
+            Self::DescriptorCloneFailed => "cannot_duplicate",
+            Self::Unsealable => "cannot_seal",
+            Self::TooSmall => "too_small",
+        }
+    }
 }
 
 impl core::fmt::Display for XShmFenceQueryError {
@@ -18,6 +38,32 @@ impl core::fmt::Display for XShmFenceQueryError {
 }
 
 impl std::error::Error for XShmFenceQueryError {}
+
+/// Checks a descriptor another process sent as a fence, before anything keeps
+/// it. The seals stop its sender from shrinking the file, which would turn a
+/// later access into SIGBUS, and from sealing it against our mappings. They
+/// belong to the file, so every duplicate has them.
+pub fn admit(fd: &OwnedFd) -> Result<(), XShmFenceQueryError> {
+    let wanted = SealFlags::SHRINK | SealFlags::SEAL;
+    let sealed = fcntl_get_seals(fd).is_ok_and(|seals| seals.contains(wanted));
+    if !sealed {
+        fcntl_add_seals(fd, wanted).map_err(|_| XShmFenceQueryError::Unsealable)?;
+    }
+    // Only now can the size no longer fall.
+    let size = fstat(fd)
+        .map_err(|_| XShmFenceQueryError::TooSmall)?
+        .st_size;
+    if size < size_of::<i32>() as i64 {
+        return Err(XShmFenceQueryError::TooSmall);
+    }
+    query(fd).map(|_| ())
+}
+
+/// A duplicate to map: libxshmfence closes the descriptor when mapping fails.
+fn lend(fd: &OwnedFd) -> Result<OwnedFd, XShmFenceQueryError> {
+    fd.try_clone()
+        .map_err(|_| XShmFenceQueryError::DescriptorCloneFailed)
+}
 
 pub fn query(fd: &OwnedFd) -> Result<bool, XShmFenceQueryError> {
     type Map = unsafe extern "C" fn(i32) -> *mut core::ffi::c_void;
@@ -36,9 +82,11 @@ pub fn query(fd: &OwnedFd) -> Result<bool, XShmFenceQueryError> {
     // SAFETY: these signatures are the stable libxshmfence C ABI.
     let unmap = unsafe { library.get::<Unmap>(b"xshmfence_unmap_shm\0") }
         .map_err(|_| XShmFenceQueryError::SymbolUnavailable)?;
-    // SAFETY: fd remains owned and open through unmap; the library validates it.
-    let fence = unsafe { map(fd.as_raw_fd()) };
+    let lent = lend(fd)?;
+    // SAFETY: lent is open, and is given up below if the library closed it.
+    let fence = unsafe { map(lent.as_raw_fd()) };
     if fence.is_null() {
+        let _ = lent.into_raw_fd();
         return Err(XShmFenceQueryError::MapFailed);
     }
     // SAFETY: fence is the live mapping returned by xshmfence_map_shm.
@@ -83,9 +131,11 @@ pub fn trigger(fd: &OwnedFd) -> Result<(), XShmFenceQueryError> {
     // SAFETY: these signatures are the stable libxshmfence C ABI.
     let unmap = unsafe { library.get::<Unmap>(b"xshmfence_unmap_shm\0") }
         .map_err(|_| XShmFenceQueryError::SymbolUnavailable)?;
-    // SAFETY: fd remains open through unmap; the library validates it.
-    let fence = unsafe { map(fd.as_raw_fd()) };
+    let lent = lend(fd)?;
+    // SAFETY: lent is open, and is given up below if the library closed it.
+    let fence = unsafe { map(lent.as_raw_fd()) };
     if fence.is_null() {
+        let _ = lent.into_raw_fd();
         return Err(XShmFenceQueryError::MapFailed);
     }
     // SAFETY: fence is the live mapping returned by xshmfence_map_shm.

@@ -12,7 +12,6 @@ fn is_open(fd: &OwnedFd) -> bool {
     std::path::Path::new(&format!("/proc/self/fd/{}", fd.as_raw_fd())).exists()
 }
 
-// One test, so no other thread can reuse the number in between.
 #[test]
 fn a_descriptor_that_cannot_be_mapped_stays_open() {
     let queried = not_a_fence();
@@ -50,4 +49,36 @@ fn another_descriptor_survives_a_failed_call() {
         }
     }
     assert!(lost.is_empty(), "{lost:?}");
+}
+
+#[test]
+fn an_admitted_fence_cannot_be_made_unusable_by_its_sender() {
+    let fence = sophia_xshmfence::allocate().unwrap();
+    sophia_xshmfence::admit(&fence).unwrap();
+    sophia_xshmfence::admit(&fence).expect("the same fence may be sent twice");
+    assert!(rustix::fs::ftruncate(&fence, 0).is_err());
+    assert!(rustix::fs::fcntl_add_seals(&fence, rustix::fs::SealFlags::FUTURE_WRITE).is_err());
+    sophia_xshmfence::trigger(&fence).unwrap();
+    assert_eq!(sophia_xshmfence::query(&fence), Ok(true));
+}
+
+#[test]
+fn a_refusal_names_its_reason() {
+    use rustix::fs::{MemfdFlags, SealFlags};
+    let file = |flags, size, seals| {
+        let file = rustix::fs::memfd_create("fence", flags).unwrap();
+        rustix::fs::ftruncate(&file, size).unwrap();
+        if let Some(seals) = seals {
+            rustix::fs::fcntl_add_seals(&file, seals).unwrap();
+        }
+        sophia_xshmfence::admit(&file).map_err(|error| error.cause())
+    };
+    assert_eq!(file(MemfdFlags::ALLOW_SEALING, 3, None), Err("too_small"));
+    assert_eq!(file(MemfdFlags::empty(), 4, None), Err("cannot_seal"));
+    let read_only = Some(SealFlags::FUTURE_WRITE);
+    assert_eq!(
+        file(MemfdFlags::ALLOW_SEALING, 4, read_only),
+        Err("cannot_map")
+    );
+    assert_eq!(file(MemfdFlags::ALLOW_SEALING, 4, None), Ok(()));
 }

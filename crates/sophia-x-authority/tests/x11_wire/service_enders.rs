@@ -6,6 +6,7 @@ mod service_enders {
     use super::client_ends_service::served;
     use super::client_lifetime::{connected, get_input_focus};
     use super::*;
+    use rustix::fs::MemfdFlags;
     use std::io::{IoSlice, Read, Write};
     use std::mem::MaybeUninit;
     use std::num::NonZeroUsize;
@@ -109,7 +110,8 @@ mod service_enders {
     }
 
     /// Presents a pixmap that waits on `fence`, as a client using DRI3 does.
-    fn present_waiting_on(path: &Path, fence: &OwnedFd) {
+    /// Answers the first refusal, as (error code, major, minor).
+    fn present_waiting_on(path: &Path, fence: &OwnedFd) -> Option<(u8, u8, u8)> {
         let (mut client, base) = connected(path, ORDER);
         let [window, pixmap, wait] = [1, 2, 3].map(|n| base + n);
         client.write_all(&create_window_request(ORDER, window, 0, 0, 32, 32)).unwrap();
@@ -127,27 +129,55 @@ mod service_enders {
         client.write_all(&present).unwrap();
         client.write_all(&get_input_focus(ORDER)).unwrap();
         let mut record = [0u8; 32];
+        let mut refusal = None;
         while client.read_exact(&mut record).is_ok() && record[0] != 1 {
-            assert_ne!(record[0], 0, "a request was refused: {record:?}");
+            if record[0] == 0 {
+                refusal.get_or_insert((record[1], record[10], record[8]));
+            }
         }
+        assert_eq!(record[0], 1, "the client was cut off");
         std::thread::sleep(Duration::from_millis(500));
+        refusal
     }
 
     /// The control: a real fence nobody triggers holds up its own client only.
     #[test]
     fn a_present_waiting_on_a_real_fence() {
         let fence = sophia_xshmfence::allocate().unwrap();
-        let (_, asked, outcome) = beside_a_bystander("real-fence", |path| present_waiting_on(path, &fence));
+        let (refusal, asked, outcome) = beside_a_bystander("real-fence", |path| present_waiting_on(path, &fence));
+        assert_eq!(refusal, None);
+        assert!(rustix::fs::ftruncate(&fence, 0).is_err(), "its sender can still shrink it");
         assert!(asked > 0, "the Present never reached its fence");
         assert_eq!(outcome, Ok(()));
     }
 
-    /// Ignored because it aborts the whole test process, not only the service:
-    /// libxshmfence closes a descriptor it cannot map, and we close it again.
+    fn assert_refused(name: &str, descriptor: &OwnedFd) {
+        let (refusal, _, outcome) = beside_a_bystander(name, |path| present_waiting_on(path, descriptor));
+        assert_eq!(refusal, Some((2, X_DRI3_MAJOR_OPCODE, X_DRI3_FENCE_FROM_FD_MINOR_OPCODE)), "BadValue");
+        assert_eq!(outcome, Ok(()));
+    }
+
+    fn memory_file(flags: MemfdFlags, size: u64) -> OwnedFd {
+        let file = rustix::fs::memfd_create("fence", flags).unwrap();
+        rustix::fs::ftruncate(&file, size).unwrap();
+        file
+    }
+
     #[test]
-    #[ignore = "aborts the test process until t425 covers fences"]
-    fn a_present_waiting_on_a_descriptor_that_is_no_fence() {
-        let null = OwnedFd::from(std::fs::File::open("/dev/null").unwrap());
-        assert_eq!(beside_a_bystander("no-fence", |path| present_waiting_on(path, &null)).2, Ok(()));
+    fn a_descriptor_that_is_no_fence_is_refused() {
+        assert_refused("no-fence", &OwnedFd::from(std::fs::File::open("/dev/null").unwrap()));
+    }
+
+    /// It maps, and reading it would then be a SIGBUS.
+    #[test]
+    fn an_empty_file_as_a_fence_is_refused() {
+        assert_refused("empty-fence", &memory_file(MemfdFlags::ALLOW_SEALING, 0));
+    }
+
+    /// Its sender could shrink it later, so it is refused although it would
+    /// work now.
+    #[test]
+    fn a_fence_that_cannot_be_sealed_is_refused() {
+        assert_refused("unsealable-fence", &memory_file(MemfdFlags::empty(), 4096));
     }
 }

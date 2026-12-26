@@ -9,6 +9,7 @@ pub(super) fn record(name: &str) -> bool {
             | "sophia_x_present_work"
             | "sophia_x_present_timing"
             | "sophia_x11_client_output"
+            | "sophia_x11_dri3_fence"
     )
 }
 
@@ -78,6 +79,17 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         // A connection ended by its own output: the two bounds of t165.
         ("sophia_x11_client_output", "status") => value == "ended",
         ("sophia_x11_client_output", "cause") => matches!(value, "saturated" | "silent"),
+        ("sophia_x11_dri3_fence", "status") => value == "refused",
+        ("sophia_x11_dri3_fence", "cause") => matches!(
+            value,
+            "too_small"
+                | "cannot_seal"
+                | "cannot_map"
+                | "cannot_unmap"
+                | "cannot_duplicate"
+                | "library_unavailable"
+                | "no_descriptor"
+        ),
         ("sophia_x_present_submission", "status") => value == "accepted",
         ("sophia_x_present_delivery", "kind") => matches!(value, "complete" | "idle" | "msc"),
         ("sophia_x_present_delivery", "status") => matches!(
