@@ -237,8 +237,10 @@ fn xkb_state_names_and_state_subscription_use_standard_wire_layouts() {
     );
     assert_eq!(notify[0], X_KEYBOARD_FIRST_EVENT);
     assert_eq!(notify[1], 2);
-    assert_eq!(read_u16(order, &notify[24..26]), 1);
-    assert_eq!(notify[26], 50);
+    assert_eq!(notify[9..24], [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]);
+    assert_eq!(read_u16(order, &notify[24..26]), 0, "no pointer button");
+    assert_eq!(read_u16(order, &notify[26..28]), 1);
+    assert_eq!(notify[28..30], [50, 2]);
 }
 
 #[test]

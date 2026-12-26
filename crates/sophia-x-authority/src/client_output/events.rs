@@ -72,11 +72,12 @@ pub fn encode_x_client_event(byte_order: XByteOrder, event: XClientEvent) -> Vec
             out[8] = 3;
             out[9] = modifiers;
             out[10] = modifiers;
-            out[16] = modifiers;
-            out[18] = modifiers;
-            put_u16(byte_order, &mut out[24..26], changed);
-            out[26] = keycode;
-            out[27] = event_type;
+            // The compatibility, grab and lookup states: with no group
+            // compatibility map and no ignored modifiers, all are the same.
+            out[19..24].fill(modifiers);
+            put_u16(byte_order, &mut out[26..28], changed);
+            out[28] = keycode;
+            out[29] = event_type;
         }
         XClientEvent::PointerMotion {
             sequence,
