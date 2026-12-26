@@ -35,3 +35,53 @@ retry or averaging. Retain every failed result. An interrupted run with
 no output is a failure. A later experiment cannot change an earlier result.
 The runner checks exact thresholds and its controls reject a single extra
 nanosecond at either size. These are timing and completeness controls only.
+
+## Host record for 2026-12-26
+
+Linux 6.18.71_1 on x86-64 remains **NOT QUALIFIED**. The failed copy
+experiment is separate from the ordinary check. It completed 483 out of
+520 planned cases. Rounds 0 through 36 finished. Round 37 yielded two
+results. The other 37 cases have no result. The measured series exceeded
+the 50 ms limit 13 times at 1080p and the 100 ms limit once at 4K.
+At least one delay was unexplained. Other builds overlapped the experiment.
+No time or case was discarded. The evidence cannot establish a host bound.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Recorded source revision by content | `cc309c41df18544e28e41486fb7205a1158b904dbf3d7104f0e233df2703e511` |
+| Declared rules | `d93132df532054e0f4f600bbaf8466fc790be14d1671420c3f4e1204bcfc91dd` |
+| Transcript at stop | `110b6fdd3a428c6c845ba2cbd1ab0ff2398806ad7d506cf37cdb4972d11b7d87` |
+| Concurrent work record | `bf45e0a36afdbc6f2aeda8ebd514fcb63aac6ecc62f036ee0fed126607ebdcef` |
+
+These digests identify private evidence. They do not let a reader reproduce
+the experiment. Independent review remains open.
+
+The ordinary run at `fc2afa7d8` used the same kernel. All 64 comparisons
+at each size passed on both routes. The largest measured times in ns were
+
+| Route | 1080p | 4K |
+| --- | ---: | ---: |
+| File fixture | 260,956 | 2,279,019 |
+| DMA-BUF | 226,832 | 2,132,901 |
+
+### Qualification rules
+
+Only a recorded pass for each required test and its failing control on the
+same host and read path can support a guarantee. A missing group, an
+unexpectedly successful control or conflicting results cannot yield a pass.
+One failure stands even if other cases pass. No host may offer a ring from
+these results. A startup check is also required. A separate proof is needed
+before returning any storage credit.
+
+| Contract test | Required evidence | This runner |
+| --- | --- | --- |
+| storage-size-fixed | Fixed extent and readable last byte | NOT RUN |
+| storage-pages-fixed | Complete backing and readable contents through every required transition | NOT RUN |
+| storage-read-no-fault | All required reads complete through peer teardown | NOT RUN |
+| storage-peer-cannot-block | Both time limits and the reader fault condition hold in every required case | NOT RUN |
+| storage-reader-cannot-write | The reader cannot write or raise access | NOT RUN |
+| storage-release | All memory returned including outstanding kernel uses | NOT RUN |
+
+The contract defines the operations and controls. The first four tests are
+mandatory. Reader write protection is a separate bit. Release is an accounting
+decision. Neither follows from the first four.
