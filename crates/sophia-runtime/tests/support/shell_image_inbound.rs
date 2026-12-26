@@ -1,8 +1,10 @@
 use super::*;
 use sophia_protocol::{ContentResourceCancel, ContentResourceRetire};
 
-#[test]
-fn undisclosed_image_snapshots_follow_facts_before_negotiation() {
+#[path = "image_discovery.rs"]
+mod discovery;
+
+fn configured_files() -> ShellFiles {
     let mut files = ShellFiles::awaiting_negotiation(
         1,
         "bar",
@@ -65,6 +67,60 @@ fn undisclosed_image_snapshots_follow_facts_before_negotiation() {
             },
         }))
         .unwrap();
+    files
+}
+
+fn disclose(files: &mut ShellFiles) {
+    let limits = ContentLimits::prototype(ContentGrant {
+        connection_epoch: 1,
+        content_grant_epoch: 1,
+    });
+    files
+        .complete_negotiation_with_image_revision(
+            Some((Vec::new(), limits)),
+            crate::owned_ring_protocol::CAPABILITY
+                | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE,
+            crate::owned_ring_protocol::REVISION,
+        )
+        .unwrap();
+}
+
+#[test]
+fn shell_discovery_is_ready_at_disclosure_and_stays_ready_with_events_pending() {
+    let mut files = configured_files();
+    files.bind_connection(ConnectionId(1));
+    discovery::check(
+        files,
+        |files| {
+            disclose(files);
+            files.journal.size()
+        },
+        |files| {
+            let next = files.prepare_image_topology(2).unwrap().unwrap();
+            files.install_image_topology(next);
+        },
+        true,
+    );
+}
+
+#[test]
+fn an_empty_companion_is_distinguishable_from_an_undisclosed_name() {
+    // Negative control. Break the invariant inside this fixture only.
+    let mut files = configured_files();
+    disclose(&mut files);
+    files
+        .object_slot_mut(ShellFileKind::ImageFormats)
+        .unwrap()
+        .current = None;
+    let node = files
+        .lookup(&Node::Root, WalkName::Child(b"image-formats"))
+        .unwrap();
+    assert_eq!(files.open(&node, OpenFlags(0)).err(), Some(Errno::EAGAIN));
+}
+
+#[test]
+fn undisclosed_image_snapshots_follow_facts_before_negotiation() {
+    let mut files = configured_files();
     assert!(!files.image_disclosed());
     assert!(files.prepare_image_topology(1).unwrap().is_none());
     let prepared = files.prepare_image_topology(2).unwrap().unwrap();

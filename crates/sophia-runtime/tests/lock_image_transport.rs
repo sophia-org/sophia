@@ -581,6 +581,9 @@ fn configuration_is_coherent_sealed_only_and_before_negotiation() {
 
 // Slice 2: the image discovery files of the export.
 
+#[path = "support/image_discovery.rs"]
+mod discovery;
+
 mod files {
     use super::{PRESENT, SEALED};
     use sophia_9p::connection::ConnectionId;
@@ -628,7 +631,7 @@ mod files {
         settings
     }
 
-    fn export(configured: bool) -> LockFileExport {
+    fn bound(configured: bool) -> LockFileExport {
         let mut export = LockFileExport::new(
             LockFileSettings {
                 epoch: EPOCH,
@@ -656,6 +659,11 @@ mod files {
             export.configure_image(settings()).unwrap();
         }
         export.bind_connection(ConnectionId(1)).unwrap();
+        export
+    }
+
+    fn export(configured: bool) -> LockFileExport {
+        let mut export = bound(configured);
         export
             .attach(&AttachContext {
                 connection: ConnectionId(1),
@@ -739,6 +747,21 @@ mod files {
         for node in NODES {
             assert_eq!(export.open(&node, READ).err(), Some(Errno::ENOENT));
         }
+    }
+
+    #[test]
+    fn lock_discovery_is_ready_at_disclosure_and_stays_ready_with_events_pending() {
+        super::discovery::check(
+            bound(true),
+            |export| {
+                negotiate(export, 2, PRESENT | SEALED);
+                export.custody().position().tail
+            },
+            |export| {
+                export.publish_lock(lock(2)).unwrap();
+            },
+            false,
+        );
     }
 
     #[test]
