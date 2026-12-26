@@ -1659,3 +1659,46 @@ does not explain everything seen.
 Reproduce it under load with stacks. Give both waits a time limit, so a
 hang names itself, but do not count that as the fix: first settle whether
 the test or the authority loses the request.
+
+## t458
+
+The private runner charges each step against a time allowance and refuses
+a step once it is used up. The time is read from the wall clock, so a step
+also pays for the time its thread waited for a processor. A refused turn of
+the service does nothing and a later turn tries again. Several X authority
+tests take one step, expect its effect and do not look at the refusal, so
+they fail on a busy machine.
+
+Found on 2026-12-26 while comparing the t455 branch (`f02babbb5`) with
+master (`bdb3209ad`). In 60 paired rounds these two failed 3 times each on
+the branch and never on master, which broke the comparison's fifth rule.
+That result stays recorded as failed:
+
+- `a_routed_control_stays_charged_until_its_record_retires_and_then_exactly_one_credit_returns`
+- `frozen_replacement_refuses_original_without_effect_and_handover_retains_waiting_rows`
+
+Run alone, 300 pairs for each test, failures on the branch and on master:
+
+| Setup | First test | Second test |
+| --- | --- | --- |
+| One core for both sides and 8 busy loops | 5 and 3 | 1 and 4 |
+| One core for both sides, no loops | 98 and 88 | 101 and 96 |
+| A free core for each side | 0 and 0 | 0 and 0 |
+
+The second row was meant as the control and failed as one: two runs on one
+core starve each other. The third is the control that replaced it, with
+its rule fixed before the run. Every failure printed a refusal of this
+allowance: `TimeExhausted`, or `CleanupTimeReserved` when only the part
+kept for cleanup was left. So the cause is the allowance, on master as on
+the branch. Evidence: `~/.local/state/t331/t455/bean`.
+
+Settle two things:
+
+1. Whether the tests should try again after `retry_after`, as the service
+   does on a later turn, and which other tests ignore a refusal.
+2. Whether charging time a thread did not run is what we want. It bounds
+   how long other work waits, but on a loaded machine it refuses steps that
+   did little. Per-thread processor time is a host feature: name what each
+   supported system has before choosing it.
+
+Do not raise a limit to make a test pass.
