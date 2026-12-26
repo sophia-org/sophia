@@ -52,6 +52,7 @@ fn repeated_modifier_edges_do_not_leave_core_state_stuck() {
 fn default_pc105_us_map_covers_printable_and_function_keys() {
     let keymap = XkbKeymapSnapshot::new(&XkbRmlvoConfig::default())
         .expect("the default US keymap must compile");
+    let keymap = XCoreKeyboardMap::from_snapshot(&keymap);
     let printable = [
         (10, '1', '!'),
         (11, '2', '@'),
@@ -100,15 +101,17 @@ fn default_pc105_us_map_covers_printable_and_function_keys() {
         (59, ',', '<'),
         (60, '.', '>'),
         (61, '/', '?'),
-        (65, ' ', ' '),
     ];
     for (keycode, base, shifted) in printable {
         assert_eq!(
-            keymap.core_mapping(keycode, 1),
+            keymap.core_mapping(keycode, 1)[..2],
             [base as u32, shifted as u32],
             "wrong US symbols for X keycode {keycode}",
         );
     }
+
+    // A key of one level has no second symbol.
+    assert_eq!(keymap.core_mapping(65, 1)[..2], [' ' as u32, 0]);
 
     let function_keysyms = [
         (67, 0xffbe),

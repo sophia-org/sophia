@@ -24,39 +24,22 @@ fn xkb_names_reply(sequence: u16, which: u32, runtime: &XAuthorityRuntime, atoms
         .filter(|(mask, _)| present & mask != 0)
         .filter_map(|(_, name)| atoms.intern(name, false).ok().flatten())
         .collect();
-    let type_atoms: Vec<u32> = ["ONE_LEVEL", "TWO_LEVEL", "ALPHABETIC", "KEYPAD"]
+    // NAMED, NOT None, and one name for each level XkbGetMap advertises. The
+    // spec permits atom None for an unnamed level and we used to send it,
+    // which is why a client that walks these names and asks the server for
+    // each one -- xdotool does, through libxdo -- handed us None, got BadAtom,
+    // and was killed by libX11 for asking. If interning is exhausted a
+    // predefined atom stands in, so a count can never disagree with the names.
+    const PREDEFINED: u32 = 1;
+    let types = runtime.xkb_keymap().types();
+    let mut atom = |name: &String| atoms.intern(name, false).ok().flatten().unwrap_or(PREDEFINED);
+    let type_atoms = types.iter().map(|key_type| atom(&key_type.name)).collect();
+    let level_counts = types
         .iter()
-        .filter_map(|name| atoms.intern(name, false).ok().flatten())
+        .map(|key_type| u8::try_from(key_type.levels.len()).unwrap_or(u8::MAX))
         .collect();
-    // NAMED, NOT None. Two levels per type, matching the
-    // numLevels XkbGetMap advertises. The spec permits atom
-    // None for an unnamed level and we used to send it, which
-    // is why a client that walks these names and asks the
-    // server for each one -- xdotool does, through libxdo --
-    // handed us None, got BadAtom, and was killed by libX11
-    // for asking. A real server names them, so the case never
-    // arose there. Falling back to the type's own atom keeps
-    // one name per level even if interning is exhausted, so
-    // the count can never disagree with the type count.
-    const LEVEL_NAMES: [[&str; 2]; 4] = [
-        ["Any", "Any"],
-        ["Base", "Shift"],
-        ["Base", "Caps"],
-        ["Base", "Number"],
-    ];
-    let level_atoms: Vec<u32> = LEVEL_NAMES
-        .iter()
-        .zip(&type_atoms)
-        .flat_map(|(names, type_atom)| {
-            names.map(|name| {
-                atoms
-                    .intern(name, false)
-                    .ok()
-                    .flatten()
-                    .unwrap_or(*type_atom)
-            })
-        })
-        .collect();
+    let level_atoms = types.iter().flat_map(|key_type| &key_type.levels).map(&mut atom).collect();
+    let group_atoms = runtime.xkb_keymap().group_names().iter().map(&mut atom).collect();
     let key_names = (runtime.xkb_keymap().min_keycode()
         ..=runtime.xkb_keymap().max_keycode())
         .map(|keycode| {
@@ -73,7 +56,9 @@ fn xkb_names_reply(sequence: u16, which: u32, runtime: &XAuthorityRuntime, atoms
         max_keycode: runtime.xkb_keymap().max_keycode(),
         component_atoms,
         type_atoms,
+        level_counts,
         level_atoms,
+        group_atoms,
         key_names,
     }
 }
@@ -154,7 +139,8 @@ fn xkb_get_kbd_by_name(
         blocks.push(XClientReply::XkbGetMap {
             sequence,
             present,
-            keysyms: runtime.keyboard_map().xkb_keysyms(),
+            types: keymap.types().to_vec(),
+            keys: runtime.keyboard_map().xkb_keys().to_vec(),
             modifier_map: keymap.modifier_map(),
         });
     }

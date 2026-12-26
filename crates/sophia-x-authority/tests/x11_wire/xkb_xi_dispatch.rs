@@ -450,16 +450,34 @@ fn xkb_get_map_encodes_schema_aligned_types_symbols_and_modifier_map() {
     assert_eq!(reply[10], 8);
     assert_eq!(reply[11], u8::MAX);
     assert_eq!(read_u16(XByteOrder::LittleEndian, &reply[12..14]), 0x47);
-    assert_eq!(&reply[14..18], &[0, 4, 4, 8]);
-    assert_eq!(read_u16(XByteOrder::LittleEndian, &reply[18..20]), 496);
+    let types = reply[15];
+    assert_eq!(&reply[14..18], &[0, types, types, 8]);
     assert_eq!(reply[20], 248);
-    assert_eq!(&reply[31..34], &[8, 248, 10]);
+    assert_eq!(&reply[31..34], &[8, 248, 15]);
     assert_eq!(
         read_u32(XByteOrder::LittleEndian, &reply[4..8]) as usize,
         (reply.len() - 32) / 4
     );
-    assert_eq!(&reply[40..48], &[1, 1, 0, 0, 2, 1, 0, 0]);
-    assert_eq!(&reply[104..112], &[0, 0, 0, 0, 1, 2, 2, 0]);
+    // The canonical types come first: ONE_LEVEL, then TWO_LEVEL with Shift.
+    assert_eq!(&reply[40..48], &[0, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(&reply[48..64], &[1, 1, 0, 0, 2, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0]);
+    // Walk the types and the keys: the counts must lead to the modifier map.
+    let mut at = 40;
+    for _ in 0..types {
+        let (entries, preserves) = (usize::from(reply[at + 5]), usize::from(reply[at + 6]));
+        at += 8 + entries * (8 + 4 * preserves);
+    }
+    let mut total = 0;
+    for _ in 0..248 {
+        assert!(reply[at..at + 4].iter().all(|index| *index < types));
+        let syms = read_u16(XByteOrder::LittleEndian, &reply[at + 6..at + 8]);
+        assert_eq!(syms, u16::from(reply[at + 4]) * u16::from(reply[at + 5]));
+        total += syms;
+        at += 8 + usize::from(syms) * 4;
+    }
+    assert_eq!(read_u16(XByteOrder::LittleEndian, &reply[18..20]), total);
+    assert_eq!(&reply[at..at + 4], &[37, 4, 50, 1]);
+    assert_eq!(reply.len(), at + 32);
 }
 
 #[test]
@@ -483,9 +501,42 @@ fn xkb_snapshot_drives_core_and_xkb_maps_from_the_same_rmlvo() {
 
     assert_eq!(us.config().layout, "us");
     assert_eq!(de.config().layout, "de");
-    assert_eq!(us.core_mapping(8, 248), us.xkb_keysyms().concat());
-    assert_eq!(de.core_mapping(8, 248), de.xkb_keysyms().concat());
-    assert_ne!(us.core_mapping(29, 1), de.core_mapping(29, 1));
+    let two = XkbKeymapSnapshot::new(&XkbRmlvoConfig {
+        layout: "us,de".to_owned(),
+        ..XkbRmlvoConfig::default()
+    })
+    .unwrap();
+    let [us_map, de_map, two_map] = [&us, &de, &two].map(XCoreKeyboardMap::from_snapshot);
+    // The widths a real server gives for the same layouts.
+    assert_eq!(us_map.keysyms_per_keycode(), 7);
+    assert_eq!(de_map.keysyms_per_keycode(), 7);
+    assert_eq!(two_map.keysyms_per_keycode(), 10);
+    assert_eq!(us_map.core_mapping(24, 1), [0x71, 0x51, 0x71, 0x51, 0, 0, 0]);
+    assert_eq!(de_map.core_mapping(24, 1), [0x71, 0x51, 0x71, 0x51, 0x40, 0x7d9, 0x40]);
+    assert_eq!(two_map.core_mapping(24, 1), [0x71, 0x51, 0x71, 0x51, 0x40, 0x7d9, 0, 0, 0, 0]);
+    assert_eq!(two.group_names(), ["English (US)", "German"]);
+}
+
+/// The modifier maps a real server has for these layouts: the right Alt key
+/// is Alt on the US layout and Level 3 on the German one.
+#[test]
+fn the_modifier_map_is_the_layouts_own() {
+    let map = |layout: &str| {
+        XkbKeymapSnapshot::new(&XkbRmlvoConfig {
+            layout: layout.to_owned(),
+            ..XkbRmlvoConfig::default()
+        })
+        .unwrap()
+        .modifier_map()
+    };
+    let us = [
+        (37, 4), (50, 1), (62, 1), (64, 8), (66, 2), (77, 16), (92, 128), (105, 4), (108, 8),
+        (133, 64), (134, 64), (203, 32), (204, 8), (205, 8), (206, 64),
+    ];
+    assert_eq!(map("us"), us);
+    assert_eq!(map("us,de"), us);
+    let de: Vec<_> = us.into_iter().filter(|(keycode, _)| *keycode != 108).collect();
+    assert_eq!(map("de"), de);
 }
 
 #[test]
@@ -908,17 +959,15 @@ fn xkb_level_names_are_real_atoms_because_a_client_may_ask_what_they_are_called(
         .map(|index| read_u32(order, &body[index * 4..index * 4 + 4]))
         .collect();
     // Type names, then one level-count byte per type padded to a word, then
-    // the level names themselves: two per type, in type order.
+    // the level names themselves, in type order.
     let levels_at = (types * 4 + types).div_ceil(4) * 4;
-    let level_atoms: Vec<u32> = (0..types * 2)
+    let counts = &body[types * 4..types * 5];
+    let served = XkbKeymapSnapshot::new(&XkbRmlvoConfig::default()).unwrap();
+    let levels: Vec<u8> = served.types().iter().map(|kind| kind.levels.len() as u8).collect();
+    assert_eq!(counts, levels, "the numLevels XkbGetMap advertises");
+    let level_atoms: Vec<u32> = (0..counts.iter().map(|count| usize::from(*count)).sum())
         .map(|index| read_u32(order, &body[levels_at + index * 4..levels_at + index * 4 + 4]))
         .collect();
-
-    assert_eq!(
-        level_atoms.len(),
-        type_atoms.len() * 2,
-        "two named levels per type, matching the numLevels XkbGetMap advertises"
-    );
     // NONE IS FATAL TO A CLIENT THAT ASKS. Every one of these used to be atom
     // None, which the spec permits for an unnamed level. libxdo walks the list
     // and asks the server what each name is; the server refuses None with

@@ -39,15 +39,14 @@ fn dispatch_xkb_request(
                     // outside Sophia's reduced types/symbols/modifier map are valid
                     // empty sections, represented by their zero counts in the reply.
                     let present = full | partial;
-                    let keysyms = runtime.keyboard_map().xkb_keysyms();
-                    let modifier_map = runtime.xkb_keymap().modifier_map();
                     XDispatchResult {
                         response: None,
                         outputs: vec![XClientOutput::Reply(XClientReply::XkbGetMap {
                             sequence: context.sequence,
                             present,
-                            keysyms,
-                            modifier_map,
+                            types: runtime.xkb_keymap().types().to_vec(),
+                            keys: runtime.keyboard_map().xkb_keys().to_vec(),
+                            modifier_map: runtime.xkb_keymap().modifier_map(),
                         })],
                         metadata_candidates: Vec::new(),
                     }
@@ -91,6 +90,7 @@ fn dispatch_xkb_request(
                     response: None,
                     outputs: vec![XClientOutput::Reply(XClientReply::XkbGetControls {
                         sequence: context.sequence,
+                        groups: u8::try_from(runtime.xkb_keymap().group_names().len()).unwrap_or(1),
                     })],
                     metadata_candidates: Vec::new(),
                 },

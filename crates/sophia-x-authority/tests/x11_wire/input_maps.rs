@@ -130,9 +130,11 @@ mod input_maps {
         for byte_order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
             let (socket_path, server) = routed_service("keyboard", 1);
             let mut client = connected(&socket_path, byte_order);
-            // Keycode 38 gets three keysyms: the map widens to three.
-            let mut body = vec![38u8, 3, 0, 0];
-            for keysym in [0x61u32, 0x41, 0xe6] {
+            // Keycode 38 gets nine keysyms: the map gets a second group
+            // and widens from seven to ten, as a real server's does. The third stands
+            // alone in that group, so it stands for both cases there.
+            let mut body = vec![38u8, 9, 0, 0];
+            for keysym in [0x61u32, 0x41, 0xe6, 0, 0, 0, 0, 0, 0] {
                 push_u32(&mut body, byte_order, keysym);
             }
             let mut change = request(byte_order, 100, 1, &body);
@@ -144,12 +146,12 @@ mod input_maps {
             assert_eq!((notice[4], notice[5], notice[6]), (1, 38, 1), "{byte_order:?}: {notice:?}");
             client.write_all(&request(byte_order, 101, 0, &[38, 1, 0, 0])).unwrap();
             let (_, reply) = until_reply(byte_order, &mut client, "GetKeyboardMapping");
-            assert_eq!(reply[1], 3, "{byte_order:?}: three keysyms per keycode now");
-            let mut syms = vec![0u8; 12];
+            assert_eq!(reply[1], 10, "{byte_order:?}: ten keysyms per keycode now");
+            let mut syms = vec![0u8; 40];
             fill_from_socket(&mut client, &mut syms);
             assert_eq!(
-                [read_u32(byte_order, &syms[0..4]), read_u32(byte_order, &syms[4..8]), read_u32(byte_order, &syms[8..12])],
-                [0x61, 0x41, 0xe6],
+                [0, 4, 8, 12, 16].map(|at| read_u32(byte_order, &syms[at..at + 4])),
+                [0x61, 0x41, 0xe6, 0xc6, 0],
                 "{byte_order:?}: what was written is reported"
             );
             // A keycode below the minimum is BadValue carrying it.

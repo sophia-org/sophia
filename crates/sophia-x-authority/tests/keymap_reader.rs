@@ -1,7 +1,7 @@
 //! What an X client makes of the served keyboard.
 //!
 //! `tools/probes/x11_keymap.c` runs as its own process and reads the server
-//! with libX11, never with this crate's decoder. The test plays the Engine and
+//! with libX11 and xkbcommon, never with this crate's decoder. The test plays the Engine and
 //! sends the keys.
 #![cfg(unix)]
 
@@ -77,6 +77,18 @@ impl Desktop {
         probe
     }
 
+    /// What a client that runs to its end printed.
+    fn reads(&self, arguments: &[&str]) -> String {
+        let output = self.probe(arguments).output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            output.status.success(),
+            "{arguments:?}: {text}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        text.trim_end().to_owned()
+    }
+
     /// Starts a client that prints what it hears, and waits for its window.
     fn watch(&mut self) -> Watcher {
         let mut client = self
@@ -108,7 +120,7 @@ impl Desktop {
         }
     }
 
-    fn key(&self, client: &Watcher, keycode: u32, pressed: bool) {
+    fn key(&self, client: &Watcher, keycode: u32, pressed: bool, layout: u32) {
         self.input
             .send(AuthorityRoutedInput {
                 request: RoutedInputRequest {
@@ -121,6 +133,7 @@ impl Desktop {
                     local_position: Default::default(),
                     kind: InputEventKind::Key { keycode, pressed },
                 },
+                seat_layout: Some(layout),
                 route_lease: None,
                 delivery: None,
                 mode: AuthorityRoutedInputMode::Deliver,
@@ -167,12 +180,12 @@ impl Watcher {
 
 fn compile(program: &Path) {
     let flags = Command::new("pkg-config")
-        .args(["--cflags", "--libs", "x11"])
+        .args(["--cflags", "--libs", "x11", "x11-xcb", "xkbcommon-x11"])
         .output()
         .expect("pkg-config");
     assert!(
         flags.status.success(),
-        "libX11 and its headers are required"
+        "libX11, xkbcommon-x11 and their headers are required"
     );
     let output = Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
@@ -198,17 +211,83 @@ fn compile(program: &Path) {
 fn a_modifier_change_is_announced_in_the_fields_the_protocol_names() {
     let mut desktop = Desktop::new("modifier", "us");
     let client = desktop.watch();
-    desktop.key(&client, 42, true);
+    desktop.key(&client, 42, true, 0);
     assert_eq!(client.hears(), "press key=50 state=0");
     assert_eq!(
         client.hears(),
         "notify changed=1 mods=1 group=0 base_group=0 latched_group=0 locked_group=0 \
          buttons=0 key=50 event=2"
     );
-    desktop.key(&client, 42, false);
+    desktop.key(&client, 42, false, 0);
     assert_eq!(
         client.hears(),
         "notify changed=1 mods=0 group=0 base_group=0 latched_group=0 locked_group=0 \
          buttons=0 key=50 event=3"
     );
+}
+
+/// Every key, group and modifier set gives a client the symbol xkbcommon
+/// compiles for the layout, and every reply describes that one map.
+fn a_client_reads_the_whole_layout(layout: &str, groups: u32) -> Desktop {
+    let desktop = Desktop::new(&layout.replace(',', "-"), layout);
+    let checked = groups * 256 * 248;
+    assert_eq!(
+        desktop.reads(&["map", layout]),
+        format!("groups {groups} checked {checked} faults 0")
+    );
+    desktop
+}
+
+#[test]
+fn a_client_reads_the_us_layout() {
+    let desktop = a_client_reads_the_whole_layout("us", 1);
+    assert_eq!(desktop.reads(&["key", "21", "0", "0"]), "equal");
+    assert_eq!(desktop.reads(&["key", "108", "0", "0"]), "Alt_R");
+}
+
+#[test]
+fn a_client_reads_level_three_of_the_german_layout() {
+    let desktop = a_client_reads_the_whole_layout("de", 1);
+    assert_eq!(desktop.reads(&["key", "21", "0", "0"]), "dead_acute");
+    assert_eq!(desktop.reads(&["key", "24", "0x80", "0"]), "at");
+    assert_eq!(desktop.reads(&["key", "108", "0", "0"]), "ISO_Level3_Shift");
+}
+
+#[test]
+fn a_client_reads_both_groups_of_two_layouts() {
+    let german = a_client_reads_the_whole_layout("us,de", 2);
+    assert_eq!(german.reads(&["key", "21", "0", "0"]), "equal");
+    assert_eq!(german.reads(&["key", "21", "0", "1"]), "dead_acute");
+    assert_eq!(german.reads(&["key", "24", "0x80", "1"]), "at");
+    let russian = a_client_reads_the_whole_layout("us,ru", 2);
+    assert_eq!(russian.reads(&["key", "24", "0", "0"]), "q");
+    assert_eq!(russian.reads(&["key", "24", "0", "1"]), "Cyrillic_shorti");
+}
+
+#[test]
+fn a_client_reads_four_layouts() {
+    a_client_reads_the_whole_layout("us,de,ru,fr", 4);
+}
+
+/// Rows a real X server turns into the same groups (Xvfb 21.1, key 38).
+#[test]
+fn a_rewritten_key_reads_the_same_through_core_and_xkb() {
+    let desktop = Desktop::new("rewrite", "us");
+    for (written, read) in [
+        ("a", "a A a A"),
+        ("a A ae", "a A ae AE"),
+        ("a A a A", "a A a A"),
+        ("1 exclam", "1 exclam 1 exclam"),
+        ("Escape", "Escape NoSymbol Escape"),
+        ("a A ae AE b B", "a A ae AE b B"),
+    ] {
+        let mut arguments = vec!["core", "38"];
+        arguments.extend(written.split(' '));
+        assert_eq!(desktop.reads(&arguments), read, "{written}");
+    }
+    // A row too narrow for its repeated group is not read as new groups.
+    let row = "less greater less greater bar brokenbar bar";
+    let mut arguments = vec!["core", "94"];
+    arguments.extend(row.split(' '));
+    assert_eq!(desktop.reads(&arguments), row);
 }

@@ -1,15 +1,193 @@
 /* What an X client makes of the server's keyboard, read with libX11 and with
  * xkbcommon's x11 module, never with Sophia's own code. DISPLAY names the server.
  *
- *   x11_keymap watch   opens a window and prints one line for each key press
- *                      and each XKB StateNotify, until it is killed
+ *   x11_keymap map LAYOUT      compares the whole served map, for every key,
+ *                              group and modifier set, with xkbcommon's own
+ *                              compilation of LAYOUT
+ *   x11_keymap key CODE MODIFIERS GROUP
+ *                              the keysym libX11 gives that key
+ *   x11_keymap core CODE [KEYSYM...]
+ *                              the key's core row, first rewritten if given
+ *   x11_keymap watch           opens a window and prints one line for each key
+ *                              press and each XKB StateNotify, until killed
  *
  * Driven by crates/sophia-x-authority/tests/keymap_reader.rs. */
 #include <X11/XKBlib.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xlib-xcb.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <xkbcommon/xkbcommon-x11.h>
+
+static int faults;
+
+#define CHECK(ok, ...)                                                                                                 \
+    do {                                                                                                               \
+        if (!(ok) && ++faults <= 20)                                                                                   \
+            printf(__VA_ARGS__);                                                                                       \
+    } while (0)
+
+static xkb_keysym_t wanted_sym(struct xkb_keymap *k, struct xkb_state *s, unsigned key, unsigned group) {
+    const xkb_keysym_t *syms;
+    if (group >= xkb_keymap_num_layouts_for_key(k, key))
+        return NoSymbol;
+    return xkb_keymap_key_get_syms_by_level(k, key, group, xkb_state_key_get_level(s, key, group), &syms) ? syms[0]
+                                                                                                        : NoSymbol;
+}
+
+/* Every name must be one the server can give back. */
+static void check_name(Display *d, Atom atom, const char *what) {
+    char *name = atom ? XGetAtomName(d, atom) : NULL;
+    CHECK(name && *name, "%s has no name\n", what);
+    if (name)
+        XFree(name);
+}
+
+static void check_names(Display *d, XkbDescPtr x, struct xkb_keymap *want) {
+    unsigned groups = xkb_keymap_num_layouts(want);
+    CHECK(XkbGetNames(d, XkbAllNamesMask, x) == Success, "GetNames failed\n");
+    CHECK(XkbGetControls(d, XkbAllControlsMask, x) == Success, "GetControls failed\n");
+    CHECK(x->ctrls->num_groups == groups, "GetControls states %u groups, not %u\n", x->ctrls->num_groups, groups);
+    for (unsigned group = 0; group < XkbNumKbdGroups; group++) {
+        char *name = x->names->groups[group] ? XGetAtomName(d, x->names->groups[group]) : NULL;
+        const char *named = group < groups ? xkb_keymap_layout_get_name(want, group) : NULL;
+        CHECK(!name == !named && (!name || !strcmp(name, named)), "group %u is named %s\n", group, name ? name : "-");
+        if (name)
+            XFree(name);
+    }
+    const char *canonical[] = {"ONE_LEVEL", "TWO_LEVEL", "ALPHABETIC", "KEYPAD"};
+    for (int t = 0; t < x->map->num_types; t++) {
+        XkbKeyTypePtr type = &x->map->types[t];
+        check_name(d, type->name, "a type");
+        for (int level = 0; level < type->num_levels; level++)
+            check_name(d, type->level_names[level], "a level");
+        if (t < 4) {
+            char *name = XGetAtomName(d, type->name);
+            CHECK(!strcmp(name, canonical[t]), "type %d is named %s\n", t, name);
+            XFree(name);
+        }
+    }
+}
+
+/* GetKbdByName nests the replies GetMap gives alone. */
+static void check_by_name(Display *d, XkbDescPtr x) {
+    XkbDescPtr n = XkbGetKeyboardByName(d, XkbUseCoreKbd, NULL, XkbGBN_ClientSymbolsMask | XkbGBN_TypesMask, 0, False);
+    CHECK(n && n->map, "GetKbdByName gave no map\n");
+    if (!n || !n->map)
+        return;
+    CHECK(n->map->num_types == x->map->num_types, "GetKbdByName gives %d types\n", n->map->num_types);
+    for (int key = 8; key <= 255; key++) {
+        int count = XkbKeyNumSyms(x, key);
+        CHECK(XkbKeyNumSyms(n, key) == count && XkbKeyGroupInfo(n, key) == XkbKeyGroupInfo(x, key) &&
+                  !memcmp(XkbKeySymsPtr(n, key), XkbKeySymsPtr(x, key), count * sizeof(KeySym)) &&
+                  (!n->map->modmap || n->map->modmap[key] == x->map->modmap[key]),
+              "GetKbdByName differs on key %d\n", key);
+    }
+}
+
+/* Core rows: the first two levels of groups 1 and 2, then their further ones,
+ * then groups 3 and 4. A key of one group has it as every group, as far as the
+ * row reaches. */
+static void check_core(Display *d, XkbDescPtr x) {
+    int width, total = 2;
+    KeySym *rows = XGetKeyboardMapping(d, 8, 248, &width);
+    XModifierKeymap *modifiers = XGetModifierMapping(d);
+    unsigned char modmap[256] = {0};
+    for (int i = 0; i < 8 * modifiers->max_keypermod; i++)
+        if (modifiers->modifiermap[i])
+            modmap[modifiers->modifiermap[i]] |= 1 << (i / modifiers->max_keypermod);
+    for (int key = 8; key <= 255; key++)
+        if (XkbKeyNumGroups(x, key) > total)
+            total = XkbKeyNumGroups(x, key);
+    for (int key = 8; key <= 255; key++) {
+        KeySym want[64] = {0}, *row = rows + (key - 8) * width;
+        int groups = XkbKeyNumGroups(x, key), rest = 4, own = 0;
+        CHECK(modmap[key] == (x->map->modmap ? x->map->modmap[key] : 0), "core and XKB modifiers differ on key %d\n",
+              key);
+        for (int group = 0; group < total && groups; group++) {
+            int from = groups == 1 ? 0 : group, levels = from < groups ? XkbKeyGroupWidth(x, key, from) : 0;
+            for (int level = 0; level < levels; level++)
+                want[group < 2 && level < 2 ? group * 2 + level : rest++] = XkbKeySymEntry(x, key, level, from);
+            if (group < groups)
+                own = rest;
+        }
+        CHECK(own <= width, "core key %d has %d symbols and a row of %d\n", key, own, width);
+        for (int at = 0; at < width; at++)
+            CHECK(row[at] == want[at], "core key %d has %lx at %d, not %lx\n", key, row[at], at, want[at]);
+    }
+    XFreeModifiermap(modifiers);
+    XFree(rows);
+}
+
+static int map(Display *d, const char *layout) {
+    xcb_connection_t *c = XGetXCBConnection(d);
+    struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES);
+    struct xkb_rule_names names = {"evdev", "pc105", layout, "", ""};
+    struct xkb_keymap *want = xkb_keymap_new_from_names(context, &names, 0);
+    if (!xkb_x11_setup_xkb_extension(c, 1, 0, 0, NULL, NULL, NULL, NULL))
+        return 3;
+    struct xkb_keymap *served = xkb_x11_keymap_new_from_device(context, c, xkb_x11_get_core_keyboard_device_id(c), 0);
+    XkbDescPtr x = XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd);
+    if (!want || !served || !x) {
+        printf("a client could not read the keymap\n");
+        return 1;
+    }
+    struct xkb_state *w = xkb_state_new(want), *s = xkb_state_new(served);
+    unsigned groups = xkb_keymap_num_layouts(want), checked = 0;
+    CHECK(xkb_keymap_num_layouts(served) == groups, "xkbcommon reads %u groups\n", xkb_keymap_num_layouts(served));
+    for (unsigned group = 0; group < groups; group++)
+        for (unsigned mods = 0; mods < 256; mods++) {
+            xkb_state_update_mask(w, mods, 0, 0, 0, 0, group);
+            xkb_state_update_mask(s, mods, 0, 0, 0, 0, group);
+            for (unsigned key = 8; key < 256; key++, checked++) {
+                /* A group the key has not got is brought into range by the reader. */
+                unsigned held = xkb_keymap_num_layouts_for_key(want, key);
+                xkb_keysym_t sym = held ? wanted_sym(want, w, key, group < held ? group : group % held) : NoSymbol;
+                unsigned used = xkb_state_key_get_consumed_mods(w, key) & 0xff, left = ~0u;
+                CHECK(xkb_state_key_get_one_sym(s, key) == xkb_state_key_get_one_sym(w, key),
+                      "xkbcommon: key %u group %u modifiers %02x\n", key, group, mods);
+                CHECK((xkb_state_key_get_consumed_mods(s, key) & 0xff) == used,
+                      "xkbcommon: key %u group %u modifiers %02x consumes others\n", key, group, mods);
+                KeySym got = NoSymbol;
+                XkbTranslateKeyCode(x, key, XkbBuildCoreState(mods, group), &left, &got);
+                CHECK(got == sym, "libX11: key %u group %u modifiers %02x gives %lx, not %x\n", key, group, mods, got,
+                      sym);
+            }
+        }
+    check_names(d, x, want);
+    check_by_name(d, x);
+    check_core(d, x);
+    printf("groups %u checked %u faults %d\n", groups, checked, faults);
+    return faults != 0;
+}
+
+static int key(Display *d, char **argv) {
+    KeySym sym = NoSymbol;
+    unsigned left;
+    XkbDescPtr x = XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd);
+    XkbTranslateKeyCode(x, atoi(argv[2]), XkbBuildCoreState(strtoul(argv[3], NULL, 0), atoi(argv[4])), &left, &sym);
+    puts(sym ? XKeysymToString(sym) : "NoSymbol");
+    return 0;
+}
+
+static int core(Display *d, int argc, char **argv) {
+    int code = atoi(argv[2]), width;
+    KeySym written[255];
+    for (int i = 3; i < argc; i++)
+        written[i - 3] = XStringToKeysym(argv[i]);
+    if (argc > 3)
+        XChangeKeyboardMapping(d, code, argc - 3, written, 1);
+    KeySym *row = XGetKeyboardMapping(d, code, 1, &width);
+    while (width > 0 && row[width - 1] == NoSymbol)
+        width--;
+    for (int i = 0; i < width; i++)
+        printf("%s%s", i ? " " : "", row[i] ? XKeysymToString(row[i]) : "NoSymbol");
+    puts("");
+    check_core(d, XkbGetMap(d, XkbAllClientInfoMask, XkbUseCoreKbd));
+    return faults != 0;
+}
 
 static int watch(Display *d) {
     int opcode, event_base, error_base, major = XkbMajorVersion, minor = XkbMinorVersion;
@@ -46,6 +224,12 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && !strcmp(argv[1], "watch"))
         return watch(d);
-    fputs("usage: x11_keymap watch\n", stderr);
+    if (argc == 3 && !strcmp(argv[1], "map"))
+        return map(d, argv[2]);
+    if (argc == 5 && !strcmp(argv[1], "key"))
+        return key(d, argv);
+    if (argc >= 3 && !strcmp(argv[1], "core"))
+        return core(d, argc, argv);
+    fputs("usage: x11_keymap map LAYOUT | key CODE MODIFIERS GROUP | core CODE [KEYSYM...] | watch\n", stderr);
     return 2;
 }

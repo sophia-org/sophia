@@ -432,7 +432,9 @@ pub enum XClientReply {
     XkbGetMap {
         sequence: u16,
         present: u16,
-        keysyms: Vec<[u32; 2]>,
+        types: Vec<crate::XkbKeyType>,
+        /// Every key from the lowest keycode up.
+        keys: Vec<crate::XkbKeyGroups>,
         modifier_map: Vec<(u8, u8)>,
     },
     XkbGetCompatMap {
@@ -453,6 +455,7 @@ pub enum XClientReply {
     },
     XkbGetControls {
         sequence: u16,
+        groups: u8,
     },
     XkbGetNames {
         sequence: u16,
@@ -461,8 +464,12 @@ pub enum XClientReply {
         max_keycode: u8,
         component_atoms: Vec<u32>,
         type_atoms: Vec<u32>,
-        /// Two per key type, in type order, and never atom None.
+        /// The number of levels of each key type.
+        level_counts: Vec<u8>,
+        /// One per level, in type order, and never atom None.
         level_atoms: Vec<u32>,
+        /// One per layout group, at most four.
+        group_atoms: Vec<u32>,
         key_names: Vec<[u8; 4]>,
     },
     XkbGetDeviceInfo {

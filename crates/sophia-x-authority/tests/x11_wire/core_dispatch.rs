@@ -352,12 +352,13 @@ fn x11_dispatch_reports_core_modifier_mapping() {
     );
     let encoded = result.encoded_outputs(XByteOrder::LittleEndian);
     assert_eq!(encoded.len(), 1);
-    assert_eq!(encoded[0].len(), 48);
+    assert_eq!(encoded[0].len(), 64);
     assert_eq!(encoded[0][0], 1);
-    assert_eq!(encoded[0][1], 2);
+    assert_eq!(encoded[0][1], 4);
     assert_eq!(read_u16(XByteOrder::LittleEndian, &encoded[0][2..4]), 2);
-    assert_eq!(read_u32(XByteOrder::LittleEndian, &encoded[0][4..8]), 4);
-    assert_eq!(&encoded[0][32..36], &[50, 62, 66, 0]);
+    assert_eq!(read_u32(XByteOrder::LittleEndian, &encoded[0][4..8]), 8);
+    assert_eq!(&encoded[0][32..40], &[50, 62, 0, 0, 66, 0, 0, 0]);
+    assert_eq!(&encoded[0][44..48], &[64, 108, 204, 205]);
 }
 
 #[test]
@@ -415,27 +416,24 @@ fn x11_dispatch_reports_us_keyboard_mapping_for_minimal_server() {
     );
     let encoded = result.encoded_outputs(XByteOrder::LittleEndian);
     assert_eq!(encoded.len(), 1);
-    assert_eq!(encoded[0].len(), 64);
+    assert_eq!(encoded[0].len(), 144);
     assert_eq!(encoded[0][0], 1);
-    assert_eq!(encoded[0][1], 2);
+    assert_eq!(encoded[0][1], 7);
     assert_eq!(read_u16(XByteOrder::LittleEndian, &encoded[0][2..4]), 3);
-    assert_eq!(read_u32(XByteOrder::LittleEndian, &encoded[0][4..8]), 8);
-    let keysyms = encoded[0][32..64]
+    assert_eq!(read_u32(XByteOrder::LittleEndian, &encoded[0][4..8]), 28);
+    let keysyms = encoded[0][32..]
         .chunks_exact(4)
         .map(|bytes| read_u32(XByteOrder::LittleEndian, bytes))
         .collect::<Vec<_>>();
     assert_eq!(
         keysyms,
-        vec![
-            0,
-            0,
-            0xff1b,
-            0xff1b,
-            b'1' as u32,
-            b'!' as u32,
-            b'2' as u32,
-            b'@' as u32
+        [
+            [0; 7],
+            [0xff1b, 0, 0xff1b, 0, 0, 0, 0],
+            [0x31, 0x21, 0x31, 0x21, 0, 0, 0],
+            [0x32, 0x40, 0x32, 0x40, 0, 0, 0],
         ]
+        .concat()
     );
 }
 
@@ -460,17 +458,16 @@ fn x11_dispatch_reports_evdev_navigation_keysyms() {
     );
     let encoded = result.encoded_outputs(XByteOrder::LittleEndian);
     assert_eq!(encoded.len(), 1);
-    assert_eq!(encoded[0][1], 2);
+    assert_eq!(encoded[0][1], 7);
     let keysyms = encoded[0][32..]
         .chunks_exact(4)
         .map(|bytes| read_u32(XByteOrder::LittleEndian, bytes))
         .collect::<Vec<_>>();
     assert_eq!(
         keysyms,
-        vec![
-            0xff52, 0xff52, 0xff55, 0xff55, 0xff51, 0xff51, 0xff53, 0xff53, 0xff57, 0xff57, 0xff54,
-            0xff54,
-        ]
+        [0xff52, 0xff55, 0xff51, 0xff53, 0xff57, 0xff54]
+            .map(|keysym| [keysym, 0, keysym, 0, 0, 0, 0])
+            .concat()
     );
 }
 
