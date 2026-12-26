@@ -24,6 +24,11 @@ use std::os::unix::fs::FileExt;
 /// 132 MB.
 pub const MAX_SEGMENT_BYTES: usize = 256 * 1024 * 1024;
 
+/// Whether attaching a client's segment has been tested on this host. The X
+/// authority offers MIT-SHM only here; clients elsewhere use core `PutImage`.
+/// A host joins with a run of the attach tests on it, not because it compiles.
+pub const ATTACH_TESTED: bool = cfg!(target_os = "linux");
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AccessError {
     InvalidId,

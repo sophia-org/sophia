@@ -51,6 +51,15 @@ fn fixture(width: i32, height: i32, offset: i32) -> XAuthorityRuntime {
         assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     }
     runtime.set_window_parent(NS, CHILD, PARENT).unwrap();
+    let response = runtime.apply(XAuthorityRequestPacket {
+        transaction: TransactionId::from_raw(48),
+        namespace: NS,
+        kind: XAuthorityRequestKind::MapWindow {
+            window: CHILD,
+            generation: 2,
+        },
+    });
+    assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     runtime
 }
 
@@ -490,6 +499,8 @@ fn preparation_does_not_change_window_pixels_or_the_next_content_generation() {
 #[test]
 fn a_prepared_cpu_present_keeps_the_backing_through_free_and_xid_reuse() {
     let mut runtime = fixture(4, 4, 0);
+    // Mapped, it would hide all of its parent.
+    runtime.unmap_window(NS, CHILD).unwrap();
     let rect = Rect {
         x: 0,
         y: 0,

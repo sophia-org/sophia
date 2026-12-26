@@ -5,13 +5,13 @@ mod policy;
 #[path = "support/client_object_fixture.rs"]
 mod support;
 use sophia_9p::{ConnectionId, Errno, OpenFlags, export::*};
+use sophia_file_authentication::{
+    FileAuthentication, FileAuthenticationFactory, PreparedFileRoot, ProtectedFiles,
+};
 use sophia_portal::client_files::{
     PortalClientConnection, PortalClientFiles, PortalClientNode as Node,
 };
 use sophia_protocol::NamespaceId;
-use sophia_runtime::authenticated_files::{
-    FileAuthentication, FileAuthenticationFactory, PreparedFileRoot, ProtectedFiles,
-};
 use std::sync::atomic::Ordering;
 
 fn context(connection: u64) -> AttachContext<'static> {

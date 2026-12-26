@@ -269,8 +269,8 @@ fn larger_collection_requires_both_adapters_and_the_owner() {
     }
 }
 
+use sophia_file_authentication::{PreparedFileRoot, ProtectedFiles};
 use sophia_portal::client_files::{PortalClientFiles, PortalClientNode as Node};
-use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
 fn open(objects: &Arc<PortalObjectRecipient>, id: u64) -> PortalClientFiles {
     let mut files = PortalClientFiles::new(objects.namespace(), objects.clone(), id).unwrap();
     let connection = ConnectionId(id);

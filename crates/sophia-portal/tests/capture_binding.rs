@@ -1,6 +1,7 @@
 //! Real coordinator, lease and recipient export; supplied presentation records.
 //! Renderer pixels and native completion identity have separate qualification.
 use sophia_9p::{ConnectionId, Errno, OpenFlags, export::*};
+use sophia_file_authentication::{PreparedFileRoot, ProtectedFiles};
 use sophia_portal::{
     capture_frame::{CaptureRetentionBudget, PortalCaptureFrame},
     client_files::{PortalClientFiles, PortalClientNode as Node},
@@ -11,7 +12,6 @@ use sophia_portal::{
     recipient_object::PortalObjectRecipient,
 };
 use sophia_protocol::{output_capture::*, portal_files::PortalFileLimits, *};
-use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
 use std::{sync::Arc, time::Duration};
 
 fn transfer(id: u64, generation: u64) -> PortalTransfer {

@@ -1,6 +1,7 @@
 //! Supplied output inventory and bounded records, not renderer capture. The
 //! production coordinator mints the lease and the recipient export checks it.
 use sophia_9p::{ConnectionId, Errno, OpenFlags, export::*};
+use sophia_file_authentication::{PreparedFileRoot, ProtectedFiles};
 use sophia_portal::{
     client_files::{PortalClientFiles, PortalClientNode as Node},
     coordinator::*,
@@ -9,7 +10,6 @@ use sophia_portal::{
     recipient_object::PortalObjectRecipient,
 };
 use sophia_protocol::{portal_files::PortalFileLimits, *};
-use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},

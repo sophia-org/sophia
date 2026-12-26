@@ -468,7 +468,30 @@ is a failure. The shell's comment says it mirrors the C adapter, retry
 included, so one of the two is out of date. Both behaviours have tests or documents. The t256
 candidates keep the split.
 
-To decide: whether Sophia may answer `EAGAIN` there at all. If it may,
-the contract should say that a client retries until its startup deadline,
-and Rust changes. If it may not, the contract should say so, and C may
-treat it as a failure too.
+**Decided by niltempus on 2026-12-26,** as the Mini's Codex and the
+coordination lead recommended. Sophia must never use `EAGAIN` to say that
+one of the three files is not ready. A client that receives it anyway ends
+image discovery for that connection and keeps its role running. Every
+other retry stays, the one for files whose generations differ included.
+
+What it rests on. In the source of `2c67105d8` the shell installs both
+companion files in the same exclusive call that discloses them, and the
+lock builds all three before any can be seen. One rare exception was
+found by reading and never seen: an error from a separate login exchange
+on the same connection. Tests with a server that answers 11 at each of
+three files and three operations, for both roles: both earlier C trees
+read the set again and sent Hello in all 18 cases, the changed C client
+and the Rust client ended discovery in all 18, and the role worked
+afterwards. The first round failed because of its fixtures and is kept.
+Report: `~/.local/state/sophia-mini-crunch/t453-round2/REPORT.md`.
+
+Waiting for the next SDK pin move, which niltempus decides separately:
+
+- C `8f1fab052`, the change, and Rust `f0e398034`, tests and notes only.
+  Both are signed and local on the Mini.
+- The sentence for the snapshot paragraph of `docs/sophia-image-channel.md`,
+  in the report. Both SDKs carry a checked copy of that file.
+- A server test: all three names readable at the first turn after
+  negotiation, with a control that discloses an empty companion slot.
+
+Done when those three are on master.

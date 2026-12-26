@@ -123,6 +123,42 @@ impl XAuthorityRuntime {
         }
     }
 
+    /// What a Present to `window` may change in its toplevel, in the toplevel's
+    /// coordinates. The windows over it and its own mapped children stay, as in
+    /// X.Org: `present_copy_region` (Xext/present/present.c) copies with a fresh
+    /// graphics context, whose ClipByChildren selects the window's clip list
+    /// (mi/migc.c).
+    fn present_visibility(
+        &self,
+        top: crate::XResourceId,
+        window: crate::XResourceId,
+    ) -> crate::XPresentStacking {
+        let stacking = self.present_stacking(top, window);
+        let covers = stacking
+            .above
+            .iter()
+            .filter(|layer| !self.window_is_input_only(layer.window))
+            .flat_map(|layer| {
+                // Through a hole in a shaped window the one below is seen.
+                let shape = match self.effective_shape(layer.window, crate::X_SHAPE_KIND_BOUNDING) {
+                    (true, rects) => rects
+                        .into_iter()
+                        .map(|rect| crate::software::translate_rect(rect, layer.x, layer.y))
+                        .collect(),
+                    (false, _) => vec![layer.clip],
+                };
+                shape
+                    .into_iter()
+                    .filter_map(|rect| crate::software::intersect_rects(rect, layer.clip))
+            })
+            .collect();
+        crate::XPresentStacking {
+            covers,
+            above: Vec::new(),
+            ..stacking
+        }
+    }
+
     /// What the first draw after an Engine resize presents besides itself, in
     /// the toplevel's coordinates: the area the last frame does not cover.
     /// The rest stays as that frame had it, since a window's own buffer can

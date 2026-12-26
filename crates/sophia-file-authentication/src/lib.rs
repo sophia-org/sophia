@@ -229,7 +229,7 @@ impl<E> AuthenticatedFiles<E> {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    pub(crate) fn endpoint(&self) -> Option<&sophia_protocol::namespace_view::GrantedEndpoint> {
+    pub fn endpoint(&self) -> Option<&sophia_protocol::namespace_view::GrantedEndpoint> {
         match &self.admission {
             Admission::Authenticated(owner) => owner.endpoint(),
             _ => None,

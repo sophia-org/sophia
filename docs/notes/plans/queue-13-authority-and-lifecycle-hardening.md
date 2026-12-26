@@ -1545,8 +1545,8 @@ Found on 2026-12-26 while fixing t437, and older than it: the same test
 gives the same pixel counts on `d4dad2fee` and on `908dfedf0`. A Present
 into a child window ignores the child's size, its ancestors, the windows
 above it and whether it is mapped. The test is
-`~/.local/state/t331/t455/present_child_clip.rs`; put it in
-`crates/sophia-x-authority/tests/`. One control passes, five cases fail:
+`crates/sophia-x-authority/tests/present_child_clip.rs`. Before the fix
+its control passed and five cases failed:
 
 | Case | Pixels changed that should not be |
 | --- | --- |
@@ -1572,8 +1572,51 @@ rechecked after a copy outside the lock. It lands before part three of
 t437, which changes the same code.
 
 Mapped children of the window must stay on top as well, not only the
-windows above it: X.Org copies a Present with the default
-`ClipByChildren` (p4's reading, to be shown by a test).
+windows above it: X.Org copies a Present with a fresh graphics context
+(`present_copy_region`, `Xext/present/present.c`), whose default
+`ClipByChildren` (`dix/gc.c`) selects the window's clip list
+(`mi/migc.c`).
+
+### What a Present changes, built on 2026-12-26
+
+A Present copies its areas cut to what the window's ancestors leave of
+it, without the parts that mapped windows over it or inside it hide
+(`present_visibility`). Hidden pixels keep what the toplevel's image has:
+they are not copied again from the other window's own buffer, which can
+be older than what that window presented. An InputOnly window hides
+nothing, and a shaped one only what is inside its shape. What is visible
+is one of the values a large copy is checked against, so a window mapped
+over it meanwhile costs a try and no wrong pixel.
+
+A Present to a child of which nothing is visible publishes nothing. It
+ends as a Skip, and the client gets its Complete and Idle events. A
+toplevel that is not mapped yet still takes its Presents, as before.
+
+Seven older tests, in `present_source.rs`, `present_cpu_damage.rs` and
+`dri3_dispatch.rs`, presented to a child they never mapped and expected
+to see it. The child is mapped now; what they check is unchanged.
+
+**DMA-BUF.** The same gap is in that path, and only a part is closed
+here. A buffer for a window nobody can see replaced the whole picture of
+the toplevel; now it publishes nothing. What remains, by reading: a
+partly visible or oversized child's buffer is placed at the child's
+offset and cut only to the toplevel (`production_present_scheduler.rs`),
+and it replaces the toplevel's content instead of lying in it. To close
+that, the visible region has to reach the renderer with the submission,
+and a surface has to show a buffer over its own pixels. Both are outside
+the X authority; t459 holds them.
+
+**Also not covered.** The child's own shape and those of its ancestors
+below the toplevel do not cut a Present, as they do not cut an ordinary
+draw today. The toplevel's shape does.
+
+### Closed on 2026-12-26
+
+Landed on master as `416f566e3`. The full check of that commit passed on
+bean-void: 10,765 tests, none failed, 290 ignored. That host has no GPU, so
+buffer age and GLX/EGL pixels were not proved there. The comparison with
+master under load broke one of its own rules; t458 tells why. The DMA-BUF
+part of the exit moved to t459.
 
 ## t456
 
@@ -1601,6 +1644,13 @@ The X authority test
 2026-12-26, on master, in one of the first two runs of the t455
 comparison with 24 busy loops beside it. How often it happens is not known.
 
+A second hang the same day, on the t455 branch and under load, was in
+`listener_groups_transfer_clipboard_through_the_portal`. It had not ended
+after 90 seconds and was stopped. By the t455 author's reading it runs the
+same test body with listeners. That makes one hang on master and one on the
+branch; the 60 paired rounds had no other. Evidence:
+`~/.local/state/t331/t455/hang-branch-5`.
+
 Both X clients were still connected with nothing unread on any socket.
 The test thread and its server thread each waited on a futex. That fits
 the two waits in the test that have no time limit,
@@ -1617,3 +1667,83 @@ does not explain everything seen.
 Reproduce it under load with stacks. Give both waits a time limit, so a
 hang names itself, but do not count that as the fix: first settle whether
 the test or the authority loses the request.
+
+## t458
+
+The private runner charges each step against a time allowance and refuses
+a step once it is used up. The time is read from the wall clock, so a step
+also pays for the time its thread waited for a processor. A refused turn of
+the service does nothing and a later turn tries again. Several X authority
+tests take one step, expect its effect and do not look at the refusal, so
+they fail on a busy machine.
+
+Found on 2026-12-26 while comparing the t455 branch (`f02babbb5`) with
+master (`bdb3209ad`). In 60 paired rounds these two failed 3 times each on
+the branch and never on master, which broke the comparison's fifth rule.
+That result stays recorded as failed:
+
+- `a_routed_control_stays_charged_until_its_record_retires_and_then_exactly_one_credit_returns`
+- `frozen_replacement_refuses_original_without_effect_and_handover_retains_waiting_rows`
+
+Run alone, 300 pairs for each test, failures on the branch and on master:
+
+| Setup | First test | Second test |
+| --- | --- | --- |
+| One core for both sides and 8 busy loops | 5 and 3 | 1 and 4 |
+| One core for both sides, no loops | 98 and 88 | 101 and 96 |
+| A free core for each side | 0 and 0 | 0 and 0 |
+
+The second row was meant as the control and failed as one: two runs on one
+core starve each other. The third is the control that replaced it, with
+its rule fixed before the run. Every failure printed a refusal of this
+allowance: `TimeExhausted`, or `CleanupTimeReserved` when only the part
+kept for cleanup was left. So the cause is the allowance, on master as on
+the branch. Evidence: `~/.local/state/t331/t455/bean`.
+
+Settle two things:
+
+1. Whether the tests should try again after `retry_after`, as the service
+   does on a later turn, and which other tests ignore a refusal.
+2. Whether charging time a thread did not run is what we want. It bounds
+   how long other work waits, but on a loaded machine it refuses steps that
+   did little. Per-thread processor time is a host feature: name what each
+   supported system has before choosing it.
+
+Do not raise a limit to make a test pass.
+
+## t459
+
+A client that presents a DMA-BUF to a child window can still change pixels
+outside that child. Any DRI3 client with a mapped child window can do it:
+GL and Vulkan programs that draw into a child, or a program embedded in
+another's window. t455 closed only the case where nothing of the child is
+visible. By reading, not shown by a test:
+
+- The buffer is placed at the child's offset and cut to the toplevel, not
+  to the child, its ancestors or the windows above it
+  (`production_present_scheduler.rs`).
+- It becomes the toplevel's content, so what the toplevel shows around the
+  child is replaced and not kept.
+
+It stays inside one toplevel: the target is cut to that surface's
+geometry, and the window must be in the caller's namespace.
+
+What the renderer must know with each submission:
+
+1. The part of the child that can be seen: its rectangle, cut by its
+   ancestors, without the windows above it and its own mapped children. The
+   X authority has this already (`present_visibility`).
+2. That the buffer lies over the toplevel's own pixels, so both are needed
+   for a frame, and which of the toplevel's pixels are newer.
+
+A window mapped or moved over the child after the Present changes the first
+without a new buffer, so it cannot be fixed at submission. Direct scanout
+has to refuse such a frame unless the child covers the whole toplevel.
+
+First write the failing tests: a sibling over the child, a child larger
+than its parent, and a toplevel that draws beside its child. Keep
+`child_dri3_present_projects_onto_the_managed_toplevel` passing; Firefox
+presents that way.
+
+Done when those tests pass for DMA-BUF with the same pixels as the shared
+memory path, and a run with a real GPU shows it.
