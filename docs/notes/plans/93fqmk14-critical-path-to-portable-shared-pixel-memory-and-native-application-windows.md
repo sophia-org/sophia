@@ -62,8 +62,13 @@ order they unblock work:
    images by opt-in up to 33,177,600 bytes, lower caps per grant, checked
    sizes, the rounded backing and the private retained frames charged
    before issue, no automatic rise of the old limit, and no bands in the
-   first version. Bands would need 2 or 8 offers a frame, rules for
-   partial frames, and a rise in the 4-slot limit for 4K anyway.
+   first version. Bands of 4 MiB would need 2 offers a frame at 1080p
+   and 8 at 4K, with rules for partial frames. The 4-slot limit would
+   have to rise for 4K only if all bands must be resident together; an
+   assembler that copies and releases each band could reuse slots, at
+   the cost of completion, timeout and cancellation state for a frame.
+   On 16 KiB pages three slots and two private images cost 41,492,480
+   bytes at 1080p and 165,904,384 at 4K, before overhead.
 3. **Slots and memory for a window.** Two slots are the least that lets a
    client draw while Session reads; three add one queued frame. With two
    private images that is 33 or 41 MB a window at 1080p and 133 or 166 MB
