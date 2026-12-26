@@ -12,3 +12,8 @@ fn credentials_refuse() {
     let error = unsupported::socket_peer_credentials(stream.as_fd()).unwrap_err();
     assert_eq!(error.kind(), Unsupported);
 }
+
+#[test]
+fn wake_pair_refuses() {
+    assert_eq!(unsupported::wake_pair().unwrap_err().kind(), Unsupported);
+}

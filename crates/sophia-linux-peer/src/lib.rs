@@ -20,7 +20,7 @@ pub use producer_ring::ProducerRing;
 pub use rights::{ReceivedRights, receive_rights};
 pub use sealed_mapping::SealedMapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-pub use unsupported::socket_peer_credentials;
+pub use unsupported::{socket_peer_credentials, wake_pair};
 
 /// Duplicate an inherited descriptor without claiming ownership of its number.
 /// An invalid number returns EBADF; callers must authenticate the channel.
@@ -33,6 +33,20 @@ pub fn duplicate_inherited_fd(descriptor: i32) -> io::Result<OwnedFd> {
     }
     // SAFETY: successful F_DUPFD_CLOEXEC returns a fresh owned descriptor.
     Ok(unsafe { OwnedFd::from_raw_fd(duplicate) })
+}
+
+/// A wake channel as (reader, writer). Both ends are nonblocking and
+/// close-on-exec from creation, so no program another thread starts can keep
+/// them. A wake is a hint and carries no authority.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut ends: [libc::c_int; 2] = [-1; 2];
+    // SAFETY: pipe2 fills the live two-descriptor array.
+    if unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a successful pipe2 returns two fresh owned descriptors.
+    Ok(unsafe { (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])) })
 }
 
 /// FreeBSD has no descriptor for a socket's connector, so a peer cannot be

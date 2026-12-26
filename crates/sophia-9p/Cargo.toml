@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-rustix = { workspace = true, features = ["event", "net", "pipe", "std"] }
+rustix = { workspace = true, features = ["event", "net", "std"] }
 sophia-9p-records = { workspace = true }
 sophia-linux-peer = { path = "../sophia-linux-peer" }
 

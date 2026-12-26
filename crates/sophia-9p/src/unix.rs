@@ -20,7 +20,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::pipe::{PipeFlags, pipe_with};
 
 use crate::connection::{Connection, ConnectionId, InPlaceTarget};
 use crate::export::{Export, PeerCredentials};
@@ -164,7 +163,7 @@ impl<E: Export> Server<E> {
         let identity = NEXT_SERVER
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| io::Error::other("server identity exhausted"))?;
-        let (reader, writer) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
+        let (reader, writer) = sophia_linux_peer::wake_pair()?;
         Ok(Self {
             export,
             limits,
