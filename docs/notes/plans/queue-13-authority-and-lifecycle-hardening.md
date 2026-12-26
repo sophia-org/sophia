@@ -1209,34 +1209,61 @@ the lock (`runtime/present_copy.rs`):
    references to the pixmap's and the window's images.
 2. On a worker thread: read the file, then make the new images and the
    update, with the same functions a copy under the lock uses.
-3. Under the lock again: check, then replace the references. No pixel is
-   copied. The old images go back to the worker, which frees them: that
-   takes about 10 ms for 64 MB, and the service also routes input.
+3. Under the lock again: check, then replace the references. None of the
+   Present's own pixels are copied. What others drew in the window's image
+   meanwhile is carried over, up to 8 MiB. Every image no longer used goes
+   back to the worker, which frees it: that takes about 10 ms for 64 MB,
+   and the service also routes input.
 
 The Present stays in the queue of prepared Presents all the while, so its
 order, its bounds (64 for a client, 256 in all) and every way to cancel it
 are the queue's own. There is no second queue.
 
-**What step 3 checks.** The two images' generations, the window's size,
-its place in its toplevel and its shape are those of step 1. If not, the
-images are made again, three times at most. Then the Present ends as a
-Skip, for that client alone, and `sophia_x_present_copy` in the log names
-the client and the window, once a second at most. Only a client that draws
-in the window or the pixmap, or changes the window, during its own Present
-can lose a frame so. A freed pixmap stays held by the Present, and so does
-its file after the segment is detached or replaced: neither is a change.
-A shrunk file gives a short read, no image changes, and the Present ends
-as a Skip too.
+**What step 3 checks.** The pixmap's image is unchanged; the window's
+image is the same one, whatever was drawn in it; and the window has the size, the place in its
+toplevel and the shape it had. If not, the images are made again, three
+times at most, each time after the other clients' turns. Then the Present
+ends as a Skip, for that client alone, and `sophia_x_present_copy` in the
+log names the client and the window, once a second at most for each
+client. A freed pixmap stays held by the Present, and so does its file
+after the segment is detached or replaced: neither is a change. A shrunk
+file gives a short read, no image changes, and the Present ends as a Skip
+too. So does one whose worker could not start or died.
+
+**What others draw meanwhile.** The image belongs to the toplevel, so
+its owner and every window in it draw there. The store notes where
+(`software/present_images.rs`), and step 3 copies those places into the
+new image, except where the Present's own areas lie: the Present is the
+later of the two. The result is what a copy under the lock at that moment
+gives. More than 8 MiB of such drawing makes the copy start again.
+**What remains:** an owner that redraws more than that of a large
+toplevel during every copy can still cost a client embedded in it
+frames. The table below has a measured case.
 
 **What is large.** More than 8 MiB, counting 32 bytes more for each row
-of each area, or a window image of that size that must be made anew. One
-full 1080p image is just under it and is copied under the lock.
+of each area, or an image of that size that must be made anew. An image
+the worker is reading counts too, the window's or the pixmap's: changing
+it would copy all of it first. One full 1080p image is just under the
+limit and is copied under the lock.
 
 **Whose turn it is.** There is one worker and it has one Present, so
-at most one set of new images waits to be used. Clients take turns by
-their number. A window whose next Present waits takes no later one; other
+at most one set of new images waits to be used. Next is the client that
+has waited longest: since its last copy ended, or since it began to wait
+if it had none. A client that comes back under a new number is behind
+everybody already waiting, and a copy that must be made again waits like
+any other. A window whose next Present waits takes no later one; other
 windows go on. A client that resets a fence it already signalled loses
 its turn, not the others theirs.
+
+**How long one copy can take.** Its work follows the size of the images,
+not the lists the client sent. The shape's mask looked at every rectangle
+for every pixel; now it walks the rows once (`mask_to_shape`). When a
+Present is cancelled or its client leaves, the worker is told and stops
+at its next step: between two pieces of the file, and before the window's
+image is made. A read of the client's file that never returns cannot be
+bounded here, as on a network filesystem that hangs. It holds the worker,
+and every large Present waits, while small ones and all other requests go
+on. That is t450.
 
 **Hosts.** A thread, a channel and the service's existing wake; no new
 host feature. The file is read as t434 left it.
@@ -1247,28 +1274,45 @@ Presents each, median and worst:
 
 | One Present | Under the lock | Now |
 | --- | --- | --- |
-| 1080p, one full area (just under the limit) | 3.5, 8.5 ms | 2.7, 7.3 ms |
-| 1080p, 960 columns | 7.2, 15.3 ms | 0.1, 0.3 ms |
-| 1920x1092, 960 columns | 7.1, 20.2 ms | 2.2, 3.7 ms |
-| 4K, one full area | 38.5, 46.3 ms | 0.3, 3.0 ms |
-| 4K, 2,048 full areas | 25.1, 36.8 ms | 0.3, 3.5 ms |
-| 4K, 1,920 columns | 29.2, 49.7 ms | 0.4, 2.0 ms |
-| 64 MB, one full area | 75.9, 88.6 ms | 0.9, 2.0 ms |
-| 64 MB, 2,048 full areas | 50.5, 92.3 ms | 0.6, 1.0 ms |
-| 64 MB, 2,048 columns | 84.7, 122.0 ms | 0.2, 2.9 ms |
+| 1080p, one full area (just under the limit) | 3.5, 8.5 ms | 1.5, 7.4 ms |
+| 1080p, 960 columns | 7.2, 15.3 ms | 0.1, 1.0 ms |
+| 1920x1092, 960 columns | 7.1, 20.2 ms | 0.2, 2.5 ms |
+| 4K, one full area | 38.5, 46.3 ms | 0.1, 1.0 ms |
+| 4K, 2,048 full areas | 25.1, 36.8 ms | 0.1, 2.0 ms |
+| 4K, 1,920 columns | 29.2, 49.7 ms | 0.9, 1.4 ms |
+| 64 MB, one full area | 75.9, 88.6 ms | 0.6, 2.2 ms |
+| 64 MB, 2,048 full areas | 50.5, 92.3 ms | 0.1, 2.0 ms |
+| 64 MB, 2,048 columns | 84.7, 122.0 ms | 1.0, 11.3 ms |
 
-The worst wait during a Present that is copied under the lock is the
-first row's.
+The first row is copied under the lock still.
+
+**When the toplevel's owner draws meanwhile.** Until the worker has
+copied the part of the window's image that the Present leaves alone, a
+draw there copies the whole image under the lock. A child presents 60
+frames while the owner of the toplevel fills an area at about 60 Hz. The
+longest that a third client waited, and the frames shown:
+
+| Toplevel, child, and what the owner fills | No Presents | Presents | Shown |
+| --- | --- | --- | --- |
+| 4K, 3840x2000, a bar of 40 rows above it | 1.3 ms | 14.6 ms | 60 |
+| 4K, 3840x2000, the 160 rows above it | 2.1 ms | 5.6 ms | 60 |
+| 4K, all of it, a bar of 40 rows with IncludeInferiors | 44.3 ms | 64.4 ms | 60 |
+| 4K, all of it, everything with IncludeInferiors | 64.2 ms | 70.3 ms | 1 |
+| 64 MB, 4096x560, a bar of 40 rows above it | 1.5 ms | 36.3 ms | 60 |
+
+The last row is over a 60 Hz frame because of this change: a small child
+in a very large toplevel, whose owner draws. The rows with
+IncludeInferiors are over it without any Present. The fourth row is the
+case that costs the child its frames.
 
 **What it costs.** A 4K client showing one frame after another, 100
-frames, from its request to Complete: median 24.4 ms under the lock,
-29.9 ms now, worst 30.7 and 87.0 ms. The new images are fresh memory each
-time. A draw into an image the worker still reads copies that image under
-the lock, as one full fill does.
+frames, from its request to Complete: median 24.4 ms under the lock and
+26.0 ms now, worst 30.7 and 61.3 ms. The new images are fresh memory each
+time.
 
 **One worker is a limit.** The same 4K client beside clients that each
-keep eight 64 MB Presents waiting: median 128 ms and worst 171 ms a frame
-beside one of them, 427 and 496 ms beside four. A frame waits for about
+keep eight 64 MB Presents waiting: median 130 ms and worst 191 ms a frame
+beside one of them, 399 and 604 ms beside four. A frame waits for about
 one hostile copy for each such client. Under the lock, beside one, it was
 161 and 374 ms, and every other client waited as well. A bound on size
 for each client, or a second worker, would be decided on these numbers.
@@ -1282,15 +1326,15 @@ servers running at once; how long another client waited:
 | --- | --- |
 | PolyFillRectangle, one full rectangle | 12.7 ms |
 | PolyFillRectangle, 2,048 full rectangles | 9.4 s |
-| One full fill of a window shaped by 2,048 rectangles | 7.0 s |
+| One full fill of a window shaped by 2,048 rectangles, before part two of t437 | 7.0 s |
 | XFixes union of 2,048 staggered columns with another region | 198 ms |
 | MIT-SHM PutImage of one pixel from a 64 MB image | 48 ms |
 
 - PolyFillRectangle draws each rectangle in turn, and so does RENDER
   FillRectangles (`render_fill`; read, not timed). For an operation such
   as Xor the overlaps count, so a union is not right for every request.
-- The shape's mask tests each pixel against each rectangle
-  (`mask_rect_to_shape`). RENDER fills with a clip list do the same.
+- The shape's mask tested each pixel against each rectangle. Part two
+  above ended that for every draw. RENDER fills with a clip list still do.
 - The XFixes operations, Copy among them, go through `region_algebra`,
   whose time grows with the square of the list and faster.
 - PutImage from shared memory reads the whole image, then cuts out the
@@ -1369,7 +1413,7 @@ other client far longer than t437 did. One request each, at 1080p:
 | Request | Everyone waits |
 | --- | --- |
 | PolyFillRectangle with 2,048 full rectangles | 9.4 s |
-| One full fill of a window shaped by 2,048 rectangles | 7.0 s |
+| One full fill of a window shaped by 2,048 rectangles, before part two of t437 | 7.0 s |
 | XFixes union of 2,048 thin columns | 198 ms |
 | ShmPutImage of one pixel from a 64 MB image | 48 ms |
 
@@ -1379,6 +1423,12 @@ Probes: `~/.local/state/t331/t437/others.py` (cases `fill-1`,
 release example `x11_conformance_host`), with output in `others.txt`.
 RENDER FillRectangles and clip lists show the same pattern by reading;
 they were not timed and have no probe.
+
+The shaped window is done with t437: a Present to a window shaped by 960
+rectangles takes as long as to one shaped by one. A fill was not timed
+again. Measured since: a fill of 40 rows with IncludeInferiors in a 4K
+window over a 4K child holds everyone up for 44 ms, and one of the whole
+window for 64 ms.
 
 The t437 fix is the model: make the cost follow the pixels changed and
 not the length of the list, with the exact-pixel comparison against the
