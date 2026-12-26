@@ -1039,3 +1039,47 @@ fn xkb_latch_lock_state_refuses_a_group_and_a_modifier_this_keymap_has_not_got()
     // Clearing what is already clear is satisfied, not refused.
     assert!(dispatch(state(true, 0, 0xff, 0)).outputs.is_empty());
 }
+
+/// MIT-SHM is one answer per host: listed, found and decoded, or none of them.
+#[test]
+fn shared_memory_is_offered_whole_or_not_at_all() {
+    let order = XByteOrder::LittleEndian;
+    let namespace = NamespaceId::from_raw(460);
+    let absent = XTestAdmission::Absent;
+    for offered in [true, false] {
+        let names = advertised_extension_names(absent, offered);
+        assert_eq!(names.iter().any(|name| name == X_MIT_SHM_EXTENSION_NAME), offered);
+        assert!(names.iter().any(|name| name == X_BIG_REQUESTS_EXTENSION_NAME));
+        let query = extension_query_result(X_MIT_SHM_EXTENSION_NAME, absent, offered);
+        assert_eq!(query.present, offered);
+        assert_eq!(query.major_opcode, if offered { X_MIT_SHM_MAJOR_OPCODE } else { 0 });
+        let request = mit_shm_attach_fd_request(order, 0x22_0801, true);
+        let decoded = decode_x11_core_request_on_host(context(namespace, 1, order), &request, offered);
+        if offered {
+            assert!(decoded.is_ok());
+            continue;
+        }
+        let refused = dispatch_x11_parse_error(
+            dispatch_context(namespace, 1, order, X_MIT_SHM_MAJOR_OPCODE),
+            0,
+            decoded.unwrap_err(),
+        )
+        .encoded_outputs(order);
+        assert_eq!(refused[0][..2], [0, XErrorCode::BadRequest.wire_code()]);
+    }
+
+    // What this host serves is what its tested attach path allows.
+    let reply = dispatch_x11_wire_request(
+        dispatch_context(namespace, 1, order, 98),
+        decode_x11_core_request(
+            context(namespace, 1, order),
+            &query_extension_request(order, X_MIT_SHM_EXTENSION_NAME),
+        )
+        .unwrap(),
+        &mut XAuthorityRuntime::new(),
+        &mut XAtomTable::new(),
+        &mut XPropertyTable::new(),
+    )
+    .encoded_outputs(order);
+    assert_eq!(reply[0][8] == 1, cfg!(target_os = "linux"));
+}

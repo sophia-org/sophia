@@ -1079,6 +1079,10 @@ The frontend advertises a bounded `MIT-SHM` software-image surface. It retains
 an admitted attachment's mapping until detach or resource cleanup, and copies
 each admitted update into immutable pixels for the Engine.
 
+The extension is offered only on hosts where the attach path has been tested,
+today Linux. Elsewhere it is absent from `ListExtensions` and `QueryExtension`,
+its requests answer `BadRequest`, and clients draw with core `PutImage`.
+
 `QueryExtension("MIT-SHM")` returns its assigned major opcode, and minor opcode
 `0` replies to `ShmQueryVersion` with protocol version `1.2`, `shared_pixmaps =
 false`. Unsupported minor opcodes fail closed as native X request errors.

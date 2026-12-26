@@ -315,11 +315,11 @@ fn grab_access_error(context: &XDispatchContext, window: XResourceId) -> XClient
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct XExtensionQueryResult {
-    present: bool,
-    major_opcode: u8,
-    first_event: u8,
-    first_error: u8,
+pub struct XExtensionQueryResult {
+    pub present: bool,
+    pub major_opcode: u8,
+    pub first_event: u8,
+    pub first_error: u8,
 }
 
 /// A client-supplied extension name, made safe to put in a log.
@@ -348,7 +348,9 @@ fn loggable_extension_name(name: &str) -> String {
 /// name, so the two can disagree. A test asserts every name here reports
 /// present, and that nothing outside it does -- a client that enumerates and
 /// then queries must not be told different things.
-pub(crate) fn advertised_extension_names(injection: XTestAdmission) -> Vec<String> {
+///
+/// `shared_memory` is whether this host offers MIT-SHM, for both functions.
+pub fn advertised_extension_names(injection: XTestAdmission, shared_memory: bool) -> Vec<String> {
     [
         X_SOPHIA_PRESENT_EXTENSION_NAME,
         X_MIT_SHM_EXTENSION_NAME,
@@ -368,6 +370,7 @@ pub(crate) fn advertised_extension_names(injection: XTestAdmission) -> Vec<Strin
         X_BIG_REQUESTS_EXTENSION_NAME,
     ]
     .into_iter()
+    .filter(|name| shared_memory || *name != X_MIT_SHM_EXTENSION_NAME)
     .chain(
         // Named to a client that may use it and to nobody else. A client
         // refused injection must not find XTEST here and then meet BadAccess
@@ -379,7 +382,11 @@ pub(crate) fn advertised_extension_names(injection: XTestAdmission) -> Vec<Strin
     .collect()
 }
 
-fn extension_query_result(name: &str, injection: XTestAdmission) -> XExtensionQueryResult {
+pub fn extension_query_result(
+    name: &str,
+    injection: XTestAdmission,
+    shared_memory: bool,
+) -> XExtensionQueryResult {
     // Answered before the table, because this is the one name whose presence
     // depends on who is asking. Everything below is the same for every
     // client.
@@ -400,7 +407,7 @@ fn extension_query_result(name: &str, injection: XTestAdmission) -> XExtensionQu
             first_event: 0,
             first_error: 0,
         },
-        X_MIT_SHM_EXTENSION_NAME => XExtensionQueryResult {
+        X_MIT_SHM_EXTENSION_NAME if shared_memory => XExtensionQueryResult {
             present: true,
             major_opcode: X_MIT_SHM_MAJOR_OPCODE,
             first_event: crate::X_MIT_SHM_FIRST_EVENT,

@@ -236,6 +236,16 @@ pub fn decode_x11_core_request(
     context: XWireClientContext,
     bytes: &[u8],
 ) -> Result<XWireRequest, XWireParseError> {
+    decode_x11_core_request_on_host(context, bytes, sophia_sysv_shm::ATTACH_TESTED)
+}
+
+/// `shared_memory` is whether this host offers MIT-SHM. Its requests are
+/// unknown where it does not.
+pub fn decode_x11_core_request_on_host(
+    context: XWireClientContext,
+    bytes: &[u8],
+    shared_memory: bool,
+) -> Result<XWireRequest, XWireParseError> {
     if bytes.len() < 4 {
         return Err(XWireParseError::Truncated {
             needed: 4,
@@ -260,6 +270,9 @@ pub fn decode_x11_core_request(
     }
     if bytes.len() > declared_len {
         return Err(XWireParseError::TrailingBytes(bytes.len() - declared_len));
+    }
+    if opcode == X_MIT_SHM_MAJOR_OPCODE && !shared_memory {
+        return Err(XWireParseError::UnknownOpcode(opcode));
     }
 
     match opcode {
