@@ -752,15 +752,11 @@ A range is free when both hold:
 2. It is not kept by `SetCloseDownMode`. `KillClient` makes a kept range
    free, after its destroys have been sent.
 
-XC-MISC has two possible rules, and the choice is open:
-
-- **Unused ids from the client's own range (proposed).** This is what
-  XC-MISC is for. No client then holds a second range, so none needs
-  recording, and one client cannot use up the ranges. It also cures the
-  BadIDChoice above.
-- Extra ranges recorded against their client and freed with it. The id
-  check must then accept them, each release must cover all of them, and
-  the count needs a limit per client.
+XC-MISC answers from the client's own range, as X.Org does.
+`GetXIDRange` and `GetXIDList` give ids there that name no resource now.
+No client holds a second range, so there is none to record or to free,
+and one client cannot use up the ranges. When its own range is full the
+answer is a count of zero.
 
 Surface generations belong to the range. A `SurfaceId` is the window's
 id and a generation that today starts at 1 for each connection. Session
@@ -784,8 +780,9 @@ Tests, each shown to fail first:
    live in Session.
 5. An old selection, save set entry or Present on that id does not
    reach the new window or pixmap.
-6. A client that repeats `GetXIDRange` does not stop newcomers, and a
-   window made from the ids it was given is accepted.
+6. An id from `GetXIDRange` or `GetXIDList` is accepted when used.
+7. Repeating either request takes no other client's range, and a
+   newcomer still connects afterwards.
 
 ## t433
 
