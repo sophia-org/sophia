@@ -6,7 +6,6 @@
 #[cfg(test)]
 extern crate self as sophia_runtime;
 
-pub mod authenticated_files;
 pub mod broker_files;
 #[cfg(target_os = "linux")]
 #[cfg(target_os = "linux")]
@@ -111,6 +110,7 @@ pub use role_endpoint::*;
 pub use session::*;
 #[cfg(target_os = "linux")]
 pub use shell_transport::*;
+pub use sophia_file_authentication as authenticated_files;
 pub use supervisor::*;
 pub use tracing::*;
 

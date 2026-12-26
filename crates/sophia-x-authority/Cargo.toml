@@ -24,7 +24,7 @@ xkbcommon = "0.8"
 tracing.workspace = true
 
 [dev-dependencies]
-sophia-runtime = { path = "../sophia-runtime" }
+sophia-file-authentication = { path = "../sophia-file-authentication" }
 serde_json = "1"
 tracing-subscriber.workspace = true
 

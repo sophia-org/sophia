@@ -1891,6 +1891,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sophia-file-authentication"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "sophia-9p",
+ "sophia-protocol",
+]
+
+[[package]]
 name = "sophia-image-producer"
 version = "0.4.0"
 dependencies = [
@@ -1957,6 +1966,7 @@ dependencies = [
  "rustix",
  "sophia-9p",
  "sophia-9p-client",
+ "sophia-file-authentication",
  "sophia-portal-protocol",
  "sophia-protocol",
  "sophia-ring-transport",
@@ -2050,6 +2060,7 @@ dependencies = [
  "sophia-9p-client",
  "sophia-draw",
  "sophia-engine",
+ "sophia-file-authentication",
  "sophia-launch-client",
  "sophia-linux-peer",
  "sophia-namespace-client",
@@ -2168,11 +2179,11 @@ dependencies = [
  "rustix",
  "serde_json",
  "sophia-9p",
+ "sophia-file-authentication",
  "sophia-input-authority",
  "sophia-linux-peer",
  "sophia-portal",
  "sophia-protocol",
- "sophia-runtime",
  "sophia-sysv-shm",
  "sophia-wake",
  "sophia-xshmfence",

@@ -1,0 +1,19 @@
+[package]
+name = "sophia-file-authentication"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+observer-transport = []
+experimental-custody-dispatch = []
+
+[dependencies]
+rustix = { workspace = true, features = ["event"] }
+sophia-9p = { path = "../sophia-9p" }
+sophia-protocol = { path = "../sophia-protocol" }
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 //! One adopted namespace-client transport, using the shared authentication owner.
 use super::*;
 use sophia_9p::{Limits, refusal_error, unix::Server};
-use sophia_runtime::authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory};
+use sophia_file_authentication::{AuthenticatedFiles, FileAuthenticationFactory};
 #[cfg(all(
     feature = "portal-transport",
     target_os = "linux",

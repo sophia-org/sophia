@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-portal-transport = ["sophia-runtime/observer-transport", "rustix/net", "dep:sophia-ring-transport"]
+portal-transport = ["dep:sophia-runtime", "sophia-runtime/observer-transport", "rustix/net", "dep:sophia-ring-transport"]
 
 [dependencies]
 rustix = { workspace = true, features = ["event"] }
@@ -15,11 +15,12 @@ sophia-9p = { path = "../sophia-9p" }
 sophia-9p-client.workspace = true
 sophia-portal-protocol.workspace = true
 sophia-protocol = { path = "../sophia-protocol" }
-sophia-runtime = { path = "../sophia-runtime" }
+sophia-file-authentication = { path = "../sophia-file-authentication" }
 
 [lints]
 workspace = true
 
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dependencies]
 rustix = { workspace = true, features = ["fs"] }
+sophia-runtime = { path = "../sophia-runtime", optional = true }
 sophia-ring-transport = { path = "../../vendor/rust-desktop-sdk/source/crates/sophia-ring-transport", optional = true }

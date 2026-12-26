@@ -1,6 +1,7 @@
 //! File semantics with a supplied authenticated root; Session transport
 //! authentication remains covered by the existing namespace dispatch join.
 use sophia_9p::{ConnectionId, Errno, OpenFlags, export::*};
+use sophia_file_authentication::{PreparedFileRoot, ProtectedFiles};
 use sophia_portal::{
     capture_requests::CaptureRequestQueue,
     client_files::{PortalClientFiles, PortalClientNode as Node},
@@ -8,7 +9,6 @@ use sophia_portal::{
     recipient_object::PortalObjectRecipient,
 };
 use sophia_protocol::{NamespaceId, OutputId, output_capture_request::*};
-use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
 use std::sync::Arc;
 
 #[test]

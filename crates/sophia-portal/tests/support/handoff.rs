@@ -113,11 +113,11 @@ fn check_dedicated_root(
 ) {
     use crate::client_files::PortalClientFiles;
     use sophia_9p::{ConnectionId, Fid, ReadOutcome, authentication::Attempt, export::*};
+    use sophia_file_authentication::{
+        AuthenticatedFiles, AuthenticatedNode, FileAuthentication, PreparedFileRoot, ProtectedFiles,
+    };
     use sophia_protocol::{
         ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
-    };
-    use sophia_runtime::authenticated_files::{
-        AuthenticatedFiles, AuthenticatedNode, FileAuthentication, PreparedFileRoot, ProtectedFiles,
     };
 
     // Supply an admitted owner to isolate the grant check from authentication.

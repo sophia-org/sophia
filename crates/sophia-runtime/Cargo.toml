@@ -7,14 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-observer-transport = ["sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
+observer-transport = ["sophia-file-authentication/observer-transport", "sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 panel-control-ring = ["sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 # Default-off SFT store, wire and explicit per-epoch owner negotiation.
 experimental-native-frame-transaction = []
 experimental-draw = ["dep:sophia-draw", "rustix/fs"]
 experimental-shell-capture = ["dep:sophia-renderer-image", "sophia-renderer-image/experimental-shell-capture", "rustix/fs"]
 # Opt-in shell-file control-turn observation; absent from default builds.
-experimental-custody-dispatch = []
+experimental-custody-dispatch = ["sophia-file-authentication/experimental-custody-dispatch"]
 # Validated frames move from the validator straight to the renderer (n7fj3c2p).
 experimental-combined-frame-job = []
 # Instrumentation for downstream combined-frame controls (G3-5d d-2a): the
@@ -31,6 +31,7 @@ sophia-wake = { path = "../sophia-wake" }
 rustix = { version = "1.1", default-features = false, features = ["net", "process", "std", "event", "rand", "fs"] }
 sophia-linux-peer = { path = "../sophia-linux-peer" }
 sophia-9p = { path = "../sophia-9p" }
+sophia-file-authentication = { path = "../sophia-file-authentication" }
 sophia-9p-client = { workspace = true }
 sophia-protocol = { path = "../sophia-protocol" }
 tracing.workspace = true

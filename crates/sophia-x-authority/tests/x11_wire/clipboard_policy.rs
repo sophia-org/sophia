@@ -1,11 +1,11 @@
 //! Supply the provider admission. Session tests use the protected issuer.
 use super::*;
 use sophia_9p::{ConnectionId, Errno, OpenFlags, export::*};
+use sophia_file_authentication::{PreparedFileRoot, ProtectedFiles};
 use sophia_portal::{
     client_files::{PortalClientFiles, PortalClientNode as Node},
     recipient_object::PortalObjectRecipient,
 };
-use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
 
 pub(super) fn provider(prompts: Arc<PortalPrompts>) -> impl FnMut(bool) {
     let ns = NamespaceId::from_raw(862);

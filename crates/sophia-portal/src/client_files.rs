@@ -3,8 +3,8 @@
 //! portal coordinator's non-forgeable recipient lease.
 use crate::recipient_object::PortalObjectRecipient;
 use sophia_9p::{ConnectionId, Errno, OpenFlags, export::*};
+use sophia_file_authentication::{PreparedFileRoot, ProtectedFiles};
 use sophia_protocol::NamespaceId;
-use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
 use std::sync::Arc;
 
 const PROFILE: &[u8] = b"clipboard-v2 max=1048576 range=16384 outstanding=1\n";
