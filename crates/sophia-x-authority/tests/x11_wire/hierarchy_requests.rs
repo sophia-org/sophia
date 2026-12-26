@@ -1,7 +1,7 @@
 // UnmapSubwindows, CirculateWindow, RotateProperties and
 // ChangeActivePointerGrab over a real socket.
 //
-// WHAT THESE PROVE. UnmapSubwindows unmaps every mapped child top to bottom
+// WHAT THESE PROVE. UnmapSubwindows unmaps every mapped child bottom to top
 // with an UnmapNotify each; CirculateWindow moves the lowest occluded child
 // to the top (or the highest occluding one to the bottom) with a
 // CirculateNotify, and a parent with no occlusion moves nothing;
@@ -88,7 +88,7 @@ mod hierarchy_requests {
     }
 
     #[test]
-    fn unmap_subwindows_unmaps_top_first_and_circulate_raises_the_lowest_occluded() {
+    fn unmap_subwindows_unmaps_bottom_first_and_circulate_raises_the_lowest_occluded() {
         for byte_order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
             let (mut client, socket_path, server) = served("stack", byte_order);
             let parent = X_SETUP_DEFAULT_RESOURCE_ID_BASE + 1;
@@ -136,14 +136,14 @@ mod hierarchy_requests {
             let record = read_x_record(&mut client);
             assert_eq!((record[0], record[1], record[10]), (0, BAD_VALUE, 13), "{byte_order:?}: {record:?}");
 
-            // UnmapSubwindows: both children, top first, one UnmapNotify each;
+            // UnmapSubwindows: both children, bottom first, one UnmapNotify each;
             // again is nothing, both being unmapped already.
             client.write_all(&request(byte_order, 11, 0, &[parent])).unwrap();
             client.write_all(&get_input_focus(byte_order)).unwrap();
             let events = events_until_reply(byte_order, &mut client);
             let unmapped = events.iter().filter(|e| e[0] & 0x7f == UNMAP_NOTIFY).map(|e| read_u32(byte_order, &e[8..12])).collect::<Vec<_>>();
             // Two raises swapped them twice: `upper` is on top again.
-            assert_eq!(unmapped, vec![upper, lower], "{byte_order:?}: top to bottom: {events:?}");
+            assert_eq!(unmapped, vec![lower, upper], "{byte_order:?}: bottom to top: {events:?}");
             client.write_all(&request(byte_order, 11, 0, &[parent])).unwrap();
             client.write_all(&get_input_focus(byte_order)).unwrap();
             assert!(events_until_reply(byte_order, &mut client).is_empty(), "{byte_order:?}: nothing to unmap twice");

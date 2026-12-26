@@ -185,7 +185,7 @@ impl XAuthorityRuntime {
          Ok(destroyed)
      }
 
-     /// UnmapSubwindows: every mapped direct child, top to bottom in stacking
+     /// UnmapSubwindows: every mapped direct child, bottom to top in stacking
      /// order, as the protocol orders it. Children already unmapped are
      /// skipped, since an event for them would report a transition that
      /// never happened.
@@ -199,9 +199,7 @@ impl XAuthorityRuntime {
                  .lookup(namespace, parent, XResourceKind::Window)?;
          }
          let mut unmapped = Vec::new();
-         let mut children = self.windows.direct_children_bottom_to_top(namespace, parent);
-         children.reverse();
-         for window in children {
+         for window in self.windows.direct_children_bottom_to_top(namespace, parent) {
              if let Some(surface) = self.unmap_window(namespace, window)? {
                  unmapped.push((window, surface));
              }
