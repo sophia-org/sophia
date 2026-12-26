@@ -108,7 +108,7 @@ values and saved measurement formats intact.
 | --- | --- | --- |
 | Pixel bytes written to a 9P file | No new channel | The October 18 decision made byte-only image producers unsupported |
 | Sealed buffers on the image channel | Accepted contract, in both SDKs | A fresh buffer per frame; shell revision 10 retired it for shells |
-| Pixel ring on the image channel | The shell copies pixels at acceptance | Each host must prevent the application from changing or shrinking the source during reads (t377, t378) |
+| Pixel ring on the image channel | The shell copies pixels at acceptance | Each host must prove that the application cannot shrink the source or make a read of it fault (t377, t378) |
 | DMA-BUF | May avoid a CPU copy | Requires synchronization and custody checks. Coordinate with t339 and t304 |
 | Drawing commands | Small frames | The draw class is not approved |
 
@@ -127,18 +127,26 @@ as the first implementation step. The byte layout follows the ring's,
 with the format field kept.
 
 Performance, CPU per frame and security take
-priority. Session must never read storage the application can still
-change or shrink. A read-only handle in Session cannot rule out other
-writable mappings. Require a separate application image grant and
+priority. What Session may rely on is fixed by the
+[shared memory decision](../decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md)
+of 2026-12-26, strict reading: the application can never make
+Session's read of the source fault or block, so the source cannot
+shrink while Session can read it; header fields are sampled once into
+private memory; pixels are copied once at acceptance; the application
+may write at any time, and the generation check is not a security
+boundary. This replaces an earlier sentence here that forbade reading
+storage the application could still change. A host that has proved
+nothing gets no ring. Require a separate application image grant and
 bounded charges for sources, slots and retained images. Only compare
 paths that preserve custody through use and release.
 
 Compare these options at 1920 × 1080 and 3840 × 2160.
 
 - A [pixel ring](../../sophia-owned-ring.md) with a copy at acceptance.
-  The shell pixel ring stays mutable during ingestion. An application
-  variant must exclude producer writes and shrinking before Session
-  reads the source. Generation checks alone cannot do that.
+  The pixel ring stays mutable during ingestion, for applications as
+  for the shell. Shrinking must be excluded before Session reads the
+  source. Generation checks cannot do that, and are kept only to detect
+  an honest producer caught mid-write.
 - A sealed buffer that Session maps without a copy. Include allocation,
   sealing, transfer, validation and retirement in the cost.
 - DMA-BUF for GPU clients, subject to the same custody requirement
