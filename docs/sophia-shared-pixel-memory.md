@@ -1059,17 +1059,20 @@ bound. This bounds records and nothing else. Private images have [a bound of
 their own](#private-images-are-counted-by-themselves).
 
 **A pending presentation is bounded in number, not in time.** Both private
-images of a ring can be held: one on screen, and one accepted next. While a
+images of a ring can be held: one in use, and one accepted next. While a
 window is not being drawn, the second may wait for as long as that lasts. The
 client holds up only itself. When a newer offer waits, Session asks Engine to
 give the second image back.
 
-**Engine decides once between reading an image and giving it back.**
+**Engine decides once between using an image and giving it back.** What counts
+as use is under
+[Handing the accepted image to Engine](#handing-the-accepted-image-to-engine).
 
 - Until Engine confirms that the withdrawal came before any use, Session keeps
   the image and its charge.
 - If the use came first, the frame goes its normal way, and Session waits for
-  its normal release.
+  its normal release, or for the release of the window's other image, whichever
+  comes first.
 - A confirmed withdrawal is final. Session reports one Presented, result 2 cause
   1, after that frame's Outcome and Released, if it can still be delivered. Only
   then does it copy the newer offer into the storage.
@@ -1097,10 +1100,12 @@ Session never withdraws the first frame that answers a Configure.
 | --- | --- | --- | --- | --- |
 | Waiting unread | Keeps waiting | Refused 5, invalidated | Refused 4, invalidated | Invalidated. Nothing delivered |
 | Being copied | The copy finishes. The image is kept for the next Engine | The copy stops. Refused 5, invalidated | The copy stops. Refused 4, invalidated | The copy stops. Invalidated. Nothing delivered |
-| Accepted, not shown | The newest is offered to the next Engine with full-window damage, and reported when shown. A withdrawal not yet answered changes nothing here. An older one gets Presented 2, cause 2 | Shown as usual. It is private | Presented 2, cause 3 | Discarded. Nothing delivered |
+| Accepted, not shown | The newest is offered to the next Engine with full-window damage, and reported when shown. A withdrawal not yet answered changes nothing here. An older one gets Presented 2, cause 2 | Shown as usual. It is private | Not used: Presented 2, cause 3. Used: as on screen, and reported when shown | Discarded. Nothing delivered |
 | On screen | Offered to the next Engine. No second Presented | Stays | Stays until its window ends | Removed at once |
 
-The Engine column depends on the lifetime rule that is still open below.
+The Engine column follows the rule for
+[Engine's references](#handing-the-accepted-image-to-engine), which also says
+when an image counts as used.
 Session gives back a copy job, an image and a record exactly once in every
 cell, whether or not anything can be delivered. A running copy is counted as
 stopped only after its last read of the source.
@@ -1149,8 +1154,59 @@ Engine receives a reference to Session's private image, with the image's
 identity, damage and release. It never receives the source, and no second copy
 of the image is made to hand it over.
 
-**Open: the lifetime rule across the authority boundary.** It is still to be
-designed, and must meet all of these:
+**Engine may read an accepted image for as long as it holds a reference to
+it.** Session creates one reference when it accepts the image. The reference
+names the Engine instance, window, accepted frame, image generation, size,
+stride, format, damage and the accepted frame that the damage is relative to.
+Engine may copy the reference into its frames. It gives none to anyone else.
+
+An image generation is never used twice, also when the storage is.
+
+Session writes to the storage again, or frees it, only when no reference of
+Engine's is left. A page flip, a Presented record, a deadline, a stalled
+renderer, a lock or a closed window does not end a reference. Time alone never
+frees an image.
+
+**Engine uses an image or gives it back, once.** An accepted image waits until
+Engine takes it into a frame. Engine takes it only if the window may be shown
+at that moment. That is its use. From then on it cannot be withdrawn, whether
+or not that frame is shown. A withdrawal that comes first removes the image
+from the waiting ones, and its reference ends with it. Engine makes both
+changes in one place and in one order, and answers without waiting for the
+renderer or the display.
+
+**A window has at most one image that is used and not yet shown.** Engine does
+not use the next one before that. When it uses an image it ends its own
+reference to the one before. Frames that contain the older image keep theirs
+until they have finished reading.
+
+**A used image may outlive the image grant.** If the image grant or channel
+ends after Engine has used an image and before it is shown, the image may still
+appear and stay, and is reported when shown. An image still waiting is not used
+any more. Closing the window or revoking the application removes a used image
+too.
+
+**When Engine ends, its references end only with proof.** Within one process
+the proof is that every reference has been dropped. For an Engine in a process
+of its own, it is that the process has ended and that nothing else holds its
+mapping or handle. Each host states how it proves this. Without proof the
+storage is not reused, and stays charged.
+
+**A reference that does not return holds up only its own window.** Its image
+stays charged to the launch account, also after the window has closed. It also
+counts in the window's
+[bound of four](#private-images-are-counted-by-themselves), which covers every
+outstanding image and reservation, those of older rings included. A further
+replacement that would pass the bound waits, or is refused, until a reader has
+finished. Session's owner thread, other windows and the lock do not wait for
+it.
+
+**Version 1 keeps Engine and Session in one process.** An Engine in a process
+of its own first needs, on each host, a tested proof that an ended Engine can
+no longer read. No host has one.
+
+The rule has to meet these eleven constraints. It has been checked against them
+on paper only:
 
 1. A reference names one image exactly: window, accepted frame and image
    generation, with its size, format and damage, and the earlier accepted image
@@ -1167,7 +1223,7 @@ designed, and must meet all of these:
 7. References per window are bounded by its private images. An Engine that is
    slow to release one cannot block Session's owner thread, another window or
    the lock.
-8. The image is charged once, to the application, until its last consumer has
+8. The image is charged once, to the launch account, until its last consumer has
    finished.
 9. Engine rechecks that the window may be shown at the time it is used. The
    reference is not a permission, least of all while the session is locked.
@@ -1185,7 +1241,7 @@ designed, and must meet all of these:
 | Capacity per slot | Set per grant. At most 33,177,600 bytes, one 3840x2160 frame |
 | Shell capacity | 4,194,304 bytes, unchanged. Nothing here raises it |
 | Slots per ring | 2 to 4 on the wire. An application asks for 3 by default. Session grants at most what the grant holds, which may be 2, never fewer because memory is short, and a client must work with 2 |
-| Private images | 2 for each ring, each of the ring's capacity: one on screen, one accepted next. A window has at most 4 outstanding, [whichever rings](#private-images-are-counted-by-themselves) they came from |
+| Private images | 2 for each ring, each of the ring's capacity: one in use, one accepted next. A window has at most 4 outstanding, [whichever rings](#private-images-are-counted-by-themselves) they came from |
 | Live offers per ring | At most the granted slots, and at most 4 |
 | Rings per window | One ready, plus one during replacement |
 | Returned sources kept for reuse | At most 32 per connection, claimed ones included, a starting value. A ring returned above that is revoked |
@@ -1568,7 +1624,7 @@ like any other [old source](#old-sources). This cost was accepted on 2026-12-26.
 | Event | Session must | The client may rely on |
 | --- | --- | --- |
 | Window closed | As under [Closing a window](#closing-a-window) | Retired. Every ring not completely returned is invalidated |
-| Image grant revoked, connection live | Revoke its rings and its returned memory. Refuse every record naming the grant with `ESTALE`. Cancel queued offers. Drop its handles and views after the last running copy | Outcomes already owed, then RingClosed. No release follows |
+| Image grant revoked, connection live | Revoke its rings and its returned memory. Refuse every record naming the grant with `ESTALE`. Cancel queued offers. Drop its handles and views after the last running copy. An image that Engine has used [stays](#handing-the-accepted-image-to-engine) | Outcomes already owed, then RingClosed. No release follows |
 | Admission revoked | The same, and end every window and the connection's rights at once | Nothing. Every slot is invalidated |
 | Image channel lost | Disable image admission for that connection epoch, as today. Then as for a revoked image grant | ChannelClosed, and what is owed as above |
 | 9P connection lost | As for a revoked admission. Discard records that cannot be delivered | Nothing. Every slot is invalidated |
@@ -1788,7 +1844,7 @@ and that no new handle was sent.
 | The shell discards a ready ring with an offer still being copied | The offer settles, then one RingClosed reason 4. The memory is revoked, and stays charged |
 | Fresh request for four slots under a grant of three | Three slots, and exactly the capacity asked |
 | Fresh request above the grant's bytes per slot and within the role's, then a smaller one with the same request number | `EINVAL`, with no charge and no event. The second is accepted |
-| Withdrawal against Engine's first read, both orders | Exactly one wins. If the read wins, the frame ends normally. If the withdrawal wins, one Presented result 2 cause 1 |
+| Withdrawal against Engine's use of the image, both orders | Exactly one wins. If the use wins, the frame ends normally. If the withdrawal wins, one Presented result 2 cause 1 |
 | Engine ends before it answers a withdrawal of the newest image | The image stays, charged, until the old Engine can no longer use it. The next Engine gets it with full-window damage. One Presented, when it is shown |
 | The same, for an unshown image that a newer one has displaced | One Presented result 2 cause 2, and never cause 1 |
 | The old Engine's answer arrives after that | Ignored. No second Presented, and no storage is freed twice |
@@ -1797,6 +1853,31 @@ and that no new handle was sent.
 | The same, with a report for A arriving after the withdrawal of B | A's report does not end the full damage |
 | Each withdrawal case again, with the window closed before its events are delivered | Only Retired is delivered. The close waits for no reader |
 | Damage that is empty; that wraps or leaves the image; and that is empty or partial in the first frame after a Configure | In that order: admitted, refused, refused |
+
+### State tests for Engine's references
+
+Each runs without a display, with a renderer that the test can hold. The
+control is a deliberate fault that must make the test fail.
+
+| Test | Required result | Control that must fail |
+| --- | --- | --- |
+| `withdraw_before_use_returns_storage` | Given back, one Presented result 2 cause 1, and the storage is free at once | Always answer "used" |
+| `use_before_withdraw_keeps_image` | The answer is "used", the frame goes on, one Presented result 1 | Let a withdrawal remove a used image |
+| `withdraw_answers_while_renderer_is_held` | The answer comes with no renderer reply and no page flip | Answer only after the reply |
+| `configure_answer_is_not_withdrawn` | The first answer to a Configure stays | Leave out that check |
+| `reuse_waits_for_last_reader` | No write while a held frame has a reference, though the image's successor was shown | Reuse when the successor is shown |
+| `reused_storage_has_new_generation` | The new picture is drawn | Keep the old generation |
+| `stall_limit_does_not_free` | After the renderer's stall limit, on a test clock, bytes and charge remain | Free at the limit |
+| `held_image_blocks_only_its_window` | Another window and the lock's cover go on | Wait for the reference on the owner thread |
+| `close_during_read_keeps_bytes_and_charge` | The close returns at once. The charge ends when the last reference is dropped | Credit at the close |
+| `locked_engine_uses_no_waiting_image` | The image stays waiting, and can be withdrawn | Take it without checking the window |
+| `grant_end_keeps_only_a_used_image` | The grant ends with one image used and one waiting. The used one appears and stays, with one Presented result 1. The waiting one gets Presented result 2 cause 3. Closing the window removes the used one | Treat a used image as waiting |
+| `old_engine_answer_is_ignored` | The new image in that storage is untouched | Match on storage alone |
+| `engine_restart_offers_newest_once` | The newest is offered with full damage. The older one gets Presented result 2 cause 2 | Treat Engine's end as a withdrawal |
+| `one_presented_for_each_accepted` | At most one Presented for each accepted image, and exactly one where it can be delivered, for every event in every order, up to three images | Let a second image be used before the first is shown |
+| `references_stay_bounded` | Never more than four outstanding images and reservations in a window, those of older rings included, through repeated resizes with a held reader | Count two for each live ring |
+| `session_end_collects_last` | Nothing is freed before the renderer and Engine are gone | Collect before Engine is dropped |
+| `referenced_image_refuses_patch` | Refused, bytes unchanged | Allow a patch that copies |
 
 ### Limits and accounting
 
@@ -1875,12 +1956,6 @@ that writes with a file call must change to a mapping. Until step 5 the
 positioned read needs its own storage tests like any other read path.
 
 ## Open under t443
-
-### Still to be written here
-
-| | Open | Blocks |
-| ---: | --- | --- |
-| 4 | Engine's lifetime rule for the image reference, under the eleven constraints in [section 6](#handing-the-accepted-image-to-engine) | Showing an application's frame |
 
 **Open, in no task yet:** how many sources the shell may have under this
 contract. The two counts in [section 7](#7-limits-and-accounting) cover

@@ -231,8 +231,22 @@ owns its scope. Moved here from t443 on 2026-12-26:
 - 2: measured numbers for the counts of sources. 256 and 1,024 are for
   tests only.
 
+Code for the contract's
+[rule on Engine's references](../../sophia-shared-pixel-memory.md#handing-the-accepted-image-to-engine),
+from a design read against `88cf0d83f`:
+
+- A window form of `ContentResourceLease`, with the identity that the
+  contract names and storage that Session takes back through `Arc::get_mut`.
+- One leased form of window content in the renderer.
+- A short waiting list for each window in Engine, with `use` and `withdraw`,
+  that holds back no other change to the window. `SurfaceContentStream`
+  cannot serve as that list as it is.
+- A retired list for each launch account, and a count of all outstanding
+  images of a window that does not depend on its rings.
+
 Exit, beside that of its plan: both totals are decided and both counts are
-measured before an application gets a pixel ring.
+measured before an application gets a pixel ring, and the contract's state
+tests for Engine's references pass, each with its control failing.
 
 ### t377
 

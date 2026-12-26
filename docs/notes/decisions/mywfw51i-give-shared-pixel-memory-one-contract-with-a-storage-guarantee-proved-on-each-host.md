@@ -219,8 +219,8 @@ record of the answers is `~/.local/state/t331/t379/decisions-walkthrough.txt`.
 13. The shell moves to memory Session creates after the application
     role has passed.
 14. Engine receives a reference to Session's private image, with its
-    identity, damage and release. The lifetime rule across the
-    authority boundary is still to be designed.
+    identity, damage and release. The design of its lifetime rule is
+    below.
 15. The sealed buffer is dropped from the scored comparison. The pixel
     ring is compared with niri only.
 16. **Closing a window.** A client that wants its memory back returns
@@ -287,7 +287,7 @@ copies privately.
 Accepted on 2026-12-26 by niltempus's decisions of that day: the
 approach, the four statements, the rule for a host that has proved
 nothing, and the fifteen items of the walk-through. Still open under
-t443: the numbers of the memory totals, Engine's lifetime rule and the carrier of
+t443: the numbers of the memory totals and the carrier of
 item 12. The Mini's
 Codex reviewed the Darwin statements and the unproved-host rule. Supporting evidence is under `~/.local/state/t331/t379/` and
 `~/.local/state/sophia-mini-crunch/`. Related:
@@ -337,3 +337,22 @@ Codex's review corrected three things in the text. Private images are
 counted by themselves, because a window that grows twice could reach a
 fifth. The place for the answer is reserved before a request is accepted,
 and all else before creation. Dropping a handle does not end a charge.
+
+## Engine's use of an accepted image, 2026-12-26
+
+**Decided by niltempus:** if the image grant ends after Engine began using
+an image but before it was shown, the image may appear and stay. Closing
+the window or removing the application still removes it.
+
+**Designed, not decided item by item.** The rest of the rule is a design
+under the plan for t443 that niltempus approved the same day. Engine may
+read an accepted image while it holds a counted reference to it. It uses
+the image or gives it back, once. Session writes to the storage again only
+when no reference is left, and a window has at most four outstanding images,
+whichever rings they came from. The design, with the alternatives it
+rejected, is `~/.local/state/t331/t443/engine-image-lifetime.md`. Its own
+bound, two images for each ring, was too small a count and was corrected.
+
+The rule is checked on paper only, and no code or test exists for windows.
+It relies on Engine and Session sharing one process in version 1. A separate
+Engine first needs its own proof on each host.
