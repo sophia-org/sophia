@@ -798,6 +798,36 @@ Each attach by descriptor logs whether its file could have been sealed.
 That count decides later whether to keep a mapped path for sealed
 files, which would give back the speed at the price of a second path.
 
+### The fix
+
+On branch `x11-shm-shrink`. The rule in the code: only a file sealed
+against shrinking is mapped, which leaves the segments `CreateSegment`
+makes. A file from `AttachFd` is kept open and copied.
+
+- PutImage reads with one `pread`, GetImage writes with one `pwrite`.
+  Present reads from the first damaged row to the last in one call and
+  drops what lies between the rows.
+- `pwrite` past the end of a file does not fail, it grows the file
+  back. GetImage therefore checks the size first.
+- The client gets BadAccess with the segment's id. X.Org uses BadAccess
+  when it cannot map a segment or may not write to it, and Sophia
+  already answers it for an unknown segment. BadAlloc would blame the
+  server's memory. On a truncated segment X.Org itself draws zeros,
+  drops the segment and answers BadShmSeg from the next request on.
+- Present copies after its request has been answered, so no error can
+  name it. Its frame is skipped.
+- System V segments stay mapped. The interface has no call to resize
+  one. On Crunch an ordinary user could not open the segment as a file
+  to truncate it, and removing the segment or punching a hole in it
+  left it readable.
+- An attached file now holds a descriptor in the session process, which
+  has 4,096. Without a limit one client could use them all and end the
+  service. `AttachFd` answers BadAlloc once three quarters are in use.
+
+`pwrite` was measured the same way as the rest: 1080p 143 mapped
+against 458 on the large cache and 154 against 474 on the small one; 4K
+783 against 2,322 and 1,685 against 4,510.
+
 ## t435
 
 Found by reading on 2026-12-26 and reproduced in a guest the same day.
