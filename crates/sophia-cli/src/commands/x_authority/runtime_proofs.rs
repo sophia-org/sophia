@@ -16,13 +16,6 @@ fn run_x_authority_present_pixmap_smoke()
     })
 }
 
-#[cfg(feature = "native-session-base")]
-pub(crate) fn collect_x_authority_present_pixmap_authority_batches()
--> Result<Vec<AuthorityTransactionIntake>, Box<dyn std::error::Error>> {
-    let artifacts = run_x_authority_present_pixmap_smoke_artifacts()?;
-    Ok(authority_intakes_from_observed_batches(&artifacts.batches))
-}
-
 #[derive(Clone, Debug)]
 struct XAuthorityPresentPixmapSmokeArtifacts {
     display: String,
@@ -137,7 +130,7 @@ fn authority_intakes_from_observed_batches(
         .collect()
 }
 
-#[cfg(feature = "native-session-base")]
+#[cfg(feature = "atomic-scanout-smoke-live")]
 fn authority_intakes_from_observed_transactions(
     transactions: &[SurfaceTransaction],
 ) -> Vec<AuthorityTransactionIntake> {

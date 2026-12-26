@@ -1,14 +1,14 @@
 //! G3-4: the one deterministic device boundary of the accept fixture. It is
-//! the composition smoke's device with counts of the framebuffers and
+//! the deterministic device with counts of the framebuffers and
 //! commits the real preparation and tracked submission ask it for, and a
 //! switch to refuse either.
 
+use super::deterministic_device::DeterministicPrimaryPlaneScanoutDevice as Inner;
 use crate::{
-    DeterministicPrimaryPlaneScanoutDevice as Inner, LibdrmNativeAtomicCommitDevice,
-    LibdrmNativeConnectorSnapshot, LibdrmNativeEncoderSnapshot, LibdrmNativeKmsSelectionDevice,
-    LibdrmNativePlaneSnapshot, LibdrmNativePrimaryPlaneResourceDevice,
-    LibdrmNativePrimaryPlaneSelection, LibdrmNativePropertyHandleSet,
-    LibdrmNativePropertyLookupDevice, Size,
+    LibdrmNativeAtomicCommitDevice, LibdrmNativeConnectorSnapshot, LibdrmNativeEncoderSnapshot,
+    LibdrmNativeKmsSelectionDevice, LibdrmNativePlaneSnapshot,
+    LibdrmNativePrimaryPlaneResourceDevice, LibdrmNativePrimaryPlaneSelection,
+    LibdrmNativePropertyHandleSet, LibdrmNativePropertyLookupDevice, Size,
 };
 use std::cell::Cell;
 use std::io;

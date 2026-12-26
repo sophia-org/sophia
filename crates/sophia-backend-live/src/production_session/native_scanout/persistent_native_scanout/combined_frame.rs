@@ -31,6 +31,12 @@ pub use native_fixture::{
 ))]
 #[path = "../../../../tests/support/combined_frame_accept_device.rs"]
 mod accept_device;
+#[cfg(all(
+    any(test, feature = "test-support"),
+    feature = "experimental-combined-frame-job"
+))]
+#[path = "../../../../tests/support/deterministic_scanout_device.rs"]
+mod deterministic_device;
 
 type Exporter<R> = NativeGbmRenderedScanoutBufferDiscoveryExporter<R>;
 

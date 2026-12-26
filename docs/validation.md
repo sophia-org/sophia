@@ -401,9 +401,6 @@ the backend-owned production runtime as well as the Engine, renderer, and
 backend boundaries:
 
 ```sh
-cargo test --offline -q -p sophia-backend-live --features libdrm-events live_session_composition
-cargo run --offline -q -p sophia-cli --features native-session -- live-session-composition-smoke
-cargo run --offline -q -p sophia-cli --features native-session -- session run --proof --terminal=xterm
 cargo run --offline -q -p sophia-cli --features native-session -- session run --display=:177 --max-runtime-ms=6000 --inject-text=sophia
 # Operator TTY proof: add --input-devices=/dev/input/by-path/...-event-kbd,
 # type into xterm, and require physical_keys_routed>0 plus changed pixels.

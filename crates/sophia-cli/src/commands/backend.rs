@@ -4,10 +4,10 @@ mod gpu_proof;
 #[cfg(feature = "atomic-scanout-smoke-live")]
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "atomic-scanout-smoke-live")]
-use super::prelude::parse_u64;
 #[cfg(feature = "native-session-base")]
-use super::prelude::{AuthorityCpuBufferSnapshot, BufferSource, Size, arg_value};
+use super::prelude::arg_value;
+#[cfg(feature = "atomic-scanout-smoke-live")]
+use super::prelude::{AuthorityCpuBufferSnapshot, BufferSource, Size, parse_u64};
 #[cfg(feature = "atomic-scanout-smoke-live")]
 use sophia_session::backend_args::{
     atomic_scanout_smoke_child_args, atomic_scanout_smoke_child_timeout,
@@ -135,26 +135,6 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
         {
             return Err(format!(
                 "atomic scanout preflight did not find a smoke-ready host: {:?}",
-                report.status
-            )
-            .into());
-        }
-
-        return Ok(true);
-    }
-
-    if args
-        .iter()
-        .any(|arg| arg == "live-session-composition-smoke")
-    {
-        let authority_batches =
-            super::x_authority::collect_x_authority_present_pixmap_authority_batches()?;
-        let report = sophia_backend_live::run_live_session_composition_smoke(authority_batches);
-        println!("{}", report.reduced_log_line());
-
-        if report.status != sophia_backend_live::LiveSessionCompositionSmokeStatus::Passed {
-            return Err(format!(
-                "live session composition smoke failed with status {:?}",
                 report.status
             )
             .into());
@@ -351,8 +331,6 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
 fn run_native_session(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.iter().any(|arg| arg.starts_with("--client=")) {
         sophia_session::run_from_args(args)?;
-    } else if args.iter().any(|arg| arg == "--proof") {
-        run_sophia_live_session_bootstrap(args)?;
     } else if arg_value(args, "--client-backend")
         .as_deref()
         .is_some_and(|backend| backend != "sophia-x")
@@ -691,87 +669,7 @@ fn run_native_egl_vkcube_mixed_smoke_parent(
     }
 }
 
-#[cfg(feature = "native-session-base")]
-fn run_sophia_live_session_bootstrap(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(display) = arg_value(args, "--display") {
-        return Err(format!(
-            "sophia session run proof mode does not support explicit --display={display} yet; omit --display to use the generated proof display"
-        )
-        .into());
-    }
-    let terminal = arg_value(args, "--terminal").unwrap_or_else(|| "xterm".to_owned());
-    let terminal_name = std::path::Path::new(&terminal)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(terminal.as_str());
-    if terminal_name != "xterm" {
-        return Err(format!(
-            "sophia session run currently supports --terminal=xterm, got {terminal:?}"
-        )
-        .into());
-    }
-
-    let terminal_proof =
-        super::x_authority::collect_x_authority_xterm_render_authority_batches(&terminal)?;
-    let pixel_composition = compose_terminal_cpu_buffers(
-        &terminal_proof,
-        Size {
-            width: 1280,
-            height: 720,
-        },
-    )?;
-    let keyboard_proof = super::x_authority::run_x_authority_xterm_input_smoke()?;
-    let proof_display = terminal_proof.display.clone();
-    let proof_requests = terminal_proof.requests;
-    let proof_transactions = terminal_proof.transactions;
-    let proof_runtime_committed = terminal_proof.runtime_committed;
-    let proof_runtime_surfaces = terminal_proof.runtime_surfaces;
-    let composition =
-        sophia_backend_live::run_live_session_composition_smoke(terminal_proof.authority_batches);
-
-    let status =
-        if composition.status == sophia_backend_live::LiveSessionCompositionSmokeStatus::Passed {
-            "bootstrap_cpu_pixels_x11_keyboard_ready_native_presentation_pending"
-        } else {
-            "composition_failed"
-        };
-    println!(
-        "sophia_live_session_bootstrap schema=3 status={} proof_display={} terminal={} authority_requests={} authority_transactions={} authority_runtime_committed={} authority_runtime_surfaces={} cpu_buffers={} cpu_layers={} cpu_nonzero_pixel_bytes={} cpu_checksum={} composition_status={:?} composition_batches={} composition_committed={} composition_surfaces={} keyboard=x11_event_pixel_change_passed keyboard_initial_generation={} keyboard_final_generation={} keyboard_initial_checksum={} keyboard_final_checksum={} physical_input=pending native_presentation=pending persistence=single_client_probe explicit_display=pending",
-        status,
-        proof_display,
-        terminal_name,
-        proof_requests,
-        proof_transactions,
-        proof_runtime_committed,
-        proof_runtime_surfaces,
-        terminal_proof.cpu_buffers.len(),
-        pixel_composition.layers_composed,
-        pixel_composition.nonzero_pixel_bytes,
-        pixel_composition.checksum,
-        composition.status,
-        composition.authority_batches_input,
-        composition.authority_transactions_committed,
-        composition.authority_surfaces_applied,
-        keyboard_proof.initial_generation,
-        keyboard_proof.final_generation,
-        keyboard_proof.initial_checksum,
-        keyboard_proof.final_checksum,
-    );
-
-    if composition.status != sophia_backend_live::LiveSessionCompositionSmokeStatus::Passed {
-        return Err(format!(
-            "sophia live session bootstrap composition failed with status {:?}",
-            composition.status
-        )
-        .into());
-    }
-    if pixel_composition.layers_composed == 0 || pixel_composition.nonzero_pixel_bytes == 0 {
-        return Err("sophia live session bootstrap did not compose terminal CPU pixels".into());
-    }
-    Ok(())
-}
-
-#[cfg(feature = "native-session-base")]
+#[cfg(feature = "atomic-scanout-smoke-live")]
 fn compose_terminal_cpu_buffers(
     proof: &super::x_authority::XAuthorityTerminalRenderProof,
     output_size: Size,

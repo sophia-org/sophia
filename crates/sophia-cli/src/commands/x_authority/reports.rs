@@ -116,20 +116,15 @@ struct XAuthorityExternalProbeSmokeReport {
     nonzero_pixel_bytes: usize,
     ascii_marker_match: bool,
     first_error: Option<String>,
-    #[cfg_attr(not(feature = "native-session-base"), allow(dead_code))]
+    #[cfg_attr(not(feature = "atomic-scanout-smoke-live"), allow(dead_code))]
     observed_transactions: Vec<SurfaceTransaction>,
-    #[cfg_attr(not(feature = "native-session-base"), allow(dead_code))]
+    #[cfg_attr(not(feature = "atomic-scanout-smoke-live"), allow(dead_code))]
     observed_cpu_buffers: Vec<AuthorityCpuBufferSnapshot>,
 }
 
-#[cfg(feature = "native-session-base")]
+#[cfg(feature = "atomic-scanout-smoke-live")]
 #[derive(Clone, Debug)]
 pub(crate) struct XAuthorityTerminalRenderProof {
-    pub display: String,
-    pub requests: usize,
-    pub transactions: usize,
-    pub runtime_committed: u64,
-    pub runtime_surfaces: u64,
     pub cpu_buffers: Vec<AuthorityCpuBufferSnapshot>,
     pub authority_batches: Vec<AuthorityTransactionIntake>,
 }

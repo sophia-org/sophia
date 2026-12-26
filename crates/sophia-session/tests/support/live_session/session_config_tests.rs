@@ -815,6 +815,13 @@ fn session_authority_preparation_is_deterministic_and_rejection_preserves_active
 }
 
 #[test]
+fn proof_mode_requires_a_client() {
+    let error = isolated_session_config(&["--proof".to_owned()]).unwrap_err();
+    assert_eq!(error.to_string(), "client proof options require --client");
+    isolated_session_config(&["--proof".to_owned(), "--client=/usr/bin/true".to_owned()]).unwrap();
+}
+
+#[test]
 fn normal_session_rejects_proof_only_options() {
     let result = PersistentXtermSessionConfig::from_args(&[
         isolated_core_config_argument(),
