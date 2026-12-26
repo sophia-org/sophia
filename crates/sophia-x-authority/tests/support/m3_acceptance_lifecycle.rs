@@ -205,30 +205,38 @@ fn d_start_failures() {
     // STARTUP MUST RETAIN THE REAL HANDLE WHEN ITS LATER PERMIT FAILS, and
     // there are now two ways to see that it did. The departure here has
     // decided, and a refused permit means the worker finished at once, so
-    // the service frame's idle-window reclaim may already have joined it
+    // the service frame's idle-window reclaim may already be joining it
     // legitimately by the time this reads the slot. A handle in the slot is
-    // one proof; a join already published with Returned is the other, since
-    // nothing can be joined that startup did not keep. What this must not
-    // read is an empty slot with no join -- a handle lost.
-    let handle = {
+    // one proof; a join published with Returned is the other, since nothing
+    // can be joined that startup did not keep. What this must not find is an
+    // empty slot whose join is never published -- a handle lost.
+    //
+    // The reclaim marks its claim before it takes the handle and publishes
+    // after the join, so either side of the take can read InProgress. The
+    // slot is released before waiting for the join.
+    let kept = {
         let slot = custody.worker_slot().lock().unwrap();
-        match slot.handle.as_ref() {
-            Some(thread) => {
-                assert_eq!(custody.join().phase(), PrivateReapingPhase::NotBegun);
-                format!("{:?}", thread.thread().id())
-            }
-            None => {
-                assert_eq!(
-                    custody.join().phase(),
-                    PrivateReapingPhase::Joined,
-                    "an empty slot with no published join is a handle startup lost"
-                );
-                assert!(
-                    matches!(custody.join().result(), Some(PrivateJoinResult::Returned)),
-                    "the reclaim joined it, so the refused start returned"
-                );
-                "reaped in the idle window".to_owned()
-            }
+        slot.handle.as_ref().map(|handle| {
+            assert_ne!(
+                custody.join().phase(),
+                PrivateReapingPhase::Joined,
+                "a handle still in its slot was not joined"
+            );
+            handle.thread().id()
+        })
+    };
+    let handle = match kept {
+        Some(thread) => format!("{thread:?}"),
+        None => {
+            assert!(
+                waited_for(|| custody.join().phase() == PrivateReapingPhase::Joined),
+                "an empty slot with no published join is a handle startup lost"
+            );
+            assert!(
+                matches!(custody.join().result(), Some(PrivateJoinResult::Returned)),
+                "the reclaim joined it, so the refused start returned"
+            );
+            "reaped in the idle window".to_owned()
         }
     };
     service.command(XServerFrontendServiceCommand::StopAndDisconnect);
