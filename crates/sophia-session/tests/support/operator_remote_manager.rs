@@ -273,7 +273,7 @@ fn launch_child() {
     let case = std::env::var("REFUSE").unwrap();
     let reject = !matches!(
         case.as_str(),
-        "" | "interrupt" | "disconnect" | "revoke-review"
+        "" | "interrupt" | "disconnect" | "lost-launcher" | "revoke-review"
     );
     let result = launch(io::stdin().as_fd().try_clone_to_owned().unwrap(), |p| {
         assert!(
@@ -467,20 +467,28 @@ fn registered_logins() {
         fs::metadata("receipts/remote-7-12/receipt").unwrap().len(),
         32
     );
-    // Withdraw before approval. The carrier must close without starting SSH.
-    let (wire, mut device) = UnixStream::pair().unwrap();
-    let (_manager, mut review) = launcher(b'A', wire, "revoke-review");
-    let end = Instant::now() + Duration::from_secs(3);
-    while !std::path::Path::new("/session-tmp/review").exists() {
-        assert!(Instant::now() < end);
-        std::thread::sleep(Duration::from_millis(5));
+    // End a visible review before SSH, first with the key still valid.
+    for case in ["lost-launcher", "revoke-review"] {
+        let (wire, mut device) = UnixStream::pair().unwrap();
+        let (manager, mut review) = launcher(b'A', wire, case);
+        let end = Instant::now() + Duration::from_secs(3);
+        let shown = std::path::Path::new("/session-tmp").join(case);
+        while !shown.exists() {
+            assert!(Instant::now() < end, "{case} never reached review");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if case == "lost-launcher" {
+            // The launcher closes its control stream when the manager goes away.
+            drop(manager);
+        } else {
+            revocation::retire(&File::open("receipts").unwrap(), device_key).unwrap();
+        }
+        device
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        assert_eq!(device.read(&mut [0]).unwrap(), 0, "SSH started in {case}");
+        assert!(review.wait().unwrap().success(), "{case}");
     }
-    revocation::retire(&File::open("receipts").unwrap(), device_key).unwrap();
-    device
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
-    assert_eq!(device.read(&mut [0]).unwrap(), 0);
-    assert!(review.wait().unwrap().success());
     for mode in b"EA" {
         let (wire, _peer) = UnixStream::pair().unwrap();
         let (_manager, mut blocked) = launcher(*mode, wire, "retired");
