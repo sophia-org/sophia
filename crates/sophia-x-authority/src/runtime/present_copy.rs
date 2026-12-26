@@ -21,6 +21,8 @@ struct XPresentCopyBasis {
     target: crate::XResourceId,
     target_size: Size,
     offset: (i32, i32),
+    /// What its ancestors leave of the presented window, and what covers it.
+    visible: crate::XPresentStacking,
     shape: Option<Vec<Rect>>,
     /// Handle and generation of the pixmap's image.
     backing: Option<(u64, u64)>,
@@ -161,8 +163,24 @@ fn copy_present_pixels(
         basis.offset.1,
         areas,
         basis.shape.as_deref(),
-        &crate::XPresentStacking::default(),
+        &basis.visible,
     )
+}
+
+/// The Present's areas in the window's image, but for what covers them.
+fn present_areas(basis: &XPresentCopyBasis, pixmap_size: Size, areas: &[Rect]) -> Vec<Rect> {
+    let pixmap = Rect { x: 0, y: 0, width: pixmap_size.width, height: pixmap_size.height };
+    areas
+        .iter()
+        .filter_map(|area| {
+            let area = crate::software::intersect_rects(*area, pixmap)?;
+            let area = crate::software::translate_rect(area, basis.offset.0, basis.offset.1);
+            basis
+                .visible
+                .source_clip
+                .map_or(Some(area), |clip| crate::software::intersect_rects(area, clip))
+        })
+        .collect()
 }
 
 impl XAuthorityRuntime {
@@ -196,6 +214,7 @@ impl XAuthorityRuntime {
                 child_x.saturating_add(i32::from(offset.0)),
                 child_y.saturating_add(i32::from(offset.1)),
             ),
+            visible: self.present_visibility(target, window),
             shape: shaped.then_some(rects),
             backing: self.software_buffers.image_version(pixmap),
             presentation: self
@@ -203,6 +222,16 @@ impl XAuthorityRuntime {
                 .presentation_snapshot(target)
                 .map(|image| (image.handle, image.size)),
         })
+    }
+
+    /// Whether nothing of the Present can be seen.
+    fn present_is_hidden(basis: &XPresentCopyBasis, pixmap_size: Size, areas: &[Rect]) -> bool {
+        let areas = present_areas(basis, pixmap_size, areas);
+        crate::software::XSoftwareBufferStore::hides_all(
+            basis.target_size,
+            &areas,
+            &basis.visible.covers,
+        )
     }
 
     /// What this Present is copied from, when it is too much for the lock.
@@ -220,6 +249,9 @@ impl XAuthorityRuntime {
         let basis = self
             .present_copy_basis(request.namespace, request.window, request.pixmap, offset)
             .ok()?;
+        if Self::present_is_hidden(&basis, request.pixmap_size, &request.source_damage) {
+            return None;
+        }
         let bytes = self.software_buffers.present_copy_bytes(
             basis.target,
             basis.target_size,
@@ -305,20 +337,8 @@ impl XAuthorityRuntime {
             move || {
                 let answer = answer;
                 let wanted = || !cancelled.load(std::sync::atomic::Ordering::Relaxed);
-                let shown = Rect {
-                    x: basis.offset.0,
-                    y: basis.offset.1,
-                    width: pixmap_size.width,
-                    height: pixmap_size.height,
-                };
-                let in_window = areas
-                    .iter()
-                    .filter_map(|area| {
-                        let area = crate::software::translate_rect(*area, shown.x, shown.y);
-                        crate::software::intersect_rects(area, shown)
-                    })
-                    .collect::<Vec<_>>();
-                images.part_from_window(basis.target, &in_window);
+                let in_window = present_areas(&basis, pixmap_size, &areas);
+                images.part_from_window(basis.target, &in_window, &basis.visible.covers);
                 let update =
                     copy_present_pixels(&mut images, pixmap, binding.as_ref(), &areas, &basis, wanted);
                 let (spent, returned) = std::sync::mpsc::sync_channel(1);

@@ -323,6 +323,15 @@ fn child_presents_keep_full_parent_raster_damage() {
     });
     assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     runtime.set_window_parent(NS, child, WINDOW).unwrap();
+    let response = runtime.apply(XAuthorityRequestPacket {
+        transaction: TransactionId::from_raw(4),
+        namespace: NS,
+        kind: XAuthorityRequestKind::MapWindow {
+            window: child,
+            generation: 2,
+        },
+    });
+    assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     present(&mut runtime, 10, PIXMAP, 0, None, None);
     for ticket in [11, 12] {
         runtime.begin_dispatch();

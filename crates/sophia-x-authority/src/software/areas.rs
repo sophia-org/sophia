@@ -29,29 +29,40 @@ pub(super) fn for_each_band(
     areas: &[Rect],
     visit: impl FnMut(Band<'_>) -> Option<()>,
 ) -> Option<()> {
-    for_each_band_outside(size, areas, &[], visit)
+    let selection = Selection {
+        areas,
+        ..Default::default()
+    };
+    for_each_band_of(size, selection, visit)
 }
 
-/// The same, leaving out the pixels that `covers` cover.
-fn for_each_band_outside(
+/// The pixels of `areas` that `except` does not cover, or `unless` does.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Selection<'a> {
+    pub areas: &'a [Rect],
+    pub except: &'a [Rect],
+    pub unless: &'a [Rect],
+}
+
+pub(super) fn for_each_band_of(
     size: Size,
-    areas: &[Rect],
-    covers: &[Rect],
+    selection: Selection<'_>,
     mut visit: impl FnMut(Band<'_>) -> Option<()>,
 ) -> Option<()> {
+    let lists = [selection.areas, selection.except, selection.unless];
     let bounds = Rect {
         x: 0,
         y: 0,
         width: size.width,
         height: size.height,
     };
-    // Where areas and covers begin and end: row, column, and how many more of
-    // each there are over the columns from there on.
-    let mut edges = Vec::with_capacity((areas.len() + covers.len()).saturating_mul(4));
-    let kinds = areas
-        .iter()
-        .map(|area| (area, [1, 0]))
-        .chain(covers.iter().map(|cover| (cover, [0, 1])));
+    // Where rectangles begin and end: row, column, and how many more of each
+    // list there are over the columns from there on.
+    let mut edges = Vec::with_capacity(lists.iter().map(|list| list.len() * 4).sum());
+    let kinds = lists
+        .into_iter()
+        .zip([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+        .flat_map(|(list, more)| list.iter().map(move |area| (area, more)));
     for (area, more) in
         kinds.filter_map(|(area, more)| Some((intersect_rects(*area, bounds)?, more)))
     {
@@ -66,12 +77,12 @@ fn for_each_band_outside(
         ]);
     }
     edges.sort_unstable();
-    let mut columns: Vec<(usize, [i32; 2])> = Vec::new();
-    let add = |a: [i32; 2], b: [i32; 2]| [a[0] + b[0], a[1] + b[1]];
+    let mut columns: Vec<(usize, [i32; 3])> = Vec::new();
+    let add = |a: [i32; 3], b: [i32; 3]| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
     let mut spans = Vec::new();
     for (index, &(row, column, change)) in edges.iter().enumerate() {
         match columns.binary_search_by_key(&column, |entry| entry.0) {
-            Ok(at) if add(columns[at].1, change) == [0, 0] => {
+            Ok(at) if add(columns[at].1, change) == [0; 3] => {
                 columns.remove(at);
             }
             Ok(at) => columns[at].1 = add(columns[at].1, change),
@@ -84,10 +95,10 @@ fn for_each_band_outside(
             continue;
         }
         spans.clear();
-        let (mut counts, mut start) = ([0, 0], None);
+        let (mut counts, mut start) = ([0; 3], None);
         for &(column, change) in &columns {
             counts = add(counts, change);
-            let inside = counts[0] > 0 && counts[1] == 0;
+            let inside = counts[0] > 0 && (counts[1] == 0 || counts[2] > 0);
             match start {
                 None if inside => start = Some(column),
                 Some(from) if !inside => {
@@ -115,16 +126,18 @@ pub(super) fn copy_areas(
     areas: &[Rect],
     origin: (i32, i32),
 ) -> Option<Vec<Rect>> {
-    copy_areas_outside(source, destination, areas, &[], origin)
+    let selection = Selection {
+        areas,
+        ..Default::default()
+    };
+    copy_selection(source, destination, selection, origin)
 }
 
-/// The same, leaving the pixels of the destination that `covers` cover. The
-/// answer does not leave them out.
-pub(super) fn copy_areas_outside(
+/// The same for some of the pixels of `areas`. The answer is all of `areas`.
+pub(super) fn copy_selection(
     source: &AuthorityCpuBufferSnapshot,
     destination: &mut AuthorityCpuBufferSnapshot,
-    areas: &[Rect],
-    covers: &[Rect],
+    selection: Selection<'_>,
     origin: (i32, i32),
 ) -> Option<Vec<Rect>> {
     let extent = |x, y, size: Size| Rect {
@@ -137,7 +150,8 @@ pub(super) fn copy_areas_outside(
         extent(origin.0, origin.1, source.size),
         extent(0, 0, destination.size),
     );
-    let areas = areas
+    let areas = selection
+        .areas
         .iter()
         .filter_map(|area| intersect_rects(*area, shared?))
         .collect::<Vec<_>>();
@@ -151,7 +165,7 @@ pub(super) fn copy_areas_outside(
     let in_source = |at: usize, origin: i32| (at as i64 - i64::from(origin)) as usize;
     let size = destination.size;
     let whole = (source.size, source.stride, origin) == (size, destination.stride, (0, 0))
-        && covers.is_empty()
+        && selection.except.is_empty()
         && areas.contains(&extent(0, 0, size));
     if whole && Arc::get_mut(&mut destination.bytes).is_none() {
         // Nothing of the old image to keep, so it is not copied first.
@@ -159,7 +173,11 @@ pub(super) fn copy_areas_outside(
         return Some(areas);
     }
     let target = bytes_mut(destination);
-    for_each_band_outside(size, &areas, covers, |band| {
+    let selection = Selection {
+        areas: &areas,
+        ..selection
+    };
+    for_each_band_of(size, selection, |band| {
         for row in band.rows {
             let from = in_source(row, origin.1) * source_stride;
             for span in band.spans {

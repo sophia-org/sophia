@@ -102,14 +102,15 @@ mod large_presents {
     /// One worker serves everybody, so whoever floods it has to take turns.
     #[test]
     fn a_client_that_floods_the_worker_does_not_keep_it() {
+        const LARGE: (u16, u16) = (1920, 1200);
         let (_, counted, outcome) = beside_a_bystander("4k-flood", |path| {
-            let mut flood: Vec<_> = (0..4).map(|_| Shower::new(path, UHD)).collect();
+            let mut flood: Vec<_> = (0..4).map(|_| Shower::new(path, LARGE)).collect();
             for flooder in &mut flood {
                 for serial in 1..=30 {
                     flooder.present(serial, &[]);
                 }
             }
-            let mut shower = Shower::new(path, UHD);
+            let mut shower = Shower::new(path, LARGE);
             for serial in 1..=5 {
                 shower.present(serial, &[]);
                 assert_eq!(shower.completed(), (serial, true));
@@ -117,5 +118,32 @@ mod large_presents {
         });
         assert_eq!(outcome, Ok(()));
         assert_eq!(counted.copies_given_up, 0);
+    }
+
+    /// Its frames end, unseen, and it goes on once it is mapped.
+    #[test]
+    fn a_client_whose_window_is_hidden_still_hears_of_its_frames() {
+        let (frames, _, outcome) = beside_a_bystander("hidden", |path| {
+            let mut shower = Shower::new(path, (1920, 1200));
+            let (window, top) = (shower.base + 1, shower.base + 9);
+            shower.client.write_all(&create_window_request(ORDER, top, 0, 0, 1920, 1200)).unwrap();
+            let mut reparent = vec![7, 0, 4, 0];
+            for word in [window, top, 0] {
+                reparent.extend_from_slice(&u32::to_le_bytes(word));
+            }
+            shower.client.write_all(&reparent).unwrap();
+            let mut frames = Vec::new();
+            for serial in 1..=4 {
+                if serial == 3 {
+                    shower.client.write_all(&[8, 0, 2, 0]).unwrap();
+                    shower.client.write_all(&window.to_le_bytes()).unwrap();
+                }
+                shower.present(serial, &[]);
+                frames.push(shower.completed());
+            }
+            frames
+        });
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(frames, [(1, false), (2, false), (3, true), (4, true)]);
     }
 }

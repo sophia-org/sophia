@@ -45,6 +45,18 @@ impl XAuthorityRuntime {
             width: record.geometry.width,
             height: record.geometry.height,
         };
+        let basis = match self.present_copy_basis(namespace, window, pixmap, (x_offset, y_offset)) {
+            Ok(basis) => basis,
+            Err(error) => return XAuthorityResponsePacket::rejected(transaction, error),
+        };
+        // Nothing to publish: whatever the window shows, this does not change it.
+        // An empty update region is not hidden, and its frame completes as shown.
+        if !source_damage.is_empty()
+            && window != target_window
+            && Self::present_is_hidden(&basis, pixmap_size, &source_damage)
+        {
+            return XAuthorityResponsePacket::accepted(transaction);
+        }
         let mut cpu_raster_damage = None;
         let (buffer, damage, presentation_extent, raster_extent) = if let Some(descriptor) = self
             .dri3_pixmaps
@@ -75,10 +87,6 @@ impl XAuthorityRuntime {
                 pixmap_size,
             )
         } else {
-            let basis = match self.present_copy_basis(namespace, window, pixmap, (x_offset, y_offset)) {
-                Ok(basis) => basis,
-                Err(error) => return XAuthorityResponsePacket::rejected(transaction, error),
-            };
             let shape = &basis.shape;
             let consecutive_cpu_present = self.current_cpu_publication(target_window)
                 .is_some_and(|frame| frame.from_present);
@@ -86,7 +94,7 @@ impl XAuthorityRuntime {
                 Some(copied) => {
  let XPresentCopied { images, mut update, areas, .. } = *copied;
                     let spent = self.software_buffers.swap_present_images(
-                        pixmap, target_window, images, &mut update, &areas,
+                        pixmap, target_window, images, &mut update, &areas, &basis.visible.covers,
                     );
                     self.present_copy_spent.get_or_insert_default().extend(spent);
                     Some(update)

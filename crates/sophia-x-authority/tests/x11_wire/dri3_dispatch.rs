@@ -388,6 +388,14 @@ fn child_dri3_present_projects_onto_the_managed_toplevel() {
         });
     }
     runtime.set_window_parent(namespace, child, parent).unwrap();
+    runtime.apply(XAuthorityRequestPacket {
+        transaction: TransactionId::from_raw(48),
+        namespace,
+        kind: XAuthorityRequestKind::MapWindow {
+            window: child,
+            generation: 2,
+        },
+    });
     let descriptor = runtime
         .create_dri3_pixmap(namespace, pixmap, 1, 64 * 48 * 4, 64, 48, 256, 24, 32)
         .unwrap();

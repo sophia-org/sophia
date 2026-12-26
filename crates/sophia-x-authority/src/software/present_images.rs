@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use sophia_protocol::{Rect, Size};
 
-use super::areas::{copy_areas, copy_areas_outside};
+use super::areas::{Selection, copy_areas, copy_selection, for_each_band_of};
 use super::presentation::intersect_rects;
 use super::{
     AuthorityCpuBufferPatchRegion, AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate,
@@ -171,10 +171,15 @@ impl XSoftwareBufferStore {
         }
     }
 
-    /// Lets go of the window's old image, keeping what is outside `areas`, which
-    /// the Present will fill. While the image is shared, a draw in the window
+    /// Lets go of the window's old image, keeping what the Present will not fill:
+    /// all but its `areas`, and those too where `covers` hide the window. While the image is shared, a draw in the window
     /// has to copy all of it first.
-    pub fn part_from_window(&mut self, window: XResourceId, areas: &[Rect]) -> Option<()> {
+    pub fn part_from_window(
+        &mut self,
+        window: XResourceId,
+        areas: &[Rect],
+        covers: &[Rect],
+    ) -> Option<()> {
         let image = self.presentations.get_mut(&window)?;
         let mut kept = AuthorityCpuBufferSnapshot {
             bytes: Arc::new(vec![0; image.bytes.len()]),
@@ -186,9 +191,25 @@ impl XSoftwareBufferStore {
             width: image.size.width,
             height: image.size.height,
         };
-        copy_areas_outside(image, &mut kept, &[whole], areas, (0, 0))?;
+        let rest = Selection {
+            areas: &[whole],
+            except: areas,
+            unless: covers,
+        };
+        copy_selection(image, &mut kept, rest, (0, 0))?;
         *image = kept;
         Some(())
+    }
+
+    /// Whether `covers` hide all of `areas`, or none of them is in the window.
+    pub fn hides_all(size: Size, areas: &[Rect], covers: &[Rect]) -> bool {
+        let selection = Selection {
+            areas,
+            except: covers,
+            unless: &[],
+        };
+        // Stops at the first band there is.
+        for_each_band_of(size, selection, |_| None).is_some()
     }
 
     /// About how many bytes others changed in the window since
@@ -205,8 +226,8 @@ impl XSoftwareBufferStore {
 
     /// Takes the images a Present's copies made and answers the pixels they
     /// replace. The pixmap may have a new key since. `areas` are the Present's,
-    /// in the window: there its own pixels stay, elsewhere what others drew
-    /// meanwhile does.
+    /// in the window: there its own pixels stay, elsewhere, and where `covers`
+    /// hide the window, what others drew meanwhile does.
     pub fn swap_present_images(
         &mut self,
         pixmap: XResourceId,
@@ -214,6 +235,7 @@ impl XSoftwareBufferStore {
         mut made: Self,
         update: &mut AuthorityCpuBufferUpdate,
         areas: &[Rect],
+        covers: &[Rect],
     ) -> Vec<Arc<Vec<u8>>> {
         let mut spent = Vec::new();
         if let Some((key, mut image)) = made.buffers.pop_first() {
@@ -227,7 +249,12 @@ impl XSoftwareBufferStore {
         if let Some(mut image) = made.presentations.remove(&window) {
             if let Some(current) = self.presentations.get(&window) {
                 let changes = changes.map_or_else(Vec::new, |changes| changes.areas());
-                carry_over(current, &changes, &mut image, update, areas);
+                let theirs = Selection {
+                    areas: &changes,
+                    except: areas,
+                    unless: covers,
+                };
+                carry_over(current, theirs, &mut image, update);
             }
             spent.extend(
                 self.presentations
@@ -251,18 +278,17 @@ impl XSoftwareBufferStore {
 /// before `changes`.
 fn carry_over(
     current: &AuthorityCpuBufferSnapshot,
-    changes: &[Rect],
+    changes: Selection<'_>,
     image: &mut AuthorityCpuBufferSnapshot,
     update: &mut AuthorityCpuBufferUpdate,
-    areas: &[Rect],
 ) {
     // Shared with the image, which would be copied to be changed.
-    if !changes.is_empty()
+    if !changes.areas.is_empty()
         && let AuthorityCpuBufferUpdate::Replace(update) = update
     {
         update.bytes = Arc::default();
     }
-    let _ = copy_areas_outside(current, image, changes, areas, (0, 0));
+    let _ = copy_selection(current, image, changes, (0, 0));
     image.generation = current.generation.saturating_add(1);
     match update {
         AuthorityCpuBufferUpdate::Replace(update) => *update = image.clone(),
@@ -273,6 +299,7 @@ fn carry_over(
             for patch in &mut update.patches {
                 let origin = (-patch.rect.x, -patch.rect.y);
                 let changes = changes
+                    .areas
                     .iter()
                     .map(|change| Rect {
                         x: change.x - patch.rect.x,

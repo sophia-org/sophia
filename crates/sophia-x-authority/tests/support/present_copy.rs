@@ -52,6 +52,20 @@ impl World {
         assert_eq!(response.outcome, crate::XAuthorityResponseOutcome::Accepted);
     }
 
+    /// Puts `window` in `parent` at `y` and maps it.
+    fn child(&mut self, window: crate::XResourceId, parent: crate::XResourceId, y: i16) {
+        self.runtime.set_window_parent(NS, window, parent).unwrap();
+        let place = XWindowGeometryUpdate { x: None, y: Some(y), width: None, height: None, generation: 2 };
+        self.runtime.configure_window_geometry(NS, window, place).unwrap();
+        let transaction = self.ticket();
+        self.runtime.apply(crate::XAuthorityRequestPacket {
+            transaction,
+            namespace: NS,
+            kind: crate::XAuthorityRequestKind::MapWindow { window, generation: 3 },
+        });
+        self.receive();
+    }
+
     fn share(&mut self, segment: crate::XResourceId, pixmap: crate::XResourceId, fill: u8) {
         self.runtime.create_shm_descriptor_segment(NS, segment, BYTES as u32, false, 1).unwrap();
         self.runtime.create_shm_pixmap(NS, pixmap, SIZE, 24, 1, segment, 0).unwrap();
@@ -268,7 +282,7 @@ fn a_window_moved_in_its_toplevel_or_out_of_it_meanwhile_is_copied_again() {
         let mut world = World::new(1);
         world.window(parent, 2);
         world.window(another, 3);
-        world.runtime.set_window_parent(NS, WINDOW, parent).unwrap();
+        world.child(WINDOW, parent, 0);
         let id = world.ready(None);
         world.start(id);
         if moved {
@@ -289,9 +303,8 @@ fn a_neighbour_that_draws_during_every_copy_costs_no_frame() {
     let [parent, beside] = [0x500010, 0x500011].map(|window| crate::XResourceId::new(window, 1));
     world.window(parent, 2);
     world.window(beside, 3);
-    for child in [WINDOW, beside] {
-        world.runtime.set_window_parent(NS, child, parent).unwrap();
-    }
+    world.child(WINDOW, parent, 0);
+    world.child(beside, parent, 1000);
     // The toplevel has an image from here on.
     put(&mut world, beside, part(0, 0, 8, 8));
     for _ in 0..6 {
@@ -386,8 +399,12 @@ fn resize(world: &mut World) {
 }
 
 fn put(world: &mut World, drawable: crate::XResourceId, place: Rect) {
+    paint(world, drawable, place, 9);
+}
+
+fn paint(world: &mut World, drawable: crate::XResourceId, place: Rect, fill: u8) {
     let ticket = world.ticket();
-    let bytes = vec![9; place.width as usize * place.height as usize * 4];
+    let bytes = vec![fill; place.width as usize * place.height as usize * 4];
     let response = world.runtime.apply_put_image(ticket, NS, drawable, Region::single(place), Some(&bytes), None);
     assert_eq!(response.outcome, crate::XAuthorityResponseOutcome::Accepted);
     world.receive();
@@ -841,7 +858,7 @@ fn the_worker_keeps_what_the_present_leaves_and_lets_go_of_the_rest() {
     ] {
         let mut images = world.runtime.software_buffers.images_for_present(PIXMAP, WINDOW);
         assert_eq!(Arc::strong_count(&before.bytes), 3);
-        images.part_from_window(WINDOW, &areas).unwrap();
+        images.part_from_window(WINDOW, &areas, &[]).unwrap();
         assert_eq!(Arc::strong_count(&before.bytes), 2, "still shared");
         let kept = images.presentation_snapshot(WINDOW).unwrap();
         for (at, (kept, old)) in kept.bytes.chunks_exact(4).zip(before.bytes.chunks_exact(4)).enumerate() {
@@ -904,4 +921,91 @@ fn small_draws_all_over_the_window_cost_no_frame() {
     put(&mut world, WINDOW, WHOLE);
     let carried = world.runtime.software_buffers.changed_meanwhile();
     assert_eq!(carried, 1100 * (1920 * 4 + 32));
+}
+
+/// A window over the presented one while the copy is made, before it, or gone
+/// again: what is hidden keeps its pixels, and a change of it costs a try.
+#[test]
+fn what_hides_the_window_is_part_of_the_copy() {
+    let [top, over] = [0x500030, 0x500031].map(|window| crate::XResourceId::new(window, 1));
+    for (covered_before, changed) in [(true, false), (false, true), (true, true)] {
+        let mut worlds = [(); 2].map(|()| {
+            let mut world = World::new(1);
+            world.window(top, 2);
+            world.window(over, 3);
+            world.child(WINDOW, top, 0);
+            put(&mut world, top, WHOLE);
+            if covered_before {
+                world.child(over, top, 700);
+                put(&mut world, over, part(0, 0, 1920, 400));
+            }
+            world.write(SEGMENT, 2);
+            world
+        });
+        let change = |world: &mut World| {
+            // Drawn in meanwhile, over the video and beside it.
+            if covered_before {
+                paint(world, over, part(100, 5, 300, 9), 7);
+            }
+            put(world, top, part(0, 0, 3, 3));
+            if changed && covered_before {
+                world.runtime.unmap_window(NS, over).unwrap();
+                world.receive();
+            } else if changed {
+                world.child(over, top, 700);
+            }
+        };
+        let [aside, locked] = &mut worlds;
+        let id = aside.ready(None);
+        aside.start(id);
+        change(aside);
+        let mut step = aside.next_answer(id);
+        assert_eq!(aside.tries(), changed.then_some(2), "covered {covered_before}, changed {changed}");
+        if changed {
+            step = aside.next_answer(id);
+        }
+        let XPresentCopyStep::Execute(images @ Some(_)) = step else { panic!("{step:?}") };
+        aside.execute(id, images);
+        let id = locked.ready(None);
+        change(locked);
+        locked.execute(id, None);
+        let shown = |world: &World| world.runtime.software_buffers.presentation_snapshot(top).unwrap().bytes.clone();
+        assert!(shown(aside) == shown(locked), "covered {covered_before}, changed {changed}");
+        assert!(*shown(aside) == aside.seen, "what a receiver shows");
+        let hidden = (700 * 1920 + 50) * 4;
+        assert_eq!(aside.seen[hidden] == 2, covered_before == changed, "the covered part");
+    }
+}
+
+/// It needs no worker, and takes no turn.
+#[test]
+fn a_large_present_nobody_can_see_is_not_copied() {
+    let mut world = World::new(1);
+    let top = crate::XResourceId::new(0x500030, 1);
+    world.window(top, 2);
+    world.runtime.set_window_parent(NS, WINDOW, top).unwrap();
+    let id = world.ready(None);
+    assert!(matches!(world.step(id), XPresentCopyStep::Execute(None)));
+    assert!(world.execute(id, None).is_empty());
+}
+
+/// Only what is inside the shape of a window above hides the one below.
+#[test]
+fn a_shaped_window_above_hides_no_more_than_its_shape() {
+    let mut world = World::new(5);
+    let [top, over] = [0x500030, 0x500031].map(|window| crate::XResourceId::new(window, 1));
+    world.window(top, 2);
+    world.window(over, 3);
+    world.child(WINDOW, top, 0);
+    world.child(over, top, 100);
+    let _ = shape(&mut world, over, vec![part(50, 20, 300, 30)]);
+    put(&mut world, top, WHOLE);
+    let before = world.seen.clone();
+    let id = world.ready(None);
+    world.execute(id, None);
+    for (at, (now, before)) in world.seen.chunks_exact(4).zip(before.chunks_exact(4)).enumerate() {
+        let (x, y) = (at as i32 % 1920, at as i32 / 1920);
+        let hidden = (50..350).contains(&x) && (120..150).contains(&y);
+        assert_eq!(now[0], if hidden { before[0] } else { 5 }, "{x},{y}");
+    }
 }

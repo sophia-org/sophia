@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use sophia_protocol::{Rect, Size};
 
-use super::areas::{copy_areas, mask_to_shape};
+use super::areas::{Selection, copy_areas, copy_selection, mask_to_shape};
 use super::present_images::XPresentationChanges;
 use super::raster_ops::copy_buffer_region;
 use super::{
@@ -122,10 +122,15 @@ impl XSoftwareBufferStore {
                     .map_or(Some(placed), |clip| intersect_rects(placed, clip))
             })
             .collect::<Vec<_>>();
-        let presentation_damage = copy_areas(
+        let shown = Selection {
+            areas: &areas,
+            except: &stacking.covers,
+            unless: &[],
+        };
+        let presentation_damage = copy_selection(
             source,
             presentation_buffer,
-            &areas,
+            shown,
             (source_offset_x, source_offset_y),
         )?;
         for layer in &stacking.above {
@@ -348,6 +353,10 @@ pub struct XPresentStacking {
     pub source_clip: Option<Rect>,
     /// The viewable windows over the source, bottom to top.
     pub above: Vec<XPresentLayer>,
+    /// Where the source is hidden and the frame keeps what it has. A Present
+    /// uses these and not `above`: a window's own buffer can be older than
+    /// what it presented.
+    pub covers: Vec<Rect>,
     /// Where the previous frame's pixels go in this one, after a resize.
     pub previous_offset: (i32, i32),
 }
