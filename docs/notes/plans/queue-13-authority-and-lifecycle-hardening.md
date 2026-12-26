@@ -900,6 +900,12 @@ on each; a deadline made one tick longer fails the test. Bundle and logs:
 Open until the single SDK pin move brings it to Sophia. Until then a full
 check can still fail on it, and is then run again, not counted as passed.
 
+**2026-12-26, once more.** It failed in one of five runs of the Rust SDK
+check at `d91b2e83d` on bean-void, now with `ConnectionReset` where the peer
+reads its next request (line 206). By reading it is the same cause: the
+session closed at its deadline with the peer's refusal unread. `7e314fe1e`
+covers that too, because its clock waits until the refusal has been read.
+
 ## t434
 
 Found on 2026-12-26 during t425 and proved by a test the same day. An X
@@ -1747,3 +1753,56 @@ presents that way.
 
 Done when those tests pass for DMA-BUF with the same pixels as the shared
 memory path, and a run with a real GPU shows it.
+
+## t462
+
+Found on 2026-12-26 while measuring part three of t437. Two ordinary
+requests copy whole images while they hold the runtime lock, and every
+other client waits. The goal is that of t437: another client waits less
+than 16.7 ms. It is NOT met.
+
+Measured with timers on bean-void, a WSL2 guest, release build, one run,
+toplevel 4096x4096. The thread worked for nearly all of that time, and no
+hold had a major fault:
+
+| Request | Child 4096x3000 | Child 4096x560 | Minor faults, large child |
+| --- | --- | --- | --- |
+| Mapping the child, which has no background | 49.5 to 72.7 ms | up to 12.8 ms | 24,002 |
+| The first draw in the toplevel after the child's first Present | 34.9 to 48.2 ms | not seen over 10 ms | 12,646 |
+
+The timers name the lock and not the request. Which request it was
+follows from the fault counts and from reading:
+
+- **The map.** `retain_pixels_beneath_window` reads what the parent shows
+  there into new memory and then writes that into the child's new image.
+  That is two copies of 12,000 pages. A child with a background pixel or
+  tile takes another way: its image is painted whole, and
+  `overlay_mapped_children` copies what is seen of it into the toplevel's
+  image. That was not timed.
+- **The draw.** The toplevel's image is only as large as what was
+  presented, here 4096x3160. A draw by the owner needs all of 4096x4096,
+  so `present_window_damage` makes a new image and copies the old one:
+  12,640 pages.
+
+Neither is t437's: it copies for a Present, and part three changes
+neither path. In a new 64 MB window without children the map and the first
+pixels take 0.1 to 0.3 ms.
+
+First steps:
+
+1. Time each request by itself, on master, with and without a background,
+   and confirm the two paths.
+2. For the draw, see whether the image can have the toplevel's full size
+   from the start, so that it never grows. The memory is not touched until
+   something is drawn there.
+3. For the map, see whether one of the two copies can go, and whether the
+   memory can be made before the lock is taken.
+
+Copying in slices, as t437 does, does not fit as it is: a request has to
+be finished before the client's next one, so it would need several holds
+of the lock with a check between them. Without the page faults the copies
+themselves stay under the lock, an estimated 10 to 20 ms for the large
+child, so step 3 alone may not meet the goal.
+
+Evidence: `~/.local/state/t331/t437/part3-holds-4.txt`; the test is
+`flood_into_a_large_toplevel` in `measure_large.rs` beside it.

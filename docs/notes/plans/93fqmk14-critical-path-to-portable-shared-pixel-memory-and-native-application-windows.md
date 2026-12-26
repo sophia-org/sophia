@@ -69,6 +69,11 @@ recorded in the ledger after it, and the commit lands on master only with it.
 No host is qualified by this. What only a test, a measurement or a port can
 settle went to t444, t379, t377, t378, t446 and t461, as each says below.
 
+**Signed on 2026-12-26** by the Mini's Codex, owner of both SDKs, for C and
+for Rust, naming commit `d91b2e83dfb30414e560ff754ec6c9af7d86242d`. The full
+check on that commit ended with status 0: 10772 passed, 0 failed, 290
+ignored. Before it, the Rust SDK check failed in one of five runs (t433).
+
 Stage 1. Decide what is still open in the contract, then write it down as
 one normative document that replaces the allocation rules in
 [the pixel ring contract](../../sophia-owned-ring.md). Decisions, in the
@@ -468,6 +473,73 @@ and PureDarwin, with its control failing; an extension that the host has not
 proved is not advertised, and a test shows it; the admission rule is decided
 for hosts that cannot say who connected; and the Linux full check passes on
 the result.
+
+**Landed with `9992ae751`:** `x11_first_window.c` and `first_window.rs`,
+which runs it from connect to close; MIT-SHM offered only on Linux, where its
+attach path was tested, and refused elsewhere; and file authentication in a
+crate of its own, so the portal needs the runtime only on Linux.
+
+#### Results so far
+
+2026-12-26, X authority and portal in a FreeBSD 15.2 guest, at `9992ae751`:
+
+| Run | Result |
+| --- | --- |
+| Guest run 1 | Failed: the build stopped at `-lxkbcommon` |
+| Guest run 2, the small application | Passed: 3 tests |
+| Guest run 2, portal | 146 passed, 3 ignored |
+| Guest run 2, X authority suite | Failed: 2467 passed, 32 failed, 1 hung. The time limit ended the suite, so some tests never ran |
+| Full check on Linux, run 1 | Failed: 218 failures. The checkout was group-writable, which Session refuses for its configuration |
+| Full check on Linux, run 2 | Passed, after group write was removed. The commit was the same |
+
+So a plain X11 application opened, drew, took a key, resized and closed on
+FreeBSD, with a test in the place of the Engine. Nothing was shown on a
+screen, and the suite does not pass there.
+
+Of the 32 failures, 17 need MIT-SHM, which is not offered there. The other
+15, sorted by reading; no later guest run has confirmed it:
+
+- 13 tests assume Linux. Three need `ipcmk`, four count threads through
+  `/proc`, one looks for headers in one place only, four expect a socket to
+  fill as early as it does on Linux, and one expects `shutdown` to succeed
+  after the peer has closed.
+- 2 expect the credentials of the connecting process. The X authority does
+  not have them on FreeBSD, and the live policy refuses a client without
+  them. This is a gap in the product.
+
+#### Open: a stop may wait forever on FreeBSD (not proved)
+
+`a_peers_copy_of_a_press_is_relative_to_the_window_it_selected_on` hung in
+guest run 2. It ends with an XTEST input that nobody waits for and then stops
+the server. By reading:
+
+- A stop shuts the client's socket down and expects `ConnectionWait` to wake
+  with `POLLHUP`. On Linux it does; a small probe showed that.
+- FreeBSD's kernel source reports only `POLLRDHUP` while the client keeps its
+  end open. `ConnectionWait` notes that, stops asking for it and waits
+  without a deadline. The stop then waits for the worker.
+- A client held by another client's server grab waits in the same place.
+
+No probe has run on FreeBSD, and no stack was kept from the hung test. First
+the probe there: one end shuts down, the other stays open, and `poll` is
+asked. If it confirms this, write the failing test before the fix. Prefer a
+wait that the server's own stop signal wakes to a case for one host.
+
+The tests that assumed Linux were changed on 2026-12-26 (`bb4bb5ec9`): the
+socket ones now fill a socket until it blocks, and seven are skipped on other
+hosts with the reason. None of this has run on FreeBSD yet.
+
+#### Settled: which path frees a blocked worker
+
+`a_service_stop_collects_a_worker_blocked_in_a_wire_write` passed with both
+the service's own shutdown of the client's socket and the worker's interrupt
+made to do nothing. A stop first closes admission, and the input watchdog
+then shuts every client's socket down. That test shows that a stop frees the
+worker, not by which path, and now says so.
+`the_services_own_shutdown_frees_a_worker_blocked_in_a_wire_write` uses a
+drain, which leaves the watchdog out (`7dae14cb9`). On Linux it passes, and with the
+service's shutdown removed it fails: the write ends as `TimedOut`, not as
+`WriteFailed`.
 
 ### Proof app
 
