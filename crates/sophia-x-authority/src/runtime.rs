@@ -137,6 +137,26 @@ struct XPixmapRecord {
     depth: u8,
 }
 
+/// How many DRI3 buffers, and how many fences, clients may have the renderer
+/// hold at once. It ends the session past its own limit, so none is sent.
+pub const X_DRI3_RENDERER_LIMIT: usize = 256;
+
+/// The descriptors handed to the renderer that anything still holds. The
+/// renderer lets go later than the client does, so names do not tell.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct HeldByRenderer(Vec<std::sync::Weak<OwnedFd>>);
+
+impl HeldByRenderer {
+    pub(crate) fn has_room(&mut self) -> bool {
+        self.0.retain(|held| held.strong_count() != 0);
+        self.0.len() < X_DRI3_RENDERER_LIMIT
+    }
+
+    pub(crate) fn gave(&mut self, descriptor: &Arc<OwnedFd>) {
+        self.0.push(Arc::downgrade(descriptor));
+    }
+}
+
 /// One DRI3-imported pixmap: the facts it was imported with, and the plane
 /// descriptors it was imported from.
 ///
@@ -265,6 +285,8 @@ pub struct XAuthorityRuntime {
     present_timing_statistics: XPresentTimingStatistics,
     present_service_demand: Arc<std::sync::atomic::AtomicBool>,
     present_fence_descriptors: BTreeMap<sophia_protocol::FenceHandle, Arc<OwnedFd>>,
+    pub(crate) renderer_buffers: HeldByRenderer,
+    pub(crate) renderer_fences: HeldByRenderer,
     next_render_backing: u64,
     /// Renderer registrations owed a release once their backing was dropped.
     ///
@@ -425,6 +447,8 @@ impl Default for XAuthorityRuntime {
             present_timing_statistics: Default::default(),
             present_service_demand: Default::default(),
             present_fence_descriptors: Default::default(),
+            renderer_buffers: Default::default(),
+            renderer_fences: Default::default(),
             pending_backing_releases: Default::default(),
             provider_pixmap_backings: Default::default(),
             pixmap_publications: Default::default(),

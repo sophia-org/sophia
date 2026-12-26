@@ -1,4 +1,5 @@
-// What one client does must not end the service for the others (t425, t428).
+// What one client does must not end the service for the others
+// (t425, t428, t434, t436).
 
 #[cfg(unix)]
 mod service_enders {
@@ -31,7 +32,11 @@ mod service_enders {
         let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(512).unwrap()).with_present_clock_admission(owner.notifier());
         let clock = broker.present_clock_router();
         let server = std::thread::spawn(move || run_x_server_frontend_routed_until_stopped(config, transactions, broker, commands));
-        let drain = std::thread::spawn(move || observed.iter().for_each(drop));
+        // The renderer's part: it ends the session on a buffer it already has.
+        let drain = std::thread::spawn(move || {
+            let mut buffers = std::collections::BTreeSet::new();
+            observed.iter().flat_map(|batch| batch.dma_buf_registrations).all(|buffer| buffers.insert(buffer.descriptor.handle))
+        });
         // The session's part: a running clock, given to each timed Present.
         let done = Arc::new(AtomicBool::new(false));
         let ended = done.clone();
@@ -67,9 +72,11 @@ mod service_enders {
         let service = server.join().unwrap();
         done.store(true, Ordering::Release);
         let fence_queries = clocks.join().unwrap();
-        drain.join().unwrap();
+        let distinct = drain.join().unwrap();
         let _ = std::fs::remove_file(&path);
-        let outcome = if bystander_served && service.is_ok() {
+        let outcome = if !distinct {
+            Err("the renderer was given one buffer twice".into())
+        } else if bystander_served && service.is_ok() {
             Ok(())
         } else {
             Err(format!("bystander served: {bystander_served}, service: {service:?}"))
@@ -267,5 +274,85 @@ mod service_enders {
             assert_eq!(refusals, [None, None], "{name}");
             assert_eq!(outcome, Ok(()), "{name}");
         }
+    }
+
+    const BAD_ALLOC: u8 = 11;
+
+    fn pixmap_from(pixmap: u32, window: u32) -> Vec<u8> {
+        dri3_pixmap_from_buffer_request(ORDER, pixmap, window, 32 * 32 * 4, 32, 32, 32 * 4, 24, 32)
+    }
+
+    /// Runs `body` in a process of its own that may have few files open.
+    fn with_few_descriptors(name: &str, body: impl FnOnce()) {
+        const CHILD: &str = "SOPHIA_FEW_DESCRIPTORS";
+        if std::env::var_os(CHILD).is_some() {
+            let maximum = rustix::process::getrlimit(rustix::process::Resource::Nofile).maximum;
+            let limit = rustix::process::Rlimit { current: Some(256), maximum };
+            rustix::process::setrlimit(rustix::process::Resource::Nofile, limit).unwrap();
+            return body();
+        }
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("service_enders::{name}"), "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&child.stderr));
+    }
+
+    /// Sends `request` with a new name each time until one is refused, then
+    /// checks that its client and a newcomer are still served.
+    fn until_refused(path: &Path, descriptor: &OwnedFd, request: impl Fn(u32, u32) -> Vec<u8>) -> (u32, Option<(u8, u8, u8)>) {
+        let (mut client, base) = connected(path, ORDER);
+        let window = base + 1;
+        client.write_all(&create_window_request(ORDER, window, 0, 0, 32, 32)).unwrap();
+        let refused = (0..400).find_map(|kept| {
+            send_with(&client, &request(base + 2 + kept, window), descriptor);
+            refusal(&mut client).map(|refusal| (kept, refusal))
+        });
+        assert!(served(ORDER, &mut client));
+        assert!(served(ORDER, &mut connected(path, ORDER).0));
+        refused.map_or((400, None), |(kept, refusal)| (kept, Some(refusal)))
+    }
+
+    /// Every descriptor a client has the service keep counts, whatever for.
+    #[test]
+    fn a_client_cannot_use_up_the_descriptors() {
+        with_few_descriptors("a_client_cannot_use_up_the_descriptors", || {
+            let fence = sophia_xshmfence::allocate().unwrap();
+            let buffer = OwnedFd::from(std::fs::File::open("/dev/null").unwrap());
+            let file = memory_file(MemfdFlags::ALLOW_SEALING, IMAGE);
+            let outcomes = [
+                ("fences", X_DRI3_MAJOR_OPCODE, X_DRI3_FENCE_FROM_FD_MINOR_OPCODE, beside_a_bystander("many-fences", |path| {
+                    until_refused(path, &fence, |name, window| dri3_fence_from_fd_request(ORDER, window, name, false))
+                })),
+                ("pixmaps", X_DRI3_MAJOR_OPCODE, X_DRI3_PIXMAP_FROM_BUFFER_MINOR_OPCODE, beside_a_bystander("many-pixmaps", |path| {
+                    until_refused(path, &buffer, pixmap_from)
+                })),
+                ("segments", X_MIT_SHM_MAJOR_OPCODE, X_MIT_SHM_ATTACH_FD_MINOR_OPCODE, beside_a_bystander("many-segments", |path| {
+                    until_refused(path, &file, |name, _| mit_shm_attach_fd_request(ORDER, name, false))
+                })),
+            ];
+            for (what, major, minor, ((kept, refusal), _, outcome)) in outcomes {
+                assert!(kept > 100, "{what}: only {kept} kept");
+                assert_eq!(refusal, Some((BAD_ALLOC, major, minor)), "{what}");
+                assert_eq!(outcome, Ok(()), "{what}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_pixmap_name_already_in_use_is_refused_and_registers_nothing() {
+        let buffer = OwnedFd::from(std::fs::File::open("/dev/null").unwrap());
+        let (refusals, _, outcome) = beside_a_bystander("pixmap-twice", |path| {
+            let (mut client, base) = connected(path, ORDER);
+            client.write_all(&create_window_request(ORDER, base + 1, 0, 0, 32, 32)).unwrap();
+            [(); 2].map(|()| {
+                send_with(&client, &pixmap_from(base + 2, base + 1), &buffer);
+                refusal(&mut client)
+            })
+        });
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(refusals.map(|refusal| refusal.is_some()), [false, true]);
     }
 }

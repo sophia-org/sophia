@@ -390,6 +390,11 @@ impl XPresentSessionObserver {
     }
 }
 
+const _: () = assert!(
+    sophia_x_authority::X_DRI3_RENDERER_LIMIT
+        <= sophia_renderer_live::LIVE_PRESENTATION_REGISTRY_CAPACITY
+);
+
 fn production_authority_batch(
     batch: &AuthorityObservedTransactionBatch,
     released_admission_groups: &[LiveAdmissionAuthorityGroup],

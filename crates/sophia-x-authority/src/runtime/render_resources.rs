@@ -337,6 +337,9 @@ impl XAuthorityRuntime {
         if plane_fds.len() != usize::from(record.descriptor.plane_count) {
             return Err(XAuthorityRuntimeError::InvalidResource);
         }
+        if let Some(fd) = plane_fds.first() {
+            self.renderer_buffers.gave(fd);
+        }
         record.plane_fds = plane_fds;
         Ok(())
     }

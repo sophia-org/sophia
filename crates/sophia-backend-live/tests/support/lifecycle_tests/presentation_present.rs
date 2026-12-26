@@ -392,7 +392,9 @@ impl PresentScene {
             .resources_mut()
             .register_source(
                 present_descriptor(handle),
-                vec![std::fs::File::open("/dev/null").unwrap().into()],
+                vec![std::os::fd::OwnedFd::from(
+                    std::fs::File::open("/dev/null").unwrap(),
+                )],
             )
             .unwrap();
         let group = present_group(transaction, self.application, handle);

@@ -36,7 +36,7 @@ const SIZE: u32 = 300;
 
 struct ImportedFrame {
     descriptor: DmaBufDescriptor,
-    fds: Vec<OwnedFd>,
+    fds: Vec<Arc<OwnedFd>>,
 }
 
 struct PrivateFrontend {

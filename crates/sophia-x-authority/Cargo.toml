@@ -14,7 +14,7 @@ test-clipboard-incr = []
 sophia-9p = { path = "../sophia-9p" }
 sophia-wake = { path = "../sophia-wake" }
 miniz_oxide.workspace = true
-rustix = { version = "1.1", default-features = false, features = ["event", "fs", "net", "std", "time"] }
+rustix = { version = "1.1", default-features = false, features = ["event", "fs", "net", "process", "std", "time"] }
 sophia-input-authority = { path = "../sophia-input-authority" }
 sophia-portal = { path = "../sophia-portal" }
 sophia-protocol = { path = "../sophia-protocol" }

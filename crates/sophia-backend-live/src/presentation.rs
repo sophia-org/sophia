@@ -210,7 +210,7 @@ impl LivePresentationResourceSession {
     pub fn register_source(
         &mut self,
         descriptor: DmaBufDescriptor,
-        plane_fds: Vec<OwnedFd>,
+        plane_fds: Vec<impl Into<std::sync::Arc<OwnedFd>>>,
     ) -> Result<(), LiveBufferRegistryError> {
         self.registry.register_source(descriptor, plane_fds)
     }
@@ -219,7 +219,7 @@ impl LivePresentationResourceSession {
         &mut self,
         handle: FenceHandle,
         initially_triggered: bool,
-        fd: OwnedFd,
+        fd: impl Into<std::sync::Arc<OwnedFd>>,
     ) -> Result<(), LiveBufferRegistryError> {
         self.registry
             .register_fence(handle, initially_triggered, fd)

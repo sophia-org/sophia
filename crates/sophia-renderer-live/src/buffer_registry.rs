@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::os::fd::OwnedFd;
+use std::sync::Arc;
 
 use sophia_protocol::{
     BufferHandle, BufferSource, DmaBufDescriptor, DmaBufDescriptorError, FenceHandle, SurfaceId,
@@ -59,14 +60,14 @@ pub struct LiveBufferRegistry {
 #[derive(Debug)]
 struct LiveDmaBufSourceRegistration {
     descriptor: DmaBufDescriptor,
-    plane_fds: Vec<OwnedFd>,
+    plane_fds: Vec<Arc<OwnedFd>>,
     references: usize,
     release_pending: bool,
 }
 
 #[derive(Debug)]
 struct LiveFenceSourceRegistration {
-    fd: OwnedFd,
+    fd: Arc<OwnedFd>,
     references: usize,
     release_pending: bool,
 }
@@ -76,9 +77,9 @@ struct LivePresentRegistration {
     source: Option<BufferHandle>,
     acquire_fence: Option<FenceHandle>,
     idle_fence: Option<FenceHandle>,
-    plane_fds: Vec<OwnedFd>,
-    acquire_fence_fd: Option<OwnedFd>,
-    idle_fence_fd: Option<OwnedFd>,
+    plane_fds: Vec<Arc<OwnedFd>>,
+    acquire_fence_fd: Option<Arc<OwnedFd>>,
+    idle_fence_fd: Option<Arc<OwnedFd>>,
     state: LiveBufferState,
 }
 
@@ -86,6 +87,8 @@ struct LivePresentRegistration {
 pub struct LivePresentationRegistryLimits {
     pub sources: usize,
     pub fences: usize,
+    /// Past this many, the ones that can be let go are. None is refused: each
+    /// client's are bounded where it asks for them.
     pub presentations: usize,
 }
 
@@ -374,10 +377,12 @@ impl LiveDmaBufPresentationRegistry {
         }
     }
 
+    /// Holds the caller's descriptors, not copies: whoever shares them can
+    /// tell when this has let go.
     pub fn register_source(
         &mut self,
         descriptor: DmaBufDescriptor,
-        plane_fds: Vec<OwnedFd>,
+        plane_fds: Vec<impl Into<Arc<OwnedFd>>>,
     ) -> Result<(), LiveBufferRegistryError> {
         descriptor
             .validate()
@@ -395,7 +400,7 @@ impl LiveDmaBufPresentationRegistry {
             descriptor.handle,
             LiveDmaBufSourceRegistration {
                 descriptor,
-                plane_fds,
+                plane_fds: plane_fds.into_iter().map(Into::into).collect(),
                 references: 0,
                 release_pending: false,
             },
@@ -408,7 +413,7 @@ impl LiveDmaBufPresentationRegistry {
         &mut self,
         fence: FenceHandle,
         _initially_triggered: bool,
-        fd: OwnedFd,
+        fd: impl Into<Arc<OwnedFd>>,
     ) -> Result<(), LiveBufferRegistryError> {
         if self.fences.contains_key(&fence) {
             return Err(LiveBufferRegistryError::DuplicateFence);
@@ -419,7 +424,7 @@ impl LiveDmaBufPresentationRegistry {
         self.fences.insert(
             fence,
             LiveFenceSourceRegistration {
-                fd,
+                fd: fd.into(),
                 references: 0,
                 release_pending: false,
             },
@@ -462,9 +467,6 @@ impl LiveDmaBufPresentationRegistry {
         if self.presentations.contains_key(&transaction) {
             return Err(LiveBufferRegistryError::DuplicatePresentation);
         }
-        if self.presentations.len() >= self.limits.presentations {
-            return Err(LiveBufferRegistryError::CapacityExceeded);
-        }
         let plane_fds = handle.map_or(Ok(Vec::new()), |handle| {
             let source = self
                 .sources
@@ -473,12 +475,7 @@ impl LiveDmaBufPresentationRegistry {
             if source.release_pending {
                 return Err(LiveBufferRegistryError::SourceReleasePending);
             }
-            source
-                .plane_fds
-                .iter()
-                .map(OwnedFd::try_clone)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| LiveBufferRegistryError::FdCloneFailed)
+            Ok(source.plane_fds.clone())
         })?;
         let acquire_fence_fd = acquire_fence
             .map(|fence| {
@@ -489,14 +486,9 @@ impl LiveDmaBufPresentationRegistry {
                 if fence.release_pending {
                     return Err(LiveBufferRegistryError::FenceReleasePending);
                 }
-                fence
-                    .fd
-                    .try_clone()
-                    .map(Some)
-                    .map_err(|_| LiveBufferRegistryError::FdCloneFailed)
+                Ok(Arc::clone(&fence.fd))
             })
-            .transpose()?
-            .flatten();
+            .transpose()?;
         let idle_fence_fd = idle_fence
             .map(|fence| {
                 let fence = self
@@ -506,10 +498,7 @@ impl LiveDmaBufPresentationRegistry {
                 if fence.release_pending {
                     return Err(LiveBufferRegistryError::FenceReleasePending);
                 }
-                fence
-                    .fd
-                    .try_clone()
-                    .map_err(|_| LiveBufferRegistryError::FdCloneFailed)
+                Ok(Arc::clone(&fence.fd))
             })
             .transpose()?;
         let acquire_ready = acquire_fence_fd

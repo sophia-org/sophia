@@ -314,6 +314,7 @@ impl XAuthorityRuntime {
         {
             return Err(XAuthorityRuntimeError::InvalidResource);
         }
+        self.renderer_fences.gave(&fd);
         self.present_fence_descriptors.insert(handle, fd);
         Ok(())
     }

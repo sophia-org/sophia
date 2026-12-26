@@ -36,7 +36,7 @@ fn dri3_modifier_is_opaque(modifier: u64) -> bool {
 /// bounds it without mapping the buffer or moving the shared file position,
 /// and an unreadable length refuses normally.
 #[cfg(unix)]
-fn dri3_plane_offset_outside_descriptor(fds: &[OwnedFd], offsets: &[u32]) -> Option<u32> {
+fn dri3_plane_offset_outside_descriptor(fds: &[Arc<OwnedFd>], offsets: &[u32]) -> Option<u32> {
     fds.iter().zip(offsets).find_map(|(fd, offset)| {
         let within = rustix::fs::fstat(fd)
             .ok()
