@@ -2,11 +2,26 @@
 set -euo pipefail
 mode=${1:-check}
 case "$mode" in
-  session|session-guest|session-frames|session-frames-guest|session-replay)
-    cargo build --offline --locked --release -p sophia-session --no-default-features \
-        --features darwin-headless --bin sophia-darwin-session
-    binary="$CARGO_TARGET_DIR/release/sophia-darwin-session"
+  session|session-guest|session-frames|session-frames-guest|session-replay|session-ring|session-ring-guest|session-ring-check)
+    if [[ $mode == session-ring* ]]; then
+        if [[ ! -f vendor/rust-desktop-sdk/source/crates/sophia-shared-memory/Cargo.toml ]]; then
+            echo 'session-ring needs a disposable SDK import with Mach ring registration' >&2
+            exit 1
+        fi
+        cargo build --offline --locked --release --manifest-path tools/darwin/session-ring/Cargo.toml
+        binary="$CARGO_TARGET_DIR/release/sophia-darwin-ring"
+    else
+        cargo build --offline --locked --release -p sophia-session --no-default-features \
+            --features darwin-headless --bin sophia-darwin-session
+        binary="$CARGO_TARGET_DIR/release/sophia-darwin-session"
+    fi
     shasum -a 256 "$binary" >&2
+    if [[ $mode == session-ring-guest ]]; then
+        exec python3 tools/darwin/puredarwin.py "$binary" --ring
+    fi
+    if [[ $mode == session-ring ]]; then
+        exec "$binary" --frames "${@:2}"
+    fi
     if [[ $mode == session-frames-guest ]]; then
         exec python3 tools/darwin/puredarwin.py "$binary" --frames
     fi
@@ -17,7 +32,7 @@ case "$mode" in
         "$binary" --frames-bgra | "$ui" --snapshots
         exit 0
     fi
-    if [[ $mode == session-frames ]]; then
+    if [[ $mode == session-frames || $mode == session-ring-check ]]; then
         adapter="$CARGO_TARGET_DIR/release/FrameCheck"
         xcrun --sdk macosx swiftc -parse-as-library -warnings-as-errors \
             tools/darwin/Frame.swift tools/darwin/FrameCheck.swift -o "$adapter"
@@ -46,7 +61,7 @@ case "$mode" in
     fi
     ;;
   window|guest|bench) ;;
-  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-replay | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
+  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-replay | session-ring [--iterations N] | session-ring-check | session-ring-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
 esac
 cargo build --locked --release -p sophia-renderer-live --example portable_scene
 scene="$CARGO_TARGET_DIR/release/examples/portable_scene"

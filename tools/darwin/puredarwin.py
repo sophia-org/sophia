@@ -275,9 +275,10 @@ if __name__ == "__main__":
     binary = None if sys.argv[1] == "--probe" else Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        if sys.argv[2:] == ["--frames"]:
+        if sys.argv[2:] in (["--frames"], ["--ring"]):
+            case, expected = ("ring", 16) if sys.argv[2:] == ["--ring"] else ("frames", 2)
             frames = json.loads(subprocess.check_output([binary, "--frames"], timeout=10))
-            if (frames["case"] != "frames" or frames["accepted"] != 2 or frames["discarded"] != 3
+            if (frames["case"] != case or frames["accepted"] != expected or frames["discarded"] != 3
                     or frames["bytes_per_frame"] != FRAME or len(set(frames["sha256"])) != 2
                     or not all(frames[key] for key in ("reset_denied", "revoked", "reaped", "stale_denied"))):
                 raise ValueError("incomplete native frame proof")
