@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use crate::{AuthorityClientId, XClientEvent, XDispatchResult, XResourceId};
 
-fn token(resource: XResourceId) -> u64 {
+pub(crate) fn token(resource: XResourceId) -> u64 {
     static TOKENS: OnceLock<RandomState> = OnceLock::new();
     TOKENS.get_or_init(RandomState::new).hash_one(resource)
 }

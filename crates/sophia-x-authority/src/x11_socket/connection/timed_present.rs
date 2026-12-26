@@ -18,6 +18,7 @@ fn service_timed_presents(
         // it so a newly bound request cannot see a pre-lock, stale observation.
         let now_usec = clock();
         runtime.record_present_service_lock(false);
+        runtime.forget_cancelled_present_copies();
         runtime.advance_prepared_present_fake_clocks(now_usec).map_err(X11SetupSocketError::new)?;
         routing.observe_completion_clock(crate::AuthorityPresentClockSource::Fake,
             Some(crate::AuthorityPresentClockSample::background(now_usec)), Some(&mut runtime))
@@ -129,6 +130,8 @@ fn execute_timed_present(
     let Some((client, namespace, window)) = runtime.prepared_present_origin(preparation) else {
         return Ok(false);
     };
+    // A window whose next Present waits for the worker takes no later one.
+    if runtime.present_waits_behind_a_copy(preparation, window) { return Ok(false); }
     let clients = routing.clients.lock()
         .map_err(|_| X11SetupSocketError::new("timed Present client registry poisoned"))?;
     let mut pending = routing.pending_presentations.entries.lock()
@@ -148,7 +151,10 @@ fn execute_timed_present(
     }
     let fences = runtime.prepared_present_fences(preparation)
         .expect("preparation is held under runtime lock");
-    if !fence_ready(&mut runtime, fences.wait)? { return Ok(false); }
+    if !runtime.present_copy_started(preparation) && !fence_ready(&mut runtime, fences.wait)? {
+        runtime.present_copy_has_to_wait_for_a_fence(preparation);
+        return Ok(false);
+    }
     let root = runtime.window_presentation_root_and_offset(namespace, window).ok();
     let route = root.map(|(_, surface, _, _)| routing.surface_route_observation(surface))
         .transpose().map_err(|_| X11SetupSocketError::new("timed Present surface registry poisoned"))?
@@ -157,13 +163,21 @@ fn execute_timed_present(
         runtime.skip_unrouted_prepared_present(preparation).map_err(X11SetupSocketError::new)?;
         return Ok(true);
     }
+    let images = match runtime.advance_present_copy(preparation, &routing.service_wake) {
+        crate::runtime::XPresentCopyStep::Execute(images) => images,
+        crate::runtime::XPresentCopyStep::Wait => return Ok(false),
+        crate::runtime::XPresentCopyStep::GiveUp => {
+            runtime.skip_unrouted_prepared_present(preparation).map_err(X11SetupSocketError::new)?;
+            return Ok(true);
+        }
+    };
     // Reserve the fresh ticket in caller-owned egress before execution. Even
     // a rejected response must advance it; the guard keeps it on every exit.
     let transaction = state.allocate_transaction()?;
     generated.insert(XGeneratedEgressKind::Present,
         XAuthorityBoundedEgressEnvelope::new(transaction, None));
     runtime.begin_dispatch();
-    let execution = runtime.execute_prepared_standard_pixmap(preparation, transaction)
+    let execution = runtime.execute_prepared_with_images(preparation, transaction, images)
         .map_err(|_| X11SetupSocketError::new("timed Present execution ticket invalid"))?
         .expect("preparation cannot disappear while runtime is locked");
     let accepted = execution.response.outcome == crate::XAuthorityResponseOutcome::Accepted;

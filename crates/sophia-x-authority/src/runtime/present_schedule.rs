@@ -47,6 +47,10 @@ pub struct XPresentTimingStatistics {
     pub admission_fake_retries: u64,
     pub admission_settled: u64,
     pub idle_signal_failures: u64,
+    /// Large Presents copied again because what they show changed meanwhile,
+    /// and those that ended as a Skip.
+    pub copies_out_of_date: u64,
+    pub copies_given_up: u64,
     pub scrap_sample_fallbacks: u64,
     pub wire_prepared: u64,
     pub wire_published: u64,
@@ -291,7 +295,8 @@ impl XAuthorityRuntime {
     pub(crate) fn prepared_present_service_deadline_usec(&self, now_usec: u64, execution_available: bool) -> Option<u64> {
         let clock = self.prepared_present_schedules.values()
             .filter_map(|s| s.queue.future_background_deadline()).min();
-        let fence = execution_available.then(|| self.ready_prepared_presents()).into_iter().flatten().filter_map(|id| {
+        let ready = if execution_available { self.ready_prepared_presents() } else { Vec::new() };
+        let fence = ready.into_iter().filter(|id| self.prepared_presents.get(id).is_none_or(|prepared| !self.window_waits_for_present_copy(prepared.request.window))).filter_map(|id| {
             let p = self.prepared_presents.get(&id)?;
             Some(if p.fences.wait.is_some() { p.fence_retry.next_usec.max(now_usec) } else { now_usec })
         }).min();

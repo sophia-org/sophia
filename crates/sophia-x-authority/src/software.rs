@@ -10,6 +10,7 @@ mod copy_plane;
 pub(crate) mod fill_pattern;
 pub(crate) mod geometry;
 mod pixmap_exports;
+mod present_images;
 mod presentation;
 mod raster_ops;
 mod raster_replay;
@@ -20,8 +21,9 @@ mod render_traps;
 mod update;
 mod window_background;
 use pixmap_exports::XPixmapExportDamage;
-pub(crate) use presentation::intersect_rects;
+pub(crate) use present_images::update_pixels;
 pub use presentation::{XPresentLayer, XPresentStacking};
+pub(crate) use presentation::{intersect_rects, translate_rect};
 
 use raster_ops::{
     XClipMask, copy_xrgb8888, draw_glyph, fill_rect, fill_rect_masked, put_image_pixels, set_pixel,
@@ -65,6 +67,8 @@ pub(crate) struct XSoftwareBufferStore {
     export_damage: BTreeMap<XResourceId, XPixmapExportDamage>,
     /// Each window's background tile, as the pixmap was when it was set.
     window_tiles: BTreeMap<XResourceId, AuthorityCpuBufferSnapshot>,
+    /// Kept while the images of a large Present are made elsewhere.
+    presentation_changes: Option<present_images::XPresentationChanges>,
 }
 
 impl XSoftwareBufferStore {

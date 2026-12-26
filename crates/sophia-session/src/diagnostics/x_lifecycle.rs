@@ -5,6 +5,7 @@ pub(super) fn record(name: &str) -> bool {
         name,
         "sophia_x_window_lifecycle"
             | "sophia_x_present_submission"
+            | "sophia_x_present_copy"
             | "sophia_x_present_delivery"
             | "sophia_x_present_work"
             | "sophia_x_present_timing"
@@ -57,6 +58,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         | "silence_msec"
         | "allowance_msec"
         | "size"
+        | "unreported"
         | "observed_monotonic_usec" => Some(u64::MAX),
         "surface" | "generation" | "serial" => Some(u64::from(u32::MAX)),
         "sequence" | "width" | "height" => Some(u64::from(u16::MAX)),
@@ -95,6 +97,10 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "no_descriptor"
         ),
         ("sophia_x_present_submission", "status") => value == "accepted",
+        ("sophia_x_present_copy", "status") => value == "skipped",
+        ("sophia_x_present_copy", "cause") => {
+            matches!(value, "changed_meanwhile" | "not_copied" | "no_thread")
+        }
         ("sophia_x_present_delivery", "kind") => matches!(value, "complete" | "idle" | "msc"),
         ("sophia_x_present_delivery", "status") => matches!(
             value,

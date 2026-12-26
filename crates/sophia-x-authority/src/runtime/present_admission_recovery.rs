@@ -175,3 +175,7 @@ impl XAuthorityRuntime {
         self.retire_scrapped_prepared_present(request);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/present_copy.rs"]
+mod present_copy_tests;

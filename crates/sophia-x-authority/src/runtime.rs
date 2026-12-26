@@ -38,6 +38,7 @@ include!("runtime/drawing/include_inferiors.rs");
 include!("runtime/drawing/presentation.rs");
 include!("runtime/render_resources.rs");
 include!("runtime/present_pixmap.rs");
+include!("runtime/present_copy.rs");
 include!("runtime/prepared_present.rs");
 include!("runtime/present_schedule.rs");
 include!("runtime/present_service_demand.rs");
@@ -280,6 +281,13 @@ pub struct XAuthorityRuntime {
     render_pictures: BTreeMap<crate::XResourceId, XRenderPictureRecord>,
     retained_pixmap_backings: BTreeMap<crate::XResourceId, XRetainedPixmapBacking>,
     prepared_presents: BTreeMap<TransactionId, XQueuedPresent>,
+    present_copy: Option<XPresentCopyInFlight>,
+    present_copy_turns: XPresentCopyTurns,
+    /// Starts the worker; a field so that tests can have it fail.
+    present_copy_spawn: fn(XPresentCopyWork) -> std::io::Result<()>,
+    /// Pixels to hand back to the worker, while its images are put in place.
+    present_copy_spent: Option<Vec<Arc<Vec<u8>>>>,
+    present_copies_given_up: BTreeMap<u64, (std::time::Instant, u64)>,
     prepared_msc_notifies: BTreeMap<TransactionId, XQueuedMscNotify>,
     prepared_present_schedules: BTreeMap<crate::XResourceId, XPreparedWindowSchedule>,
     present_clock_interests: XPresentClockInterests,
@@ -442,6 +450,11 @@ impl Default for XAuthorityRuntime {
             render_pictures: Default::default(),
             retained_pixmap_backings: Default::default(),
             prepared_presents: Default::default(),
+            present_copy: None,
+            present_copy_turns: Default::default(),
+            present_copy_spawn: spawn_present_copy,
+            present_copy_spent: None,
+            present_copies_given_up: Default::default(),
             prepared_msc_notifies: Default::default(),
             prepared_present_schedules: Default::default(),
             present_clock_interests: Default::default(),
