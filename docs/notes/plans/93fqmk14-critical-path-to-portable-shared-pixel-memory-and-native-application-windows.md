@@ -245,3 +245,28 @@ Concept: [portable interfaces](../concepts/fp9o6pdb-portable-plan-9-interfaces-w
 Evidence outside the tree: `~/.local/state/t331/t379/` (first step,
 inventory, host capabilities, mapped copy probe) and
 `~/.local/state/sophia-mini-crunch/` (the Mini's Darwin runs).
+
+The first three steps (one credentials call for every host, the wake
+pair, named refusing arms: `7afde68a1`, `48de54ff6`, `bb11b8ded`)
+passed 245 tests of their three crates in the FreeBSD 15.2 guest, and
+the Mini's Codex compiled the libraries and ran the refusal tests on
+macOS. They are NOT on master. On 2026-12-26 I pushed them, with the
+t448 baseline tests, past a full check that had ended with status 1:
+my landing script used `set -e`, which has no effect in the shell it
+ran in. A rerun on that master failed as well, in sophia-session's
+grant isolation tests, which is not the known intermittent SDK test
+(t435) of the first run. Master was reverted to the tree of
+`068254813` in `771e8ab82`. Whether the branch causes the isolation
+failure is being measured by repeated runs against the reverted master.
+
+### t451
+
+Asked for by niltempus on 2026-12-26. Hagia at `69ada4c93` with C SDK
+`331c4aa5a` builds for NetBSD and OpenBSD: Hagia and its 30 test
+programs, and the SDK's 81 file tests. Nothing has run on either
+system. A guest of each on Crunch, as the FreeBSD one in
+`~/crunch-bsd.md`, would run the C SDK's `check`, Hagia's policy gate
+from a cross-built package, and the tests of `sophia-linux-peer` and
+`sophia-9p`. Known before the first run: the logging library Hagia
+uses reads a clock number that NetBSD does not have (reported upstream
+by someone else), so the first log line may fail there.
