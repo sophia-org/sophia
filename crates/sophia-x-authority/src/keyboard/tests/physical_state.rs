@@ -132,3 +132,26 @@ fn unavailable_keyboard_cannot_retire_its_native_activation() {
         Ok(Some(activation))
     );
 }
+
+/// The seat's layout is adopted under a held Shift, which is still released by
+/// its own key, and the key that toggles goes on from there.
+#[test]
+fn a_selected_layout_keeps_held_keys_and_shows_in_the_event_state() {
+    const GROUP_2: u16 = 1 << 13;
+    let mut keyboard = XkbKeyboardState::new(&XkbRmlvoConfig {
+        layout: "us,de".into(),
+        options: "grp:toggle".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    keyboard.map_evdev_key(42, true).unwrap();
+    keyboard.select_layout(1);
+    assert_eq!(keyboard.event_state(), 1 | GROUP_2);
+    assert_eq!(keyboard.modifier_mask(), 1);
+    assert_eq!(keyboard.map_evdev_key(42, false), Some((50, 1 | GROUP_2)));
+    assert_eq!(keyboard.event_state(), GROUP_2);
+    // Right Alt toggles back to the first layout.
+    keyboard.map_evdev_key(100, true).unwrap();
+    keyboard.map_evdev_key(100, false).unwrap();
+    assert_eq!(keyboard.event_state(), 0);
+}

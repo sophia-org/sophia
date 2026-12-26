@@ -72,8 +72,8 @@ impl TextKeyboard {
         }
     }
 
-    pub fn group(&self) -> u32 {
-        self.seat.snapshot().group
+    pub fn locked_layout(&self) -> u32 {
+        self.seat.locked_layout()
     }
 
     /// Releases what a departed device alone held.

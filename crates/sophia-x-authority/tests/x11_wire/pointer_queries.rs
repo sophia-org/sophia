@@ -178,6 +178,7 @@ mod pointer_queries {
                     delivery: Some(id),
                     mode: AuthorityRoutedInputMode::Deliver,
                     origin: AuthorityRoutedInputOrigin::Physical,
+                    seat_layout: None,
                 })
                 .unwrap();
             id

@@ -383,6 +383,7 @@ fn a_still_pointer_is_answered_through_the_service_as_its_cursor_and_grab_change
             delivery: None,
             mode: AuthorityRoutedInputMode::PointerCursorContext { generation: 7 },
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(shown(), (7, true, Named("hand2")));

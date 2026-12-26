@@ -264,6 +264,7 @@ impl Files {
                 },
                 kind: transition.kind,
             },
+            seat_layout: None,
         };
         if let Some(output) = self.outputs.get_mut(&window) {
             if self.delivery.cleanup_pending(window) {

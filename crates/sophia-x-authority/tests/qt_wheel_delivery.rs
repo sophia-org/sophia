@@ -220,6 +220,7 @@ fn real_qt_receives_scroll_and_single_click_through_the_frontend_writer() {
                     delivery: Some(AuthorityInputDeliveryId::from_raw(sent as u64 + 1)),
                     mode: AuthorityRoutedInputMode::Deliver,
                     origin: AuthorityRoutedInputOrigin::Physical,
+                    seat_layout: None,
                 })
                 .unwrap();
             sent += 1;

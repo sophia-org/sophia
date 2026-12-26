@@ -172,6 +172,7 @@ fn a_present_that_waits_for_the_worker_holds_up_nobody_else() {
                 delivery: None,
                 mode: AuthorityRoutedInputMode::Deliver,
                 origin: AuthorityRoutedInputOrigin::Physical,
+                seat_layout: None,
             })
             .unwrap();
         assert_eq!(f.broker.route_pending(), Ok(1));

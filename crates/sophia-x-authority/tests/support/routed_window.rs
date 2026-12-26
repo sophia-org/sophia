@@ -90,6 +90,7 @@ impl Trial {
                 mode: AuthorityRoutedInputMode::Deliver,
                 delivery: None,
                 route_lease: None,
+                seat_layout: None,
             },
             deadline,
         )

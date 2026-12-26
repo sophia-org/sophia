@@ -5,6 +5,8 @@
                         report.devices_keyed.push(event.device);
                     }
                     keyboard_coverage.observe_key_at_device(event.device, keycode, pressed);
+                    // Before this key, which the X frontend applies itself.
+                    seat_layout = launcher.as_ref().map(|(_, keyboard)| keyboard.locked_layout());
                     let launcher_text=launcher.as_mut().map(|(capture,keyboard)|keyboard.observe(event.device,keycode,pressed,capture.active()));
 
                     match virtual_terminal_chord.observe_at_device(
@@ -93,6 +95,7 @@
                                     delivery: Some(delivery),
                                     mode: AuthorityRoutedInputMode::Deliver,
                                     origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
+                                    seat_layout: None,
                                 },
                                 sophia_protocol::CapacityClass::TerminatingBoundary,
                                 &mut report.ingress_saturation,
@@ -315,7 +318,7 @@
                             .is_some_and(|held| held != target_surface);
                         let deferred_press =
                             pressed.then_some((event.serial, event.time_msec));
-                        if handoff.defer(target_surface, now_msec, event).is_err() {
+                        if handoff.defer(target_surface, now_msec, event, seat_layout).is_err() {
                             if changed_target {
                                 report.keyboard_focus_handoff_stale_drops = report
                                     .keyboard_focus_handoff_stale_drops
@@ -390,7 +393,7 @@
                         route_lease: None,
                         delivery: Some(delivery),
                         mode: AuthorityRoutedInputMode::Deliver,
-                        origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
+                        origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical, seat_layout,
                     },
                     if pressed {
                         sophia_protocol::CapacityClass::Ordered

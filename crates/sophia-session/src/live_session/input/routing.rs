@@ -134,12 +134,12 @@ fn route_input_events_with_launcher(
         {
             let released_target = applied_client_focus;
             let released_count = ready.len();
-            routed_events.extend(ready.drain(..).map(|event| (event, true)));
+            routed_events.extend(ready.drain(..).map(|(event, layout)| (event, true, layout)));
             report.keyboard_focus_handoff_released =
                 released_target.map(|surface| (surface, released_count));
         }
     }
-    routed_events.extend(events.into_iter().map(|event| (event, false)));
+    routed_events.extend(events.into_iter().map(|event| (event, false, None)));
     if let Some(handoff) = pointer_focus_handoff.as_deref_mut() {
         if handoff.cancel_if_target_stale(|target| {
             let present = sophia_engine::scene_contains_input_surface(input_layers, target)
@@ -200,7 +200,7 @@ fn route_input_events_with_launcher(
                 released_target.map(|surface| (surface, released_count));
         }
     }
-    for (mut event, control_plane_applied) in routed_events {
+    for (mut event, control_plane_applied, mut seat_layout) in routed_events {
         match event.kind {
             sophia_protocol::InputEventKind::Key { keycode, pressed } => include!("routing/key.rs"),
             sophia_protocol::InputEventKind::DeviceAdded {

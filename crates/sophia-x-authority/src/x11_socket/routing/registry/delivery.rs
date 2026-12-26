@@ -194,6 +194,7 @@ impl XServerFrontendRouteRegistry {
                     seat: route.request.seat,
                     keycode,
                     pressed,
+                    layout: route.seat_layout,
                 })?;
                 let surface = self.surfaces.lock()
                     .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?

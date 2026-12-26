@@ -144,6 +144,7 @@ pub(in crate::live_session) fn release_held_pointer_button(
             delivery: Some(delivery),
             mode: AuthorityRoutedInputMode::Deliver,
             origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         },
         sophia_protocol::CapacityClass::TerminatingBoundary,
         ingress_saturation,

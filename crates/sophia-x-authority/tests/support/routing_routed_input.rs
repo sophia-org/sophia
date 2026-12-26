@@ -104,6 +104,7 @@ fn routed_pointer_grab_reports_sanitized_lease_confirmation_and_release() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -217,6 +218,7 @@ fn security_epoch_revokes_queued_input_and_clears_active_grabs() {
             delivery: Some(delivery),
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert!(sender.advance_control_epoch(2));
@@ -355,6 +357,7 @@ fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
                 delivery,
                 mode: AuthorityRoutedInputMode::Deliver,
                 origin: AuthorityRoutedInputOrigin::Physical,
+                seat_layout: None,
             })
             .unwrap();
         assert_eq!(broker.route_pending(), Ok(usize::from(serial == 1)));
@@ -387,6 +390,7 @@ fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -494,6 +498,7 @@ fn thawed_route_cannot_cross_a_destroy_recreate_surface_generation() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -533,6 +538,7 @@ fn thawed_route_cannot_cross_a_destroy_recreate_surface_generation() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -697,6 +703,7 @@ fn active_keyboard_grab_redirects_engine_routed_input_and_window() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -758,6 +765,7 @@ fn routed_axis_emits_one_smooth_xi_motion_and_one_legacy_button_pair() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -845,6 +853,7 @@ fn routed_axis_resolves_smooth_and_emulated_button_selections_independently() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -910,6 +919,7 @@ fn synchronous_keyboard_grab_queues_until_allow_events() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -1263,6 +1273,7 @@ fn closed_synthetic_admission_refuses_synthetic_routes_only() {
         delivery: Some(AuthorityInputDeliveryId::from_raw(delivery)),
         mode: AuthorityRoutedInputMode::Deliver,
         origin,
+        seat_layout: None,
     };
     assert!(sender.synthetic_admitted());
     sender.set_synthetic_admitted(false);
@@ -1295,4 +1306,68 @@ fn closed_synthetic_admission_refuses_synthetic_routes_only() {
         channels.input.try_recv().is_ok(),
         "reopened, synthetic input routes again"
     );
+}
+
+/// A layout the frontend never saw a key for is in effect for the key that
+/// carries it, stays for what follows, and is stated in every event.
+#[test]
+fn a_routed_key_brings_the_seat_layout_into_the_event_state() {
+    const GROUP_2: u16 = 1 << 13;
+    let namespace = NamespaceId::from_raw(9);
+    let client = AuthorityClientId::from_raw(1);
+    let surface = SurfaceId::new(10, 1);
+    let (control_ack_sender, _control_ack_receiver) = sync_channel(1);
+    let (delivery_sender, _delivery_receiver) = channel();
+    let mut broker =
+        XServerFrontendRouteBroker::with_control_and_input_delivery_senders_and_xkb_config(
+            NonZeroUsize::new(8).unwrap(),
+            control_ack_sender,
+            delivery_sender,
+            crate::XkbRmlvoConfig {
+                layout: "us,de".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let (_registration, channels) = broker.registry.register_client(client).unwrap();
+    broker
+        .registry
+        .register_surface(client, namespace, surface, XResourceId::new(0x200001, 1))
+        .unwrap();
+    let mut state = |kind, seat_layout| {
+        broker
+            .routed_input_sender()
+            .send(AuthorityRoutedInput {
+                request: RoutedInputRequest {
+                    serial: 1,
+                    seat: SeatId::from_raw(1),
+                    device: DeviceId::from_raw(1),
+                    time_msec: 1,
+                    target_surface: surface,
+                    global_position: Point::default(),
+                    local_position: Point::default(),
+                    kind,
+                },
+                route_lease: None,
+                delivery: None,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: AuthorityRoutedInputOrigin::Physical,
+                seat_layout,
+            })
+            .unwrap();
+        assert_eq!(broker.route_pending(), Ok(1));
+        match channels.input.recv().unwrap().event {
+            XAuthorityInputEvent::Key(key) => (key.state, key.modifiers_after),
+            XAuthorityInputEvent::Pointer(pointer) => (pointer.state, 0),
+        }
+    };
+    let key = |keycode, pressed| InputEventKind::Key { keycode, pressed };
+    assert_eq!(state(key(42, true), Some(0)), (0, 1));
+    assert_eq!(
+        state(key(21, true), Some(1)),
+        (1 | GROUP_2, 1 | GROUP_2)
+    );
+    assert_eq!(state(key(21, false), None), (1 | GROUP_2, 1 | GROUP_2));
+    assert_eq!(state(InputEventKind::PointerMotion, None), (1 | GROUP_2, 0));
+    assert_eq!(state(key(42, false), Some(0)), (1, 0));
 }

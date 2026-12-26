@@ -58,6 +58,7 @@ impl Fixture {
                 delivery: Some(id),
                 mode: AuthorityRoutedInputMode::Deliver,
                 origin: AuthorityRoutedInputOrigin::Physical,
+                seat_layout: None,
             })
             .unwrap();
         loop {

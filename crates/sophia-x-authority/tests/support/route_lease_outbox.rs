@@ -333,6 +333,7 @@ fn route_lease_broker_press_retains_confirmation_and_refuses_before_effect_at_bo
                     delivery: None,
                     mode: AuthorityRoutedInputMode::Deliver,
                     origin: AuthorityRoutedInputOrigin::Physical,
+                    seat_layout: None,
                 })
                 .unwrap();
             if exhausted {

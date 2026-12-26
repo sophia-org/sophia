@@ -186,6 +186,7 @@ impl PrivateInputSubmission {
             delivery: Some(delivery),
             mode: sophia_protocol::AuthorityRoutedInputMode::Deliver,
             origin: sophia_protocol::AuthorityRoutedInputOrigin::Synthetic,
+            seat_layout: None,
         };
         match self.ingress.submit(&self.runtime.owner.lease(), route) {
             Ok(sequence) => Ok(PrivateInputAccepted {

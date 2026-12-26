@@ -62,6 +62,7 @@ fn resolve_x_keyboard_input(
             seat: route.request.seat,
             keycode,
             pressed,
+            layout: route.seat_layout,
         })?
     };
     let Some((keycode, state, modifiers_after)) = mapped else {
@@ -107,7 +108,7 @@ fn resolve_x_keyboard_input(
                 keycode,
                 pressed,
                 state: state | pointer_state,
-                modifiers_after: modifiers_after as u8,
+                modifiers_after,
                 time_msec,
             }),
         },

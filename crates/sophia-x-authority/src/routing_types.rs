@@ -9,8 +9,10 @@ use crate::{AuthorityClientId, AuthorityOutputUpdateOutcome, XResourceId};
 pub struct XAuthorityKeyEvent {
     pub keycode: u8,
     pub pressed: bool,
+    /// The event state before the key; its bits 13 and 14 are the layout group.
     pub state: u16,
-    pub modifiers_after: u8,
+    /// The same bits after the key, without the pointer's buttons.
+    pub modifiers_after: u16,
     pub time_msec: u32,
 }
 

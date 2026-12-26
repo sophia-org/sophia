@@ -101,6 +101,7 @@ impl RoutedXTestInjector {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Synthetic,
+            seat_layout: None,
         };
         let request = self
             .requests

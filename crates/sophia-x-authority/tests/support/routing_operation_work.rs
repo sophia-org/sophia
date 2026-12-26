@@ -267,6 +267,7 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
         delivery: Some(delivery),
         mode: AuthorityRoutedInputMode::Deliver,
         origin: AuthorityRoutedInputOrigin::Physical,
+        seat_layout: None,
     };
     recovery.admit(&request, 1, std::time::Instant::now());
     recovery

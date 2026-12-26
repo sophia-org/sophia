@@ -21,6 +21,7 @@ fn route(id: u64, surface: SurfaceId) -> AuthorityRoutedInput {
         delivery: Some(AuthorityInputDeliveryId::from_raw(id)),
         mode: AuthorityRoutedInputMode::Deliver,
         origin: AuthorityRoutedInputOrigin::Physical,
+        seat_layout: None,
     }
 }
 

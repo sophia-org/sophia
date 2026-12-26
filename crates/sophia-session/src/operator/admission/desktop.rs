@@ -408,6 +408,7 @@ fn resolve(
             route_lease: None,
             delivery: None,
             request,
+            seat_layout: None,
         },
     ))
 }

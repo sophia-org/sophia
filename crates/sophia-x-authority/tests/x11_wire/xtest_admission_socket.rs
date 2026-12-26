@@ -290,6 +290,7 @@ mod xtest_admission_socket {
                     delivery: None,
                     mode: AuthorityRoutedInputMode::StateOnly,
                     origin: AuthorityRoutedInputOrigin::Physical,
+                    seat_layout: None,
                 })
                 .unwrap();
         }

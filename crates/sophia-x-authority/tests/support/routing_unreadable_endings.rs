@@ -1095,6 +1095,7 @@ fn a_ledger_poisoned_after_a_healthy_disconnect_still_keeps_the_number() {
             delivery: Some(AuthorityInputDeliveryId::from_raw(92040)),
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .expect("the broker accepts a routed input");
     assert_eq!(broker.route_pending(), Ok(1));

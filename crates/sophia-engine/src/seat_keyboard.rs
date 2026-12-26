@@ -98,6 +98,11 @@ impl SeatKeyboard {
         }
     }
 
+    /// The selected layout, without a group that only a held key gives.
+    pub fn locked_layout(&self) -> u32 {
+        self.state.serialize_layout(xkb::STATE_LAYOUT_LOCKED)
+    }
+
     /// Takes one key of one device. `None` if nothing changed for the seat:
     /// another device holds the key too, the device repeats itself, or the
     /// code is out of range.

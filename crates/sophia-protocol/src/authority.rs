@@ -91,6 +91,10 @@ pub struct AuthorityRoutedInput {
     pub delivery: Option<AuthorityInputDeliveryId>,
     pub mode: AuthorityRoutedInputMode,
     pub origin: AuthorityRoutedInputOrigin,
+    /// The layout selected on the seat before this key. The authority saw only
+    /// the keys routed to it, so a layout chosen in a launcher or by a consumed
+    /// shortcut reaches it here. `None` leaves the authority's own.
+    pub seat_layout: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -796,6 +796,7 @@ fn route(t: Target, serial: u64, kind: InputEventKind, x: f64) -> AuthorityRoute
             local_position: Point { x, y: 6.0 },
             kind,
         },
+        seat_layout: None,
     }
 }
 

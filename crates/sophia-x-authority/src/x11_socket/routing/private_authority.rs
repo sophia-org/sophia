@@ -358,7 +358,7 @@ impl PrivateKeyboards {
     fn apply(&mut self, seat: SeatId, keycode: u32, pressed: bool) -> Option<(u8, u16, u16)> {
         let state = self.seats.get_mut(&seat)?;
         let (mapped, before) = state.map_evdev_key(keycode, pressed)?;
-        Some((mapped, before, state.modifier_mask()))
+        Some((mapped, before, state.event_state()))
     }
 
     /// The X keycode an evdev code maps to, without touching any state.

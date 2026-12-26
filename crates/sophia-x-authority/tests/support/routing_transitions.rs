@@ -173,6 +173,7 @@ fn button_to(
         delivery: Some(delivery),
         mode: AuthorityRoutedInputMode::Deliver,
         origin: AuthorityRoutedInputOrigin::Physical,
+        seat_layout: None,
     }
 }
 
@@ -192,6 +193,7 @@ fn motion_to(surface: SurfaceId, delivery: AuthorityInputDeliveryId) -> Authorit
         delivery: Some(delivery),
         mode: AuthorityRoutedInputMode::Deliver,
         origin: AuthorityRoutedInputOrigin::Physical,
+        seat_layout: None,
     }
 }
 

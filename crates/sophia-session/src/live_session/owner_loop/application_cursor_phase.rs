@@ -116,6 +116,7 @@
                 delivery: None,
                 mode: AuthorityRoutedInputMode::PointerCursorContext { generation },
                 origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
+                seat_layout: None,
             },
         )
         .is_ok()

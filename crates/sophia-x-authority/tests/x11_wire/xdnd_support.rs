@@ -234,6 +234,7 @@ impl Fixture {
                 delivery: Some(id),
                 mode: AuthorityRoutedInputMode::Deliver,
                 origin,
+                seat_layout: None,
             })
             .unwrap();
         while self

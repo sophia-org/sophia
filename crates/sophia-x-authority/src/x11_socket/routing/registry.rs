@@ -304,6 +304,7 @@ enum XkbWorkerCommand {
         seat: SeatId,
         keycode: u32,
         pressed: bool,
+        layout: Option<u32>,
     },
     Modifiers {
         seat: SeatId,
@@ -364,12 +365,17 @@ impl XkbKeyboardWorker {
                     };
                     let reply = match command {
                         XkbWorkerCommand::Key {
-                            keycode, pressed, ..
-                        } => state.map_evdev_key(keycode, pressed).map(|(keycode, before)| {
-                            (keycode, before, state.modifier_mask())
-                        }),
+                            keycode, pressed, layout, ..
+                        } => {
+                            if let Some(layout) = layout {
+                                state.select_layout(layout);
+                            }
+                            state.map_evdev_key(keycode, pressed).map(|(keycode, before)| {
+                                (keycode, before, state.event_state())
+                            })
+                        }
                         XkbWorkerCommand::Modifiers { .. } => {
-                            let modifiers = state.modifier_mask();
+                            let modifiers = state.event_state();
                             Some((0, modifiers, modifiers))
                         }
                     };

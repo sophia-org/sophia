@@ -488,6 +488,13 @@ file record here.
 
 ## What the keyboard requirement needs first
 
+**State on 2026-12-26.** One type, `SeatKeyboard` in Engine, now holds the
+held keys of each device, the modifiers and the layout, and gives the
+keymap text. The launcher and the lock are built on it, the lock starts
+with the layout selected on the desktop, and each routed key takes that
+layout to the X frontend. No native frontend reads it yet. What follows
+is the reading from before that work.
+
 Read on 2026-12-24 at `0460b3bc0`. Sophia has no single keyboard state
 today, and it is in effect a one-layout system.
 

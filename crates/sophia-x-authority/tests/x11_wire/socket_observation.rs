@@ -813,6 +813,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
                 delivery: None,
                 mode: AuthorityRoutedInputMode::Deliver,
                 origin: AuthorityRoutedInputOrigin::Physical,
+                seat_layout: None,
             })
             .unwrap();
     }
@@ -842,6 +843,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
             delivery: None,
             mode: AuthorityRoutedInputMode::Repeat,
             origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         })
         .unwrap();
     let first_repeat = read_x_record(&mut first);

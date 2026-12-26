@@ -22,6 +22,7 @@ fn announcement_to(
         delivery: Some(delivery),
         mode: AuthorityRoutedInputMode::Deliver,
         origin: AuthorityRoutedInputOrigin::Physical,
+        seat_layout: None,
     }
 }
 

@@ -624,10 +624,20 @@ fn keyboard_focus_handoff_releases_one_exact_ordered_sequence() {
     let target = SurfaceId::new(8, 1);
     let mut handoff = KeyboardFocusHandoffState::default();
     handoff
-        .defer(target, 100, keyboard_handoff_event(1, target, true))
+        .defer(
+            target,
+            100,
+            keyboard_handoff_event(1, target, true),
+            Some(0),
+        )
         .unwrap();
     handoff
-        .defer(target, 100, keyboard_handoff_event(2, target, false))
+        .defer(
+            target,
+            100,
+            keyboard_handoff_event(2, target, false),
+            Some(1),
+        )
         .unwrap();
 
     assert!(handoff.take_ready(Some(SurfaceId::new(9, 1))).is_none());
@@ -635,9 +645,9 @@ fn keyboard_focus_handoff_releases_one_exact_ordered_sequence() {
     assert_eq!(
         ready
             .into_iter()
-            .map(|event| event.serial)
+            .map(|(event, layout)| (event.serial, layout))
             .collect::<Vec<_>>(),
-        [1, 2]
+        [(1, Some(0)), (2, Some(1))]
     );
     assert_eq!(handoff.target(), None);
 }
@@ -648,7 +658,7 @@ fn keyboard_focus_handoff_rejects_retargeting_and_discards_the_prefix() {
     let replacement = SurfaceId::new(8, 2);
     let mut handoff = KeyboardFocusHandoffState::default();
     handoff
-        .defer(target, 100, keyboard_handoff_event(1, target, true))
+        .defer(target, 100, keyboard_handoff_event(1, target, true), None)
         .unwrap();
 
     assert!(
@@ -657,6 +667,7 @@ fn keyboard_focus_handoff_rejects_retargeting_and_discards_the_prefix() {
                 replacement,
                 101,
                 keyboard_handoff_event(2, replacement, false),
+                None
             )
             .is_err()
     );
@@ -670,7 +681,7 @@ fn keyboard_focus_handoff_discards_a_removed_generation_before_acknowledgement()
     let replacement = SurfaceId::new(8, 2);
     let mut handoff = KeyboardFocusHandoffState::default();
     handoff
-        .defer(target, 100, keyboard_handoff_event(1, target, true))
+        .defer(target, 100, keyboard_handoff_event(1, target, true), None)
         .unwrap();
 
     assert!(handoff.cancel_if_target_stale(|surface| surface == replacement));
@@ -688,18 +699,24 @@ fn keyboard_focus_handoff_expires_and_is_capacity_bounded() {
                 target,
                 100,
                 keyboard_handoff_event(serial, target, serial % 2 != 0),
+                None,
             )
             .unwrap();
     }
     assert!(
         handoff
-            .defer(target, 100, keyboard_handoff_event(999, target, true),)
+            .defer(target, 100, keyboard_handoff_event(999, target, true), None)
             .is_err()
     );
     assert_eq!(handoff.target(), None);
 
     handoff
-        .defer(target, 200, keyboard_handoff_event(1_000, target, true))
+        .defer(
+            target,
+            200,
+            keyboard_handoff_event(1_000, target, true),
+            None,
+        )
         .unwrap();
     assert!(!handoff.expire(4_199));
     assert!(handoff.expire(4_200));

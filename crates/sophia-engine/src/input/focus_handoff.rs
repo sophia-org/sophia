@@ -19,7 +19,8 @@ pub struct KeyboardFocusHandoffState {
     target: Option<SurfaceId>,
     seat: Option<SeatId>,
     started_msec: u64,
-    pending: VecDeque<InputEventPacket>,
+    /// Each key with the layout that was selected before it.
+    pending: VecDeque<(InputEventPacket, Option<u32>)>,
 }
 
 impl KeyboardFocusHandoffState {
@@ -32,6 +33,7 @@ impl KeyboardFocusHandoffState {
         target: SurfaceId,
         started_msec: u64,
         event: InputEventPacket,
+        seat_layout: Option<u32>,
     ) -> Result<(), &'static str> {
         if event.target_surface != Some(target) {
             self.clear();
@@ -54,7 +56,7 @@ impl KeyboardFocusHandoffState {
             self.clear();
             return Err("keyboard focus handoff capacity exhausted");
         }
-        self.pending.push_back(event);
+        self.pending.push_back((event, seat_layout));
         Ok(())
     }
 
@@ -74,7 +76,7 @@ impl KeyboardFocusHandoffState {
         mut target_is_current: impl FnMut(SurfaceId) -> bool,
     ) -> bool {
         let stale = self.target.is_some_and(|target| !target_is_current(target))
-            || self.pending.iter().any(|event| {
+            || self.pending.iter().any(|(event, _)| {
                 event
                     .target_surface
                     .is_none_or(|target| !target_is_current(target))
@@ -88,7 +90,7 @@ impl KeyboardFocusHandoffState {
     pub fn take_ready(
         &mut self,
         applied_focus: Option<SurfaceId>,
-    ) -> Option<VecDeque<InputEventPacket>> {
+    ) -> Option<VecDeque<(InputEventPacket, Option<u32>)>> {
         (self.target == applied_focus && self.target.is_some()).then(|| {
             self.target = None;
             self.seat = None;

@@ -368,11 +368,25 @@ impl XkbKeyboardState {
         })
     }
 
+    /// Selects the layout the seat had selected; held keys stay as they are.
+    pub(crate) fn select_layout(&mut self, layout: u32) {
+        if self.state.serialize_layout(xkb::STATE_LAYOUT_LOCKED) != layout {
+            self.state.update_mask(
+                self.state.serialize_mods(xkb::STATE_MODS_DEPRESSED),
+                self.state.serialize_mods(xkb::STATE_MODS_LATCHED),
+                self.state.serialize_mods(xkb::STATE_MODS_LOCKED),
+                self.state.serialize_layout(xkb::STATE_LAYOUT_DEPRESSED),
+                self.state.serialize_layout(xkb::STATE_LAYOUT_LATCHED),
+                layout,
+            );
+        }
+    }
+
     pub fn map_evdev_key(&mut self, evdev_keycode: u32, pressed: bool) -> Option<(u8, u16)> {
         let x_keycode = evdev_keycode
             .checked_add(8)
             .and_then(|keycode| u8::try_from(keycode).ok().filter(|keycode| *keycode >= 8))?;
-        let state = self.modifier_mask();
+        let state = self.event_state();
         let index = usize::from(x_keycode) / 64;
         let bit = 1u64 << (x_keycode % 64);
         let was_down = self.down[index] & bit != 0;
@@ -416,6 +430,13 @@ impl XkbKeyboardState {
 
     pub fn modifier_mask(&self) -> u16 {
         u16::try_from(self.state.serialize_mods(xkb::STATE_MODS_EFFECTIVE) & 0xff).unwrap_or(0)
+    }
+
+    /// The state field of an X event: the modifiers, and the layout group in
+    /// bits 13 and 14. A grab matches on `modifier_mask` alone.
+    pub fn event_state(&self) -> u16 {
+        let group = self.state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE) & 3;
+        self.modifier_mask() | (group as u16) << 13
     }
 
     /// No mutation or allocation. An interrupted physical history does not

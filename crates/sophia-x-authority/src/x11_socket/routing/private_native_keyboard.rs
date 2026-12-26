@@ -469,12 +469,12 @@ impl BaseGuards<'_> {
             keycode: mapped,
             pressed: true,
             state: modifiers | buttons,
-            modifiers_after: keyboard.modifier_mask() as u8,
+            modifiers_after: keyboard.event_state(),
             time_msec: u32::try_from(route.request.time_msec).unwrap_or(u32::MAX),
         };
         self.authority
-            .observe_query_modifiers(self.origin.namespace, u16::from(event.modifiers_after));
-        observe_key_modifiers(selections, event.modifiers_after);
+            .observe_query_modifiers(self.origin.namespace, event.modifiers_after);
+        observe_key_modifiers(selections, event.modifiers_after as u8);
         hold.status = Status::Held;
         let payload =
             KeyEmission::new(event, plan, position, before, after).map_err(Refusal::Resolution)?;

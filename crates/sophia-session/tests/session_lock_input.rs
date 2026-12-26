@@ -432,7 +432,7 @@ fn the_lock_types_with_the_layout_chosen_on_the_desktop() {
     desktop.observe(device, LEFT_SHIFT, true, true);
 
     desktop.reset_pressed();
-    seat.lock.select_group(desktop.group());
+    seat.lock.select_group(desktop.locked_layout());
     seat.tap(Z_OR_Y);
     seat.key(LEFT_SHIFT, true);
     seat.tap(DEAD_ACUTE);

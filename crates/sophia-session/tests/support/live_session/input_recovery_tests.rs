@@ -21,6 +21,7 @@ fn release_route(id: u64) -> AuthorityRoutedInput {
         delivery: Some(AuthorityInputDeliveryId::from_raw(id)),
         mode: sophia_protocol::AuthorityRoutedInputMode::Deliver,
         origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
+        seat_layout: None,
     }
 }
 

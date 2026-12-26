@@ -588,3 +588,179 @@ fn a_departed_keyboard_leaves_no_modifier_in_the_launcher() {
     let text = keyboard.observe(DeviceId::from_raw(2), 30, true, true).0;
     assert_eq!(text.as_deref(), Some("a"));
 }
+
+/// The X frontend hears of a layout chosen in the launcher with the next key it
+/// gets, and a key held back during a focus change keeps the layout it was
+/// typed with.
+#[test]
+fn a_routed_key_carries_the_layout_selected_before_it() {
+    const TOGGLE: u32 = 100;
+    const Z_OR_Y: u32 = 21;
+    let seat = SeatId::from_raw(1);
+    let surface = SurfaceId::new(41, 1);
+    let geometry = Rect {
+        x: 0,
+        y: 0,
+        width: 640,
+        height: 480,
+    };
+    let committed = [CommittedSurfaceState {
+        surface,
+        committed_generation: 1,
+        geometry,
+        content: sophia_protocol::SurfaceContentSet::singleton(
+            BufferSource::CpuBuffer { handle: 1 },
+            Size {
+                width: 640,
+                height: 480,
+            },
+        ),
+        damage: Region::single(geometry),
+    }];
+    let mut focus = InputFocusState::new();
+    focus.focus_surface(seat, surface, &committed);
+    let routes = single_client_routes(surface, geometry);
+    let mut keyboard = LauncherKeyboard::new(
+        "evdev",
+        "pc105",
+        "us,de",
+        "",
+        "grp:toggle",
+        std::ffi::OsStr::new("C.UTF-8"),
+    )
+    .unwrap();
+    let mut capture = LauncherCapture::default();
+    let mut pointer = SessionPointerPlacement::default();
+    let mut modifiers = FrontendKeyMapper::new();
+    let mut client_keys = SessionClientKeyState::default();
+    let mut handoff = KeyboardFocusHandoffState::default();
+    let mut next_delivery = 1;
+    let (sender, receiver) = sync_channel(16);
+    let (mut repeat, keymap) = test_key_repeat_parts();
+    let taps = |keys: &[u32]| -> Vec<_> {
+        keys.iter()
+            .flat_map(|key| [(*key, true), (*key, false)])
+            .enumerate()
+            .map(|(index, (keycode, pressed))| InputEventPacket {
+                serial: index as u64 + 1,
+                seat,
+                device: DeviceId::from_raw(1),
+                time_msec: 1,
+                kind: InputEventKind::Key { keycode, pressed },
+                global_position: None,
+                target_surface: None,
+                local_position: None,
+            })
+            .collect()
+    };
+    let mut route = |events, mode, applied, keyboard: &mut LauncherKeyboard| {
+        route_input_events_with_launcher(
+            events,
+            &focus,
+            &committed,
+            &[],
+            &Default::default(),
+            &routes,
+            &sender,
+            &mut modifiers,
+            &mut repeat,
+            &keymap,
+            &mut client_keys,
+            &mut EmergencyChordState::awaiting_arm(),
+            &mut VirtualTerminalChordState::default(),
+            &mut PhysicalKeyboardCoverage::default(),
+            None,
+            &mut pointer,
+            true,
+            false,
+            false,
+            mode,
+            &mut next_delivery,
+            10,
+            None,
+            Some(&mut handoff),
+            None,
+            applied,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(OutputId::from_raw(1)),
+            7,
+            None,
+            None,
+            None,
+            Some((&mut capture, keyboard)),
+            None,
+            &mut sophia_engine::RoutedInputCoalescer::new(),
+            true,
+            &mut None,
+            std::time::Duration::ZERO,
+            None,
+        )
+        .unwrap();
+        receiver
+            .try_iter()
+            .map(|routed| routed.seat_layout)
+            .collect::<Vec<_>>()
+    };
+    // The launcher took the toggle; the application never saw it.
+    keyboard.observe(DeviceId::from_raw(1), TOGGLE, true, true);
+    keyboard.observe(DeviceId::from_raw(1), TOGGLE, false, true);
+    let full = PhysicalInputRoutingMode::Full;
+    assert_eq!(
+        route(taps(&[Z_OR_Y]), full, Some(surface), &mut keyboard),
+        [Some(1), Some(1)]
+    );
+
+    let held = taps(&[TOGGLE, Z_OR_Y, TOGGLE]);
+    let waiting = PhysicalInputRoutingMode::ControlPlaneOnly;
+    assert_eq!(route(held, waiting, None, &mut keyboard), []);
+    assert_eq!(keyboard.locked_layout(), 1);
+    assert_eq!(
+        route(vec![], full, Some(surface), &mut keyboard),
+        [Some(1), Some(0), Some(0), Some(0), Some(0), Some(1)]
+    );
+}
+
+fn single_client_routes(surface: SurfaceId, geometry: Rect) -> AuthorityClientSurfaceRoutes {
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
+    let mut batch = wm_update_coordinator_batch(TransactionId::from_raw(1));
+    batch.client = Some(client);
+    batch
+        .surface_routes
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
+            surface,
+            client,
+            admission: None,
+        });
+    let content = sophia_protocol::SurfaceContentSet::singleton(
+        BufferSource::CpuBuffer { handle: 1 },
+        Size {
+            width: geometry.width,
+            height: geometry.height,
+        },
+    );
+    batch.transactions.push(SurfaceTransaction {
+        input_region: None,
+        transaction: TransactionId::from_raw(1),
+        authority: AuthorityKind::SophiaX,
+        surface,
+        namespace: None,
+        target_geometry: geometry,
+        presentation_extent: Size {
+            width: geometry.width,
+            height: geometry.height,
+        },
+        content,
+        damage: Region::single(geometry),
+        readiness: SurfaceTransactionReadiness::Ready,
+        timeout_msec: 1_000,
+        previous_committed_generation: 0,
+    });
+    let mut routes = AuthorityClientSurfaceRoutes::default();
+    routes.observe(&batch).unwrap();
+    routes
+}

@@ -199,6 +199,7 @@ impl Desktop {
                 delivery: None,
                 mode: AuthorityRoutedInputMode::Deliver,
                 origin: AuthorityRoutedInputOrigin::Physical,
+                seat_layout: None,
             })
             .unwrap();
     }

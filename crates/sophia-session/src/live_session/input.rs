@@ -274,6 +274,7 @@ fn route_leased_input(
             delivery: Some(delivery),
             mode: AuthorityRoutedInputMode::Deliver,
             origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
         },
         sophia_protocol::CapacityClass::Ordered,
         saturation,

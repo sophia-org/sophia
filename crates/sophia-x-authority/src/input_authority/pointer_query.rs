@@ -132,7 +132,7 @@ impl XInputAuthorityState {
         observed.last_time_msec = observed.last_time_msec.max(time_msec);
         let pointer = match event {
             XAuthorityInputEvent::Key(key) => {
-                self.observe_query_modifiers(namespace, u16::from(key.modifiers_after));
+                self.observe_query_modifiers(namespace, key.modifiers_after);
                 return;
             }
             XAuthorityInputEvent::Pointer(pointer) => pointer,

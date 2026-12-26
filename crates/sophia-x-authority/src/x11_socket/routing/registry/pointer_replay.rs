@@ -75,6 +75,7 @@ impl XServerFrontendRouteRegistry {
             delivery: None,
             mode: AuthorityRoutedInputMode::Deliver,
             origin: AuthorityRoutedInputOrigin::Synthetic,
+            seat_layout: None,
         };
         let Ok(stamp) = sender.stamp() else {
             // A control transition in flight: nothing is routed against a

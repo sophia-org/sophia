@@ -652,6 +652,27 @@ group change with unchanged modifiers. Native keymap publication and
 Focus/Layout require a consistent seat snapshot even before the X wire
 changes land.
 
+#### Progress on 2026-12-26
+
+- `SeatKeyboard` counts each device's keys and reports the state before
+  and after a change. The launcher and the lock are built on it. Each
+  keeps its own instance, so no key typed in the lock reaches the desktop.
+- A keyboard that is unplugged releases its modifiers in the launcher and
+  in the lock. A lost input source, as at a VT switch, releases them too.
+  Before, a Shift held on an unplugged keyboard stayed down in both.
+- The lock starts with the layout selected on the desktop and keeps it
+  when the input source goes and returns.
+- Each routed key carries the layout selected before it, also through a
+  deferred focus change. The X frontend adopts it before the key, and
+  states the group in bits 13 and 14 of every key and pointer event.
+- Not done: the keymap, names and state notices that X clients read,
+  which show one group and two levels; the native Focus and Layout
+  records, which come with t379; and a run in a real session.
+
+Two behaviours are kept as they were until they are decided. The lock
+starts with Caps Lock and Num Lock off whatever the desktop has, and a
+layout or lock key used in the lock is forgotten at unlock.
+
 Open decisions include which layout and lock changes survive unlock,
 how to indicate Caps Lock, whether Level 3 also invokes Alt shortcuts,
 Level 5 representation and whether synthetic input changes seat state.

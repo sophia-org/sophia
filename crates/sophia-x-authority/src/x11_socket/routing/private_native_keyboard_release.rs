@@ -231,15 +231,15 @@ impl Guards<'_> {
             keycode: hold.key,
             pressed: false,
             state: modifiers | buttons.unwrap_or(0),
-            modifiers_after: keyboard.modifier_mask() as u8,
+            modifiers_after: keyboard.event_state(),
             time_msec,
         };
         // Never use observe_query_modifiers to recreate a missing namespace.
         if query_present {
             self.authority
-                .observe_query_modifiers(self.origin.namespace, u16::from(event.modifiers_after));
+                .observe_query_modifiers(self.origin.namespace, event.modifiers_after);
         }
-        observe_key_modifiers(&mut self.selections, event.modifiers_after);
+        observe_key_modifiers(&mut self.selections, event.modifiers_after as u8);
         let retirement = hold
             .activation
             .filter(|activation| activation.trigger().is_some())
