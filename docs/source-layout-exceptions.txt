@@ -156,3 +156,6 @@ inline-tests crates/sophia-session/src/shell_component_connections/images.rs
 inline-tests crates/sophia-session/src/shell_component_connections/combined_row/turn.rs
 # Gate 4 C3b: `cfg(test)` gates the four fixture-envelope emitters called only by the test reconnect fixture; no inline test bodies.
 inline-tests crates/sophia-session/src/shell_component_connections/combined_row/witness.rs
+# A window producer compiled for tests alone, so that no build can open a window
+# before images exist. Test bodies are in tests/support/windows.rs.
+inline-tests crates/sophia-9p-authority/src/windows.rs

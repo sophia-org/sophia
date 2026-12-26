@@ -5,6 +5,7 @@
 //! The private [driver] receives a separate stream for one target namespace.
 //! The [surface] fixture serves a confined native witness.
 //! The [semantics] trial offers a single opt-in accessible toggle.
+//! The draft [windows] export refuses every Create and has no owner yet.
 //! All use the shared `sophia-9p` wire core.
 //!
 //! See `docs/sophia-9p-authority.md`.
@@ -26,6 +27,7 @@ pub mod semantics;
 #[cfg(unix)]
 pub mod surface;
 pub mod text;
+pub mod windows;
 
 /// The root of one admitted client's tree. It carries the admission it was
 /// derived from, so a fid can never name another client's root.
@@ -119,7 +121,6 @@ impl ApplicationExport {
             .map(|bound| bound.admission)
     }
 
-    #[cfg(unix)]
     fn live_epoch(&self, connection: ConnectionId) -> Option<Epoch> {
         self.admitted.get(&connection)?.live_epoch
     }
