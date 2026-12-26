@@ -197,10 +197,11 @@ impl XTestConnection {
     /// gate before it sleeps.
     fn new(
         injector: Box<dyn crate::XTestInjector>,
+        end: &ConnectionEnd,
         gate: Option<PrivateLifecycleGate>,
         watermark: Option<Arc<X11InputWatermark>>,
     ) -> std::io::Result<Self> {
-        let notifier = crate::ConnectionNotifier::new()?;
+        let notifier = end.notifier()?;
         let barrier = crate::PrivateRequestBarrier::over(&notifier);
         if !injector.report_completions_to(barrier.clone()) {
             return Err(std::io::Error::other(

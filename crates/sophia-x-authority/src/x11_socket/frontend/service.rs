@@ -439,6 +439,8 @@ impl XServerFrontend {
                 "failed to clone X11 client socket for supervision: {error}"
             ))
         })?;
+        let end = ConnectionEnd::default();
+        let connection_end = end.clone();
         let worker = std::thread::Builder::new()
             .name(format!("sophia-x11-client-{worker_id}"))
             .spawn(move || {
@@ -457,7 +459,11 @@ impl XServerFrontend {
                             authorization: &authorization,
                             admission_policy,
                             injection_policy,
-                            worker_admission: Some((worker_id, admission_event_sender)),
+                            worker_admission: Some((
+                                worker_id,
+                                admission_event_sender,
+                                connection_end,
+                            )),
                         },
                         move |trace| observer(trace),
                     )
@@ -487,6 +493,7 @@ impl XServerFrontend {
                 listener,
                 thread: worker,
                 shutdown,
+                end,
             },
         );
         Ok(())
@@ -579,6 +586,8 @@ impl XServerFrontend {
         let Some(worker) = self.workers.get(&worker_id) else {
             return Ok(());
         };
+        // A worker that waits for something else than its socket hears this.
+        worker.end.end();
         match worker.shutdown.shutdown(Shutdown::Both) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotConnected => Ok(()),

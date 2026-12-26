@@ -7,7 +7,8 @@
 
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::sync::{Arc, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
@@ -23,6 +24,8 @@ const DEPARTED: PollFlags = PollFlags::HUP.union(PollFlags::ERR).union(PollFlags
 #[derive(Debug)]
 pub struct ConnectionNotifier {
     descriptor: Arc<OwnedFd>,
+    /// The end of the connection this notifier waits for, if it has one.
+    end: Option<ConnectionEnd>,
 }
 
 impl ConnectionNotifier {
@@ -30,6 +33,7 @@ impl ConnectionNotifier {
         let descriptor = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
         Ok(Self {
             descriptor: Arc::new(descriptor),
+            end: None,
         })
     }
 
@@ -42,6 +46,10 @@ impl ConnectionNotifier {
         NotifierSubscription {
             descriptor: Arc::downgrade(&self.descriptor),
         }
+    }
+
+    fn has_ended(&self) -> bool {
+        self.end.as_ref().is_some_and(ConnectionEnd::has_ended)
     }
 
     fn drain(&self) {
@@ -120,6 +128,52 @@ impl NotifierRegistry {
     }
 }
 
+/// The server's own word that it has ended a connection.
+///
+/// Shutting the socket down is not enough to reach a waiter: whether `poll`
+/// then reports a hangup depends on the host. Whoever ends the connection says
+/// so here, and every wait on a notifier made here ends with `Departed`.
+#[derive(Clone, Debug, Default)]
+pub struct ConnectionEnd(Arc<ConnectionEndState>);
+
+#[derive(Debug, Default)]
+struct ConnectionEndState {
+    ended: AtomicBool,
+    waiters: Mutex<NotifierRegistry>,
+}
+
+impl ConnectionEnd {
+    /// A notifier whose waits also end when this connection does.
+    ///
+    /// It is registered before any wait can read the mark, and `end` sets the
+    /// mark before it reads the waiters, so one of the two always sees the
+    /// other.
+    pub fn notifier(&self) -> io::Result<ConnectionNotifier> {
+        let notifier = ConnectionNotifier {
+            end: Some(self.clone()),
+            ..ConnectionNotifier::new()?
+        };
+        self.waiters().register(&notifier);
+        Ok(notifier)
+    }
+
+    pub fn end(&self) {
+        self.0.ended.store(true, Ordering::Release);
+        self.waiters().notify_all();
+    }
+
+    fn has_ended(&self) -> bool {
+        self.0.ended.load(Ordering::Acquire)
+    }
+
+    fn waiters(&self) -> std::sync::MutexGuard<'_, NotifierRegistry> {
+        self.0
+            .waiters
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// What a failed wake write means for the waiter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WakeAttempt {
@@ -178,7 +232,8 @@ fn notify_descriptor(descriptor: &OwnedFd) -> bool {
 pub enum ConnectionWake {
     /// The notifier fired: an acceptance, a completion, or a revocation.
     Notified,
-    /// The peer is fully gone. Whatever was awaited is moot.
+    /// The peer is fully gone, or the server has ended the connection.
+    /// Whatever was awaited is moot.
     Departed,
     /// The deadline arrived with nothing else to report.
     Deadline,
@@ -230,6 +285,9 @@ impl<'fd> ConnectionWait<'fd> {
     /// merely talkative.
     pub fn wait_until(&mut self, deadline: Option<Instant>) -> io::Result<ConnectionWake> {
         loop {
+            if self.notifier.has_ended() {
+                return Ok(ConnectionWake::Departed);
+            }
             let remaining = match deadline {
                 Some(deadline) => {
                     let now = Instant::now();
@@ -270,6 +328,9 @@ impl<'fd> ConnectionWait<'fd> {
             }
             if notifier_events.intersects(PollFlags::IN) {
                 self.notifier.drain();
+                if self.notifier.has_ended() {
+                    return Ok(ConnectionWake::Departed);
+                }
                 return Ok(ConnectionWake::Notified);
             }
             if notifier_events.intersects(DEPARTED) {

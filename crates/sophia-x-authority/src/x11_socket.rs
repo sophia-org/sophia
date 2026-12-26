@@ -27,7 +27,7 @@ use std::{
 };
 
 #[cfg(unix)]
-use crate::connection_wait::{ConnectionNotifier, ConnectionWait, ConnectionWake};
+use crate::connection_wait::{ConnectionEnd, ConnectionNotifier, ConnectionWait, ConnectionWake};
 #[cfg(unix)]
 use crate::{
     AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityClientId,
@@ -437,6 +437,7 @@ struct X11CoreClientWorker {
     listener: crate::AuthorityListenerId,
     thread: std::thread::JoinHandle<()>,
     shutdown: UnixStream,
+    end: ConnectionEnd,
 }
 
 #[cfg(unix)]

@@ -13,7 +13,13 @@ struct X11ClientAdmissionContext<'a> {
     /// Who may fake input, decided by the same instance that decided who may
     /// connect, and separately from it.
     injection_policy: Option<Arc<dyn crate::XServerFrontendInjectionPolicy>>,
-    worker_admission: Option<(u64, Sender<X11CoreClientWorkerAdmission>)>,
+    /// Set for a worker the service supervises: whom to tell of the
+    /// admission, and the service's word that it has ended the connection.
+    worker_admission: Option<(
+        u64,
+        Sender<X11CoreClientWorkerAdmission>,
+        ConnectionEnd,
+    )>,
 }
 
 #[cfg(unix)]
@@ -482,6 +488,10 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
         injection_policy,
         worker_admission,
     } = admission;
+    let connection_end = worker_admission
+        .as_ref()
+        .map(|(_, _, end)| end.clone())
+        .unwrap_or_default();
     if admission_policy.is_none() && client_routing.as_ref().is_some_and(|routing| routing.input_recovery.lifecycle.get().is_some()) {
         return Err(X11SetupSocketError::new("private instance requires a current admission policy"));
     }
@@ -839,6 +849,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
         .and_then(|injector| {
             XTestConnection::new(
                 injector,
+                &connection_end,
                 private_query.as_ref().map(|(_, gate)| gate.clone()),
                 input_watermark.clone(),
             )
@@ -925,7 +936,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
     routing_tests::m3_acceptance::writers_started(writers, protocol_routing.as_ref());
     state.register_client(client_lease, namespace)?;
     range_in_setup.registered();
-    if let Some((worker_id, sender)) = worker_admission
+    if let Some((worker_id, sender, _)) = worker_admission
         && let Some(lease) = admission_lease.as_ref()
     {
         let _ = sender.send(X11CoreClientWorkerAdmission {
@@ -1029,7 +1040,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 // client for a case most clients never reach, and creating it
                 // under the guard would put a syscall inside the lock.
                 if grab_wait_notifier.is_none() {
-                    grab_wait_notifier = Some(ConnectionNotifier::new().map_err(|error| {
+                    grab_wait_notifier = Some(connection_end.notifier().map_err(|error| {
                         X11SetupSocketError::new(format!(
                             "failed to create a server-grab wait notifier: {error}"
                         ))

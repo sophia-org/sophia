@@ -169,6 +169,7 @@ fn peer_write_failure_input_paths_settle_once_without_killing_the_frontend() {
                 listener: crate::AuthorityListenerId::PRIMARY,
                 thread: std::thread::spawn(|| {}),
                 shutdown,
+                end: ConnectionEnd::default(),
             },
         );
         frontend
@@ -238,6 +239,35 @@ fn peer_write_failure_protocol_writer_exits_cleanly() {
         .unwrap();
     drop(sender);
     writer.thread.join().unwrap().unwrap();
+}
+
+/// The service tells a worker that it has ended the connection, beside shutting
+/// its socket down. The wait here is on another socket, whose peer stays, so
+/// only the service's word can end it.
+#[test]
+fn stopping_the_service_ends_a_wait_that_hears_nothing_from_its_socket() {
+    let path = std::env::temp_dir().join(format!("sophia-stop-end-{}.sock", std::process::id()));
+    let mut frontend =
+        XServerFrontend::bind(XServerFrontendConfig::new(&path, NamespaceId::from_raw(1)).unwrap())
+            .unwrap();
+    let (shutdown, _client) = UnixStream::pair().unwrap();
+    let (socket, _peer) = UnixStream::pair().unwrap();
+    let end = ConnectionEnd::default();
+    let notifier = end.notifier().unwrap();
+    frontend.workers.insert(
+        1,
+        X11CoreClientWorker {
+            listener: crate::AuthorityListenerId::PRIMARY,
+            thread: std::thread::spawn(|| {}),
+            shutdown,
+            end,
+        },
+    );
+    frontend.shutdown_all_client_workers().unwrap();
+    let wake = ConnectionWait::new(socket.as_fd(), &notifier)
+        .wait_until(Some(Instant::now() + Duration::from_secs(2)))
+        .unwrap();
+    assert_eq!(wake, ConnectionWake::Departed);
 }
 
 #[test]

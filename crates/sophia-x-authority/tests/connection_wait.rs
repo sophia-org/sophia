@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use rustix::io::Errno;
 use sophia_protocol::NamespaceId;
 use sophia_x_authority::{
-    ConnectionNotifier, ConnectionWait, ConnectionWake, NotifierRegistry, WakeAttempt,
-    XInputAuthorityState, deliver_wake, wake_attempt,
+    ConnectionEnd, ConnectionNotifier, ConnectionWait, ConnectionWake, NotifierRegistry,
+    WakeAttempt, XInputAuthorityState, deliver_wake, wake_attempt,
 };
 
 fn pair() -> (UnixStream, UnixStream) {
@@ -124,6 +124,38 @@ fn a_half_closed_peer_neither_ends_the_wait_nor_spins_it() {
     let mut buffered = [0u8; 8];
     ours.read_exact(&mut buffered).expect("the buffered bytes");
     assert_eq!(&buffered, b"buffered");
+}
+
+/// The socket is untouched and the peer stays, so only the server's own word
+/// can end these waits.
+#[test]
+fn ending_the_connection_ends_every_wait_on_it() {
+    let end = ConnectionEnd::default();
+    let waits: Vec<_> = (0..2)
+        .map(|_| {
+            let notifier = end.notifier().expect("an eventfd");
+            std::thread::spawn(move || {
+                let (ours, _peer) = pair();
+                ConnectionWait::new(ours.as_fd(), &notifier)
+                    .wait_until(Some(Instant::now() + Duration::from_secs(5)))
+                    .expect("the wait to complete")
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(100));
+    end.end();
+    for wait in waits {
+        let wake = wait.join().expect("a waiting thread");
+        assert_eq!(wake, ConnectionWake::Departed);
+    }
+
+    // A notifier made after the end finds the mark.
+    let (ours, _peer) = pair();
+    let late = end.notifier().expect("an eventfd");
+    let wake = ConnectionWait::new(ours.as_fd(), &late)
+        .wait_until(Some(Instant::now() + Duration::from_secs(5)))
+        .expect("the wait to complete");
+    assert_eq!(wake, ConnectionWake::Departed);
 }
 
 #[test]
