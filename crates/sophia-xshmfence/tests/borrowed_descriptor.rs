@@ -1,3 +1,5 @@
+#![cfg(not(target_os = "macos"))]
+
 //! `query` and `trigger` borrow a descriptor, so they must not close it.
 use std::mem::ManuallyDrop;
 use std::os::fd::{AsRawFd, OwnedFd};
