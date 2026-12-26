@@ -157,6 +157,10 @@ alone does not say which workspace comes next. Require the operator's
 opt-in and reject a step whose presentation or permission has expired.
 No wheel extension is active in the desktop.
 
+**SDK, 2026-12-26.** The wheel codecs and WM indicator steps are finished in
+both SDKs and pinned since `d121dd085`: C `f07e9e1` and `d207a87`, Rust
+`3c7af93` and `37c7768`. The exit below is still separate work.
+
 **Source review at `ac174e802`.**
 
 | Original part | State | Evidence |
@@ -271,6 +275,10 @@ start through applied unlock. A previously opened file keeps its pinned
 bytes. Before enabling this, show how an unlocked clear reaches a stalled
 reader without consuming room reserved for control replies. Titles
 remain separate work under the disclosure ceiling.
+
+**SDK, 2026-12-26.** The label codecs are finished in both SDKs and pinned
+since `d121dd085`: C `baefe55`, Rust `d64f630` and `5c2128d`. The exit below
+is still separate work.
 
 **Source review at `ac174e802`.**
 

@@ -427,6 +427,8 @@ server tolerate a closed stream in that one case and keep every other
 case strict. The fix belongs in the C SDK and reaches Sophia with a pin
 move.
 
+The fix is C SDK `97b45e0`, pinned since `d121dd085` (2026-12-25).
+
 ## t415
 
 `docs/sophia-9p-profile.md` says `Tversion` "notifies the admission owner
