@@ -844,3 +844,20 @@ the attempt, not repeat it. The restart budget should not be reset by
 a negotiation that is followed at once by a rejected configuration.
 And the user should be shown the reason, at the least on the greeter
 or a console.
+
+## t436
+
+Found on 2026-12-26 during t434. Each DRI3 fence the service keeps
+holds descriptors. A client that sends many fences uses up the
+process's descriptors, and the service then ends for every client with
+"unpublished authority effects". With a descriptor limit of 256 the
+client was cut off at its 222nd fence and a bystander went down with
+it. A real session has a limit of 4,096, so it takes more fences; that
+was not tried. DRI3 pixmaps keep descriptors too and are expected to
+behave the same; not tested. The fault is on master.
+
+t434 met the same question for files attached with MIT-SHM and answers
+it by refusing a new one with `BadAlloc` once three quarters of the
+process's descriptors are in use. The rest stay free for what the
+process cannot refuse. The small fix here is the same rule for fences
+and pixmaps. A limit for each client would be fairer and is more work.
