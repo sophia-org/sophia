@@ -9,7 +9,16 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
-use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use rustix::event::{EventfdFlags, eventfd};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+type WakeFd = OwnedFd;
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+mod pipe;
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+use pipe::WakeFd;
 
 pub mod channel;
 mod sender;
@@ -17,10 +26,11 @@ pub use sender::SignalSender;
 
 #[derive(Debug)]
 pub struct Wake {
-    fd: Arc<OwnedFd>,
+    fd: Arc<WakeFd>,
 }
 
 impl Wake {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn new() -> io::Result<Self> {
         Ok(Self {
             fd: Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?),
@@ -34,6 +44,7 @@ impl Wake {
     }
 
     /// Consume accumulated notifications, without discarding any queued work.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn clear(&self) -> io::Result<()> {
         let mut counter = [0u8; 8];
         loop {
@@ -53,16 +64,17 @@ impl Wake {
 
 impl AsFd for Wake {
     fn as_fd(&self) -> BorrowedFd<'_> {
-        self.fd.as_fd()
+        self.fd.as_ref().as_fd()
     }
 }
 
 /// A producer does not keep an abandoned consumer's descriptor alive.
 #[derive(Clone, Debug)]
 pub struct Notifier {
-    fd: Weak<OwnedFd>,
+    fd: Weak<WakeFd>,
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 impl Notifier {
     /// A bounded fork hook cannot upgrade a Weak or take locks after fork.
     /// Duplicate its nonblocking, CLOEXEC eventfd before spawning instead.

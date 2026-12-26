@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 const BOUND: Duration = Duration::from_secs(2);
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 #[test]
 fn fork_notification_uses_the_same_wake_and_refuses_an_abandoned_owner() {
     let wake = Wake::new().unwrap();
