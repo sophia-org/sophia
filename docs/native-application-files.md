@@ -266,6 +266,11 @@ does not depend on that choice. The 16-byte source field stands for
 whatever names the pixels: a ring slot, a sealed buffer or a registered
 GPU buffer. Its layout comes with the format.
 
+**Where this document and the
+[shared pixel memory contract](sophia-shared-pixel-memory.md) differ, that
+contract holds.** For a pixel ring it fixes the source field and the
+[outcomes and release](sophia-shared-pixel-memory.md#outcomes-and-release).
+
 `frames` records are 80 bytes: the header, then 64 bytes of body.
 
 | Kind | Name | Direction | Serial | Body |
@@ -273,12 +278,17 @@ GPU buffer. Its layout comes with the format.
 | 1 | Offer | Write | Frame number, nonzero and increasing | `u64` Configure serial it satisfies, `u32` width, `u32` height in buffer pixels, four `u32` for the damage rectangle x, y, width, height, 16-byte source |
 | 2 | Outcome | Read | Session serial | `u64` frame number, `u32` result, `u32` cause, `u64` time in microseconds, `u64` refresh count |
 | 3 | Released | Read | Session serial | 16-byte source |
+| 4 | Presented | Read | Session serial | The same fields as Outcome |
 
-Each admitted Offer gets exactly one Outcome. Results are 1 presented,
-2 superseded by a later offer, 3 refused. For presented, the time and
-refresh count are those of the retired presentation. A full `Rwrite`
-means the offer was admitted into Session's order. It does not mean it
-was shown.
+Each admitted Offer gets exactly one Outcome. Results are 2 superseded
+by a later offer, 3 refused, 4 accepted. Result 1 is no longer used.
+Accepted means that Session has its own copy. It does not mean that the
+frame was shown, and time and refresh count are zero. A full `Rwrite`
+means only that the offer was admitted into Session's order.
+
+Each accepted Offer then gets one Presented, after its Released. Result
+1 is shown, with the time and refresh count of the retired presentation.
+Result 2 is never shown, with a cause.
 
 Released says Session no longer reads a source. The application reuses
 a source only after its Released. The Outcome for an offer comes before
@@ -299,15 +309,18 @@ satisfied or no longer
 buffer pixels follows from Configure by
 [one formula](sophia-shared-pixel-memory.md#size-in-pixels).
 
-Session bounds unread Outcome and Released records per window. An
+Session bounds unread Outcome, Released and Presented records per
+window. An
 Offer that would exceed the bound answers `EAGAIN` and admits nothing.
 
 niltempus chose this on 2026-12-24: the bound is the number of sources
 admitted for the window, and is not a separate setting. A source cannot
 be offered again until its Released is read, and its Outcome comes
 first in the same stream. So a window with N sources never has more
-than N unread Outcome and N unread Released records. Session reserves
-that much at admission. An application that keeps to the reuse rule
+than N unread Outcome and N unread Released records. Presented can come
+after the source is free again, so with each ring of N slots Session
+reserves [N + 2](sophia-shared-pixel-memory.md#outcomes-and-release) of
+those as well. It reserves all of them before the ring is granted. An application that keeps to the reuse rule
 never sees `EAGAIN`. A superseded offer's Outcome is queued at the
 moment a newer offer replaces it.
 
@@ -341,9 +354,11 @@ every change. Session adds up the damage of the frames that it skipped,
 so the application does not.
 
 An application that wants to draw once per refresh waits for the
-Outcome of its last frame before drawing the next. That costs no extra
-record. The bound on unread outcomes above is the only brake on one
-that does not wait.
+Presented of its last accepted frame before drawing the next. Outcome
+comes earlier, when Session has copied the frame, and does not follow
+the display. A superseded or refused frame has no Presented. An
+application that does not wait is slowed only by its free sources and
+the bound on unread records above.
 
 ## The keymap
 
@@ -417,7 +432,7 @@ cost of moving the pixels themselves depends on the open format.
 | Activity | 9P requests |
 | --- | --- |
 | Idle window | None. Every read is waiting |
-| One presented frame | One Offer write and one read that returns its Outcome and Released |
+| One presented frame | One Offer write, one read that returns its Outcome and Released, and one that returns its Presented |
 | Pointer motion or scroll | One read per record the application takes, however many the device produced |
 | Key or button transition | One read and one Ack write |
 | Resize | One read and one Ack write, then the frame that satisfies it |
@@ -461,7 +476,7 @@ This table is the intended mapping, read from the records at
 | CloseRequested | `CloseSurface` |
 | Input | `AuthorityRoutedInput` with `InputEventKind::Key`, `PointerButton`, `PointerMotion` or `PointerAxis`. Mode `Repeat` sets the repeat flag |
 | Ack of a transition, or the read of a motion or scroll | `AuthorityClientInputDelivery` with outcome `Flushed` |
-| Outcome | `AuthorityPresentRetirementClock` supplies time and refresh count |
+| Presented | `AuthorityPresentRetirementClock` supplies time and refresh count |
 
 `AuthorityRoutedInputMode::StateOnly` and `PointerCursorContext` have no
 file record here.

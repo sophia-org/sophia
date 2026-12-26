@@ -2232,10 +2232,10 @@ set, a RingGranted with `reused` set, a RingReturn and a RingClosed with reason
 The draft of this corpus is `protocol/golden/sophia-shared-pixel-memory-v1.tsv`
 with the tables beside it, for
 [the byte contract](../protocol/sophia-shared-pixel-memory-v1.kdl). An
-independent C and an independent Rust codec agree on every row except those of
-`pixel-channel-v1`, which came later and which no codec has read yet. Its claim
-is limited to the 275 single faults listed there, and none of them is in that
-file's records.
+independent C and an independent Rust codec read every row, on Linux, macOS and
+PureDarwin, with no mismatch. Both codecs are drafts as well. The claim is
+limited to the 275 single faults listed there, and none of them is in the
+records of `pixel-channel-v1`, which came later.
 
 There is one Rust implementation of layout, records and copy, used by Sophia
 and the Rust SDK. The C implementation is independent and shares only the
@@ -2334,13 +2334,14 @@ column built in, and must then fail.
 | The same, for a frame already reported as shown | The report stands. No second Presented | Every image of an ended Engine settled again |
 | A is on screen, B is withdrawn, C and D fail their copies, E is shown, then F with partial damage | A stays until E. E has full-window damage. F may be partial. B never comes back | E passed on with the damage that the client stated |
 | The same, with a report for A arriving after the withdrawal of B | A's report does not end the full damage | Any Presented ends the full damage |
-| A is on screen. B1, the first answer to B, waits. B2 for B is accepted in a newer ring, once with empty and once with partial damage, then C1 for C. Engine removes B1 and uses B2, while its answer to Session is held | B2 is rendered with full damage, then C1. The screen equals each. Nothing is copied again | Full damage begun when Session hears of the withdrawal |
+| A is on screen. B1, the first answer to B, waits. B2 for B is accepted in a newer ring, once with empty and once with partial damage, then C1 for C. B1 changed one pixel outside B2's rectangle. Engine removes B1 and uses B2, while its answer to Session is held | Four images, never a fifth. B2 is rendered with full damage, then C1. The pixel is on screen with B2. The damage that the renderer got is checked too. Nothing is copied again | Full damage begun when Session hears of the withdrawal |
 | The same, but Engine used B1 first | B1 is shown, then B2 with its own damage | Full damage for every frame after a question |
 | Hidden, with nothing on screen yet. Ring R has X, first for B, and Y, partial for B. Ring S has Z, first for C, then W, first for D, which fits S. So X may be withdrawn after Z, and Z after W. X changed one pixel outside Y's rectangle. The use is held, and the two removals are delivered in both orders | Four images, never a fifth. Y is marked and rendered with full damage, though it is older than Z, and so is W. The pixel is on screen. The damage that the renderer got is checked too | Only the newest removed frame remembered, so that Y is passed over |
 | Two waiting images in a row are removed, and a third with partial damage is left | The third is full. The one after it has its own damage | The mark dropped with the image that carried it |
 | The only waiting image is removed. Later a frame with partial damage is accepted and shown, and then another | The first is full, the second partial | Only images that wait at the removal marked |
 | The same, but the withdrawal is confirmed and Engine ends before the later frame is accepted | The image on screen goes to the next Engine with full damage. The later frame is full too, and the one after it partial | The duty ended by the image shown again; the image on screen not offered, because a newer one was accepted |
 | The first answer to a Configure waits. Then, one at a time: a newer Configure is sent; its ring is ready; its offer is admitted; its copy fails; another frame for the same Configure is offered and accepted | Engine is not asked for the first answer | Each of the five in turn taken as the permission |
+| An accepted frame waits. Its ring is returned and RingClosed is read, and a new ring in the same memory is ready. Then the frame is shown; the same, but it is withdrawn | One late Presented, which the client matches by window and frame number. It frees no slot of the new ring, credits no source, and leaves the last answered Configure as it was | The client forgets its frames at RingClosed; the Presented taken as a release |
 | The first answer waits, and a frame for a newer Configure is accepted | Engine is asked once. Outcome, Released, then one Presented result 2 cause 1. The newer frame is shown with full damage | Never asked; asked again at the next accepted frame |
 | The same, but Engine used the first answer before it was asked | Both frames are shown, in order, with result 1 each | The use undone |
 | The same, but the confirmation is held until the newer frame was shown | One late Presented result 2 cause 1. The picture stays, and a next frame with partial damage goes on as partial. If another image was removed after the frame that was shown, the next one is full all the same | The report dropped as too old; full damage begun by the report, or ended by it |
