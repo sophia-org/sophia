@@ -6,6 +6,10 @@ use sophia_9p_authority::driver::{
 };
 use sophia_protocol::{DeviceId, InputEventKind, Point, SeatId, SurfaceId};
 
+#[cfg(target_os = "macos")]
+#[path = "driver_darwin.rs"]
+mod darwin;
+
 const KEY: [u8; 16] = [16, 0, 1, 1, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 fn target() -> Target {

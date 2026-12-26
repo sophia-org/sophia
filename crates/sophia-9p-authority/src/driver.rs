@@ -13,6 +13,8 @@ use sophia_protocol::{
     SeatId, SurfaceId,
 };
 
+#[cfg(target_os = "macos")]
+mod darwin;
 mod delivery;
 mod files;
 mod record;
@@ -120,6 +122,7 @@ struct Peer {
 
 impl Peer {
     /// A hangup can precede the next server turn, even with unread bytes.
+    #[cfg(not(target_os = "macos"))]
     fn connected(&self) -> bool {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
         #[cfg(target_os = "linux")]
