@@ -19,6 +19,8 @@ fn every_frame_keeps_its_exact_pixels(height: u32) {
         check_pixels(frame, height, bytes).unwrap();
         inspected.push(frame);
     });
+    // Two copies found finished in one owner pass may be accepted in either order.
+    inspected.sort_unstable();
     assert!(inspected.into_iter().eq(1..=FRAMES));
     check_settlement(&run.offers, &run.records).unwrap();
 }
@@ -57,6 +59,7 @@ fn mixed(frames: u64) -> workload::Run {
             inspected.push(frame);
         },
     );
+    inspected.sort_unstable();
     let accepted = run.offers.iter().filter(|o| o.fate == Fate::Accepted);
     assert!(
         inspected
