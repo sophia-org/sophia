@@ -743,3 +743,34 @@ registered catalog commands under profile reload. Distinguish a launch
 already queued from a new opening after reload. Cover a changed or removed
 entry, a surviving peer and a replacement peer. Align the configuration
 contract and implementation, and retain exact generation and receipt checks.
+
+## t430
+
+Found on 2026-12-26 while comparing Hagia with Triad (Hagia h026).
+Triad can bind the XF86 multimedia keys and binds them by default
+(Triad `a7c99a1`, `53851ec`, `53870a1`). No XF86 key name appears in
+`docs/configuration.md` or in `sophia-config`; that is a search, not a
+test.
+
+First show what a bind on `XF86AudioRaiseVolume` does today. Then accept
+the key names, and bind volume, brightness and media keys in the default
+profile.
+
+## t431
+
+Triad had a fault where a bind stopped firing after a switch of keyboard
+layout, and fixed it by matching the key under every layout (Triad
+`c726aed`). Sophia matches keys itself, so the question is Sophia's.
+Whether Sophia has the fault has not been checked.
+
+Write a test with two layouts that binds a key whose symbol differs
+between them, and switch. Fix what it shows.
+
+## t432
+
+Triad accepts a sequence in a bind, such as `Super+o,w`, with a panel
+that lists the keys that may follow and a two-second timeout (Triad
+`4604d5e`). Sophia's profile grammar takes one chord for each bind.
+
+This is a feature, not a fault. It belongs to the shortcut authority;
+the panel is shell work and can follow.
