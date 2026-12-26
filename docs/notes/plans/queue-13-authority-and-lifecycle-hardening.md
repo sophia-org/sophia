@@ -1105,8 +1105,57 @@ the other client's wait and not the lock. Script and numbers are in
 `~/.local/state/t331/t436/present-areas.txt`.
 
 This stalls every client; it does not end the session. It predates
-t434. To decide: a bound on the bytes one Present may copy, or copying
-outside the lock.
+t434. A bound on the bytes one Present may copy was considered and
+rejected: it would refuse requests a correct program can send.
+
+### Design
+
+**What the areas mean.** The valid and update areas are regions, sets of
+pixels. X.Org makes the set when the client creates the region
+(`RegionFromRects` in `xfixes/region.c`), so a list that names a pixel
+2,048 times still holds it once. A Present is then one `CopyArea` of the
+pixmap with the update region as the clip (`present_copy_region` in
+`present/present.c`). The valid area plays no part in that copy. The
+protocol lets a server show more than the update area, up to the valid
+area, but never less. Sophia keeps the list as sent and copies area by
+area.
+
+**Where Sophia works per listed area**, all under the runtime lock:
+
+1. client file to private buffer, then buffer to the pixmap's backing
+   (`runtime/present_pixmap.rs`). One read runs from an area's first row
+   to its last, so a column one pixel wide reads the image too;
+2. backing to the window's buffer, then the windows above it and the
+   window's shape (`present_window_damage`). This also runs for pixmaps
+   that are not shared memory;
+3. the damage lists sent on, and the statistics.
+
+**The change.** Walk the areas from top to bottom, in bands between
+their edges, and within a band merge what overlaps. Each band is read
+from the file once, from its first pixel to its last, and each pixel is
+copied once per step. All bands together are at most one image, whatever
+the list says. No request is refused for its size.
+
+- `region_algebra::canonicalize` gives the right set but is not used
+  here. For 2,048 staggered columns one pixel wide it took 1.9 s and made
+  2.0 million rectangles, in one release-built run outside Sophia. The
+  walk keeps no such list.
+- The damage sent on stays exact for a short list. For a long one it is
+  the cover the patch transport already makes, 32 rectangles at most. It
+  may name more than was drawn, never less.
+- The copy into the pixmap's backing is clipped to the pixmap only. A
+  Present is the only thing that brings a shared pixmap's backing up to
+  date, and a later CopyArea may read a part this window did not show.
+  The copy into the window is clipped to the window too.
+- An empty region copies nothing and completes as it does today.
+
+**Hosts.** The walk needs nothing from the host. A file shrunk by its
+client gives a short read and an X error on every host that reads the
+file (t434); this change keeps that path.
+
+**Then.** Time one full copy at 1080p, 4K and 64 MB as another client
+sees it. If it is longer than a 60 Hz frame, the copy has to leave the
+lock, and that is proposed with the numbers before it is built.
 
 ## t438
 
