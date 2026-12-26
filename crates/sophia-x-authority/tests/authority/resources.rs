@@ -523,16 +523,13 @@ fn engine_geometry_control_updates_authority_geometry_without_consuming_client_g
     assert_eq!(draw.transactions[0].target_geometry.height, 70);
 }
 
-/// A core draw whose damage names nothing the buffer holds is refused.
+/// A core draw whose damage names nothing the buffer holds draws nothing.
 ///
-/// The refusal used to be a side effect of building a patch: the drawing path
-/// packed the damaged bytes, threw them away, and returned `None` when packing
-/// failed. Building that patch is gone, because no caller read it, so this pins
-/// that the refusal survived the copy being removed. Without it, a rectangle
-/// entirely outside the drawable would be accepted and committed as a draw that
-/// touched nothing.
+/// A real X server clips it without an error, and a client such as xterm
+/// exits on the error (t418). What must hold is that nothing is committed
+/// as a draw that touched nothing.
 #[test]
-fn core_draw_damage_outside_the_drawable_is_still_refused() {
+fn core_draw_damage_outside_the_drawable_publishes_nothing() {
     let namespace = NamespaceId::from_raw(41);
     let window = XResourceId::new(0x71, 1);
     let mut runtime = XAuthorityRuntime::new();
@@ -584,12 +581,12 @@ fn core_draw_damage_outside_the_drawable_is_still_refused() {
     );
     assert_eq!(
         response.outcome,
-        XAuthorityResponseOutcome::Rejected(XAuthorityRuntimeError::InvalidResource),
-        "damage outside the drawable must be refused, not committed"
+        XAuthorityResponseOutcome::Accepted,
+        "damage outside the drawable is clipped, not an error"
     );
     assert!(
         runtime.take_cpu_buffer_update().is_none(),
-        "a refused draw must publish no update"
+        "a draw that touched nothing must publish no update"
     );
 }
 
