@@ -112,7 +112,21 @@ values and saved measurement formats intact.
 | DMA-BUF | May avoid a CPU copy | Requires synchronization and custody checks. Coordinate with t339 and t304 |
 | Drawing commands | Small frames | The draw class is not approved |
 
-Keep the format open. Performance, CPU per frame and security take
+On 2026-12-26 niltempus chose the pixel ring on the image channel, with
+one copy at acceptance, as the first content format. The earlier
+decisions point the same way: byte-only producers are unsupported, the
+shell retired a sealed buffer per frame for its cost, DMA-BUF was
+measured and not adopted (t339), and one pixel path is wanted for all
+native roles. Two conditions hold. An application gets its own image
+grant and limits, never the shell's. A host offers the ring only after
+its source policy is proved: Linux requires the grow and shrink seals,
+FreeBSD is t377 and Darwin is t378. The ring does not authenticate
+pixels; a racing writer can spoil only its own picture. Slot limits and
+copy cost at the two sizes below are measured before they are fixed,
+as the first implementation step. The byte layout follows the ring's,
+with the format field kept.
+
+Performance, CPU per frame and security take
 priority. Session must never read storage the application can still
 change or shrink. A read-only handle in Session cannot rule out other
 writable mappings. Require a separate application image grant and
@@ -456,8 +470,8 @@ The same decision sets two interface rules.
 On 2026-12-24 niltempus chose starting values for measurement. Use
 three sources per window, 32 windows per application, one label change
 per window per 100 ms and 16 pending transitions per window with a
-two-second deadline. Measure these limits and record sizes. Pixel
-format remains open.
+two-second deadline. Measure these limits and record sizes. The
+[first content format](#1-first-content-format) was chosen on 2026-12-26.
 
 Support different languages and alternative keyboard layouts. Report
 the active XKB group in Focus and send a Layout transition on change.

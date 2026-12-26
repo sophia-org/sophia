@@ -81,7 +81,8 @@ per pointer lease with no acknowledgement. Replace unread motion
 and accumulate unread scroll before the next transition.
 
 Measure transition queue bounds, the acknowledgement deadline and
-multiple records per read before fixing them. The pixel format is still open.
+multiple records per read before fixing them. The first content format
+is the pixel ring with a copy at acceptance, chosen on 2026-12-26.
 The [version 1 decisions](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#5-scope-of-version-1)
 also cover frame replacement, initial size preferences, untrusted labels,
 the per-window outcome limit and file versioning.
