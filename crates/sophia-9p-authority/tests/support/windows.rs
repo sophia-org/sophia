@@ -273,7 +273,7 @@ fn a_host_without_a_pixel_path_refuses_every_window_and_names_no_image_file() {
     }
     let (mut export, mut peer) = producer();
     let name = peer.window(&mut export, 1);
-    for file in [&b"frames"[..], b"pixel-ring-v1", b"label"] {
+    for file in [&b"frames"[..], b"pixel-ring-v1", b"keymap"] {
         let path = [b"windows", &name.as_bytes()[..], file];
         assert_eq!(peer.walk(&mut export, 5, &path), Err(ENOENT));
     }
@@ -599,4 +599,63 @@ fn a_name_and_its_number_agree() {
     for raw in [1, 9, 10, 0xabcdef, u64::MAX] {
         assert_eq!(number(WindowName::from_raw(raw).unwrap()), raw);
     }
+}
+
+#[test]
+fn a_label_is_replaced_whole_and_taken_at_most_once_in_its_interval() {
+    let (mut export, mut peer) = producer();
+    let (id, name) = (peer.id, peer.window(&mut export, 1));
+    let path: [&[u8]; 3] = [b"windows", name.as_bytes(), b"label"];
+    peer.walk(&mut export, 5, &path).unwrap();
+    assert_eq!(peer.lopen(&mut export, 5, 0), Err(EACCES));
+    assert_eq!(peer.lopen(&mut export, 5, 2), Err(EACCES));
+    peer.lopen(&mut export, 5, 1).unwrap();
+    peer.walk(&mut export, 6, &path).unwrap();
+    assert_eq!(peer.lopen(&mut export, 6, 1), Err(BUSY));
+    assert_eq!(export.label_due(id, name), None);
+    assert_eq!(export.take_label(id, name), None);
+
+    let label = |class: &str, title: &str| {
+        Some(Label {
+            class: class.into(),
+            title: title.into(),
+        })
+    };
+    let longest = [vec![b'c'; 64], vec![b'\n'], vec![b't'; 128]].concat();
+    peer.write(&mut export, 5, &longest).unwrap();
+    peer.write(&mut export, 5, "term\n\u{e9}dit".as_bytes())
+        .unwrap();
+    let long_class = [vec![b'c'; 65], vec![b'\n']].concat();
+    let long_title = [vec![b'\n'], vec![b't'; 129]].concat();
+    for bad in [
+        &b"no newline"[..],
+        b"a\nb\nc",
+        b"a\nb\0",
+        b"a\tb\nc",
+        b"a\n\xc2\x85",
+        b"a\n\xff",
+        &long_class,
+        &long_title,
+    ] {
+        assert_eq!(peer.write(&mut export, 5, bad), Err(EINVAL), "{bad:?}");
+    }
+    // The latest good one alone, and the refused ones changed nothing.
+    export.set_time(1_000_000);
+    assert_eq!(export.take_label(id, name), label("term", "\u{e9}dit"));
+    assert_eq!(export.take_label(id, name), None);
+    peer.write(&mut export, 5, b"x\ny").unwrap();
+    peer.write(&mut export, 5, b"").unwrap();
+    let due = 1_000_000 + LABEL_INTERVAL_MICROS;
+    assert_eq!(export.label_due(id, name), Some(due));
+    export.set_time(due - 1);
+    assert_eq!(export.take_label(id, name), None);
+    export.set_time(due);
+    assert_eq!(export.take_label(id, name), label("", ""), "cleared");
+
+    peer.clunk(&mut export, 5);
+    peer.lopen(&mut export, 6, 1).unwrap();
+    peer.write(&mut export, 6, b"x\ny").unwrap();
+    export.end_window(id, name, WindowEnd::Policy);
+    assert_eq!(peer.write(&mut export, 6, b"x\ny"), Err(ESTALE));
+    assert_eq!(export.take_label(id, name), None);
 }

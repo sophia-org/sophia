@@ -1,5 +1,5 @@
 //! Draft export of an application's windows: `app-v1`, `windows/` and each
-//! window's `events`, without images and without input. No Session owner runs
+//! window's `events` and `label`, without images and without input. No Session owner runs
 //! it, and on every connection a Create is refused, because no host has a
 //! proved pixel path. Tests open windows through a producer that is compiled
 //! for them alone.
@@ -31,11 +31,14 @@ use crate::{AdmissionRefusal, ApplicationExport};
 pub const MAX_WINDOWS: usize = 32;
 /// How long the application may take to acknowledge a transition it has read.
 pub const ACK_DEADLINE_MICROS: u64 = 2_000_000;
+/// How long after one label of a window the next may be taken.
+pub const LABEL_INTERVAL_MICROS: u64 = 100_000;
 
 const EBUSY: Errno = Errno(16);
 const APP: &[u8] = b"app-v1";
 const WINDOWS: &[u8] = b"windows";
 const EVENTS: &[u8] = b"events";
+const LABEL: &[u8] = b"label";
 
 /// Why this connection gets no images, and so no windows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,6 +58,7 @@ enum File {
     Windows,
     Window(WindowName),
     Events(WindowName),
+    Label(WindowName),
 }
 
 /// A node carries its connection and epoch, because a walk and a release do
@@ -80,6 +84,29 @@ struct Sent {
     deadline: u64,
 }
 
+/// What the application claims about one window. It grants and identifies
+/// nothing, and the owner applies the broker's disclosure rule to it.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Label {
+    pub class: String,
+    pub title: String,
+}
+
+impl Label {
+    /// The class, a newline and the title, or nothing for neither.
+    fn parse(data: &[u8]) -> Option<Self> {
+        if data.is_empty() {
+            return Some(Self::default());
+        }
+        let (class, title) = std::str::from_utf8(data).ok()?.split_once('\n')?;
+        let fits = class.len() <= 64 && title.len() <= 128;
+        (fits && !class.chars().chain(title.chars()).any(char::is_control)).then(|| Self {
+            class: class.to_owned(),
+            title: title.to_owned(),
+        })
+    }
+}
+
 #[derive(Default)]
 struct Window {
     open: bool,
@@ -87,6 +114,10 @@ struct Window {
     sent: Option<Sent>,
     /// At most one Configure and one CloseRequested.
     waiting: VecDeque<Waiting>,
+    label_open: bool,
+    /// The latest label that the owner has not taken.
+    label: Option<Label>,
+    label_due: u64,
 }
 
 struct Client {
@@ -262,6 +293,24 @@ impl WindowExport {
             .is_some_and(|sent| self.now >= sent.deadline)
     }
 
+    /// When the owner may take this window's changed label, if it changed.
+    pub fn label_due(&self, connection: ConnectionId, name: WindowName) -> Option<u64> {
+        let window = self.clients.get(&connection)?.windows.get(&name)?;
+        window.label.as_ref().map(|_| window.label_due)
+    }
+
+    /// The latest label since the last one taken, once it is due.
+    pub fn take_label(&mut self, connection: ConnectionId, name: WindowName) -> Option<Label> {
+        let now = self.now;
+        let window = self.window(connection, name)?;
+        if now < window.label_due {
+            return None;
+        }
+        let label = window.label.take()?;
+        window.label_due = now.saturating_add(LABEL_INTERVAL_MICROS);
+        Some(label)
+    }
+
     fn window(&mut self, connection: ConnectionId, name: WindowName) -> Option<&mut Window> {
         self.clients.get_mut(&connection)?.windows.get_mut(&name)
     }
@@ -424,7 +473,7 @@ impl Export for WindowExport {
         let client = self.client(access.node)?;
         let live = match access.node.file {
             File::Root | File::App | File::Windows => true,
-            File::Window(name) => client.windows.contains_key(&name),
+            File::Window(name) | File::Label(name) => client.windows.contains_key(&name),
             // Only the file that was open when its window ended still reads.
             // The core refuses a read on a fid that is not open.
             File::Events(name) => {
@@ -445,6 +494,7 @@ impl Export for WindowExport {
                 .map(File::Window)
                 .ok_or(Errno::ENOENT)?,
             (File::Window(name), WalkName::Child(EVENTS)) => File::Events(name),
+            (File::Window(name), WalkName::Child(LABEL)) => File::Label(name),
             (File::Root | File::Windows, WalkName::Parent) => File::Root,
             (File::Window(_), WalkName::Parent) => File::Windows,
             _ => return Err(Errno::ENOENT),
@@ -459,6 +509,7 @@ impl Export for WindowExport {
             File::Windows => (2, true),
             File::Window(name) => (number(name) << 2, true),
             File::Events(name) => (number(name) << 2 | 1, false),
+            File::Label(name) => (number(name) << 2 | 2, false),
         };
         Entry {
             kind: if directory {
@@ -468,22 +519,32 @@ impl Export for WindowExport {
             },
             qid_path,
             qid_version: 0,
-            permissions: if directory { 0o500 } else { 0o600 },
+            permissions: match node.file {
+                File::Label(_) => 0o200,
+                _ if directory => 0o500,
+                _ => 0o600,
+            },
             size: 0,
         }
     }
 
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<(), Errno> {
         let client = self.client(node)?;
-        let open = match node.file {
+        let (open, access) = match node.file {
             File::Root | File::Windows | File::Window(_) => {
                 let writes = OpenFlags::ACCESS_MASK | OpenFlags::TRUNCATE | OpenFlags::APPEND;
                 return (flags.0 & writes == 0).then_some(()).ok_or(Errno::EACCES);
             }
-            File::App => &mut client.app_open,
-            File::Events(name) => &mut client.windows.get_mut(&name).ok_or(Errno::ESTALE)?.open,
+            File::App => (&mut client.app_open, 2),
+            File::Events(name) | File::Label(name) => {
+                let window = client.windows.get_mut(&name).ok_or(Errno::ESTALE)?;
+                match node.file {
+                    File::Label(_) => (&mut window.label_open, 1),
+                    _ => (&mut window.open, 2),
+                }
+            }
         };
-        if flags.0 != 2 {
+        if flags.0 != access {
             return Err(Errno::EACCES);
         }
         if std::mem::replace(open, true) {
@@ -519,12 +580,18 @@ impl Export for WindowExport {
         if offset != 0 {
             return Err(Errno::EINVAL);
         }
+        let written = data.len() as u32;
         match node.file {
+            File::Label(name) => {
+                let label = Label::parse(data).ok_or(Errno::EINVAL)?;
+                let window = self.client(node)?.windows.get_mut(&name);
+                window.ok_or(Errno::ESTALE)?.label = Some(label);
+            }
             File::App => self.write_app(node, data)?,
             File::Events(name) => self.write_events(node, name, data)?,
             _ => return Err(Errno::EISDIR),
         }
-        Ok(APPLICATION_RECORD_BYTES as u32)
+        Ok(written)
     }
 
     fn readdir(
@@ -546,8 +613,11 @@ impl Export for WindowExport {
                 .keys()
                 .map(|name| (name.as_bytes().to_vec(), number(*name), File::Window(*name)))
                 .collect(),
-            File::Window(name) => vec![(EVENTS.to_vec(), 1, File::Events(name))],
-            File::App | File::Events(_) => return Err(Errno::ENOTDIR),
+            File::Window(name) => vec![
+                (EVENTS.to_vec(), 1, File::Events(name)),
+                (LABEL.to_vec(), 2, File::Label(name)),
+            ],
+            File::App | File::Events(_) | File::Label(_) => return Err(Errno::ENOTDIR),
         };
         Ok(children
             .into_iter()
@@ -572,6 +642,11 @@ impl Export for WindowExport {
                 client.ended.remove(&name);
                 if let Some(window) = client.windows.get_mut(&name) {
                     window.open = false;
+                }
+            }
+            File::Label(name) => {
+                if let Some(window) = client.windows.get_mut(&name) {
+                    window.label_open = false;
                 }
             }
             _ => {}
