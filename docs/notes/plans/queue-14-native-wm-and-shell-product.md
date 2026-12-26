@@ -758,19 +758,26 @@ profile.
 
 ## t431
 
-Triad had a fault where a bind stopped firing after a switch of keyboard
-layout, and fixed it by matching the key under every layout (Triad
-`c726aed`). Sophia matches keys itself, so the question is Sophia's.
-Whether Sophia has the fault has not been checked.
+Corrected on 2026-12-26, the day it was written. The first version asked
+whether a bind stops firing after a switch of keyboard layout, which was
+Triad's fault (`c726aed`). Sophia binds by evdev keycode
+(`desktop_shortcut_evdev_keycode` in
+`crates/sophia-config/src/shortcut_candidate.rs`), so a layout switch
+cannot stop a bind.
 
-Write a test with two layouts that binds a key whose symbol differs
-between them, and switch. Fix what it shows.
+What that leaves open is the other side of the same choice. A bind
+written as `Super+q` names a position, so on a Dvorak or AZERTY layout
+it fires from the key in QWERTY's Q position, not from the key that
+types q. Decide whether that is intended, say so in
+`docs/configuration.md`, and add a test with a second layout that pins
+the behaviour.
 
 ## t432
 
-Triad accepts a sequence in a bind, such as `Super+o,w`, with a panel
-that lists the keys that may follow and a two-second timeout (Triad
-`4604d5e`). Sophia's profile grammar takes one chord for each bind.
-
-This is a feature, not a fault. It belongs to the shortcut authority;
-the panel is shell work and can follow.
+Withdrawn on 2026-12-26, the day it was written. Sophia already accepts
+key sequences: `bind "Super+w k" "policy:y"` with two to four steps, a
+`leader`, and `sequence-ms` (`docs/configuration.md`, the shortcut
+section). I added the task from a comparison that had read Hagia's
+profile check and not Sophia's grammar. The gap is in Hagia, whose
+profile check and Triad migration take one chord for each bind; it is
+tracked there under h026.
