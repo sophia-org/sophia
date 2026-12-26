@@ -1366,3 +1366,31 @@ not reread the segment, so it can copy pixels older than the client's
 last write. No probe exists. First write the failing test: a client
 writes to its segment, then copies from the pixmap without a Present in
 between, and the copy must show the new bytes if X.Org's does.
+
+## t449
+
+Seen once on 2026-12-26, during the XTS Xlib3 run for t420, on the host
+built from `475f87ff`: the Sophia host ended with "X11 dispatch ended
+with unpublished authority effects" (`server.rs:364`, the path a session
+uses). It happened at XCloseDisplay purpose 14, where a client closes
+and Xlib then reports a fatal I/O error. So one client ended the X
+service for all. One rerun on the code of `d7eed33b3` finished 109 of
+109 with the host alive, so it depends on timing. The cause is not
+known and nothing is fixed. Evidence:
+`~/.local/state/t331/t420/step3-sophia/t420-xlib3/host.log` and the
+journal beside it. Next: repeat it under load with a host that names
+the request, then decide whether effects left unpublished at a client's
+close should end the service at all.
+
+## t450
+
+Left by t437 part two. A large Present is copied on one worker thread.
+A client whose file is on a filesystem that never answers a read holds
+that worker for good: a thread blocked in a positioned read cannot be
+stopped on any host Sophia targets. Other clients' small Presents go
+on; their large ones wait. `ClientFile::attach`
+(`sophia-sysv-shm/src/lib.rs:321`) checks neither the file's type nor
+its filesystem. Read, not run. Ways to bound it: refuse files that are
+not anonymous memory, or give the read its own thread and let the
+worker move on after a deadline, at the cost of one stuck thread for
+each such client.
