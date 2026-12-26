@@ -277,6 +277,12 @@ hosts: macOS 27.2.1 (release kernel) and PureDarwin 25.5.0 (debug kernel).
   may drop such pages later is what the call means, and is not something the
   runs showed.
 - No fatal fault was seen on either.
+- In a separate test, the receiver locked its read-only mapping of a named
+  entry. On PureDarwin the control lost 63 pages and the locked view kept their
+  contents. On macOS the control could not force page-out. Neither test
+  qualifies the host. The measured allocation unit on these two builds was 16
+  KiB for the whole source. The bound on retained pages and a release sign are
+  still open.
 
 Neither host may offer a ring until a mechanism that prevents this is found and
 passes `storage-pages-fixed`.
@@ -397,6 +403,14 @@ is the smaller of that and its `transfer_timeout_ms`, as today.
 | Ring | When Session accepts the RingRequest | Everything up to RingReady, a wait for memory included |
 | Copy | Shell: when Session admits the Offer, as today. Application: when a worker takes the offer | The copy and its checks, up to acceptance |
 
+- They are two clocks. Neither starts, stops or lengthens the other, and
+  nothing starts one again.
+- Time is monotonic. A deadline has passed when the time since its start is
+  **equal to or more than** its length.
+- Session checks the ring deadline once more just before it queues RingReady,
+  and the copy deadline just before it accepts the image. A result that comes
+  too late is a refusal, even if the work succeeded.
+
 **Open, left to t379:** the number that Session's policy puts there for an
 application. The shell's own value is not a decision about it.
 
@@ -409,7 +423,7 @@ about what replaces them, and Linux stays "not held" until its tests pass.
 | | Linux | Mach hosts | Others |
 | --- | --- | --- | --- |
 | Create | Make a sealable memfd, allocate its whole extent, add the grow and shrink seals. Add neither the future-write seal, which would refuse the client's first writable mapping, nor the seal seal, which would refuse step 9 | Make a named entry of the rounded extent with no parent and no purgeable flag | The adapter's equivalent, as proved |
-| Secure | In this order: add the future-write and seal seals; read the seals back with `F_GET_SEALS` and require all four; `fallocate` the whole extent with mode 0 and require success; refuse a block count below the extent, without taking a sufficient count as proof; map read-only; populate the mapping | Map with read-only current and maximum protection and no inheritance. No step is known that fixes the pages, so these hosts are off | The adapter's equivalent, as proved |
+| Secure | In this order: add the future-write and seal seals; read the seals back with `F_GET_SEALS` and require all four; `fallocate` the whole extent with mode 0 and require success; refuse a block count below the extent, without taking a sufficient count as proof; map read-only; populate the mapping | Map with read-only current and maximum protection and no inheritance. Locking the pages of that mapping, Session's own, is a candidate for fixing them, [under test](#hosts) in t446. It is proved on neither host, so these hosts are off | The adapter's equivalent, as proved |
 
 - On Linux the seals belong to the object, not to a descriptor. Any holder may
   add one, and Session cannot keep that right to itself. A client that adds the
@@ -765,13 +779,18 @@ What step 5 answers when a ring is in the wrong state:
 | RingMapped | Granted or ready, and no longer waiting for one. A reused ring never waits for one | `EALREADY` |
 | RingReturn | Granted and not ready | `EAGAIN` |
 | RingReturn | An earlier RingReturn is still settling | `EAGAIN` |
-| RingReturn | Its memory sits returned | `EALREADY` |
-| Either | Ended in any other way | `ESTALE`, from step 2 |
+| RingReturn | Its memory sits returned, or a request has claimed it and the new ring is not ready yet. Also through a new open of the file | `EALREADY` |
+| Either | Ended in any other way, or a ring of another window | `ESTALE`, from step 2 |
+
+For step 2 Session keeps the old identity of returned memory, and the window it
+came from, until a new ring in that memory is ready or the memory is revoked.
+Only RingDiscard may name it through another window.
 
 So a stale identity is refused before a repeat is recognised, and a repeat is
-recognised before the returned ring is looked up. A repeated RingReturn
-succeeds while its memory sits returned, and answers `ESTALE` once that memory
-is in use under a new identity or has been discarded. A repeated RingDiscard
+recognised before the returned ring is looked up. An exact repeat of RingReturn
+succeeds while its memory sits returned or is only claimed. It answers `ESTALE`
+once a new ring in that memory is ready, or the memory was discarded or
+revoked. A repeated RingDiscard
 always answers `ESTALE`, because the first one used up the identity. A repeated
 RingRequest that named returned memory succeeds although that memory is now in
 use, because the request itself is what put it there: a client that lost the
@@ -1060,15 +1079,21 @@ the answer, and then nothing is admitted, spent or changed.
 | 3 | Not an exact repeat, that is, the same bytes as the last Offer admitted through this same open of the file | Success. Nothing is done again |
 | 4 | The frame number is above every one admitted for this window | `EALREADY` |
 | 5 | The ring is ready | `EAGAIN` |
-| 6 | The ring still takes offers: it was not returned or discarded, and no newer ring of the window is ready | `ESTALE` |
+| 6 | The ring still takes offers: it was not returned or discarded, and no newer ring of the window has become ready, whatever happened to that one later | `ESTALE` |
 | 7 | The slot is below the granted count | `EINVAL` |
 | 8 | The generation is above the last one offered in the slot | `EALREADY` |
-| 9 | Session has sent a Configure with this serial | `EINVAL` |
-| 10 | That Configure is [current](#when-a-configure-is-current) | `ESTALE` |
-| 11 | The size is [that of the Configure](#size-in-pixels), inside the grant's largest width and height and inside the ring's capacity | `EINVAL` |
+| 9 | The serial is not above the highest one that Session has sent in the window's `events` | `EINVAL` |
+| 10 | It is the serial of a [live Configure](#live-configures) | `ESTALE` |
+| 11 | The size is [that of the Configure](#size-in-pixels), inside the grant's largest width and height, and `width * height * 4` does not wrap and is inside the ring's capacity | `EINVAL` |
 | 12 | The [damage](#damage) lies inside the image, and covers it where that is required | `EINVAL` |
 | 13 | The slot is free | `EAGAIN` |
 
+- **For an application this table replaces steps 1 to 5** of the [owner
+  thread](#session-on-the-owner-thread). Where the two differ, the table holds.
+- **A write that fails spends nothing**: not its frame number, not its
+  generation, and its damage is not added.
+- A slot that is not free answers by its generation: `EALREADY` from check 8 if
+  the generation is not above the last, `EAGAIN` from check 13 if it is.
 - **An exact repeat is treated as for a control record.** It succeeds while its
   ring has not ended, also when the ring no longer takes offers. After that it
   answers `ESTALE`. A client that lost a reply can always ask again.
@@ -1080,15 +1105,63 @@ the answer, and then nothing is admitted, spent or changed.
 - What can pass by itself is checked last, so `EAGAIN` for a slot means that the
   same Offer is otherwise good.
 
-#### When a Configure is current
+#### Live Configures
 
-A Configure stays current until a frame that answers a newer one has been
-**accepted**. Sending a newer one does not end it. So a client whose
-RingRequest was refused can go on drawing at the old size.
+A new Offer may answer only a live Configure. A window has at most three:
 
-An Offer that passed check 10 can still lose its Configure while it waits, in
-one case only: the client first offered for a newer Configure, then for an
-older one, and the first was accepted. The second is then refused with cause 4.
+| Place | Holds | Until |
+| --- | --- | --- |
+| Last answered | The Configure of the newest accepted frame | A frame that answers a newer Configure is accepted |
+| Oldest unanswered | The first one sent after it that is still live | A frame that answers it, or a newer one, is accepted |
+| Newest | The last one sent, if that is another one | A newer one is sent, or it moves to one of the places above |
+
+Session keeps the serial and the size of each, and the highest serial that it
+has sent in the window's `events`. It keeps no history. That one number tells a
+serial that was never sent, `EINVAL`, from any other that is not live, `ESTALE`.
+Every kind of event shares these serials, so one that belonged to a Focus or an
+Input answers `ESTALE` too.
+
+- **A Configure is sent when Session sends the reply to the read that returns
+  it**, and not before. It counts once, also when it is read again before its
+  Ack. Until then a newer size replaces the unsent one in place. At most one is
+  unsent, it has no serial yet, and it retires nothing.
+- **When a Configure is sent and the oldest unanswered place is taken**, it
+  takes the newest place. The one that was there is **retired**.
+- **When a frame is accepted for a Configure newer than the last answered one**,
+  that Configure becomes the last answered. The older ones retire. The newest,
+  if it is newer still, becomes the oldest unanswered before any other is sent.
+- **A retired Configure does not come back**, except through an offer that was
+  admitted before.
+
+**An admitted offer keeps the serial and size that it needs.** Its Configure may
+retire while it waits, and that alone does not end it. It loses its Configure in
+one case only: a frame that answers a newer one was accepted first. Then it is
+refused with cause 4. An example, with A last answered, B oldest and C newest:
+
+1. An offer for C is admitted. D is sent and takes C's place. A new Offer for C
+   answers `ESTALE`. An exact repeat of the admitted one succeeds, by check 3.
+2. If the offer for C is accepted, C becomes the last answered, B retires, and D
+   becomes the oldest unanswered. An offer for B that waits behind it is refused
+   with cause 4. New offers for C are good again.
+3. If it is refused instead, A, B and D stay where they are, and C is gone.
+
+The [rule for an outdated first answer](#the-first-answer-to-a-configure) uses
+the same moment. It looks at the frames accepted, not at the three places.
+
+**What the client can rely on.** The size it last answered stays good, so a
+client whose RingRequest was refused can go on drawing at it. The oldest
+unanswered one also stays good until it is answered or passed over, however
+often the size changes. The newest does not: a client that always draws for the
+newest can meet `ESTALE` each time. No record names the oldest. The client finds
+it by taking the Configures that it read after the last one accepted, oldest
+first, and going on to the next at `ESTALE`. It may also skip to the newest, for
+example when a ring for the oldest was refused, and is accepted if no newer one
+was sent before its Offer.
+
+**This promises a serial that stays and not that a client gets on.** If the
+oldest needs a ring that the client cannot get, and sizes that it could draw go
+on replacing each other, each of its offers can come too late. The size it last
+answered still works, and when the changes stop the newest does too.
 
 #### Size in pixels
 
@@ -1097,11 +1170,20 @@ scale in 120ths. For each side, in checked 64-bit integers:
 
 `buffer = max(1, floor((logical * scale + 60) / 120))`
 
-That rounds to the nearest pixel, and a half goes up. 1,001 logical pixels at a
-scale of 150 are 1,251. **Open, left to t379:** this is a proposal for Codex to
-confirm, because neither this contract nor the
-[application draft](native-application-files.md#configure-and-resize) had a
-rule. Session and both SDKs must use the same one.
+That rounds to the nearest pixel, once for each side, and a half goes up. 1,001
+logical pixels at a scale of 150 are 1,251. Session and both SDKs use this rule.
+Codex confirmed it on 2026-12-26, in C and in Rust, with 65,792 cases each.
+
+- `logical` and `scale` are 32 bits wide and not zero. Both are widened to 64
+  bits **before** they are multiplied. The largest sum,
+  18,446,744,065,119,617,085, fits.
+- **The result need not fit 32 bits.** The largest is 153,722,867,209,330,142.
+  It stays 64 bits wide until it has been checked, and is never cut off.
+- Session sends no Configure whose size in buffer pixels does not fit the
+  fields of an Offer, or is above the largest width, height or bytes per slot
+  of the connection's image grant.
+- An Offer with another size, one that is too large, or one whose byte count
+  wraps answers `EINVAL`, by check 11.
 
 ### Session, on the copy worker
 
@@ -1157,7 +1239,7 @@ reserved for another.
 | Generation differs at step 2 or 5 | ResourceStatus 3, then SlotReleased with a reason and `changed_generation` 1 | Refused, cause 1 | Released | Kept |
 | Pixels break the format's rules | ResourceStatus 3, then SlotReleased | Refused, cause 2 | Released | Kept |
 | Deadline passed | ResourceStatus 3, then SlotReleased | Refused, cause 3 | Released after the copy has stopped | Kept |
-| Cancelled, or configuration [no longer current](#when-a-configure-is-current) | ResourceStatus 4, then SlotReleased | Refused, cause 4 | Released after the copy has stopped | Kept |
+| Cancelled, or a frame for a newer Configure [was accepted first](#live-configures) | ResourceStatus 4, then SlotReleased | Refused, cause 4 | Released after the copy has stopped | Kept |
 | Newer offer replaced it unread | Not used by the shell | Superseded | Released | Kept until the newer image is accepted |
 | Host reports an error on a proved read path | ResourceStatus 3, then RingClosed reason 3 | Refused, cause 5, then RingClosed reason 3 | Invalidated for good by RingClosed. No SlotReleased or Released | Kept |
 | Image grant or channel ends, connection live | ResourceStatus 4, then RingClosed reason 2 | Refused, cause 4, then RingClosed reason 2 | Invalidated for good by RingClosed. No SlotReleased or Released | Application: kept until its window ends. Shell: by its resource rules, which this contract does not change |
@@ -1271,7 +1353,7 @@ shown frame may be zero: a reader does not refuse them.
 | 1 | The generation changed | Withdrawn, for one of two reasons: a newer offer needed its memory, or a frame for a newer Configure had been accepted. The record does not say which. In the first case that offer may still fail, so this does not say that a newer image was accepted |
 | 2 | The pixels break the format's rules | Engine ended while it had the image |
 | 3 | The deadline passed | The window may no longer be shown |
-| 4 | Cancelled, the grant ended, or the Configure is [no longer current](#when-a-configure-is-current) | Not used |
+| 4 | Cancelled, the grant ended, or a frame for a newer Configure [was accepted first](#live-configures) | Not used |
 | 5 | The host broke a guarantee | Not used |
 
 A superseded or refused offer has no Presented. A client that draws once per
@@ -1607,6 +1689,10 @@ the real limits of the host and of its process, and leaves room for everything
 else that Session does. A full budget is a limit like any other: it refuses the
 request before anything is created, and never shows itself as a failed call
 halfway.
+
+An adapter that locks pages also reserves a budget of locked bytes, before
+Create or the claim. The host may still refuse the lock. That is a refusal of
+Secure.
 
 ### The smallest usable window
 
@@ -2182,7 +2268,24 @@ These run in the same way, each with its control.
 | A Configure is answered. A newer one is sent, its RingRequest is refused, and the client draws on at the old size | Every frame is accepted and shown | The older Configure ended when the newer one is sent |
 | The client offers for the newer Configure, then for the older one, before either is read. The first is accepted; the same with the first refused | Refused cause 4; accepted | Only the check at admission |
 | The first frame for a Configure is refused, and the next one states partial damage | `EINVAL`. The same frame with whole damage is admitted | "First" taken as the first offered |
+| A silent client that reads no event, and a thousand sizes; the same with a client that reads each Configure and never draws | Session's memory for the window is the same after ten and after a thousand. The first gets only the last size. For the second three Configures are live at most | A list of all Configures sent |
+| A slow client that draws for its oldest live Configure while a new size is sent during each drawing | Frame after frame is accepted, and each answers a newer Configure than the one before | Only the last one sent stays live: no frame for a new size is ever accepted |
+| A last answered, B oldest, C newest. An offer for C is admitted and D is sent. Then the offer is accepted; the same with its copy refused; each with an offer for B behind it, and with the offer for C sent again | Accepted: a new Offer for B is `ESTALE`, B's waiting offer is refused cause 4, D is the oldest. Refused: B's offer is accepted, and a new Offer for C is `ESTALE`. The repeat succeeds in both while its ring lives and no later Offer was admitted | The three places looked at again when the copy ends |
+| B is answered while D is newest, and E and F are sent at once | D stays until it is answered. E retires, and never comes back | E or F put in the oldest place |
+| B needs a ring that is refused. The client asks for one that fits the newest, C, and no other size is sent | C is accepted, and B retires | Only the oldest can be answered |
+| The same, but D, E and F are sent, each just before the client's Offer | `ESTALE` each time, and frames at A are accepted throughout. When the sizes stop, F is accepted | A retired |
+| Offers with the serial of an Input, of a retired Configure, and of the last event sent plus one; one with the serial that a Configure would have had, whose read was flushed before its reply | `ESTALE`, `ESTALE`, `EINVAL`, `EINVAL` | A Configure counted as sent when it is made |
+| A Configure is read twice before its Ack | It takes one place, and retires nothing the second time | Each reply counted |
+| An Offer for a Configure whose Ack was not written yet | Admitted | A Configure counted as sent at its Ack |
+| A newer ring becomes ready and is discarded, then an Offer names the older one | `ESTALE` | Only the rings that are ready now compared |
+| A busy slot, offered with an old generation and with a higher one | `EALREADY`; `EAGAIN` | The slot checked first |
+| An Offer that fails at check 12 or 13, then a good one with the same number and generation and other damage | The second is admitted. Engine is told only its damage | Each of the three spent by the failed one |
+| RingReturn, not a repeat, for returned memory: through its window, through a new open of it, while a request has claimed the memory, and through another window | `EALREADY` three times, then `ESTALE` | The old window forgotten at the return or at the claim |
+| The last RingReturn sent again exactly: while the memory is returned, while it is claimed, after the new ring is ready, after a discard, and after a revocation | Success twice, then `ESTALE` three times | The repeat looked up before the identity |
+| Each deadline one millisecond before its length, and at it, on a test clock, with repeats of the record and other records in between; with a shell whose `transfer_timeout_ms` is the smaller | Good; reason 3 or cause 3. Nothing moves either. The shell's length is the smaller one | More than, in place of equal or more; a clock started again |
+| Secure and a copy that succeed just after their deadline | Refused, with reason 3 and cause 3 | The time checked only before the work |
 | Fractional scales, with halves in both directions and a side that would round to zero | The size of [the formula](#size-in-pixels), in Session and in both SDKs | Rounding down |
+| The largest logical side at the largest scale; sides whose byte count wraps 64 bits; a policy size above the grant | The 64-bit result, not cut off, and `EINVAL` for an Offer. Session sends no such Configure | The product in 32 bits; the result cut to 32 bits |
 | Two windows of two clients, a request in progress, a waiting one and returned memory. One copy reports a host error | Both rings get RingClosed reason 3, both requests RingRefused reason 4, and the memory is revoked. No load follows from any source after its copy's next check. The next request is refused with reason 4 | Only the failing ring closed |
 | The grant ends while a discarded ring settles; the same with a broken guarantee | One RingClosed reason 4. The offers are Refused 4 or 5 and invalidated, with no Released | The later event changes the reason |
 | 32 returned sources and one more return, which completes; the same, but one of the 32 becomes ready first | RingClosed reason 5 and revoked; RingClosed reason 1 and returned | The count taken when RingReturn is accepted |
@@ -2340,7 +2443,7 @@ open.
 | 6 | The named storage tests on Linux: all four, between two processes, with the recorded time limit | t444 | The first host |
 | 7 | The handle carrier without `SOCK_SEQPACKET` | t378 | macOS, PureDarwin, Redox |
 | 8 | Page discard on FreeBSD, and on each later BSD host: OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | t377, then each host's own | Those hosts |
-| 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin | t446 | Those hosts |
+| 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin. The candidate for the first is that Session locks the pages of its own mapping. There is none for release | t446 | Those hosts |
 | 10 | Freezing record sizes, magics, reasons and causes. The draft byte contract and its corpus exist and two codecs agree. It comes with the SDK pin move, which niltempus decides separately. The same move says in `docs/sophia-shell-files.md` that bits 21 and 22 are also reserved at revision 14. Both SDKs carry a checked copy of that file, so it cannot change alone | t444 | Both SDKs |
 | 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | t444 | Qualifying Linux. Calling any charge a total bound |
 | 17 | On Linux a client can keep Session's copy faulting with collapses that fail. Find a mechanism that prevents it. Also the storage tests with swap in use, not run | t444 | Qualifying Linux |
@@ -2348,7 +2451,6 @@ open.
 | 19 | The size of the account that programs with no established launcher share | t379 | The application grant |
 | 20 | What happens to a launch account, and to the charges on it, when its policy entry changes or is removed | t379 | The application grant |
 | 21 | The application's `validation_timeout_ms`, which is the length of both [deadlines](#deadlines) | t379 | The application grant |
-| 22 | The [rounding](#size-in-pixels) of a window's size at a fractional scale. The rule here is a proposal, and Codex confirms or changes it | t379 | The application grant |
 
 The other SDK owner signed off an earlier version of this text as a draft on
 2026-12-26, for both the C and the Rust SDK, with no host qualified and no wire

@@ -174,7 +174,11 @@ return several records. See the [input proposal](#input-proposal).
 Configure states the size the window must draw at. Its serial names
 that configuration. The application answers with a frame whose offer
 carries the same serial. Session may send a newer Configure before the
-old one is satisfied. Only the newest needs a frame. Session never
+old one is satisfied. Only the newest needs a frame. A size that was not
+yet read is replaced in place, so at most one waits. Which of those
+already read a frame may still answer is in the
+[pixel memory contract](sophia-shared-pixel-memory.md#live-configures):
+the last one answered, the oldest unanswered and the newest. Session never
 skips presenting an acknowledged resize in favour of a newer offer at
 the old size.
 
@@ -282,8 +286,11 @@ requires.
 Damage is relative to the last accepted frame of the same size. The
 first frame after a Configure covers the whole window. Session refuses
 an offer whose size differs from its Configure, whose damage leaves the
-window, or whose Configure serial is unknown or older than one already
-satisfied.
+window, or whose Configure serial is unknown, older than one already
+satisfied or no longer
+[live](sophia-shared-pixel-memory.md#live-configures). The size in
+buffer pixels follows from Configure by
+[one formula](sophia-shared-pixel-memory.md#size-in-pixels).
 
 Session bounds unread Outcome and Released records per window. An
 Offer that would exceed the bound answers `EAGAIN` and admits nothing.

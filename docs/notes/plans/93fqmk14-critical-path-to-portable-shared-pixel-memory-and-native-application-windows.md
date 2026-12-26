@@ -266,8 +266,9 @@ Moved here from t443 on 2026-12-26:
   when its policy entry changes or is removed.
 - 21, open: the length of an application's deadlines, for a ring and for a
   copy.
-- 22, open: the rounding of a window's size at a fractional scale. The
-  contract proposes a rule for Codex to confirm.
+- 22, settled on 2026-12-26: the rounding of a window's size at a fractional
+  scale. Codex confirmed the contract's
+  [rule](../../sophia-shared-pixel-memory.md#size-in-pixels).
 
 Code for the contract's
 [rule on Engine's references](../../sophia-shared-pixel-memory.md#handing-the-accepted-image-to-engine),
@@ -283,14 +284,13 @@ from a design read against `88cf0d83f`:
   images of a window that does not depend on its rings.
 
 Exit, beside that of its plan: both totals are decided, both counts are
-measured and 18 to 22 are settled before an application gets a pixel ring,
-and the contract's state
-tests for Engine's references pass, each with its control failing. The
-portability list above holds: every part has a recorded test run on Linux,
+measured and 18 to 21 are settled before an application gets a pixel ring,
+and the contract's state tests for Engine's references pass, each with its
+control failing. The portability list above holds: every part has a recorded test run on Linux,
 FreeBSD, macOS and PureDarwin, a host without a proved pixel path passes all of
 them but those that need images and is shown to refuse images, and the gaps on
-the other hosts are written down. The native [proof app](#proof-app) passes in C
-and in Rust, without a screen, on each of those four hosts that has a proved
+the other hosts are written down. The native [proof app](#proof-app) passes in
+C and in Rust, without a screen, on each of those four hosts that has a proved
 pixel path. On the others it is refused as the contract says.
 
 ### t377
@@ -334,6 +334,9 @@ the Linux full check passes on the result.
 Moved here from t443 on 2026-12-26: 9, a mechanism that fixes the pages of a
 source, and one that proves release, on macOS and on PureDarwin. The exit
 needs the first. Without the second, sources stay charged until Session ends.
+The candidate for the first is that Session locks the pages of its own
+read-only mapping. The control lost pages on PureDarwin and not on macOS, so
+macOS first needs a control that fails. There is no candidate for release.
 
 ### t447
 
