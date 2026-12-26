@@ -1370,6 +1370,26 @@ one full copy still holds other clients up for about 36 ms at 4K and
 85 ms at 64 MB. Part two is the section above on copying
 outside the lock.
 
+### Part two landed on 2026-12-26
+
+The copy outside the lock is on master as `8429fc753`, which passed the
+full check on bean-void: 10,726 passed, none failed. An independent
+review cleared it twice over; its notes are in
+`~/.local/state/t331/t437/`.
+
+The task stays open for part three, after t455:
+
+- The 36 ms row above: a small child in a very large toplevel whose
+  owner draws. The plan is to copy the part that stays in short holds of
+  the lock and never to share the image, with a yield between holds, and
+  to measure that waiting clients do get in.
+- Full-width and full-height lines cost more than before. At 4K, 18
+  full-width or 25 full-height one-pixel lines drawn during one copy
+  pass the 8 MiB limit and force another try; it took 49 and 43 before.
+- Putting a copy in place walks all of the Present's areas even for one
+  changed pixel. With 2,048 staggered areas at 4096x4096 that holds the
+  lock for 14.6 ms in the median and 24 ms at worst; before, 5.0 and 12.
+
 ## t438
 
 `sophia-xshmfence` declares two functions of `libxshmfence` with the
