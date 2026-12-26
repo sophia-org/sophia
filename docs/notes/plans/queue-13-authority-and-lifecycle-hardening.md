@@ -686,3 +686,29 @@ X frontend or the routing code, and the fatal line dates from August.
 Fix: during quiescence, once the frontend has drained, drop pending
 raster requirements. Outside quiescence a closed route stays fatal. Add
 a test that closes the route with a requirement pending.
+
+## t428
+
+Found by reading on 2026-12-26 during t425, not yet proved by a test.
+
+`next_client_resource_range` in `x11_socket/state.rs` only counts up. A
+connection takes one range of 0x200000 ids and never gives it back, and
+XC-MISC ranges use the same counter. The server can therefore admit
+2047 connections in its lifetime. The next one gets an unmarked error at
+setup, which is expected to end the service as the t425 errors do.
+
+No attacker is needed. Every terminal, every short tool such as `xprop`
+and every notification is a connection, so a long session reaches the
+limit by ordinary use. One client that reconnects in a loop reaches it
+quickly.
+
+Order of work:
+
+1. A test that shows connection 2048 is refused, and a second that
+   shows whether the refusal ends the service or fails only the
+   newcomer.
+2. Decide when a range may be reused. A client that set
+   `RetainPermanent` or `RetainTemporary` leaves resources behind, and
+   its range stays taken until they are destroyed.
+3. Reuse freed ranges. Exhaustion with every range truly in use must
+   refuse the newcomer and leave the service running.
