@@ -726,3 +726,24 @@ Order of work:
    its range stays taken until they are destroyed.
 3. Reuse freed ranges. Exhaustion with every range truly in use must
    refuse the newcomer and leave the service running.
+
+## t433
+
+The Rust SDK test
+`snapshot_open_retries_do_not_extend_the_original_deadline`
+(`crates/sophia-wm-client/tests/session.rs`) fails now and then. It
+failed the first full check of the t425 merge `9ee3f6b91` on bean-void
+on 2026-12-26, a change that touches no SDK code. An earlier
+investigation saw 4 failures in 30. On Crunch, at the pinned SDK
+`548651897`, it failed 1 run in 40 the same day.
+
+The panic is in the test's own peer thread, at line 248: a write that
+answers a snapshot open returns `BrokenPipe`. The session under test
+reaches its deadline and closes while the peer is still answering, and
+the peer unwraps that write. So the likely fault is in the fixture, not
+in the client. That is a reading of the panic, not a proof.
+
+Each failure costs a full check of ten minutes and delays whatever was
+being landed. The fix belongs in the SDK repository and reaches Sophia
+with the next pin move.
+
