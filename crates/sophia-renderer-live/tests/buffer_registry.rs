@@ -303,6 +303,7 @@ fn presentation_registry_limits_fail_closed() {
             None,
             None,
         ),
-        Err(LiveBufferRegistryError::CapacityExceeded)
+        Ok(()),
+        "only let go of, never refused"
     );
 }

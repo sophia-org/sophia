@@ -406,19 +406,14 @@ impl LiveProductionPresentFeedbackCoordinator {
         batch: &crate::LiveProductionAuthorityBatch,
     ) -> Result<(), Box<dyn std::error::Error>> {
         for registration in &batch.dma_buf_registrations {
-            let plane_fds = registration
-                .plane_fds
-                .iter()
-                .map(|fd| fd.as_ref().try_clone())
-                .collect::<Result<Vec<_>, _>>()?;
             self.resources
-                .register_source(registration.descriptor, plane_fds)?;
+                .register_source(registration.descriptor, registration.plane_fds.clone())?;
         }
         for registration in &batch.fence_registrations {
             self.resources.register_fence(
                 registration.handle,
                 registration.initially_triggered,
-                registration.fd.as_ref().try_clone()?,
+                registration.fd.clone(),
             )?;
         }
         Ok(())

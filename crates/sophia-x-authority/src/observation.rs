@@ -103,7 +103,7 @@ pub struct X11DispatchObservation {
     pub surface_output_reservations: Vec<SurfaceOutputReservations>,
     pub cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
     pub received_fd_count: usize,
-    pub received_fds: Vec<OwnedFd>,
+    pub received_fds: Vec<std::sync::Arc<OwnedFd>>,
     pub dri3_pixmap_import: Option<XAuthorityDri3PixmapImport>,
     pub dri3_fence_import: Option<XAuthorityDri3FenceImport>,
     pub present_submission: Option<AuthorityPresentSubmission>,

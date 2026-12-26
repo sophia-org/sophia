@@ -40,8 +40,6 @@ pub enum AccessError {
     TooLarge,
     /// The client's file no longer holds the range, or refused the copy.
     FileRefused,
-    /// Keeping another file would leave this process short of descriptors.
-    TooManyFiles,
 }
 
 impl core::fmt::Display for AccessError {
@@ -321,11 +319,6 @@ pub struct ClientFile {
 impl ClientFile {
     /// `read_only` is the client's own declaration.
     pub fn attach(descriptor: OwnedFd, read_only: bool) -> Result<Self, AccessError> {
-        // A new descriptor takes the lowest free number, so a high one means
-        // most are in use. The rest are for what this process cannot refuse.
-        if descriptor.as_raw_fd() >= descriptor_limit() / 4 * 3 {
-            return Err(AccessError::TooManyFiles);
-        }
         let len = descriptor_len(descriptor.as_fd())?;
         if len == 0 {
             return Err(AccessError::OutOfBounds);
@@ -429,18 +422,6 @@ impl ClientFile {
             .write_all_at(bytes, offset as u64)
             .map_err(|_| AccessError::FileRefused)
     }
-}
-
-fn descriptor_limit() -> libc::c_int {
-    let mut limit = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    // SAFETY: limit points to writable storage for `getrlimit`.
-    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } != 0 {
-        return 0;
-    }
-    libc::c_int::try_from(limit.rlim_cur).unwrap_or(libc::c_int::MAX)
 }
 
 fn interrupted() -> bool {

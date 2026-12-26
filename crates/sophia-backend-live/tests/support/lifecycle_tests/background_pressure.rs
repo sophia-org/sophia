@@ -43,7 +43,9 @@ fn staged_batch(scene: &mut PresentScene, count: u32) -> crate::LiveProductionAu
                 .resources_mut()
                 .register_source(
                     present_descriptor(handle),
-                    vec![std::fs::File::open("/dev/null").unwrap().into()],
+                    vec![std::os::fd::OwnedFd::from(
+                        std::fs::File::open("/dev/null").unwrap(),
+                    )],
                 )
                 .unwrap();
             let mut group = present_group(

@@ -62,7 +62,9 @@ fn fixture() -> (LiveProductionVisualRuntime, Target) {
                     None,
                 ],
             },
-            vec![std::fs::File::open("/dev/null").unwrap().into()],
+            vec![std::os::fd::OwnedFd::from(
+                std::fs::File::open("/dev/null").unwrap(),
+            )],
         )
         .unwrap();
     runtime

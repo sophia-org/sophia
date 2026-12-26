@@ -1,6 +1,16 @@
 #[cfg(unix)]
 const X11_PIXMAP_PUBLICATION_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// Whether keeping this new descriptor would leave the process short of them.
+/// It took the lowest free number, so a high one means most are in use. The
+/// last quarter is for what cannot be refused.
+#[cfg(unix)]
+fn descriptors_run_short(newest: &OwnedFd) -> bool {
+    rustix::process::getrlimit(rustix::process::Resource::Nofile)
+        .current
+        .is_some_and(|limit| std::os::fd::AsRawFd::as_raw_fd(newest) as u64 >= limit / 4 * 3)
+}
+
 #[cfg(unix)]
 impl X11CoreSocketServerState {
     fn notify_pixmap_progress(&self) -> Result<(), X11SetupSocketError> {
@@ -69,7 +79,13 @@ impl X11CoreSocketServerState {
                 Some(token)
             }
             crate::XPixmapExportPreparation::Allocate { token, request } => {
-                let allocation = owner.allocator.allocate_pixmap_buffer(request);
+                let allocation = owner.allocator.allocate_pixmap_buffer(request).and_then(|buffer| {
+                    if buffer.plane_fds.iter().any(descriptors_run_short) {
+                        Err(crate::XServerFrontendPixmapAllocationError::Unavailable)
+                    } else {
+                        Ok(buffer)
+                    }
+                });
                 let allocated = allocation.is_ok();
                 if let Err(error) = &allocation {
                     tracing::warn!("sophia_pixmap_export schema=1 status=refused reason=allocation error={error}");

@@ -165,18 +165,10 @@ pub fn observed_batch_from_dispatch_observation(
     }
     let dma_buf_registrations = trace
         .dri3_pixmap_import
-        .and_then(|import| {
-            let plane_fds = trace
-                .received_fds
-                .iter()
-                .map(|fd| fd.try_clone().map(Arc::new))
-                .collect::<Result<Vec<_>, _>>()
-                .ok()?;
-            Some(AuthorityDmaBufRegistration {
-                pixmap: import.pixmap.local,
-                descriptor: import.descriptor,
-                plane_fds,
-            })
+        .map(|import| AuthorityDmaBufRegistration {
+            pixmap: import.pixmap.local,
+            descriptor: import.descriptor,
+            plane_fds: trace.received_fds.clone(),
         })
         .into_iter()
         .collect::<Vec<_>>();
@@ -187,7 +179,7 @@ pub fn observed_batch_from_dispatch_observation(
                 fence: import.fence.local,
                 handle: import.handle,
                 initially_triggered: import.initially_triggered,
-                fd: Arc::new(trace.received_fds.first()?.try_clone().ok()?),
+                fd: Arc::clone(trace.received_fds.first()?),
             })
         })
         .into_iter()
