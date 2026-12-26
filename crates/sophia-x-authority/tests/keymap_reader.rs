@@ -499,6 +499,8 @@ fn a_key_reaches_a_client_once_and_as_a_real_server_sends_it() {
             "xi press 38 on child",
             "core release 38 on child",
         ),
+        ("pr", "-", "", "", ""),
+        ("PR", "-", "", "", ""),
     ] {
         let mut desktop = Desktop::new("keys", "us");
         let client = desktop.watch(&["keys", parent, child, grab]);
@@ -519,6 +521,7 @@ fn a_key_reaches_a_client_once_and_as_a_real_server_sends_it() {
             };
             heard.push(line);
         }
+        heard.extend(client.lines.recv_timeout(Duration::from_millis(100)));
         if heard != wanted {
             wrong.push(format!("{parent} {child} {grab}: {heard:?}"));
         }

@@ -111,17 +111,13 @@ fn x11_key_target(
         };
         let this_half = |window| xi_selects(window, xi_key_event_type(pressed));
         let either_half = |window| xi_selects(window, 2) || xi_selects(window, 3);
+        let focus_known = selections.parents.contains_key(&focused);
         let focused_delivery = selections.key_delivery(focused, pressed, &this_half);
         let routed_delivery =
             target_window.map(|window| selections.key_delivery(window, pressed, &this_half));
         let focused_fallback = selections.keyboard_target(focused, pressed);
         let routed_fallback =
             target_window.map(|window| selections.keyboard_target(window, pressed));
-        let keyboard_decided = selections.keyboard_selection_decided(focused, &either_half)
-            || target_window
-                .is_some_and(|window| selections.keyboard_selection_decided(window, &either_half));
-        drop(selections);
-        drop(authority);
         let selected = |delivery: XKeyDelivery| {
             matches!(delivery, XKeyDelivery::Window(_) | XKeyDelivery::Xi(_)).then_some(delivery)
         };
@@ -134,12 +130,21 @@ fn x11_key_target(
             XKeyDelivery::Discard(reason) => Some(reason),
             _ => None,
         };
-        // The focus decides when it names a window; else the route does.
+        // The focus decides when it names a window; else the route does. It
+        // decides alone when the window is one this connection knows.
         let chosen = if focus_names_a_window {
-            focused_selected.or(routed_selected)
+            focused_selected.or(routed_selected.filter(|_| !focus_known))
         } else {
             routed_selected.or(focused_selected)
         };
+        let keyboard_decided = || {
+            selections.keyboard_selection_decided(focused, &either_half)
+                || target_window
+                    .is_some_and(|window| selections.keyboard_selection_decided(window, &either_half))
+        };
+        let decided = chosen.is_some() || keyboard_decided();
+        drop(selections);
+        drop(authority);
         if let Some(grab) = grab.filter(|_| chosen.is_none() || discarded.is_some()) {
             return Ok(Some(grabbed(grab)));
         }
@@ -155,7 +160,7 @@ fn x11_key_target(
         }
         if x11_keyboard_route_ready(
             key.is_some(),
-            chosen.is_some() || keyboard_decided,
+            decided,
             std::time::Instant::now() >= keyboard_deadline,
         ) {
             let core = |delivery| match delivery {

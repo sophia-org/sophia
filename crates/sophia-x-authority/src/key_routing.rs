@@ -23,12 +23,10 @@ use crate::XResourceId;
 /// [`crate::x_focus_transition_events`] uses; the two are ordered the way
 /// their own protocol text reads.
 ///
-/// **Where the walk stops is the path's business, not this function's.** The
-/// two callers differ there and the difference is real: the private path ends
-/// its path at the focus, so propagation never climbs above it, while the
-/// ordinary path continues to the focus's ancestors as Xorg does. Expressing
-/// that through the path rather than a flag keeps one rule with one meaning,
-/// and makes each caller's ceiling visible where it is chosen.
+/// **Where the walk stops is the path's business, not this function's.** Both
+/// callers end it at the focus, so propagation never climbs above that, as in
+/// Xorg. Expressing it through the path rather than a flag keeps one rule with
+/// one meaning, and makes the ceiling visible where it is chosen.
 ///
 /// `selects` answers whether a window wants the event, `Some(false)` meaning
 /// XI2 selected it and `Some(true)` core. It is fallible so a caller that

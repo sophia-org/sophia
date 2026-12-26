@@ -1131,7 +1131,7 @@ fn xi2_device_event_uses_xge_header_and_fp1616_local_coordinates() {
 }
 
 #[test]
-fn keyboard_focus_propagates_only_through_its_ancestor_chain() {
+fn a_key_does_not_go_above_the_focus() {
     let mut selections = XCoreEventSelectionState::default();
     let parent = XResourceId::new(0x200007, 1);
     let child = XResourceId::new(0x200001, 1);
@@ -1148,8 +1148,9 @@ fn keyboard_focus_propagates_only_through_its_ancestor_chain() {
     assert_eq!(selections.selected_keyboard_target(child, true), None);
     selections.update(parent, Some(1), None);
 
-    assert_eq!(selections.keyboard_target(child, true), parent);
-    assert_eq!(selections.selected_keyboard_target(child, true), Some(parent));
+    assert_eq!(selections.keyboard_target(child, true), child);
+    assert_eq!(selections.selected_keyboard_target(child, true), None);
+    assert_eq!(selections.selected_keyboard_target(parent, true), Some(parent));
 
     assert_eq!(
         selections.keyboard_target(XResourceId::new(0x200009, 1), true),

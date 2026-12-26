@@ -339,6 +339,7 @@ include!(concat!(
 include!("tests/ordered_codec.rs");
 include!("tests/dispatch_surface_generation.rs");
 include!("tests/client_ranges.rs");
+include!("tests/key_focus_tree.rs");
 
 #[path = "../../tests/support/private_control_cleanup.rs"]
 mod private_control_cleanup;

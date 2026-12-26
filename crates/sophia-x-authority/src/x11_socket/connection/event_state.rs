@@ -545,9 +545,9 @@ impl XCoreEventSelectionState {
     /// client setting it was obeyed for buttons and ignored for keys.
     ///
     /// The rule is [`crate::key_routing::x_key_delivery_target`], shared with
-    /// the private delivery path so the two cannot drift again. The ceiling
-    /// is this path's own: it continues to the focus's ancestors, as Xorg
-    /// does, where the private path stops at the focus.
+    /// the private delivery path so the two cannot drift again. A key
+    /// never goes above the focus, and PointerRoot is a focus on the root:
+    /// Xvfb, measured (t386).
     ///
     /// `pressed` names the half of the keyboard selection that applies: a
     /// press is owed to KeyPressMask and a release to KeyReleaseMask, and a
@@ -571,21 +571,45 @@ impl XCoreEventSelectionState {
         self.keyboard_delivery_selecting(focused, mask, xi_selected)
     }
 
-    /// Whether any keyboard selection at all decides delivery from `focused`.
-    /// The readiness wait for a client still installing its masks asks this,
-    /// not the direction's own rule: a client that selected releases alone
-    /// has decided, and holding its presses for the deadline would only delay
-    /// every event queued behind them.
+    /// Whether the client has selected keys on any window of the focus's
+    /// top-level tree. The readiness wait for a client still installing its
+    /// masks asks this, not the direction's own rule: a client that selected
+    /// releases alone, or a window the key does not go to, has decided, and
+    /// holding its keys would only delay every event queued behind them.
     fn keyboard_selection_decided(
         &self,
         focused: XResourceId,
         xi_selected: &dyn Fn(XResourceId) -> bool,
     ) -> bool {
+        let Some(focus) = self.key_focus(focused) else {
+            return true;
+        };
         let either = Self::KEY_PRESS_MASK | Self::KEY_RELEASE_MASK;
-        !matches!(
-            self.keyboard_delivery_selecting(focused, either, xi_selected),
-            XKeyDelivery::Unselected
-        )
+        let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+        let chain = self.ancestry_including(focus);
+        let top = chain.iter().rfind(|window| **window != root);
+        self.windows.keys().chain([&root, &focus]).any(|window| {
+            (xi_selected(*window) || self.selects(*window, either))
+                && (*window == root
+                    || top.is_none_or(|top| self.ancestry_including(*window).contains(top)))
+        })
+    }
+
+    /// The focus window, or `None` for a focus of None, which discards
+    /// keyboard events until a focus is set again.
+    ///
+    /// PointerRoot is the root of the screen the pointer is on, resolved at
+    /// each event rather than stored. `keyboard_fallback` is deliberately not
+    /// asked then: its topmost-mapped-window substitution is for a focus that
+    /// really is the root, and would stop the answer following the pointer.
+    fn key_focus(&self, focused: XResourceId) -> Option<XResourceId> {
+        match u32::try_from(focused.local.raw()) {
+            Ok(crate::X_FOCUS_NONE) => None,
+            Ok(crate::X_FOCUS_POINTER_ROOT) => {
+                Some(XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1))
+            }
+            _ => Some(self.keyboard_fallback(focused)),
+        }
     }
 
     fn keyboard_delivery_selecting(
@@ -594,45 +618,21 @@ impl XCoreEventSelectionState {
         key_mask: u32,
         xi_selected: &dyn Fn(XResourceId) -> bool,
     ) -> XKeyDelivery {
-        let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
-        let focus = match u32::try_from(focused.local.raw()) {
-            // A focus of None discards keyboard events until a focus is set
-            // again. It is a decision, not an absence, so it must not be
-            // confused with nobody having selected the event yet.
-            Ok(crate::X_FOCUS_NONE) => return XKeyDelivery::Discard(XKeyDiscard::FocusNone),
-            // PointerRoot is the root of the screen the pointer is on,
-            // resolved at each event rather than stored. Taking the root as
-            // the focus is the whole implementation: every window is in the
-            // root's subtree, so the subtree rule below then reports the key
-            // on the pointer's own window, which is what PointerRoot means.
-            //
-            // keyboard_fallback is deliberately not consulted here. Its
-            // topmost-mapped-window substitution is for a focus that really
-            // is the root, and applying it to PointerRoot would pin the
-            // answer to one window and stop it following the pointer.
-            Ok(crate::X_FOCUS_POINTER_ROOT) => root,
-            _ => self.keyboard_fallback(focused),
+        // A decision, not an absence, so it must not be confused with nobody
+        // having selected the event yet.
+        let Some(focus) = self.key_focus(focused) else {
+            return XKeyDelivery::Discard(XKeyDiscard::FocusNone);
         };
-        let above_focus = self.ancestry_including(focus);
-        // The pointer's own chain when it reaches the focus, truncated there
-        // and then continued upward; the focus's chain alone when the pointer
-        // is on a branch the focus does not contain.
-        let delivery_path = match self
+        // The pointer's own chain up to the focus, or the focus alone when
+        // the pointer is not inside it.
+        let mut delivery_path = self
             .pointer_window()
             .map(|pointer| self.ancestry_including(pointer))
-            .filter(|path| path.contains(&focus))
-        {
-            Some(path) => {
-                let depth = path
-                    .iter()
-                    .position(|window| *window == focus)
-                    .unwrap_or_default();
-                let mut path = path[..depth].to_vec();
-                path.extend(above_focus);
-                path
-            }
-            None => above_focus,
-        };
+            .unwrap_or_default();
+        match delivery_path.iter().position(|window| *window == focus) {
+            Some(depth) => delivery_path.truncate(depth + 1),
+            None => delivery_path = vec![focus],
+        }
         let found = crate::key_routing::x_key_delivery_target::<()>(
             focus,
             &delivery_path,
@@ -648,11 +648,9 @@ impl XCoreEventSelectionState {
                     .get(&window)
                     .is_some_and(|selection| selection.do_not_propagate_mask & key_mask != 0)
             },
-            // No second try at the focus. This path's delivery path already
-            // contains the focus, so a retry can only fire when the walk was
-            // stopped early by a do-not-propagate mask -- and offering the
-            // event to the focus anyway is exactly what that mask forbids.
-            false,
+            // A named focus has its own claim, whatever a mask below it
+            // stopped. PointerRoot names no window.
+            focused.local.raw() != u64::from(crate::X_FOCUS_POINTER_ROOT),
         );
         match found {
             Ok(crate::key_routing::XKeyTarget::Found { window, core: true }) => {
