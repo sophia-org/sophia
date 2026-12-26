@@ -24,7 +24,10 @@ authenticates pixels.
 | Lock provider | **Out of scope.** It keeps its [sealed source](sophia-image-channel.md#immutable-shared-buffers-isb), budget and codecs |
 | Metadata-only roles | Unaffected. They need no ring and no host guarantee |
 
-DMA-BUF, pixels carried in 9P writes, and drawing commands are out of scope.
+GPU buffers that a client supplies, such as its own DMA-BUF, pixels carried in
+9P writes, and drawing commands are out of scope. A host adapter may still use
+such a kind of buffer as its own handle type, for memory that Session creates.
+It then proves the same guarantees as any other source.
 
 | Term | Meaning |
 | --- | --- |
@@ -371,6 +374,10 @@ it turns out that it can never fit, Session refuses it at once.
 returned memory and every record that Session owes stay as they were.
 
 ### Create and Secure on each kind of host
+
+**The Linux steps here are being replaced under t444.** They describe the memfd
+that was tested, which does not hold `PEER_CANNOT_BLOCK`. Nothing is promised
+about what replaces them, and Linux stays "not held" until its tests pass.
 
 | | Linux | Mach hosts | Others |
 | --- | --- | --- | --- |
@@ -1858,7 +1865,9 @@ skipped cleanup.
 | 7 | Add a shell revision that uses this contract | New | Step 6 has passed. Step 1 passes beside revision 10. Both SDKs ready |
 | 8 | Remove the revision 10 ring | Removal | Revision 13 frame transactions, which use this ring, have a replacement. No supported client uses the ring |
 
-Step 4 must not be done with the grow and shrink seals alone. A hostile shell
+**Step 4 names memfd seals, which are being replaced under t444**, as in
+[section 4](#create-and-secure-on-each-kind-of-host). Until then this holds:
+step 4 must not be done with the grow and shrink seals alone. A hostile shell
 component could then remove pages under a mapped read. Both shipped SDK
 producers already set all four seals
 (`vendor/rust-desktop-sdk/source/crates/sophia-isb/src/lib.rs`, `MappedRing`;
