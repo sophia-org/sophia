@@ -130,9 +130,18 @@ fn registry() -> ContentEpochRegistry {
 fn ring(registry: &mut ContentEpochRegistry) -> OwnedRing {
     let geometry = OwnedRingGeometry::new(1, 4).unwrap();
     let source = File::from(
-        rustix::fs::memfd_create("owned-owner-test", rustix::fs::MemfdFlags::CLOEXEC).unwrap(),
+        rustix::fs::memfd_create(
+            "owned-owner-test",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
     );
     source.set_len(geometry.source_bytes() as u64).unwrap();
+    rustix::fs::fcntl_add_seals(
+        &source,
+        rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SHRINK,
+    )
+    .unwrap();
     source.write_all_at(&2_u64.to_le_bytes(), 0).unwrap();
     let reservation = registry
         .reserve_owned_ring_source(identity().grant, geometry)

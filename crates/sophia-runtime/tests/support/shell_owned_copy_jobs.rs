@@ -11,9 +11,18 @@ mod frame_tests;
 fn ring(registry: &mut ContentEpochRegistry) -> (File, OwnedRing) {
     let geometry = OwnedRingGeometry::new(1, 16000).unwrap();
     let file = File::from(
-        rustix::fs::memfd_create("owned-job-test", rustix::fs::MemfdFlags::CLOEXEC).unwrap(),
+        rustix::fs::memfd_create(
+            "owned-job-test",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
     );
     file.set_len(geometry.source_bytes() as u64).unwrap();
+    rustix::fs::fcntl_add_seals(
+        &file,
+        rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SHRINK,
+    )
+    .unwrap();
     let reservation = registry
         .reserve_owned_ring_source(grant(), geometry)
         .unwrap();
@@ -112,7 +121,7 @@ fn slot_release_allows_new_copies_while_prior_resource_leases_remain_immutable()
         assert_eq!(store.usage().backing, offer * 16000);
     }
     drop(ring);
-    file.set_len(0).unwrap();
+    file.write_all_at(&[0xff; 16000], 4096).unwrap();
     for (index, lease) in leases.iter().enumerate() {
         assert_eq!(lease.cpu_bytes().unwrap(), vec![(index + 1) as u8; 16000]);
     }

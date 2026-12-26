@@ -6,11 +6,19 @@ use std::time::{Duration, Instant};
 
 fn source() -> (File, OwnedRingGeometry, OwnedRing) {
     let geometry = OwnedRingGeometry::new(2, 8).unwrap();
-    // Intentionally unsealed: Session uses only positional reads.
     let file = File::from(
-        rustix::fs::memfd_create("owned-ring-test", rustix::fs::MemfdFlags::CLOEXEC).unwrap(),
+        rustix::fs::memfd_create(
+            "owned-ring-test",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
     );
     file.set_len(geometry.source_bytes() as u64).unwrap();
+    rustix::fs::fcntl_add_seals(
+        &file,
+        rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SHRINK,
+    )
+    .unwrap();
     let ring = OwnedRing::admit(file.try_clone().unwrap(), reserved(geometry)).unwrap();
     (file, geometry, ring)
 }
@@ -94,7 +102,9 @@ fn slot_reuse_is_independent_of_retained_accepted_pixels() {
         assert_eq!(ring.outstanding(), 0);
     }
     drop(ring);
-    file.set_len(0).unwrap();
+    file.write_all_at(&[0xff; 8], 4096).unwrap();
+    file.write_all_at(&[0xff; 8], geometry.slot_extent() as u64 + 4096)
+        .unwrap();
     for (i, pixels) in retained.iter().enumerate() {
         assert_eq!(pixels.as_ref(), &[(i + 1) as u8; 8]);
     }
@@ -131,13 +141,12 @@ fn rejected_submit_keeps_ticket_and_original_credit_until_explicit_reconciliatio
 }
 
 #[test]
-fn truncation_changed_generation_bad_pixels_and_expiry_settle_once() {
-    for case in 0..4 {
+fn changed_generation_bad_pixels_and_expiry_settle_once() {
+    for case in 1..4 {
         let (file, geometry, mut ring) = source();
         let identity = identity(1, 0, 2);
         publish(&file, geometry, identity, 0);
         match case {
-            0 => file.set_len(4097).unwrap(),
             1 => file.write_all_at(&4_u64.to_le_bytes(), 0).unwrap(),
             2 => file.write_all_at(&[255, 0, 0, 0], 4096).unwrap(),
             _ => (),
@@ -154,7 +163,6 @@ fn truncation_changed_generation_bad_pixels_and_expiry_settle_once() {
         assert_eq!(
             done.result.err(),
             Some(match case {
-                0 => IsbValidationFailure::SizeMismatch,
                 1 => IsbValidationFailure::GenerationChanged,
                 2 => IsbValidationFailure::Malformed,
                 _ => IsbValidationFailure::Timeout,
@@ -192,8 +200,15 @@ fn admission_checks_geometry_extent_reservation_and_non_wrapping_identity() {
     drop(ring.offer(last, 8).unwrap());
     assert!(ring.confirm_release(last));
     assert!(ring.offer(identity(1, 0, 2), 8).is_err());
-    file.set_len(1).unwrap();
-    assert!(OwnedRing::admit(file, reserved(geometry)).is_err());
+    assert!(file.set_len(1).is_err(), "an admitted source cannot shrink");
+    let other = OwnedRingGeometry::new(1, 8).unwrap();
+    assert!(OwnedRing::admit(file.try_clone().unwrap(), reserved(other)).is_err());
+    assert!(OwnedRing::admit(file, reserved(geometry)).is_ok());
+    let unsealed = File::from(
+        rustix::fs::memfd_create("unsealed-ring", rustix::fs::MemfdFlags::CLOEXEC).unwrap(),
+    );
+    unsealed.set_len(geometry.source_bytes() as u64).unwrap();
+    assert!(OwnedRing::admit(unsealed, reserved(geometry)).is_err());
 }
 
 fn reserved(geometry: OwnedRingGeometry) -> OwnedRingSourceReservation {

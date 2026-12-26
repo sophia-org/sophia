@@ -16,9 +16,18 @@ fn registry() -> ContentEpochRegistry {
 }
 fn source(geometry: OwnedRingGeometry) -> File {
     let file = File::from(
-        rustix::fs::memfd_create("owned-source-budget", rustix::fs::MemfdFlags::CLOEXEC).unwrap(),
+        rustix::fs::memfd_create(
+            "owned-source-budget",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
     );
     file.set_len(geometry.source_bytes() as u64).unwrap();
+    rustix::fs::fcntl_add_seals(
+        &file,
+        rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SHRINK,
+    )
+    .unwrap();
     file
 }
 
@@ -66,8 +75,7 @@ fn rejected_fd_returns_reservation_and_wrong_or_revoked_grants_cannot_reserve() 
     let held = registry
         .reserve_owned_ring_source(grant(1), geometry)
         .unwrap();
-    let file = source(geometry);
-    file.set_len(0).unwrap();
+    let file = source(OwnedRingGeometry::new(1, 8).unwrap());
     assert!(OwnedRing::admit(file, held).is_err());
     assert_eq!(registry.accounting(), before);
     registry.resources_mut(grant(1)).unwrap().revoke();

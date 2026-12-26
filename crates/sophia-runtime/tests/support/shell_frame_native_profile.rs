@@ -35,9 +35,18 @@ pub(super) fn open(registry: &mut ContentEpochRegistry) -> FrameStreamKey {
 pub(super) fn ring(registry: &mut ContentEpochRegistry, slots: usize) -> (File, OwnedRing) {
     let geometry = OwnedRingGeometry::new(slots, 16000).unwrap();
     let file = File::from(
-        rustix::fs::memfd_create("native-profile-test", rustix::fs::MemfdFlags::CLOEXEC).unwrap(),
+        rustix::fs::memfd_create(
+            "native-profile-test",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
     );
     file.set_len(geometry.source_bytes() as u64).unwrap();
+    rustix::fs::fcntl_add_seals(
+        &file,
+        rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SHRINK,
+    )
+    .unwrap();
     let reservation = registry
         .reserve_owned_ring_source(grant(), geometry)
         .unwrap();

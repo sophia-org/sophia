@@ -124,9 +124,18 @@ fn a_running_render_reads_each_bound_occurrence_in_order_and_returns_the_pixels(
     let geometry = OwnedRingGeometry::new(2, 32).unwrap();
     let source = registry.reserve_owned_ring_source(GRANT, geometry).unwrap();
     let file = std::fs::File::from(
-        rustix::fs::memfd_create("combined-running", rustix::fs::MemfdFlags::CLOEXEC).unwrap(),
+        rustix::fs::memfd_create(
+            "combined-running",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
     );
     file.set_len(geometry.source_bytes() as u64).unwrap();
+    rustix::fs::fcntl_add_seals(
+        &file,
+        rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SHRINK,
+    )
+    .unwrap();
     let mut ring = OwnedRing::admit(file.try_clone().unwrap(), source).unwrap();
     let identity = OwnedSlotIdentity {
         offer: 1,

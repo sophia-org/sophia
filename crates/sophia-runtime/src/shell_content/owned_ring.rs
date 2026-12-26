@@ -1,47 +1,39 @@
 //! Owned-ring source custody. The export owns wire identity and authorization.
 use super::{IsbValidationFailure, OwnedRingSourceReservation};
+use sophia_shared_memory::{MAX_READ_BYTES, SourceLayout, SourceReader, SourceRole};
 use std::fs::File;
 use std::io;
-use std::os::unix::fs::FileExt;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 
-const HEADER: usize = sophia_protocol::shell_files::OWNED_RING_HEADER_BYTES as usize;
+const HEADER: u64 = sophia_protocol::shell_files::OWNED_RING_HEADER_BYTES;
 const MAX_SLOTS: usize = 4;
 const MAX_PIXELS: usize = sophia_protocol::shell_files::OWNED_RING_MAX_CAPACITY_BYTES as usize;
 
 /// Fixed slot layout: a little-endian u64 generation at each slot's
 /// start, 4096 header bytes, then pixel capacity padded to 4096 bytes.
 /// Each offer copies only its declared tightly packed resource extent.
-/// Layout is specified by protocol/sophia-owned-ring-v1.kdl.
+/// Layout is specified by protocol/sophia-owned-ring-v1.kdl; the SDK computes it.
 #[derive(Clone, Copy, Debug)]
 pub struct OwnedRingGeometry {
     slots: usize,
     pixels: usize,
-    extent: usize,
+    layout: SourceLayout,
 }
 impl OwnedRingGeometry {
     pub fn new(slots: usize, pixels: usize) -> io::Result<Self> {
-        if !(1..=MAX_SLOTS).contains(&slots)
-            || pixels == 0
-            || pixels > MAX_PIXELS
-            || !pixels.is_multiple_of(4)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "owned ring geometry",
-            ));
-        }
+        let layout = SourceLayout::new(SourceRole::ShellR10, slots, pixels, MAX_PIXELS)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "owned ring geometry"))?;
         Ok(Self {
             slots,
             pixels,
-            extent: HEADER + pixels.next_multiple_of(HEADER),
+            layout,
         })
     }
     pub fn source_bytes(self) -> usize {
-        self.slots * self.extent
+        self.layout.source_bytes()
     }
     pub fn pixel_bytes(self) -> usize {
         self.pixels
@@ -50,7 +42,7 @@ impl OwnedRingGeometry {
         self.slots
     }
     pub fn slot_extent(self) -> usize {
-        self.extent
+        self.layout.slot_extent()
     }
 }
 
@@ -73,7 +65,7 @@ struct Slot {
 
 struct RingSource {
     // Close the fd before returning its charge (struct fields drop in order).
-    file: File,
+    reader: SourceReader,
     reservation: OwnedRingSourceReservation,
     identity: Arc<()>,
 }
@@ -98,19 +90,15 @@ pub struct OwnedRing {
 impl OwnedRing {
     pub fn admit(source: File, reservation: OwnedRingSourceReservation) -> io::Result<Self> {
         let geometry = reservation.geometry();
-        // Establish field drop order before any fallible source inspection.
+        // A refused source is closed by the import, before the charge returns.
+        let reader = SourceReader::import_r10(source.into(), geometry.layout).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "owned ring source or extent")
+        })?;
         let source = RingSource {
-            file: source,
+            reader,
             reservation,
             identity: Arc::new(()),
         };
-        let metadata = source.file.metadata()?;
-        if !metadata.is_file() || metadata.len() != geometry.source_bytes() as u64 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "owned ring extent or reservation",
-            ));
-        }
         Ok(Self {
             source: Arc::new(source),
             geometry,
@@ -245,12 +233,14 @@ impl OwnedRingRead {
         check: impl Fn() -> Result<(), IsbValidationFailure>,
     ) -> Result<Box<[u8]>, IsbValidationFailure> {
         check()?;
-        let offset = (self.identity.slot * self.geometry.extent) as u64;
+        let read = |offset, bytes: &mut [u8]| {
+            let read = self.source.reader.read_at(offset, bytes);
+            read.map_err(|_| IsbValidationFailure::SizeMismatch)
+        };
+        let offset = (self.identity.slot * self.geometry.slot_extent()) as u64;
         let generation = || {
             let mut bytes = [0; 8];
-            if self.source.file.read_at(&mut bytes, offset).ok() != Some(bytes.len()) {
-                return Err(IsbValidationFailure::SizeMismatch);
-            }
+            read(offset, &mut bytes)?;
             if u64::from_le_bytes(bytes) != self.identity.generation {
                 return Err(IsbValidationFailure::GenerationChanged);
             }
@@ -263,17 +253,13 @@ impl OwnedRingRead {
             .try_reserve_exact(self.pixels)
             .map_err(|_| IsbValidationFailure::Malformed)?;
         bytes.resize(self.pixels, 0);
-        // One payload read: short reads, EINTR and errors reject the offer. Never
-        // stitch partial revisions or silently retry a possibly torn snapshot.
-        check()?;
-        if self
-            .source
-            .file
-            .read_at(&mut bytes, offset + HEADER as u64)
-            .ok()
-            != Some(bytes.len())
-        {
-            return Err(IsbValidationFailure::SizeMismatch);
+        // Ascending units, each read once: a short read, EINTR or an error
+        // rejects the offer. The second generation check covers all of them.
+        let mut at = offset + HEADER;
+        for unit in bytes.chunks_mut(MAX_READ_BYTES) {
+            check()?;
+            read(at, unit)?;
+            at += unit.len() as u64;
         }
         check()?;
         generation()?;

@@ -176,9 +176,18 @@ fn a_ring_job_is_checked_against_the_description_it_was_admitted_with() {
     let geometry = OwnedRingGeometry::new(2, 32).unwrap();
     let held = registry.reserve_owned_ring_source(grant, geometry).unwrap();
     let file = std::fs::File::from(
-        rustix::fs::memfd_create("combined-ring", rustix::fs::MemfdFlags::CLOEXEC).unwrap(),
+        rustix::fs::memfd_create(
+            "combined-ring",
+            rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
     );
     file.set_len(geometry.source_bytes() as u64).unwrap();
+    rustix::fs::fcntl_add_seals(
+        &file,
+        rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SHRINK,
+    )
+    .unwrap();
     let mut ring = OwnedRing::admit(file.try_clone().unwrap(), held).unwrap();
 
     let (mut facade, commands, _reply) = correlated_facade();
