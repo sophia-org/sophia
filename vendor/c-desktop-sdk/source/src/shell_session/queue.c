@@ -49,6 +49,13 @@ size_t sophia_ss_record_bytes(const struct sophia_sf_record *record)
         r.header.epoch = r.value.descriptor_launcher_activation_ack.grant.connection_epoch;
         break;
     }
+    if (r.header.kind == SOPHIA_SF_INDICATOR_STEP) {
+        const struct sophia_sf_indicator_step *v = &r.value.indicator_step;
+        return v->transaction && v->grant_connection_epoch && v->grant_content_epoch &&
+                       v->event_id && v->snapshot_generation
+                   ? SOPHIA_SF_INDICATOR_STEP_BYTES
+                   : 0;
+    }
     if (r.header.kind >= SOPHIA_SFT_OPEN && r.header.kind <= SOPHIA_SFT_COMMIT) {
         struct sophia_sft_record frame = {r.header, r.value.frame};
         frame.header.epoch = r.header.kind == SOPHIA_SFT_COMMIT

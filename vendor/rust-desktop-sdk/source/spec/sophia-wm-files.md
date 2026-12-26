@@ -664,6 +664,7 @@ if it needs a capability that was not selected.
 | PresentationAction cause | `actions`, `surface_instances`, `presentation_actions` |
 | ActionLifecycle cause | `actions`, `configuration`, `action_lifecycle` |
 | ChordAction cause | the three above and `chord_actions` |
+| Indicator step rows | `actions`, `indicators`, `output_actions`, `indicator_steps` |
 
 Other row sections name theirs in the KDL's `gate`. The indicator and output
 status rows need `indicators`. `multi_output` gates nothing: a client that does
@@ -694,6 +695,30 @@ Zero means absent for `current_output`, and `(0, 0)` means absent for a focus
 or transient surface pair. A zero pair of sizes means no such constraint, crop
 or size request. In a PresentationAction, `target_id` and `target_generation`
 are both zero or both nonzero.
+
+### Indicator steps
+
+`ProjectionIndicatorStep` (kind 65295, capability bit 27) says which action one
+wheel step over an indicator runs. Sophia never works out an order from slots,
+state bits or labels: without a row, a step over that indicator does nothing.
+Session selects `indicator_steps` only with `actions`, `indicators` and
+`output_actions`.
+
+- `output` and `indicator` name an indicator in the same Projection. There is at
+  most one row for each.
+- `previous_action` and `next_action` are the actions for the two directions. 0
+  means no step that way. A row with both 0 is invalid.
+- Each nonzero action must be the `action` of an indicator on the same output in
+  the same Projection.
+
+Session refuses a Projection that breaks a rule as it does for indicator rows.
+The rows are committed with the indicators and replace every step row of each
+output the Cycle names. They are cleared when the indicators are. An accepted
+step arrives as an ordinary OutputAction cause, one for each accepted request.
+A WM that does not select the capability sends the same bytes as before.
+
+A shell reaches these rows only through its own
+[workspace wheel capability](sophia-shell-files.md#workspace-wheel-normative).
 
 ### Placements
 

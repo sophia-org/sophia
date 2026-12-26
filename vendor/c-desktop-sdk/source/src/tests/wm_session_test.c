@@ -788,6 +788,34 @@ static void chord_negotiation_requires_the_whole_lifecycle(void) {
     wr_drop(r);
   }
 }
+/* indicator_steps needs actions, indicators and output_actions. Each missing
+ * one is accepted without indicator_steps, so only that rule can refuse it. */
+static void indicator_steps_negotiation_requires_its_dependencies(void) {
+  const uint64_t needs[] = {0, SOPHIA_WF_CAP_ACTIONS, SOPHIA_WF_CAP_INDICATORS,
+                            SOPHIA_WF_CAP_OUTPUT_ACTIONS};
+  const uint64_t steps = SOPHIA_WF_CAP_INDICATOR_STEPS;
+  const uint64_t all = needs[1] | needs[2] | needs[3] | steps;
+  /* These two need actions themselves. */
+  const uint64_t required = WP_CAPS & ~(all | SOPHIA_WF_CAP_ACTION_LIFECYCLE |
+                                        SOPHIA_WF_CAP_CHORD_ACTIONS);
+  unsigned i, with_steps;
+  for (i = 0; i < 4; ++i)
+    for (with_steps = 0; with_steps < 2; ++with_steps) {
+      struct wm_rig *r = wr_new_offer(required, all);
+      wp_put(r->peer.limits + 32, WP_CAPS | steps, 8);
+      r->peer.selected = (required | all) & ~needs[i];
+      if (!with_steps)
+        r->peer.selected &= ~steps;
+      if (!i || !with_steps) {
+        wr_ready(r);
+        assert(sophia_ws_capabilities(r->session) == r->peer.selected);
+      } else {
+        terminal(r);
+        assert(sophia_ws_state(r->session) == SOPHIA_WS_FAILED);
+      }
+      wr_drop(r);
+    }
+}
 /* held_capture needs surface_instances and presentation_actions, which in turn
  * needs surface_instances: every combination of the three is checked. */
 static void held_capture_negotiation_requires_presentation_actions(void) {
@@ -934,6 +962,7 @@ int main(void) {
     RUN(chord_negotiation_requires_the_whole_lifecycle);
     RUN(chord_action_requires_its_own_capability);
     RUN(held_capture_negotiation_requires_presentation_actions);
+    RUN(indicator_steps_negotiation_requires_its_dependencies);
   }
 #undef RUN
   puts("wm_session_test: scripted 9P custody, snapshot and deadline controls "

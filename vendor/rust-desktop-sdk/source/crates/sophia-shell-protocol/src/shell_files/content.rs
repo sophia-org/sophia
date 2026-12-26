@@ -207,14 +207,32 @@ pub struct ShellFileObjectPublished {
     pub qid: u64,
 }
 
+/// The kinds an announcement may name. Image objects are never announced.
+fn published_kind(value: u16, revision: u16) -> Result<ShellFileKind, ShellFileCodecError> {
+    let kind = super::codec::kind_at_revision(value, revision)?;
+    if shell_file_class(kind) != ShellFileClass::Object
+        || matches!(
+            kind,
+            ShellFileKind::ImageLimits | ShellFileKind::ImageFormats
+        )
+    {
+        return Err(ShellFileCodecError::Kind);
+    }
+    Ok(kind)
+}
+
+/// Revisions 1 to 8. Labels need [`encode_shell_file_object_published_body_at_revision`].
 pub fn encode_shell_file_object_published_body(
     value: ShellFileObjectPublished,
 ) -> Result<Vec<u8>, ShellFilePayloadError> {
-    if shell_file_class(value.object) != ShellFileClass::Object
-        || super::codec::kind(value.object as u16).is_err()
-    {
-        return Err(ShellFileCodecError::Kind.into());
-    }
+    encode_shell_file_object_published_body_at_revision(value, 8)
+}
+
+pub fn encode_shell_file_object_published_body_at_revision(
+    value: ShellFileObjectPublished,
+    revision: u16,
+) -> Result<Vec<u8>, ShellFilePayloadError> {
+    published_kind(value.object as u16, revision)?;
     if value.qid == 0 {
         return Err(ShellFilePayloadError::Identity);
     }
@@ -226,19 +244,24 @@ pub fn encode_shell_file_object_published_body(
     Ok(body)
 }
 
+/// Revisions 1 to 8. Labels need [`decode_shell_file_object_published_at_revision`].
 pub fn decode_shell_file_object_published(
     bytes: &[u8],
+) -> Result<ShellFileObjectPublished, ShellFilePayloadError> {
+    decode_shell_file_object_published_at_revision(bytes, 8)
+}
+
+pub fn decode_shell_file_object_published_at_revision(
+    bytes: &[u8],
+    revision: u16,
 ) -> Result<ShellFileObjectPublished, ShellFilePayloadError> {
     let r = fixed_record(bytes, ShellFileKind::ObjectPublished, 24)?;
     reserved(&r.body[2..8])?;
     let value = ShellFileObjectPublished {
-        object: super::codec::kind(super::codec::u16_at(r.body, 0)?)?,
+        object: published_kind(super::codec::u16_at(r.body, 0)?, revision)?,
         generation: u64_at(r.body, 8)?,
         qid: u64_at(r.body, 16)?,
     };
-    if shell_file_class(value.object) != ShellFileClass::Object {
-        return Err(ShellFileCodecError::Kind.into());
-    }
     if value.qid == 0 {
         return Err(ShellFilePayloadError::Identity);
     }

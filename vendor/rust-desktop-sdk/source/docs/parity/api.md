@@ -1,5 +1,27 @@
 # C and Rust SDK API parity
 
+## Experimental shared memory, 2026-12-25
+
+**This is a gap, not parity.** Both SDKs carry the same experimental storage:
+frozen regions, a ring of reusable slots and private snapshots. Both have
+storage and custody tests, and their layout files are identical (SHA-256
+`c69bb1813567b7e28534ce1630421488a7e9e1a16a095123e5996354e498ebdf`).
+
+On macOS and PureDarwin they differ:
+
+- C has only `sophia_sm_inherit_read_only`, for a supervised, single-threaded
+  fork fixture. A C client started as a separate program cannot register a
+  ring by passing a Mach memory entry.
+- Rust also has `ProducerRing::mach_entry` and `RingReader::import_mach`, for a
+  supervised diagnostic between two programs. The caller authenticates the
+  sender, chooses the layout and epoch itself and checks authorization again
+  before it uses a frame.
+
+Consequence for a release: do not claim that separately started C clients can
+use the Darwin ring. The experiment adds no client operation, 9P record or
+permission in either SDK, and no role client uses it. The gap stays open under
+Sophia t333.
+
 ## Notifications, 2026-12-19
 
 Both SDKs use a provisioned sender or presenter grant on a dedicated

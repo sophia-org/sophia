@@ -30,6 +30,7 @@ to do after an error.
 | [Broker session](guides/broker-session.md) | Requests, responses and explicit retry. |
 | [Lock provider](guides/lock-provider.md) | The experimental lock codec, client and sealed images. |
 | [Experimental lock clients](guides/lock-client.md) | The lock provider session in both SDKs. |
+| [Experimental shared memory](shared-memory.md) | Storage for supervised processes; no role client uses it. |
 
 ## Parity records
 

@@ -397,7 +397,11 @@ impl Pipeline {
         stream.set_nonblocking(false).map_err(io_err)?;
         let deadline = deadline_after(handshake_deadline)?;
         let msize = negotiate(&mut stream, limits.msize, deadline)?;
+        #[cfg(target_os = "macos")]
+        crate::darwin_timeout::clear(&stream).map_err(io_err)?;
+        #[cfg(not(target_os = "macos"))]
         stream.set_read_timeout(None).map_err(io_err)?;
+        #[cfg(not(target_os = "macos"))]
         stream.set_write_timeout(None).map_err(io_err)?;
         stream.set_nonblocking(true).map_err(io_err)?;
         Ok(Self::negotiated(stream, limits, msize))

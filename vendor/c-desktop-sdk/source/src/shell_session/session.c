@@ -381,7 +381,7 @@ int sophia_ss_obligations(const struct sophia_ss *s, struct sophia_ss_obligation
         o->ack_due_ms = s->ack_clock > UINT64_MAX - SOPHIA_SS_ACK_PROGRESS_MS
                             ? UINT64_MAX
                             : s->ack_clock + SOPHIA_SS_ACK_PROGRESS_MS;
-    for (i = 0; i < 7; i++)
+    for (i = 0; i < SOPHIA_SF_FOCUSED_LABELS; i++)
         if (s->holds[i].active)
             o->objects |= (uint8_t)(1u << i);
     o->blocked = o->consumed > o->ack_limit;

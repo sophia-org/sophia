@@ -1,0 +1,19 @@
+[package]
+name = "sophia-shared-memory"
+description = "Experimental bounded snapshots and reusable shared memory for independent processes"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+libc = "0.2"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+new_without_default = "allow"

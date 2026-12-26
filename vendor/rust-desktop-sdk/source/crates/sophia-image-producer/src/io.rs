@@ -4,9 +4,11 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 
 use rustix::fs::{FileType, Mode, OFlags, fcntl_get_seals, fstat, open};
+#[cfg(not(target_os = "macos"))]
+use rustix::net::{AddressFamily, SocketFlags, socket_with};
 use rustix::net::{
-    AddressFamily, RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketAddrUnix,
-    SocketFlags, SocketType, connect as net_connect, recv, sendmsg, socket_with,
+    RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketAddrUnix, SocketType,
+    connect as net_connect, recv, sendmsg,
 };
 
 use crate::ProducerError;
@@ -50,6 +52,10 @@ pub fn connect(endpoint_dir: &Path, endpoint: &str) -> Result<OwnedFd, ProducerE
     }
     let address = SocketAddrUnix::new(format!("/proc/self/fd/{}", node.as_fd().as_raw_fd()))
         .map_err(|_| ProducerError::Refused)?;
+    #[cfg(target_os = "macos")]
+    let sock = crate::darwin_socket::unix_socket(SocketType::SEQPACKET)
+        .map_err(|_| ProducerError::Refused)?;
+    #[cfg(not(target_os = "macos"))]
     let sock = socket_with(
         AddressFamily::UNIX,
         SocketType::SEQPACKET,

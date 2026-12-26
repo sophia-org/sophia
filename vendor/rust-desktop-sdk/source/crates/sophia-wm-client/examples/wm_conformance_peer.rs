@@ -219,6 +219,7 @@ fn main() {
             translation_groups: vec![],
             launch_contexts: vec![],
             output_launch_contexts: vec![],
+            indicator_steps: vec![],
             presentation: None,
         })),
     );

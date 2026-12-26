@@ -40,7 +40,7 @@ const DESCRIPTOR_BYTES: usize = 196;
 const GROUP_BYTES: usize = 24;
 const SHORTCUT_BYTES: usize = 408;
 
-fn boolean(cursor: &mut Cursor<'_>, field: &'static str) -> Result<bool, ValueError> {
+pub(super) fn boolean(cursor: &mut Cursor<'_>, field: &'static str) -> Result<bool, ValueError> {
     match u16::take(cursor)? {
         0 => Ok(false),
         1 => Ok(true),

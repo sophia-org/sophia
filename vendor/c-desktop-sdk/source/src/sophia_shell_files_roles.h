@@ -37,6 +37,19 @@ struct sophia_sf_indicators {
     const uint8_t *rows;
     size_t rows_bytes;
 };
+/* The whole set of outputs with a focused window; no rows clears it. Decode
+ * row i from rows + 152 * i. */
+struct sophia_sf_focused_label {
+    uint64_t output_id, output_generation;
+    uint16_t label_present, label_redacted;
+    struct sophia_sf_text label;
+};
+struct sophia_sf_focused_labels {
+    uint64_t transaction, connection_epoch, generation;
+    uint16_t row_count;
+    const uint8_t *rows;
+    size_t rows_bytes;
+};
 struct sophia_sf_native_opening {
     uint64_t transaction, grant_connection_epoch, grant_content_epoch, opening;
     uint64_t output_id, output_generation, catalog_generation, state_revision;
@@ -108,6 +121,24 @@ struct sophia_sf_indicator_activation_outcome {
     uint16_t status, reason;
 };
 
+/* Whole vertical wheel steps over one presented target; positive means next.
+ * ack is this event's acknowledgement with disposition 0. Every event needs
+ * one: set disposition to 1 Consumed or 2 Stale, choose a transaction and
+ * submit it as SOPHIA_SF_ACTION_ACK. For a step, submit INDICATOR_STEP and
+ * then the acknowledgement in one group; a stale event allows no step. */
+#define SOPHIA_SF_MAX_WHEEL_STEPS 16
+#define SOPHIA_SF_WHEEL_STEPS_BYTES 152u
+#define SOPHIA_SF_INDICATOR_STEP_BYTES 72u
+struct sophia_sf_wheel_steps {
+    struct sophia_sf_action_ack ack;
+    int16_t steps;
+};
+/* Session takes the indicator, action and direction from the event. */
+struct sophia_sf_indicator_step {
+    uint64_t transaction, grant_connection_epoch, grant_content_epoch;
+    uint64_t event_id, snapshot_generation;
+};
+
 /* Build or inspect rows without allocating a full catalog array. Encode
  * destinations and decode outputs are unchanged on error. */
 int sophia_sf_catalog_entry_encode(uint8_t dst[656], const struct sophia_sf_catalog_entry *);
@@ -120,6 +151,8 @@ int sophia_sf_indicator_status_decode(const uint8_t src[46],
                                       struct sophia_sf_indicator_output_status *);
 int sophia_sf_indicator_entry_encode(uint8_t dst[66], const struct sophia_sf_indicator_entry *);
 int sophia_sf_indicator_entry_decode(const uint8_t src[66], struct sophia_sf_indicator_entry *);
+int sophia_sf_focused_label_encode(uint8_t dst[152], const struct sophia_sf_focused_label *);
+int sophia_sf_focused_label_decode(const uint8_t src[152], struct sophia_sf_focused_label *);
 /* Candidate BODY codecs check field/row bounds without the family value
  * rules. This allows malformed-value test submissions. The normal record
  * encode/decode APIs also run validate_value, as production submit does.

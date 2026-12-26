@@ -175,6 +175,9 @@ shell authentication and deployed-client migration remain separate gates.
 | Role | File contract | Client status |
 | --- | --- | --- |
 | Shell: bar, native launcher, catalog/dock, indicators, content | Pinned API 1, revisions 6–8 | Implemented; scope and evidence in README and tests |
+| Shell focused-window labels (t043, object kind 8, capability bit 22, r10 only) | Pinned from Sophia `093436f8e` | C and Rust codec and scripted client tests pass. No Sophia Session publishes the object yet. |
+| Shell workspace wheel (t040, event 59 and submission 282, capability bit 21, r10 only) | Pinned from Sophia `1b18f1763` | C and Rust have codec and scripted client tests. No Sophia Session sends the event yet. |
+| WM indicator steps (t040, Projection row 65295, capability bit 27) | Pinned from Sophia `1b18f1763` | C and Rust have codec, golden row and negotiation tests. No Sophia Session offers the capability yet. |
 | Shell edge provider (t109 trial, `role=edge`, exact r10 0x8182) | Pinned from Sophia `0dc55487` | C and Rust scripted tests pass. Sophia's `shell_files_c_roles` host test passed the C edge peer with supplied authority. No installed Session has accepted an edge provider yet. |
 | Portal policy provider (t360 trial, `policy-v1`) | Pinned from Sophia `917c3ee6c` | C and Rust scripted tests pass. Joined runs against protected Session at `6ace2990e` passed for C `1066d2f` and Rust `28f72e0`. |
 | File and URI handoff (t362 trial, `handoff-v1` with a paired descriptor channel) | Pinned from Sophia `d209bb0d4` | C and Rust scripted tests pass. Protected joined runs passed all six issuer modes three times each for C `9147560` and Rust `a8138ff` against Sophia `16ccdd9a2`. |

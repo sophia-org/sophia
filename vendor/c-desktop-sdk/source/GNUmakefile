@@ -39,6 +39,8 @@ $(BUILD)/%.pc: pkgconfig/%.pc.in GNUmakefile
 	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@LIBDIR@|$(LIBDIR)|g' -e 's|@INCLUDEDIR@|$(INCLUDEDIR)|g' -e 's|@VERSION@|$(VERSION)|g' $< > $@
 
 FILE_TESTS = shell_session_attached_test shell_session_status_test sophia_9p_client_test launch_auth_test sophia_shell_files_test sophia_shell_files_roles_test sophia_shell_files_descriptors_test sophia_shell_files_descriptor_candidates_test sophia_shell_files_descriptor_objects_test sophia_shell_files_staging_test desktop_connection_test shell_session_custody_test shell_session_events_test shell_session_descriptors_test shell_session_staging_test native_session_test wm_files_test wm_session_test output_files_test output_session_test lock_files_test lock_client_test lock_image_test
+FILE_TESTS += shell_focused_labels_test
+FILE_TESTS += shell_workspace_wheel_test
 FILE_TESTS += namespace_test provision_result_test
 FILE_TESTS += image_channel_codec_test owned_ring_codec_test
 FILE_TESTS += image_receipt_test
@@ -151,7 +153,7 @@ $(BUILD)/local_peer: src/tests/local_peer.c $(BUILD)/libsophia-9p.a
 install: all
 	install -d $(DESTDIR)$(LIBDIR) $(DESTDIR)$(LIBDIR)/pkgconfig $(DESTDIR)$(INCLUDEDIR)
 	install -m 644 $(LIBRARIES) $(DESTDIR)$(LIBDIR)/
-	install -m 644 src/*.h $(DESTDIR)$(INCLUDEDIR)/
+	install -m 644 $(filter-out src/sophia_shared_memory.h,$(wildcard src/*.h)) $(DESTDIR)$(INCLUDEDIR)/
 	install -m 644 $(addprefix $(BUILD)/,$(addsuffix .pc,$(PACKAGES))) $(DESTDIR)$(LIBDIR)/pkgconfig/
 clean:
 	rm -rf $(BUILD)
@@ -177,3 +179,17 @@ $(BUILD)/policy_peer: src/tests/policy_peer.c $(LIBRARIES)
 # Real launch and authenticated status require the protected Session harness.
 $(BUILD)/provision_peer: src/tests/provision_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+
+# Independent experimental archive. No installed ABI or production link.
+SM_OBJECTS = $(call objects,$(sort $(wildcard src/shared_memory/*.c)))
+-include $(SM_OBJECTS:.o=.d)
+$(BUILD)/libsophia-shared-memory.a: $(SM_OBJECTS) GNUmakefile
+	archive_dir=$$(mktemp -d "$(@D)/archive.XXXXXX") && $(AR) rcs "$$archive_dir/library.a" $(filter %.o,$^) && mv "$$archive_dir/library.a" "$@" && rmdir "$$archive_dir"
+
+$(BUILD)/shared_memory_test: src/tests/shared_memory_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
+
+.PHONY: check-shared-memory
+check-shared-memory: $(BUILD)/shared_memory_test
+	$< src/tests/shared_memory_layout.tsv
+check: check-shared-memory

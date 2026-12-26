@@ -66,6 +66,8 @@ The GPU permission is ADR
 | 13 | sealed CPU source (retired) | r9 | refused on r10 |
 | 14 | DMA-BUF capture | r10 | capture enabled and configured |
 | 15 | owned ring | r10 | 7, authenticated attach and image channel |
+| 21 | workspace wheel | r10 only | 7, 8, 9, 10, bar role and `workspace-wheel #true` on that component |
+| 22 | focused-window label | r10 only | 7, 9, bar role and `focused-label "class"` on that component |
 
 A client's required capabilities are a requirement: an unavailable bit is
 refused, never silently downgraded (`docs/sophia-shell-v1-direction.md`).
@@ -258,6 +260,7 @@ component's metadata audience.
 | `catalog` | read | launcher, dock; legacy descriptor when r4 and bit 5 are selected | Pinned catalog object, with r8 identities for the dock |
 | `descriptors`, `tabs`, `shortcuts` | read | legacy descriptor | Pinned feed objects |
 | `indicators` | read | bar with bit 9 | Pinned indicator object |
+| `focused-labels` | read | bar with bit 22 | Pinned [focused-window labels](#focused-window-labels-normative) |
 | `owned-ring-v1` | write | authenticated r10, bit 15, channel ready for source kind 4 | Register the ring or offer a slot |
 
 Snapshot objects follow the WM snapshot rule. An event names each object's
@@ -289,7 +292,8 @@ The encoded snapshot cap per component is the sum over its role's disclosed
 feeds of 2 x cap plus one shared 4 MiB build scratch. These are encoded-buffer
 bounds, not RSS; allocator capacity, metadata and queues are accounted
 separately. The per-object caps are: catalog 4 MiB, tabs 1 MiB, shortcuts
-128 KiB, indicators 32 KiB, descriptors 4 KiB, outputs 1 KiB.
+128 KiB, indicators 32 KiB, descriptors 4 KiB, focused labels 4 KiB,
+outputs 1 KiB.
 
 Each shell 9P connection may also retain one reusable read payload buffer with
 capacity at most the negotiated frame limit minus the 11-byte Rread overhead.
@@ -483,6 +487,8 @@ records, equal to `max_control_records`. An ordinary record such as an
 toward those limits, including unacknowledged control records. Content
 actions and allocation invalidations are control records and may use the
 reserve. Outstanding reservations reduce the room for other control records.
+A connection with bit 22 keeps one of those 192 places for a
+[label clear](#focused-window-labels-normative).
 
 For a queued response, distinguish three steps.
 
@@ -515,15 +521,15 @@ bound is 256 times that record, rounded up to the next power of two and capped a
 objects are not journal records; their events only name the object.
 
 The journal progress timeout (`journal_ack_progress_timeout`) is 2000 ms,
-independent of the socket's peer-write timeout. Session checks it after
-servicing input if the output queue is still blocked. The clock starts
-when the journal is created and restarts only when an acknowledgement
-advances. Neither a read nor a repeated acknowledgement restarts it.
-A visit that serves no input does not judge the deadline.
+independent of the socket's peer-write timeout. The clock starts when the
+output queue, or an indicator set or catalog that Session still owes,
+first finds no room in the journal. An acknowledgement that advances
+restarts it. Neither a read, a repeated acknowledgement nor another try by
+Session does. It stops when nothing is waiting for room. A visit that
+serves no input may start the clock but does not judge the deadline.
 
-An idle queue alone cannot trigger this timeout. Idle time still counts,
-so the first blocked check can reach the deadline immediately. At 2000 ms
-or more without progress, Session closes and revokes the affected
+Idle time does not count. At 2000 ms or more without progress while
+something waits for room, Session closes and revokes the affected
 component. Session does not acknowledge on the reader's behalf, overwrite
 records or invent outcomes to make room.
 
@@ -570,7 +576,7 @@ Every role below also discloses `transaction-reuse` when the extension is suppor
 
 | Role profile | Root names | Snapshot feeds and caps | Largest S-to-C record (file framing) | Journal bytes | Terminal reserve | Snapshot bound |
 | --- | --- | --- | --- | --- | --- | --- |
-| Bar (r6) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`, `outputs`; `indicators` with bit 9 | outputs 1 KiB; indicators 32 KiB | AllocationResult, 200 B (32-byte header + 168-byte body) | 65,536 (256 x 200 = 51,200, rounded) | 12,800 | 4,261,888 |
+| Bar (r6) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`, `outputs`; `indicators` with bit 9; `focused-labels` with bit 22 | outputs 1 KiB; indicators 32 KiB; focused labels 4 KiB | AllocationResult, 200 B (32-byte header + 168-byte body) | 65,536 (256 x 200 = 51,200, rounded) | 12,800 | 4,261,888; add 8,192 with bit 22 |
 | Launcher (r7) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`, `outputs`, `catalog` | outputs 1 KiB; catalog 4 MiB | NativeInput, 430 B (32-byte header + 398-byte body) | 131,072 (256 x 430 = 110,080, rounded) | 27,520 | 12,584,960 |
 | Dock (r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`, `outputs`, `catalog` | outputs 1 KiB; catalog 4 MiB with r8 identities | AllocationResult, 200 B | 65,536 | 12,800 | 12,584,960 |
 | Descriptor (r1-r8) | `api`, `limits`, `events`, `transaction`, `submit`, `ack`, `status`; selected `descriptors`, `tabs`, `shortcuts`, `catalog`, `indicators` feeds | descriptors 4 KiB; tabs 1 MiB; shortcuts 128 KiB; catalog 4 MiB; indicators 32 KiB | LauncherRequest, 352 B | 131,072 (256 x 352 = 90,112, rounded) | 22,528 | 6,561,792 with descriptors, tabs and shortcuts; add 8,388,608 for catalog and 65,536 for indicators |
@@ -649,6 +655,7 @@ no transfer shapes. Kind numbers are reserved here before implementation:
 | --- | --- | --- | --- |
 | Object | `Catalog` 3 | 114-116 transfer, and 202 identities for r8 | The whole application catalog; for the dock, each entry with its r8 identity. Cap 4 MiB |
 | Object | `Indicators` 4 | 181-184 transfer | The whole indicator snapshot: active output, output statuses, indicators. Cap 32 KiB |
+| Object | `FocusedLabels` 8 | None; new | One optional label for each current output. Cap 4 KiB |
 | Event | `NativeOpening` 38 | 187 | Opening, catalog generation, state revision |
 | Event | `NativeFocus` 39 | 191 | The focus lease binding, minted only after an actual Presented |
 | Event | `NativeFocusRevoked` 40 | 192 | Binding and reason |
@@ -657,6 +664,7 @@ no transfer shapes. Kind numbers are reserved here before implementation:
 | Event | `NativeClosed` 43 | 197 | Opening and reason |
 | Event | `CatalogActivationOutcome` 44 | 201 | Activation, status and reason |
 | Event | `IndicatorActivationOutcome` 45 | 186 | The exact activation echo, status and reason |
+| Event | `WheelSteps` 59 | None; new | Whole wheel steps over one presented target |
 | Candidate | `NativeAllocationRequest` 266 | 188 | Parentless allocation, no reservation |
 | Candidate | `NativeCandidate` 267 | 189, 190 and 174 | A whole candidate plus opening, catalog generation, state revision, selection and rows |
 | Candidate | `NativeInputAck` 268 | 194 | Event and disposition |
@@ -664,6 +672,7 @@ no transfer shapes. Kind numbers are reserved here before implementation:
 | Candidate | `CatalogCandidate` 270 | 198, 199 and 174 | A whole candidate plus the catalog generation it presents |
 | Candidate | `CatalogActivate` 271 | 200 | The content action and catalog generation, never a command |
 | Candidate | `IndicatorActivate` 272 | 185 | Snapshot generation, output, indicator, action and event |
+| Candidate | `IndicatorStep` 282 | None; new | Asks for the one step a `WheelSteps` event allows |
 
 **Owner handoff.** These families are frame-shaped above the wire today, so
 B5 moves the seam up to typed values on both sides of the transport:
@@ -908,7 +917,7 @@ ends it, even if Session unlocks before the next service pass.
 Indicators may still change while locked. After unlock Session opens
 the next interval only when it commits a fresh set and its announcement
 together. The contents may be unchanged. If the journal is full, Session retries
-on a later pass. The existing stalled-reader limit still applies.
+on a later pass. The journal progress timeout covers the owed set.
 
 Session records the interval when it accepts a direct submission.
 Acceptance and admission must fall in the same open interval. An
@@ -931,6 +940,130 @@ With ordinary input, lock revokes pending actions. A fresh action after
 unlock can use the current set without a forced publication. In either
 mode the lock leaves the grant unchanged. Retrying an outcome never
 repeats WM admission.
+
+### Workspace wheel (normative)
+
+A bar with bit 21 can turn wheel movement over an indicator into one WM action.
+The bit is denied by default. It requires bits 7, 8, 9 and 10 and
+`workspace-wheel #true` on that component. It is available only when exactly
+revision 10 is selected. Every other role and revision is refused.
+
+**Event.** `WheelSteps` names the exact presented target under the pointer and
+a signed count of whole vertical steps, from -16 to 16 and never 0. Positive
+means next. It carries no coordinates, raw deltas, device or seat. Horizontal
+movement sends nothing. Its `event_id` comes from the same counter as
+`Action`. It is a control record.
+
+**One at a time.** Session holds at most one unacknowledged `WheelSteps` for
+each connection. It sends no other until that one is acknowledged and any
+action it caused has settled. Movement in the meantime stays in a count bounded
+at 16 steps. Session sends the event only if a click's records would still fit.
+
+**Step.** The bar may answer with one `IndicatorStep` before its `ActionAck`.
+The request names the grant, the event and the indicator snapshot the bar is
+showing. It names no indicator, action or direction; Session takes those from
+the event. One event causes at most one action, whatever its count.
+
+**Acknowledgement.** Every `WheelSteps` needs an `ActionAck` with the same
+identity and disposition 1 (Consumed) or 2 (Stale). A late one still frees the
+place. A step after the acknowledgement is Stale.
+
+**Outcome.** Every `IndicatorStep` within the connection's grant gets one
+`IndicatorActivationOutcome` with its transaction, connection epoch, snapshot
+generation and event ID. A wrong grant is fatal, as for `ActionAck`.
+
+| Status | Reason | Trigger |
+| --- | --- | --- |
+| 0 Accepted | 0 | The WM admitted the action. |
+| 1 Stale | 0 | The event is unknown, already answered or acknowledged, or older than `action_ack_timeout_ms`. |
+| 1 Stale | 0 | The snapshot or WM connection changed, the target is no longer presented in the same place, or its indicator no longer offers the target's action. |
+| 1 Stale | 0 | Session is locked, or a lock, button press or other barrier came after the event. |
+| 2 Unknown | 2 | WM admission refused for capacity. |
+| 3 Unauthorized | 0 | The WM offers no step in that direction for that indicator, or the step's action is not one that a published indicator on that output offers. |
+
+Session never retries a refused step or aims it at a newer snapshot. It never
+works out an order from slots, state bits or labels. While locked it sends no
+`WheelSteps`.
+
+### Focused-window labels (normative)
+
+A bar with bit 22 can read `focused-labels`. The bit is denied by default. It
+requires bits 7 and 9 and `focused-label "class"` on that component. It is
+available only when exactly revision 10 is selected. Every other role and
+revision refuses it. The grant and setting are fixed for the connection.
+Withdrawing them ends the connection.
+
+**Content.** A publication is a *set* or a *clear*. A set has exactly one row for
+each output in the newest `Outputs` object announced on this connection, in the
+same order and with the same output generations. A clear has no rows. An output
+with no row has no label. A present label is the application class of the window
+focused on that output. It is never the window title. A label is present only
+while all of these hold:
+
+- the output has a committed focused window that can still receive input;
+- the metadata broker holds a current descriptor for that window; and
+- the broker's current rule for that window is `ClassOnly`.
+
+The `None` rule always gives an absent label. `Full` also gives an absent
+label, because its descriptor text can be a title. Text that fails this
+contract's text rule is absent. An absent label does not say why. The object
+carries no window identity, list, icon, trust level or action, and a window
+change that leaves every row equal is not published.
+
+**Publication.** Each object replaces the previous one completely. `generation`
+starts at 1 on each connection and increases by one with each publication, set
+or clear. Nothing is published during a lock.
+
+- Session publishes a *set* when the rows differ from the last published rows,
+  every earlier `FocusedLabels` announcement on this connection has been
+  acknowledged, no queued record or output facts are waiting to be journaled,
+  and the journal has ordinary room. After a clear it also waits until some
+  output has a label. Changes made meanwhile are not queued. Session reads the
+  facts again when it can publish.
+- Session publishes a *clear* in the first service pass in which it finds that a
+  published label is no longer current and it cannot publish a set. This
+  includes loss of focus, input eligibility, descriptor or disclosure, a changed
+  class and a removed output. A clear does not wait for an acknowledgement or
+  for queued records. At most one clear is unacknowledged. Until it is
+  acknowledged, Session publishes no other label object.
+
+**Room for a clear.** On a connection with bit 22, one record and 56 bytes of
+the ordinary journal room are kept for the announcement of a clear, except while
+a clear is unacknowledged. Ordinary records are then limited to 191. The
+terminal reserve and the journal's total bounds are unchanged. This guarantees
+room for one clear. It does not increase the room for any other record.
+
+**Order.** A clear may be announced before records that were already waiting to
+be journaled, including `Outputs`. Those records keep their order and take later
+sequences. A client must not infer from a clear that an earlier request was
+answered or that the outputs changed.
+
+A client must fetch the newest announced object and acknowledge as usual. It
+does not need to read an object that a newer one has replaced. Acknowledgement
+releases records only. It does not confirm that a label was read or drawn, and
+Session cannot tell when a client has stopped showing one. The
+[journal acknowledgement limit](#events-snapshots-and-acknowledgement) applies
+unchanged. A clear does not restart it.
+
+**Opening.** `focused-labels` gives `EAGAIN` only before the first publication on
+a connection. After that a fresh open always returns the newest published
+object. Once a clear is published, a fresh open cannot return the old label.
+The generation inside the object is authoritative, because an open can return
+a newer object than the announcement being handled.
+
+**Pinned files.** A file opened earlier keeps its exact bytes through a clear, a
+later set and a lock. Session cannot withdraw those bytes or pixels the client
+has already drawn. Only the end of the connection invalidates the file. While
+it is open, a second open on the same attach gives `EBUSY`, so a client must
+close it to read the clear.
+
+**Lock.** From the start of locking until unlock completes, Session publishes
+neither sets nor clears, including during shutdown and output changes. If a
+label stops being current during a lock, the object published before the lock
+can still be opened until unlock. After unlock the rules above apply at once to
+the current facts. A component that connects during a lock gets `EAGAIN` until
+Session publishes after unlock. This rule covers `focused-labels` only.
+`indicators` can still change during a lock.
 
 ### Native launcher lifecycle and clocks (normative)
 

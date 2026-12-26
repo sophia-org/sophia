@@ -9,6 +9,19 @@ claim that deployed roles require authentication.
 New public enum variants require downstream exhaustive matches to be updated.
 The profile copy describes Sophia's candidate opt-in export seam.
 
+Adds `ShellFileKind::FocusedLabels` and the focused-window labels a revision 10
+bar receives with capability bit 22 (Sophia t043).
+
+Adds `ShellFileKind::WheelSteps` and `ShellFileKind::IndicatorStep`: a revision
+10 bar with capability bit 21 can answer wheel movement over an indicator with
+one step (Sophia t040). `JournalRecord` gains `WheelSteps`.
+WM clients can state what a step does in `PolicyProjectionIndicatorStep` rows with
+capability bit 27.
+
+Adds the experimental, unpublished crate `sophia-shared-memory`. Its Mach
+handoff between separately started programs on macOS has no C counterpart; see
+[API parity](parity/api.md#experimental-shared-memory-2026-12-25).
+
 Adds `sophia-lock-protocol`, the lock provider's experimental file contract
 codec (no client), and `Pipeline::write_secret` in `sophia-9p-client`, which zeroes
 every copy of a secret request it leaves behind. Both are additive.

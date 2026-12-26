@@ -26,6 +26,7 @@
 #define SOPHIA_WF_CAP_ACTION_LIFECYCLE (UINT64_C(1) << 20)
 #define SOPHIA_WF_CAP_CHORD_ACTIONS (UINT64_C(1) << 21)
 #define SOPHIA_WF_CAP_HELD_CAPTURE (UINT64_C(1) << 22)
+#define SOPHIA_WF_CAP_INDICATOR_STEPS (UINT64_C(1) << 27)
 /* Fixed rows only; no socket headers or transfer framing.
  * Decode and encode check width and reserved bytes. Complete file-record
  * validation additionally checks sections and negotiated capabilities.
@@ -297,6 +298,15 @@ struct sophia_wf_projection_presentation_binding {
 };
 int sophia_wf_projection_presentation_binding_decode(const void *, size_t, struct sophia_wf_projection_presentation_binding *);
 int sophia_wf_projection_presentation_binding_encode(void *, size_t, const struct sophia_wf_projection_presentation_binding *);
+#define SOPHIA_WF_PROJECTION_INDICATOR_STEP_BYTES 32u
+struct sophia_wf_projection_indicator_step {
+    uint64_t output;
+    uint64_t indicator;
+    uint64_t previous_action;
+    uint64_t next_action;
+};
+int sophia_wf_projection_indicator_step_decode(const void *, size_t, struct sophia_wf_projection_indicator_step *);
+int sophia_wf_projection_indicator_step_encode(void *, size_t, const struct sophia_wf_projection_indicator_step *);
 #define SOPHIA_WF_CONFIGURATION_ACTION_LIFECYCLE_BYTES 16u
 struct sophia_wf_configuration_action_lifecycle {
     uint64_t action;

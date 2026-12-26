@@ -14,6 +14,7 @@ members = [
     "crates/sophia-desktop-ids",
     "crates/sophia-image-producer",
     "crates/sophia-isb",
+    "crates/sophia-shared-memory",
     "crates/sophia-lock-protocol",
     "crates/sophia-lock-client",
     "crates/sophia-launch-client",

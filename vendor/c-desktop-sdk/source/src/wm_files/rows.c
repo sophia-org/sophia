@@ -716,6 +716,32 @@ int sophia_wf_projection_presentation_binding_encode(void *dst, size_t size, con
     memcpy(dst, p, sizeof(p));
     return 0;
 }
+int sophia_wf_projection_indicator_step_decode(const void *src, size_t size, struct sophia_wf_projection_indicator_step *out)
+{
+    const uint8_t *p = src;
+    struct sophia_wf_projection_indicator_step v;
+    if (!src || !out) return -4;
+    if (size != 32u) return -1;
+    memset(&v, 0, sizeof(v));
+    v.output = (uint64_t)wf_get(p + 0, 8);
+    v.indicator = (uint64_t)wf_get(p + 8, 8);
+    v.previous_action = (uint64_t)wf_get(p + 16, 8);
+    v.next_action = (uint64_t)wf_get(p + 24, 8);
+    *out = v;
+    return 0;
+}
+int sophia_wf_projection_indicator_step_encode(void *dst, size_t size, const struct sophia_wf_projection_indicator_step *v)
+{
+    uint8_t p[32];
+    if (!dst || !v || size < 32u) return -4;
+    memset(p, 0, sizeof(p));
+    wf_put(p + 0, (uint64_t)v->output, 8);
+    wf_put(p + 8, (uint64_t)v->indicator, 8);
+    wf_put(p + 16, (uint64_t)v->previous_action, 8);
+    wf_put(p + 24, (uint64_t)v->next_action, 8);
+    memcpy(dst, p, sizeof(p));
+    return 0;
+}
 int sophia_wf_configuration_action_lifecycle_decode(const void *src, size_t size, struct sophia_wf_configuration_action_lifecycle *out)
 {
     const uint8_t *p = src;
@@ -850,6 +876,11 @@ int wf_row_layout(uint16_t family, uint16_t kind, size_t *width,
     if (family == SOPHIA_WF_PROJECTION && kind == 65293u) {
         *width = 16; *maximum = 256;
         *capabilities = SOPHIA_WF_CAP_PRESENTATION_ACTIONS | SOPHIA_WF_CAP_ACTIONS | SOPHIA_WF_CAP_SURFACE_INSTANCES;
+        return 0;
+    }
+    if (family == SOPHIA_WF_PROJECTION && kind == 65295u) {
+        *width = 32; *maximum = 256;
+        *capabilities = SOPHIA_WF_CAP_INDICATOR_STEPS | SOPHIA_WF_CAP_ACTIONS | SOPHIA_WF_CAP_INDICATORS | SOPHIA_WF_CAP_OUTPUT_ACTIONS;
         return 0;
     }
     if (family == SOPHIA_WF_CONFIGURATION && kind == 65294u) {

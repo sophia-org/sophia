@@ -56,8 +56,9 @@ use std::time::Duration;
 pub use sophia_9p_client::pipeline::IoInterest;
 
 use sophia_shell_protocol::{
-    ContentAdmissionRefused, ShellContentRecord, ShellIndicatorActivation,
-    ShellIndicatorActivationOutcome, ShellIndicatorSnapshot, ShellV1ServerWelcome, TransactionId,
+    ContentAdmissionRefused, ShellContentRecord, ShellFocusedLabels, ShellIndicatorActivation,
+    ShellIndicatorActivationOutcome, ShellIndicatorSnapshot, ShellIndicatorStep,
+    ShellV1ServerWelcome, ShellWheelSteps, TransactionId,
 };
 
 use wire::{Inbound, Outbound};
@@ -728,6 +729,35 @@ impl ShellConnection {
         Ok(Some((transaction, snapshot)))
     }
 
+    /// Take the newest complete focused-window labels (revision 10, bit 22).
+    /// They replace every earlier label: an output without a row has none.
+    pub fn poll_focused_labels(
+        &mut self,
+    ) -> Result<Option<(TransactionId, ShellFocusedLabels)>, ShellClientError> {
+        self.poll_io()?;
+        self.take_focused_labels()
+    }
+
+    /// Drain one already-buffered observation without additional socket I/O.
+    pub fn take_focused_labels(
+        &mut self,
+    ) -> Result<Option<(TransactionId, ShellFocusedLabels)>, ShellClientError> {
+        let at = self
+            .inbox
+            .iter()
+            .position(|item| matches!(item, Inbound::FocusedLabels(_, _)));
+        let Some(Inbound::FocusedLabels(transaction, labels)) =
+            at.and_then(|index| self.inbox.remove(index))
+        else {
+            return if self.wire.peer_closed() {
+                Err(ShellClientError::PeerClosed)
+            } else {
+                Ok(None)
+            };
+        };
+        Ok(Some((transaction, labels)))
+    }
+
     /// Queue one activation naming an exact published indicator generation.
     pub fn send_indicator_activation(
         &mut self,
@@ -776,6 +806,67 @@ impl ShellConnection {
             };
         };
         Ok(Some((transaction, outcome)))
+    }
+
+    /// Take the oldest workspace wheel event (revision 10, bit 21). Answer each
+    /// one with [`Self::enqueue_wheel_response`]; Session sends no other until then.
+    pub fn poll_wheel_steps(
+        &mut self,
+    ) -> Result<Option<(TransactionId, ShellWheelSteps)>, ShellClientError> {
+        self.poll_io()?;
+        self.take_wheel_steps()
+    }
+
+    /// Drain one already-buffered observation without additional socket I/O.
+    pub fn take_wheel_steps(
+        &mut self,
+    ) -> Result<Option<(TransactionId, ShellWheelSteps)>, ShellClientError> {
+        let at = self
+            .inbox
+            .iter()
+            .position(|item| matches!(item, Inbound::WheelSteps(_, _)));
+        let Some(Inbound::WheelSteps(transaction, steps)) =
+            at.and_then(|index| self.inbox.remove(index))
+        else {
+            return if self.wire.peer_closed() {
+                Err(ShellClientError::PeerClosed)
+            } else {
+                Ok(None)
+            };
+        };
+        Ok(Some((transaction, steps)))
+    }
+
+    /// Atomically own the answer to one wheel event: its acknowledgement, and
+    /// before it the one step a consumed event (disposition 1) allows. `step`
+    /// is the request's own transaction and the generation of the indicator
+    /// snapshot the bar is showing. The result arrives as an indicator
+    /// activation outcome; never repeat a refused step.
+    pub fn enqueue_wheel_response(
+        &mut self,
+        transaction: TransactionId,
+        event: &ShellWheelSteps,
+        disposition: u16,
+        step: Option<(TransactionId, u64)>,
+    ) -> Result<Admission, ShellClientError> {
+        if step.is_some() && disposition != 1 {
+            return Err(ShellClientError::WrongDirection);
+        }
+        let outbound = Outbound::WheelResponse {
+            transaction,
+            ack: event.acknowledge(disposition),
+            step: step.map(|(transaction, snapshot_generation)| {
+                (
+                    transaction,
+                    ShellIndicatorStep {
+                        grant: event.grant,
+                        event_id: event.event_id,
+                        snapshot_generation,
+                    },
+                )
+            }),
+        };
+        self.admit(outbound, true)
     }
 
     /// The opt-in image adapter, when this connection was built by

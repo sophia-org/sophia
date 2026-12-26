@@ -15,7 +15,9 @@
 //! closes its socket and refuses every later call.
 
 use std::collections::BTreeSet;
-use std::io::{self, Read, Write};
+#[cfg(not(target_os = "macos"))]
+use std::io::Read;
+use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -627,6 +629,9 @@ impl Client {
         let mut written = 0;
         while written < frame.len() {
             let result = remaining(deadline).and_then(|left| {
+                #[cfg(target_os = "macos")]
+                crate::darwin_timeout::set_write(&self.stream, left).map_err(|e| io_error(&e))?;
+                #[cfg(not(target_os = "macos"))]
                 self.stream
                     .set_write_timeout(Some(left))
                     .map_err(|e| io_error(&e))?;
@@ -672,11 +677,16 @@ impl Client {
                 });
             }
             let left = remaining(deadline)?;
+            #[cfg(not(target_os = "macos"))]
             self.stream
                 .set_read_timeout(Some(left))
                 .map_err(|e| io_error(&e))?;
             let mut buffer = vec![0; wanted - self.partial.len()];
-            match self.stream.read(&mut buffer) {
+            #[cfg(target_os = "macos")]
+            let result = crate::darwin_timeout::read(&self.stream, &mut buffer, left);
+            #[cfg(not(target_os = "macos"))]
+            let result = self.stream.read(&mut buffer);
+            match result {
                 Ok(0) => return Err(ClientError::Io(io::ErrorKind::UnexpectedEof)),
                 Ok(count) => self.partial.extend_from_slice(&buffer[..count]),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}

@@ -67,8 +67,9 @@ int sf_session_event_decode(const struct sophia_sf_client *c, const uint8_t *b, 
         }
         if (sophia_sf_decode_revision(b, n, c->welcome.selected_revision, r))
             return -1;
-    } else if (sf_session_frame(c) ? sophia_sf_decode_revision(b, n, SOPHIA_SFT_REVISION, r)
-                                   : sophia_sf_decode(b, n, r))
+    } else if (sf_session_frame(c) || sf_session_focused_labels(c) || sf_session_workspace_wheel(c)
+                   ? sophia_sf_decode_revision(b, n, c->welcome.selected_revision, r)
+                   : sophia_sf_decode(b, n, r))
         return -1;
     if (r->header.epoch != c->epoch || r->header.kind < 16 || r->header.kind >= 256 ||
         !sf_session_event_allowed(c, r))

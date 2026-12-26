@@ -8,6 +8,10 @@ int sf_session_lean(const struct sophia_sf_client *);
 int sf_frame_welcome(const struct sophia_sf_negotiate *, const struct sophia_sf_negotiated *);
 int sf_api_epoch(const uint8_t *, size_t, uint64_t *);
 int sf_api_profile(const uint8_t *, size_t, enum sophia_sf_profile);
+/* A bar granted FocusedLabels at revision 10; no other session has them. */
+int sf_session_focused_labels(const struct sophia_sf_client *);
+/* A bar granted the workspace wheel at revision 10; no other session has it. */
+int sf_session_workspace_wheel(const struct sophia_sf_client *);
 int sf_descriptor_offer(const struct sophia_sf_negotiate *);
 int sf_descriptor_welcome(const struct sophia_sf_client *, const struct sophia_sf_negotiated *);
 int sf_descriptor_object_allowed(const struct sophia_sf_client *, uint16_t);

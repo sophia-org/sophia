@@ -1133,3 +1133,137 @@ fn indicator_activate_body_matches_kdl() {
         &expected,
     );
 }
+
+// ---------------------------------------------------------------------
+// t043: focused-window labels (r10, bit 22)
+// ---------------------------------------------------------------------
+
+#[test]
+fn focused_labels_body_and_rows_match_kdl() {
+    let kdl = parse_kdl();
+    let prefix = find_block(&kdl.prefixes, "FocusedLabels");
+    let row = find_block(&kdl.rows, "FocusedLabelEntry");
+    let texts = ["Editor", ""];
+    let value = ShellFileFocusedLabels {
+        transaction: TransactionId::from_raw(5004),
+        labels: ShellFocusedLabels {
+            connection_epoch: 231,
+            generation: 232,
+            labels: vec![
+                ShellFocusedLabel {
+                    output: OutputId::from_raw(41),
+                    output_generation: 42,
+                    label: Some(DisplayLabel {
+                        text: texts[0].into(),
+                        redacted: true,
+                    }),
+                },
+                ShellFocusedLabel {
+                    output: OutputId::from_raw(43),
+                    output_generation: 44,
+                    label: None,
+                },
+            ],
+        },
+    };
+    let body = encode_shell_file_focused_labels_body(&value).unwrap();
+    assert_eq!(body.len(), prefix.size + 2 * row.size);
+    verify_block(
+        &body,
+        0,
+        "FocusedLabels",
+        &prefix.fields,
+        &BTreeMap::from([
+            ("transaction", 5004),
+            ("connection_epoch", 231),
+            ("generation", 232),
+            ("row_count", 2),
+        ]),
+    );
+    let rows = [(41, 42, 1, 1), (43, 44, 0, 0)].map(|(id, generation, present, redacted)| {
+        BTreeMap::from([
+            ("output_id", id),
+            ("output_generation", generation),
+            ("label_present", present),
+            ("label_redacted", redacted),
+        ])
+    });
+    verify_rows(
+        &body,
+        prefix.size,
+        row.size,
+        "FocusedLabelEntry",
+        &row.fields,
+        &rows,
+    );
+    for (index, text) in texts.into_iter().enumerate() {
+        verify_text_field(
+            &body,
+            prefix.size + index * row.size,
+            "FocusedLabelEntry",
+            text_field(row, "label"),
+            text,
+        );
+    }
+}
+
+// ---------------------------------------------------------------------
+// t040: workspace wheel (r10, bit 21)
+// ---------------------------------------------------------------------
+
+#[test]
+fn workspace_wheel_bodies_match_kdl() {
+    let kdl = parse_kdl();
+    let (transaction, action, mut expected) = fixtures::action();
+    let value = ShellFileWheelSteps {
+        transaction: TransactionId::from_raw(transaction),
+        steps: ShellWheelSteps {
+            grant: action.grant,
+            output: action.output,
+            candidate_generation: action.candidate_generation,
+            presentation_epoch: action.presentation_epoch,
+            interaction_generation: action.interaction_generation,
+            allocation: action.allocation,
+            target_id: action.target_id,
+            target_generation: action.target_generation,
+            action_id: action.action_id,
+            event_id: action.event_id,
+            steps: -3,
+        },
+    };
+    expected.remove("kind");
+    expected.remove("reason");
+    expected.insert("steps", -3);
+    checked(
+        encode_shell_file_wheel_steps_body(&value).unwrap(),
+        find_block(&kdl.bodies, "WheelSteps"),
+        "WheelSteps",
+        &expected,
+    );
+    let value = ShellFileIndicatorStep {
+        transaction: TransactionId::from_raw(5005),
+        step: ShellIndicatorStep {
+            grant: action.grant,
+            event_id: 241,
+            snapshot_generation: 242,
+        },
+    };
+    checked(
+        encode_shell_file_indicator_step_body(&value).unwrap(),
+        find_block(&kdl.bodies, "IndicatorStep"),
+        "IndicatorStep",
+        &BTreeMap::from([
+            ("transaction", 5005),
+            (
+                "grant_connection_epoch",
+                i128::from(action.grant.connection_epoch),
+            ),
+            (
+                "grant_content_epoch",
+                i128::from(action.grant.content_grant_epoch),
+            ),
+            ("event_id", 241),
+            ("snapshot_generation", 242),
+        ]),
+    );
+}
