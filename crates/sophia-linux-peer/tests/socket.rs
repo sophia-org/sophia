@@ -1,3 +1,5 @@
+#![cfg(any(target_os = "linux", target_os = "freebsd"))]
+
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::net::UnixStream;
 

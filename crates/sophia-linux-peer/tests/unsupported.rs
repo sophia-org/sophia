@@ -53,3 +53,28 @@ fn a_refused_hook_fails_the_spawn_with_a_readable_error() {
     assert_eq!(error.raw_os_error(), Some(libc::ENOSYS));
     assert_eq!(error.kind(), Unsupported);
 }
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+#[test]
+fn public_receive_and_mapping_refuse_before_consuming_input() {
+    let (mut producer, mut receiver) = UnixStream::pair().unwrap();
+    producer.write_all(b"x").unwrap();
+    let mut bytes = [0];
+    for result in [
+        sophia_linux_peer::receive_rights(receiver.as_fd(), &mut bytes).err(),
+        sophia_linux_peer::recv_plain(receiver.as_fd(), &mut bytes, true).err(),
+        sophia_linux_peer::recv_plain(receiver.as_fd(), &mut bytes, false).err(),
+    ] {
+        assert_eq!(result.unwrap().kind(), Unsupported);
+    }
+    receiver.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, *b"x");
+    let file = std::fs::File::open("/dev/null").unwrap();
+    assert_eq!(
+        sophia_linux_peer::SealedMapping::map(file.into(), 8)
+            .err()
+            .unwrap()
+            .kind(),
+        Unsupported
+    );
+}
