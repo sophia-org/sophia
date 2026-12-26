@@ -119,11 +119,9 @@ order they unblock work:
 A finding of 2026-12-26 that the contract must carry, run on Linux
 6.18: the grow and shrink seals, which are all Sophia's receiver asks
 today (`crates/sophia-runtime/src/shell_content/owned_ring/setup.rs`),
-do not stop a producer from punching holes in the source. A mapped
-read must then allocate pages, so a source that cannot shrink can still
-make a read fault under a memory limit; that last step is inferred,
-not reproduced. `F_SEAL_FUTURE_WRITE` refuses the punch while a
-writable mapping made before the seal keeps working. If Session creates
+do not fix the pages of the source, so they are not enough for a mapped
+read. `F_SEAL_FUTURE_WRITE` is needed as well, and a writable mapping
+made before that seal keeps working. If Session creates
 the memory, the handoff therefore needs an order: create, size, seal
 grow and shrink, send the handle; the client maps writable and says so;
 Session adds the future-write seal and checks the seals before it maps

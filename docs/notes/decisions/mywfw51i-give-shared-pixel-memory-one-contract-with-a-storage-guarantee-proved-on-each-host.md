@@ -231,17 +231,14 @@ record of the answers is `~/.local/state/t331/t379/decisions-walkthrough.txt`.
 
 ### What the guarantees found on 2026-12-26
 
-On Linux 6.18 the grow and shrink seals do not stop a producer from
-punching holes in the source. In one run a peer punching holes in a
-loop held a mapped pass over 8 MiB to 100 ms on average and 497 ms at
-worst, against 7 microseconds idle. The future-write seal refuses the
-punch while a writable mapping made before it keeps working. A client
-can punch before it reports that it has mapped; the seals then all
-read as set while the object has no backing. So Session, after adding
-the last seal, allocates the whole object before it maps or reads, and
-a failure at any step is a refusal. After that the producer's punch and
-its `MADV_REMOVE` are refused and it still writes
-(`~/.local/state/sophia-mini-crunch/shared-memory-contract/linux-refill-after-seal.c`).
+On Linux 6.18 the grow and shrink seals alone do not fix the pages of a
+source, so they are not enough for a mapped read. The future-write seal
+is needed as well, and a writable mapping made before it keeps working.
+Seals that all read as set do not show that the object is backed. So
+Session, after adding the last seal, allocates the whole object before
+it maps or reads, and a failure at any step is a refusal. After that the
+kernel refused the producer's tested ways to remove pages, and the
+producer still wrote. The host details are in t444's test records.
 
 On macOS 27.2 and PureDarwin 25.5 the Mini's Codex found that a
 producer can mark the pages of memory Session created as free. On a
@@ -298,15 +295,16 @@ Codex reviewed the Darwin statements and the unproved-host rule. Supporting evid
 
 ## Replaced pages, decided on 2026-12-26
 
-A Linux client can have the kernel merge its small pages into a huge page
-after all seals (`MADV_COLLAPSE`). niltempus chose option A: the kernel
-may move unchanged content to other pages, and each source is charged
-rounded up to 2 MiB on Linux. The alternative was to keep "cannot replace
-backing pages" as it stood, which Linux fails.
+After all seals the Linux kernel can still replace the pages of a source
+without changing their content, and the backing can then reach the next 2 MiB
+boundary. niltempus chose option A: the kernel may move unchanged content to
+other pages, and each source is charged rounded up to 2 MiB on Linux. The
+alternative was to keep "cannot replace backing pages" as it stood, which
+Linux fails.
 
 This does not qualify Linux. The contract lists what a host must prove
 while pages are replaced, and two things stay open: old pages that a pin
-keeps alive beside a refill, and slow 4K copies that nobody has explained.
+keeps alive beside a refill, and the time limit of Session's copy.
 
 ## Limits and accounts, decided on 2026-12-26
 

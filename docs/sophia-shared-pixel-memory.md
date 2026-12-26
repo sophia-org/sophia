@@ -99,9 +99,8 @@ or reads the source until it drops its last view. A host that lacks any of them
 offers no pixel ring.
 
 `SIZE_FIXED` does not imply `PAGES_FIXED`. An object of fixed size can still
-lose a page. A mapped read must then allocate one, which can fail, and which
-the client can make happen again and again. Bits 2 and 3 therefore depend on
-bit 1 for a mapped read.
+lose a page, and a mapped read then depends on new memory. Bits 2 and 3
+therefore depend on bit 1 for a mapped read.
 
 The guarantees describe a **read path** as well as an object. A host states
 them separately for each implementation it uses:
@@ -156,7 +155,7 @@ no other operation exists, that a copy has an upper time bound under memory
 pressure, or that the pixels are coherent.
 
 On Linux the control for `storage-pages-fixed` is an object with the grow and
-shrink seals only: removing a page with `fallocate` must succeed on it, and
+shrink seals only: removing a page through the handle must succeed on it, and
 must be refused once the future-write seal is present.
 
 Limits of the Linux mechanism:
@@ -234,36 +233,23 @@ not run at all.
 | Redox | Session is a scheme and shares its own memory | Read. Not qualified | Read. Not qualified | Read. Not qualified | None. Not qualified |
 
 **Linux stays unqualified, also with the wording of `PAGES_FIXED` above.** With
-all four seals in place a client can still call `MADV_COLLAPSE`, which has the
-kernel replace backing pages with a huge page. Observed on one Linux 6.18 host:
+all four seals in place the kernel can still replace the pages of a source.
+Observed on one Linux 6.18 host while it did:
 
-- The backing grew to the next 2 MiB boundary and never further.
 - The content never differed.
-- The slowest copy during the loop took 3.2 ms for 8,294,400 bytes and 15.4 ms
-  for 33,177,600 bytes.
+- The backing never grew past the [charge](#what-is-charged) for the source.
 - With frames written meanwhile, every load completed and no accepted copy mixed
   two frames: 13,019 accepted copies. Without the odd generation 13,979 did.
+- No copy failed and none ended with a signal.
 
-**`PEER_CANNOT_BLOCK` does not hold there.** A collapse that succeeds was not
-found to be repeatable. One that is made to fail is, without limit, on a fully
-sealed source: the client watches the last, partial 2 MiB with `userfaultfd`,
-and the kernel gives up only after it has unmapped and locked the pages that
-Session reads. Session's copy then faults for as long as the client goes on. The
-slowest copy took 27 ms, against 7.9 ms in quiet. A separate probe whose client
-had 60,000 mappings stopped Session once for 1.49 s. No copy failed and none
-ended with a signal.
+**`PEER_CANNOT_BLOCK` does not hold there.** The source is protected in the
+tests, but the whole copy does not yet keep its limit against a hostile client.
+Condition 3 above is not met either. Both are [open](#moved-to-other-tasks)
+under t444.
 
-- From reading the 6.18 source: such a fault needs no new data page, but it can
-  need a new page table. Failing to get one means waiting, not a signal. So
-  condition 3 above is not met either.
-- Session collapsing the whole extent itself in Secure stopped this attack in
-  most runs. It needs free huge pages, which a host may not have, and one run in
-  20 failed with faults that are not explained.
-- **Explained:** the slow copies of 33,177,600 bytes, about 6.5 ms instead of 1.2
-  to 1.7, also occur without any client. The C library picks its way of copying
-  by the size of the cache of the core where the program started, and one way is
-  slow when the target starts 16 to 64 bytes past a page. A page-aligned target
-  avoids it.
+- **Session's own target should be page-aligned.** Without any client, some
+  copies of 33,177,600 bytes were slow because of how the C library copies to
+  some unaligned targets. A page-aligned target avoids it.
 - **Not tested:** swap, because that host has none.
 
 **macOS and PureDarwin are off.** Both were run by the other SDK owner on those
@@ -1698,9 +1684,9 @@ window, returning a ring, using memory again under a new identity, or the exit
 of a program frees neither bytes nor a count.
 
 **The unit for a source belongs to the host. It is not a constant of this
-contract.** On the Linux configuration measured, `MADV_COLLAPSE` can grow the
-backing of a source to the next 2 MiB boundary, so each source is charged
-rounded up to 2 MiB there. **That is an example of one configuration.** Every
+contract.** On the Linux configuration measured, the backing of a source can
+reach the next 2 MiB boundary, so each source is charged rounded up to 2 MiB
+there. **That is an example of one configuration.** Every
 adapter, and every new way of making a source, establishes three things again:
 its unit, the pages that a pin can keep, and how it learns of release. Private
 images are Session's own memory, which no client can grow, and keep the
@@ -2526,8 +2512,8 @@ skipped cleanup.
 
 **Step 4 names memfd seals, which are being replaced under t444**, as in
 [section 4](#create-and-secure-on-each-kind-of-host). Until then this holds:
-step 4 must not be done with the grow and shrink seals alone. A hostile shell
-component could then remove pages under a mapped read. Both shipped SDK
+step 4 must not be done with the grow and shrink seals alone. They do not give
+`PAGES_FIXED`, which a mapped read needs. Both shipped SDK
 producers already set all four seals
 (`vendor/rust-desktop-sdk/source/crates/sophia-isb/src/lib.rs`, `MappedRing`;
 `vendor/c-desktop-sdk/source/src/image_producer/ring.c:41-42`). A test producer
