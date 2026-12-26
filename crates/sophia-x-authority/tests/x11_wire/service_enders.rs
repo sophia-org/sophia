@@ -1,0 +1,179 @@
+// What one client does must not end the service for the others (t425, t428).
+
+#[cfg(unix)]
+mod service_enders {
+    use super::client_ends_service::served;
+    use super::client_lifetime::{connected, get_input_focus};
+    use super::*;
+    use rustix::fs::MemfdFlags;
+    use std::io::{IoSlice, Read, Write};
+    use std::mem::MaybeUninit;
+    use std::num::NonZeroUsize;
+    use std::os::fd::{AsFd, OwnedFd};
+    use std::os::unix::net::UnixStream;
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::sync_channel;
+    use std::time::Duration;
+
+    const ORDER: XByteOrder = XByteOrder::LittleEndian;
+
+    /// Runs `act` beside a bystander, over the loop and with the protocol
+    /// queue a session uses. Answers
+    /// how many fences were asked, and how the bystander and service ended.
+    fn beside_a_bystander<T>(name: &str, act: impl FnOnce(&Path) -> T) -> (T, u64, Result<(), String>) {
+        let path = std::env::temp_dir().join(format!("sophia-x-enders-{name}-{}.sock", std::process::id()));
+        let config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(428)).unwrap();
+        let (transactions, observed) = sync_channel(X_AUTHORITY_OBSERVED_TRANSACTION_CHANNEL_CAPACITY);
+        let (stop, commands) = sync_channel(1);
+        let owner = sophia_wake::Wake::new().unwrap();
+        let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(512).unwrap()).with_present_clock_admission(owner.notifier());
+        let clock = broker.present_clock_router();
+        let server = std::thread::spawn(move || run_x_server_frontend_routed_until_stopped(config, transactions, broker, commands));
+        let drain = std::thread::spawn(move || observed.iter().for_each(drop));
+        // The session's part: a running clock, given to each timed Present.
+        let done = Arc::new(AtomicBool::new(false));
+        let ended = done.clone();
+        let clocks = std::thread::spawn(move || {
+            let mut fence_queries = 0;
+            for msc in 1.. {
+                let sample = AuthorityPresentClockSample {
+                    source: AuthorityPresentClockSource::Hardware { domain: 1, incarnation: 1 },
+                    ust: msc * 2_000,
+                    msc,
+                };
+                for admission in clock.admissions().unwrap_or_default() {
+                    let _ = clock.bind_admission(admission.request, sample, None);
+                }
+                let _ = clock.observe_source(sample);
+                if let Ok(statistics) = clock.wire_timing_statistics() {
+                    fence_queries = fence_queries.max(statistics.fence_queries);
+                }
+                if ended.load(Ordering::Acquire) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            fence_queries
+        });
+        wait_for_socket(&path);
+        let (mut bystander, _) = connected(&path, ORDER);
+        assert!(served(ORDER, &mut bystander));
+        let acted = act(&path);
+        std::thread::sleep(Duration::from_millis(300));
+        let bystander_served = served(ORDER, &mut bystander);
+        let _ = stop.send(XServerFrontendServiceCommand::StopAndDisconnect);
+        let service = server.join().unwrap();
+        done.store(true, Ordering::Release);
+        let fence_queries = clocks.join().unwrap();
+        drain.join().unwrap();
+        let _ = std::fs::remove_file(&path);
+        let outcome = if bystander_served && service.is_ok() {
+            Ok(())
+        } else {
+            Err(format!("bystander served: {bystander_served}, service: {service:?}"))
+        };
+        (acted, fence_queries, outcome)
+    }
+
+    /// The first connection, counted from one, that was not given a setup.
+    fn first_refused(path: &Path, last: usize) -> Option<(usize, String)> {
+        // The bystander was the first.
+        (2..=last).find_map(|number| {
+            let attempt = || {
+                let mut client = UnixStream::connect(path)?;
+                client.set_read_timeout(Some(Duration::from_secs(5)))?;
+                client.write_all(&setup_request(ORDER, 11, 0, b"", b""))?;
+                let mut status = [0u8; 8];
+                client.read_exact(&mut status)?;
+                Ok::<_, std::io::Error>(status[0])
+            };
+            match attempt() {
+                Ok(1) => None,
+                other => Some((number, format!("{other:?}"))),
+            }
+        })
+    }
+
+    /// A range is not given out twice, so this many connections use them up.
+    /// The next one is told so, and nobody else notices.
+    #[test]
+    fn running_out_of_client_ranges_costs_only_the_newcomer() {
+        let (refused, _, outcome) = beside_a_bystander("ranges", |path| first_refused(path, 2100));
+        assert_eq!(refused, Some((2048, "Ok(0)".into())), "a setup failure");
+        assert_eq!(outcome, Ok(()));
+    }
+
+    /// Presents a pixmap that waits on `fence`, as a client using DRI3 does.
+    /// Answers the first refusal, as (error code, major, minor).
+    fn present_waiting_on(path: &Path, fence: &OwnedFd) -> Option<(u8, u8, u8)> {
+        let (mut client, base) = connected(path, ORDER);
+        let [window, pixmap, wait] = [1, 2, 3].map(|n| base + n);
+        client.write_all(&create_window_request(ORDER, window, 0, 0, 32, 32)).unwrap();
+        client.write_all(&map_window_request(ORDER, window)).unwrap();
+        client.write_all(&create_pixmap_request(ORDER, 24, pixmap, window, 32, 32)).unwrap();
+        let bytes = dri3_fence_from_fd_request(ORDER, window, wait, false);
+        let borrowed = [fence.as_fd()];
+        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+        let mut ancillary = rustix::net::SendAncillaryBuffer::new(&mut space);
+        assert!(ancillary.push(rustix::net::SendAncillaryMessage::ScmRights(&borrowed)));
+        let sent = rustix::net::sendmsg(&client, &[IoSlice::new(&bytes)], &mut ancillary, rustix::net::SendFlags::empty());
+        assert_eq!(sent.unwrap(), bytes.len());
+        let mut present = present_pixmap_request(ORDER, XResourceId::new(window.into(), 1), XResourceId::new(pixmap.into(), 1), 1);
+        present[32..36].copy_from_slice(&wait.to_le_bytes());
+        client.write_all(&present).unwrap();
+        client.write_all(&get_input_focus(ORDER)).unwrap();
+        let mut record = [0u8; 32];
+        let mut refusal = None;
+        while client.read_exact(&mut record).is_ok() && record[0] != 1 {
+            if record[0] == 0 {
+                refusal.get_or_insert((record[1], record[10], record[8]));
+            }
+        }
+        assert_eq!(record[0], 1, "the client was cut off");
+        std::thread::sleep(Duration::from_millis(500));
+        refusal
+    }
+
+    /// The control: a real fence nobody triggers holds up its own client only.
+    #[test]
+    fn a_present_waiting_on_a_real_fence() {
+        let fence = sophia_xshmfence::allocate().unwrap();
+        let (refusal, asked, outcome) = beside_a_bystander("real-fence", |path| present_waiting_on(path, &fence));
+        assert_eq!(refusal, None);
+        assert!(rustix::fs::ftruncate(&fence, 0).is_err(), "its sender can still shrink it");
+        assert!(asked > 0, "the Present never reached its fence");
+        assert_eq!(outcome, Ok(()));
+    }
+
+    fn assert_refused(name: &str, descriptor: &OwnedFd) {
+        let (refusal, _, outcome) = beside_a_bystander(name, |path| present_waiting_on(path, descriptor));
+        assert_eq!(refusal, Some((2, X_DRI3_MAJOR_OPCODE, X_DRI3_FENCE_FROM_FD_MINOR_OPCODE)), "BadValue");
+        assert_eq!(outcome, Ok(()));
+    }
+
+    fn memory_file(flags: MemfdFlags, size: u64) -> OwnedFd {
+        let file = rustix::fs::memfd_create("fence", flags).unwrap();
+        rustix::fs::ftruncate(&file, size).unwrap();
+        file
+    }
+
+    #[test]
+    fn a_descriptor_that_is_no_fence_is_refused() {
+        assert_refused("no-fence", &OwnedFd::from(std::fs::File::open("/dev/null").unwrap()));
+    }
+
+    /// It maps, and reading it would then be a SIGBUS.
+    #[test]
+    fn an_empty_file_as_a_fence_is_refused() {
+        assert_refused("empty-fence", &memory_file(MemfdFlags::ALLOW_SEALING, 0));
+    }
+
+    /// Its sender could shrink it later, so it is refused although it would
+    /// work now.
+    #[test]
+    fn a_fence_that_cannot_be_sealed_is_refused() {
+        assert_refused("unsealable-fence", &memory_file(MemfdFlags::empty(), 4096));
+    }
+}

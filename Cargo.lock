@@ -2185,6 +2185,7 @@ name = "sophia-xshmfence"
 version = "0.1.0"
 dependencies = [
  "libloading",
+ "rustix",
 ]
 
 [[package]]

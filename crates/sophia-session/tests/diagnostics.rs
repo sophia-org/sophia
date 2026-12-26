@@ -1126,6 +1126,22 @@ fn the_client_output_ending_keeps_its_cause_and_its_numbers() {
 }
 
 #[test]
+fn a_refused_fence_keeps_its_reason_and_its_client() {
+    for cause in ["too_small", "cannot_seal", "cannot_map"] {
+        let record =
+            format!("sophia_x11_dri3_fence schema=1 status=refused cause={cause} client=7");
+        assert_eq!(reduced_record(&record).as_deref(), Some(record.as_str()));
+    }
+    assert_eq!(
+        reduced_record(
+            "sophia_x11_dri3_fence schema=1 status=refused cause=whim client=7 name=secret"
+        )
+        .as_deref(),
+        Some("sophia_x11_dri3_fence schema=1 status=refused client=7")
+    );
+}
+
+#[test]
 #[cfg(feature = "native-session")]
 fn preview_recovery_failures_keep_compiler_owned_codes_without_image_text() {
     use sophia_backend_live::LivePreviewImageRefusal as R;

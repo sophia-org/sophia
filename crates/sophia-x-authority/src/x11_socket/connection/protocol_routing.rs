@@ -670,6 +670,10 @@ fn route_x11_present_configure_with_control(
             local_events.push(event);
         } else {
             set_x11_protocol_event_sequence(&mut event, 0);
+            if execution.is_none() {
+                route_x11_peer_event(routing, target, event, "Present ConfigureNotify")?;
+                continue;
+            }
             routing.route_control_protocol(target, event, execution).map_err(|error| {
                 X11SetupSocketError::new(format!(
                     "failed to route Present ConfigureNotify: {error}"

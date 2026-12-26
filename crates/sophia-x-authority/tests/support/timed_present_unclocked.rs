@@ -164,9 +164,13 @@ fn unclocked_notify_destroy_before_deadline_cancels_without_an_event() {
 }
 
 fn fenced_fixture() -> (Fixture, Arc<std::os::fd::OwnedFd>) {
+    waiting_on(sophia_xshmfence::allocate().unwrap())
+}
+
+fn waiting_on(fd: std::os::fd::OwnedFd) -> (Fixture, Arc<std::os::fd::OwnedFd>) {
     let f = Fixture::new(true);
     let fence = XResourceId::new(0x400003, 1);
-    let fd = Arc::new(sophia_xshmfence::allocate().unwrap());
+    let fd = Arc::new(fd);
     {
         let mut runtime = f.state.runtime.lock().unwrap();
         runtime.cancel_prepared_standard_pixmap(f.preparation);
@@ -209,6 +213,24 @@ fn unclocked_pixmap_still_waits_for_its_acquire_fence() {
     assert!(turn(&f, &mut generated, 200_000));
     assert_eq!(generated.take().count(), 1);
     assert!(!turn(&f, &mut generated, 232_000));
+}
+
+/// Nothing but its client bounds a Present whose fence cannot be asked.
+#[test]
+fn a_present_whose_fence_query_always_fails_ends_with_its_client() {
+    let (f, fd) = waiting_on(std::fs::File::open("/dev/null").unwrap().into());
+    assert!(sophia_xshmfence::query(&fd).is_err());
+    f.schedule(sample(100_000), 1_000_000);
+    let mut generated = XGeneratedEgress::default();
+    for now in [100_000, 132_000, 164_000] {
+        assert!(!turn(&f, &mut generated, now));
+    }
+    let waiting = |f: &Fixture| f.state.runtime.lock().unwrap().prepared_present_count();
+    assert_eq!(waiting(&f), 1);
+    release_x11_connection_obligations(&f.state, CLIENT).unwrap();
+    assert_eq!(waiting(&f), 0);
+    assert!(!turn(&f, &mut generated, 200_000));
+    assert!(!generated.pending());
 }
 
 #[test]

@@ -56,7 +56,7 @@ mod client_lifetime {
         (socket_path, server)
     }
 
-    fn connected(socket_path: &std::path::Path, byte_order: XByteOrder) -> (std::os::unix::net::UnixStream, u32) {
+    pub(super) fn connected(socket_path: &std::path::Path, byte_order: XByteOrder) -> (std::os::unix::net::UnixStream, u32) {
         let mut client = connect_x_socket(socket_path);
         client
             .write_all(&setup_request(byte_order, 11, 0, b"", b""))
@@ -68,7 +68,7 @@ mod client_lifetime {
         (client, base)
     }
 
-    fn request(byte_order: XByteOrder, opcode: u8, detail: u8, words: &[u32]) -> Vec<u8> {
+    pub(super) fn request(byte_order: XByteOrder, opcode: u8, detail: u8, words: &[u32]) -> Vec<u8> {
         let mut out = vec![opcode, detail];
         push_u16(&mut out, byte_order, 1 + words.len() as u16);
         for word in words {
@@ -77,7 +77,7 @@ mod client_lifetime {
         out
     }
 
-    fn get_input_focus(byte_order: XByteOrder) -> Vec<u8> {
+    pub(super) fn get_input_focus(byte_order: XByteOrder) -> Vec<u8> {
         request(byte_order, 43, 0, &[])
     }
 

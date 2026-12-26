@@ -523,7 +523,9 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 }
             }
             debug_assert!(authorization.permits(setup_request));
-            let (lease, setup_success) = state.next_client_setup_success()?;
+            let Some((lease, setup_success)) = state.next_client_setup_success()? else {
+                return Ok(None);
+            };
             let (pinned, pin) = state.pin_connection_device(lease.client)?;
             connection_state = Some(pinned);
             _device_pin = Some(pin);
@@ -1295,7 +1297,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     pending_request_fds.extend(ancillary_fds);
                     const MAX_PENDING_REQUEST_FDS: usize = sophia_protocol::DMA_BUF_MAX_PLANES * 16;
                     if pending_request_fds.len() > MAX_PENDING_REQUEST_FDS {
-                        return Err(X11SetupSocketError::new(
+                        return Err(X11SetupSocketError::client_failure(
                             "X11 request stream carried too many pending file descriptors",
                         ));
                     }
@@ -1304,7 +1306,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         received_fds.extend(pending_request_fds.drain(..take));
                     }
                     if required_fd_count != received_fds.len() {
-                        return Err(X11SetupSocketError::new(format!(
+                        return Err(X11SetupSocketError::client_failure(format!(
                             "X11 request opcode {major_opcode} required {} file descriptors but received {}",
                             required_fd_count,
                             received_fds.len()
@@ -2661,6 +2663,33 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                 ))
                             })?;
                     }
+                    // Refused before anything keeps it, the renderer included:
+                    // the session maps this file.
+                    if dispatch_succeeded
+                        && let Some((fence, _)) = dri3_fence_request
+                        && let Some(cause) = match received_fds.first() {
+                            Some(fd) => sophia_xshmfence::admit(fd).err().map(|error| error.cause()),
+                            None => Some("no_descriptor"),
+                        }
+                    {
+                        tracing::warn!(
+                            "sophia_x11_dri3_fence schema=1 status=refused cause={cause} client={}",
+                            client.raw()
+                        );
+                        runtime.destroy_dri3_fence(namespace, fence).map_err(|error| {
+                            X11SetupSocketError::new(format!(
+                                "failed to forget a refused DRI3 fence: {error:?}"
+                            ))
+                        })?;
+                        output.outputs =
+                            vec![crate::XClientOutput::Error(crate::XClientError {
+                                code: crate::XErrorCode::BadValue,
+                                sequence,
+                                resource_id: u32::try_from(fence.local.raw()).unwrap_or(0),
+                                minor_code: u16::from(crate::X_DRI3_FENCE_FROM_FD_MINOR_OPCODE),
+                                major_code: crate::X_DRI3_MAJOR_OPCODE,
+                            })];
+                    }
                     let dri3_fence_import = dispatch_succeeded
                         .then_some(dri3_fence_request)
                         .flatten()
@@ -2946,22 +2975,20 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             changed_surfaces.remove(surface);
                         }
                     }
+                    // A window kept after its owner left has no route. A draw
+                    // on it is still legal and names no owner (t425).
                     let surface_routes = if let Some(routing) = protocol_routing.as_ref() {
                         changed_surfaces
                             .into_iter()
-                            .map(|surface| {
+                            .filter_map(|surface| {
                                 routing
                                     .surface_route_observation(surface)
                                     .map_err(|error| {
                                         X11SetupSocketError::new(format!(
                                             "failed to resolve X11 surface owner route: {error}"
                                         ))
-                                    })?
-                                    .ok_or_else(|| {
-                                        X11SetupSocketError::new(format!(
-                                            "accepted X11 surface has no frontend owner route: {surface:?}"
-                                        ))
                                     })
+                                    .transpose()
                             })
                             .collect::<Result<Vec<_>, _>>()?
                     } else {
