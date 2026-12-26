@@ -17,7 +17,9 @@ The [Darwin role checks](#direct-darwin-launch-and-role-checks) now
 require a pinned direct child and an active registration. The [private Session exercise](#trusted-headless-session-on-darwin)
 joins these checks to a real SDK child on both systems.
 [Authenticated snapshots](#authenticated-session-snapshots) now carry
-two frames from that child through the headless owner. Confinement
+two frames from that child through the headless owner. The [SDK ring
+exercise](#reusable-sdk-rings-in-a-trusted-session) reuses two slots
+across eight frames per attachment on both systems. Confinement
 and live desktop endpoints remain open. The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
@@ -609,6 +611,56 @@ no claim about immutable storage supplied by arbitrary clients. No
 public image channel, writable shared ring or live client admission
 changed. Mini evidence is under
 `~/.local/state/sophia-mini/session-frames-1e1aa5b96/evidence/`.
+
+### Reusable SDK rings in a trusted Session
+
+The experiment at `43d571296` uses Rust SDK
+`4cd7aa9c14e3b06dbf7f44f30d1ee682d5abf562` on `d22fe0b29`.
+Use the same disposable SDK import procedure as for the snapshots,
+substituting that revision. Only the experiment uses the separate
+manifest and lock in `tools/darwin/session-ring`. The Sophia workspace
+lock, vendor tree and verified pins are unchanged.
+
+```sh
+tools/darwin/run session-ring
+tools/darwin/run session-ring --iterations 100
+tools/darwin/run session-ring-check
+tools/darwin/run session-ring-guest
+```
+
+One fixed child renders eight distinct frames, sends Tversion, proves
+itself again and renders another eight. Each attachment gets a new
+two-slot SDK ring. The parent verifies the kernel sender and registration
+sequence on its private Mach inbox. The child keeps a writable view.
+Session maps the reader with current and maximum protection set to read
+only and no fork inheritance. It checks current authority before capture
+and again before acknowledging a frame. Only private SDK leases survive.
+
+The private diagnostic uses a status read offset to repeat the expected
+epoch, generation and slot. The geometry is fixed. Only one read is
+outstanding and only its matching reply releases that exact source
+offer. Before reset and withdrawal the child publishes one extra slot
+without waiting for a release. A second copy of the same send right is a
+negative control. The parent discards this marker unmapped and drops
+the registered reader while the child is still live. Reattaching requires a new registration. The old
+offset must fail on the wire and the old offer must fail in the SDK.
+
+The Mini passed 100 cycles with stable descriptor sets, 1,600 accepted
+frames and three refusal cases per cycle. The PureDarwin guest ran
+the same binary and matched the counts and both retained image hashes.
+The other fourteen images per cycle were checked against fresh renders
+before release. After child exit CoreGraphics matched both retained
+images byte for byte, including the output from the snapshot control.
+The private pool has two 921,600-byte destinations. This check includes
+reference rendering and producer staging copies. It only exercises
+ordered delivery with one outstanding tag and supplies no throughput,
+pacing or zero-copy result.
+
+The Rust SDK supplies the same slot and lease logic on Linux. Its
+Linux reader uses a size-sealed file. Linux production still uses its
+existing buffers. Neither the independent C handoff nor untrusted client
+admission is qualified here. The Mini logs live under
+`~/.local/state/sophia-mini/session-ring-1957206ed/evidence/`.
 
 ### SDK and build
 
