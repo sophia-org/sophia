@@ -70,6 +70,49 @@ and its sibling on frame-tree.
   release's admitted controls for multiple windows. Record any missing
   operation as a gap. Optional watching can confirm panel output.
 
+### Hardware result on 2026-12-26
+
+One agent-driven run on Crunch passed all four layouts on two real
+monitors: DP-2 at 2560x1440 and scale 1, HDMI-A-2 at 1920x1080 and
+scale 2. The release was `niltempus-9ced241eaa24d4815573`, installed as
+current, whose manifest binds signed Sophia `1d675a990` and signed
+integration commit `0704b28`. The run pinned 21 files by hash before it
+started.
+
+| Layout | Steps passed | Failed |
+|---|---|---|
+| frame-tree | 18 | 0 |
+| notion | 18 | 0 |
+| i3 | 19 | 0 |
+| split-tree | 19 | 0 |
+
+Each layout ran the group, tab, title, fullscreen and floating steps on
+the first output, sent every window to the second, and repeated tabs,
+fullscreen, floating and the Narthex restart there before logging out.
+frame-tree and notion also split, resized, emptied, moved and rejoined
+a group; i3 and split-tree also split, moved, resized and nested
+groups. The tab steps
+click every tab at its centre and both edges and check the pixels
+shown. No X error was logged, teardown left no process, and the login
+prompt returned. niltempus watched both screens and reported that they
+looked good. Evidence: `~/.local/state/t331/t018-hardware-tty4.I105lY`.
+
+The first hardware run, on the release built from `55cd18cb2`, failed
+in all four layouts ([t419](queue-13-authority-and-lifecycle-hardening.md#t419)).
+It stays a failure; the fix is [t418](queue-13-authority-and-lifecycle-hardening.md#t418).
+
+A control shows the driver's checks are not empty. In a guest on the
+same release, with the keys of the hand-over step withheld, that step
+failed, the next was not run, and the summary reported one failure
+(`c1-skip-hand-over-frame-tree` under
+`~/.local/state/t331/t018-matrix-rehearsal.XQQWzYeh/native`).
+
+Gaps. Keys and pointer were injected through uinput, so the run proves
+the software path only; a physical keyboard, pointer and cable stay on
+the release checklist. The workload session was not part of the
+hardware run; it passed twice in the guest. The control ran in a guest,
+not on hardware.
+
 ## t019
 
 Observe idle, VT resume, and normal logout during actual use. Turn any
