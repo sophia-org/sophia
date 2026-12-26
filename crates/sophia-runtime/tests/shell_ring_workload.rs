@@ -1,27 +1,23 @@
-//! Baseline for the shell pixel ring's receiver (t448, step A1): the exact
-//! pixels Session keeps for every frame, and one settlement for every offer.
+//! Baseline for the shell pixel ring's receiver (t448): the exact pixels
+//! Session keeps for every frame, one settlement for every offer, and no work
+//! once the last frame has settled.
 //! It must pass unchanged when the receiver changes. No display or GPU.
 #![cfg(target_os = "linux")]
 
 #[path = "support/ring_workload.rs"]
 mod workload;
-use workload::{Fate, Settled, Workload, check_pixels, check_settlement, paint, run};
+use std::time::Duration;
+use workload::{
+    Fate, IdleUse, Settled, Workload, check_idle, check_pixels, check_settlement, paint, run,
+};
 
 fn every_frame_keeps_its_exact_pixels(height: u32) {
     const FRAMES: u64 = 120;
     let mut inspected = Vec::new();
-    let run = run(
-        Workload {
-            height,
-            frames: FRAMES,
-            fate: |_| Fate::Accepted,
-            fill: paint,
-        },
-        |frame, bytes| {
-            check_pixels(frame, height, bytes).unwrap();
-            inspected.push(frame);
-        },
-    );
+    let run = run(Workload::accepted(height, FRAMES), |frame, bytes| {
+        check_pixels(frame, height, bytes).unwrap();
+        inspected.push(frame);
+    });
     assert!(inspected.into_iter().eq(1..=FRAMES));
     check_settlement(&run.offers, &run.records).unwrap();
 }
@@ -52,10 +48,8 @@ fn mixed(frames: u64) -> workload::Run {
     let mut inspected = Vec::new();
     let run = run(
         Workload {
-            height: 24,
-            frames,
             fate: mixed_fate,
-            fill: paint,
+            ..Workload::accepted(24, frames)
         },
         |frame, bytes| {
             check_pixels(frame, 24, bytes).unwrap();
@@ -98,9 +92,6 @@ fn a_wrong_byte_or_a_stale_slot_fails_the_pixel_check() {
     let mut failed = Vec::new();
     run(
         Workload {
-            height: 24,
-            frames: 16,
-            fate: |_| Fate::Accepted,
             fill: |frame, bytes| {
                 if frame != STALE_SLOT {
                     paint(frame, bytes);
@@ -110,6 +101,7 @@ fn a_wrong_byte_or_a_stale_slot_fails_the_pixel_check() {
                     bytes[100_000] ^= 1;
                 }
             },
+            ..Workload::accepted(24, 16)
         },
         |frame, bytes| {
             if let Err(error) = check_pixels(frame, 24, bytes) {
@@ -166,4 +158,30 @@ fn a_missing_repeated_or_reordered_record_fails_the_settlement_check() {
     let mut offers = run.offers.clone();
     offers[0].fate = Fate::Expired;
     assert!(check_settlement(&offers, &run.records).is_err());
+}
+
+fn idle_after_frames(busy_poll: bool) -> IdleUse {
+    let run = run(
+        Workload {
+            idle: Duration::from_millis(500),
+            busy_poll,
+            ..Workload::accepted(24, 12)
+        },
+        |frame, bytes| check_pixels(frame, 24, bytes).unwrap(),
+    );
+    check_settlement(&run.offers, &run.records).unwrap();
+    run.idle.unwrap()
+}
+
+#[test]
+fn a_settled_panel_costs_its_receiver_nothing() {
+    check_idle(&idle_after_frames(false)).unwrap();
+}
+
+#[test]
+fn a_busy_polling_owner_fails_the_idle_check() {
+    let idle = idle_after_frames(true);
+    println!("{idle:?}");
+    assert!(idle.passes > 0);
+    check_idle(&idle).unwrap_err();
 }

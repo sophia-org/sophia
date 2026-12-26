@@ -15,18 +15,24 @@ use sophia_runtime::{
     ShellContentAdmissionPolicy, ShellIsbImageOwner,
 };
 use std::collections::VecDeque;
+use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 #[path = "image_test_authority.rs"]
 mod authority;
+#[path = "ring_workload/producer.rs"]
+mod producer;
 #[path = "shell_file_peer.rs"]
 mod raw;
+#[path = "ring_workload/worker.rs"]
+mod worker;
+use producer::Producer;
+pub use worker::{Worker, WorkerUse};
 
 pub const WIDTH: u32 = 1920;
 const SLOTS: usize = 2;
-const PIXEL_OFFSET: usize = 4096;
 const WAIT: Duration = Duration::from_secs(10);
 const GRANT: ContentGrant = ContentGrant {
     connection_epoch: 1,
@@ -85,6 +91,23 @@ pub struct Workload {
     pub fate: fn(u64) -> Fate,
     /// Draws one frame into its slot. `paint`, except in negative controls.
     pub fill: fn(u64, &mut [u8]),
+    /// How long to watch the settled run do nothing; zero skips the watch.
+    pub idle: Duration,
+    /// Never wait for readiness. Only the idle check's negative control.
+    pub busy_poll: bool,
+}
+
+impl Workload {
+    pub fn accepted(height: u32, frames: u64) -> Self {
+        Self {
+            height,
+            frames,
+            fate: |_| Fate::Accepted,
+            fill: paint,
+            idle: Duration::ZERO,
+            busy_poll: false,
+        }
+    }
 }
 
 /// Opaque pixels that depend on the frame and on the pixel's place, so a
@@ -180,9 +203,29 @@ pub fn check_settlement(offers: &[Offered], records: &[Settled]) -> Result<(), S
     }
 }
 
+/// What the receiver did while the producer was silent.
+#[derive(Clone, Copy, Debug)]
+pub struct IdleUse {
+    /// Owner passes started by anything but the end of the watch.
+    pub passes: u64,
+    pub worker: WorkerUse,
+}
+
+/// Idle is exactly nothing: with every frame settled no descriptor is ready
+/// and no deadline is armed, so the owner stays in one wait and the worker is
+/// never scheduled. Neither count depends on how loaded the machine is.
+pub fn check_idle(idle: &IdleUse) -> Result<(), String> {
+    if idle.passes == 0 && idle.worker.cpu_ns == 0 && idle.worker.switches == 0 {
+        Ok(())
+    } else {
+        Err(format!("work while idle: {idle:?}"))
+    }
+}
+
 pub struct Run {
     pub offers: Vec<Offered>,
     pub records: Vec<Settled>,
+    pub idle: Option<IdleUse>,
 }
 
 /// What the producer asks of the Session side. Each request is answered.
@@ -194,6 +237,8 @@ enum Ask {
     HoldResult(u64, usize),
     /// Service images as if every offer's deadline had passed.
     PastDeadline(bool),
+    /// Watch an idle receiver for this long. The producer stays silent.
+    Idle(Duration),
     /// Inspect and drop the remaining leases.
     DropLeases,
     Finish,
@@ -207,12 +252,21 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
     let directory =
         std::env::temp_dir().join(format!("shell-ring-workload-{}-{name}", std::process::id()));
     let (mut transport, mut epochs) = listen(&directory, workload.height);
-    let mut owner = ShellIsbImageOwner::new(limits().max_resource_bytes as usize, 65_536).unwrap();
+    let (mut owner, worker) = Worker::of(|| {
+        ShellIsbImageOwner::new(limits().max_resource_bytes as usize, 65_536).unwrap()
+    });
     let path = transport.socket_path().to_owned();
+    let busy_poll = workload.busy_poll;
     let (ask, asked) = channel();
     let (answer, answered) = channel();
+    let bell = rustix::event::eventfd(
+        0,
+        rustix::event::EventfdFlags::CLOEXEC | rustix::event::EventfdFlags::NONBLOCK,
+    )
+    .unwrap();
+    let ring_bell = bell.try_clone().unwrap();
     let producer = std::thread::spawn(move || {
-        Producer::connect(&path, workload.height, ask, answered).run(&workload)
+        Producer::connect(&path, workload.height, ask, ring_bell, answered).run(&workload)
     });
 
     let started = Instant::now();
@@ -223,6 +277,10 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
     let mut holding = false;
     let mut past_deadline = false;
     let mut applied = 0;
+    let mut watch: Option<IdleWatch> = None;
+    let mut idle = None;
+    // A pass is owed that no descriptor will report.
+    let mut runnable = true;
     loop {
         // A producer failure is the cause; report it instead of the stall.
         if producer.is_finished() {
@@ -230,25 +288,30 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
             panic!("producer left before the workload finished");
         }
         assert!(progress.elapsed() < WAIT, "ring workload stalled");
+        if !std::mem::take(&mut runnable) {
+            let mark = watch.as_ref().map(|watch| watch.mark);
+            wait(&transport, &owner, &bell, holding, mark, busy_poll);
+        }
+        if let Some(measured) = watch.as_mut().and_then(|watch| watch.pass(&worker)) {
+            idle = Some(measured);
+            watch = None;
+            progress = Instant::now();
+            answer.send(true).unwrap();
+        }
         if !negotiated {
             negotiated = transport
                 .poll_negotiation(&mut epochs, 65_536)
                 .unwrap()
                 .is_some();
+            runnable = negotiated;
             continue;
         }
         let now = started.elapsed().as_millis() as u64;
-        // The producer may be unwinding; its own panic is reported above.
+        // Session's order: the wire, then images, then resource records. The
+        // producer may be unwinding; its own panic is reported above.
         if transport.service_owner_turn(&mut epochs).is_err() {
+            runnable = true;
             continue;
-        }
-        let Ok(count) = transport.service_content_resources(&mut epochs, now) else {
-            continue;
-        };
-        applied += count;
-        if holding && applied >= hold.expect("held result").1 {
-            holding = false;
-            hold = None;
         }
         if !holding {
             let late = if past_deadline {
@@ -272,31 +335,46 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
                 }
             }
         }
-        match asked.try_recv() {
-            Err(_) => {
-                std::thread::yield_now();
-                continue;
-            }
-            Ok(Ask::Lease(frame)) => {
+        let Ok(count) = transport.service_content_resources(&mut epochs, now) else {
+            runnable = true;
+            continue;
+        };
+        applied += count;
+        if holding && applied >= hold.expect("held result").1 {
+            holding = false;
+            hold = None;
+            runnable = true;
+        }
+        let _ = rustix::io::read(&bell, &mut [0; 8]);
+        let Ok(asked) = asked.try_recv() else {
+            continue;
+        };
+        progress = Instant::now();
+        match asked {
+            Ask::Lease(frame) => {
                 let store = epochs.resources(GRANT).unwrap();
                 leases.push_back((frame, store.lease(GRANT, resource(frame)).unwrap()));
                 if leases.len() > SLOTS {
                     let (frame, lease) = leases.pop_front().unwrap();
                     inspect(frame, lease.cpu_bytes().unwrap());
+                    // Session learns of a dropped lease by collecting again.
+                    runnable = true;
                 }
             }
-            Ok(Ask::HoldResult(offer, after)) => {
-                hold = Some((offer, after));
+            Ask::HoldResult(offer, after) => hold = Some((offer, after)),
+            Ask::PastDeadline(value) => past_deadline = value,
+            Ask::Idle(length) => {
+                watch = Some(IdleWatch::new(length));
+                continue; // answered when the watch ends
             }
-            Ok(Ask::PastDeadline(value)) => past_deadline = value,
-            Ok(Ask::DropLeases) => {
+            Ask::DropLeases => {
                 for (frame, lease) in leases.drain(..) {
                     inspect(frame, lease.cpu_bytes().unwrap());
                 }
+                runnable = true;
             }
-            Ok(Ask::Finish) => break,
+            Ask::Finish => break,
         }
-        progress = Instant::now();
         answer.send(true).unwrap();
     }
     assert_eq!(owner.pending(), 0);
@@ -306,11 +384,87 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
         "every byte charge is returned"
     );
     answer.send(true).unwrap();
-    let run = producer.join().unwrap();
+    let mut run = producer.join().unwrap();
+    run.idle = idle;
     transport.disconnect(&mut epochs).unwrap();
     drop(transport);
     assert!(!directory.exists());
     run
+}
+
+/// Waits as Session's owner does (`shell_component_connections.rs`): on the
+/// transport, on the worker while it owes a result, and to the next deadline.
+fn wait(
+    transport: &ShellComponentTransport,
+    owner: &ShellIsbImageOwner,
+    bell: &OwnedFd,
+    holding: bool,
+    mark: Option<Instant>,
+    busy_poll: bool,
+) {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = vec![PollFd::new(bell, PollFlags::IN)];
+    transport.visit_poll_fds(|fd| fds.push(fd));
+    // A held result stays ready; the owner would spin on it.
+    if owner.pending() != 0 && !holding {
+        fds.push(PollFd::from_borrowed_fd(owner.readiness(), PollFlags::IN));
+    }
+    let now = Instant::now();
+    let mut timeout = transport.authentication_wait(now).min(WAIT);
+    for at in owner.deadline().into_iter().chain(mark) {
+        timeout = timeout.min(at.saturating_duration_since(now));
+    }
+    if transport.output_pending() {
+        timeout = timeout.min(Duration::from_millis(1));
+    }
+    if busy_poll {
+        timeout = Duration::ZERO;
+    }
+    match poll(&mut fds, Some(&Timespec::try_from(timeout).unwrap())) {
+        Ok(_) | Err(rustix::io::Errno::INTR) => {}
+        Err(error) => panic!("wait: {error}"),
+    }
+}
+
+struct IdleWatch {
+    mark: Instant,
+    length: Duration,
+    before: Option<WorkerUse>,
+    passes: u64,
+}
+
+impl IdleWatch {
+    /// Work already under way, such as the last receipt, gets this to finish.
+    const SETTLE: Duration = Duration::from_millis(50);
+
+    fn new(length: Duration) -> Self {
+        Self {
+            mark: Instant::now() + Self::SETTLE,
+            length,
+            before: None,
+            passes: 0,
+        }
+    }
+
+    /// Counts one owner pass, or starts or ends the watch at its mark.
+    fn pass(&mut self, worker: &Worker) -> Option<IdleUse> {
+        if Instant::now() < self.mark {
+            self.passes += 1;
+            return None;
+        }
+        match self.before {
+            None => {
+                self.before = Some(worker.usage());
+                self.passes = 0;
+                self.mark = Instant::now() + self.length;
+                None
+            }
+            Some(before) => Some(IdleUse {
+                passes: self.passes,
+                worker: worker.usage().since(before),
+            }),
+        }
+    }
 }
 
 fn limits() -> ContentLimits {
@@ -491,357 +645,4 @@ fn grant_allocation(epochs: &mut ContentEpochRegistry, height: u32) {
         .unwrap();
     // The producer uses this allocation directly and never asks for one.
     while store.take_event().is_some() {}
-}
-
-/// Files the producer keeps open; `raw::Peer` owns fids 1 to 5.
-const CONTROL: u32 = 7;
-
-struct Producer {
-    peer: raw::Peer,
-    // Closing the image channel ends the ring.
-    _image: std::os::fd::OwnedFd,
-    ring: sophia_linux_peer::ProducerRing,
-    geometry: OwnedRingGeometry,
-    height: u32,
-    ask: Sender<Ask>,
-    answered: Receiver<bool>,
-    busy: [bool; SLOTS],
-    offers: Vec<Offered>,
-    records: Vec<Settled>,
-    /// Records already acted on.
-    followed: usize,
-    submissions: u64,
-    resource_records: usize,
-    receipts: u64,
-    leased: usize,
-    returned: usize,
-}
-
-impl Producer {
-    fn connect(path: &Path, height: u32, ask: Sender<Ask>, answered: Receiver<bool>) -> Self {
-        let mut peer = raw::Peer::connect(path);
-        peer.set_revision(10);
-        let version = [
-            65_536u32.to_le_bytes().as_slice(),
-            &8u16.to_le_bytes(),
-            b"9P2000.L",
-        ]
-        .concat();
-        assert_eq!(peer.rpc(100, &version).unwrap().0, 101);
-        let auth = [
-            10u32.to_le_bytes().as_slice(),
-            &[0; 4],
-            &u32::MAX.to_le_bytes(),
-        ]
-        .concat();
-        assert_eq!(peer.rpc(102, &auth).unwrap().0, 103);
-        let attach = [
-            1u32.to_le_bytes().as_slice(),
-            &10u32.to_le_bytes(),
-            &[0; 4],
-            &u32::MAX.to_le_bytes(),
-        ]
-        .concat();
-        assert_eq!(peer.rpc(104, &attach).unwrap().0, 105);
-        peer.open(2, b"events", 0);
-        peer.open(3, b"submit", 1);
-        peer.open(4, b"ack", 1);
-        let negotiate = encode_shell_file_negotiate(
-            header(ShellFileKind::Negotiate, 1),
-            ShellV1ClientHello {
-                minimum_revision: 10,
-                maximum_revision: 10,
-                required_capabilities: SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
-                    | SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
-                    | CAPABILITY,
-            },
-        )
-        .unwrap();
-        peer.submit_acknowledged(&negotiate, 1);
-        let negotiated = peer.next_event();
-        decode_shell_file_negotiated(&negotiated).unwrap();
-        peer.ack(&negotiated);
-
-        let image = rustix::net::socket_with(
-            rustix::net::AddressFamily::UNIX,
-            rustix::net::SocketType::SEQPACKET,
-            rustix::net::SocketFlags::CLOEXEC,
-            None,
-        )
-        .unwrap();
-        let endpoint = path.with_file_name(sophia_runtime::image_channel::IMAGE_ENDPOINT_BASENAME);
-        rustix::net::connect(
-            &image,
-            &rustix::net::SocketAddrUnix::new(&endpoint).unwrap(),
-        )
-        .unwrap();
-        let hello = ShellImagePacket::Hello {
-            connection_epoch: 1,
-            channel_generation: 1,
-        }
-        .encode()
-        .unwrap();
-        rustix::net::send(&image, &hello, rustix::net::SendFlags::NOSIGNAL).unwrap();
-        let ready = peer.next_event();
-        let record =
-            decode_shell_file_record_at_revision(&ready, ShellFileClass::Event, 10).unwrap();
-        assert_eq!(record.header.kind, ShellFileKind::ChannelReady);
-        peer.ack(&ready);
-
-        let registration = Registration {
-            identity: IDENTITY,
-            slots: SLOTS,
-            pixels: WIDTH as usize * height as usize * 4,
-        };
-        let geometry = registration.geometry().unwrap();
-        peer.open(CONTROL, CONTROL_FILE, 1);
-        assert_eq!(peer.write(CONTROL, &registration.encode()).0, 119);
-        ring_event(&mut peer, EventKind::RingAdmitted);
-        let ring = sophia_linux_peer::ProducerRing::create(geometry.source_bytes()).unwrap();
-        let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = rustix::net::SendAncillaryBuffer::new(&mut space);
-        let rights = [ring.source_fd()];
-        assert!(control.push(rustix::net::SendAncillaryMessage::ScmRights(&rights)));
-        rustix::net::sendmsg(
-            &image,
-            &[std::io::IoSlice::new(&registration.source_packet())],
-            &mut control,
-            rustix::net::SendFlags::NOSIGNAL,
-        )
-        .unwrap();
-        ring_event(&mut peer, EventKind::RingReady);
-        Self {
-            peer,
-            _image: image,
-            ring,
-            geometry,
-            height,
-            ask,
-            answered,
-            busy: [false; SLOTS],
-            offers: Vec::new(),
-            records: Vec::new(),
-            followed: 0,
-            submissions: 1,
-            resource_records: 0,
-            receipts: 1,
-            leased: 0,
-            returned: 0,
-        }
-    }
-
-    /// Keeps both slots in flight; the two cases that change the Session
-    /// side's service run alone.
-    fn run(mut self, workload: &Workload) -> Run {
-        for frame in 1..=workload.frames {
-            let fate = (workload.fate)(frame);
-            let slot = (frame % SLOTS as u64) as usize;
-            if matches!(fate, Fate::Cancelled | Fate::Expired) {
-                self.settle_all();
-            }
-            while self.busy[slot] {
-                self.settle_one();
-            }
-            match fate {
-                Fate::Cancelled => {
-                    let cancel = self.resource_records + 1;
-                    self.request(Ask::HoldResult(frame, cancel));
-                    self.offer(frame, slot, fate, workload.fill);
-                    if self.answer() {
-                        self.submit(
-                            ShellFileKind::ResourceCancel,
-                            cancel_transaction(frame),
-                            ShellContentRecord::ResourceCancel(ContentResourceCancel {
-                                grant: GRANT,
-                                resource: resource(frame),
-                            }),
-                        );
-                    } else {
-                        self.offers.last_mut().unwrap().fate = Fate::Accepted;
-                    }
-                    self.settle_all();
-                }
-                Fate::Expired => {
-                    self.request(Ask::PastDeadline(true));
-                    self.offer(frame, slot, fate, workload.fill);
-                    self.settle_all();
-                    self.request(Ask::PastDeadline(false));
-                }
-                _ => self.offer(frame, slot, fate, workload.fill),
-            }
-        }
-        self.settle_all();
-        self.request(Ask::DropLeases);
-        while self.returned < self.leased {
-            self.pump();
-        }
-        // Later than every settlement: anything extra would be queued by now.
-        self.peer.no_event();
-        self.request(Ask::Finish);
-        Run {
-            offers: self.offers,
-            records: self.records,
-        }
-    }
-
-    fn offer(&mut self, frame: u64, slot: usize, fate: Fate, fill: fn(u64, &mut [u8])) {
-        let generation = 2 * frame;
-        let start = slot * self.geometry.slot_extent();
-        let bytes = &mut self.ring.bytes_mut()[start..start + self.geometry.slot_extent()];
-        let written = generation + 2 * u64::from(fate == Fate::WrongGeneration);
-        bytes[..8].copy_from_slice(&written.to_le_bytes());
-        let pixels = &mut bytes[PIXEL_OFFSET..][..self.geometry.pixel_bytes()];
-        fill(frame, pixels);
-        if fate == Fate::Unpremultiplied {
-            *pixels.last_chunk_mut().unwrap() = [1, 0, 0, 0];
-        }
-        let request = OwnedCopyImageRequest {
-            slot: OwnedSlotIdentity {
-                offer: frame,
-                slot,
-                generation,
-            },
-            resource: resource(frame),
-            allocation: ALLOCATION,
-            output: OUTPUT,
-            topology_generation: 1 + u64::from(fate == Fate::StaleTopology),
-            width: WIDTH,
-            height: self.height,
-        };
-        let record = Offer {
-            identity: IDENTITY,
-            request,
-        }
-        .encode();
-        let deadline = Instant::now() + WAIT;
-        // EAGAIN: Session has not taken the previous offer yet.
-        loop {
-            match self.peer.write(CONTROL, &record) {
-                (119, _) => break,
-                (7, error) => assert_eq!(error, 11u32.to_le_bytes(), "offer {frame}"),
-                reply => panic!("offer {frame}: {reply:?}"),
-            }
-            assert!(Instant::now() < deadline, "offer {frame} was never taken");
-            std::thread::yield_now();
-        }
-        self.busy[slot] = true;
-        self.offers.push(Offered { request, fate });
-    }
-
-    fn settle_all(&mut self) {
-        while self.busy.contains(&true) || self.followed < self.records.len() {
-            self.settle_one();
-        }
-    }
-
-    /// Takes the next settlement record and does what a client owes for it.
-    fn settle_one(&mut self) {
-        while self.records.len() == self.followed {
-            self.pump();
-        }
-        let record = self.records[self.followed].clone();
-        self.followed += 1;
-        match record {
-            Settled::Outcome(_, status) if status.status == 2 => {
-                self.request(Ask::Lease(status.resource.id));
-                self.leased += 1;
-                self.submit(
-                    ShellFileKind::ResourceRetire,
-                    TransactionId::from_raw(2_000_000 + status.resource.id),
-                    ShellContentRecord::ResourceRetire(ContentResourceRetire {
-                        grant: GRANT,
-                        resource: status.resource,
-                    }),
-                );
-            }
-            Settled::Outcome(..) => {}
-            Settled::SlotReleased(event) => self.busy[event.slot.slot] = false,
-        }
-    }
-
-    fn request(&mut self, ask: Ask) {
-        self.ask.send(ask).unwrap();
-        assert!(self.answer());
-    }
-
-    fn answer(&mut self) -> bool {
-        self.answered.recv_timeout(WAIT).unwrap()
-    }
-
-    fn submit(
-        &mut self,
-        kind: ShellFileKind,
-        transaction: TransactionId,
-        record: ShellContentRecord,
-    ) {
-        self.submissions += 1;
-        self.resource_records += 1;
-        let header = header(kind, self.submissions);
-        let body = ShellFileTransactionRecord {
-            transaction,
-            record,
-        };
-        let bytes = match kind {
-            ShellFileKind::ResourceCancel => encode_shell_file_resource_cancel(header, &body),
-            _ => encode_shell_file_resource_retire(header, &body),
-        }
-        .unwrap();
-        assert_eq!(self.peer.submit(&bytes).0, 119);
-        while self.receipts < self.submissions {
-            self.pump();
-        }
-        self.peer.clear();
-    }
-
-    /// Reads, acknowledges and files one journal record.
-    fn pump(&mut self) {
-        let bytes = self.peer.next_event();
-        if bytes.get(4..8) == Some(b"D4E1") {
-            let event = Event::decode(&bytes).unwrap();
-            acknowledge(&mut self.peer, event.sequence);
-            assert_eq!(event.kind, EventKind::SlotReleased);
-            self.records.push(Settled::SlotReleased(event));
-            return;
-        }
-        let record =
-            decode_shell_file_record_at_revision(&bytes, ShellFileClass::Event, 10).unwrap();
-        match record.header.kind {
-            ShellFileKind::Submitted => self.receipts += 1,
-            ShellFileKind::ResourceReleased => self.returned += 1,
-            ShellFileKind::ResourceStatus => {
-                let decoded = decode_shell_file_resource_status_at_revision(&bytes, 10).unwrap();
-                let ShellContentRecord::ResourceStatus(status) = decoded.record else {
-                    panic!("resource status holds {:?}", decoded.record);
-                };
-                self.records
-                    .push(Settled::Outcome(decoded.transaction, status));
-            }
-            kind => panic!("unexpected journal record {kind:?}"),
-        }
-        acknowledge(&mut self.peer, record.header.sequence);
-    }
-}
-
-fn header(kind: ShellFileKind, submission_id: u64) -> ShellFileHeader {
-    ShellFileHeader {
-        kind,
-        connection_epoch: 1,
-        submission_id,
-        sequence: 0,
-    }
-}
-
-fn acknowledge(peer: &mut raw::Peer, sequence: u64) {
-    let ack = encode_shell_file_ack(ShellFileAck {
-        connection_epoch: 1,
-        sequence,
-    })
-    .unwrap();
-    assert_eq!(peer.write(4, &ack).0, 119);
-}
-
-fn ring_event(peer: &mut raw::Peer, kind: EventKind) {
-    let event = Event::decode(&peer.next_event()).unwrap();
-    assert_eq!((event.kind, event.identity), (kind, IDENTITY));
-    acknowledge(peer, event.sequence);
 }
