@@ -282,6 +282,26 @@ directory first, then clear the affected workspace package artifacts and rebuild
 from the intended checkout. Do not hide the mismatch with sibling-repository
 overrides: those overrides can make the wrong checkout's check pass.
 
+## Building the X authority on FreeBSD
+
+The X authority, the portal and their tests build and run on FreeBSD 15.2
+(t460). The rest of the workspace has not been tried this way.
+
+1. Install the packages `libxkbcommon`, `xkeyboard-config`, `libxcb` and
+   `pkgconf`.
+2. Set `LIBRARY_PATH`. The `xkbcommon` crate names its library without a
+   search path, and packages install in `/usr/local/lib`, where the linker
+   does not look. Without it the build stops at `-lxkbcommon`.
+
+```sh
+export LIBRARY_PATH=/usr/local/lib
+cargo test --locked -p sophia-x-authority -p sophia-portal
+```
+
+Some of these tests fail there today.
+[t460](notes/plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t460) lists
+which and why.
+
 ## Check Contract
 
 `cargo xtask check` is the canonical offline, non-hardware repository gate. It
