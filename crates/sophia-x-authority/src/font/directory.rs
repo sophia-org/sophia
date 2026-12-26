@@ -131,7 +131,7 @@ fn read_index(path: &Path) -> Result<String, XFontDirectoryError> {
 
 /// Open and read a file that must be a regular file and must not be a symlink.
 fn read_regular_file(path: &Path) -> Result<Vec<u8>, ()> {
-    use rustix::fs::{Mode, OFlags};
+    use rustix::fs::{FileType, Mode, OFlags};
     let file = rustix::fs::open(
         path,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
@@ -139,7 +139,7 @@ fn read_regular_file(path: &Path) -> Result<Vec<u8>, ()> {
     )
     .map_err(|_| ())?;
     let stat = rustix::fs::fstat(&file).map_err(|_| ())?;
-    if stat.st_mode & libc_file_type_mask() != libc_regular_file() {
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
         return Err(());
     }
     let len = usize::try_from(stat.st_size).map_err(|_| ())?;
@@ -158,14 +158,6 @@ fn read_regular_file(path: &Path) -> Result<Vec<u8>, ()> {
     }
     out.truncate(filled);
     Ok(out)
-}
-
-const fn libc_file_type_mask() -> u32 {
-    0o170_000
-}
-
-const fn libc_regular_file() -> u32 {
-    0o100_000
 }
 
 /// `fonts.dir`: a count line, then `file name` pairs split at the first space.
