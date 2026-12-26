@@ -172,7 +172,7 @@ impl AdminClient {
             Reply::Error(errno) => {
                 // A complete Rlerror proves this write was refused before acceptance.
                 self.invocation_pending = false;
-                return Err(io::Error::from_raw_os_error(errno.0 as i32));
+                return Err(sophia_9p::refusal_error(errno));
             }
             _ => return Err(invalid("incomplete administrative write")),
         }

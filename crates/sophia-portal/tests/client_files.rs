@@ -5,9 +5,13 @@ mod policy;
 #[path = "support/client_object_fixture.rs"]
 mod support;
 use sophia_9p::{ConnectionId, Errno, OpenFlags, export::*};
-use sophia_portal::client_files::{PortalClientFiles, PortalClientNode as Node};
+use sophia_portal::client_files::{
+    PortalClientConnection, PortalClientFiles, PortalClientNode as Node,
+};
 use sophia_protocol::NamespaceId;
-use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
+use sophia_runtime::authenticated_files::{
+    FileAuthentication, FileAuthenticationFactory, PreparedFileRoot, ProtectedFiles,
+};
 use std::sync::atomic::Ordering;
 
 fn context(connection: u64) -> AttachContext<'static> {
@@ -77,6 +81,35 @@ fn client_export_has_no_unauthenticated_root_or_coordinator_authority() {
         .unwrap()
         .publish();
     assert_eq!(checked(&mut files, &Node::Root), Ok(()));
+}
+
+struct Unreached;
+impl FileAuthenticationFactory for Unreached {
+    fn create(
+        &mut self,
+        _: ConnectionId,
+        _: std::time::Instant,
+        _: sophia_9p::unix::Wake,
+    ) -> Result<Box<dyn FileAuthentication>, Errno> {
+        panic!("a foreign namespace is refused before authentication")
+    }
+}
+
+#[test]
+fn a_foreign_namespace_refuses_adoption_without_a_host_error_number() {
+    let f = support::Fixture::new();
+    let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    let error = PortalClientConnection::adopt(
+        stream,
+        NamespaceId::from_raw(3),
+        f.objects.clone(),
+        7,
+        Box::new(Unreached),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(error.raw_os_error(), None);
 }
 
 #[test]

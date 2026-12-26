@@ -28,6 +28,16 @@ impl PortalFileAuthority for Authority {
 }
 
 #[test]
+fn invalid_limits_refuse_the_service_without_a_host_error_number() {
+    let error =
+        SessionPortalFileService::spawn(Authority, PortalFileLimits::defaults(0), |_| false)
+            .err()
+            .unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(error.raw_os_error(), None);
+}
+
+#[test]
 fn an_expired_queued_request_cannot_allocate_a_late_connection() {
     let service =
         SessionPortalFileService::spawn(Authority, PortalFileLimits::defaults(1), |_| false)
