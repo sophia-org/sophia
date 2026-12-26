@@ -23,9 +23,9 @@ Three goals guide every design choice in Sophia:
 2. **Speed and low resource use.** We measure how much CPU time a frame takes, how often we copy pixels and how often we wake a process. A change has to earn its keep in those tests.
 3. **Portability.** A feature should follow the same rules on every system that offers it. We aim to keep the code that depends on the operating system in one small layer.
 
-Security comes first. Each system can use the fastest method that meets the same rules. If we can't show that a new feature is safe on a system, we leave it off there.
+Security comes first. Each system can use the fastest method that meets the same rules. If a new feature hasn't passed its security tests on a system, we leave it off there.
 
-These are goals, not finished work. Sophia's desktop runs only on Linux today, and the [status section](#status) says what works. [Safe, light and portable](https://sophia.gg/blog/safe-light-portable/) explains the thinking.
+These are goals, not finished work. Sophia's desktop runs only on Linux today, and the [status section](#status) says what works. [Secure, light and portable](https://sophia.gg/blog/secure-light-portable/) explains the thinking.
 
 ## Architecture
 
