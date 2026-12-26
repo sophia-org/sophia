@@ -521,3 +521,20 @@ Run the suite's protocol scenarios against the X authority, record the
 baseline, and turn each difference that is a fault into its own todo.
 No fix belongs to this todo.
 
+## t421
+
+UnmapSubwindows unmaps and notifies the children top to bottom
+(`unmap_direct_subwindows` in `runtime/windows/lifecycle.rs`). The X
+server works bottom to top, starting at the last child; the X Test Suite
+states that order, and Xvfb 21.1.26 shows it. Clients therefore receive
+UnmapNotify in the wrong order. No client is known to break.
+
+The wrong order is repeated in the wire case `unmap_subwindows`, in
+`tests/x11_wire/hierarchy_requests.rs` and in notes `3wbcpd5c` and
+`1lyul4om`, so none of them caught it; the suite's own purpose for the
+request passed. Found by running the core conformance profile against
+Xvfb (t420): of 19 differing cases this is the one Sophia fault.
+
+Reverse the order, correct the tests, comments and notes in the same
+patch, and confirm against Xvfb.
+

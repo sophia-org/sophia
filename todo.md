@@ -106,3 +106,5 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-26 Find and fix why every xterm moved to a scaled second output on real hardware is killed by BadWindow on a RENDER fill. +critical @development id:t419 order:419 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t419)
 
 2026-12-26 Run the X Test Suite against the X authority and record a baseline against a real X server, so protocol faults are found by the suite and not by clients dying. +candidate @development id:t420 order:420 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t420)
+
+2026-12-26 Unmap a window's children bottom to top in UnmapSubwindows, as the X server does, and correct the tests and notes that state the opposite order. +candidate @development id:t421 order:421 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t421)
