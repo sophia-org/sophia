@@ -320,9 +320,9 @@ first in the same stream. So a window with N sources never has more
 than N unread Outcome and N unread Released records. Presented can come
 after the source is free again, so with each ring of N slots Session
 reserves [N + 2](sophia-shared-pixel-memory.md#outcomes-and-release) of
-those as well. It reserves all of them before the ring is granted. An application that keeps to the reuse rule
-never sees `EAGAIN`. A superseded offer's Outcome is queued at the
-moment a newer offer replaces it.
+those as well. It reserves all of them before the ring is granted. An
+application that keeps to the reuse rule never sees `EAGAIN`. A
+superseded offer's Outcome is queued at the moment a newer offer replaces it.
 
 An Offer that names a source not yet Released is refused and changes
 nothing. Session never trusts the application to keep count. Session

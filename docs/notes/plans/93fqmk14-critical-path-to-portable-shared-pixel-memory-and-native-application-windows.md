@@ -15,7 +15,7 @@ day, with the two dependencies and the recommendations recorded below.
 
 The path has four stages. Each waits for the one before it.
 
-1. Fix the shared pixel memory contract (t443).
+1. Fix the shared pixel memory contract (t443). Done on 2026-12-26.
 2. Build it once for both ends and prove it on each host (t444, t445).
 3. Build the application protocol on it (t379), portable from its first part.
    Portability is part of this stage and of its exit, not left to stage 4.
@@ -60,11 +60,14 @@ on a host that has proved nothing.
 
 On 2026-12-26 niltempus decided the fifteen items of the draft contract;
 they are in the [shared memory decision](../decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md).
-What follows is the reasoning that was put to them. What remains of this
-task: turn the draft at `~/.local/state/t331/t379/contract-draft.md` into
-the normative document with those answers, resolve the contradictions its
-drafter listed, set the memory totals from real windows, design Engine's
-lifetime rule, and have both SDK owners review it.
+What follows is the reasoning that was put to them.
+
+**Done on 2026-12-26.** The [contract](../../sophia-shared-pixel-memory.md) is
+accepted as version 1, after three independent reviews and the review of the
+owner of both SDKs. That owner's signature names the closing commit, so it is
+recorded in the ledger after it, and the commit lands on master only with it.
+No host is qualified by this. What only a test, a measurement or a port can
+settle went to t444, t379, t377, t378, t446 and t461, as each says below.
 
 Stage 1. Decide what is still open in the contract, then write it down as
 one normative document that replaces the allocation rules in
@@ -135,6 +138,9 @@ items are each decided, and both SDK owners agree it can be implemented.
 
 ### t444
 
+**State on 2026-12-26:** protection of the source holds in the draft tests. The
+whole copy does not yet meet its limit, so Linux is not qualified.
+
 Stage 2. One Rust implementation of layout, records, copy and the
 guarantee list, used by Sophia's receiver and the Rust SDK. The C SDK is
 written independently against common test vectors. The Mini's opt-in
@@ -163,11 +169,16 @@ Moved here from t443 on 2026-12-26, by the numbers in the
 - 5: a release proof on Linux, by `storage-release`.
 - 6: the four named storage tests on Linux, between two processes.
 - 10: freezing the record sizes and codes, with the SDK pin move. The pin
-  move is a separate decision of niltempus's.
+  move is a separate decision of niltempus's. The headers of two tables
+  still say that no codec has read the rows of `pixel-channel-v1`. Both have.
+  Different authors wrote the two draft codecs independently, but one author
+  later added `pixel-channel-v1` to both.
+  The headers are corrected with the pin move, because the reviews name the
+  tables by their hashes.
 - 16: old pages that a pin keeps alive beside a refill are bounded, charged
   or ruled out.
-- 17: a client cannot keep Session's copy faulting, and the storage tests
-  also ran with swap in use.
+- 17: Session's copy keeps its limit against a hostile client, and the
+  storage tests also ran with swap in use.
 
 The exit also needs these: each has a recorded result on Linux, and the
 byte contract is frozen or its freeze is waiting only for the pin decision.
@@ -284,14 +295,15 @@ from a design read against `88cf0d83f`:
   images of a window that does not depend on its rings.
 
 Exit, beside that of its plan: both totals are decided, both counts are
-measured and 18 to 21 are settled before an application gets a pixel ring,
-and the contract's state tests for Engine's references pass, each with its
-control failing. The portability list above holds: every part has a recorded test run on Linux,
-FreeBSD, macOS and PureDarwin, a host without a proved pixel path passes all of
-them but those that need images and is shown to refuse images, and the gaps on
-the other hosts are written down. The native [proof app](#proof-app) passes in
-C and in Rust, without a screen, on each of those four hosts that has a proved
-pixel path. On the others it is refused as the contract says.
+measured and 18 to 21 are settled before an application gets a pixel ring, and
+the contract's state tests for Engine's references pass, each with its control
+failing. The portability list above holds: every part has a recorded test run
+on Linux, FreeBSD, macOS and PureDarwin, a host without a proved pixel path
+passes all of them but those that need images and is shown to refuse images,
+and the gaps on the other hosts are written down. The native [proof
+app](#proof-app) passes in C and in Rust, without a screen, on each of those
+four hosts that has a proved pixel path. On the others it is refused as the
+contract says.
 
 ### t377
 
@@ -337,6 +349,25 @@ needs the first. Without the second, sources stay charged until Session ends.
 The candidate for the first is that Session locks the pages of its own
 read-only mapping. The control lost pages on PureDarwin and not on macOS, so
 macOS first needs a control that fails. There is no candidate for release.
+
+Two questions about the candidate are open:
+
+- Can a hostile writer make the read of locked pages wait or fail? It is not
+  tested. The Mini declined that test, so it has no owner yet.
+- Which control really loses pages on macOS? Without one, no test there can
+  show that the lock keeps them.
+
+### t461
+
+Beside the path, after t444 and t379. This is step 7 of the contract's
+[migration](../../sophia-shared-pixel-memory.md#11-migration): the shell moves
+from its revision 10 ring to this contract, under the shell revision and the
+capability bit that are reserved for it.
+
+Exit: the number of sources that the shell may have is decided and its limit
+is tested; the gate of step 7 is met, with the shell workload of t448 passing
+beside revision 10; and both SDKs speak the new revision. Removing the revision
+10 ring is step 8. It is not part of this task and has no task yet.
 
 ### t447
 

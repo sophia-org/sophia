@@ -385,3 +385,21 @@ leave an extra rule for this out of version 1 and to state the
 the contract. The Mini's Codex and the lead had recommended it. A rule to drop
 any older waiting picture when a resize waits was withdrawn: the places for
 records answer `EAGAIN` before it could begin.
+
+## The contract is accepted, 2026-12-26
+
+The [contract](../../sophia-shared-pixel-memory.md) is accepted as version 1,
+after three independent reviews and the review of the owner of both SDKs. Their
+findings are in the text. The byte contract stays a draft until the SDK pin
+move, which niltempus decides separately. No host is qualified, and nothing is
+switched on.
+
+What stays open, and who has it:
+
+- t444: the Linux storage and release proofs, and freezing the byte contract.
+- t379: the memory totals and source counts for applications, the launch
+  accounts and the length of an application's deadlines.
+- t377: whether a client can discard pages on FreeBSD.
+- t378: how the handle travels on hosts without `SOCK_SEQPACKET`.
+- t446: fixed pages and a release proof on macOS and PureDarwin.
+- t461: how many sources the shell may have, and its move to this contract.

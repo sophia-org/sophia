@@ -1,13 +1,14 @@
 # Shared pixel memory contract, version 1
 
-**Draft for t443: decisions of 2026-12-26 are in; record sizes, codes and byte
-vectors stay a draft until they are frozen, which is item 10 of the
-[moved list](#moved-to-other-tasks).** Nothing here is implemented, and no host
-may offer a ring under it yet. The decisions, and the evidence behind the
-observations below, are in the
-[decision note](notes/decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md).
-What is not decided is marked **Open** in place and collected under
-[Open under t443](#open-under-t443).
+**Accepted, version 1, on 2026-12-26.** The byte contract, that is record
+sizes, codes and byte vectors, stays a draft until the SDK pin move, which is
+item 10 of the [list of open items](#moved-to-other-tasks). No host is
+qualified, nothing here is implemented or switched on, and no host may offer a
+ring under it yet. The decisions, and the evidence behind the observations
+below, are in the [decision
+note](notes/decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md).
+What is not decided is marked **Open** in place and collected under [Still
+open](#still-open).
 
 This is the normative contract for moving CPU pixels from a native 9P client
 into Sophia through a pixel ring. It covers what Session may rely on, what a
@@ -2230,16 +2231,16 @@ set, a RingGranted with `reused` set, a RingReturn and a RingClosed with reason
 1. Each is refused.
 
 The draft of this corpus is `protocol/golden/sophia-shared-pixel-memory-v1.tsv`
-with the tables beside it, for
-[the byte contract](../protocol/sophia-shared-pixel-memory-v1.kdl). An
-independent C and an independent Rust codec read every row, on Linux, macOS and
-PureDarwin, with no mismatch. Both codecs are drafts as well. The claim is
-limited to the 275 single faults listed there, and none of them is in the
-records of `pixel-channel-v1`, which came later.
+with the tables beside it, for [the byte
+contract](../protocol/sophia-shared-pixel-memory-v1.kdl). The C and Rust codecs
+match every row, on Linux, macOS and PureDarwin. Both are drafts as well.
+Different authors wrote the two codecs independently. One author later added
+`pixel-channel-v1` to both. The claim is limited to the 275 single faults
+listed there, and none of them is in the records of `pixel-channel-v1`.
 
 There is one Rust implementation of layout, records and copy, used by Sophia
-and the Rust SDK. The C implementation is independent and shares only the
-vectors.
+and the Rust SDK. The C implementation is separate code and shares only
+the vectors.
 
 ### Cross-language matrix
 
@@ -2533,16 +2534,18 @@ producers already set all four seals
 that writes with a file call must change to a mapping. Until step 5 the
 positioned read needs its own storage tests like any other read path.
 
-## Open under t443
+## Still open
 
-**Open:** how many sources the shell may have under this contract. The two counts
-in [section 7](#7-limits-and-accounting) cover applications. It is to be decided
-before step 7 of the [migration](#11-migration). No task owns that step yet.
+**Open:** how many sources the shell may have under this contract. The two
+counts in [section 7](#7-limits-and-accounting) cover applications. It is to be
+decided before step 7 of the [migration](#11-migration). t461 owns that step
+and this number. Step 8 has no task yet.
 
 ### Moved to other tasks
 
 On 2026-12-26 niltempus decided that t443 ends when this text is complete and
-the owner of both SDKs has signed it. That qualifies no host. What only a test,
+the owner of both SDKs has signed it. The signature names the commit that it is
+for, and is recorded with the task. That qualifies no host. What only a test,
 a measurement or a port can settle belongs to these tasks. Each item is still
 open.
 
@@ -2557,11 +2560,12 @@ open.
 | 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin. The candidate for the first is that Session locks the pages of its own mapping. There is none for release | t446 | Those hosts |
 | 10 | Freezing record sizes, magics, reasons and causes. The draft byte contract and its corpus exist and two codecs agree. It comes with the SDK pin move, which niltempus decides separately. The same move says in `docs/sophia-shell-files.md` that bits 21 and 22 are also reserved at revision 14. Both SDKs carry a checked copy of that file, so it cannot change alone | t444 | Both SDKs |
 | 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | t444 | Qualifying Linux. Calling any charge a total bound |
-| 17 | On Linux a client can keep Session's copy faulting with collapses that fail. Find a mechanism that prevents it. Also the storage tests with swap in use, not run | t444 | Qualifying Linux |
+| 17 | On Linux Session's copy does not yet keep its limit against a hostile client. Find a mechanism that makes it. Also the storage tests with swap in use, not run | t444 | Qualifying Linux |
 | 18 | How Session establishes which launcher started a program, for its [launch account](#launch-accounts) | t379 | The application grant |
 | 19 | The size of the account that programs with no established launcher share | t379 | The application grant |
 | 20 | What happens to a launch account, and to the charges on it, when its policy entry changes or is removed | t379 | The application grant |
 | 21 | The application's `validation_timeout_ms`, which is the length of both [deadlines](#deadlines) | t379 | The application grant |
+| 23 | How many sources the shell may have | t461 | The shell's move to this contract |
 
 The other SDK owner signed off an earlier version of this text as a draft on
 2026-12-26, for both the C and the Rust SDK, with no host qualified and no wire
