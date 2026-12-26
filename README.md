@@ -15,6 +15,18 @@ X11 is a full frontend, not a compatibility layer. Sophia's X server owns X11 re
 
 The project site is [sophia.gg](https://sophia.gg). If you want to write a window manager, a shell or a whole desktop, start with [Building on Sophia](docs/building-on-sophia.md).
 
+## What guides the design
+
+Three goals guide every design choice in Sophia:
+
+1. **Security.** A client should get only the access it needs. It needs permission to read another client's data. It must never be able to change a picture Sophia has accepted or make the desktop wait.
+2. **Speed and low resource use.** We measure how much CPU time a frame takes, how often we copy pixels and how often we wake a process. A change has to earn its keep in those tests.
+3. **Portability.** A feature should follow the same rules on every system that offers it. We aim to keep the code that depends on the operating system in one small layer.
+
+Security comes first. Each system can use the fastest method that meets the same rules. If we can't show that a new feature is safe on a system, we leave it off there.
+
+These are goals, not finished work. Sophia's desktop runs only on Linux today, and the [status section](#status) says what works. [Safe, light and portable](https://sophia.gg/blog/safe-light-portable/) explains the thinking.
+
 ## Architecture
 
 Sophia has five main parts:
