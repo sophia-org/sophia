@@ -30,20 +30,34 @@ fn keyboard() -> SessionLockKeyboard {
 /// committed.
 fn tap(keyboard: &mut SessionLockKeyboard, keycode: u32) -> (SessionLockKey, String) {
     let mut secret = String::new();
-    let key = keyboard.observe(keycode, true, true, &mut |text| secret.push_str(text));
+    let key = keyboard.observe(
+        sophia_protocol::DeviceId::from_raw(1),
+        keycode,
+        true,
+        true,
+        &mut |text| secret.push_str(text),
+    );
     assert_eq!(
-        keyboard.observe(keycode, false, true, &mut |_| panic!(
-            "a release committed text"
-        )),
+        keyboard.observe(
+            sophia_protocol::DeviceId::from_raw(1),
+            keycode,
+            false,
+            true,
+            &mut |_| panic!("a release committed text")
+        ),
         SessionLockKey::Ignored
     );
     (key, secret)
 }
 
 fn hold(keyboard: &mut SessionLockKeyboard, keycode: u32, pressed: bool) {
-    keyboard.observe(keycode, pressed, true, &mut |_| {
-        panic!("a modifier committed text")
-    });
+    keyboard.observe(
+        sophia_protocol::DeviceId::from_raw(1),
+        keycode,
+        pressed,
+        true,
+        &mut |_| panic!("a modifier committed text"),
+    );
 }
 
 #[test]
@@ -135,20 +149,42 @@ fn a_chord_must_hold_a_modifier_other_than_shift() {
 fn a_key_a_recognizer_consumed_edits_nothing_but_keeps_modifiers_true() {
     let mut keyboard = keyboard();
     // Shift goes down while a session recognizer owns the key stream.
-    keyboard.observe(LEFT_SHIFT, true, false, &mut |_| panic!("consumed"));
+    keyboard.observe(
+        sophia_protocol::DeviceId::from_raw(1),
+        LEFT_SHIFT,
+        true,
+        false,
+        &mut |_| panic!("consumed"),
+    );
     assert_eq!(
-        keyboard.observe(A, true, false, &mut |_| panic!(
-            "consumed key committed text"
-        )),
+        keyboard.observe(
+            sophia_protocol::DeviceId::from_raw(1),
+            A,
+            true,
+            false,
+            &mut |_| panic!("consumed key committed text")
+        ),
         SessionLockKey::Ignored
     );
-    keyboard.observe(A, false, false, &mut |_| panic!("consumed"));
+    keyboard.observe(
+        sophia_protocol::DeviceId::from_raw(1),
+        A,
+        false,
+        false,
+        &mut |_| panic!("consumed"),
+    );
     // The modifier state followed anyway.
     assert_eq!(
         tap(&mut keyboard, A),
         (SessionLockKey::Inserted, "A".into())
     );
-    keyboard.observe(LEFT_SHIFT, false, true, &mut |_| panic!("release"));
+    keyboard.observe(
+        sophia_protocol::DeviceId::from_raw(1),
+        LEFT_SHIFT,
+        false,
+        true,
+        &mut |_| panic!("release"),
+    );
     assert_eq!(
         tap(&mut keyboard, A),
         (SessionLockKey::Inserted, "a".into())

@@ -1,7 +1,7 @@
 //! t292: keys while locked. The VT and emergency recognizers still act; every
 //! other key edits only the lock's secret; providers learn edits, never text.
 
-use sophia_engine::{SessionLockChord, SessionLockKeyboard, SessionLockModifiers};
+use sophia_engine::{SessionLockChord, SessionLockKeyboard, SessionLockModifiers, TextKeyboard};
 use sophia_protocol::DeviceId;
 use sophia_session::emergency_input::EmergencyChordState;
 use sophia_session::session_keyboard::VirtualTerminalChordState;
@@ -19,6 +19,10 @@ const LEFT_CTRL: u32 = 29;
 const LEFT_ALT: u32 = 56;
 const LEFT_SHIFT: u32 = 42;
 const F2: u32 = 60;
+
+fn desktop() -> TextKeyboard {
+    TextKeyboard::new("evdev", "pc105", "us", "", "", "C.UTF-8".as_ref()).unwrap()
+}
 
 struct Seat {
     lock: SessionLockInput,
@@ -347,7 +351,7 @@ fn seat_with_a_prefix_and_the_vt_chord_held() -> Seat {
 fn keys_held_when_the_input_source_goes_do_not_block_the_secret() {
     let mut seat = seat_with_a_prefix_and_the_vt_chord_held();
     let mut source = Some(());
-    detach_input_source(&mut source, Some(&mut seat.lock));
+    detach_input_source(&mut source, Some(&mut seat.lock), &mut desktop());
     assert_eq!(source, None);
     // The seat returns with new devices; the owner resets its recognizers.
     seat.terminal = VirtualTerminalChordState::default();
@@ -376,12 +380,91 @@ fn keys_held_when_the_input_source_goes_do_not_block_the_secret() {
 fn a_reopened_source_keeps_its_keys_when_nothing_is_left_to_detach() {
     let mut seat = seat_with_a_prefix_and_the_vt_chord_held();
     let mut source = Some(());
-    detach_input_source(&mut source, Some(&mut seat.lock));
+    detach_input_source(&mut source, Some(&mut seat.lock), &mut desktop());
     seat.terminal = VirtualTerminalChordState::default();
     seat.key(LEFT_SHIFT, true);
-    detach_input_source(&mut source, Some(&mut seat.lock));
+    detach_input_source(&mut source, Some(&mut seat.lock), &mut desktop());
     seat.tap(B);
     seat.key(LEFT_SHIFT, false);
     seat.tap(ENTER);
     assert_eq!(seat.secret().as_deref(), Some("aB"));
+}
+
+/// t386: physical key 21 is Y on the US layout and Z on the German one. The
+/// layout chosen in the launcher is the lock's, also after the input source
+/// went, and neither a held Shift nor a dead key crosses.
+#[test]
+fn the_lock_types_with_the_layout_chosen_on_the_desktop() {
+    const Z_OR_Y: u32 = 21;
+    const DEAD_ACUTE: u32 = 13;
+    const RIGHT_ALT: u32 = 100;
+    let device = DeviceId::from_raw(3);
+    let names = ("evdev", "pc105", "us,de", "", "grp:toggle");
+    let mut desktop = TextKeyboard::new(
+        names.0,
+        names.1,
+        names.2,
+        names.3,
+        names.4,
+        "C.UTF-8".as_ref(),
+    )
+    .unwrap();
+    let mut seat = Seat::new();
+    let keyboard = SessionLockKeyboard::new(
+        names.0,
+        names.1,
+        names.2,
+        names.3,
+        names.4,
+        "C.UTF-8".as_ref(),
+    )
+    .unwrap();
+    seat.lock = SessionLockInput::new(keyboard).unwrap();
+
+    desktop.observe(device, RIGHT_ALT, true, true);
+    desktop.observe(device, RIGHT_ALT, false, true);
+    assert_eq!(
+        desktop.observe(device, Z_OR_Y, true, true).0.as_deref(),
+        Some("z")
+    );
+    desktop.observe(device, Z_OR_Y, false, true);
+    assert_eq!(desktop.observe(device, DEAD_ACUTE, true, true).0, None);
+    desktop.observe(device, LEFT_SHIFT, true, true);
+
+    desktop.reset_pressed();
+    seat.lock.select_group(desktop.group());
+    seat.tap(Z_OR_Y);
+    seat.key(LEFT_SHIFT, true);
+    seat.tap(DEAD_ACUTE);
+    let mut source = Some(());
+    detach_input_source(&mut source, Some(&mut seat.lock), &mut desktop);
+    seat.tap(Z_OR_Y);
+    seat.tap(A);
+    seat.tap(ENTER);
+    assert_eq!(seat.secret().as_deref(), Some("zza"));
+
+    assert_eq!(
+        desktop.observe(device, Z_OR_Y, true, true).0.as_deref(),
+        Some("z")
+    );
+}
+
+#[test]
+fn a_lost_input_source_releases_the_modifiers_of_the_desktop() {
+    let mut desktop = desktop();
+    desktop.observe(DeviceId::from_raw(3), LEFT_SHIFT, true, false);
+    detach_input_source(&mut Some(()), None, &mut desktop);
+    let text = desktop.observe(DeviceId::from_raw(4), A, true, true).0;
+    assert_eq!(text.as_deref(), Some("a"));
+}
+
+#[test]
+fn a_departed_keyboard_leaves_no_shift_in_the_lock() {
+    let mut seat = Seat::new();
+    seat.key(LEFT_SHIFT, true);
+    seat.lock.remove_device(seat.device);
+    seat.device = DeviceId::from_raw(9);
+    seat.tap(A);
+    seat.tap(ENTER);
+    assert_eq!(seat.secret().as_deref(), Some("a"));
 }

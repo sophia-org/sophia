@@ -298,8 +298,13 @@ fn native_compose_survives_candidate_refresh_but_not_opening_or_grant_replacemen
         .unwrap();
         let mut capture = LauncherCapture::default();
         keyboard.synchronize_native_focus(&mut capture, Some(binding()));
-        assert_eq!(keyboard.observe(40, true, true).0, None); // dead acute
-        keyboard.observe(40, false, true);
+        assert_eq!(
+            keyboard
+                .observe(sophia_protocol::DeviceId::from_raw(1), 40, true, true)
+                .0,
+            None
+        ); // dead acute
+        keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 40, false, true);
         let mut next = binding();
         next.candidate_generation += 1;
         next.focus_lease += 1;
@@ -311,7 +316,10 @@ fn native_compose_survives_candidate_refresh_but_not_opening_or_grant_replacemen
         }
         keyboard.synchronize_native_focus(&mut capture, Some(next));
         assert_eq!(
-            keyboard.observe(30, true, true).0.as_deref(),
+            keyboard
+                .observe(sophia_protocol::DeviceId::from_raw(1), 30, true, true)
+                .0
+                .as_deref(),
             Some(if replacement == 0 { "á" } else { "a" })
         );
     }

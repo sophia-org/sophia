@@ -5,7 +5,7 @@
                         report.devices_keyed.push(event.device);
                     }
                     keyboard_coverage.observe_key_at_device(event.device, keycode, pressed);
-                    let launcher_text=launcher.as_mut().map(|(capture,keyboard)|keyboard.observe(keycode,pressed,capture.active()));
+                    let launcher_text=launcher.as_mut().map(|(capture,keyboard)|keyboard.observe(event.device,keycode,pressed,capture.active()));
 
                     match virtual_terminal_chord.observe_at_device(
                         event.device,
@@ -46,7 +46,7 @@
                             if let Some((_, keyboard)) = launcher.as_mut() {
                                 // Releases may occur on the destination VT;
                                 // release every local keyboard view before leaving.
-                                let _ = keyboard.observe(modifier_keycode, false, false);
+                                let _ = keyboard.observe(event.device, modifier_keycode, false, false);
                             }
                             if routing_mode != PhysicalInputRoutingMode::Full {
                                 discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;

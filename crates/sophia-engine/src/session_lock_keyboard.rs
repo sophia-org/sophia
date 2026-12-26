@@ -6,7 +6,10 @@
 //! keymap and compose state are Engine's, as for the launcher, so no client
 //! ever sees a keycode, keysym or character of the secret.
 
+use sophia_protocol::DeviceId;
 use xkbcommon::xkb;
+
+use crate::SeatKeyboard;
 
 /// A chord a lock provider registered: an XKB keysym and a modifier mask
 /// holding at least one modifier other than Shift.
@@ -63,7 +66,7 @@ pub enum SessionLockKey {
 }
 
 pub struct SessionLockKeyboard {
-    state: xkb::State,
+    seat: SeatKeyboard,
     compose: Option<xkb::compose::State>,
     chords: Vec<SessionLockChord>,
 }
@@ -77,23 +80,15 @@ impl SessionLockKeyboard {
         options: &str,
         locale: &std::ffi::OsStr,
     ) -> Result<Self, &'static str> {
+        let seat = SeatKeyboard::new(rules, model, layout, variant, options)
+            .map_err(|_| "lock keymap unavailable")?;
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let keymap = xkb::Keymap::new_from_names(
-            &context,
-            rules,
-            model,
-            layout,
-            variant,
-            Some(options.to_owned()),
-            xkb::KEYMAP_COMPILE_NO_FLAGS,
-        )
-        .ok_or("lock keymap unavailable")?;
         let compose =
             xkb::compose::Table::new_from_locale(&context, locale, xkb::compose::COMPILE_NO_FLAGS)
                 .ok()
                 .map(|table| xkb::compose::State::new(&table, xkb::compose::STATE_NO_FLAGS));
         Ok(Self {
-            state: xkb::State::new(&keymap),
+            seat,
             compose,
             chords: Vec::new(),
         })
@@ -112,10 +107,22 @@ impl SessionLockKeyboard {
         }
     }
 
+    /// Selects the layout the desktop was using, so the secret is typed with
+    /// the layout the user last chose.
+    pub fn select_group(&mut self, group: u32) {
+        self.seat.select_group(group);
+    }
+
+    /// Releases what a departed device alone held.
+    pub fn remove_device(&mut self, device: DeviceId) {
+        self.seat.remove_device(device);
+    }
+
     /// Forgets every held key and modifier, as a seat release does for the
     /// desktop keyboard. Keys held when the seat goes never send a release.
+    /// The selected layout and the locks stay.
     pub fn reset_keys(&mut self) {
-        self.state = xkb::State::new(&self.state.get_keymap());
+        self.seat.release_all();
         self.reset_composition();
     }
 
@@ -125,25 +132,20 @@ impl SessionLockKeyboard {
     /// handed to `secret` and nothing else retains it here.
     pub fn observe(
         &mut self,
+        device: DeviceId,
         keycode: u32,
         pressed: bool,
         edit: bool,
         secret: &mut impl FnMut(&str),
     ) -> SessionLockKey {
         let key = xkb::Keycode::new(keycode.saturating_add(8));
-        self.state.update_key(
-            key,
-            if pressed {
-                xkb::KeyDirection::Down
-            } else {
-                xkb::KeyDirection::Up
-            },
-        );
+        self.seat.key(device, keycode, pressed);
         if !pressed || !edit {
             return SessionLockKey::Ignored;
         }
         let active = |name| {
-            self.state
+            self.seat
+                .state()
                 .mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE)
         };
         let modifiers = SessionLockModifiers::default()
@@ -151,7 +153,7 @@ impl SessionLockKeyboard {
             .with(SessionLockModifiers::CONTROL, active(xkb::MOD_NAME_CTRL))
             .with(SessionLockModifiers::ALT, active(xkb::MOD_NAME_ALT))
             .with(SessionLockModifiers::SUPER, active(xkb::MOD_NAME_LOGO));
-        let keysym = self.state.key_get_one_sym(key).raw();
+        let keysym = self.seat.state().key_get_one_sym(key).raw();
         if modifiers.bits() & !SessionLockModifiers::SHIFT.bits() != 0 {
             // A command chord never reaches the secret.
             self.reset_composition();
@@ -199,7 +201,7 @@ impl SessionLockKeyboard {
                 xkb::compose::Status::Nothing => {}
             }
         }
-        commit(Some(&self.state.key_get_utf8(key)), secret)
+        commit(Some(&self.seat.state().key_get_utf8(key)), secret)
     }
 }
 

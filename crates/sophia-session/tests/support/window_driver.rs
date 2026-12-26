@@ -904,7 +904,8 @@ fn verify_mailbox(
         match event.kind {
             Key { keycode, pressed } => {
                 assert!(delivered <= 2 && keycode == 30 && pressed == (delivered == 1));
-                let key = keyboard.map_text_key(keycode, pressed);
+                let key =
+                    keyboard.map_text_key(sophia_protocol::DeviceId::from_raw(1), keycode, pressed);
                 if pressed {
                     text.push_str(key.text.as_deref().unwrap());
                 }

@@ -87,6 +87,7 @@ pub(super) fn route_locked_input(
             }),
             sophia_protocol::InputEventKind::DeviceRemoved => {
                 content_captures.remove_device(event.device);
+                lock.remove_device(event.device);
                 let removal = release_departed_device(
                     event.device,
                     client_keys,

@@ -176,7 +176,7 @@ impl SessionLockInput {
         let mut fitted = true;
         let key = self
             .keyboard
-            .observe(keycode, pressed, outcome.is_none(), &mut |text| {
+            .observe(device, keycode, pressed, outcome.is_none(), &mut |text| {
                 fitted = secret.push_str(text);
             });
         if let Some(outcome) = outcome {
@@ -207,8 +207,18 @@ impl SessionLockInput {
         SessionLockKeyOutcome::Consumed
     }
 
+    /// Types the secret with the layout the desktop had selected.
+    pub fn select_group(&mut self, group: u32) {
+        self.keyboard.select_group(group);
+    }
+
+    /// A device left with keys down; what it alone held is released.
+    pub fn remove_device(&mut self, device: DeviceId) {
+        self.keyboard.remove_device(device);
+    }
+
     /// The input source went with keys still down. Their releases never
-    /// arrive, so the keymap starts afresh; the secret typed so far stays.
+    /// arrive, so no key stays held; the layout and the secret typed so far stay.
     fn reset_keys(&mut self) {
         self.keyboard.reset_keys();
     }
@@ -250,13 +260,19 @@ impl SessionLockInput {
 }
 
 /// Drops the physical input source, for a VT switch or a seat release. Only
-/// taking a source that was there resets the lock's keys, so a repeated poll
-/// with none left cannot forget keys pressed on its successor.
-pub fn detach_input_source<T>(source: &mut Option<T>, lock: Option<&mut SessionLockInput>) {
-    if source.take().is_some()
-        && let Some(lock) = lock
-    {
-        lock.reset_keys();
+/// taking a source that was there releases the keys held in the lock and in the
+/// desktop's text keyboard, so a repeated poll with none left cannot forget
+/// keys pressed on its successor.
+pub fn detach_input_source<T>(
+    source: &mut Option<T>,
+    lock: Option<&mut SessionLockInput>,
+    desktop: &mut sophia_engine::TextKeyboard,
+) {
+    if source.take().is_some() {
+        desktop.reset_pressed();
+        if let Some(lock) = lock {
+            lock.reset_keys();
+        }
     }
 }
 

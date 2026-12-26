@@ -56,7 +56,7 @@ fn lock_boundary_forgets_shortcuts_but_keeps_cancelled_terminals() {
     );
     let opening = shortcuts.key_event(seat, device, 1, true, 2).accept();
     assert!(!opening.is_empty());
-    launcher.observe(125, true, false);
+    launcher.observe(sophia_protocol::DeviceId::from_raw(1), 125, true, false);
     shortcuts.cancel_all_chords();
     crate::live_session::locked::reset_desktop_keyboard_for_lock(
         seat,
@@ -124,7 +124,7 @@ fn lock_boundary_clears_all_desktop_modifier_views_but_preserves_toggles() {
                 .is_empty()
         );
         modifiers.map_evdev_key(keycode, true);
-        launcher.observe(keycode, true, false);
+        launcher.observe(sophia_protocol::DeviceId::from_raw(1), keycode, true, false);
     }
     crate::live_session::locked::reset_desktop_keyboard_for_lock(
         seat,
@@ -135,7 +135,13 @@ fn lock_boundary_clears_all_desktop_modifier_views_but_preserves_toggles() {
     assert_eq!(shortcuts.modifier_mask(seat).bits, 0);
     assert_eq!(modifiers.modifier_mask(), 2 | 16);
     assert!(!launcher.command_modifier_active());
-    assert_eq!(launcher.observe(30, true, true).0.as_deref(), Some("a"));
+    assert_eq!(
+        launcher
+            .observe(sophia_protocol::DeviceId::from_raw(1), 30, true, true)
+            .0
+            .as_deref(),
+        Some("a")
+    );
 }
 
 fn packet(serial: u64, kind: InputEventKind) -> InputEventPacket {
@@ -182,6 +188,40 @@ fn locked_keys_reach_the_secret_and_are_never_counted() {
     })
     .collect();
     events.push(packet(7, InputEventKind::PointerMotion));
+    // Shift goes down and its keyboard is unplugged: the next A is plain.
+    for (serial, kind) in [
+        (
+            8,
+            InputEventKind::Key {
+                keycode: 42,
+                pressed: true,
+            },
+        ),
+        (9, InputEventKind::DeviceRemoved),
+        (
+            10,
+            InputEventKind::Key {
+                keycode: 30,
+                pressed: true,
+            },
+        ),
+        (
+            11,
+            InputEventKind::Key {
+                keycode: 30,
+                pressed: false,
+            },
+        ),
+        (
+            12,
+            InputEventKind::Key {
+                keycode: 28,
+                pressed: true,
+            },
+        ),
+    ] {
+        events.push(packet(serial, kind));
+    }
     let (input_sender, input_receiver) = sync_channel(4);
     let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, _) = test_key_repeat_parts();
@@ -207,13 +247,9 @@ fn locked_keys_reach_the_secret_and_are_never_counted() {
     )
     .unwrap();
 
-    assert_eq!(
-        lock.take_edits().len(),
-        2,
-        "both characters reached the secret"
-    );
+    assert_eq!(lock.submission().map(|secret| secret.as_str()), Some("Aba"));
     assert_eq!(report.keys_observed, 0);
-    assert_eq!(report.events, 1, "only the pointer event is counted");
+    assert_eq!(report.events, 2, "the pointer and the departure, no key");
     assert_eq!(report.pointer_events, 1);
     assert!(report.routed_key_presses.is_empty());
     assert!(report.deferred_key_presses.is_empty());
@@ -231,7 +267,7 @@ fn unlock_keeps_lock_time_keys_private_and_routes_plain_keys_normally() {
     // The lock trigger has reached the desktop's two keyboard views.
     for keycode in [125, 1] {
         let _ = shortcuts.key_event(seat, device, keycode, true, 1).accept();
-        launcher.observe(keycode, true, false);
+        launcher.observe(sophia_protocol::DeviceId::from_raw(1), keycode, true, false);
     }
     shortcuts.cancel_all_chords();
     crate::live_session::locked::reset_desktop_keyboard_for_lock(
@@ -302,7 +338,13 @@ fn unlock_keeps_lock_time_keys_private_and_routes_plain_keys_normally() {
         0,
         "private CapsLock was not imported"
     );
-    assert_eq!(launcher.observe(16, true, true).0.as_deref(), Some("q"));
+    assert_eq!(
+        launcher
+            .observe(sophia_protocol::DeviceId::from_raw(1), 16, true, true)
+            .0
+            .as_deref(),
+        Some("q")
+    );
 
     let surface = SurfaceId::new(41, 1);
     let geometry = Rect {

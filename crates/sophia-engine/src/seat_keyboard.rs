@@ -6,7 +6,9 @@
 //! is the same change for everyone. Consumers read snapshots and never advance
 //! it. Compose is not here: it belongs to the destination of the text.
 //!
-//! No Session owner uses it yet.
+//! The launcher, the lock and the text trial are built on it. The lock keeps its
+//! own instance, so no key typed there reaches the desktop's. The X frontend
+//! still keeps its own mapper.
 use std::collections::{BTreeMap, BTreeSet};
 
 use sophia_protocol::DeviceId;
@@ -61,6 +63,10 @@ impl SeatKeyboard {
             state: xkb::State::new(&keymap),
             held: BTreeMap::new(),
         })
+    }
+
+    pub(crate) fn state(&self) -> &xkb::State {
+        &self.state
     }
 
     /// The keymap as XKB text, with every configured layout as a group.
@@ -136,6 +142,15 @@ impl SeatKeyboard {
         // A new state also drops XKB's own count of presses.
         self.state = xkb::State::new(&self.state.get_keymap());
         self.state.update_mask(0, 0, mods, 0, 0, layout);
+    }
+
+    /// Selects a layout group. It stays selected, as after a layout key.
+    pub fn select_group(&mut self, group: u32) {
+        let depressed = self.state.serialize_mods(xkb::STATE_MODS_DEPRESSED);
+        let latched = self.state.serialize_mods(xkb::STATE_MODS_LATCHED);
+        let locked = self.state.serialize_mods(xkb::STATE_MODS_LOCKED);
+        self.state
+            .update_mask(depressed, latched, locked, 0, 0, group);
     }
 
     fn advance(&mut self, keycode: u32, direction: xkb::KeyDirection) -> SeatKeyTransition {

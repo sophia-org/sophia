@@ -149,14 +149,25 @@ fn engine_text_is_focus_scoped_and_shift_aware() {
         std::ffi::OsStr::new("C.UTF-8"),
     )
     .unwrap();
-    assert_eq!(keyboard.observe(30, true, false), (None, false));
-    keyboard.observe(30, false, false);
-    keyboard.observe(42, true, true);
-    assert_eq!(keyboard.observe(30, true, true).0, Some("A".into()));
-    keyboard.observe(30, false, true);
-    keyboard.observe(42, false, true);
-    keyboard.observe(29, true, true);
-    assert_eq!(keyboard.observe(22, true, true), (None, true));
+    assert_eq!(
+        keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 30, true, false),
+        (None, false)
+    );
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 30, false, false);
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 42, true, true);
+    assert_eq!(
+        keyboard
+            .observe(sophia_protocol::DeviceId::from_raw(1), 30, true, true)
+            .0,
+        Some("A".into())
+    );
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 30, false, true);
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 42, false, true);
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 29, true, true);
+    assert_eq!(
+        keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 22, true, true),
+        (None, true)
+    );
 }
 
 #[test]
@@ -171,15 +182,37 @@ fn ownership_reset_clears_held_modifiers_and_accepts_fresh_presses() {
             std::ffi::OsStr::new("C.UTF-8"),
         )
         .unwrap();
-        keyboard.observe(modifier, true, false);
+        keyboard.observe(
+            sophia_protocol::DeviceId::from_raw(1),
+            modifier,
+            true,
+            false,
+        );
         keyboard.reset_pressed();
         assert!(!keyboard.command_modifier_active(), "modifier {modifier}");
-        assert_eq!(keyboard.observe(30, true, true).0.as_deref(), Some("a"));
-        keyboard.observe(30, false, true);
+        assert_eq!(
+            keyboard
+                .observe(sophia_protocol::DeviceId::from_raw(1), 30, true, true)
+                .0
+                .as_deref(),
+            Some("a")
+        );
+        keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 30, false, true);
         // A release that crosses the boundary must not poison a later press.
-        keyboard.observe(modifier, false, false);
-        keyboard.observe(42, true, true);
-        assert_eq!(keyboard.observe(30, true, true).0.as_deref(), Some("A"));
+        keyboard.observe(
+            sophia_protocol::DeviceId::from_raw(1),
+            modifier,
+            false,
+            false,
+        );
+        keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 42, true, true);
+        assert_eq!(
+            keyboard
+                .observe(sophia_protocol::DeviceId::from_raw(1), 30, true, true)
+                .0
+                .as_deref(),
+            Some("A")
+        );
     }
 }
 
@@ -194,16 +227,33 @@ fn ownership_reset_preserves_caps_lock_and_discards_dead_key_composition() {
         std::ffi::OsStr::new("C.UTF-8"),
     )
     .unwrap();
-    keyboard.observe(58, true, false);
-    keyboard.observe(58, false, false);
-    assert_eq!(keyboard.observe(40, true, true).0, None);
-    keyboard.observe(40, false, true);
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 58, true, false);
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 58, false, false);
+    assert_eq!(
+        keyboard
+            .observe(sophia_protocol::DeviceId::from_raw(1), 40, true, true)
+            .0,
+        None
+    );
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 40, false, true);
     keyboard.reset_pressed();
-    assert_eq!(keyboard.observe(30, true, true).0.as_deref(), Some("A"));
-    keyboard.observe(30, false, true);
-    keyboard.observe(58, true, false);
-    keyboard.observe(58, false, false);
-    assert_eq!(keyboard.observe(30, true, true).0.as_deref(), Some("a"));
+    assert_eq!(
+        keyboard
+            .observe(sophia_protocol::DeviceId::from_raw(1), 30, true, true)
+            .0
+            .as_deref(),
+        Some("A")
+    );
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 30, false, true);
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 58, true, false);
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 58, false, false);
+    assert_eq!(
+        keyboard
+            .observe(sophia_protocol::DeviceId::from_raw(1), 30, true, true)
+            .0
+            .as_deref(),
+        Some("a")
+    );
 }
 
 #[test]
@@ -218,10 +268,27 @@ fn ownership_reset_keeps_the_selected_layout() {
     )
     .unwrap();
     for (keycode, pressed) in [(56, true), (42, true), (42, false), (56, false)] {
-        keyboard.observe(keycode, pressed, false);
+        keyboard.observe(
+            sophia_protocol::DeviceId::from_raw(1),
+            keycode,
+            pressed,
+            false,
+        );
     }
-    assert_eq!(keyboard.observe(21, true, true).0.as_deref(), Some("z"));
-    keyboard.observe(21, false, true);
+    assert_eq!(
+        keyboard
+            .observe(sophia_protocol::DeviceId::from_raw(1), 21, true, true)
+            .0
+            .as_deref(),
+        Some("z")
+    );
+    keyboard.observe(sophia_protocol::DeviceId::from_raw(1), 21, false, true);
     keyboard.reset_pressed();
-    assert_eq!(keyboard.observe(21, true, true).0.as_deref(), Some("z"));
+    assert_eq!(
+        keyboard
+            .observe(sophia_protocol::DeviceId::from_raw(1), 21, true, true)
+            .0
+            .as_deref(),
+        Some("z")
+    );
 }

@@ -101,6 +101,7 @@ macro_rules! take_seat_for_lock {
                     // one supersedes.
                     let mut input = input;
                     input.set_chords(lock_chords.clone());
+                    input.select_group(launcher_keyboard.group());
                     session_lock_input = Some(input);
                     started = Some((epoch, revoked));
                 }

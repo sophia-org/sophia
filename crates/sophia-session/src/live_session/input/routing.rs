@@ -270,6 +270,9 @@ fn route_input_events_with_launcher(
                     now_msec,
                     &mut report.device_release_deliveries,
                 )?;
+                if let Some((_, keyboard)) = launcher.as_mut() {
+                    keyboard.remove_device(event.device);
+                }
                 let removal = release_departed_device(
                     event.device,
                     client_keys,

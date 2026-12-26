@@ -198,11 +198,21 @@ fn check_virtual_terminal_handoff(capture_active: bool) {
     // used by application and shortcut state must reach the launcher keyboard.
     assert!(!keyboard.command_modifier_active());
     for keycode in [29, 56] {
-        keyboard.observe(keycode, true, false);
-        keyboard.observe(keycode, false, false);
+        keyboard.observe(sophia_protocol::DeviceId::from_raw(1), keycode, true, false);
+        keyboard.observe(
+            sophia_protocol::DeviceId::from_raw(1),
+            keycode,
+            false,
+            false,
+        );
     }
     assert!(!keyboard.command_modifier_active());
-    assert_eq!(keyboard.observe(30, true, true).0, Some("a".to_owned()));
+    assert_eq!(
+        keyboard
+            .observe(sophia_protocol::DeviceId::from_raw(1), 30, true, true)
+            .0,
+        Some("a".to_owned())
+    );
 }
 
 #[test]
@@ -537,4 +547,44 @@ fn the_wheel_selects_in_a_native_launcher_wherever_the_pointer_is() {
     };
     assert!(native_launcher_pointer_commands(50.0, 10.0, true, &[down, axis(0, 120)]).is_empty());
     assert!(native_launcher_pointer_commands(50.0, 10.0, false, &[axis(0, 120)]).is_empty());
+}
+
+/// The device that would have released Shift is gone, so its share goes with
+/// it. The key of the other keyboard is then plain.
+#[test]
+fn a_departed_keyboard_leaves_no_modifier_in_the_launcher() {
+    let mut keyboard = LauncherKeyboard::new(
+        "evdev",
+        "pc105",
+        "us",
+        "",
+        "",
+        std::ffi::OsStr::new("C.UTF-8"),
+    )
+    .unwrap();
+    let event = |serial, device, kind| InputEventPacket {
+        serial,
+        seat: SeatId::from_raw(1),
+        device: DeviceId::from_raw(device),
+        time_msec: serial,
+        target_surface: None,
+        global_position: None,
+        local_position: None,
+        kind,
+    };
+    let shift = InputEventKind::Key {
+        keycode: 42,
+        pressed: true,
+    };
+    route_overlay_input(
+        vec![
+            event(1, 1, shift),
+            event(2, 1, InputEventKind::DeviceRemoved),
+        ],
+        &mut LauncherCapture::default(),
+        &mut keyboard,
+        &mut SessionPointerPlacement::default(),
+    );
+    let text = keyboard.observe(DeviceId::from_raw(2), 30, true, true).0;
+    assert_eq!(text.as_deref(), Some("a"));
 }

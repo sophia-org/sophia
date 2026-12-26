@@ -252,7 +252,7 @@ impl NativeTextSeat {
             return;
         }
         self.keys.record_routed(key, pressed);
-        let mapped = self.keyboard.map_text_key(keycode, pressed);
+        let mapped = self.keyboard.map_text_key(pair.0, keycode, pressed);
         let transition = if pressed {
             Transition::Press
         } else {
