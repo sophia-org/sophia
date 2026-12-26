@@ -664,6 +664,18 @@ client ends X for every other client.
 3. Fix the cause. No request a client can send may end the service;
    the client gets an X error or loses its own connection.
 
+### Refused fences
+
+`FenceFromFd` seals the client's file against shrinking and further
+seals, requires room for a fence, and maps it once. If a step fails, the
+client gets BadValue and the fence it just named is destroyed.
+
+A failure of that destroy, `destroy_dri3_fence`, ends the service. A
+client cannot cause one. The destroy runs only when the same request has
+just created the fence, in the client's own namespace, and both happen
+under one hold of the runtime lock. No other request can remove the
+fence in between, so a failure means the runtime's own records disagree.
+
 ## t427
 
 On 2026-12-26 a guest split-tree session on the pin candidate
