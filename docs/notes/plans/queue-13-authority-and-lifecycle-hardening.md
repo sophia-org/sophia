@@ -574,3 +574,19 @@ Reproduce it first. If it is the test, let it wait for the join to be
 published; change tests only. If the product can report a lost handle,
 that is a different fault and gets its own todo. Log of the failure:
 `~/.local/state/t331/t421/run-020dd3c35/x-authority.log`.
+
+## t423
+
+`clipboard_recipient_incr::incr_into_a_window_the_requester_does_not_own_is_refused`
+(`sophia-x-authority`, test `x11_wire`) failed once in a full check on
+bean-void on 2026-12-26: "no bytes for 8s with 0 of 32 read", at
+`tests/x11_wire/support_extensions.rs:667`. The tree was a Mini branch
+whose commits change nothing in that crate. The same test passed on that
+host in the four checks before it and in a second run of the same tree
+straight after.
+
+Nothing is known about the cause. A reply that never arrives can be a
+slow host, a test that reads before the reply is due, or a product path
+that sometimes sends nothing. Reproduce it under load first, then decide
+which. Logs: `~/.local/state/t331/mini-t378-20261225/gate16.log` (failed)
+and `gate16b.log` (passed).
