@@ -25,7 +25,7 @@ impl Writer {
     pub fn release(&mut self, _: usize) -> io::Result<()> {
         Ok(())
     }
-    pub fn queue(self, pixels: &[u8]) -> io::Result<()> {
+    pub fn queue(self, _: usize, pixels: &[u8]) -> io::Result<()> {
         publish_snapshot(self.0 + 1, pixels)
     }
 }

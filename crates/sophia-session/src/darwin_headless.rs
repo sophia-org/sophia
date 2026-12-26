@@ -25,6 +25,7 @@ mod controls;
 mod factotum;
 mod files;
 mod frames;
+mod stream;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const USER: &[u8] = b"diagnostic";
@@ -140,6 +141,7 @@ fn launch(mode: &str) -> io::Result<()> {
     let start = Instant::now();
     let raw = mode == "frames-bgra";
     let mode = if raw { "frames" } else { mode };
+    let plan = stream::Plan::parse(mode)?;
     let role = Server::new(
         AuthenticatedFiles::pending(files::Status::default()),
         limits(),
@@ -156,10 +158,12 @@ fn launch(mode: &str) -> io::Result<()> {
         role,
         launches,
         end: start + TIMEOUT,
-        frames: (mode == "frames").then(frames::Frames::default),
+        frames: (mode == "frames" || plan.is_some()).then(|| frames::Frames::new(plan)),
     };
     if session.frames.is_some() {
-        session.role.export_mut().files_mut().approved_frames = Some(0);
+        let status = session.role.export_mut().files_mut();
+        status.approved_frames = Some(0);
+        status.plan = plan;
     }
     loop {
         session.turn()?;
@@ -325,9 +329,19 @@ fn verify(
             let frames = session.frames.as_mut().ok_or(io::ErrorKind::InvalidData)?;
             frames.accept(child, export, id)?;
             session.role.flush()?;
+            if frames.stream.is_some() {
+                // Extend only on a completed authorized capture. The number of
+                // possible extensions is bounded by the fixed stream length.
+                session.end = Instant::now() + TIMEOUT;
+                frames.after_flush()?;
+            }
             continue;
         }
         if export.files().pending {
+            if let Some(metrics) = session.frames.as_mut().and_then(|f| f.stream.as_mut()) {
+                metrics.report = export.files().report;
+                require(metrics.report.is_some(), "missing final report")?;
+            }
             require(
                 export.admitted() && identity.is_some() && reset,
                 "missing renewed admission",
@@ -425,6 +439,14 @@ pub(super) fn run() -> io::Result<()> {
         [child, path, mode] if child == "--child" => child::run(path, mode),
         [] => launch("revoke"),
         [arg] if arg == "--frames" => launch("frames"),
+        [arg, seconds] if arg == "--stream" => launch(&format!(
+            "stream-{}",
+            seconds.parse::<usize>().map_err(error)?
+        )),
+        [arg, seconds, delay] if arg == "--stream" && delay == "--slow" => launch(&format!(
+            "stream-{}-slow",
+            seconds.parse::<usize>().map_err(error)?
+        )),
         [arg] if arg == "--frames-bgra" => launch("frames-bgra"),
         [arg] if arg == "--check" => controls::run(),
         [arg, n] if arg == "--iterations" => controls::repeat("revoke", n.parse().map_err(error)?),

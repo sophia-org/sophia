@@ -12,6 +12,15 @@ use sophia_renderer_live::{
 };
 use std::io::Write;
 
+fn left(sequence: i32) -> i32 {
+    match sequence {
+        1 => 42,
+        3 => 184,
+        2 | 4 => 110,
+        n => 54 + (n * 7) % 210,
+    }
+}
+
 fn render(sequence: i32) -> io::Result<Arc<Vec<u8>>> {
     let size = Size {
         width: 640,
@@ -28,12 +37,8 @@ fn render(sequence: i32) -> io::Result<Arc<Vec<u8>>> {
         opacity: 255,
     };
     // Unequal margins and a moving title bar expose stride and channel errors.
-    let left = match sequence {
-        1 => 42,
-        3 => 184,
-        2 | 4 => 110,
-        n => 54 + n * 7,
-    };
+    let left = left(sequence);
+    let stamp = sequence.to_le_bytes();
     let elements = [
         solid(0, 0, 640, 360, 22, 43, 59),
         solid(65, 47, 331, 252, 38, 95, 112),
@@ -43,30 +48,51 @@ fn render(sequence: i32) -> io::Result<Arc<Vec<u8>>> {
         solid(left + 20, 136, 278, 8, 211, 231, 233),
         solid(left + 20, 159, 213, 8, 154, 168, 208),
         solid(left + 20, 182, 247, 8, 154, 168, 208),
+        // A frame-specific BGRA probe in the moving workload. Preserve
+        // the two original still images used as the final reference.
+        if sequence > 20 {
+            solid(2, 2, 4, 4, stamp[2], stamp[1], stamp[0])
+        } else {
+            solid(2, 2, 4, 4, 22, 43, 59)
+        },
     ];
     let pixels = compose(size, &elements, None).map_err(error)?.frame.bytes;
     require(pixels.len() == FRAME_BYTES, "unexpected BGRA extent")?;
     Ok(pixels)
 }
 
-fn scene(phase: usize, step: usize) -> i32 {
-    if step + 1 == BATCH {
+fn scene(phase: usize, step: usize, count: usize) -> i32 {
+    if step + 1 == count {
         2 * phase as i32 + 1
     } else {
         5 + (phase * BATCH + step) as i32
     }
 }
 
-pub(super) fn publish(writer: &mut storage::Writer, phase: usize, step: usize) -> io::Result<()> {
-    writer.publish(step, &render(scene(phase, step))?)
+pub(super) fn publish(
+    writer: &mut storage::Writer,
+    phase: usize,
+    step: usize,
+    count: usize,
+) -> io::Result<()> {
+    let pixels = render(scene(phase, step, count))?;
+    writer.publish(step, &pixels)?;
+    if count > BATCH && step == 0 {
+        require(
+            matches!(writer.publish(step + 1, &pixels), Err(e) if e.kind() == io::ErrorKind::WouldBlock),
+            "second publication before acknowledgment",
+        )?;
+    }
+    Ok(())
 }
 
-pub(super) fn queue(writer: storage::Writer, phase: usize) -> io::Result<()> {
-    writer.queue(&render(2 * phase as i32 + 2)?)
+pub(super) fn queue(writer: storage::Writer, phase: usize, count: usize) -> io::Result<()> {
+    writer.queue(count, &render(2 * phase as i32 + 2)?)
 }
 
 #[derive(Default)]
 pub(super) struct Frames {
+    pub stream: Option<stream::Consumer>,
     reader: storage::Reader,
     images: Vec<storage::Frame>,
     accepted: usize,
@@ -75,7 +101,39 @@ pub(super) struct Frames {
 
 type Export = AuthenticatedFiles<files::Status>;
 
+fn probe(bytes: &[u8], sequence: i32) -> io::Result<()> {
+    let background = (359 * 640 + 639) * 4;
+    let title = (100 * 640 + left(sequence) as usize + 1) * 4;
+    let stamp = (2 * 640 + 2) * 4;
+    let [b, g, r, _] = sequence.to_le_bytes();
+    require(
+        bytes.len() == FRAME_BYTES
+            && bytes[background..] == [59, 43, 22, 255]
+            && bytes[title..title + 4] == [78, 173, 249, 255]
+            && bytes[stamp..stamp + 4] == [b, g, r, 255],
+        "stream pixel probe",
+    )
+}
+
 impl Frames {
+    pub fn new(plan: Option<stream::Plan>) -> Self {
+        Self {
+            stream: plan.map(stream::Consumer::new),
+            ..Self::default()
+        }
+    }
+
+    pub fn after_flush(&mut self) -> io::Result<()> {
+        if let Some(metrics) = &mut self.stream {
+            if self.accepted == BATCH + stream::WARM {
+                metrics.warm()?;
+            } else if self.accepted == BATCH + stream::WARM + metrics.plan.frames {
+                metrics.stop()?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn accept(
         &mut self,
         child: &ProcessSupervisor,
@@ -87,13 +145,19 @@ impl Frames {
             .accepted
             .checked_sub(phase * BATCH)
             .ok_or(io::ErrorKind::InvalidData)?;
+        let count = stream::count(export.files().plan, phase);
         require(
             phase < 2
-                && step < BATCH
+                && step < count
                 && export.files().reads == phase
                 && export.files().approved_frames == Some(self.accepted),
             "out-of-order frame",
         )?;
+        let measured = self
+            .stream
+            .as_mut()
+            .filter(|_| phase == 1 && step >= stream::WARM);
+        let started = measured.map(stream::Consumer::before);
         let admitted = export
             .check_side_channel(id, Instant::now())
             .map_err(error)?;
@@ -102,9 +166,11 @@ impl Frames {
             // Both adapters require the stale-offer refusal on reattach.
             self.discarded += 1;
         }
-        if step + 1 < BATCH {
+        if started.is_some() && step + 1 < count {
+            probe(pixels.bytes(), scene(phase, step, count))?;
+        } else if step + 1 < count {
             require(
-                pixels.bytes() == render(scene(phase, step))?.as_slice(),
+                pixels.bytes() == render(scene(phase, step, count))?.as_slice(),
                 "reused slot mismatch",
             )?;
         }
@@ -112,7 +178,10 @@ impl Frames {
             .check_side_channel(id, Instant::now())
             .map_err(error)?;
         require(current == admitted, "authority changed while reading")?;
-        if step + 1 == BATCH {
+        if let (Some(start), Some(metrics)) = (started, &mut self.stream) {
+            metrics.after(start);
+        }
+        if step + 1 == count {
             self.images.push(pixels);
         }
         self.accepted += 1;
@@ -144,7 +213,7 @@ impl Frames {
 
     pub fn finish(self, raw: bool) -> io::Result<()> {
         require(
-            self.accepted == BATCH * 2
+            self.accepted == BATCH + stream::count(self.stream.as_ref().map(|s| s.plan), 1)
                 && self.images.len() == 2
                 && self.discarded == 3
                 && self.images[0].bytes() != self.images[1].bytes(),
@@ -157,6 +226,9 @@ impl Frames {
                 image.bytes() == render(sequence)?.as_slice(),
                 "snapshot mismatch",
             )?;
+        }
+        if let Some(metrics) = self.stream {
+            return metrics.finish();
         }
         if raw {
             let mut out = io::stdout().lock();

@@ -26,6 +26,7 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
             "inherited descriptor set",
         )?;
     }
+    let plan = stream::Plan::parse(mode)?;
     let relay = inherited_launch_channel()?;
     let role = UnixStream::connect(path)?;
     if mode == "wrong-channel" {
@@ -67,17 +68,31 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
             matches!(pipe.wait(tag, end), Ok(Reply::Lopen { .. })),
             "open",
         )?;
-        let mut writer = (mode == "frames")
+        let mut writer = (mode == "frames" || plan.is_some())
             .then(|| storage::Writer::new(index))
             .transpose()?;
-        let count = if writer.is_some() { storage::BATCH } else { 1 };
+        let count = if writer.is_some() {
+            stream::count(plan, index)
+        } else {
+            1
+        };
+        let mut timer = None;
         for step in 0..count {
+            if let Some(plan) = plan
+                && index == 1
+                && step == stream::WARM
+            {
+                timer = Some(stream::Producer::start(plan)?);
+            }
+            let render = timer.as_mut().map(stream::Producer::pace).transpose()?;
             let offset = if let Some(writer) = &mut writer {
-                frames::publish(writer, index, step)?;
+                frames::publish(writer, index, step, count)?;
                 storage::offset(index, step)
             } else {
                 0
             };
+            let published = render.map(|_| Instant::now());
+            let end = Instant::now() + TIMEOUT;
             if index == 1 && step == 0 && writer.is_some() && offset != storage::offset(0, 0) {
                 // Repeat a genuine first-attachment offer. It must fail on
                 // the wire without consuming the newly registered ring.
@@ -95,10 +110,32 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
             if let Some(writer) = &mut writer {
                 writer.release(step)?;
             }
+            if let (Some(timer), Some(render), Some(published)) = (&mut timer, render, published) {
+                timer.released(render, published);
+            }
+        }
+        let end = Instant::now() + TIMEOUT;
+        if let (Some(timer), Some(plan)) = (timer, plan) {
+            let report = timer.finish(plan)?;
+            let (tag, results) = pipe.walk(auth.root, &[b"report"]).map_err(error)?;
+            require(
+                matches!(pipe.wait(tag, end), Ok(Reply::Walk(ref qids)) if qids.len() == 1),
+                "report walk",
+            )?;
+            let tag = pipe.lopen(results, 1).map_err(error)?;
+            require(
+                matches!(pipe.wait(tag, end), Ok(Reply::Lopen { .. })),
+                "report open",
+            )?;
+            let tag = pipe.write(results, 0, &report).map_err(error)?;
+            require(
+                matches!(pipe.wait(tag, end), Ok(Reply::Write(n)) if n as usize == report.len()),
+                "report write",
+            )?;
         }
         // Queue an extra offer before wire reset or launch withdrawal.
         if let Some(writer) = writer {
-            frames::queue(writer, index)?;
+            frames::queue(writer, index, count)?;
         }
         if index == 1 {
             let tag = pipe.read(fid, 0, 64).map_err(error)?;

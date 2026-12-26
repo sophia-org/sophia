@@ -58,7 +58,7 @@ impl ProcessSupervisor {
         if channel.issuer.is_some() || channel.generation != channel.reservation.generation() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let frames = (mode == "frames")
+        let frames = (mode == "frames" || mode.starts_with("stream-"))
             .then(sophia_linux_peer::FrameInbox::new)
             .transpose()?;
         let mut process =

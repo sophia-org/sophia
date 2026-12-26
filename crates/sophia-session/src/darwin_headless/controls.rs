@@ -129,7 +129,7 @@ pub(super) fn wrong_channel(
     Ok(())
 }
 
-fn cpu() -> i64 {
+pub(super) fn cpu() -> i64 {
     let ts = rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
     ts.tv_sec * 1_000_000 + ts.tv_nsec / 1000
 }

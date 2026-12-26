@@ -67,7 +67,10 @@ impl Writer {
     }
 
     pub fn publish(&mut self, step: usize, pixels: &[u8]) -> io::Result<()> {
-        if self.pending.is_some() || pixels.len() != FRAME_BYTES {
+        if self.pending.is_some() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        if pixels.len() != FRAME_BYTES {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut fill = self.ring.acquire(FRAME_BYTES).map_err(err)?;
@@ -88,8 +91,8 @@ impl Writer {
         self.ring.release(id).map_err(err)
     }
 
-    pub fn queue(mut self, pixels: &[u8]) -> io::Result<()> {
-        self.publish(BATCH, pixels)?;
+    pub fn queue(mut self, step: usize, pixels: &[u8]) -> io::Result<()> {
+        self.publish(step, pixels)?;
         // No release after withdrawal. Queue a marker bearing this same
         // right for the negative control. Neither side reuses the ring.
         send(&self.registration, 2 * self.phase as i32 + 2)

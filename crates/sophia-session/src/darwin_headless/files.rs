@@ -1,4 +1,6 @@
-//! One read-only node, available only through the authenticated root.
+//! Authenticated private status. Only the stream fixture enables a
+//! one-shot fixed-size producer report after its last acknowledgment.
+use super::stream;
 use crate::storage;
 use sophia_9p::{
     Access, AttachContext, Attachment, ConnectionId, Entry, Epoch, Errno, Export, NodeKind,
@@ -13,6 +15,8 @@ pub(super) struct Status {
     next_qid: u64,
     pub reads: usize,
     pub pending: bool,
+    pub plan: Option<stream::Plan>,
+    pub report: Option<stream::Report>,
     pub frame_wait: bool,
     pub approved_frames: Option<usize>,
     acknowledged: usize,
@@ -25,6 +29,7 @@ pub(super) struct Status {
 pub(super) enum Node {
     Root,
     Status,
+    Report,
 }
 
 pub(super) struct Root;
@@ -65,6 +70,9 @@ impl Export for Status {
     fn lookup(&mut self, node: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
         match (node, name) {
             (Node::Root, WalkName::Child(b"status")) => Ok(Node::Status),
+            (Node::Root, WalkName::Child(b"report")) if self.plan.is_some() && self.reads == 2 => {
+                Ok(Node::Report)
+            }
             _ => Err(Errno::ENOENT),
         }
     }
@@ -77,6 +85,13 @@ impl Export for Status {
                 permissions: 0o500,
                 size: 0,
             },
+            Node::Report => Entry {
+                kind: NodeKind::File,
+                qid_path: 3,
+                qid_version: 0,
+                permissions: 0o200,
+                size: stream::REPORT_BYTES as u64,
+            },
             Node::Status => Entry {
                 kind: NodeKind::File,
                 qid_path: 2,
@@ -87,6 +102,14 @@ impl Export for Status {
         }
     }
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<(), Errno> {
+        if *node == Node::Report
+            && flags.0 == 1
+            && self.plan.is_some()
+            && self.reads == 2
+            && self.report.is_none()
+        {
+            return Ok(());
+        }
         if *node != Node::Status || flags.0 != 0 {
             return Err(Errno::EACCES);
         }
@@ -116,7 +139,8 @@ impl Export for Status {
                 .acknowledged
                 .checked_sub(self.reads * storage::BATCH)
                 .ok_or(Errno::EIO)?;
-            if step >= storage::BATCH {
+            let batch = stream::count(self.plan, self.reads);
+            if step >= batch {
                 return Err(Errno::EIO);
             }
             if offset != storage::offset(self.reads, step) || (count as usize) < CONTENT.len() {
@@ -130,7 +154,7 @@ impl Export for Status {
                 return Err(Errno::EIO);
             }
             self.acknowledged += 1;
-            if step + 1 != storage::BATCH {
+            if step + 1 != batch {
                 return Ok(ReadOutcome::Ready(CONTENT.to_vec()));
             }
             CONTENT
@@ -145,8 +169,13 @@ impl Export for Status {
             data[..data.len().min(count as usize)].to_vec(),
         ))
     }
-    fn write(&mut self, _: &Node, _: &mut (), _: u64, _: &[u8]) -> Result<u32, Errno> {
-        Err(Errno::EACCES)
+    fn write(&mut self, node: &Node, _: &mut (), offset: u64, data: &[u8]) -> Result<u32, Errno> {
+        let plan = self.plan.ok_or(Errno::EACCES)?;
+        if *node != Node::Report || offset != 0 || self.reads != 2 || self.report.is_some() {
+            return Err(Errno::EACCES);
+        }
+        self.report = Some(stream::Report::decode(plan, data).ok_or(Errno::EINVAL)?);
+        Ok(data.len() as u32)
     }
     fn release(&mut self, _: Node, _: Option<()>) {}
 }
