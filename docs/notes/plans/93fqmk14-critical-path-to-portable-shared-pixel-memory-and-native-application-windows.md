@@ -286,9 +286,11 @@ answers wire number 11 (`EAGAIN`) for an image discovery file
 set again with a delay of 4 to 256 ms; its `docs/parity/api.md` says so.
 The Rust shell and lock clients treat it as a failed discovery, which
 ends images for that connection. I read the Rust lock path
-(`sophia-lock-client/src/image.rs`, `read_complete`: only a missing
-first file is told apart, all else is a failure); the Rust shell path is
-Codex's report. Both behaviours have tests or documents. The t256
+(`sophia-lock-client/src/image.rs`, `read_complete`) and the Rust shell
+path (`sophia-shell-client/src/files/image_adapter.rs`,
+`fail_image_fetch`): only a missing first file is told apart, all else
+is a failure. The shell's comment says it mirrors the C adapter, retry
+included, so one of the two is out of date. Both behaviours have tests or documents. The t256
 candidates keep the split.
 
 To decide: whether Sophia may answer `EAGAIN` there at all. If it may,

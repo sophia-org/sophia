@@ -1411,3 +1411,42 @@ The cause is not known. `Issuer::issue` in
 from many places without saying which, so first make the refusal name
 its reason, then repeat the test. If a real client can meet this, it is
 a fault in Session and not in the test.
+
+## t454
+
+Seen on the wire on 2026-12-26: `ShapeRectangles` sends `ShapeNotify` to
+the client that set the shape, although it never selected the event
+(`dispatch/extensions/shape.rs`, `change_output`). Only clients that
+selected it with `ShapeSelectInput` should get it.
+
+## t455
+
+Found on 2026-12-26 while fixing t437, and older than it: the same test
+gives the same pixel counts on `d4dad2fee` and on `908dfedf0`. A Present
+into a child window ignores the child's size, its ancestors, the windows
+above it and whether it is mapped. The test is
+`~/.local/state/t331/t455/present_child_clip.rs`; put it in
+`crates/sophia-x-authority/tests/`. One control passes, five cases fail:
+
+| Case | Pixels changed that should not be |
+| --- | --- |
+| Pixmap larger than its child | 1,300 |
+| Negative offset | 1,144 |
+| Child larger than its parent | 1,606 |
+| A sibling above the child | 900 |
+| Child not mapped | 1,800 |
+
+Cause: the Present copy passes `XPresentStacking::default()`
+(`runtime/present_copy.rs`), where ordinary draws pass
+`present_stacking(...)`, which holds the clip and the windows above.
+
+By reading only: the copy is cut to the toplevel's image and the window
+must be in the caller's namespace, so one toplevel cannot paint over
+another. It matters where one client embeds another. Also by reading
+only: the DMA-BUF path publishes the child's buffer as the toplevel's
+content with the child's extent, which needs its own test.
+
+Fix: cut the areas to the child's visible region before the copy,
+nothing if it is not mapped, and make that region one of the values
+rechecked after a copy outside the lock. It lands before part three of
+t437, which changes the same code.
