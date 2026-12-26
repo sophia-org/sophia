@@ -44,6 +44,14 @@ on a host that has proved nothing.
 
 ### t443
 
+On 2026-12-26 niltempus decided the fifteen items of the draft contract;
+they are in the [shared memory decision](../decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md).
+What follows is the reasoning that was put to them. What remains of this
+task: turn the draft at `~/.local/state/t331/t379/contract-draft.md` into
+the normative document with those answers, resolve the contradictions its
+drafter listed, set the memory totals from real windows, design Engine's
+lifetime rule, and have both SDK owners review it.
+
 Stage 1. Decide what is still open in the contract, then write it down as
 one normative document that replaces the allocation rules in
 [the pixel ring contract](../../sophia-owned-ring.md). Decisions, in the

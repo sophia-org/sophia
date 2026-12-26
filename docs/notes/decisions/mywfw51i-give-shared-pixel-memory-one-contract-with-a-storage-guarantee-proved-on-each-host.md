@@ -2,7 +2,7 @@
 id: mywfw51i
 date: 2026-12-26
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, architecture, 9p, portability]
 ---
 # Give shared pixel memory one contract with a storage guarantee proved on each host
@@ -153,28 +153,89 @@ carry no guarantee, allocation direction or proof, and no role client
 admits on them. The contract has to say how a proved guarantee is
 reported.
 
-### Proposed, not yet decided
+### Decided in the walk-through of 2026-12-26
 
-- **Session creates the memory.** It makes a fresh object for each
-  grant and hands the writable handle to the client. On Darwin this
-  gives known backing by construction, and the mapped copy cost
-  measured in the trusted fixture was similar whichever side created
-  the memory. It gives Session known provenance on every host. Today the
-  client allocates, after `RingAdmitted`, so this changes the ring
-  contract and both SDKs. Storage is never lent again after a client
-  leaves.
-- **A host states which guarantees it holds from a short fixed list**,
-  and shared code picks the copy path from them: the source cannot
-  shrink; a read cannot fault; the reader's handle cannot write. A new
-  host fills in the list and passes the tests. It adds no branch
-  elsewhere.
-- **Proof is a test that runs on the host**, with a control that must
-  fail. A written claim or a successful build is not proof. Without a
-  pass the ring is off on that host.
-- **One implementation serves both ends.** Sophia's receiver and the
-  SDK's producer use the same crate for layout, records and the copy.
-- **The layout must not assume the slowest path.** Slot layout and
-  publication stay fit for a mapped copy.
+niltempus decided each of these on 2026-12-26, one at a time, against
+the draft contract at `~/.local/state/t331/t379/contract-draft.md`. The
+record of the answers is `~/.local/state/t331/t379/decisions-walkthrough.txt`.
+
+1. **Session creates the memory.** A fresh object for each grant and
+   configuration, one writable handle to the authenticated client.
+   Memory is never lent to another client and never reused after
+   revocation.
+2. **Whole images, by opt-in.** A grant may state a slot of up to
+   33,177,600 bytes, one 3840 x 2160 frame. No bands in version 1. The
+   shell's 4 MiB limit is unchanged. The totals for one application and
+   for all are not decided.
+3. **Three slots asked for by default; Session may grant two.** A client
+   must work with two.
+4. **Four required guarantees**: the source cannot shrink; the client
+   cannot remove or replace backing pages; nothing the client does
+   turns Session's read into a signal or error; nothing the client does
+   makes Session's read wait on it. A fifth, that Session's view cannot
+   be made writable, is optional. A guarantee is established by a
+   recorded pass of its named test, with a control that must fail, for
+   the host and kernel line, and by a self-check at Session start that
+   withdraws the ring if a refusal is allowed.
+5. **An old source stays charged** until the application's lifetime
+   domain is verifiably gone. A process exit alone is not proof, since
+   another process may hold the handle. A live connection may be given
+   its own returned memory again under a new ring identity, with seals
+   and backing checked again. The Mini's Codex had not reviewed that
+   reuse when it was decided.
+6. **A slot is released at acceptance**, after the copy. The outcome
+   that precedes release is superseded, refused or accepted. A separate
+   presented record follows for an accepted frame.
+7. **The client stores an odd generation before it writes a slot.**
+   Session keeps the last valid image if either reading is odd or the
+   two differ. This corrects statement 4 above: without it the check
+   does not catch an honest client mid-write, because the Rust SDK
+   wrote the word only at publication.
+8. Ring records live in a file for each window,
+   `windows/<name>/pixel-ring-v1`. The frame record names the ring, the
+   slot and the slot generation.
+9. The application's image channel is admitted as a new role on the
+   existing checked path, joined to the verified connection and the
+   pinned peer process, with its own grant and limits. A handle on the
+   socket inherited at launch is not a credential.
+10. An opaque format is in version 1. Session writes the alpha byte
+    into its private copy.
+11. One ring for a window, replaced only when the image no longer fits,
+    with a second only during the change.
+12. The carrier for the handle on a host without `SOCK_SEQPACKET` is
+    left to t378, and decided before such a host is admitted.
+13. The shell moves to memory Session creates after the application
+    role has passed.
+14. Engine receives a reference to Session's private image, with its
+    identity, damage and release. The lifetime rule across the
+    authority boundary is still to be designed.
+15. The sealed buffer is dropped from the scored comparison. The pixel
+    ring is compared with niri only.
+
+### What the guarantees found on 2026-12-26
+
+On Linux 6.18 the grow and shrink seals do not stop a producer from
+punching holes in the source. In one run a peer punching holes in a
+loop held a mapped pass over 8 MiB to 100 ms on average and 497 ms at
+worst, against 7 microseconds idle. The future-write seal refuses the
+punch while a writable mapping made before it keeps working. A client
+can punch before it reports that it has mapped; the seals then all
+read as set while the object has no backing. So Session, after adding
+the last seal, allocates the whole object before it maps or reads, and
+a failure at any step is a refusal. After that the producer's punch and
+its `MADV_REMOVE` are refused and it still writes
+(`~/.local/state/sophia-mini-crunch/shared-memory-contract/linux-refill-after-seal.c`).
+
+On macOS 27.2 and PureDarwin 25.5 the Mini's Codex found that a
+producer can mark the pages of memory Session created as free. On a
+PureDarwin debug kernel, with a forced page-out, the reader then saw
+every byte as zero and took 64 minor faults; no fatal fault was seen.
+A release macOS kernel refuses the forced page-out but still clears the
+dirty flags. Both Darwin hosts fail the second guarantee and offer no
+ring until a mechanism is found.
+
+No host has all four guarantees proved. Linux has the first two, the
+second in one process only.
 
 ## Alternatives
 
@@ -205,9 +266,11 @@ copies privately.
 
 ## Acceptance and connections
 
-Proposed on 2026-12-26. The approach and the four statements are
-niltempus's decisions of that day, as is the rule for a host that has
-proved nothing; the items under "Proposed" await theirs. The Mini's
+Accepted on 2026-12-26 by niltempus's decisions of that day: the
+approach, the four statements, the rule for a host that has proved
+nothing, and the fifteen items of the walk-through. Still open under
+t443: the memory totals, Engine's lifetime rule and the carrier of
+item 12. The Mini's
 Codex reviewed the Darwin statements and the unproved-host rule. Supporting evidence is under `~/.local/state/t331/t379/` and
 `~/.local/state/sophia-mini-crunch/`. Related:
 [side channels on each host](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md),
