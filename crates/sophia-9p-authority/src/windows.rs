@@ -4,8 +4,15 @@
 //! proved pixel path. Tests open windows through a producer that is compiled
 //! for them alone.
 //!
-//! Contract: `docs/native-application-files.md`. The owner sets the time, ends
-//! windows and wakes its server after any call that may answer a waiting read.
+//! Contract: `docs/native-application-files.md`. What the owner must do:
+//!
+//! - Wait outside the server, then set the time, then serve without waiting. A
+//!   `turn` that waits would date what it sends before the wait.
+//! - Set the time before `end_window` too.
+//! - Wake the server, or retry its waiting reads, after `configure`,
+//!   `request_close`, `end_window` and `revoke`.
+//! - Look at `overdue` before serving newly arrived Acks, on a quiet connection
+//!   too. A late Ack clears it, so a look only after serving can miss it.
 use std::collections::{BTreeMap, VecDeque};
 
 use sophia_9p::{
@@ -148,7 +155,7 @@ impl WindowExport {
         Self::default()
     }
 
-    /// The monotonic time in microseconds. Set it before every server turn.
+    /// The monotonic time in microseconds, read after the owner's wait.
     pub fn set_time(&mut self, now: u64) {
         self.now = self.now.max(now);
     }
@@ -246,8 +253,8 @@ impl WindowExport {
             .is_some_and(|client| client.end(name, cause, now))
     }
 
-    /// Whether a transition that was sent is past its deadline. A late Ack is
-    /// still accepted and clears it.
+    /// Whether the transition that is sent now is past its deadline. A late Ack
+    /// of it is still accepted and clears this.
     pub fn overdue(&self, connection: ConnectionId, name: WindowName) -> bool {
         self.clients
             .get(&connection)
