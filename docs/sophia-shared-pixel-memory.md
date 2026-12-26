@@ -777,6 +777,7 @@ What step 5 answers when a ring is in the wrong state:
 | --- | --- | --- |
 | RingMapped | Granted, and Session has not sent its RingSource yet | `EAGAIN` |
 | RingMapped | Granted or ready, and no longer waiting for one. A reused ring never waits for one | `EALREADY` |
+| RingMapped | Its RingReturn is still settling, or its memory sits returned or is claimed | `EALREADY` |
 | RingReturn | Granted and not ready | `EAGAIN` |
 | RingReturn | An earlier RingReturn is still settling | `EAGAIN` |
 | RingReturn | Its memory sits returned, or a request has claimed it and the new ring is not ready yet. Also through a new open of the file | `EALREADY` |
@@ -864,7 +865,9 @@ offers it today.
 
 **The file exists only where the host has a proved pixel path** and the
 connection was admitted with an image grant. Otherwise the first lookup of the
-name answers `ENOENT`, and the application has no image path.
+name answers `ENOENT`, and the application has no image path. Its Create is then
+refused: with cause 4 where the host has no pixel path, and otherwise with
+cause 3, not permitted, because the connection has no image grant.
 
 Every record is 160 bytes with the 16-byte `SAW1` header. Flags, unused bytes
 and the tail are zero.
@@ -897,9 +900,10 @@ what the client says it read.
   answers `EINVAL` and uses up nothing.
 - The first record of every open is Channel. It is a snapshot that Session can
   make again at any time, the same each time but for its serial.
-- After Channel comes the state of the channel **now**. Before Hello is
-  accepted the read waits. While the channel is open it is Ready, once in each
-  open. Once the channel has ended it is Closed, and never Ready, also when
+- After Channel comes the state of the channel **now**. The read waits until
+  Hello is accepted or the channel has ended, whichever is first. An image grant
+  that ends before Hello gives Closed reason 4. While the channel is open it is
+  Ready, once in each open. Once the channel has ended it is Closed, and never Ready, also when
   Ready was not read before.
 - After Closed, every further read of that open returns no bytes. A new open
   gives Channel and Closed again.
@@ -911,6 +915,9 @@ what the client says it read.
 **Opening, closing and flushing change nothing else.** They start and extend no
 time limit, give no new channel generation and need no second Hello. An
 application may close the file after Ready and go on using its rings.
+
+**The file costs no work for each frame.** Nothing in it is read, written or
+checked when a frame is drawn, offered, copied or shown.
 
 **Hello and its time limit.** The endpoint is one name, resolved only in the
 directory of the 9P socket, as for the shell. Session first checks that whoever
@@ -1079,7 +1086,7 @@ the answer, and then nothing is admitted, spent or changed.
 | 3 | Not an exact repeat, that is, the same bytes as the last Offer admitted through this same open of the file | Success. Nothing is done again |
 | 4 | The frame number is above every one admitted for this window | `EALREADY` |
 | 5 | The ring is ready | `EAGAIN` |
-| 6 | The ring still takes offers: it was not returned or discarded, and no newer ring of the window has become ready, whatever happened to that one later | `ESTALE` |
+| 6 | The ring still takes offers: it was not returned, discarded or revoked, and no newer ring of the window has become ready, whatever happened to that one later | `ESTALE` |
 | 7 | The slot is below the granted count | `EINVAL` |
 | 8 | The generation is above the last one offered in the slot | `EALREADY` |
 | 9 | The serial is not above the highest one that Session has sent in the window's `events` | `EINVAL` |
@@ -1116,10 +1123,10 @@ A new Offer may answer only a live Configure. A window has at most three:
 | Newest | The last one sent, if that is another one | A newer one is sent, or it moves to one of the places above |
 
 Session keeps the serial and the size of each, and the highest serial that it
-has sent in the window's `events`. It keeps no history. That one number tells a
-serial that was never sent, `EINVAL`, from any other that is not live, `ESTALE`.
-Every kind of event shares these serials, so one that belonged to a Focus or an
-Input answers `ESTALE` too.
+has sent in the window's `events`. It keeps no history. Zero, or a serial above
+that highest one, answers `EINVAL`. Every other serial that is not live answers
+`ESTALE`: a retired one, one that belonged to a Focus or an Input, because every
+kind of event shares these serials, and one that Session skipped and never sent.
 
 - **A Configure is sent when Session sends the reply to the read that returns
   it**, and not before. It counts once, also when it is read again before its
@@ -1128,8 +1135,9 @@ Input answers `ESTALE` too.
 - **When a Configure is sent and the oldest unanswered place is taken**, it
   takes the newest place. The one that was there is **retired**.
 - **When a frame is accepted for a Configure newer than the last answered one**,
-  that Configure becomes the last answered. The older ones retire. The newest,
-  if it is newer still, becomes the oldest unanswered before any other is sent.
+  that Configure becomes the last answered, and the older ones retire. **If the
+  oldest place is then empty**, the newest, if it is newer still, takes it
+  before any other is sent. If it is not empty, nothing moves.
 - **A retired Configure does not come back**, except through an offer that was
   admitted before.
 
@@ -1149,7 +1157,8 @@ The [rule for an outdated first answer](#the-first-answer-to-a-configure) uses
 the same moment. It looks at the frames accepted, not at the three places.
 
 **What the client can rely on.** The size it last answered stays good, so a
-client whose RingRequest was refused can go on drawing at it. The oldest
+client whose RingRequest was refused can go on drawing at it. If no ring of the
+window takes offers any more, it first needs one for that size. The oldest
 unanswered one also stays good until it is answered or passed over, however
 often the size changes. The newest does not: a client that always draws for the
 newest can meet `ESTALE` each time. No record names the oldest. The client finds
@@ -1157,6 +1166,13 @@ it by taking the Configures that it read after the last one accepted, oldest
 first, and going on to the next at `ESTALE`. It may also skip to the newest, for
 example when a ring for the oldest was refused, and is accepted if no newer one
 was sent before its Offer.
+
+**What the client needs to remember.** Two things: the few Configures that it
+may still draw for, and the serial and size of each frame in flight, by frame
+number. An accepted Outcome names the frame, and so the Configure that was
+answered. The client then drops every older one, and it drops one that answered
+`ESTALE`. It must not keep a list that grows with every size it reads. If its
+short list has lost the oldest, it may meet `ESTALE` until the sizes stop.
 
 **This promises a serial that stays and not that a client gets on.** If the
 oldest needs a ring that the client cannot get, and sizes that it could draw go
@@ -1260,9 +1276,9 @@ Session:
 - stops every running copy at its next check, and starts none.
 
 It offers no ring until it has restarted and its self-check has passed. Until
-then a RingRequest gets RingRefused reason 4, and a Create gets Refused cause 4,
-as on a host without the guarantees. Accepted images are private to Session and
-stay.
+then a RingRequest in a file that is still open gets RingRefused reason 4. A
+Create gets Refused cause 4, as on a host without the guarantees. Accepted
+images are private to Session and stay.
 
 ### Damage
 
@@ -1299,8 +1315,12 @@ These rules apply to applications. The newest frame wins.
 - Only an **unread** offer may be superseded: no worker has started on it.
 - The newer offer must be for the same live window, grant, ring, size and
   configuration. An offer for one Configure never supersedes an offer for
-  another. What can happen to an accepted first answer is under
-  [its own heading](#the-first-answer-to-a-configure).
+  another.
+- **The first offer that answers a Configure is never skipped while it is
+  unread**, also not by a newer one for the same Configure. "First" means the
+  earliest admitted, while no frame for that Configure has been accepted. If it
+  is refused, the next one takes its place. Only once it is accepted can it be
+  dropped, by [one exception](#the-first-answer-to-a-configure).
 - **Supersession takes effect when the newer offer is admitted.** If its write
   is refused with an errno, the older one stands. Once it is admitted, the
   older one is released, and nothing brings it back. If the newer copy then
@@ -1433,8 +1453,10 @@ answer is outdated.** Session then asks Engine to give it back, once.
 **This does not end a wait inside one ring.** If the newer Configure's offer
 waits for a private image in the ring that holds the first answer, that offer
 is not accepted, so nothing is outdated. It waits until Engine uses an image,
-as long as the window is not drawn. The client may use another ring, if the
-window's bounds have room for it.
+as long as the window is not drawn. It also holds back every later offer of the
+window, in any ring, because copies run [in the order of
+admission](#session-on-the-copy-worker). A client that wants to use another ring
+instead does so before it writes that offer, if the window's bounds have room.
 
 ### Cancellation
 
@@ -1468,7 +1490,7 @@ client learns it from one of these, and from nothing else:
 | Sign | Covers |
 | --- | --- |
 | RingClosed with any reason except 1 | Every unreleased slot of that ring |
-| Retired for the window, or a **read** of one of its files that answers `ESTALE` | Every ring of the window whose return was not complete |
+| Retired for the window, End on its `events`, or a **read** of one of its files that answers `ESTALE` | Every ring of the window whose return was not complete |
 | The end of the connection | Everything on it |
 
 `ESTALE` in answer to a record is not such a sign. It says only that this
@@ -1944,6 +1966,9 @@ milliseconds at 4K, which is why the image comes from reserved storage.
 5. A window that changes size again before it has drawn at the last one may meet
    its [bound on private images](#private-images-are-counted-by-themselves). The
    client then ends the ring that no longer fits before it asks for the next.
+   From then on no ring of the window takes offers, because the older one
+   stopped when that ring became ready. If the request is refused, the client
+   first needs a ring for the size it last answered, to go on drawing at it.
    If it did draw at the last size and the window is hidden, that picture makes
    room once a [newer one is accepted](#the-first-answer-to-a-configure).
 
@@ -2260,7 +2285,9 @@ These run in the same way, each with its control.
 | An application's Offer that fails exactly one check of [its table](#the-offer-of-an-application), for each check | The answer in the table. Nothing is spent: the corrected Offer with the same number is admitted | Each check left out in turn |
 | An Offer that fails two checks, for each neighbouring pair of the table that one record can fail | The answer of the earlier one | The two checks exchanged |
 | The last Offer sent again: while it is copied, after its Outcome, after the ring was replaced, and after RingClosed | Success three times without effect, then `ESTALE` | The frame number checked before the repeat |
-| RingMapped sent again exactly, sent again after another record, and sent for a reused ring | Success, `EALREADY`, `EALREADY`. Secure runs once | Secure started by each RingMapped |
+| Three offers for a new Configure, the first of them unread; the same with the first refused | The third supersedes the second, never the first. The first is copied, then the third | The first superseded like any other |
+| A ring is ready and replaced, the new one is ended for a third size, and that request is refused. The client offers at its last size, then asks for a ring of that size | `ESTALE`, and once the ring is ready the frame is accepted | The older ring takes offers again |
+| RingMapped sent again exactly, sent again after another record, and sent for a reused ring; not a repeat, for a ring whose return settles, whose memory sits returned, and whose memory is claimed | Success, then `EALREADY` each time. Secure runs once | Secure started by each RingMapped |
 | RingReturn for a ring not ready; again through a new open while the first settles; and once more when it is complete | `EAGAIN`, `EAGAIN`, `EALREADY`. One RingClosed | The return started again |
 | RingRequest that names a ring still ready | `EAGAIN`. The ready ring goes on | The ready ring claimed |
 | A second RingRequest while one is in progress; a third ring while records of the oldest are unread | `EAGAIN` both times. No number is spent | A queue of requests |
@@ -2271,10 +2298,11 @@ These run in the same way, each with its control.
 | A silent client that reads no event, and a thousand sizes; the same with a client that reads each Configure and never draws | Session's memory for the window is the same after ten and after a thousand. The first gets only the last size. For the second three Configures are live at most | A list of all Configures sent |
 | A slow client that draws for its oldest live Configure while a new size is sent during each drawing | Frame after frame is accepted, and each answers a newer Configure than the one before | Only the last one sent stays live: no frame for a new size is ever accepted |
 | A last answered, B oldest, C newest. An offer for C is admitted and D is sent. Then the offer is accepted; the same with its copy refused; each with an offer for B behind it, and with the offer for C sent again | Accepted: a new Offer for B is `ESTALE`, B's waiting offer is refused cause 4, D is the oldest. Refused: B's offer is accepted, and a new Offer for C is `ESTALE`. The repeat succeeds in both while its ring lives and no later Offer was admitted | The three places looked at again when the copy ends |
+| A last answered, B oldest, C newest. Offers for B and for C are admitted. D is sent, the offer for B is accepted, E is sent, and the offer for C is accepted | C is last answered, D is still the oldest and E the newest. An Offer for D is admitted | The newest always promoted |
 | B is answered while D is newest, and E and F are sent at once | D stays until it is answered. E retires, and never comes back | E or F put in the oldest place |
 | B needs a ring that is refused. The client asks for one that fits the newest, C, and no other size is sent | C is accepted, and B retires | Only the oldest can be answered |
 | The same, but D, E and F are sent, each just before the client's Offer | `ESTALE` each time, and frames at A are accepted throughout. When the sizes stop, F is accepted | A retired |
-| Offers with the serial of an Input, of a retired Configure, and of the last event sent plus one; one with the serial that a Configure would have had, whose read was flushed before its reply | `ESTALE`, `ESTALE`, `EINVAL`, `EINVAL` | A Configure counted as sent when it is made |
+| Offers with the serial of an Input, of a retired Configure, of a value below the highest that was skipped, zero, and of the last event sent plus one; one with the serial that a Configure would have had, whose read was flushed before its reply, with nothing sent since | `ESTALE` three times, then `EINVAL` three times | A Configure counted as sent when it is made |
 | A Configure is read twice before its Ack | It takes one place, and retires nothing the second time | Each reply counted |
 | An Offer for a Configure whose Ack was not written yet | Admitted | A Configure counted as sent at its Ack |
 | A newer ring becomes ready and is discarded, then an Offer names the older one | `ESTALE` | Only the rings that are ready now compared |
@@ -2287,6 +2315,7 @@ These run in the same way, each with its control.
 | Fractional scales, with halves in both directions and a side that would round to zero | The size of [the formula](#size-in-pixels), in Session and in both SDKs | Rounding down |
 | The largest logical side at the largest scale; sides whose byte count wraps 64 bits; a policy size above the grant | The 64-bit result, not cut off, and `EINVAL` for an Offer. Session sends no such Configure | The product in 32 bits; the result cut to 32 bits |
 | Two windows of two clients, a request in progress, a waiting one and returned memory. One copy reports a host error | Both rings get RingClosed reason 3, both requests RingRefused reason 4, and the memory is revoked. No load follows from any source after its copy's next check. The next request is refused with reason 4 | Only the failing ring closed |
+| A copy is running and is held. The image grant ends; the same with a broken guarantee. The client then offers in a free slot, before RingClosed is queued | `ESTALE`. Nothing is admitted | Only returned, discarded and replaced rings refused |
 | The grant ends while a discarded ring settles; the same with a broken guarantee | One RingClosed reason 4. The offers are Refused 4 or 5 and invalidated, with no Released | The later event changes the reason |
 | 32 returned sources and one more return, which completes; the same, but one of the 32 becomes ready first | RingClosed reason 5 and revoked; RingClosed reason 1 and returned | The count taken when RingReturn is accepted |
 | The shell's image grant ends with one offer unread and one being copied | ResourceStatus 4 for each, then RingClosed reason 2. No SlotReleased | A SlotReleased for each |
@@ -2315,10 +2344,11 @@ These run in the same way, each with its control.
 | Another process connects first and sends a right Hello | Dropped. The client's own channel still opens | The generation used up by a stranger |
 | Hello with role 1, with another epoch, with another generation | Closed reason 2 | Each check left out in turn |
 | A Hello with role 3 to the shell's and to the lock's endpoint | Refused as today | Role 3 added to a shared list |
-| The image grant is revoked while 9P lives, with both event places in use | Closed reason 4 can be read | The place given back with the grant |
+| The image grant is revoked while 9P lives: before Hello, with a read waiting; and after Ready, with both event places in use | Closed reason 4 can be read. The waiting read returns it | The place given back with the grant |
 | RingRequest before Hello, and after Closed | `EAGAIN`; `ESTALE` | Only the epochs checked |
 | A grant half used, and a launch account nearly full | Channel says what it said at first | Free bytes in place of the ceiling |
 | A host without a proved pixel path; a shell connection; a lock connection | `ENOENT` at the first lookup | A file that exists and is empty |
+| An application admitted without an image grant, on a host with a pixel path and on one without, writes Create | `ENOENT` for the file on both. Refused cause 3, then cause 4 | Cause 4 on both |
 
 ### State tests for Engine's references
 

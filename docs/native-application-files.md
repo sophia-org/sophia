@@ -105,7 +105,10 @@ names for it.
 
 The application writes Create. Session allocates the surface identity
 and answers Created with the new name, or Refused. Refusal causes are
-1 window limit, 2 budget, 3 not permitted. The size is a preference.
+1 window limit, 2 budget, 3 not permitted, which includes a connection
+without an image grant. The pixel memory contract
+[adds 4 and 5](sophia-shared-pixel-memory.md#what-changes-from-today).
+The size is a preference.
 The first Configure on the window's `events` file states the real size.
 A window is not shown before its first accepted frame.
 
@@ -283,8 +286,12 @@ the Released of its source, as the
 [plan](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#when-the-producer-outruns-the-display)
 requires.
 
-Damage is relative to the last accepted frame of the same size. The
-first frame after a Configure covers the whole window. Session refuses
+Damage states at least what changed since the last Offer that was
+admitted. The application need not know what became of that one. Until a
+frame that answers a Configure is accepted, each Offer that answers it
+covers the whole window. The
+[pixel memory contract](sophia-shared-pixel-memory.md#damage) has the
+rule. Session refuses
 an offer whose size differs from its Configure, whose damage leaves the
 window, or whose Configure serial is unknown, older than one already
 satisfied or no longer
@@ -320,15 +327,18 @@ The newest frame wins. niltempus chose this on 2026-12-24. An
 application may offer whenever it holds a free source. No permit is
 needed. If a newer offer arrives before Session has read an older one
 of the same size and configuration, the older one is superseded and
-its Outcome says so. Session does not skip the first frame that answers
-a Configure, with one exception that niltempus made on 2026-12-26: once
-a frame that answers a newer Configure is accepted, the older one may be
+its Outcome says so. The first offer that answers a Configure is never
+skipped while it is unread, also not by a newer one for the same
+Configure. Once it is accepted there is one exception, which niltempus
+made on 2026-12-26: after a frame that answers a newer Configure is
+accepted, the older one may be
 [dropped](sophia-shared-pixel-memory.md#the-first-answer-to-a-configure)
 if Engine has not used it. Session never reclaims a source a reader has
 taken. The
 [plan](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#when-the-producer-outruns-the-display)
-gives the damage rule: the displayed result includes every accepted
-change, so damage accumulates from the last presented frame.
+gives the reason for the damage rule: the displayed result includes
+every change. Session adds up the damage of the frames that it skipped,
+so the application does not.
 
 An application that wants to draw once per refresh waits for the
 Outcome of its last frame before drawing the next. That costs no extra
