@@ -1,9 +1,9 @@
 use super::{
     AuthorityObservedTransactionBatch, SessionQuiescence, x_frontend::service::FrontendService,
 };
-use sophia_protocol::AuthorityServiceCommand;
-use std::collections::VecDeque;
-use std::sync::mpsc::{Receiver, SendError, TryRecvError};
+use sophia_protocol::{AuthorityServiceCommand, SurfaceId, SurfaceRasterRequirements};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::mpsc::{Receiver, SendError, TryRecvError, TrySendError};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -101,6 +101,35 @@ pub(super) fn observe_authority_ingress(
             quiescence.reason,
             quiescence.elapsed(now).as_millis(),
         );
+    }
+    Ok(())
+}
+
+/// Sends pending raster requirements, keeping what a full route returns.
+///
+/// The frontend may return at any point in an owner cycle, so during
+/// quiescence this can find the route closed before
+/// `observe_authority_ingress` has seen the drain. Nothing is left to rerender
+/// then; a frontend that failed instead is reported when its thread is joined.
+pub(super) fn route_pending_raster(
+    pending: &mut BTreeMap<SurfaceId, SurfaceRasterRequirements>,
+    quiescing: bool,
+    mut try_route: impl FnMut(
+        SurfaceRasterRequirements,
+    ) -> Result<(), TrySendError<SurfaceRasterRequirements>>,
+) -> Result<(), &'static str> {
+    while let Some((surface, requirements)) = pending.pop_first() {
+        match try_route(requirements) {
+            Ok(()) => {}
+            Err(TrySendError::Full(requirements)) => {
+                pending.insert(surface, requirements);
+                break;
+            }
+            Err(TrySendError::Disconnected(_)) if quiescing => pending.clear(),
+            Err(TrySendError::Disconnected(_)) => {
+                return Err("X Authority raster route disconnected");
+            }
+        }
     }
     Ok(())
 }

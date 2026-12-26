@@ -295,20 +295,11 @@
                             .insert(requirements.surface, requirements);
                     }
                 }
-                while let Some((surface, requirements)) =
-                    pending_surface_raster_requirements.pop_first()
-                {
-                    match raster_sender.try_route(requirements) {
-                        Ok(()) => {}
-                        Err(std::sync::mpsc::TrySendError::Full(requirements)) => {
-                            pending_surface_raster_requirements.insert(surface, requirements);
-                            break;
-                        }
-                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
-                            return Err("X Authority raster route disconnected".into());
-                        }
-                    }
-                }
+                shutdown::route_pending_raster(
+                    &mut pending_surface_raster_requirements,
+                    session_quiescence.is_some(),
+                    |requirements| raster_sender.try_route(requirements),
+                )?;
                 for surface in removed_surfaces {
                     // Proof records a surface going missing. Only a destroy is
                     // missing: a hidden surface can still come back, so this
