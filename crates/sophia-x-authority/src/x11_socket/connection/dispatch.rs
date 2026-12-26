@@ -328,6 +328,9 @@ fn failed_x11_dispatch_observation(
 #[derive(Default)]
 struct X11SurfaceGenerationLedger {
     admitted: BTreeMap<u32, u32>,
+    /// The highest generation the range's earlier clients reached.
+    before: u32,
+    highest: u32,
 }
 
 #[cfg(unix)]
@@ -337,7 +340,7 @@ impl X11SurfaceGenerationLedger {
             .admitted
             .get(&index)
             .copied()
-            .unwrap_or(0)
+            .unwrap_or(self.before)
             .checked_add(1)
             .ok_or_else(|| {
                 X11SetupSocketError::client_failure("X11 surface generation exhausted")
@@ -352,6 +355,7 @@ impl X11SurfaceGenerationLedger {
             ));
         }
         self.admitted.insert(surface.index(), surface.generation());
+        self.highest = self.highest.max(surface.generation());
         Ok(())
     }
 }
@@ -523,13 +527,13 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 }
             }
             debug_assert!(authorization.permits(setup_request));
-            let Some((lease, setup_success)) = state.next_client_setup_success()? else {
+            let Some((lease, setup_success, in_setup)) = state.next_client_setup_success(client_routing.as_ref())? else {
                 return Ok(None);
             };
             let (pinned, pin) = state.pin_connection_device(lease.client)?;
             connection_state = Some(pinned);
             _device_pin = Some(pin);
-            setup_lease = Some(lease);
+            setup_lease = Some((lease, in_setup));
             Ok(Some(setup_success))
         },
     )?
@@ -556,7 +560,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
     // asking at this point is asking about a client the authority has not met
     // and is refused every time.
     let mut injector: Option<Box<dyn crate::XTestInjector>> = None;
-    let client_lease = setup_lease.ok_or_else(|| {
+    let (client_lease, range_in_setup) = setup_lease.ok_or_else(|| {
         X11SetupSocketError::new("Sophia X Server Frontend did not retain a setup client lease")
     })?;
     let client = client_lease.client;
@@ -599,7 +603,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
         );
     }
     let resource_id_range = client_lease.resource_id_range;
-    let mut surface_generations = X11SurfaceGenerationLedger::default();
+    let mut surface_generations = state.surface_generations(resource_id_range)?;
     let mut sequence = 0u16;
     let event_sequence = Arc::new(AtomicU16::new(0));
     let focused_surface_window = Arc::new(AtomicU64::new(u64::from(X_SETUP_DEFAULT_ROOT)));
@@ -920,6 +924,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
     #[cfg(all(test, unix))]
     routing_tests::m3_acceptance::writers_started(writers, protocol_routing.as_ref());
     state.register_client(client_lease, namespace)?;
+    range_in_setup.registered();
     if let Some((worker_id, sender)) = worker_admission
         && let Some(lease) = admission_lease.as_ref()
     {
@@ -2875,38 +2880,14 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     {
                         server_reply_fds.push(descriptor);
                     }
-                    // Dispatch answered "none available", which is correct
-                    // and needs no repair if this layer cannot do better. The
-                    // range counter lives here, so this is the only place that
-                    // can turn that into a grant.
-                    if dispatch_succeeded
-                        && let Some(requested) = xid_request
-                        && let Some((base, size)) = state.grant_client_resource_range()
-                    {
-                        for output in &mut output.outputs {
-                            match output {
-                                crate::XClientOutput::Reply(
-                                    crate::XClientReply::XCMiscGetXIDRange {
-                                        start_id, count, ..
-                                    },
-                                ) => {
-                                    *start_id = base;
-                                    *count = size;
-                                }
-                                crate::XClientOutput::Reply(
-                                    crate::XClientReply::XCMiscGetXIDList { ids, .. },
-                                ) => {
-                                    // Bounded before it is honoured: the
-                                    // request carries a CARD32, and the reply
-                                    // is a list this process has to hold.
-                                    let wanted = requested
-                                        .min(crate::X_XC_MISC_MAX_XID_LIST)
-                                        .min(size);
-                                    *ids = (0..wanted).map(|offset| base + offset).collect();
-                                }
-                                _ => {}
-                            }
+                    if dispatch_succeeded && let Some(requested) = xid_request {
+                        let mut in_use = runtime.client_ids_in_use(namespace, resource_id_range);
+                        if let Some(routing) = protocol_routing.as_ref() {
+                            in_use.extend(routing.present_event_ids(client).map_err(|error| {
+                                X11SetupSocketError::new(format!("failed to inspect X11 Present selections: {error}"))
+                            })?);
                         }
+                        answer_x11_unused_ids(&mut output.outputs, requested, resource_id_range, &in_use);
                     }
                     let surface_output_reservations = dispatch_succeeded
                         .then_some(output_reservation_surface)
@@ -3632,6 +3613,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
         }
     }
     release_x11_connection_obligations(state, client)?;
+    state.keep_surface_generations(resource_id_range, &surface_generations)?;
     let client_lease = state.release_client(client)?;
     debug_assert_eq!(client_lease.resource_id_range, resource_id_range);
     let save_set = state.take_save_set(client)?.into_iter().collect::<Vec<_>>();
@@ -3920,6 +3902,11 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
     // the place that settles after this.
     if let Some(routing) = protocol_routing.as_ref() {
         routing.drive_departed_continuations();
+    }
+    // However the connection ended, its departure is complete here. A range
+    // kept by the close-down mode is freed by the KillClient that ends it.
+    if retained.is_none() && cleanup_observer_result.is_ok() && admission_result.is_ok() {
+        state.free_client_range(resource_id_range)?;
     }
     pending_publication_result?;
     result?;

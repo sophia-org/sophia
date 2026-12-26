@@ -494,6 +494,15 @@ impl XCoreEventSelectionState {
             .is_some_and(|selection| selection.mask & mask != 0)
     }
 
+    fn forget_client_range(&mut self, range: crate::XWireClientResourceRange) {
+        let named = self.windows.keys().chain(self.parents.keys()).chain(self.geometries.keys())
+            .chain(self.border_widths.keys()).chain(&self.stacking).chain(&self.mapped)
+            .copied().filter(|window| range.names(*window)).collect::<BTreeSet<_>>();
+        for window in named {
+            self.remove(window);
+        }
+    }
+
     fn remove(&mut self, window: XResourceId) {
         let revision = self.begin_applied_mutation();
         self.windows.remove(&window);

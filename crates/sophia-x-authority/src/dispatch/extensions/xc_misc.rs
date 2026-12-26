@@ -21,14 +21,8 @@ fn dispatch_xc_misc_request(
             })],
             metadata_candidates: Vec::new(),
         },
-        // Identifier ranges are owned by the socket layer, which is where the
-        // client table and its range counter live. Answering "none available"
-        // here means the reply is already correct if that layer cannot grant
-        // one, and the socket layer replaces it when it can.
-        //
-        // A count of zero is a real protocol answer that clients handle. The
-        // alternative -- inventing a range -- would hand out identifiers that
-        // collide with another client's resources.
+        // A client's range belongs to its connection, so the socket layer fills
+        // these in. Without one there are no ids to offer.
         XWireRequest::Extension(crate::XExtensionRequest::XCMiscGetXIDRange) => XDispatchResult {
             response: None,
             outputs: vec![XClientOutput::Reply(XClientReply::XCMiscGetXIDRange {

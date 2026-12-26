@@ -84,34 +84,6 @@ mod service_enders {
         (acted, fence_queries, outcome)
     }
 
-    /// The first connection, counted from one, that was not given a setup.
-    fn first_refused(path: &Path, last: usize) -> Option<(usize, String)> {
-        // The bystander was the first.
-        (2..=last).find_map(|number| {
-            let attempt = || {
-                let mut client = UnixStream::connect(path)?;
-                client.set_read_timeout(Some(Duration::from_secs(5)))?;
-                client.write_all(&setup_request(ORDER, 11, 0, b"", b""))?;
-                let mut status = [0u8; 8];
-                client.read_exact(&mut status)?;
-                Ok::<_, std::io::Error>(status[0])
-            };
-            match attempt() {
-                Ok(1) => None,
-                other => Some((number, format!("{other:?}"))),
-            }
-        })
-    }
-
-    /// A range is not given out twice, so this many connections use them up.
-    /// The next one is told so, and nobody else notices.
-    #[test]
-    fn running_out_of_client_ranges_costs_only_the_newcomer() {
-        let (refused, _, outcome) = beside_a_bystander("ranges", |path| first_refused(path, 2100));
-        assert_eq!(refused, Some((2048, "Ok(0)".into())), "a setup failure");
-        assert_eq!(outcome, Ok(()));
-    }
-
     fn send_with(client: &UnixStream, bytes: &[u8], descriptor: &OwnedFd) {
         let borrowed = [descriptor.as_fd()];
         let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];

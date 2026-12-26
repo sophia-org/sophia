@@ -57,7 +57,7 @@ impl core::fmt::Debug for X11CoreSocketServerState {
 #[cfg(unix)]
 #[derive(Debug)]
 struct X11CoreClientLeaseState {
-    next_client_resource_range: u16,
+    ranges: XClientRanges,
     next_client_id: u64,
     client_leases: BTreeMap<AuthorityClientId, XServerFrontendClientLease>,
     /// Windows a client asked to have saved when it departs (ChangeSaveSet):
@@ -85,7 +85,7 @@ impl Default for X11CoreSocketServerState {
             control_runtime_pending: Default::default(),
             pixmap_progress: Default::default(),
             clients: Arc::new(Mutex::new(X11CoreClientLeaseState {
-                next_client_resource_range: 1,
+                ranges: XClientRanges::default(),
                 next_client_id: 1,
                 client_leases: Default::default(),
                 save_sets: Default::default(),
@@ -153,23 +153,6 @@ impl X11CoreSocketServerState {
             Some(provider) => self.with_render_device_provider(provider),
             None => self,
         }
-    }
-
-    /// Grants a client one more block of resource identifiers.
-    ///
-    /// Drawn from the same counter that hands every client its range at
-    /// connection setup, so a granted block cannot overlap one already given
-    /// out. `None` when the counter is exhausted, which `GetXIDRange` reports
-    /// as a count of zero rather than by inventing a block that would collide
-    /// with another client's resources.
-    fn grant_client_resource_range(&self) -> Option<(u32, u32)> {
-        let mut clients = self.clients.lock().ok()?;
-        if clients.next_client_resource_range > X11_MAX_CLIENT_RESOURCE_RANGES {
-            return None;
-        }
-        let base = u32::from(clients.next_client_resource_range) * X11_CLIENT_RESOURCE_RANGE_SIZE;
-        clients.next_client_resource_range = clients.next_client_resource_range.saturating_add(1);
-        Some((base, X11_CLIENT_RESOURCE_RANGE_SIZE))
     }
 
     fn open_render_device_fd(&self) -> Result<OwnedFd, XServerFrontendRenderDeviceError> {
@@ -335,7 +318,8 @@ impl X11CoreSocketServerState {
     /// `None` when every client resource range has been given out.
     fn next_client_setup_success(
         &self,
-    ) -> Result<Option<(XServerFrontendClientLease, XSetupSuccess)>, X11SetupSocketError> {
+        routing: Option<&XServerFrontendRouteRegistry>,
+    ) -> Result<Option<(XServerFrontendClientLease, XSetupSuccess, XClientRangeInSetup)>, X11SetupSocketError> {
         let root_size = self
             .runtime
             .lock()
@@ -351,21 +335,19 @@ impl X11CoreSocketServerState {
             .clients
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
-        if clients.next_client_resource_range > X11_MAX_CLIENT_RESOURCE_RANGES {
+        let Some((resource_id_range, used_before)) = clients.ranges.take() else {
             tracing::warn!("sophia_x11_setup status=refused cause=client_ranges_exhausted");
             return Ok(None);
-        }
-        let resource_id_base =
-            u32::from(clients.next_client_resource_range) * X11_CLIENT_RESOURCE_RANGE_SIZE;
-        clients.next_client_resource_range = clients.next_client_resource_range.saturating_add(1);
+        };
         let client = AuthorityClientId::from_raw(clients.next_client_id);
         clients.next_client_id = clients.next_client_id.checked_add(1).ok_or_else(|| {
             X11SetupSocketError::new("Sophia X Server Frontend exhausted client identities")
         })?;
-        let resource_id_range = crate::XWireClientResourceRange {
-            base: resource_id_base,
-            mask: X_SETUP_DEFAULT_RESOURCE_ID_MASK,
-        };
+        drop(clients);
+        let in_setup = self.range_in_setup(resource_id_range);
+        if used_before {
+            self.forget_client_range(routing, resource_id_range)?;
+        }
         Ok(Some((
             XServerFrontendClientLease {
                 client,
@@ -373,11 +355,12 @@ impl X11CoreSocketServerState {
                 close_down_mode: crate::XCloseDownMode::Destroy,
             },
             XSetupSuccess {
-                resource_id_base,
-                resource_id_mask: X_SETUP_DEFAULT_RESOURCE_ID_MASK,
+                resource_id_base: resource_id_range.base,
+                resource_id_mask: resource_id_range.mask,
                 root_size,
                 ..XSetupSuccess::client_compatible()
             },
+            in_setup,
         )))
     }
 

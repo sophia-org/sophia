@@ -809,6 +809,17 @@ impl XInputAuthorityState {
         None
     }
 
+    /// Drops every client's event selections and passive grabs on windows
+    /// named by this range, before a new client gets it.
+    pub(crate) fn forget_client_range(&mut self, range: crate::XWireClientResourceRange) {
+        self.xi_selections
+            .retain(|(_, _, window, _), _| !range.names(*window));
+        for state in self.namespaces.values_mut() {
+            state.buttons.retain(|grab| !range.names(grab.window));
+            state.keys.retain(|grab| !range.names(grab.window));
+        }
+    }
+
     pub fn cleanup_owner(&mut self, owner: u64) {
         self.pointer_grab_changed();
         self.xi_selections

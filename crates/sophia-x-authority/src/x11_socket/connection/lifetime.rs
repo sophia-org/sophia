@@ -93,7 +93,7 @@ fn free_x11_retained_range(
         route_x11_colormap_changes(routing, retained.namespace, &release.colormap_changes)?;
         route_x11_retained_destroys(routing, &release.destroyed_windows)?;
     }
-    Ok(())
+    state.free_client_range(retained.range)
 }
 
 /// DestroyNotify for each window a freed retained range destroyed, to the

@@ -176,6 +176,7 @@ include!("x11_socket/frontend/clipboard.rs");
 include!("x11_socket/frontend/clipboard_recipient_incr.rs");
 include!("x11_socket/frontend/setup.rs");
 include!("x11_socket/state.rs");
+include!("x11_socket/client_ranges.rs");
 include!("x11_socket/device_bundles.rs");
 include!("x11_socket/connection/raster_telemetry.rs");
 include!("x11_socket/connection/server.rs");
@@ -333,8 +334,7 @@ struct XServerFrontendClientLease {
 
 /// A departed client's resource range kept alive by its close-down mode,
 /// freed by a KillClient naming one of its resources, or, when temporary,
-/// by KillClient AllTemporary. Ranges are never reused, so a retained one is
-/// unambiguous.
+/// by KillClient AllTemporary. No other client gets the range until then.
 #[cfg(unix)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct XRetainedClientRange {

@@ -62,6 +62,7 @@ include!("runtime/glx_resources.rs");
 include!("runtime/pointer_query.rs");
 include!("runtime/input_focus.rs");
 include!("runtime/visibility.rs");
+include!("runtime/client_ids.rs");
 
 /// Effects of releasing every currently supported resource allocated from one
 /// X11 client connection's setup range.

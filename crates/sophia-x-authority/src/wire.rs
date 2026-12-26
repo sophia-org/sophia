@@ -54,6 +54,10 @@ impl XWireClientResourceRange {
     pub const fn owns_new_resource(self, resource_id: u32) -> bool {
         resource_id != 0 && (resource_id & !self.mask) == self.base
     }
+
+    pub(crate) fn names(self, resource: XResourceId) -> bool {
+        u32::try_from(resource.local.raw()).is_ok_and(|id| self.owns_new_resource(id))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
