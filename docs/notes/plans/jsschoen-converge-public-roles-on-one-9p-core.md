@@ -1654,3 +1654,24 @@ covers a provisioned launch. The Python example still uses the test adapter.
   keeps the remaining t046 gaps and t045.
 - [Namespaces and portals](../../namespaces-and-portals.md) is the normative
   contract these rows extend and must update as each lands.
+
+## t426
+
+The 9P files are Sophia's interface, and the SDKs are one implementation
+of its client side. This task measures how far that holds.
+
+Already shown without an SDK: `examples/scripting` watches and runs
+commands in Python and Go, and `examples/window-manager/sophia_wm.py` is
+a window manager in standard-library Python. Neither authenticates a
+launch, and neither moves a pixel.
+
+Write one small OCaml program under `examples/` that tries three steps
+against a real session:
+
+1. Connect over 9P2000.L and read one file.
+2. Complete launch authentication.
+3. Show pixels through the shared-memory path.
+
+Use the documents and `protocol/*.kdl` only. Each time the SDK source
+had to be read, record the file and the missing fact here. Those entries
+are faults in the documents or the contracts, and they are the result.
