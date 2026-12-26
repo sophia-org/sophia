@@ -777,3 +777,23 @@ Two designs, neither tried:
   signal handler is needed. The cost is one system call for each copy,
   more when rows are copied separately; measure it per frame before
   deciding.
+
+### Decision on 2026-12-26
+
+niltempus chose the second design: no mapping of files a client
+attaches by descriptor, and one `pread` or `pwrite` for each copy.
+System V attach keeps the mapped path, since such a segment cannot be
+shrunk.
+
+The copy step was measured alone on Crunch, one process on one core, as
+a stage observation and not a bound. Median microseconds per frame,
+mapped against one `pread`: 1080p 136 against 372 on a core with the
+large cache and 287 against 584 on one with the small cache; 4K 1,448
+against 2,570 and 2,128 against 4,272. Row by row was far slower, so a
+copy must be one call. The frame had just been written by the same
+core, so both paths look faster than with a real client. `pwrite` was
+not measured. Numbers and source are in `~/.local/state/t331/t434/`.
+
+Each attach by descriptor logs whether its file could have been sealed.
+That count decides later whether to keep a mapped path for sealed
+files, which would give back the speed at the price of a second path.
