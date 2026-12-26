@@ -156,3 +156,7 @@ Decide whether the DMA-BUF source belongs in a non-Linux build at all,
 then either guard the code with the include or include the header
 everywhere. It is a change to library source, so it was kept out of the
 pin move that carried the shared-memory experiment.
+
+The Mini reports that signed C SDK commit `97ebe1bbe`, on its Darwin line
+and not in the pinned candidate, already moves the include. Start from
+that hunk.
