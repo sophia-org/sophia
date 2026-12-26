@@ -17,8 +17,10 @@ The path has four stages. Each waits for the one before it.
 
 1. Fix the shared pixel memory contract (t443).
 2. Build it once for both ends and prove it on each host (t444, t445).
-3. Build the application protocol on it (t379).
-4. Enable hosts behind the contract: Darwin (t446), then FreeBSD (t377).
+3. Build the application protocol on it (t379), portable from its first part.
+   Portability is part of this stage and of its exit, not left to stage 4.
+4. Enable the pixel path on further hosts behind the contract: Darwin (t446),
+   then FreeBSD (t377). The rest of the protocol already runs there.
 
 Exit: an ordinary application shows and replaces its frames over 9P on
 Linux through the one pixel path, by the acceptance in the
@@ -223,7 +225,22 @@ weakened.
 ### t379
 
 Stage 3. The [application plan](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md)
-owns its scope. Moved here from t443 on 2026-12-26:
+owns its scope.
+
+**Portability, 2026-12-26.** niltempus: "t379 should also be portable and
+cross platoform". The list below is how the work reads that. It is not in
+niltempus's words.
+
+- The protocol, both client libraries and Session's side of it name no
+  operating system outside the host layer.
+- Each part lands with its tests run on Linux, FreeBSD, macOS and PureDarwin,
+  without a display where the host has no Sophia display.
+- NetBSD and OpenBSD join when their guests exist (t451). For DragonFly and
+  Redox no design choice shuts them out, and each gap is written down.
+- A host without a proved pixel path runs all the rest, and refuses images.
+- A Sophia display on another host is not implied.
+
+Moved here from t443 on 2026-12-26:
 
 - 1: the numbers for the two memory totals, before the application grant.
   They need t444's release result and niltempus's decision. 512 MiB for one
@@ -256,7 +273,11 @@ from a design read against `88cf0d83f`:
 Exit, beside that of its plan: both totals are decided, both counts are
 measured and 18 to 22 are settled before an application gets a pixel ring,
 and the contract's state
-tests for Engine's references pass, each with its control failing.
+tests for Engine's references pass, each with its control failing. The
+portability list above holds: every part has a recorded test run on Linux,
+FreeBSD, macOS and PureDarwin, a host without a proved pixel path passes all of
+them but those that need images and is shown to refuse images, and the gaps on
+the other hosts are written down.
 
 ### t377
 

@@ -27,6 +27,12 @@ responds to routed input, resizes, disconnects and reconnects through the
 production owners. Negative controls establish namespace exclusion,
 stale-identity refusal and resource retirement.
 
+On 2026-12-26 niltempus added: "t379 should also be portable and cross
+platoform". Portability is therefore in scope and in the exit. What that asks
+of each host is under [Portability](#portability), and the exit on the
+[critical path](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379)
+carries it.
+
 The trial inventory is from `b0e3b7078`. The later design review used
 source at `fa5fd6ed5`. The comparisons below are planned measurements.
 
@@ -299,14 +305,32 @@ and [GPU comparison criteria](../investigations/nb3mgbwc-what-must-match-before-
 code. Its panel client needs a toplevel workload. Earlier panel ratios
 cannot qualify an application or the current default build.
 
-**Portability.** Qualify Linux first. For each port require parity with
-Linux Sophia on the same hardware, booting each OS natively and running
-the same workload with equivalent CPU accounting. Report the host's
+**Performance of a port.** Qualify Linux first. This order is for the
+performance comparison only. It does not hold back the protocol or its
+tests on other hosts, which [Portability](#portability) covers. For each
+port require parity with Linux Sophia on the same hardware, booting each OS
+natively and running the same workload with equivalent CPU accounting. Report the host's
 own compositor separately as context. Measure every extra copy,
 allocation or round trip from a [host substitution](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md)
 and state what would remove it. A VM can establish correctness. A port
 remains unqualified for performance until measured on hardware.
 
+#### Portability
+
+This is how the work reads niltempus's sentence in the
+[scope](#scope-and-exit). It is not in niltempus's words.
+
+- The protocol, the C and Rust client libraries and Session's side of the
+  protocol name no operating system. Only the host layer does.
+- Each part lands with its tests run on Linux, FreeBSD, macOS and PureDarwin.
+  Where a host has no Sophia display they run without one.
+- NetBSD and OpenBSD join when their guests exist (t451). For DragonFly and
+  Redox, no design choice may shut them out, and each gap is written down.
+- A host without a proved pixel path runs all the rest, and refuses images. By
+  the [pixel memory contract](../../sophia-shared-pixel-memory.md#9-versioning-and-negotiation)
+  Session refuses Create there, because a window needs an accepted frame. Tests
+  of windows, input and focus on such a host use a private test producer.
+- A Sophia display on another host is not implied.
 
 #### Measurement method, frozen 2026-12-24
 
@@ -505,8 +529,10 @@ initial acceptance client.
    content formats before choosing one. Record the workload, cost and
    custody result for each candidate.
 3. Build the export in `crates/sophia-9p-authority` beside the trials, with
-   device-free tests in the crate's `tests/`.
-4. Write the independent client in C and in Rust against the SDKs.
+   device-free tests in the crate's `tests/`. Run them on each host that
+   [Portability](#portability) names before a part lands.
+4. Write the independent client in C and in Rust against the SDKs, and run
+   both on the same hosts.
 5. Agree on Session integration after t364.
 6. Run the acceptance and its negative controls on an installed build.
 
