@@ -1,9 +1,10 @@
 /// Who hears a key press, as Xvfb 21.1 sent it: three nested windows, a > b >
-/// c, and what each selects (p core, P XI2, n core do-not-propagate). One
+/// c, and what each selects (p core, P XI2, n core do-not-propagate); a fourth
+/// selection is on the root, r. One
 /// string for the focus on a, b, c and PointerRoot; in it, one answer for the
 /// pointer in c, b, a and outside them all.
 #[cfg(unix)]
-const KEYS_AS_XVFB_SENDS_THEM: [(&str, [&str; 4]); 12] = [
+const KEYS_AS_XVFB_SENDS_THEM: [(&str, [&str; 4]); 15] = [
     ("p - -", ["pa pa pa pa", "- - - -", "- - - -", "pa pa pa -"]),
     ("- p -", ["pb pb - -", "pb pb pb pb", "- - - -", "pb pb - -"]),
     ("- - p", ["pc - - -", "pc - - -", "pc pc pc pc", "pc - - -"]),
@@ -16,6 +17,9 @@ const KEYS_AS_XVFB_SENDS_THEM: [(&str, [&str; 4]); 12] = [
     ("p n -", ["pa pa pa pa", "- - - -", "- - - -", "- - pa -"]),
     ("p - n", ["pa pa pa pa", "- - - -", "- - - -", "- pa pa -"]),
     ("P - n", ["Pa Pa Pa Pa", "- - - -", "- - - -", "- Pa Pa -"]),
+    ("- - - p", ["- - - -", "- - - -", "- - - -", "pr pr pr pr"]),
+    ("- n - p", ["- - - -", "- - - -", "- - - -", "- - pr pr"]),
+    ("p n - p", ["pa pa pa pa", "- - - -", "- - - -", "- - pa pr"]),
 ];
 
 #[cfg(unix)]
@@ -42,6 +46,9 @@ fn a_key_goes_to_the_window_a_real_server_picks() {
             }
             parent = window(name);
         }
+        if selections.split(' ').nth(3).is_some() {
+            state.update(root, Some(1), None);
+        }
         let pointer_root = XResourceId::new(u64::from(crate::X_FOCUS_POINTER_ROOT), 1);
         for (focus, answers) in [window('a'), window('b'), window('c'), pointer_root]
             .into_iter()
@@ -51,7 +58,7 @@ fn a_key_goes_to_the_window_a_real_server_picks() {
                 let at = if pointer == '-' { root } else { window(pointer) };
                 state.observe_pointer(window('a'), at, 0, 0, 0, 0, 0);
                 let xi_selected = |window| xi.contains(&window);
-                let name = |heard| "abc".chars().find(|name| window(*name) == heard).unwrap();
+                let name = |heard| "abc".chars().find(|name| window(*name) == heard).unwrap_or('r');
                 let heard = match state.key_delivery(focus, true, &xi_selected) {
                     XKeyDelivery::Window(heard) => format!("p{}", name(heard)),
                     XKeyDelivery::Xi(heard) => format!("P{}", name(heard)),
