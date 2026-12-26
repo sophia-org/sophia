@@ -67,6 +67,30 @@ pub const CONTRACTS: &[(&str, &str)] = &[
         "spec/golden/sophia-image-channel-v1.tsv",
         "protocol/golden/sophia-image-channel-v1.tsv",
     ),
+    (
+        "spec/sophia-shared-pixel-memory.md",
+        "docs/sophia-shared-pixel-memory.md",
+    ),
+    (
+        "spec/sophia-shared-pixel-memory-v1.kdl",
+        "protocol/sophia-shared-pixel-memory-v1.kdl",
+    ),
+    (
+        "spec/golden/sophia-shared-pixel-memory-v1.tsv",
+        "protocol/golden/sophia-shared-pixel-memory-v1.tsv",
+    ),
+    (
+        "spec/golden/sophia-shared-pixel-memory-admission-v1.tsv",
+        "protocol/golden/sophia-shared-pixel-memory-admission-v1.tsv",
+    ),
+    (
+        "spec/golden/sophia-shared-pixel-memory-layout-v1.tsv",
+        "protocol/golden/sophia-shared-pixel-memory-layout-v1.tsv",
+    ),
+    (
+        "spec/golden/sophia-shared-pixel-memory-faults-v1.tsv",
+        "protocol/golden/sophia-shared-pixel-memory-faults-v1.tsv",
+    ),
     ("spec/namespace-discovery.md", "docs/namespace-discovery.md"),
     ("spec/sophia-provision.md", "docs/sophia-provision.md"),
     (
