@@ -15,7 +15,9 @@ at `ab5079323` survived producer exit on both hosts. It checked the
 post-exec sender and discarded a second offer after local revocation.
 The [Darwin role checks](#direct-darwin-launch-and-role-checks) now
 require a pinned direct child and an active registration. The [private Session exercise](#trusted-headless-session-on-darwin)
-now joins these checks to a real SDK child on both systems. Confinement
+joins these checks to a real SDK child on both systems.
+[Authenticated snapshots](#authenticated-session-snapshots) now carry
+two frames from that child through the headless owner. Confinement
 and live desktop endpoints remain open. The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
@@ -553,6 +555,60 @@ there to check the results and binary hashes.
 The child is trusted to retain its socket. This does not establish
 per-message identity after delegation, sandbox isolation, supervised
 descendants, PAM login, desktop role support or live client admission.
+
+### Authenticated Session snapshots
+
+Commits `c32e298c0`, `2083be4ae` and `04ec9b772` extend the trusted
+diagnostic on `1e1aa5b96`. Use the same disposable SDK import at
+`36f763649` as above. The branch keeps the existing SDK pin.
+
+```sh
+tools/darwin/run session --frames
+tools/darwin/run session --frames --iterations 100
+tools/darwin/run session-frames
+tools/darwin/run session-frames-guest
+```
+
+The fixed executable receives a private bootstrap send right at spawn.
+It renders 640 × 360 BGRA frames with the CPU compositor, creates
+page-rounded, read-only Mach copy entries and drops its source mappings.
+The receiver validates the kernel audit trailer against the pinned live
+child and checks the sequence. A status read on the authenticated 9P
+connection waits until Session consumes the corresponding offer. The
+memory right travels separately. Session checks its current side-channel
+authority before mapping and again after copying exactly 921,600 bytes.
+The mapping has read-only maximum protection and no inheritance.
+
+| Offer in arrival order | Expected result |
+| --- | --- |
+| 1 after initial attach | Accept |
+| 2 queued before Tversion | Drop unmapped after reset |
+| 1 repeated after fresh attach | Reject stale sequence |
+| 3 after fresh attach | Accept |
+| 4 queued before withdrawal | Drop unmapped after revocation |
+
+The owner compares both accepted images with fresh renders after child
+exit. The Mini passed 100 cycles with a stable descriptor set. The
+headless PureDarwin guest matched both native frame digests and all
+three refusal results. A separate integration executable launched
+two real children. It refused a different task, checked the memory
+entry name during a transfer and recovered the original set of Mach
+port names on each success and refusal path. It passed 25 consecutive
+release runs on the Mini.
+
+The CoreGraphics check drew both retained images into bitmap contexts
+and compared every byte. It also checked channel order and title-bar
+position. The optional `session-replay` command displays only these
+two recorded snapshots. The AppKit executable compiled and linked,
+but no window was opened. No events reach the exited producer.
+
+The fixture deliberately renders extra frames, copies accepted bytes
+privately and renders references again. It measures neither steady-state
+cost nor display pacing. It assumes a trusted, fixed producer and makes
+no claim about immutable storage supplied by arbitrary clients. No
+public image channel, writable shared ring or live client admission
+changed. Mini evidence is under
+`~/.local/state/sophia-mini/session-frames-1e1aa5b96/evidence/`.
 
 ### SDK and build
 
