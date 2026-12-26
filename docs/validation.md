@@ -811,6 +811,11 @@ tools/build_qemu_session_initramfs.sh   # carries sophia-factotum, its PAM helpe
 SOPHIA_QEMU_SCENARIO=session-lock tools/qemu_session_harness.sh
 ```
 
+With `SOPHIA_QEMU_TWO_LAYOUTS=1` the seat has a US and a German layout,
+and the host switches to German before the lock. The password and
+zenity's text both hold keys that differ, so the run passes only if the
+lock and the X client got the switched layout.
+
 zenity's stdout must be exactly the text typed after the unlock, so a key
 that leaked past the lock fails the run. `tools/verify_qemu_session_lock_evidence.sh`
 checks the record in order (the armed input proof, locking, locked, a

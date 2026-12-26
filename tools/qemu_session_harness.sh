@@ -8,6 +8,8 @@ KERNEL_IMAGE="${SOPHIA_QEMU_KERNEL:-/boot/vmlinuz-$KERNEL_VERSION}"
 INITRAMFS="${SOPHIA_QEMU_INITRAMFS:-$OUT_DIR/sophia-$KERNEL_VERSION.img}"
 SCENARIO="${SOPHIA_QEMU_SCENARIO:-session}"
 TWO_XTERM="${SOPHIA_QEMU_TWO_XTERM:-0}"
+# session-lock only: a US and a German layout, switched before the lock.
+TWO_LAYOUTS="${SOPHIA_QEMU_TWO_LAYOUTS:-0}"
 SHARED_RENDERER_WORKER="${SOPHIA_ENABLE_SHARED_RENDERER_WORKER:-0}"
 DIRECT_SCANOUT="${SOPHIA_ENABLE_DIRECT_SCANOUT:-0}"
 SINGLE_CARD="${SOPHIA_QEMU_SINGLE_CARD:-0}"
@@ -187,6 +189,10 @@ if [[ "$TWO_XTERM" != 0 && "$TWO_XTERM" != 1 ]]; then
 fi
 if [[ "$SCENARIO" != session && "$TWO_XTERM" != 0 ]]; then
     echo "SOPHIA_QEMU_TWO_XTERM is only supported by the session scenario" >&2
+    exit 1
+fi
+if [[ "$TWO_LAYOUTS" != 0 && ( "$TWO_LAYOUTS" != 1 || "$SCENARIO" != session-lock ) ]]; then
+    echo "SOPHIA_QEMU_TWO_LAYOUTS is 0 or 1 and only the session-lock scenario takes it" >&2
     exit 1
 fi
 if [[ "$SHARED_RENDERER_WORKER" != 0 && "$SHARED_RENDERER_WORKER" != 1 ]]; then
@@ -426,7 +432,7 @@ fi
     -device virtio-mouse-pci \
     -kernel "$KERNEL_IMAGE" \
     -initrd "$INITRAMFS" \
-    -append "console=ttyS0 quiet loglevel=3 rdinit=/sbin/sophia-qemu-init rd.driver.pre=virtio_pci rd.driver.pre=virtio_gpu rd.driver.pre=virtio_input panic=-1 sophia.scenario=$SCENARIO sophia.two_xterm=$TWO_XTERM sophia.shared_renderer_worker=$SHARED_RENDERER_WORKER sophia.direct_scanout=$DIRECT_SCANOUT$cpu_cmdline$lock_provider_cmdline$unplug_cmdline$forced_connector${XTEST_ROW:+ sophia.xtest_row=$XTEST_ROW}" \
+    -append "console=ttyS0 quiet loglevel=3 rdinit=/sbin/sophia-qemu-init rd.driver.pre=virtio_pci rd.driver.pre=virtio_gpu rd.driver.pre=virtio_input panic=-1 sophia.scenario=$SCENARIO sophia.two_xterm=$TWO_XTERM sophia.two_layouts=$TWO_LAYOUTS sophia.shared_renderer_worker=$SHARED_RENDERER_WORKER sophia.direct_scanout=$DIRECT_SCANOUT$cpu_cmdline$lock_provider_cmdline$unplug_cmdline$forced_connector${XTEST_ROW:+ sophia.xtest_row=$XTEST_ROW}" \
     > "$SERIAL_FIFO" 2>&1 &
 QEMU_PID=$!
 
@@ -546,6 +552,22 @@ wait_for_evidence() {
     exit 1
 }
 
+typed_password=sophialock
+typed_text=sophia
+if [[ "$TWO_LAYOUTS" == 1 ]]; then
+    # The names of keys on a US keyboard. In German the password is lazyjazz
+    # and zenity must read sophiayz.
+    typed_password=layzjayy
+    typed_text=sophiazy
+    wait_for_evidence '^sophia_live_session_input_pipeline schema=1 status=focus_ready$' input_pipeline_timeout
+    "$ROOT_DIR/tools/qemu_qmp_chord.py" "$QMP_SOCKET" meta_l+spc
+    echo "sophia_qemu_layout_input schema=1 status=sent source=qmp chord=meta_l+spc" | tee -a "$EVIDENCE_FILE"
+    if grep -q '^sophia_live_session_lock schema=1 status=locking ' "$EVIDENCE_FILE"; then
+        echo "sophia_qemu_gtk schema=1 status=failed reason=layout_after_lock scenario=$SCENARIO" | tee -a "$EVIDENCE_FILE"
+        exit 1
+    fi
+fi
+
 if [[ "$SCENARIO" == session-lock ]]; then
     # The session locks itself once zenity is presented. Every key below is
     # physical (virtio keyboard), the only kind a lock takes; none may reach
@@ -557,7 +579,7 @@ if [[ "$SCENARIO" == session-lock ]]; then
     # The first input after the activity line appears must still reach PAM.
     wait_for_evidence '^sophia_lock_activity_proof schema=1 status=presented epoch=1 outputs=2 heads=2$' notice_timeout
     echo "sophia_qemu_lock_input schema=1 status=starting source=qmp attempt=2" | tee -a "$EVIDENCE_FILE"
-    "$ROOT_DIR/tools/qemu_qmp_type.py" "$QMP_SOCKET" sophialock
+    "$ROOT_DIR/tools/qemu_qmp_type.py" "$QMP_SOCKET" "$typed_password"
     echo "sophia_qemu_lock_input schema=1 status=sent source=qmp secret=right" | tee -a "$EVIDENCE_FILE"
     wait_for_evidence '^sophia_live_session_lock schema=1 status=unlocked epoch=1$' unlock_timeout
 fi
@@ -602,7 +624,7 @@ fi
 if [[ "$SCENARIO" == gtk-* || "$SCENARIO" == session-lock || "$SCENARIO" == session-lock-provider ]]; then
     input_ready=false
     for _ in $(seq 1 600); do
-        if grep -q '^sophia_live_session_input schema=1 status=ready source=physical text=sophia$' "$EVIDENCE_FILE"; then
+        if grep -q '^sophia_live_session_input schema=1 status=ready source=physical text='"$typed_text"'$' "$EVIDENCE_FILE"; then
             input_ready=true
             break
         fi
@@ -616,8 +638,8 @@ if [[ "$SCENARIO" == gtk-* || "$SCENARIO" == session-lock || "$SCENARIO" == sess
 
     "$ROOT_DIR/tools/qemu_qmp_pointer.py" "$QMP_SOCKET" 1 1 1
     echo "sophia_qemu_gtk_pointer schema=1 status=sent phase=entry_focus source=qmp clicks=1" | tee -a "$EVIDENCE_FILE"
-    "$ROOT_DIR/tools/qemu_qmp_type.py" "$QMP_SOCKET" sophia
-    echo "sophia_qemu_gtk_input schema=1 status=sent source=qmp text=sophia events=14" | tee -a "$EVIDENCE_FILE"
+    "$ROOT_DIR/tools/qemu_qmp_type.py" "$QMP_SOCKET" "$typed_text"
+    echo "sophia_qemu_gtk_input schema=1 status=sent source=qmp text=$typed_text events=$((2 * ${#typed_text} + 2))" | tee -a "$EVIDENCE_FILE"
 
     pointer_ready=false
     for _ in $(seq 1 200); do

@@ -133,6 +133,10 @@ esac
 case " $cmdline " in
     *" sophia.two_xterm=1 "*) two_xterm=true ;;
 esac
+two_layouts=false
+case " $cmdline " in
+    *" sophia.two_layouts=1 "*) two_layouts=true ;;
+esac
 case " $cmdline " in
     *" sophia.shared_renderer_worker=1 "*)
         export SOPHIA_ENABLE_SHARED_RENDERER_WORKER=1
@@ -250,6 +254,13 @@ elif [ "$scenario" = "gtk-classic" ] || [ "$scenario" = "gtk-confined" ] \
     export GTK_A11Y=none
     expected_stdout="$(printf 'sophia\n.')"
     expected_stdout="${expected_stdout%.}"
+    physical_text=sophia
+    if [ "$two_layouts" = true ]; then
+        # The text is matched by key; in German the last two keys swap.
+        physical_text=sophiazy
+        expected_stdout="$(printf 'sophiayz\n.')"
+        expected_stdout="${expected_stdout%.}"
+    fi
     # The lock adds two typed passwords and PAM's failure delay.
     runtime_ms=30000
     [ "$scenario" = "session-lock" ] && runtime_ms=90000
@@ -268,7 +279,7 @@ elif [ "$scenario" = "gtk-classic" ] || [ "$scenario" = "gtk-confined" ] \
         --client-arg='Sophia GTK proof' --client-arg=--text \
         --client-arg='Type sophia, then click OK' \
         --expect-client-stdout="$expected_stdout" --require-client-normal-exit \
-        --expect-physical-text=sophia --expect-physical-pointer \
+        --expect-physical-text="$physical_text" --expect-physical-pointer \
         ${resize_proof:+"$resize_proof"} --exit-after-input-proof
     if [ "$scenario" = "session-lock" ] || [ "$scenario" = "session-lock-provider" ]; then
         # Real PAM on a test account: root's password is "sophialock". The
@@ -286,6 +297,12 @@ elif [ "$scenario" = "gtk-classic" ] || [ "$scenario" = "gtk-confined" ] \
         set -- "$@" --factotum-agent=/usr/bin/sophia-factotum \
             --factotum-pam-helper=/usr/bin/sophia-factotum-pam --inject-session-lock \
             --physical-sequence-timeout-ms=60000
+        if [ "$two_layouts" = true ]; then
+            # The password is "lazyjazz".
+            echo 'root:$6$sophiaqemutwo$65m3SqbOVyJFC57WXXMlW2K13qKEH/R3Y7ZSqQIueZnX324EEJ3jm48XIiPuiYiLXa1TBcyptfwOEe5bKAfTN/:20000:0:99999:7:::' > /etc/shadow
+            chmod 600 /etc/shadow
+            set -- "$@" --xkb-layout=us,de --xkb-options=grp:win_space_toggle
+        fi
     fi
     if [ "$scenario" = "session-lock-provider" ]; then
         # A generic stand-in lock provider (tools/qemu_lock_provider_standin.c)

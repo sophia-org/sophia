@@ -39,7 +39,7 @@ right_sent="$(only_line 'sophia_qemu_lock_input schema=1 status=sent source=qmp 
 checking_right="$(only_line "$lock status=checking epoch=1 attempt=2" 'second attempt')"
 unlocking="$(only_line "$lock status=unlocking epoch=1 input_epoch=[0-9]+ revoked_leases=[0-9]+" 'accepted verdict')"
 unlocked="$(only_line "$lock status=unlocked epoch=1" 'unlock')"
-input_ready="$(only_line 'sophia_live_session_input schema=1 status=ready source=physical text=sophia' 'input proof arming')"
+input_ready="$(only_line 'sophia_live_session_input schema=1 status=ready source=physical text=sophia(zy)?' 'input proof arming')"
 
 # Session's own record is strictly ordered. The host writes each "sent"
 # marker after its keys went out, by which time the guest may already have
@@ -57,7 +57,7 @@ if grep -qE "^$lock status=(refused|stale_verdict|unavailable|unlock_repaint_fai
     fail "the lock recorded a refusal, stale verdict or unavailable authenticator"
 fi
 # The secrets never reach a log: not the session's, the agent's or PAM's.
-if grep -qE 'wrongpass|sophialock' "$EVIDENCE_FILE"; then
+if grep -qE 'wrongpass|sophialock|lazyjazz|layzjayy' "$EVIDENCE_FILE"; then
     fail "a password appears in the evidence"
 fi
 echo "sophia_qemu_session_lock_evidence schema=1 status=pass"

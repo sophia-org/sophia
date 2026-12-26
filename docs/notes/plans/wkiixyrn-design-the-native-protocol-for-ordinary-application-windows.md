@@ -665,9 +665,18 @@ changes land.
 - Each routed key carries the layout selected before it, also through a
   deferred focus change. The X frontend adopts it before the key, and
   states the group in bits 13 and 14 of every key and pointer event.
-- Not done: the keymap, names and state notices that X clients read,
-  which show one group and two levels; the native Focus and Layout
-  records, which come with t379; and a run in a real session.
+- X clients read every group and level: the map, the names, the core rows
+  and a modifier map taken from the compiled keymap. StateNotify had its
+  fields in the wrong bytes. It now has them where the protocol puts them,
+  and names the group. A client is told of a change it missed before its
+  next key. `tools/probes/x11_keymap.c` reads the server with libX11 and
+  xkbcommon and finds no difference for five sets of layouts.
+- With the plain US layout, two things change for X clients that translate
+  through XKB, both to what other X servers do. Keypad digits follow Num
+  Lock, and Caps Lock gives capitals.
+- Not done: the native Focus and Layout records, which come with t379.
+  The private input service does not follow the seat's layout. A client
+  that asks for another group than the seat's is refused.
 
 Two behaviours are kept as they were until they are decided. The lock
 starts with Caps Lock and Num Lock off whatever the desktop has, and a
