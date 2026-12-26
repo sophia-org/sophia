@@ -488,6 +488,11 @@ Xvfb passes all six executions, master none, master with the change all
 six. A guest whose terminals draw through RENDER reproduces t419 on the
 unfixed build, so this is its cause.
 
+Result: fixed in `c6627a08a`, with wire tests in `a557bed62` that fail
+without it. The full check passed on `1d675a990`. The guest matrix with
+RENDER terminals passed ten of ten on the release built from that commit,
+and the hardware run recorded under t419 passed.
+
 ## t419
 
 The first t018 run on real hardware (Crunch, DP-2 2560x1440 at scale 1
@@ -508,6 +513,20 @@ capability unavailable, and hardware has it.
 Evidence: `~/.local/state/t331/t018-hardware-tty4.84LaSW`. Find the
 cause, fix it, and repeat the hardware run. t018 cannot close before
 this does.
+
+Result: the cause is t418. Crunch's X resources give xterm a RENDER font,
+so after the move it filled a rectangle at its old size, outside the
+shrunken window, and was refused. The guest's xterm used core fonts and
+never sent that request; the texture export difference was not the cause.
+A guest given the same font setting failed the same way on the unfixed
+build.
+
+The repeated hardware run, on the same two outputs with release
+`niltempus-9ced241eaa24d4815573` built from `1d675a990`, passed all four
+layouts with no X error: frame-tree and notion 18 steps each, i3 and
+split-tree 19 each. niltempus watched both screens and reported that they
+looked good. The input was injected, so this proves the software path
+only. Evidence: `~/.local/state/t331/t018-hardware-tty4.I105lY`.
 
 ## t420
 

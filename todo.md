@@ -101,9 +101,7 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 
 2026-12-25 Find why a supervised issue request can return a valid reply without a grant when a child sends two at once. +candidate +security @development id:t417 order:417 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t417)
 
-2026-12-26 Accept RENDER fills, core rectangle fills and clears that land wholly outside the drawable, as a real X server does, instead of answering BadWindow. +candidate @development id:t418 order:418 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t418)
 
-2026-12-26 Find and fix why every xterm moved to a scaled second output on real hardware is killed by BadWindow on a RENDER fill. +critical @development id:t419 order:419 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t419)
 
 2026-12-26 Run the X Test Suite against the X authority and record a baseline against a real X server, so protocol faults are found by the suite and not by clients dying. +candidate @development id:t420 order:420 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t420)
 
