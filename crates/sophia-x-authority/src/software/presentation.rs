@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use sophia_protocol::{Rect, Size};
 
-use super::areas::{copy_areas, for_each_band};
+use super::areas::{copy_areas, mask_to_shape};
+use super::present_images::XPresentationChanges;
 use super::raster_ops::copy_buffer_region;
-use super::render_ops::mask_rect_to_shape;
 use super::{
     AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, AuthorityCpuBufferPatchBatch, AuthorityCpuBufferSnapshot,
     AuthorityCpuBufferUpdate, X_AUTHORITY_CPU_BUFFER_FORMAT_ARGB8888,
@@ -138,6 +138,11 @@ impl XSoftwareBufferStore {
                 .collect::<Vec<_>>();
             copy_areas(buffer, presentation_buffer, &covered, (layer.x, layer.y))?;
         }
+        XPresentationChanges::note(
+            &mut self.presentation_changes,
+            presentation,
+            &presentation_damage,
+        );
         Self::finish_presentation(presentation_buffer, presentation_damage, replace, shape)
     }
 
@@ -191,6 +196,7 @@ impl XSoftwareBufferStore {
                 damage.push(rect);
             }
         }
+        XPresentationChanges::note(&mut self.presentation_changes, top, &damage);
         Self::finish_presentation(presentation, damage, false, shape)
     }
 
@@ -214,18 +220,7 @@ impl XSoftwareBufferStore {
             // Only the damaged rectangles are masked. Everything outside them
             // was masked when it was drawn, and re-masking the whole buffer
             // every frame would cost the window's area per damage event.
-            for_each_band(presentation_buffer.size, &presentation_damage, |band| {
-                for span in band.spans {
-                    let covered = Rect {
-                        x: i32::try_from(span.start).ok()?,
-                        y: i32::try_from(band.rows.start).ok()?,
-                        width: i32::try_from(span.len()).ok()?,
-                        height: i32::try_from(band.rows.len()).ok()?,
-                    };
-                    mask_rect_to_shape(presentation_buffer, covered, shape);
-                }
-                Some(())
-            })?;
+            mask_to_shape(presentation_buffer, &presentation_damage, shape)?;
         }
         let replace = replace || format_changed;
         presentation_buffer.generation = presentation_buffer.generation.checked_add(1)?;
@@ -368,7 +363,7 @@ pub struct XPresentLayer {
     pub clip: Rect,
 }
 
-fn translate_rect(rect: Rect, dx: i32, dy: i32) -> Rect {
+pub(crate) fn translate_rect(rect: Rect, dx: i32, dy: i32) -> Rect {
     Rect {
         x: rect.x.saturating_add(dx),
         y: rect.y.saturating_add(dy),
@@ -395,7 +390,7 @@ pub(crate) fn intersect_rects(a: Rect, b: Rect) -> Option<Rect> {
 ///
 /// An over-count is the safe direction here: it can only push the decision
 /// toward replacing the buffer, which is always correct and merely less clever.
-fn coverage_area(rects: &[Rect]) -> usize {
+pub(super) fn coverage_area(rects: &[Rect]) -> usize {
     rects
         .iter()
         .map(|rect| {

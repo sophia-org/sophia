@@ -193,7 +193,7 @@ impl XAuthorityRuntime {
             valid_region.as_ref(),
             update_region.as_ref(),
         ) {
-            Ok(request) => self.execute_standard_pixmap_request(request, None),
+            Ok(request) => self.execute_standard_pixmap_request(request, &mut None),
             Err(error) => XAuthorityResponsePacket::rejected(transaction, error),
         }
     }
@@ -396,7 +396,7 @@ impl XAuthorityRuntime {
         &mut self,
         preparation: TransactionId,
         execution: TransactionId,
-        copied: Option<XPresentCopied>,
+        mut copied: Option<Box<XPresentCopied>>,
     ) -> Result<Option<XPreparedPresentExecution>, XPresentExecutionError> {
         if !execution.is_valid()
             || execution.raw() <= preparation.raw()
@@ -428,7 +428,9 @@ impl XAuthorityRuntime {
             pixmap_size: prepared.request.pixmap_size,
         };
         prepared.request.transaction = execution;
-        let response = self.execute_standard_pixmap_request(prepared.request, copied);
+        let worker = copied.as_ref().map(|copied| copied.spent.clone());
+        self.present_copy_spent = worker.is_some().then(Vec::new);
+        let response = self.execute_standard_pixmap_request(prepared.request, &mut copied);
         if schedule.is_some() && response.transactions.is_empty() {
             self.signal_present_idle_fence(prepared.fences.idle)
                 .map_err(XPresentExecutionError::Fence)?;
@@ -444,6 +446,10 @@ impl XAuthorityRuntime {
             self.unschedule_prepared_present(window, preparation);
         }
         self.release_prepared_pixmap(backing);
+        if let Some((worker, mut spent)) = worker.zip(self.present_copy_spent.take()) {
+            spent.extend(copied.into_iter().flat_map(|copied| copied.into_pixels()));
+            let _ = worker.try_send(spent);
+        }
         Ok(Some(XPreparedPresentExecution {
             preparation,
             client: prepared.client,
@@ -461,6 +467,7 @@ impl XAuthorityRuntime {
         let Some(prepared) = self.prepared_presents.remove(&transaction) else {
             return false;
         };
+        self.cancel_present_copy(transaction);
         self.unschedule_prepared_present(prepared.request.window, transaction);
         if prepared.backing_live {
             self.release_prepared_pixmap(prepared.request.pixmap);
@@ -486,6 +493,7 @@ impl XAuthorityRuntime {
     }
 
     pub fn cancel_client_prepared_presents(&mut self, client: u64) {
+        self.present_copies_given_up.remove(&client);
         let notifies = self.prepared_msc_notifies.iter()
             .filter_map(|(id, n)| (n.client == client).then_some(*id)).collect::<Vec<_>>();
         for id in notifies { self.cancel_prepared_msc_notify(id); }

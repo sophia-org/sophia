@@ -165,7 +165,10 @@ impl XAuthorityRuntime {
             .retained_pixmap_backings
             .remove(&backing)
             .expect("retained backing checked");
-        self.software_buffers.remove(backing);
+        let image = self.software_buffers.remove(backing);
+        if let (Some(spent), Some(image)) = (&mut self.present_copy_spent, image) {
+            spent.push(image.bytes);
+        }
         self.shm_mappings
             .retain(|_, mapping| mapping.strong_count() != 0);
         if let Some(handle) = retained.release_handle {

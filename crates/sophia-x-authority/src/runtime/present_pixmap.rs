@@ -2,7 +2,7 @@ impl XAuthorityRuntime {
     fn execute_standard_pixmap_request(
         &mut self,
         request: XPreparedPresent,
-        copied: Option<XPresentCopied>,
+        copied: &mut Option<Box<XPresentCopied>>,
     ) -> XAuthorityResponsePacket {
         let damage_statistics = XPresentDamageStatistics::from_request(&request);
         let XPreparedPresent {
@@ -82,11 +82,20 @@ impl XAuthorityRuntime {
             let shape = &basis.shape;
             let consecutive_cpu_present = self.current_cpu_publication(target_window)
                 .is_some_and(|frame| frame.from_present);
-            let update = match copied {
-                Some(copied) => Some(copied.swap_into(&mut self.software_buffers, pixmap, target_window)),
+            let update = match copied.take() {
+                Some(copied) => {
+ let XPresentCopied { images, mut update, areas, .. } = *copied;
+                    let spent = self.software_buffers.swap_present_images(
+                        pixmap, target_window, images, &mut update, &areas,
+                    );
+                    self.present_copy_spent.get_or_insert_default().extend(spent);
+                    Some(update)
+                }
                 None => {
                     let binding = self.present_shm_binding(pixmap).cloned();
-                    copy_present_pixels(&mut self.software_buffers, pixmap, binding.as_ref(), &source_damage, &basis)
+                    copy_present_pixels(
+                        &mut self.software_buffers, pixmap, binding.as_ref(), &source_damage, &basis, || true,
+                    )
                 }
             };
             let Some(update) = update else {

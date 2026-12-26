@@ -1,15 +1,17 @@
 //! Copies that cost what they change: a list of areas is a set of pixels,
 //! and each pixel is copied once however many areas name it (t437).
 
-use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
 use sophia_protocol::{Rect, Size};
 
-use super::presentation::intersect_rects;
+use super::presentation::{coverage_area, intersect_rects};
 use super::raster_ops::bytes_mut;
-use super::{AuthorityCpuBufferSnapshot, XResourceId, XSoftwareBufferStore, union_rects};
+use super::{
+    AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, AuthorityCpuBufferSnapshot, XResourceId,
+    XSoftwareBufferStore, coalesce_damage, union_rects,
+};
 
 /// Rows that all have the same columns covered. The spans are in order and
 /// do not touch.
@@ -184,89 +186,55 @@ impl XSoftwareBufferStore {
         self.note_export_damage(drawable, false, union_rects(areas));
         Some(())
     }
+}
 
-    /// Handle and generation of a drawable's image, if it has one.
-    pub fn image_version(&self, drawable: XResourceId) -> Option<(u64, u64)> {
-        self.buffers
-            .get(&drawable)
-            .map(|image| (image.handle, image.generation))
-    }
-
-    /// About how many bytes a Present takes to copy: those it changes, or the
-    /// whole window's when its image has to be made anew or is still shared
-    /// with a reader.
-    pub fn present_copy_bytes(
-        &self,
-        window: XResourceId,
-        window_size: Size,
-        pixmap_size: Size,
-        offset: (i32, i32),
-        areas: &[Rect],
-    ) -> u64 {
-        // Each row of an area costs about as much as a few more pixels.
-        let bytes = |width: i32, height: i32| height.max(0) as u64 * (width.max(0) as u64 * 4 + 32);
-        let changed = areas
-            .iter()
-            .map(|area| bytes(area.width, area.height))
-            .fold(0, u64::saturating_add);
-        let size = self.presented_size(window, window_size, pixmap_size, offset);
-        let kept = self
-            .presentations
-            .get(&window)
-            .is_some_and(|image| image.size == size && Arc::strong_count(&image.bytes) == 1);
-        if kept {
-            changed
-        } else {
-            changed.max(bytes(size.width, size.height))
-        }
-    }
-
-    /// A store of its own for the copies of one Present: the two images it
-    /// changes, sharing their pixels until then, and the handles it may need.
-    pub fn images_for_present(&mut self, pixmap: XResourceId, window: XResourceId) -> Self {
-        let next_handle = self.allocate_handle();
-        // One for the pixmap's image and one for the window's.
-        self.allocate_handle();
-        let image = |images: &BTreeMap<_, AuthorityCpuBufferSnapshot>, key| {
-            images
-                .get(&key)
-                .cloned()
-                .map(|image| (key, image))
-                .into_iter()
-                .collect()
-        };
-        Self {
-            next_handle,
-            buffers: image(&self.buffers, pixmap),
-            presentations: image(&self.presentations, window),
-            // Always noted: somebody may start to follow the pixmap meanwhile.
-            export_damage: BTreeMap::from([(pixmap, Default::default())]),
-            ..Self::default()
-        }
-    }
-
-    /// Takes the images a Present's copies made and leaves the old ones in
-    /// their place. The pixmap may have a new key since.
-    pub fn swap_present_images(
-        &mut self,
-        pixmap: XResourceId,
-        window: XResourceId,
-        made: &mut Self,
-    ) {
-        if let Some((key, mut image)) = made.buffers.pop_first() {
-            image.drawable = pixmap.local;
-            made.buffers
-                .extend(self.buffers.insert(pixmap, image).map(|old| (key, old)));
-            if let Some(damage) = made.export_damage.remove(&key) {
-                self.restore_export_damage(pixmap, &damage.rects);
+/// Leaves of `damage` only what is inside `shape`: opaque there, and nothing
+/// at all outside. The work follows the pixels, not the number of rectangles.
+pub(super) fn mask_to_shape(
+    buffer: &mut AuthorityCpuBufferSnapshot,
+    damage: &[Rect],
+    shape: &[Rect],
+) -> Option<()> {
+    /// The alpha of a damaged pixel until it is known to be inside.
+    const UNDECIDED: u8 = 1;
+    let size = buffer.size;
+    let stride = usize::try_from(buffer.stride).ok()?;
+    let bytes = bytes_mut(buffer);
+    let mut each_pixel = |areas: &[Rect], change: fn(&mut [u8])| {
+        for_each_band(size, areas, |band| {
+            for row in band.rows {
+                for span in band.spans {
+                    let row = row * stride;
+                    bytes
+                        .get_mut(row + span.start * 4..row + span.end * 4)?
+                        .chunks_exact_mut(4)
+                        .for_each(change);
+                }
             }
-        }
-        if let Some(image) = made.presentations.remove(&window) {
-            made.presentations.extend(
-                self.presentations
-                    .insert(window, image)
-                    .map(|old| (window, old)),
-            );
-        }
+            Some(())
+        })
+    };
+    each_pixel(damage, |pixel| pixel[3] = UNDECIDED)?;
+    // Only the shape near the damage, and no part of it more than once.
+    let mut near = coalesce_damage(damage.to_vec(), AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS);
+    let around = union_rects(&near)?;
+    if coverage_area(&near) > coverage_area(&[around]) {
+        near = vec![around];
     }
+    for near in near {
+        let inside = shape
+            .iter()
+            .filter_map(|area| intersect_rects(*area, near))
+            .collect::<Vec<_>>();
+        each_pixel(&inside, |pixel| {
+            if pixel[3] == UNDECIDED {
+                pixel[3] = 0xff;
+            }
+        })?;
+    }
+    each_pixel(damage, |pixel| {
+        if pixel[3] == UNDECIDED {
+            pixel.fill(0);
+        }
+    })
 }
