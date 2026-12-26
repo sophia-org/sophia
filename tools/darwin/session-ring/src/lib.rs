@@ -67,14 +67,27 @@ impl Writer {
     }
 
     pub fn publish(&mut self, step: usize, pixels: &[u8]) -> io::Result<()> {
-        if self.pending.is_some() {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
         if pixels.len() != FRAME_BYTES {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        self.publish_into(step, |dst| {
+            dst.copy_from_slice(pixels);
+            Ok(())
+        })
+    }
+
+    /// Only the producer can borrow this slot. An error drops the guard
+    /// without publishing any partial bytes or granting a release.
+    pub fn publish_into(
+        &mut self,
+        step: usize,
+        draw: impl FnOnce(&mut [u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.pending.is_some() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         let mut fill = self.ring.acquire(FRAME_BYTES).map_err(err)?;
-        fill.bytes_mut().copy_from_slice(pixels);
+        draw(fill.bytes_mut())?;
         let published = fill.publish();
         if published != offer(self.phase, step) {
             return Err(io::Error::other("unexpected SDK offer"));

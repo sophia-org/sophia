@@ -7,13 +7,31 @@ use sophia_linux_peer::{FrameTimer, resident_bytes};
 const HZ: usize = 60;
 pub(super) const WARM: usize = 30;
 const BILLION: u64 = 1_000_000_000;
-const WORDS: usize = 22;
+const WORDS: usize = 24;
 pub(super) const REPORT_BYTES: usize = WORDS * 8;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum Path {
+    Reference,
+    Staged,
+    Direct,
+}
+impl Path {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Reference => "reference",
+            Self::Staged => "staged",
+            Self::Direct => "direct",
+        }
+    }
+}
 
 #[derive(Copy, Clone, Debug)]
 pub(super) struct Plan {
     pub frames: usize,
     pub slow: bool,
+    pub profile: bool,
+    pub path: Path,
 }
 
 impl Plan {
@@ -21,10 +39,21 @@ impl Plan {
         let Some(arg) = mode.strip_prefix("stream-") else {
             return Ok(None);
         };
-        let (seconds, slow) = arg
-            .strip_suffix("-slow")
-            .map_or((arg, false), |s| (s, true));
-        let seconds: usize = seconds.parse().map_err(error)?;
+        let mut parts = arg.split(':');
+        let seconds: usize = parts.next().unwrap_or_default().parse().map_err(error)?;
+        let mut slow = false;
+        let mut profile = false;
+        let mut path = None;
+        for part in parts {
+            match part {
+                "--slow" if !slow => slow = true,
+                "--profile" if !profile => profile = true,
+                "--reference" if path.is_none() => path = Some(Path::Reference),
+                "--staged" if path.is_none() => path = Some(Path::Staged),
+                "--direct" if path.is_none() => path = Some(Path::Direct),
+                _ => return Err(io::ErrorKind::InvalidInput.into()),
+            }
+        }
         require(
             storage::CASE == "ring" && (1..=120).contains(&seconds),
             "session-ring only, use 1 to 120 seconds",
@@ -32,6 +61,8 @@ impl Plan {
         Ok(Some(Self {
             frames: seconds * HZ,
             slow,
+            profile,
+            path: path.unwrap_or(Path::Direct),
         }))
     }
 
@@ -93,6 +124,8 @@ pub(super) struct Producer {
     gap: Vec<u64>,
     first_ack: Option<Instant>,
     last_ack: Option<Instant>,
+    pub draw_cpu: u64,
+    pub publish_cpu: u64,
 }
 
 impl Producer {
@@ -110,6 +143,8 @@ impl Producer {
             gap,
             first_ack: None,
             last_ack: None,
+            draw_cpu: 0,
+            publish_cpu: 0,
         })
     }
 
@@ -153,7 +188,7 @@ impl Producer {
         let usage = self.base.usage()?;
         let mut report = Vec::with_capacity(REPORT_BYTES);
         for word in [
-            1,
+            2,
             plan.frames as u64,
             microseconds(elapsed),
             self.slot - plan.frames as u64,
@@ -164,7 +199,7 @@ impl Producer {
         .chain(quantiles(&mut self.render_ack))
         .chain(quantiles(&mut self.publish_ack))
         .chain(quantiles(&mut self.gap))
-        .chain([microseconds(span)])
+        .chain([microseconds(span), self.draw_cpu, self.publish_cpu])
         {
             report.extend_from_slice(&word.to_le_bytes());
         }
@@ -185,7 +220,7 @@ impl Report {
         for (word, bytes) in words.iter_mut().zip(data.chunks_exact(8)) {
             *word = u64::from_le_bytes(bytes.try_into().ok()?);
         }
-        (words[0] == 1
+        (words[0] == 2
             && words[1] == plan.frames as u64
             && words[2] > 0
             && words[4] <= words[1]
@@ -193,8 +228,12 @@ impl Report {
             && words[13..17].is_sorted()
             && words[17..21].is_sorted()
             && words[21] > 0
-            && words[21] <= words[2])
-            .then_some(Self(words))
+            && words[21] <= words[2]
+            && words[22]
+                .checked_add(words[23])
+                .is_some_and(|n| n <= words[5])
+            && (plan.profile || words[22..] == [0, 0]))
+        .then_some(Self(words))
     }
 }
 
@@ -204,6 +243,7 @@ pub(super) struct Consumer {
     usage: Option<[u64; 4]>,
     captures: Vec<u64>,
     stalls: usize,
+    pub stages: [u64; 4],
     pub report: Option<Report>,
 }
 
@@ -215,6 +255,7 @@ impl Consumer {
             usage: None,
             captures: Vec::with_capacity(plan.frames),
             stalls: 0,
+            stages: [0; 4],
             report: None,
         }
     }
@@ -267,15 +308,31 @@ impl Consumer {
         let producer = report[5];
         let span = report[21];
         let fps = (frames - 1) as f64 * 1e6 / span as f64;
+        let details = if self.plan.profile {
+            let [before, copy, probe, after] = self.stages;
+            let other = consumer
+                .checked_sub(self.stages.iter().sum())
+                .ok_or(io::ErrorKind::InvalidData)?;
+            format!(
+                r#""profile_cpu_us":{{"draw":{},"publish":{},"producer_other":{},"auth_before":{before},"private_copy":{copy},"probe":{probe},"auth_after":{after},"session_other":{other}}},"#,
+                report[22],
+                report[23],
+                producer - report[22] - report[23]
+            )
+        } else {
+            String::new()
+        };
         crate::report(format_args!(
             concat!(
-                r#"{{"case":"stream","target_hz":{},"frames":{},"warmup":{},"elapsed_us":{},"ack_span_us":{},"fps":{:.3},"#,
+                r#"{{"case":"stream","path":"{}",{}"target_hz":{},"frames":{},"warmup":{},"elapsed_us":{},"ack_span_us":{},"fps":{:.3},"#,
                 r#""skipped":{},"late":{},"stalls":{},"producer_cpu_us":{},"consumer_cpu_us":{},"#,
                 r#""producer_us_per_frame":{:.3},"consumer_us_per_frame":{:.3},"#,
                 r#""producer_rss_bytes":{:?},"consumer_rss_bytes":{:?},"#,
                 r#""render_ack_us":{:?},"publish_ack_us":{:?},"capture_us":{:?},"ack_gap_us":{:?},"#,
                 r#""bytes_per_frame":{},"inflight_limit":1,"reset_denied":true,"stale_denied":true,"revoked":true,"reaped":true}}"#
             ),
+            self.plan.path.name(),
+            details,
             HZ,
             frames,
             WARM,

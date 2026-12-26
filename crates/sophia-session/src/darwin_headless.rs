@@ -439,14 +439,15 @@ pub(super) fn run() -> io::Result<()> {
         [child, path, mode] if child == "--child" => child::run(path, mode),
         [] => launch("revoke"),
         [arg] if arg == "--frames" => launch("frames"),
-        [arg, seconds] if arg == "--stream" => launch(&format!(
-            "stream-{}",
-            seconds.parse::<usize>().map_err(error)?
-        )),
-        [arg, seconds, delay] if arg == "--stream" && delay == "--slow" => launch(&format!(
-            "stream-{}-slow",
-            seconds.parse::<usize>().map_err(error)?
-        )),
+        [arg, seconds, options @ ..] if arg == "--stream" && options.len() <= 3 => {
+            let mut mode = format!("stream-{}", seconds.parse::<usize>().map_err(error)?);
+            for option in options {
+                require(!option.contains(':'), "invalid stream option")?;
+                mode.push(':');
+                mode.push_str(option);
+            }
+            launch(&mode)
+        }
         [arg] if arg == "--frames-bgra" => launch("frames-bgra"),
         [arg] if arg == "--check" => controls::run(),
         [arg, n] if arg == "--iterations" => controls::repeat("revoke", n.parse().map_err(error)?),

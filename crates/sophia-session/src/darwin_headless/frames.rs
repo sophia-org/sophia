@@ -9,6 +9,7 @@ use sophia_linux_peer::FRAME_BYTES;
 use sophia_protocol::{Rect, Size};
 use sophia_renderer_live::{
     LiveCpuCompositionElementRef as Element, compose_live_cpu_display_list_frame as compose,
+    compose_opaque_solids_into,
 };
 use std::io::Write;
 
@@ -21,7 +22,7 @@ fn left(sequence: i32) -> i32 {
     }
 }
 
-fn render(sequence: i32) -> io::Result<Arc<Vec<u8>>> {
+fn display_list(sequence: i32) -> (Size, [Element<'static>; 9]) {
     let size = Size {
         width: 640,
         height: 360,
@@ -56,6 +57,11 @@ fn render(sequence: i32) -> io::Result<Arc<Vec<u8>>> {
             solid(2, 2, 4, 4, 22, 43, 59)
         },
     ];
+    (size, elements)
+}
+
+fn render(sequence: i32) -> io::Result<Arc<Vec<u8>>> {
+    let (size, elements) = display_list(sequence);
     let pixels = compose(size, &elements, None).map_err(error)?.frame.bytes;
     require(pixels.len() == FRAME_BYTES, "unexpected BGRA extent")?;
     Ok(pixels)
@@ -69,21 +75,79 @@ fn scene(phase: usize, step: usize, count: usize) -> i32 {
     }
 }
 
-pub(super) fn publish(
-    writer: &mut storage::Writer,
-    phase: usize,
-    step: usize,
-    count: usize,
-) -> io::Result<()> {
-    let pixels = render(scene(phase, step, count))?;
-    writer.publish(step, &pixels)?;
-    if count > BATCH && step == 0 {
-        require(
-            matches!(writer.publish(step + 1, &pixels), Err(e) if e.kind() == io::ErrorKind::WouldBlock),
-            "second publication before acknowledgment",
-        )?;
+pub(super) struct Source {
+    path: stream::Path,
+    profile: bool,
+    scratch: Vec<u8>,
+}
+
+fn draw(sequence: i32, dst: &mut [u8]) -> io::Result<()> {
+    let (size, elements) = display_list(sequence);
+    compose_opaque_solids_into(size, &elements, dst).map_err(error)
+}
+
+impl Source {
+    pub fn new(plan: Option<stream::Plan>) -> Self {
+        let path = plan.map_or(stream::Path::Reference, |plan| plan.path);
+        Self {
+            path,
+            profile: plan.is_some_and(|p| p.profile),
+            scratch: if path == stream::Path::Staged {
+                vec![0; FRAME_BYTES]
+            } else {
+                Vec::new()
+            },
+        }
     }
-    Ok(())
+
+    pub fn publish(
+        &mut self,
+        writer: &mut storage::Writer,
+        phase: usize,
+        step: usize,
+        count: usize,
+        timer: Option<&mut stream::Producer>,
+    ) -> io::Result<()> {
+        let sequence = scene(phase, step, count);
+        let profile = self.profile && timer.is_some();
+        let start = profile.then(controls::cpu);
+        let mut painted = None;
+        let mut direct_start = None;
+        match self.path {
+            stream::Path::Reference => {
+                let pixels = render(sequence)?;
+                painted = profile.then(controls::cpu);
+                writer.publish(step, &pixels)?;
+            }
+            stream::Path::Staged => {
+                draw(sequence, &mut self.scratch)?;
+                painted = profile.then(controls::cpu);
+                writer.publish(step, &self.scratch)?;
+            }
+            stream::Path::Direct => {
+                writer.publish_into(step, |dst| {
+                    direct_start = profile.then(controls::cpu);
+                    draw(sequence, dst)?;
+                    painted = profile.then(controls::cpu);
+                    Ok(())
+                })?;
+            }
+        }
+        if let (Some(timer), Some(start), Some(painted)) = (timer, start, painted) {
+            let end = controls::cpu();
+            let paint = painted - direct_start.unwrap_or(start);
+            timer.draw_cpu += paint as u64;
+            timer.publish_cpu += (end - start - paint) as u64;
+        }
+        if count > BATCH && step == 0 {
+            require(
+                matches!(writer.publish_into(step + 1, |_| Err(io::ErrorKind::InvalidData.into())),
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock),
+                "second publication before acknowledgment",
+            )?;
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn queue(writer: storage::Writer, phase: usize, count: usize) -> io::Result<()> {
@@ -158,10 +222,19 @@ impl Frames {
             .as_mut()
             .filter(|_| phase == 1 && step >= stream::WARM);
         let started = measured.map(stream::Consumer::before);
+        let profile = started.is_some()
+            && self
+                .stream
+                .as_ref()
+                .is_some_and(|metrics| metrics.plan.profile);
+        let cpu = || if profile { controls::cpu() } else { 0 };
+        let before = cpu();
         let admitted = export
             .check_side_channel(id, Instant::now())
             .map_err(error)?;
+        let checked = cpu();
         let pixels = self.reader.capture(child, phase, step)?;
+        let captured = cpu();
         if phase == 1 && step == 0 {
             // Both adapters require the stale-offer refusal on reattach.
             self.discarded += 1;
@@ -174,11 +247,23 @@ impl Frames {
                 "reused slot mismatch",
             )?;
         }
+        let probed = cpu();
         let current = export
             .check_side_channel(id, Instant::now())
             .map_err(error)?;
         require(current == admitted, "authority changed while reading")?;
         if let (Some(start), Some(metrics)) = (started, &mut self.stream) {
+            if profile {
+                let end = cpu();
+                for (total, delta) in metrics.stages.iter_mut().zip([
+                    checked - before,
+                    captured - checked,
+                    probed - captured,
+                    end - probed,
+                ]) {
+                    *total += delta as u64;
+                }
+            }
             metrics.after(start);
         }
         if step + 1 == count {

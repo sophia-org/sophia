@@ -73,7 +73,7 @@ case "$mode" in
     fi
     ;;
   window|guest|bench) ;;
-  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-stream [SECONDS [--slow]] | session-stream-check | session-stream-guest [SECONDS] | session-replay | session-ring [--iterations N] | session-ring-check | session-ring-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
+  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-stream [SECONDS [--direct|--staged|--reference] [--profile] [--slow]] | session-stream-check | session-stream-guest [SECONDS] | session-replay | session-ring [--iterations N] | session-ring-check | session-ring-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
 esac
 cargo build --locked --release -p sophia-renderer-live --example portable_scene
 scene="$CARGO_TARGET_DIR/release/examples/portable_scene"

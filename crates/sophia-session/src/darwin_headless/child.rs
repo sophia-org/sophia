@@ -76,6 +76,7 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
         } else {
             1
         };
+        let mut source = frames::Source::new(plan.filter(|_| index == 1));
         let mut timer = None;
         for step in 0..count {
             if let Some(plan) = plan
@@ -86,7 +87,7 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
             }
             let render = timer.as_mut().map(stream::Producer::pace).transpose()?;
             let offset = if let Some(writer) = &mut writer {
-                frames::publish(writer, index, step, count)?;
+                source.publish(writer, index, step, count, timer.as_mut())?;
                 storage::offset(index, step)
             } else {
                 0

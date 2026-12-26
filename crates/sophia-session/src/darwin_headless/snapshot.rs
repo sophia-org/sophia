@@ -22,6 +22,14 @@ impl Writer {
         }
         publish_snapshot(self.0, pixels)
     }
+    // No writable slots exist in the immutable snapshot control.
+    pub fn publish_into(
+        &mut self,
+        _: usize,
+        _: impl FnOnce(&mut [u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     pub fn release(&mut self, _: usize) -> io::Result<()> {
         Ok(())
     }
