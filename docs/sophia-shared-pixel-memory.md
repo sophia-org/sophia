@@ -156,7 +156,8 @@ pressure, or that the pixels are coherent.
 
 On Linux the control for `storage-pages-fixed` is an object with the grow and
 shrink seals only: removing a page through the handle must succeed on it, and
-must be refused once the future-write seal is present.
+must be refused once the future-write seal is present. Use the same
+handle operation as the Linux control in version 1 accepted at d91b2e83d.
 
 Limits of the Linux mechanism:
 
