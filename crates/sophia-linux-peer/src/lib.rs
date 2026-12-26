@@ -3,8 +3,8 @@
 //!
 //! Linux is the reference. FreeBSD implements what its kernel can guarantee
 //! equally; every other operation returns `ErrorKind::Unsupported` there.
-//! macOS implements the socket disconnect check. Hosts without an
-//! implementation of an operation get its refusal in `unsupported`.
+//! macOS implements the socket disconnect check and, from macOS 27,
+//! atomic wake pipes. Other operations refuse in `unsupported`.
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
@@ -24,12 +24,10 @@ pub use producer_ring::ProducerRing;
 pub use rights::receive_rights;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use sealed_mapping::SealedMapping;
-#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
-pub use unsupported::peer_gone;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-pub use unsupported::{
-    SealedMapping, receive_rights, recv_plain, socket_peer_credentials, wake_pair,
-};
+pub use unsupported::{SealedMapping, receive_rights, recv_plain, socket_peer_credentials};
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
+pub use unsupported::{peer_gone, wake_pair};
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 use unsupported::{
     refuse_exec as mark_non_stdio_cloexec, refuse_exec as set_no_new_privs,
@@ -59,15 +57,52 @@ pub fn duplicate_inherited_fd(descriptor: i32) -> io::Result<OwnedFd> {
 /// A wake channel as (reader, writer). Both ends are nonblocking and
 /// close-on-exec from creation, so no program another thread starts can keep
 /// them. A wake is a hint and carries no authority.
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    use libc::pipe2;
+    #[cfg(target_os = "macos")]
+    let pipe2 = darwin_pipe2()?;
     let mut ends: [libc::c_int; 2] = [-1; 2];
     // SAFETY: pipe2 fills the live two-descriptor array.
-    if unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } < 0 {
+    if unsafe { pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } < 0 {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: a successful pipe2 returns two fresh owned descriptors.
     Ok(unsafe { (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])) })
+}
+
+#[cfg(target_os = "macos")]
+type Pipe2 = unsafe extern "C" fn(*mut libc::c_int, libc::c_int) -> libc::c_int;
+
+// The Apple SDK declares pipe2 from macOS 27. A hard reference would
+// prevent the whole binary from loading on older systems. A pipe followed
+// by fcntl would let a concurrent exec inherit the original descriptors.
+#[cfg(target_os = "macos")]
+fn darwin_pipe2() -> io::Result<Pipe2> {
+    // SAFETY: the path is NUL-terminated. Look only in the already loaded
+    // system library, including its re-exports, never in the application.
+    let library = unsafe {
+        libc::dlopen(
+            c"/usr/lib/libSystem.B.dylib".as_ptr(),
+            libc::RTLD_NOLOAD | libc::RTLD_FIRST | libc::RTLD_LOCAL | libc::RTLD_LAZY,
+        )
+    };
+    if library.is_null() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    // SAFETY: the handle is live. Drop only this lookup's reference.
+    // libSystem is a dependency of the executable for its entire lifetime.
+    let symbol = unsafe {
+        let symbol = libc::dlsym(library, c"pipe2".as_ptr());
+        libc::dlclose(library);
+        symbol
+    };
+    if symbol.is_null() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    // SAFETY: sys/unistd.h declares int pipe2(int [2], int).
+    Ok(unsafe { std::mem::transmute::<*mut libc::c_void, Pipe2>(symbol) })
 }
 
 /// Whether the peer has stopped sending: it closed, or shut down its writing

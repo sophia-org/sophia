@@ -81,7 +81,10 @@ fn admission(epoch: u64) -> PortalRequesterAdmission {
     }
 }
 fn attach(export: &mut PortalFileExport<Authority>, epoch: u64) -> Result<Attachment<Node>, Errno> {
-    export.attach(&AttachContext {
+    export.attach(&attach_context(epoch))
+}
+fn attach_context(epoch: u64) -> AttachContext<'static> {
+    AttachContext {
         connection: ConnectionId(epoch),
         peer: Some(PeerCredentials {
             pid: 42,
@@ -91,7 +94,7 @@ fn attach(export: &mut PortalFileExport<Authority>, epoch: u64) -> Result<Attach
         uname: b"not authority",
         aname: b"not a namespace",
         n_uname: u32::MAX,
-    })
+    }
 }
 struct Fixture {
     export: PortalFileExport<Authority>,
@@ -231,6 +234,17 @@ fn request(id: u64) -> PortalFileCandidate {
         },
         deadline_msec: 10000,
     })
+}
+
+#[test]
+fn protected_peer_refuses_missing_credentials_without_spending_the_attach() {
+    let mut f = Fixture::new(PortalFileLimits::defaults(1));
+    f.export.disconnect(ConnectionId(1));
+    f.export.admit(admission(2)).unwrap();
+    let mut context = attach_context(2);
+    context.peer = None;
+    assert!(matches!(f.export.attach(&context), Err(Errno::EACCES)));
+    attach(&mut f.export, 2).unwrap();
 }
 
 #[test]

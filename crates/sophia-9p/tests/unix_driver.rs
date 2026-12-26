@@ -127,8 +127,14 @@ fn a_listener_client_walks_opens_and_reads() {
         exchange(&mut stream, &tread(4, 1, 0, 64)).data(),
         vec![0, 1, 2, 3]
     );
-    let peer = running.export.state().attaches[0].1.unwrap();
-    assert_eq!(peer.pid, i32::try_from(std::process::id()).unwrap());
+    let peer = running.export.state().attaches[0].1;
+    #[cfg(target_os = "macos")]
+    assert!(peer.is_none());
+    #[cfg(not(target_os = "macos"))]
+    assert_eq!(
+        peer.unwrap().pid,
+        i32::try_from(std::process::id()).unwrap()
+    );
 }
 
 #[test]
@@ -146,6 +152,8 @@ fn a_refilled_write_window_keeps_the_read_budget_and_neighbor_service() {
         let (mut client, socket) = UnixStream::pair().unwrap();
         // The unread writes below exceed FreeBSD's default 64 KiB buffer.
         rustix::net::sockopt::set_socket_recv_buffer_size(&socket, 4 * MSIZE).unwrap();
+        #[cfg(target_os = "macos")]
+        rustix::net::sockopt::set_socket_send_buffer_size(&client, 4 * MSIZE).unwrap();
         client
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();

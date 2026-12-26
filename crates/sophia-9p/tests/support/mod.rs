@@ -12,6 +12,16 @@ pub use export::{Name, Shared, StaticExport};
 pub const NOFID: u32 = u32::MAX;
 pub const NOTAG: u16 = u16::MAX;
 
+/// Allow one full request or reply burst before the other end runs.
+#[cfg(target_os = "macos")]
+pub fn reserve_burst(a: &std::os::unix::net::UnixStream, b: &std::os::unix::net::UnixStream) {
+    const BYTES: usize = 256 * 1024;
+    for socket in [a, b] {
+        rustix::net::sockopt::set_socket_send_buffer_size(socket, BYTES).unwrap();
+        rustix::net::sockopt::set_socket_recv_buffer_size(socket, BYTES).unwrap();
+    }
+}
+
 /// Linux error numbers, as the specification's `Rlerror` carries them.
 pub const EBADF: u32 = 9;
 pub const EAGAIN: u32 = 11;

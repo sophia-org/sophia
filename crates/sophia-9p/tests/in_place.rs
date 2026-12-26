@@ -659,6 +659,8 @@ fn a_waiting_write_is_received_in_place_in_one_turn() {
 #[test]
 fn a_turn_reads_at_most_one_message_worth() {
     let (mut client, server_side) = UnixStream::pair().unwrap();
+    #[cfg(target_os = "macos")]
+    support::reserve_burst(&client, &server_side);
     let mut server = Server::new(Staging::<false>::new(), limits()).unwrap();
     assert!(server.adopt(server_side).is_ok());
     client.set_nonblocking(true).unwrap();
