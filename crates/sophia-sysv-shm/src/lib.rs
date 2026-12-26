@@ -12,8 +12,13 @@
 
 use core::ptr::NonNull;
 use std::fs::File;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+mod unsupported;
 
 /// The largest segment this adapter will map.
 ///
@@ -73,6 +78,7 @@ unsafe impl Send for ReadOnlyMapping {}
 unsafe impl Sync for ReadOnlyMapping {}
 
 impl ReadOnlyMapping {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn attach(shmid: u32) -> Result<Self, AccessError> {
         let shmid = libc::c_int::try_from(shmid).map_err(|_| AccessError::InvalidId)?;
         let len = segment_len(shmid)?;
@@ -165,6 +171,7 @@ impl DescriptorMapping {
     ///
     /// Mapping `PROT_READ` when `read_only` is set means a later write cannot
     /// reach the memory even if some caller forgets to ask.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn map(descriptor: BorrowedFd<'_>, read_only: bool) -> Result<Self, AccessError> {
         if seals(descriptor).is_none_or(|seals| seals & libc::F_SEAL_SHRINK == 0) {
             return Err(AccessError::MapFailed);
@@ -207,6 +214,7 @@ impl DescriptorMapping {
     /// descriptor is ours.
     ///
     /// Returns the mapping and the descriptor to hand back to the client.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn create_sealed(len: usize) -> Result<(Self, OwnedFd), AccessError> {
         if len == 0 || len > MAX_SEGMENT_BYTES {
             return Err(AccessError::TooLarge);
@@ -323,6 +331,7 @@ pub struct ClientFile {
 
 impl ClientFile {
     /// `read_only` is the client's own declaration.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn attach(descriptor: OwnedFd, read_only: bool) -> Result<Self, AccessError> {
         let len = descriptor_len(descriptor.as_fd())?;
         if len == 0 {
@@ -351,6 +360,7 @@ impl ClientFile {
     }
 
     /// Whether the file is, or could be, sealed against shrinking.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn sealable(&self) -> bool {
         seals(self.file.as_fd())
             .is_some_and(|seals| seals & libc::F_SEAL_SHRINK != 0 || seals & libc::F_SEAL_SEAL == 0)
@@ -434,6 +444,7 @@ fn interrupted() -> bool {
 }
 
 /// The seals on a file, or `None` for a file that can have none.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn seals(descriptor: BorrowedFd<'_>) -> Option<libc::c_int> {
     // SAFETY: the descriptor is live and F_GET_SEALS takes no argument.
     let seals = unsafe { libc::fcntl(descriptor.as_raw_fd(), libc::F_GET_SEALS) };
@@ -513,6 +524,7 @@ impl ClientMapping {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn descriptor_len(descriptor: BorrowedFd<'_>) -> Result<usize, AccessError> {
     let mut status = core::mem::MaybeUninit::<libc::stat>::zeroed();
     // SAFETY: status points to writable storage for `fstat`.
@@ -532,6 +544,10 @@ pub fn copy_bytes(shmid: u32, offset: usize, len: usize) -> Result<Vec<u8>, Read
     ReadOnlyMapping::attach(shmid)?.copy_bytes(offset, len)
 }
 
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+pub use unsupported::write_bytes;
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn write_bytes(shmid: u32, offset: usize, bytes: &[u8]) -> Result<(), WriteError> {
     let shmid = libc::c_int::try_from(shmid).map_err(|_| AccessError::InvalidId)?;
     checked_end(offset, bytes.len(), segment_len(shmid)?)?;
@@ -612,6 +628,7 @@ unsafe fn copy_region_rows(
     Ok(output)
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn segment_len(shmid: libc::c_int) -> Result<usize, AccessError> {
     let mut metadata = core::mem::MaybeUninit::<libc::shmid_ds>::zeroed();
     // SAFETY: metadata points to writable storage for `shmctl(IPC_STAT)`.

@@ -1,3 +1,5 @@
+#![cfg(any(target_os = "linux", target_os = "freebsd"))]
+
 #[test]
 fn bounded_write_round_trips_through_the_safe_adapter() {
     // SAFETY: this test allocates a private segment and removes the same ID

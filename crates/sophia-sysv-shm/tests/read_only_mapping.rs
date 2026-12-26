@@ -1,3 +1,5 @@
+#![cfg(any(target_os = "linux", target_os = "freebsd"))]
+
 use sophia_sysv_shm::{ReadOnlyMapping, write_bytes};
 
 struct TestSegment(libc::c_int);

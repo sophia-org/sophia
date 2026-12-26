@@ -1,3 +1,5 @@
+#![cfg(any(target_os = "linux", target_os = "freebsd"))]
+
 use sophia_sysv_shm::{AccessError, DescriptorMapping, MAX_SEGMENT_BYTES};
 use std::os::fd::AsFd;
 

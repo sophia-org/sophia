@@ -1,3 +1,5 @@
+#![cfg(any(target_os = "linux", target_os = "freebsd"))]
+
 use rustix::fs::{MemfdFlags, OFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create};
 use sophia_sysv_shm::{AccessError, ClientFile, DescriptorMapping};
 use std::os::fd::{AsFd, OwnedFd};
