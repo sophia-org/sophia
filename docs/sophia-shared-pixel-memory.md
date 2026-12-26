@@ -1,0 +1,1407 @@
+# Shared pixel memory contract, version 1
+
+**Draft for t443: decisions of 2026-12-26 are in; record sizes, codes and byte
+vectors are not final until the codec and vectors exist.** Nothing here is
+implemented, and no host may offer a ring under it yet. The decisions, and the
+evidence behind the observations below, are in the
+[decision note](notes/decisions/mywfw51i-give-shared-pixel-memory-one-contract-with-a-storage-guarantee-proved-on-each-host.md).
+What is not decided is marked **Open** in place and collected under
+[Open under t443](#open-under-t443).
+
+This is the normative contract for moving CPU pixels from a native 9P client
+into Sophia through a pixel ring. It covers what Session may rely on, what a
+host must prove, how a ring is granted, laid out, published, copied and
+released, and how it ends. Immutability comes from a private copy that Session
+makes. The source stays mutable, and neither a generation check nor the copy
+authenticates pixels.
+
+## 1. Scope, roles and terms
+
+| Role | Position |
+| --- | --- |
+| Application | In scope. Pixel rings belong to its windows, under the application's own image grant and limits, never the shell's |
+| Shell | In scope. Revision 10 keeps [its shipping contract](sophia-owned-ring.md) until the steps in [Migration](#11-migration) are complete |
+| Lock provider | **Out of scope.** It keeps its [sealed source](sophia-image-channel.md#immutable-shared-buffers-isb), budget and codecs |
+| Metadata-only roles | Unaffected. They need no ring and no host guarantee |
+
+DMA-BUF, pixels carried in 9P writes, and drawing commands are out of scope.
+
+| Term | Meaning |
+| --- | --- |
+| Pixel ring | One source divided into equal slots, with one identity |
+| Source | The memory object behind a pixel ring. The client can write it |
+| Slot | One header page and room for one whole image |
+| Generation | The 64-bit word at the start of a slot |
+| Offer | A client record saying that one slot holds one complete image |
+| Accepted image | Session's private copy, after every check has passed |
+| Application | One admitted client, with its connection and the image grant it holds |
+| Returned, revoked | The two ways a ring that was ready ends. Only returned memory can be used again. See [Returned and revoked](#returned-and-revoked) |
+| Release proof | A tested sign from the host that no handle and no mapping of one source is left anywhere. The only thing that ends a source's charge. See [Old sources](#old-sources) |
+| Settled | Said of an offer: its slot was released, or was invalidated for good. See [Terminal invalidation](#terminal-invalidation) |
+| Handle | What gives a process access to the source: a descriptor, a Mach send right, or a host equivalent |
+| Host adapter | The only code that names an operating system. It creates, passes, maps and retires a source |
+
+Wire names and values that contain `owned_ring`, `owned-ring-v1`,
+`OWNED_RING` or `sealed` keep their spelling and their meaning.
+
+## 2. What Session may rely on
+
+1. The client can never cause a fatal fault in Session by what it does to the
+   backing of the source, and can never make Session's read block under its
+   control. The source cannot shrink while Session can read it. This holds on
+   every host that offers a pixel ring, so that Session may map the source and
+   copy at memory speed.
+2. Session samples each header field it decides on once, into private memory,
+   and trusts only that copy. A second look at the generation after the copy is
+   for coherence only.
+3. Pixels are copied once, at acceptance. Nothing the client does afterwards
+   reaches the accepted image.
+4. The client may write at any time. A change during the copy affects only its
+   own window. The generation check detects an honest client caught mid-write,
+   so that Session keeps the last valid image. It does so only because the
+   client must store an odd generation before it writes
+   ([Generation](#generation)). It is not a security boundary.
+
+Session may rely on nothing else about the source. In particular it must not
+rely on the content of a slot, on the client's count of free slots, or on any
+capability a client or an SDK reports about itself.
+
+These statements, and the guarantees in section 3, are about loss of backing,
+faults and stalls that the **client** can cause or prolong. They do not claim
+that Session never takes an ordinary minor fault, that the kernel never
+reclaims a page and brings it back under normal memory pressure, or that a copy
+never stalls.
+
+## 3. Host storage guarantees
+
+### The list
+
+A host adapter states which of these guarantees it holds. The list is fixed
+for version 1. Shared code selects behaviour from it and never from the name
+of the operating system.
+
+| Bit | Guarantee | Required | Precise meaning |
+| ---: | --- | --- | --- |
+| 0 | `SIZE_FIXED` | Yes | The source cannot shrink. No operation available to a holder of the client's handle or mapping reduces the extent that Session can read |
+| 1 | `PAGES_FIXED` | Yes | The client cannot remove or replace backing pages. No operation available to such a holder makes the object lose or swap a page inside the extent. Writing to a page is allowed. So is a call that only drops the client's own page-table entries and leaves the object fully backed |
+| 2 | `READ_CANNOT_FAULT` | Yes | No operation available to the client turns a load inside the extent into a signal, exception or error in Session. This includes protecting or dropping the client's own view, closing the handle and exiting |
+| 3 | `PEER_CANNOT_BLOCK` | Yes | No operation available to the client makes Session's read wait for the client, or for work the client can repeat without limit. This includes any request that the client's own process would serve |
+| 4 | `READER_CANNOT_WRITE` | No | The view Session reads through cannot be made writable. It protects a client's pixels from a fault in Session. No Session decision depends on it |
+
+Bits 5 to 63 are zero. Bits 0 to 3 must hold from the moment Session first maps
+or reads the source until it drops its last view. A host that lacks any of them
+offers no pixel ring.
+
+`SIZE_FIXED` does not imply `PAGES_FIXED`. An object of fixed size can still
+lose a page. A mapped read must then allocate one, which can fail, and which
+the client can make happen again and again. Bits 2 and 3 therefore depend on
+bit 1 for a mapped read.
+
+The guarantees describe a **read path** as well as an object. A host states
+them separately for each implementation it uses:
+
+| Read path | Rule |
+| --- | --- |
+| Mapped copy | The normal path. Needs bits 0 to 3 for loads through Session's mapping |
+| Positioned read, or a kernel copy call | Permitted only as a separately proven implementation. Needs the same guarantees for the call, exact copies with no short read, and a recorded cost per frame. It is never a fallback chosen at run time because the mapped path failed |
+
+### Proof
+
+A guarantee is proved on a host only by a named test that passed on that host,
+next to a control that must fail there. A build, a man page, a source reading,
+a capability bit or a written claim is not proof. A control that does not fail
+makes the test void.
+
+| Test | It must show | Control that must fail |
+| --- | --- | --- |
+| `storage-size-fixed` | A second process with the client's handle and mapping tries every resizing operation the host has. All are refused, and Session reads the last byte afterwards | The same reader over an object without size protection, shrunk while mapped. The reader must die or get the host's error |
+| `storage-pages-fixed` | The second process tries every operation that removes or replaces pages, through the handle and through its mapping. Each is refused or leaves the object's backing complete, as the host reports it. Each page keeps the last value written, and the client's mapping still writes | The same operations on an object with size protection only. At least one must succeed, and the reader must see the page lost |
+| `storage-read-no-fault` | The second process protects, unmaps, closes and exits, before, during and after a copy. Every load by the reader completes, and the source's reported backing stays complete | An object whose pages or size can be taken away. The reader must fault or get an error |
+| `storage-peer-cannot-block` | The second process repeats all of the above in a tight loop, then stops itself, while the reader makes full-frame copies at both sizes in this contract. Copy time stays within the host's recorded limit, and reader faults do not grow with the loop | The same loop with size protection only. Copy time or reader faults must pass the limit |
+| `storage-reader-cannot-write` | Every attempt to write through, or to raise, Session's view is refused | A view mapped writable accepts the write |
+
+A sixth test, `storage-release`, belongs to accounting and not to the four
+guarantees. It is under [Old sources](#old-sources).
+
+Each test uses two processes, a real handle passed by the host's production
+route, and a hostile peer. A cooperating producer proves function only. The
+limit for `storage-peer-cannot-block` is recorded before the control is run.
+
+A pass shows that the listed operations, tried by a client on that host and
+release, did not take backing away or hold the reader up. It does not show that
+no other operation exists, that a copy has an upper time bound under memory
+pressure, or that the pixels are coherent.
+
+On Linux the control for `storage-pages-fixed` is an object with the grow and
+shrink seals only: removing a page with `fallocate` must succeed on it, and
+must be refused once the future-write seal is present.
+
+### Reporting
+
+- Session holds the guarantee word in the host adapter's result. It must not
+  derive it from the operating system name, a kernel version string, or
+  anything a client sends.
+- Session advertises the source kind of this contract only when bits 0 to 3 are
+  proved for the read path in use. Its absence means that no guarantee is
+  offered, for whatever reason.
+- RingGranted carries the guarantee word to the client. The word is Session's
+  statement about Session's host. A client must refuse a grant that has any of
+  bits 0 to 3 clear or any unassigned bit set, and sends nothing back about its
+  own host.
+- `capabilities()` in the Rust SDK and `sophia_sm_capabilities()` in the C SDK
+  name compiled features. They must never select a read path, enable a ring or
+  be sent to Session as evidence.
+
+A guarantee is established by both of these:
+
+1. A recorded pass of its named test, with the control failing, for the host
+   adapter and the kernel release line in use.
+2. A self-check once at each Session start. It repeats the refusals on a small
+   object. If the host allows any of them, Session withdraws the ring.
+
+### Hosts
+
+Each cell keeps two things apart:
+
+- **Observed** is what a run on that host showed, with its limits. `Read` means
+  that a mechanism was only read in source or documentation. `None` means that
+  no evidence file names one.
+- **Qualified** means that the named test of this contract passed on that host
+  with its control failing. An observation is never a qualification, however
+  clear it looks.
+
+**Nothing is qualified yet, for any guarantee on any host.** Every cell below
+is therefore an observation or less. OpenBSD, NetBSD, DragonFly and Redox were
+not run at all.
+
+| Host | Mechanism | `SIZE_FIXED` | `PAGES_FIXED` | `READ_CANNOT_FAULT` | `PEER_CANNOT_BLOCK` |
+| --- | --- | --- | --- | --- | --- |
+| Linux | memfd: grow and shrink seals at creation, future-write seal after the client has mapped | Observed, with a failing control. Not qualified | Observed inside one process, with a failing control. Not qualified | Observed for shrinking only. Not qualified | Observed to **fail** with the size seals alone. With all four seals no hostile loop was run. Not qualified |
+| FreeBSD | memfd with grow and shrink seals. It has no future-write seal | Observed in a 15.2 guest, with a failing control. Not qualified | None. Not qualified | Observed for shrinking only. Not qualified | None. Not qualified |
+| macOS | Named memory entry created by Session, mapped read-only by Session | Read. Not qualified | **Not met.** Observed: the client's free calls are accepted and clear the dirty state. No page loss was seen. Not qualified | Observed only for a client that protects and unmaps its own view. Not qualified | None. Not qualified |
+| PureDarwin | As macOS | Read. Not qualified | Observed to **fail**, on a debug kernel. Not qualified | Observed only for a client that protects and unmaps its own view. Not qualified | None. Not qualified |
+| OpenBSD | SysV shared memory for a fixed size. `__MAP_NOFAULT` avoids the signal on an object that can still shrink | Read. Not qualified | None. Not qualified | Read. Not qualified | None. Not qualified |
+| NetBSD | memfd with seals, from 11.0 | Read. Not qualified | Read. Not qualified | Read. Not qualified | None. Not qualified |
+| DragonFly | SysV shared memory for a fixed size | Read. Not qualified | None. Not qualified | None. Not qualified | None. Not qualified |
+| Redox | Session is a scheme and shares its own memory | Read. Not qualified | Read. Not qualified | Read. Not qualified | None. Not qualified |
+
+**macOS and PureDarwin are off.** Both were run by the other SDK owner on those
+hosts: macOS 27.2.1 (release kernel) and PureDarwin 25.5.0 (debug kernel).
+
+- On PureDarwin, in three runs, the client closed its handle before Session
+  mapped. `MADV_FREE` and then a forced page-out of the last 63 pages left
+  those 1,032,192 bytes reading as zero. The first page, left out of the
+  page-out, kept its content.
+- On macOS the forced page-out was refused. `MADV_FREE` succeeded and cleared
+  the dirty state of all 64 pages. The content was still there. That the kernel
+  may drop such pages later is what the call means, and is not something the
+  runs showed.
+- No fatal fault was seen on either.
+
+Neither host may offer a ring until a mechanism that prevents this is found and
+passes `storage-pages-fixed`.
+
+**Open: FreeBSD, OpenBSD, NetBSD and DragonFly.** Whether a client can discard
+pages through its handle or its mapping has not been tested on any of them. No
+answer may be assumed.
+
+`READER_CANNOT_WRITE` is optional. It was observed on FreeBSD (one probe with a
+control, not kept, recorded in
+[the side channel investigation](notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md)),
+only read on Linux, NetBSD, macOS and PureDarwin, and has no mechanism named
+elsewhere. It is qualified nowhere.
+
+**No host has any of the four required guarantees qualified, so no host may
+offer a pixel ring under this contract yet.**
+
+OpenBSD's default SysV limit is 33,554,432 bytes per segment and in total,
+below any 3840x2160 ring of two slots. A SysV object is named by an integer
+that any process of the same user may attach, so it does not isolate one client
+from another.
+
+## 4. Grant, allocation and handoff
+
+Session creates the source. The client never supplies backing, a size, an
+offset or a stride.
+
+Session creates fresh backing for each grant and configuration, sends one
+writable handle bound to the authenticated client, and maps the source
+read-only itself. The one exception to fresh backing is an application's own
+returned memory, under [Reuse of returned memory](#reuse-of-returned-memory).
+Backing is never lent to another client and never reused after revocation.
+
+### Sequence
+
+| Step | Sender | Carrier | Record | Bytes | Meaning |
+| ---: | --- | --- | --- | ---: | --- |
+| 1 | Both | 9P | Role negotiation and discovery | existing | The capability and source kind of this contract are granted |
+| 2 | Client | Image channel | Hello | 40 | Existing record. No handle |
+| 3 | Session | 9P | ChannelReady | existing | Existing record |
+| 4 | Client | Ring file | RingRequest | 96 | Asks for slots, capacity and format. Carries no storage. May name returned memory |
+| 5 | Session | none | **Create** | | Checks limits. Reserves the source, the private images, the queue places and every event the ring can owe. Creates the source, allocates its whole extent and fixes its size. Does not map it |
+| 6 | Session | Ring events | RingGranted | 120 | Names the ring and its exact geometry. The budget is held |
+| 7 | Session | Image channel | RingSource and one handle | 72 | Same identity and geometry. The handle allows writing |
+| 8 | Client | Ring file | RingMapped | 56 | The client has made its one writable mapping and closed the handle |
+| 9 | Session | none | **Secure** | | Fixes the pages, checks the protection, re-establishes and checks complete backing, and only then maps the source read-only |
+| 10 | Session | Ring events | RingReady | 120 | Offers may begin |
+| 11 | Client | Offer file | Offer | 152 or 80 | The first frame |
+
+Session must not map or read the source before step 9 has succeeded. This rule
+is the same on every host, including one where step 9 only maps.
+
+The client may have removed pages at any time before step 9. Checking the
+protection shows only that later removal is refused. It does not bring back a
+page that is already gone. Session must therefore re-establish the
+complete backing after the protection is in place and before any read, or refuse
+the ring. The grant pays for that backing in full: the charge made at step 5
+covers the whole extent, whatever the client removed, before the first frame.
+
+The client consumes ChannelReady before RingRequest, RingGranted before it uses
+a received RingSource, and RingReady before its first Offer. Order on one
+stream says nothing about delivery on the other, so a RingSource that arrives
+first is held until its RingGranted is read. One deadline, set when RingRequest
+is accepted, bounds steps 4 to 10. No later record or retry extends it.
+
+Immediately before RingReady, Session checks again that the connection, the
+image grant, the channel and the window are live and unchanged. If they are
+not, it refuses the ring.
+
+A refusal at any step publishes RingRefused with a nonzero reason, drops
+Session's view and handle, and settles the charge under the
+[accounting rules](#7-limits-and-accounting). A second live request for the
+same window answers `EAGAIN`.
+
+### Create and Secure on each kind of host
+
+| | Linux | Mach hosts | Others |
+| --- | --- | --- | --- |
+| Create | Make a sealable memfd, allocate its whole extent, add the grow and shrink seals. Add neither the future-write seal, which would refuse the client's first writable mapping, nor the seal seal, which would refuse step 9 | Make a named entry of the rounded extent with no parent and no purgeable flag | The adapter's equivalent, as proved |
+| Secure | In this order: add the future-write and seal seals; read the seals back with `F_GET_SEALS` and require all four; `fallocate` the whole extent with mode 0; check that the object reports complete backing; map read-only; populate the mapping | Map with read-only current and maximum protection and no inheritance. No step is known that fixes the pages, so these hosts are off | The adapter's equivalent, as proved |
+
+- On Linux the seals belong to the object, not to a descriptor. Any holder may
+  add one, and Session cannot keep that right to itself. A client that adds the
+  seal seal first makes Session's add fail.
+- On Linux `fallocate` with mode 0 works under all of these seals. If memory is
+  not available it returns an error, which is a refusal and not a later fault.
+  A page the client had removed comes back as zeros.
+- Session must treat a failed add, a missing seal, a failed allocation or a
+  failed populate as a refusal of the ring. It must not map, read or retry.
+- Populating the source takes time that grows with its size. It must not run on
+  the input or lock owner's turn.
+- The client's mapping made before step 9 keeps working. After step 9 no new
+  writable mapping can be made. A client that unmaps has lost the ring and
+  cannot use that memory again: it sends RingDiscard and asks for fresh memory.
+- Fresh backing is made only for a RingRequest. A Configure that fits the ready
+  ring allocates nothing.
+
+### Handle rules
+
+- One handle, sent once, over the image channel already joined to the
+  authenticated 9P connection. Session rechecks the peer, the admission and the
+  grant immediately before sending.
+- The client receives it close-on-exec, or the host's equivalent, and refuses
+  any packet with another handle count, extra data or truncated control data.
+- The client makes exactly one writable mapping, excludes it from fork where
+  the host can, and closes the handle before RingMapped. Session's guarantees
+  must hold for a client that does not.
+- A handle is never sent to another connection, never sent twice, and never
+  named by a number in a record.
+- Holding a handle grants no authority. A copy of the handle or mapping in
+  another process can read this client's pixels and spoil them, for as long as
+  the memory is in use. It reaches no other application's.
+
+**Open, left to t378:** the carrier for the handle on hosts without
+`SOCK_SEQPACKET` (macOS, PureDarwin and Redox). It must keep whole records and
+attach exactly one handle to RingSource. It is decided before such a host is
+admitted, and it does not change any record here.
+
+### Returned and revoked
+
+A ring that was ready ends in one of two ways. Both are final for its identity.
+A ring that was granted but never ready is always revoked.
+
+| | Returned | Revoked |
+| --- | --- | --- |
+| Cause | The client sent RingReturn for a **ready** ring while its connection, image grant and image channel were live | Everything else: the grant, channel or connection ended; the host broke a guarantee; the request was refused after Create; the window closed before the return was complete; the client discarded the memory; or Session closed the ring for its own reason |
+| Complete when | Every live offer is settled, no copy job refers to the source, and Session has published RingClosed with reason 1 | At once for new records. Session drops its view and handle after the last running copy |
+| Session keeps | Its handle. It drops its view | Only the charge, and what the release proof needs |
+| Memory may be used again | Yes, by the same live connection, as below | Never |
+| Charge | Stays | Stays, until there is a [release proof](#old-sources) |
+
+- From the moment Session accepts RingReturn, the ring takes no new offer.
+- If a revocation arrives before the return is complete, the ring is revoked.
+- Returned memory becomes revoked when its connection, image grant or image
+  channel ends.
+- Returned memory belongs to the connection. Closing its window later does not
+  revoke it. A client that wants to use a window's memory again must complete
+  the return **before** it writes Retire. See
+  [Closing a window](#closing-a-window).
+- RingDiscard says that the client will not use the memory again. For a ready
+  ring it works like RingReturn, but the ring ends as revoked, with RingClosed
+  reason 4. For a ring that is not ready yet it cancels the request. For memory
+  already returned it revokes that memory, and the reply to the write is the
+  whole answer.
+- Both are statements by the client. Neither is proof that the client, or
+  any other process, has dropped its mapping.
+
+### Reuse of returned memory
+
+A live connection may ask to use its own returned memory again, for the same
+window or another of its windows. The client asks. Session never substitutes
+returned memory for a request that did not name it, or fresh memory for one
+that did.
+
+**Reuse is by the mapping the client kept, and only that.** No second handle is
+sent and no new mapping is made. After Secure a host may refuse one: on Linux
+the future-write seal does. A client that has unmapped must ask for fresh
+memory.
+
+Reuse never leaves one **disclosure domain**. Whoever still holds the old
+mapping or handle can read every pixel drawn later in that memory. In version 1
+the domain is one admission: the same live connection, image grant epoch and
+channel generation. Session enforces that. It cannot see whom the application
+gave a handle to. An application that shared one with a process that must not
+see the next window's pixels must not name that memory again.
+
+1. Before RingReturn, the client stops every writer it has to the ring. It
+   keeps the mapping.
+2. It reads RingClosed with reason 1.
+3. It sends RingRequest naming the old ring id and ring generation. Slots
+   wanted must equal the old slot count. Capacity wanted must be at most the
+   old capacity. The format may differ.
+4. In one step on the owner thread, Session finds the returned memory in the
+   connection, checks it, and **claims** it for this request. A claim is
+   exclusive across all windows of the connection. Session also reserves the
+   new private images, queue places and events.
+5. Session publishes RingGranted with a **fresh ring id and ring generation**,
+   the old slot count, the old capacity, and `reused` set to 1. There is no
+   RingSource and no RingMapped.
+6. Session runs Secure again: it reads the protection back and requires all of
+   it, re-establishes and checks complete backing, and maps the source
+   read-only. On Linux nothing is added, because the seals are permanent.
+7. Session checks again that the connection, grant, channel and window are
+   live, then publishes RingReady. Only now does the old identity stop naming
+   the memory. Offers may begin, under the new identity only.
+
+**Geometry and charge are those of the memory, not of the request.** Slot
+count, capacity, stride and the rounded charge stay exactly as they were, even
+when less was asked. The whole old extent and the old capacity are checked
+against the limits in force now, and the private images are charged at the old
+capacity, because an offer may use all of it.
+
+| Request that names memory | Answer | The memory |
+| --- | --- | --- |
+| Return not yet complete, or claimed by another request | `EAGAIN` | Unchanged |
+| Unknown, revoked, already in use again, or another connection's | `ESTALE` | Unchanged |
+| Slot count differs, or capacity asked is larger | `EINVAL` | Stays returned |
+| Old extent or capacity is above the limits in force | RingRefused | Stays returned |
+| Images, places or events cannot be reserved | RingRefused | Stays returned |
+| Window closes before RingReady, connection still live | None can be delivered | Back to returned |
+| Secure fails, or the grant, channel or connection ends | RingRefused if it can be delivered | Revoked |
+
+**Generations continue across a reuse, for each physical slot.** Session keeps
+the last offered generation, and the first offer under the new identity must be
+above it. The client must also start above any value it stored itself, including
+the odd or even value of a frame it abandoned. This is an aid to honest
+clients. It is not a credential, and it does not keep an old writer out:
+whoever holds the memory can store any value, including the one that matches a
+new offer. Memory whose generations are exhausted is not used again.
+
+What is left over from the old identity:
+
+| Left over | Can | Cannot |
+| --- | --- | --- |
+| A record whose own identity is the old ring | Nothing. `ESTALE`, once the memory is in use again | Reach the new ring. Ring ids are never reused within a connection |
+| Outcome, Released, Presented or RingClosed not yet read | Be read as usual, in its own window's files, while that window lives. It names the old frame or ring | Free a slot of the new ring, or say anything about it |
+| A holder of the old mapping or handle: a thread, a child, or another process | Read every pixel drawn in the new ring. Change pixels and generation words in it, unseen by the generation check | Change an accepted image, a size, an identity or a bound, remove a page, delay Session, or reach another application |
+| Old pixels in the slots | Appear, if the client offers a slot that it did not redraw | Show another application's pixels. Only this one has ever held the memory |
+| A copy for the old ring | Nothing. None was running when the return completed | Read the new ring's frame |
+
+### Records
+
+The framing is that of the shipping ring: a `u32` total length, four ASCII
+magic bytes, then little-endian `u64` words. Unknown kinds, inexact lengths,
+nonzero reserved words and zero identity words are refused. Parsing proves
+shape only.
+
+Magics are `PXC1` for client control, `PXF1` for the handoff packet and `PXE1`
+for Session events. They are proposed names; none occurs in the tree. Neither
+they nor today's `D4` magics can be read as the `u16` channel version 1 at
+bytes 4 and 5.
+
+The five **identity words** are connection epoch, content grant epoch, channel
+generation, ring id and ring generation. Session assigns the last two. They are
+nonzero and never reused within a connection.
+
+| RingRequest, 96 bytes, `PXC1` | Offset | Rule |
+| --- | ---: | --- |
+| Kind | 8 | 1 |
+| Connection epoch, content grant epoch, channel generation | 16, 24, 32 | Current values |
+| Request number | 40 | Nonzero, and above every earlier one in this file. It has no meaning in another window's file |
+| Target | 48 | Application: the window, as below. Shell: zero |
+| Slots wanted | 56 | 2 to 4 |
+| Capacity wanted | 64 | Bytes per slot, nonzero, a multiple of four |
+| Format | 72 | See [Layout](#5-layout) |
+| Returned ring id, returned ring generation | 80, 88 | Both zero for fresh memory. Both nonzero to reuse returned memory. Looked up in the connection, not in the window |
+
+**A window name as a number.** The 16 lowercase hexadecimal digits are read as
+one number, first digit most significant. That number is stored as a
+little-endian `u64`. The name `00000000000000a1` is 161, stored as the bytes
+`a1 00 00 00 00 00 00 00`. RingRequest is the only record that carries it, and
+it must name the window whose file it was written to, or the answer is
+`EINVAL`.
+
+| RingMapped, RingReturn and RingDiscard, 56 bytes, `PXC1` | Offset | Rule |
+| --- | ---: | --- |
+| Kind | 8 | 3 RingMapped, 4 RingReturn, 5 RingDiscard. Kind 2 is the shell Offer |
+| Identity | 16 to 48 | The five identity words. The ring must belong to the window whose file it was written to, or the answer is `ESTALE`. One exception: a RingDiscard may name returned memory of any window of the connection |
+
+| RingSource, 72 bytes, `PXF1`, one handle | Offset | Rule |
+| --- | ---: | --- |
+| Kind | 8 | 1 |
+| Identity | 16 to 48 | As RingGranted |
+| Slots, capacity | 56, 64 | As RingGranted |
+
+| Event, 120 bytes, `PXE1` | Offset | RingGranted | RingReady | RingRefused | SlotReleased | RingClosed |
+| --- | ---: | --- | --- | --- | --- | --- |
+| Kind | 8 | 1 | 2 | 3 | 4 | 5 |
+| Identity | 16 to 48 | set | set | ring words zero if none was granted | set | set |
+| Sequence | 56 | set | set | set | set | set |
+| Word A | 64 | request number | request number | request number | offer id | 0 |
+| Word B | 72 | slots | 0 | 0 | slot | 0 |
+| Word C | 80 | capacity | 0 | 0 | slot generation | 0 |
+| Word D | 88 | format | 0 | 0 | resource id | 0 |
+| Word E | 96 | guarantee word | 0 | 0 | resource generation | 0 |
+| Reason | 104 | 0 | 0 | nonzero, below | 0 or a reason | nonzero, below |
+| Flag | 112 | `reused`, 0 or 1 | 0 | 0 | `changed_generation`, 0 or 1 | 0 |
+
+For fresh memory Session may grant fewer slots than were asked, never more and
+never fewer than two, and exactly the capacity asked. For reused memory the
+granted geometry is that of the returned ring. A client must use the granted
+values, and must work with two slots.
+
+| Value | RingRefused reason | RingClosed reason |
+| ---: | --- | --- |
+| 1 | A memory limit is reached now. A later request may succeed | Returned. The memory may be named again |
+| 2 | A memory limit cannot admit this request **before Session ends**: the charges that cannot end sooner, plus this request alone, exceed it. Asking again does not help | The image grant or channel ended |
+| 3 | The deadline passed | The host broke a guarantee |
+| 4 | The host could not create, protect or fully back the source | The client discarded the memory |
+| 5 | The request was cancelled: by RingDiscard, or because the grant or channel ended | Session closed the ring for another reason |
+
+Every RingClosed reason except 1 means revoked. Reason 2 of RingRefused counts
+only charges that are certain to last, which are the sources already sent on a
+host without a [release proof](#old-sources). If the limit is full for any
+other reason, even in part, the reason is 1. A window that closes gets neither
+record, because its files are stale.
+
+**Order of checks.** Every control record is checked in this order, and the
+first failure is the answer:
+
+1. Shape, length, reserved words and target: `EINVAL`.
+2. Its own identity: epochs, channel generation and, for a record that carries
+   one, its ring and that ring's window: `ESTALE`.
+3. Exact repeat: the same bytes as the last record accepted through this same
+   open of this file. Success. Nothing is done again, no event is sent again
+   and no deadline is renewed.
+4. Request number: `EALREADY`.
+5. The returned ring that a RingRequest names as an argument, then state,
+   limits and room.
+
+So a stale identity is refused before a repeat is recognised, and a repeat is
+recognised before the returned ring is looked up. A repeated RingReturn
+succeeds while its memory sits returned, and answers `ESTALE` once that memory
+is in use under a new identity. A repeated RingRequest that named returned
+memory succeeds although that memory is now in use, because the request itself
+is what put it there: a client that lost the reply must be able to ask again. A
+file that was closed and opened again recognises no repeat.
+
+The shell keeps its Offer body, 152 bytes with the fields and offsets
+of the shipping record, under the new magic. The application uses its own
+80-byte Offer in `frames`.
+
+### Application files
+
+An application's ring records live in one file per window,
+`windows/<name>/pixel-ring-v1`, with one open. It takes the control records and
+returns every ring event except SlotReleased. RingRequest binds the ring to the
+window of the file. Every later record in that file must name a ring of that
+window.
+
+**The records are not framed like the application's others.** Those start with
+the 16-byte `SAW1` header. Records in `pixel-ring-v1` do not: they start with
+their total length and a `PXC1` or `PXE1` magic, so that the shell and
+applications share one codec. The other rules hold: one whole record a write at
+offset zero, one whole record a read or the read waits, and `EINVAL` for a
+wrong length, kind or reserved word. The `frames` records keep the `SAW1`
+header and their 80 bytes.
+
+The 16-byte source field of `frames` records is `u32` ring id at 0, `u32` slot
+at 4 and `u64` slot generation at 8. It names one exact use of a slot, so a late
+release cannot free a newer one.
+
+An application's ring ids therefore fit in 32 bits.
+Released carries the same 16 bytes and replaces SlotReleased for that role.
+
+An application's image channel is a new role on the existing checked path:
+channel role code 3, and a Hello joined to the verified afid connection and the
+pinned peer process exactly as for the shell. It has its own image grant and
+limits object. Possession of a socket or handle inherited at launch is not a
+credential.
+
+### What changes from today
+
+Today the client registers, receives RingAdmitted, creates and seals the
+source, sends it to Session, and receives RingReady
+(`docs/sophia-owned-ring.md:40-68`). Here Session creates it after RingRequest
+and the handle travels the other way. The client answers with RingMapped, and
+Session applies the last protection after that. RingAdmitted has no exact
+equivalent: RingGranted states that the budget is held **and** that storage was
+created.
+
+| Existing record or object | Change |
+| --- | --- |
+| `Register`, D4C1 kind 1, 72 bytes | Replaced by RingRequest. The client no longer chooses the ring id or generation |
+| `Source`, D4F1, 72 bytes | Replaced by RingSource with the same words. The direction reverses |
+| `Offer`, D4C1 kind 2, 152 bytes | Fields and offsets kept, new magic. Shell only |
+| `Event`, D4E1, 120 bytes | Same size and identity words. RingAdmitted becomes RingGranted with geometry and guarantees. RingRefused and RingReady gain the request number. RingClosed is new. SlotReleased is unchanged. Offset 112 also carries `reused` in RingGranted |
+| `owned-ring-v1` file | Kept for shell revision 10. A new shell revision uses `pixel-ring-v1` |
+| `image-channel` discovery, version 1 | Field set and order kept. `source_kinds` gains bit 3 (value 8) for this contract, shown only to a connection that negotiated it, because today's decoder refuses an unknown bit |
+| ChannelReady granted mask | Gains the same bit |
+| ImageLimits | Layout kept, reserved word stays zero. `max_sealed_backing_bytes` covers source extents and private images for this source kind |
+| Channel packet header role | Gains 3, application |
+| `frames` Offer and Released | The 16-byte source gets a layout. Outcome gets the results in [section 6](#outcomes-and-release) |
+| `app-v1` Refused | Gains cause 4, this host has no pixel path, and cause 5, a memory limit cannot admit the window before Session ends, with the meaning of RingRefused reason 2. Cause 2 stays for a budget that may clear |
+| `app-v1` Retire and Retired | Unchanged. The window's files are stale at once |
+
+## 5. Layout
+
+The byte layout of the shipping pixel ring is kept without change.
+
+Line numbers are of Sophia `623a0bbb4` and Rust SDK `548651897`.
+
+| Item | Value | Source |
+| --- | --- | --- |
+| Header bytes per slot | 4096 | `vendor/rust-desktop-sdk/source/crates/sophia-shell-protocol/src/shell_files/owned_ring.rs:27`; SDK `crates/sophia-shared-memory/src/ring.rs:4` |
+| Generation | Offset 0 of the slot, 8 bytes, little endian | `protocol/sophia-owned-ring-v1.kdl:21-22`; `crates/sophia-runtime/src/shell_content/owned_ring.rs:248-256` |
+| Bytes 8 to 4095 | Reserved. Session never reads them | `docs/sophia-owned-ring.md:43-44` fixes only the generation and pixel offsets |
+| Pixels | Offset 4096 of the slot | `shell_content/owned_ring.rs:272`; SDK `ring.rs:145` |
+| Slot extent | `4096 + round_up(capacity, 4096)` | `shell_content/owned_ring.rs:40`; SDK `ring.rs:23` |
+| Slot `n` | Offset `n * extent`, from 0 | `shell_content/owned_ring.rs:248`; SDK `ring.rs:45` |
+| Source length | `slots * extent` | `shell_content/owned_ring.rs:43-45`; SDK `ring.rs:32-34` |
+| Capacity | Nonzero, a multiple of four | `shell_content/owned_ring.rs:27-31`; SDK `ring.rs:16` |
+| Slots | 1 to 4 today. **2 to 4 here** | `shell_content/owned_ring.rs:12,27`; SDK `lib.rs:24` |
+| Largest capacity | 4,194,304 today. **Per grant here, at most 33,177,600** | `shell_files/owned_ring.rs:29`; SDK `lib.rs:23` |
+
+The 4096 is a wire constant, not a page size. A host with larger pages rounds
+the whole source up to its own unit when it allocates and maps, charges the
+rounded size, and leaves every offset unchanged. All sizes and offsets are
+computed with checked 64-bit arithmetic, then checked against the host's
+pointer range.
+
+An image is tightly packed: `width * 4` bytes per row, `width * height * 4` in
+all, first row first. Capacity beyond the image is never read, copied, charged
+as an image or reported.
+
+| Format | Meaning |
+| ---: | --- |
+| 1 | Premultiplied BGRA, 8 bits each: bytes B, G, R, A. The value the image channel already uses |
+| 2 | Opaque BGRX: the fourth byte is ignored and treated as 255 |
+
+The format is chosen in RingRequest, confirmed in RingGranted, fixed for the
+life of the ring identity and not repeated in an Offer or in the slot.
+
+For format 2 Session writes 255 into the fourth byte of every pixel of its
+private copy. It never trusts or reports the client's fourth byte.
+
+### Generation
+
+- A slot's generation starts at zero, which is never offered.
+- An offered generation is nonzero, even, and greater than every generation
+  offered before in that slot of that ring.
+- An odd value means that the client is writing. Before its first write to a
+  slot the client stores the next odd value, ordered before its pixel writes.
+  After its last pixel write it stores the even value with release ordering,
+  then writes the Offer.
+- The word is loaded and stored as one aligned 64-bit access.
+- At exhaustion the client discards the ring and asks for fresh memory. It
+  never wraps.
+
+Without the odd store, a client that starts to redraw a slot too early passes
+both readings until it finishes. The store is a rule for honest clients and not
+a security control. Session refuses the frame and keeps the last valid image if
+either reading is odd or differs from the offered value.
+
+The odd value is never sent in a record. Records that carry one stay malformed,
+as today.
+
+## 6. Publication, acceptance copy and release
+
+### Client
+
+1. Take a slot that has no unreleased offer.
+2. Store the odd generation, then write every pixel of the image.
+3. Store the even generation with release ordering.
+4. Write the Offer. Do not touch the slot again until its exact release.
+
+A client that must abandon a slot writes no Offer. A later use takes a later
+generation.
+
+### Session, on the owner thread
+
+Session reads nothing from shared memory here. In this order:
+
+1. Take the whole record into private memory and check its shape.
+2. Match the connection epoch, grant epoch, channel generation and ring
+   identity against Session's own state. The ring must be ready.
+3. Check the window or allocation, the output and topology where the role has
+   them, and the configuration.
+4. Check the slot against the granted count; the offer number against the
+   highest one accepted; the generation as even, nonzero and above the slot's
+   last; and that Session's own record shows the slot free.
+5. Check `width * height * 4` with checked arithmetic against the capacity, the
+   granted dimensions and, for an application, its Configure.
+6. Shell: reserve the final status, the release, one copy job and one private
+   image. If any is unavailable, answer `EAGAIN` and change nothing.
+   Application: the ring already holds a queue place and records for every
+   slot, so an offer that passed step 4 always has room.
+7. Record the offer number, slot and generation as spent, and queue the offer.
+
+An application's offer is admitted, and its slot spent, **before** any wait for
+a private image. It then waits unread. No worker, thread or lock is held while
+it waits.
+
+The size and position of the copy come only from these private values. No
+length, offset or format is ever read from the slot.
+
+### Session, on the copy worker
+
+1. Recheck cancellation and the original deadline. For an application the
+   deadline starts when the worker takes the offer, and a worker takes it only
+   when a private image of the ring is free.
+2. Load the generation once, with acquire ordering, into private memory. If it
+   differs from the offered value, stop: the generation changed.
+3. Copy the image once, from slot offset 4096 into the private image, in
+   ascending units of at most 1 MiB. Check cancellation and the deadline
+   between units.
+4. Order all pixel loads before the next step with an acquire fence.
+5. Load the generation a second time. If it differs from the offered value,
+   discard the copy: the generation changed.
+6. Check the private pixels for the format's rules. Format 1 requires each
+   colour component to be at most the alpha.
+7. Recheck cancellation and the deadline, then return the image to the owner,
+   which rechecks authority before it accepts.
+
+Step 6 may run unit by unit behind the copy, on private bytes only. Its result
+counts only after step 5 has passed. A failure is never repaired by copying
+again.
+
+The source is memory that another process writes. An implementation must read it
+through a routine that is defined for such memory, and must never form a
+language-level shared reference or slice over it.
+
+The private image comes from storage reserved before the job is queued. It is
+reused, not allocated for each frame. Reused storage belongs to one client, is
+wholly overwritten before it can be exposed, and is never reused while a
+consumer holds it. After any failure it goes back without becoming an image.
+
+A positioned read, where it is proved, replaces steps 2, 3 and 5 with calls
+that return exactly the requested bytes. A short read fails the offer. A call
+longer than 1 MiB must be split so that the checks in step 3 still run.
+
+**Order within a window.** Copies of different windows may run in parallel. One
+window has at most one copy running, taken in the order of admission. Images
+are therefore accepted in that order, handed to Engine in that order, and
+reported in that order, without any sorting of late results.
+
+There is one copy per frame. Statement 1 is what keeps a client from holding
+the worker. A job of one client must also not consume a job or an image
+reserved for another.
+
+### Failures
+
+| Event | Shell result | Application Outcome | Slot | Image on screen |
+| --- | --- | --- | --- | --- |
+| Malformed record, wrong identity, spent number or slot in use | Errno, nothing admitted | Errno, nothing admitted | Unchanged | Kept |
+| No room for a record or job, or for an image | `EAGAIN`, nothing admitted | Cannot happen for a record or job. For an image the offer is admitted and waits | Unchanged, or spent | Kept |
+| Generation differs at step 2 or 5 | ResourceStatus 3, then SlotReleased with a reason and `changed_generation` 1 | Refused, cause 1 | Released | Kept |
+| Pixels break the format's rules | ResourceStatus 3, then SlotReleased | Refused, cause 2 | Released | Kept |
+| Deadline passed | ResourceStatus 3, then SlotReleased | Refused, cause 3 | Released after the copy has stopped | Kept |
+| Cancelled, or configuration no longer current | ResourceStatus 4, then SlotReleased | Refused, cause 4 | Released after the copy has stopped | Kept |
+| Newer offer replaced it unread | Not used by the shell | Superseded | Released | Kept until the newer image is accepted |
+| Host reports an error on a proved read path | ResourceStatus 3, RingClosed | Refused, cause 5, then RingClosed reason 3 | Invalidated for good by RingClosed. No Released | Kept |
+| Image grant or channel ends, connection live | As its contract says | Refused, cause 4, then RingClosed reason 2 | Invalidated for good by RingClosed. No Released | Kept until its window ends |
+| Window closed, admission revoked, or connection lost | None can be delivered | None can be delivered | Invalidated for good | Removed with the window |
+
+An error on a proved read path is a broken guarantee. Session closes the ring
+and must stop offering rings on that host until it restarts and its self-check
+passes.
+
+### Supersession
+
+These rules apply to applications. The newest frame wins.
+
+- Only an **unread** offer may be superseded: no worker has started on it.
+- The newer offer must be for the same live window, grant, ring, size and
+  configuration. The first offer that answers a Configure is never skipped.
+- **Supersession takes effect when the newer offer is admitted.** If its write
+  is refused with an errno, the older one stands. Once it is admitted, the
+  older one is released, and nothing brings it back. If the newer copy then
+  fails, the image on screen stays.
+- A superseded offer never waits for a private image.
+- Damage accumulates from the last accepted image that was not withdrawn. A
+  whole-image copy already contains it. A partial copy must cover the union of
+  every skipped change, or Session copies the whole image.
+- The older offer gets its Outcome, superseded, before its release.
+- A slot that a worker has taken is never reclaimed.
+
+A copy of damage alone is an optimisation within this contract. It needs a
+private image that already holds the accepted baseline of the same size.
+
+### Outcomes and release
+
+- Each admitted offer gets exactly one final outcome, before its release.
+- Each admitted offer is then **settled** in exactly one of two ways: by its
+  release, or by [terminal invalidation](#terminal-invalidation).
+- A slot is released at acceptance: after the copy, the checks and the
+  outcome, and without waiting for the frame to be shown.
+- A release names the ring, slot and generation exactly. The client may reuse
+  the slot only after that release. A stale, repeated or wrong-window release
+  is refused by the client and never issued by Session.
+- Session releases a slot when it has stopped reading it, whether or not the
+  client offers again. Nothing releases a slot that a worker is still reading.
+- Release says nothing about the accepted image. That has its own lifetime and
+  its own charge, until its last consumer has finished.
+
+For the shell the outcome is ResourceStatus, 2 accepted, 3 rejected or 4
+cancelled, and the rules of `docs/sophia-owned-ring.md:114-129` hold.
+
+For an application the records are in `frames`, in this order:
+
+| Record | Kind | When | Body |
+| --- | ---: | --- | --- |
+| Outcome | 2 | Once for each admitted offer | As today, with results 2 superseded, 3 refused and 4 accepted. Result 1 is no longer used. Cause is zero except for refused, below. Time and refresh count are zero |
+| Released | 3 | After the Outcome, once for each offer settled by release | The 16-byte source |
+| Presented | 4 | After the Released, once for each **accepted** offer | `u64` frame number, `u32` result, `u32` cause, `u64` time, `u64` refresh count, as in Outcome. Result 1 shown, cause zero, with its time and refresh count. Result 2 never shown, with a cause, and time and refresh count zero |
+
+Bytes of a body that a kind does not use are zero, and a reader refuses a
+record where they are not: the last 16 of an Offer, the last 32 of an Outcome
+or a Presented, and the last 48 of a Released.
+
+| Cause | Outcome refused | Presented, never shown |
+| ---: | --- | --- |
+| 1 | The generation changed | Withdrawn to make room for newer work. That work may still fail, so this does not say that a newer image was accepted |
+| 2 | The pixels break the format's rules | Engine ended while it had the image |
+| 3 | The deadline passed | The window may no longer be shown |
+| 4 | Cancelled, or the configuration or grant is no longer current | Not used |
+| 5 | The host broke a guarantee | Not used |
+
+A superseded or refused offer has no Presented. A client that draws once per
+refresh waits for Presented, not for Outcome.
+
+**Unread records stay bounded.** With each ring of N slots Session reserves N
+queue places, N Outcome, N Released and N + 2 Presented records, and its
+RingGranted or RingRefused, RingReady and RingClosed. They stay reserved until
+each record is delivered or can no longer be, as when the window closes. A
+window holds reserved or unread records for at most two rings. A third
+RingRequest answers `EAGAIN` until the client has read what the oldest one
+left. A client that reuses a slot only after it has read its Released never
+meets a full bound.
+
+**A pending presentation is bounded in number, not in time.** Both private
+images of a ring can be held: one on screen, and one accepted next. While a
+window is not being drawn, the second may wait for as long as that lasts. The
+client holds up only itself. When a newer offer waits and Engine has not begun
+to use the second image, Session withdraws it, reports Presented result 2 cause
+1, and only then copies the newer one. If that copy fails, the image on screen
+stays, and the withdrawn one does not come back. Session never withdraws the
+first frame that answers a Configure.
+
+### Cancellation
+
+| Offer is | Engine ends | Host breaks a guarantee | Image grant or channel ends | Window closed, admission revoked or connection lost |
+| --- | --- | --- | --- | --- |
+| Waiting unread | Keeps waiting | Refused 5, invalidated | Refused 4, invalidated | Invalidated. Nothing delivered |
+| Being copied | The copy finishes. The image is kept for the next Engine | The copy stops. Refused 5, invalidated | The copy stops. Refused 4, invalidated | The copy stops. Invalidated. Nothing delivered |
+| Accepted, not shown | The newest is offered to the next Engine and reported when shown. An older one gets Presented 2, cause 2 | Shown as usual. It is private | Presented 2, cause 3 | Discarded. Nothing delivered |
+| On screen | Offered to the next Engine. No second Presented | Stays | Stays until its window ends | Removed at once |
+
+The Engine column depends on the lifetime rule that is still open below.
+Session gives back a copy job, an image and a record exactly once in every
+cell, whether or not anything can be delivered. A running copy is counted as
+stopped only after its last read of the source.
+
+### Terminal invalidation
+
+Released means: Session has finished with this use of the slot, and the client
+may draw in it again. Terminal invalidation means: this slot will never be
+released, and must never be offered or drawn in again under this identity. The
+client learns it from one of these, and from nothing else:
+
+| Sign | Covers |
+| --- | --- |
+| RingClosed with any reason except 1 | Every unreleased slot of that ring |
+| Retired for the window, or a **read** of one of its files that answers `ESTALE` | Every ring of the window whose return was not complete |
+| The end of the connection | Everything on it |
+
+`ESTALE` in answer to a record is not such a sign. It says only that this
+record named something stale: an old ring, another window's ring or an old
+epoch. The window's other rings may be ready and well.
+
+Invalidation does not end the charge of the source, and does not say that
+Session has stopped reading it.
+
+### Order across files
+
+Session decides one order for everything it does. Each file delivers its own
+records in that order. **Nothing is promised about the order in which records
+of two files arrive.**
+
+- For one offer, Outcome, Released and Presented are in `frames`, and arrive in
+  that order.
+- Session queues every Released it will send for a ring before it queues that
+  ring's RingClosed. They are in different files, so the client may read
+  RingClosed first and a Released afterwards.
+- The client reads such a late record and ignores it for the closed ring. It
+  matches a Released by ring id, slot and generation, and never frees a slot of
+  a newer ring with it.
+- After RingClosed the window still lives, so Outcomes and Presented already
+  queued can still be read from `frames`. After the window's files are stale,
+  nothing more can be read.
+
+### Handing the accepted image to Engine
+
+Engine receives a reference to Session's private image, with the image's
+identity, damage and release. It never receives the source, and no second copy
+of the image is made to hand it over.
+
+**Open: the lifetime rule across the authority boundary.** It is still to be
+designed, and must meet all of these:
+
+1. A reference names one image exactly: window, accepted frame and image
+   generation, with its size, format and damage, and the earlier accepted image
+   that the damage is relative to.
+2. Engine can read the image and cannot write it. Neither can the application.
+3. Session does not overwrite, reuse or free the storage while Engine may read
+   it. A deadline alone never ends that.
+4. Every reference is released exactly once. A late or repeated release cannot
+   free a newer image in the same storage.
+5. Revoking the application or closing its window stops new use of the image,
+   but does not pull the memory from under a read or a submitted frame.
+6. If Engine ends or restarts, its references end with it. Session reuses the
+   storage only when the old Engine can no longer read it.
+7. References per window are bounded by its private images. An Engine that is
+   slow to release one cannot block Session's owner thread, another window or
+   the lock.
+8. The image is charged once, to the application, until its last consumer has
+   finished.
+9. Engine rechecks that the window may be shown at the time it is used. The
+   reference is not a permission, least of all while the session is locked.
+10. An accepted image that Engine never shows still ends in one Presented with
+    result 2, unless terminal invalidation comes first.
+11. Session can withdraw a reference that Engine has not begun to use. The
+    answer says which of the two happened first, without waiting for the
+    display.
+
+## 7. Limits and accounting
+
+| Limit | Version 1 value |
+| --- | --- |
+| Image | Whole, tightly packed. No bands |
+| Capacity per slot | Set per grant. At most 33,177,600 bytes, one 3840x2160 frame |
+| Shell capacity | 4,194,304 bytes, unchanged. Nothing here raises it |
+| Slots per ring | 2 to 4 on the wire. An application asks for 3 by default. Session may grant 2, and a client must work with 2 |
+| Private images | 2 for each ring, each of the ring's capacity: one on screen, one accepted next. A window therefore has 2, and up to 4 while its ring is replaced |
+| Live offers per ring | At most the granted slots, and at most 4 |
+| Rings per window | One ready, plus one during replacement |
+| Returned sources kept for reuse | At most 32 per application, a starting value. A ring returned above that is revoked |
+| Charged sources in any state, revoked ones included | **Open.** See [Owner decisions](#owner-decisions) |
+| Total per application | **Open.** See [What each total admits](#what-each-total-admits) |
+| Total for all applications | **Open.** Apart from the shell's 64 MiB store |
+| Copy unit | At most 1 MiB between deadline checks |
+| Time from RingRequest to RingReady | One deadline, the role's transfer timeout |
+
+A larger capacity than 4 MiB exists only where a grant states it. It is an
+opt-in by Session's policy for that role, never a default that follows from a
+revision, an output size or a client's request.
+
+The limit of 32 bounds one thing: how many returned sources Session keeps ready
+for reuse, with their handles. It does not bound bytes, and it does not bound
+revoked memory, which is where a ring goes when the 32 are full. Bytes are
+bounded by the totals. The number of objects needs its own limit, because the
+smallest source is 16,384 bytes: 256 MiB would admit 16,384 of them, each with
+bookkeeping and perhaps a release watch.
+
+An application cannot show a window larger than its granted capacity, such as
+5120x2880, at full size in version 1. There are no bands.
+
+### What is charged
+
+| Charge | Amount | From | Until |
+| --- | --- | --- | --- |
+| Source | The whole extent, rounded to the host's allocation unit | Before the source is created | There is a [release proof](#old-sources) for it |
+| Private images | Two for each ring, each the ring's capacity rounded to the host's allocation unit. Spare images count | Before the source is created | For each image alone: its ring takes no more offers, and its last consumer has finished |
+| Queue places, records and events | All that the ring can owe, as listed in [section 6](#outcomes-and-release) | Before RingGranted | Each is delivered, or can no longer be. A replaced or closed ring keeps its own until then |
+
+The charge is made in full before anything is created, with checked sums,
+against the grant, the application and the role's total. If it does not fit,
+nothing is created. Temporary pressure may wait inside the original deadline.
+A client can never make Session borrow from the shell, the lock or another
+application. An accepted image is charged once when it moves from Session to a
+consumer.
+
+### Old sources
+
+A client keeps its mapping after Session has dropped its own, and a handle can
+be passed on. So neither a RingReturn, nor the end of the connection, nor the
+exit of the client's process shows that the memory is free.
+
+**The charge of a source ends only on a release proof**: a tested sign from the
+host that no handle and no mapping of that one object is left in any process,
+and that none is in transit. Until then the whole charge stays, across return,
+revocation, window close, exit and reconnection.
+
+One case needs no proof. A source whose handle was **never sent**, and of which
+Session has dropped every handle and view of its own, is freed and its charge
+ends. If a send was started and its result is not certain, the handle counts as
+sent.
+
+A host adapter may claim a release proof only after `storage-release` has
+passed on that host:
+
+| `storage-release` must show | |
+| --- | --- |
+| No credit while any one of these is the last holder | Session's handle or view; the client's handle; the client's mapping with its handle closed; a child after the client has exited; an unrelated process that was sent the handle; a handle still in a socket queue, unread; each kind of kernel use that can outlive a handle, such as pending input or output |
+| Credit once, when the last of them is gone | And the memory is back with the host, not only the object |
+| Each sign belongs to one source | Two sources released in either order, and a source created after another was freed, are never confused |
+| A lost or uncertain sign never credits | An overflowed queue, a watch that could not be placed, was removed or was made after the handle was sent, and a restarted watcher |
+| Control that must fail | A build that credits on client exit, and one that credits on any event without checking whose it is |
+
+| Host | Release proof |
+| --- | --- |
+| Linux | A candidate, observed in one run and **not qualified**: a file watch on the object that reports its deletion. It stayed silent while Session, the client's mapping, or a child that outlived the client held the memory, and fired when the last of them let go. A handle in transit, an unrelated process, a lost watch and a full queue were not tried |
+| macOS, PureDarwin | None. The kernel refuses a no-senders notice for a named entry, and even that would say nothing about a mapping. The page reference count is approximate by the kernel's own source, and must never be credited |
+| Others | None named |
+
+**On a host without a release proof**, a source stays charged until Session
+ends, and the totals below are the stated limit. When they are reached, the
+application is told so. Where nothing can clear before Session ends, that is
+RingRefused reason 2 for a ring and `app-v1` Refused cause 5 for a window.
+Nothing else fails, and what is on screen stays.
+
+- The charge that an ended application leaves behind counts against the total
+  for all applications. **Open:** whose own total it counts against as well.
+- **A restart of Session proves nothing.** The new Session starts its own
+  accounts at zero, but a process that outlived the old one may still hold its
+  memory. The totals bound what one Session has handed out, not what the
+  machine still holds from an earlier one.
+- **Returned memory cannot be credited**, on any host, even if the client has
+  unmapped it. Session still has a handle to it, so a release proof cannot come.
+  It stays charged until its connection, grant or channel ends, or until the
+  client sends RingDiscard. Only then does Session drop its handle.
+- RingDiscard credits nothing by itself. The charge still waits for the release
+  proof, and so for the client to unmap.
+- On reuse the charge moves to the new ring identity. It is never dropped and
+  taken again, and never counted twice.
+- Taking memory off the returned list, for whatever reason, never credits it.
+
+Reuse helps only when the new image fits. Returned memory that is too small for
+any window of the application stays charged and idle. A client should therefore
+ask for the largest capacity its window is likely to reach, and discard memory
+that it will not use again.
+
+### Worked sizes
+
+| | 1920x1080 | 3840x2160 |
+| --- | ---: | ---: |
+| Image | 8,294,400 | 33,177,600 |
+| Slot | 8,298,496 | 33,181,696 |
+| Source, 2 slots | 16,596,992 | 66,363,392 |
+| Source, 3 slots | 24,895,488 | 99,545,088 |
+| Two private images | 16,588,800 | 66,355,200 |
+| **Window, 2 slots** | **33,185,792 (33.2 MB)** | **132,718,592 (132.7 MB)** |
+| **Window, 3 slots** | **41,484,288 (41.5 MB)** | **165,900,288 (165.9 MB)** |
+| Window, 3 slots, all rounded to 16 KiB | 41,517,056 | 165,904,384 |
+
+Bookkeeping is not included.
+
+**Replacing a ring holds two sources and four images.** The new images must be
+larger, or the ring would not be replaced, so the old pair can never serve the
+new ring. The old pair is still in use, or may be, until its last consumer has
+finished. With three slots and 4 KiB pages:
+
+| | 1920x1079 to 1920x1080 | 3840x2159 to 3840x2160 |
+| --- | ---: | ---: |
+| Old source | 24,883,200 | 99,508,224 |
+| New source | 24,895,488 | 99,545,088 |
+| Old pair of images | 16,573,440 | 66,324,480 |
+| New pair of images | 16,588,800 | 66,355,200 |
+| **Peak** | **82,940,928** | **331,732,992** |
+| Peak, images rounded to 4 KiB | 82,948,096 | 331,739,136 |
+| Peak, all rounded to 16 KiB | 82,984,960 | 331,776,000 |
+
+After the change the old images are credited, and the old source only if it is
+discarded and there is a release proof. Without one, the window stays at
+265,408,512 bytes at 3840x2160.
+
+### What each total admits
+
+Three slots, 4 KiB pages. This is arithmetic, not measurement. The choice is
+[open](#owner-decisions).
+
+| Total | Steady 3840x2160 windows | Steady 1920x1080 windows | The 3840x2160 replacement above | The same, with one more old 3840x2160 source charged | Runs of one 3840x2160 program without a release proof |
+| ---: | ---: | ---: | --- | --- | ---: |
+| 256 MiB | 1 | 6 | **Refused** | Refused | 2 |
+| 384 MiB | 2 | 9 | Fits, and one 1920x1080 window beside it | Refused | 3 |
+| 512 MiB | 3 | 12 | Fits, and four beside it | Fits | 4 |
+| 1 GiB | 6 | 25 | Fits | Fits | 10 |
+| 2 GiB | 12 | 51 | Fits | Fits | 20 |
+
+The last column is how many times a program that opens one such window and
+exits can run in one Session before it is refused. For 1920x1080 it is 10, 15,
+20, 42 and 85.
+
+If a total cannot hold the peak, the request is refused, or waits inside its
+deadline for the old images to be credited. Two slots for the new ring do not
+bring the 3840x2160 case under 256 MiB: it needs 298,551,296 bytes.
+
+The third slot lets one image be read, one wait and one be drawn. With two, a
+client that draws faster than Session reads has to wait.
+
+### Cost per frame
+
+Mean receiver CPU for one copy, in microseconds, as stage observations from one
+process pair. They are not limits.
+
+| | 1080p burst | 1080p at 60 Hz | 4K burst | 4K at 60 Hz |
+| --- | ---: | ---: | ---: | ---: |
+| Linux, mapped | 139 | 298 to 364 | 1,567 to 1,577 | 1,495 to 1,748 |
+| Linux, positioned read | 414 to 415 | 766 to 770 | 3,162 to 4,051 | 4,066 to 4,811 |
+| macOS, mapped | 112 | 768 | 472 | 3,486 |
+| macOS, kernel copy | 615 | 7,245 | 3,017 | 7,045 |
+
+Allocating a new private image for each frame was seen to add 4.7 to 5.0
+milliseconds at 4K, which is why the image comes from reserved storage.
+
+## 8. Lifecycle
+
+### Resize
+
+1. Configure states the new size. If the image fits the ready ring's capacity,
+   the ring stays and the next offer uses the new size.
+2. Otherwise the client sends RingRequest. The ready ring stays usable and its
+   offers finish normally.
+3. When the new ring is ready, the old ring takes no new offers. Its live
+   offers settle, then the client sends RingReturn, or RingDiscard if it will
+   not use that memory again.
+4. The old ring's memory stays charged after either. Returning it first
+   does not make room for the new one. If the budget cannot hold both, the
+   request is refused, the old ring stays usable for images that fit it, and
+   the last accepted image stays on screen. The window has then not answered
+   its Configure, and may ask again when memory is free.
+
+A ring is never resized. A smaller window does not shrink its ring.
+
+Each window has its own ring. A ring is replaced only when the image no longer
+fits, and a second exists only during that change. One stalled window therefore
+never holds another's slots. The replacement may be fresh memory, or returned
+memory that is large enough.
+
+### Closing a window
+
+Closing a window is one step in Session's order, whether the application wrote
+Retire or Session closed the window itself, and whatever the Retired cause. It
+waits for nobody. In that step:
+
+- The window leaves the screen, and its files are stale. Later operations
+  answer `ESTALE`, as the [application draft](native-application-files.md) says.
+- Every ring of the window whose return is not complete is revoked. A request
+  that is not ready is cancelled.
+- Records not yet read are discarded, and nothing more is sent for the window
+  except Retired on `app-v1`.
+- A running copy stops at its next check. It keeps the source mapped until its
+  last read, and is cleaned up afterwards.
+
+**A client that wants its memory back returns the ring before it writes
+Retire:**
+
+1. It stops drawing and offering, and sends RingReturn.
+2. It reads until RingClosed with reason 1. It need not wait for any Presented.
+   The image on screen is private to Session and stays meanwhile.
+3. It writes Retire.
+
+It may give up at any point and write Retire at once, for example when a slow
+Engine holds the images that a waiting offer needs. It then loses that memory
+and nothing else.
+
+**Which came first is decided by Session's order.** A return is complete when
+Session queues RingClosed with reason 1. If the window closes later, the memory
+stays returned, under the same live connection and grant, even if the client
+never read that record. If the window closes first, the ring is revoked. A
+client that cannot tell may name the memory in a RingRequest for another
+window: `ESTALE` means that it is gone.
+
+When Session closes a window by policy or for budget, the client usually has no
+chance to return the ring. That memory cannot be used again, and stays charged
+like any other [old source](#old-sources). This cost was accepted on 2026-12-26.
+
+### Revocation, disconnection and exit
+
+| Event | Session must | The client may rely on |
+| --- | --- | --- |
+| Window closed | As under [Closing a window](#closing-a-window) | Retired. Every ring not completely returned is invalidated |
+| Image grant revoked, connection live | Revoke its rings and its returned memory. Refuse every record naming the grant with `ESTALE`. Cancel queued offers. Drop its handles and views after the last running copy | Outcomes already owed, then RingClosed. No release follows |
+| Admission revoked | The same, and end every window and the connection's rights at once | Nothing. Every slot is invalidated |
+| Image channel lost | Disable image admission for that connection epoch, as today. Then as for a revoked image grant | ChannelClosed, and what is owed as above |
+| 9P connection lost | As for a revoked admission. Discard records that cannot be delivered | Nothing. Every slot is invalidated |
+| Client exits | As connection loss. Running copies finish on their own. The charge stays | Nothing |
+| Client stops but lives | Nothing special. Its records and slots wait, within their bounds | As before, once it runs |
+| Session exits | Nothing | Nothing. The client discards the ring. What it still holds stays held |
+
+- An accepted image outlives its ring, grant, connection and client for as long
+  as a consumer holds it, and stays charged until then.
+- A running copy keeps the source mapped and charged until it stops. A stopped
+  client cannot delay it.
+- A reconnection is a new admission. No ring, slot, generation, offer or
+  outcome crosses to it, and a late completion for the old grant cannot act on
+  the new one.
+- **Storage that a client could write is never lent again to another client,
+  connection or principal.** A new grant gets fresh, zeroed backing. Only
+  [returned memory](#reuse-of-returned-memory) is used again, and only by the
+  live connection that returned it.
+
+### Stale and replayed records
+
+| Record | Answer |
+| --- | --- |
+| Offer for another epoch, grant, channel or ring generation | `ESTALE`. Nothing changes |
+| Exact repeat of the last record accepted through the same open, its own identity still current | Success. Nothing is done again and no deadline is renewed |
+| Offer number or slot generation not above the last | `EALREADY` |
+| Offer for a slot not yet released | `EAGAIN`, nothing changes |
+| Second RingMapped, or one for a ring not awaiting it | `EALREADY` or `ESTALE`. Secure never runs twice for one ring identity |
+| Record whose own ring was returned and whose memory is in use again, a repeat included | `ESTALE`. The new ring is unaffected |
+| RingRequest that names memory now in use, and is not an exact repeat | `ESTALE`. The new ring is unaffected |
+| Exact repeat of the RingRequest that put that memory in use | Success, as for any repeat |
+| RingMapped or RingReturn naming a ring of another window | `ESTALE`. Neither ring changes |
+| RingSource after the client gave up on the request | The client closes the handle and sends RingDiscard. The ring was never ready, so it is revoked |
+
+## 9. Versioning and negotiation
+
+- The version is in the file name, `pixel-ring-v1`, and in the magics. A change
+  to a record, the slot layout, the generation rules or the meaning of a
+  required guarantee needs a new version. A build or package version is never
+  compared.
+- A shell client must request the revision and the capability bit of this
+  contract. Neither implies the other. Both numbers are allocated at
+  acceptance; bits 10 to 19 are already in use in the shell namespace.
+- An application opens the version it speaks. A version that Session does not
+  serve is a file that does not exist, and answers `ENOENT`.
+- One connection uses one ring contract. A connection granted source kind 8 is
+  not granted kind 4, and the reverse.
+
+| Client | Session | Result |
+| --- | --- | --- |
+| Speaks only the shipping ring | Serves both | Shell revision 10 as today |
+| Speaks only the shipping ring | Serves only this contract | Image capability refused. No image role |
+| Speaks only this contract | Serves only the shipping ring | Capability or file absent. Image setup fails |
+| Speaks both | Serves both | The client asks for this contract. If refused, it must make a new connection to ask for the other |
+| Any | Host without the required guarantees | See below |
+
+There is no transparent fallback between versions, read paths or source kinds,
+and none to bytes in 9P or to sealed buffers.
+
+On a host without the four required guarantees:
+
+- The capability is denied, source kind 8 is absent, and `pixel-ring-v1` does
+  not exist. No ring record is accepted.
+- Shell roles that carry only metadata negotiate and work as contracted.
+- An application's Create is refused with a cause that says there is no pixel
+  path, because a window is never shown without an accepted frame.
+- The lock's cover, unlock and sealed source are unaffected.
+- A headless diagnostic and a private test producer may exist. They have no
+  release entry in Session and advertise nothing.
+
+## 10. Conformance
+
+### Host
+
+The five storage tests of [section 3](#proof) with their controls, on the real
+host, for each read path in use. `storage-release` runs as well before any
+charge may end on that host. `storage-reader-cannot-write` is needed only where
+bit 4 is claimed. A guest proves function, not speed. The result records the
+host release, the adapter's commit, the commands and the outcome of each
+control.
+
+On a host whose Create or Secure step applies protection, these also run:
+
+| Case | Required result |
+| --- | --- |
+| Client removes every page between Create and Secure, then sends RingMapped | Backing is complete again before RingReady, or the ring is refused. The control is the same case with the protection checked and the backing not restored: it must show missing pages |
+| Memory is not available when Session restores the backing | RingRefused. Session takes no fault |
+| Client applies a protection first that blocks Session's (on Linux, the seal seal) | RingRefused. Session never maps the source |
+| Session's read-back shows a protection missing | RingRefused. Session never maps the source |
+| Client never sends RingMapped, or sends it without mapping | The deadline refuses the ring in the first case. In the second the ring is ready and useless to the client, and Session is unharmed |
+| Client's mapping made before Secure | Still writes afterwards |
+| Client maps writable again after RingReady | Refused, where the host claims it |
+| Client reuses returned memory through the mapping it kept | The protection is read back, the backing is complete, and new frames arrive exactly |
+
+### Records and state
+
+One corpus of vectors, with byte strings and expected refusals, is shared by
+Sophia, the Rust SDK and the C SDK. It covers every record at its limits; both
+worked sizes; capacity 33,177,604; zero, odd and wrapped generations; one, two,
+four and five slots; a window name whose bytes differ in either order; every
+reserved word and every unused body byte; overflow in width, height and extent;
+and each guarantee word that a client must refuse. A second table lists slots,
+capacity and extent.
+
+There is one Rust implementation of layout, records and copy, used by Sophia
+and the Rust SDK. The C implementation is independent and shares only the
+vectors.
+
+### Cross-language matrix
+
+Every cell uses two processes started by exec, a real handle over the host's
+production carrier, both worked sizes, and at least two generations of every
+slot.
+
+| Session side | Client side | Required |
+| --- | --- | --- |
+| Rust | Rust | Yes |
+| Rust | C | Yes |
+| C | Rust | Yes, as a fixture |
+| C | C | Yes, as a fixture |
+
+### Negative controls
+
+Each is paired with the same case done correctly, which must pass.
+
+| Case | Required result |
+| --- | --- |
+| Client changes pixels after acceptance | Accepted image unchanged |
+| Client changes the generation during the copy | Refused as changed. The last image stays |
+| Client changes pixels but not the generation during the copy | May be accepted. Only that client's image differs, and no size, identity or bound changes |
+| Client resizes, removes pages, protects, unmaps, closes, stops or exits during a copy | The copy finishes inside the host's recorded limit |
+| Second process of the same user without the handle | Cannot reach the source |
+| Handle sent on another connection, twice, or with an extra handle | Refused. Every handle closed |
+| Offer from an old epoch, grant or ring | `ESTALE`. A new ring is unaffected |
+| Late or repeated release | The client refuses it. No slot is freed twice |
+| Private image reused after a failed copy, or for a smaller image | No byte of the older frame is ever exposed |
+| One client stalls, floods or fills its budget beside a panel, another window and the lock | Their frames, outcomes and unlock proceed |
+| Client keeps a mapping after RingReturn | Its charge stays |
+| Client returns a ring, reads RingClosed reason 1, retires, then asks for the memory in another window | It gets it, while its connection and grant live |
+| Window closes after the return completed but before the client read RingClosed | The memory is still returned |
+| Retire, or a close by policy, before the return completed | The ring is revoked, its charge stays, and no record of the window is delivered |
+| Client gives up a return and retires while Engine holds both images | The window closes at once |
+| Client discards a returned ring but keeps its mapping | The charge stays. It ends only after the client unmaps, on a host with a release proof |
+| Client unmaps returned memory without a discard | The charge stays |
+| Released is read after RingClosed of its ring | The client ignores it. No slot of a newer ring is freed |
+| One Offer answers `ESTALE` while another ring of the window is ready | The client goes on using the ready ring |
+| Revocation while the client is stopped | Session finishes without it |
+| Client exits while a child, or a process it sent the handle to, keeps the memory | The charge stays, by `storage-release` |
+| Request to reuse memory that is revoked, another connection's, still settling, or already reused | Refused as [listed](#reuse-of-returned-memory). No memory changes hands |
+| Two windows ask for the same returned memory at once | Exactly one gets it. The other answers `EAGAIN`, then `ESTALE` |
+| Reuse asked with a smaller capacity, then an offer at the old capacity | Accepted. The charge never changed |
+| Reply to an accepted request that names returned memory is lost, and the request is sent again | Success without effect. One ring |
+| An old holder reads and writes the memory after a reuse in the same connection | It succeeds, and changes only this application's pixels. The test records that nothing prevents it |
+| Offer or release from the old identity after a reuse | No slot of the new ring is freed, and no old offer is accepted |
+| Client that redraws a slot too early, storing the odd word first | Refused as changed, if the store lands between the two readings. A client that omits the odd store is the control: it must pass wrongly |
+| Client granted two slots after asking for three | Draws, resizes and keeps up with no error |
+| Accepted frame withdrawn for newer work, which then fails | One Outcome, one Released, one Presented with result 2 cause 1, in that order. The image on screen stays |
+| Limit full, but only in part by charges that must last | RingRefused reason 1, never 2 |
+| Newer offer is refused by errno while an older one waits | The older one is copied and shown |
+| Newer offer is admitted, supersedes, then fails its copy | The older one is not brought back. The last image stays |
+| Engine holds both images while the client goes on offering | Offers wait and supersede each other. No worker is held, and another window is not delayed |
+| Each cell of the [cancellation table](#cancellation) | Exactly the records listed, and every reservation given back once |
+| Changes in opposite corners, one of them superseded | Both appear |
+| Resize between two offers | The Configure's frame is not skipped |
+| Host missing a required guarantee | No capability, no file, and a metadata-only role still works |
+| SDK reports a capability that the host lacks | Nothing is enabled |
+
+### Performance
+
+Passing these tests admits nothing on speed. Each host records CPU per frame
+for the copy, the client's fill, and the pixel check, at both sizes, in burst
+and at 60 Hz. The application comparison follows its own
+[frozen method](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#measurement-method-frozen-2026-12-24).
+
+The scored comparison is the pixel ring against niri only. The sealed buffer is
+not a candidate in it.
+
+## 11. Migration
+
+The shell's receiver today makes one positioned read of the whole image into a
+newly allocated buffer for each frame
+(`crates/sophia-runtime/src/shell_content/owned_ring.rs:261-277`), between two
+positioned reads of the generation. It admits a source with the grow and shrink
+seals (`shell_transport/files/export/owned_ring/setup.rs:49-56`).
+
+Each step keeps the
+[contracts that every candidate must retain](notes/plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#contracts-that-every-candidate-must-retain):
+no change after acceptance; credits reserved at admission and settled exactly
+once; exact identities, so that a stale completion cannot touch a new grant;
+outcome before release, and charge until the last consumer; a fresh authority
+check at admission and at service; no renewed deadline, lost wake, busy loop or
+skipped cleanup.
+
+| Step | Change | Wire | Gate |
+| ---: | --- | --- | --- |
+| 1 | Automate the shell workload: exact pixels, settlement, idle cost, CPU per frame, and a busy and a stalled neighbour beside a panel | None | The checks pass on today's code and fail on injected faults |
+| 2 | Take the private image from reused storage. The positioned read stays | None | Step 1 passes. Reuse never exposes an old frame |
+| 3 | Move layout, records and copy to the one Rust implementation, at 4 MiB | None | Today's corpus passes byte for byte |
+| 4 | In the revision 10 receiver, require all four ring seals, restore complete backing, then copy through a mapping | Records unchanged. Admission is stricter | Storage tests pass for the mapped path. Step 1 passes unchanged |
+| 5 | Remove the positioned read | None | Step 4 accepted |
+| 6 | Add the application role under this contract, with its own budget | New | Sections 3 and 10 pass. The items marked **Open** that it needs are settled |
+| 7 | Add a shell revision that uses this contract | New | Step 6 has passed. Step 1 passes beside revision 10. Both SDKs ready |
+| 8 | Remove the revision 10 ring | Removal | No supported client uses it |
+
+Step 4 must not be done with the grow and shrink seals alone. A hostile shell
+component could then remove pages under a mapped read. Both shipped SDK
+producers already set all four seals
+(`vendor/rust-desktop-sdk/source/crates/sophia-isb/src/lib.rs`, `MappedRing`;
+`vendor/c-desktop-sdk/source/src/image_producer/ring.c:41-42`). A test producer
+that writes with a file call must change to a mapping. Until step 5 the
+positioned read needs its own storage tests like any other read path.
+
+## Open under t443
+
+### Owner decisions
+
+| | Question | This draft recommends | The other SDK owner's position | Blocks |
+| ---: | --- | --- | --- | --- |
+| 1 | The two memory totals | 512 MiB for one application and 1 GiB for all, from [the table](#what-each-total-admits). Nothing is measured | Policy candidates only, until real windows are measured | The application grant |
+| 2 | A limit on the number of charged sources | 256 for one application. Bytes alone would admit very many tiny ones | A limit beside the bytes, for each application and for all together, with revoked sources counted | The application grant |
+| 3 | Where the charge of an ended program goes | To the total for all, and to the same launch entry when Session starts it again | To a stable launch identity of Session and to the total for all. Never to a process number | Hosts without a release proof |
+
+### Work and proof
+
+| | Open | Blocks |
+| ---: | --- | --- |
+| 4 | Engine's lifetime rule for the image reference, under the eleven constraints in [section 6](#handing-the-accepted-image-to-engine) | Showing an application's frame |
+| 5 | `storage-release` on Linux. Until it passes, no charge ends before Session does | Ending any charge |
+| 6 | The named storage tests on Linux: all four, between two processes, with the recorded time limit | The first host |
+| 7 | The handle carrier without `SOCK_SEQPACKET` (t378) | macOS, PureDarwin, Redox |
+| 8 | Page discard on FreeBSD, OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | Those hosts |
+| 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin | Those hosts |
+| 10 | Record sizes, magics, reasons and causes, the shell revision and its capability bit: pinned by a codec and byte vectors | Both SDKs |
+| 11 | Clarifications the other SDK owner asked for before the codecs freeze, listed below | Both SDKs |
+
+The other SDK owner signed this text off as a draft on 2026-12-26, for
+both the C and the Rust SDK, with no host qualified and no wire format
+frozen. It asked for these before the codecs freeze:
+
+- "Every later record" in section 4, and its second check, must allow
+  the exception for a returned object from a retired window.
+- A discard of an old identity that reuse has claimed answers `EAGAIN`,
+  then `ESTALE` once the new ring is ready. If the discard wins, the
+  reuse gets `ESTALE`. Both orders need a test.
+- A pending request cannot be discarded by ring identity before
+  RingGranted.
+- State the retry of a discard that succeeded, and what happens for the
+  last window when no live file is left.
+- A discard lets Session drop the handle it kept. It never credits
+  bytes by itself.
+- A withdrawal is final once Engine confirms it had not started
+  reading. On a failed replacement the displayed image stays.
+- The damage of withdrawn frames is carried across failed replacements
+  to the next successful presentation, or full damage is forced.
+- A close wins over queued events, as written.
