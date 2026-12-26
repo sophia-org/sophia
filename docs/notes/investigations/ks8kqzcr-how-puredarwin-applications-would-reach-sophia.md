@@ -101,7 +101,8 @@ compatibility scope.
 
 **Relaxed on 2026-12-26:** it ends without images, as the
 [path plan](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379)
-says. In the exit below, the client opens a window instead of creating content.
+says. Create stays refused, so in the exit below the window is
+opened by the test-only producer, and no client shows or opens one by itself.
 
 Exit, from that design's acceptance section: a real independent client
 creates content, responds to routed input, resizes, disconnects and

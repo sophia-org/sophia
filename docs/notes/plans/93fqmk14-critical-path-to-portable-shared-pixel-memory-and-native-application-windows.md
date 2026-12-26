@@ -290,8 +290,10 @@ owns its scope.
 
 **Relaxed by niltempus on 2026-12-26**, after cancelling [t463](#t463). t379 ends
 without images. No host has a proved pixel path for applications today, so
-each one, Linux included, runs the rest and is shown to refuse images. That leaves out what only
-images need: items 1, 2 and 18 to 21 below, the code for Engine's references,
+each one, Linux included, runs the rest and is shown to refuse images. The
+contract refuses Create there, so an application cannot open a window yet: the
+window and input files are tested on windows that a test-only producer opens.
+That leaves out what only images need: items 1, 2 and 18 to 21 below, the code for Engine's references,
 its state tests and the drawing part of the proof app. They stay open, have no
 task, and are still required before any host gives an application a pixel ring.
 Where the exits below ask for images, this paragraph holds instead.
