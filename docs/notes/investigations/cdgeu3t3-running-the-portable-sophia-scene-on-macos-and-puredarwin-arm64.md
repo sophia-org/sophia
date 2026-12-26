@@ -19,7 +19,8 @@ joins these checks to a real SDK child on both systems.
 [Authenticated snapshots](#authenticated-session-snapshots) now carry
 two frames from that child through the headless owner. The [SDK ring
 exercise](#reusable-sdk-rings-in-a-trusted-session) reuses two slots
-across eight frames per attachment on both systems. Confinement
+across eight frames per attachment on both systems. The [paced stream](#paced-streaming-on-the-authenticated-ring)
+then sustained 60 Hz for 3,600 frames on each host. Confinement
 and live desktop endpoints remain open. The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
@@ -661,6 +662,69 @@ Linux reader uses a size-sealed file. Linux production still uses its
 existing buffers. Neither the independent C handoff nor untrusted client
 admission is qualified here. The Mini logs live under
 `~/.local/state/sophia-mini/session-ring-1957206ed/evidence/`.
+
+### Paced streaming on the authenticated ring
+
+This is a headless 640 × 360 BGRA run on one directly supervised child.
+The first attachment still checks the eight-frame ring and Tversion.
+The fresh attachment warms up with 30 frames, then measures 60 frames
+per requested second. Use the disposable SDK import at `4cd7aa9c1`
+described above. Run these separately with no competing benchmark.
+
+```sh
+tools/darwin/run session-stream-check
+tools/darwin/run session-stream 60
+tools/darwin/run session-stream 10 --slow
+tools/darwin/run session-stream-guest 60
+```
+
+The default duration is 60 seconds on the host. The guest command
+defaults to a short pair of three-second runs. With 60 requested
+seconds it runs the same 3,600 frames and 600-frame slow test as the
+host. The accepted range is 1 to 120 seconds. A late wake advances to
+the latest due slot. A one-shot kqueue timer uses the same monotonic
+origin throughout. There is no spin loop. Only one authenticated read
+can be outstanding. A second publish before release must return
+WouldBlock. The delayed consumer holds a reply for at least 50 ms every
+30 frames. Skipped schedule slots count separately from late replies.
+
+Each process measures its own CPU between warmup and final release.
+Session includes its local Factotum thread. A fixed-size, write-once
+report under the authenticated private root carries the producer's
+counters only after the final acknowledgement. The public role
+contracts are unchanged. CPU includes rendering, staging and kernel
+copies, authentication, IPC and pixel probes. During timing the owner
+checks a changing stamp, background and title bar. It compares both
+retained images with full renders after child exit. The revocation,
+stale offer, wrong epoch and child exit checks still apply.
+
+FPS uses the elapsed time from the first to the last acknowledgement
+and one fewer interval than frames. Latency and gap arrays report
+median, p95, p99 and maximum in microseconds. Render-to-ack begins
+before composition. Publish-to-ack begins after filling the slot.
+Capture includes both authority checks and the pixel probe, excluding
+the injected wait. The RSS arrays give resident bytes at start, end and
+process lifetime peak. Shared pages can appear in both processes.
+
+| Run | FPS | Producer CPU µs/frame | Session CPU µs/frame | Render-to-ack p99 ms | Skipped ticks | Late replies |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mini, 3,600 frames | 59.999 | 784.64 | 807.71 | 2.024 | 0 | 0 |
+| Guest, 3,600 frames | 59.996 | 930.23 | 1,997.64 | 3.909 | 0 | 0 |
+| Mini, 20 stalls | 56.238 | 770.54 | 759.14 | 55.979 | 40 | 20 |
+| Guest, 20 stalls | 56.132 | 1,008.42 | 2,165.96 | 60.064 | 41 | 23 |
+
+The Mini's producer and owner each used under 0.81 ms of CPU per
+frame in the 60-second run. Their peak resident sizes were 5.89 MiB
+and 8.19 MiB. The short timer comparison alternated ordinary sleep,
+one-shot timer, one-shot timer and ordinary sleep. The Mini's p99 gap
+was 23.70 and 24.12 ms with ordinary sleep and 17.70 and 17.25 ms
+with the one-shot timer. Two short runs per timer provide no basis for
+a CPU savings claim.
+
+The endpoints are acknowledgements. No display, present fence, scanout
+or input latency was measured. The guest results include virtualization.
+These runs cover this fixture and size only. The Mini evidence is in
+`~/.local/state/sophia-mini/session-stream-3f8176ed9/evidence/`.
 
 ### SDK and build
 

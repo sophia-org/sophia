@@ -2,8 +2,8 @@
 set -euo pipefail
 mode=${1:-check}
 case "$mode" in
-  session|session-guest|session-frames|session-frames-guest|session-replay|session-ring|session-ring-guest|session-ring-check)
-    if [[ $mode == session-ring* ]]; then
+  session|session-guest|session-frames|session-frames-guest|session-replay|session-ring|session-ring-guest|session-ring-check|session-stream|session-stream-check|session-stream-guest)
+    if [[ $mode == session-ring* || $mode == session-stream* ]]; then
         if [[ ! -f vendor/rust-desktop-sdk/source/crates/sophia-shared-memory/Cargo.toml ]]; then
             echo 'session-ring needs a disposable SDK import with Mach ring registration' >&2
             exit 1
@@ -16,6 +16,18 @@ case "$mode" in
         binary="$CARGO_TARGET_DIR/release/sophia-darwin-session"
     fi
     shasum -a 256 "$binary" >&2
+    if [[ $mode == session-stream ]]; then
+        if [[ $# == 1 ]]; then
+            exec "$binary" --stream 60
+        fi
+        exec "$binary" --stream "${@:2}"
+    fi
+    if [[ $mode == session-stream-check ]]; then
+        exec python3 tools/darwin/check_stream.py "$binary"
+    fi
+    if [[ $mode == session-stream-guest ]]; then
+        exec python3 -B tools/darwin/puredarwin.py "$binary" --stream "${@:2}"
+    fi
     if [[ $mode == session-ring-guest ]]; then
         exec python3 tools/darwin/puredarwin.py "$binary" --ring
     fi
@@ -61,7 +73,7 @@ case "$mode" in
     fi
     ;;
   window|guest|bench) ;;
-  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-replay | session-ring [--iterations N] | session-ring-check | session-ring-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
+  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-stream [SECONDS [--slow]] | session-stream-check | session-stream-guest [SECONDS] | session-replay | session-ring [--iterations N] | session-ring-check | session-ring-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
 esac
 cargo build --locked --release -p sophia-renderer-live --example portable_scene
 scene="$CARGO_TARGET_DIR/release/examples/portable_scene"

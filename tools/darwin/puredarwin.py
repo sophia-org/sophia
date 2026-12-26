@@ -173,9 +173,9 @@ def compare(stream, reference):
     print(f"Exact frame match after {attempts} readback(s)")
 
 
-def exercise(vm, reference, frames=None):
+def exercise(vm, reference, frames=None, stream_seconds=0):
     def wait(marker):
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + 120 + stream_seconds
         while time.monotonic() < deadline:
             log = Path("serial").read_bytes()
             if vm.poll() is not None or b"panic(cpu" in log or any(line.startswith(b"EXIT=") and line != b"EXIT=0" for line in log.splitlines()):
@@ -187,7 +187,13 @@ def exercise(vm, reference, frames=None):
 
     wait(b"2004h")
     if reference is None:
-        if frames is None:
+        if stream_seconds:
+            # Only bounded integers from the host runner enter this command.
+            slow_seconds = min(10, stream_seconds)
+            script = (f"uname -a; /session --stream {stream_seconds} && "
+                      f"/session --stream {slow_seconds} --slow; echo EXIT=$?\r")
+            vm.stdin.write(script.encode("ascii"))
+        elif frames is None:
             vm.stdin.write(b"uname -a; /session --check; echo EXIT=$?\r")
         else:
             vm.stdin.write(b"uname -a; /session --frames; echo EXIT=$?\r")
@@ -197,6 +203,10 @@ def exercise(vm, reference, frames=None):
         if b"DEBUG_ARM64_VIRT" not in log:
             raise ValueError("unexpected guest kernel")
         cases = [json.loads(line) for line in log.splitlines() if line.startswith(b'{"case":')]
+        if stream_seconds:
+            from check_stream import check_pair
+            check_pair(cases, stream_seconds, slow_seconds)
+            return
         if frames is not None:
             if cases != [frames]:
                 raise ValueError(f"guest frames differ from native Session: {cases!r}")
@@ -252,7 +262,7 @@ def main(binary):
     boot(binary, reference)
 
 
-def boot(binary, reference, frames=None):
+def boot(binary, reference, frames=None, stream_seconds=0):
     prepare(binary, session=reference is None)
     firmware = Path(subprocess.check_output(["brew", "--prefix", "qemu"], text=True).strip()) / "share/qemu/edk2-aarch64-code.fd"
     args = ["qemu-system-aarch64", "-machine", "virt,highmem=off,gic-version=3",
@@ -265,7 +275,7 @@ def boot(binary, reference, frames=None):
         args.extend(["-device", "qemu-xhci", "-device", "usb-kbd", "-qmp", "unix:qmp,server=on,wait=off"])
     with open("serial","wb") as log, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=log, stderr=log) as vm:
         try:
-            exercise(vm, reference, frames)
+            exercise(vm, reference, frames, stream_seconds)
         finally:
             if vm.poll() is None:
                 vm.kill()
@@ -283,6 +293,11 @@ if __name__ == "__main__":
                     or not all(frames[key] for key in ("reset_denied", "revoked", "reaped", "stale_denied"))):
                 raise ValueError("incomplete native frame proof")
             boot(binary, None, frames)
+        elif sys.argv[2:3] == ["--stream"]:
+            seconds = int(sys.argv[3]) if len(sys.argv) == 4 else 3
+            if len(sys.argv) > 4 or not 1 <= seconds <= 120:
+                raise ValueError("stream duration must be 1 to 120 seconds")
+            boot(binary, None, stream_seconds=seconds)
         elif sys.argv[2:] == ["--session"]:
             boot(binary, None)
         else:
