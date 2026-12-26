@@ -466,3 +466,51 @@ The change under test touched no grant, launch or authentication code,
 and the test file is unchanged on master. A product race is not ruled
 out. Print the whole reply in that assertion, repeat under load until it
 recurs, then decide whether the fault is in the test or in provisioning.
+
+## t418
+
+A RENDER FillRectangles, a core rectangle or span fill, or a ClearArea on
+a pixel background whose rectangles all lie outside the drawable is
+answered with BadWindow. The paint clips correctly; the refusal comes
+afterwards, when the damage is checked against the buffer and is empty.
+A real X server draws nothing and reports no error. Text draws were
+fixed for the same fault in `f8fef6d63`, in the caller only.
+
+Clip in each remaining caller the same way and accept a draw with
+nothing visible. Unknown resources, wrong kinds and buffer limits stay
+errors. This was found while reading for t419 and is not shown to be its
+cause.
+
+## t419
+
+The first t018 run on real hardware (Crunch, DP-2 2560x1440 at scale 1
+and HDMI-A-2 1920x1080 at scale 2, release built from `55cd18cb2`) failed
+in all four layouts. Every xterm moved to the second output, eight of
+eight, received BadWindow for RENDER FillRectangles within 10 to 30 ms of
+its configure and exited. After five of them Session logged
+`sophia_x11_raster_requirement status=refused error=UnknownResource`; that
+line occurs nowhere else.
+
+The same build passed the guest matrix ten of ten. The guest has the same
+two modes and the same scale, and the identical move succeeds there with
+the requirement satisfied. 208 other shrinks, on hardware and in the
+guest, caused no error, so a shrink alone does not explain it. One
+visible difference: the guest reports the pixmap texture export
+capability unavailable, and hardware has it.
+
+Evidence: `~/.local/state/t331/t018-hardware-tty4.84LaSW`. Find the
+cause, fix it, and repeat the hardware run. t018 cannot close before
+this does.
+
+## t420
+
+Two protocol faults of one kind reached real clients before anything
+caught them: text outside a shrunken window, then fills and clears
+(t418). The X Test Suite, compared against a real X server, lists such
+faults in one run. yserver, another X server written in Rust, keeps such
+a baseline and is a working example of the method.
+
+Run the suite's protocol scenarios against the X authority, record the
+baseline, and turn each difference that is a fault into its own todo.
+No fix belongs to this todo.
+
