@@ -1,3 +1,6 @@
+// The Darwin diagnostic builds the launch owner without the live desktop.
+#![cfg(not(all(target_os = "macos", feature = "darwin-headless")))]
+
 mod output;
 // Endpoint demand has no production ingress caller; GPU admission remains disabled.
 #[cfg(feature = "experimental-shell-capture")]

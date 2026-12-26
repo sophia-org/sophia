@@ -99,11 +99,9 @@ def native_probe():
     report_probe("macOS", output)
 
 
-def prepare(binary):
+def prepare(binary, session=False):
     image = fetch(f"{ASSETS}/{IMAGE}", "2004c5a2c70ed3487934f074a4a5595b45a491f86c86ab92e66df589a125adcc")
     kernel = fetch(f"{ASSETS}-kernel-fix/{KERNEL}", "f9e7772e26cec5a12c0e6a00e7d69cb60a06338735a516221b1e7866f7f0f434")
-    source = fetch(GOP + "PDGOP.c", "cf33421d35371624694b2f2ccfd9273b79f214d44f7bd16ed80b5c0ac193bd87")
-    fetch(GOP + "include/PDGOP.h", "37eef6a483eff5135dfc6dc5b018c0eefffd5fe25a66edba35fbef32f9b755b8")
     run("zstd", "-qd", image, "-o", "guest.img")
     with open("kernel", "wb") as out:
         run("xz", "-dc", kernel, stdout=out)
@@ -120,13 +118,18 @@ def prepare(binary):
         if Path("root.ext4").stat().st_size != root_bytes:
             raise ValueError("missing guest root")
         debugfs = Path(subprocess.check_output(["brew", "--prefix", "e2fsprogs"], text=True).strip()) / "sbin/debugfs"
-        run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
-        run("clang", "-O2", "-Wall", "-Werror", "-Wno-deprecated-declarations",
-            "-I", CACHE, source, HERE / "virt_frame.c", HERE / "frame_transfer.c",
-            "-L.", "-lIOKitCF", "-o", "virt-frame")
-        shutil.copy(binary, "scene")
-        for src, dest in [("scene", "portable_scene"), ("virt-frame", "virt-frame"), ("peer-probe", "peer-probe")]:
-            run(debugfs, "-w", "-R", f"write {src} /{dest}", "root.ext4")
+        shutil.copy(binary, "payload")
+        files = [("payload", "session" if session else "portable_scene")]
+        if not session:
+            source = fetch(GOP + "PDGOP.c", "cf33421d35371624694b2f2ccfd9273b79f214d44f7bd16ed80b5c0ac193bd87")
+            fetch(GOP + "include/PDGOP.h", "37eef6a483eff5135dfc6dc5b018c0eefffd5fe25a66edba35fbef32f9b755b8")
+            run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
+            run("clang", "-O2", "-Wall", "-Werror", "-Wno-deprecated-declarations",
+                "-I", CACHE, source, HERE / "virt_frame.c", HERE / "frame_transfer.c",
+                "-L.", "-lIOKitCF", "-o", "virt-frame")
+            files.extend([("virt-frame", "virt-frame"), ("peer-probe", "peer-probe")])
+        for src, dest in files:
+            run(debugfs, "-w", "-R", f"write {src} /{dest}", "root.ext4", stdout=sys.stderr)
             run(debugfs, "-R", f"dump /{dest} verify-{dest}", "root.ext4")
             if Path(f"verify-{dest}").read_bytes() != Path(src).read_bytes():
                 raise ValueError(f"guest executable mismatch: {dest}")
@@ -183,6 +186,19 @@ def exercise(vm, reference):
         raise RuntimeError(f"guest did not reach {marker!r}: {log[-800:]!r}")
 
     wait(b"2004h")
+    if reference is None:
+        vm.stdin.write(b"uname -a; /session --check; echo EXIT=$?\r")
+        vm.stdin.flush()
+        wait(b"\nEXIT=0")
+        log = Path("serial").read_bytes()
+        if b"DEBUG_ARM64_VIRT" not in log:
+            raise ValueError("unexpected guest kernel")
+        cases = [json.loads(line) for line in log.splitlines() if line.startswith(b'{"case":')]
+        if [row["case"] for row in cases] != ["controls", "exit", "loss", "grant", "pending", "idle", "wrong-channel"]:
+            raise ValueError("missing guest lifecycle result")
+        for row in cases:
+            print(json.dumps(row, sort_keys=True))
+        return
     with socket.socket(socket.AF_UNIX) as monitor:
         monitor.settimeout(8)
         monitor.connect("qmp")
@@ -225,14 +241,20 @@ def main(binary):
     if (len(raw) != FRAME * len(SEQUENCE) or reference[-1] != reference[0]
             or len(set(reference[:-1])) != len(SEQUENCE) - 1):
         raise ValueError("native control did not step and reset")
-    prepare(binary)
+    boot(binary, reference)
+
+
+def boot(binary, reference):
+    prepare(binary, session=reference is None)
     firmware = Path(subprocess.check_output(["brew", "--prefix", "qemu"], text=True).strip()) / "share/qemu/edk2-aarch64-code.fd"
     args = ["qemu-system-aarch64", "-machine", "virt,highmem=off,gic-version=3",
             "-cpu", "host", "-accel", "hvf", "-smp", "2", "-m", "2048", "-bios", firmware,
-            "-device", "virtio-gpu-pci", "-device", "qemu-xhci", "-device", "usb-kbd",
+            "-device", "virtio-gpu-pci",
             "-drive", "file=guest.img,format=raw,if=none,snapshot=on,id=disk",
             "-device", "virtio-blk-pci,drive=disk", "-nic", "none", "-display", "none",
-            "-serial", "stdio", "-qmp", "unix:qmp,server=on,wait=off", "-no-reboot"]
+            "-serial", "stdio", "-no-reboot"]
+    if reference is not None:
+        args.extend(["-device", "qemu-xhci", "-device", "usb-kbd", "-qmp", "unix:qmp,server=on,wait=off"])
     with open("serial","wb") as log, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=log, stderr=log) as vm:
         try:
             exercise(vm, reference)
@@ -245,6 +267,9 @@ if __name__ == "__main__":
     binary = None if sys.argv[1] == "--probe" else Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        native_probe()
-        if binary is not None:
-            main(binary)
+        if sys.argv[2:] == ["--session"]:
+            boot(binary, None)
+        else:
+            native_probe()
+            if binary is not None:
+                main(binary)

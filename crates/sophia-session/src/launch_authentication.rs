@@ -9,7 +9,11 @@ use sophia_factotum::launch::{
     relay::{Relay, RelayServer},
     wire::{Command, Response},
 };
+#[cfg(not(target_os = "macos"))]
+use sophia_runtime::provision::IssuerReservation;
 use sophia_runtime::{LaunchChannel, LaunchReservation, ProcessSupervisor, ProtectionDomainRole};
+#[cfg(target_os = "macos")]
+use std::convert::Infallible as IssuerReservation;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -19,16 +23,20 @@ use std::time::{Duration, Instant};
 mod custody;
 #[cfg(target_os = "macos")]
 mod darwin;
+#[cfg(not(target_os = "macos"))]
 pub(crate) mod grants;
 pub use custody::{Authority, WorkerAuthority};
 mod coordinator;
 mod readiness;
+#[cfg(not(target_os = "macos"))]
 pub(crate) use coordinator::RegistrationOwner;
 pub use coordinator::{LaunchCoordinator, Registration};
 pub use readiness::RelayWait;
 pub mod files;
 pub mod role;
+#[cfg(not(target_os = "macos"))]
 pub(crate) mod spawn;
+#[cfg(not(target_os = "macos"))]
 pub(crate) mod startup;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -102,6 +110,7 @@ pub struct LaunchBook {
     initializing: Option<Ticket>,
     initialized: bool,
     next: u64,
+    #[cfg(not(target_os = "macos"))]
     pool: Option<grants::Pool>,
     records: Vec<Record>,
 }
@@ -133,6 +142,7 @@ impl LaunchBook {
             initializing,
             initialized: false,
             next,
+            #[cfg(not(target_os = "macos"))]
             pool: None,
             records: Vec::with_capacity(MAX_DELEGATIONS),
         })
@@ -178,13 +188,7 @@ impl LaunchBook {
         now: Instant,
         deadline: Instant,
         issuer: bool,
-    ) -> Result<
-        (
-            LaunchId,
-            Option<sophia_runtime::provision::IssuerReservation>,
-        ),
-        Error,
-    > {
+    ) -> Result<(LaunchId, Option<IssuerReservation>), Error> {
         if !self.ready() {
             return Err(Error::NotReady);
         }
@@ -196,18 +200,36 @@ impl LaunchBook {
         {
             return Err(Error::Invalid);
         }
+        #[cfg(not(target_os = "macos"))]
         if self.records.len() >= MAX_DELEGATIONS - self.pool.as_ref().map_or(0, |pool| pool.maximum)
         {
             return Err(Error::Capacity);
         }
+        #[cfg(not(target_os = "macos"))]
         let mut guard = self
             .pool
             .as_ref()
             .map(|p| p.next.try_lock().map_err(|_| Error::Capacity))
             .transpose()?;
+        #[cfg(not(target_os = "macos"))]
         let next = guard.as_deref_mut().unwrap_or(&mut self.next);
+        #[cfg(target_os = "macos")]
+        let next = {
+            if self.records.len() >= MAX_DELEGATIONS {
+                return Err(Error::Capacity);
+            }
+            &mut self.next
+        };
         let generation = *next;
         *next = next.checked_add(1).ok_or(Error::Capacity)?;
+        #[cfg(target_os = "macos")]
+        let (issuance, stream, channel) = {
+            if issuer {
+                return Err(Error::Invalid);
+            }
+            let (stream, channel) = LaunchChannel::reserve(generation)?;
+            (None, stream, channel)
+        };
         // Burn before any fallible setup. No failed handoff can reuse this ID.
         let delegation = Delegation {
             identity: Identity {
@@ -217,6 +239,7 @@ impl LaunchBook {
             },
             audience: policy.audience,
         };
+        #[cfg(not(target_os = "macos"))]
         let (issuance, stream, channel) = if issuer {
             let (owner, stream, channel) =
                 sophia_runtime::provision::IssuerReservation::reserve(generation)?;

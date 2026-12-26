@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
 mod darwin;
+#[cfg(not(target_os = "macos"))]
 mod lock;
 
 pub struct RoleScope {

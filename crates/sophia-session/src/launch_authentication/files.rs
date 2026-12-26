@@ -184,6 +184,8 @@ impl EndpointBudget {
             worker,
             uname,
             aname,
+            #[cfg(target_os = "macos")]
+            wire: None,
             grant: None,
         })
     }
@@ -226,7 +228,12 @@ impl EndpointBudget {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod darwin;
+
 pub struct RoleFileFactory {
+    #[cfg(target_os = "macos")]
+    wire: Option<std::os::unix::net::UnixStream>,
     endpoint: EndpointBudget,
     worker: WorkerAuthority,
     uname: Vec<u8>,
@@ -276,6 +283,8 @@ impl FileAuthenticationFactory for RoleFileFactory {
             ingress.clone(),
             now,
         )?;
+        #[cfg(target_os = "macos")]
+        let auth = auth.with_darwin_worker(&self.worker, self.wire.take().ok_or(Errno::EACCES)?)?;
         Ok(Box::new(RoleFileAuthentication {
             auth,
             worker: self.worker.clone(),
@@ -417,6 +426,10 @@ impl FileAuthentication for RoleFileAuthentication {
         Ok(())
     }
     fn check(&mut self, connection: ConnectionId, now: Instant) -> Result<(), Errno> {
+        #[cfg(target_os = "macos")]
+        if self.grant.as_ref().is_none_or(|grant| !grant.is_live()) {
+            return Err(Errno::ESTALE);
+        }
         if connection != self.connection {
             return Err(Errno::EACCES);
         }

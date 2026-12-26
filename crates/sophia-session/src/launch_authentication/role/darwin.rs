@@ -8,6 +8,31 @@ mod connector;
 pub(super) use connector::Connector;
 
 impl RoleAuthentication {
+    pub(in crate::launch_authentication) fn with_darwin_worker(
+        mut self,
+        worker: &crate::launch_authentication::WorkerAuthority,
+        wire: UnixStream,
+    ) -> Result<Self, Errno> {
+        if self.closed
+            || self.darwin.is_some()
+            || self.state.starts() != 0
+            || self.scope.session != worker.session()
+            || self.scope.audience != worker.audience()
+            || !self.ingress.same_connection(&worker.ingress())
+        {
+            return Err(Errno::ESTALE);
+        }
+        self.darwin = Some(Connector::bind(
+            &wire,
+            Some(&worker.darwin_child),
+            worker.darwin_registration(),
+            worker.identity(),
+            worker.session(),
+            worker.audience(),
+        )?);
+        Ok(self)
+    }
+
     /// The trusted owner supplies this transport's accepted socket before
     /// beginning any conversation. Keep the same endpoint across Tversion.
     pub fn bind_darwin_connector(

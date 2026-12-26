@@ -76,24 +76,30 @@ smallvec = "1"
 sophia-factotum = { path = "../sophia-factotum", optional = true }
 sophia-wake = { path = "../sophia-wake" }
 sophia-9p = { path = "../sophia-9p" }
-sophia-9p-authority = { path = "../sophia-9p-authority" }
 sophia-backend-live = { path = "../sophia-backend-live", optional = true, default-features = false }
+sophia-protocol = { path = "../sophia-protocol" }
+sophia-runtime = { path = "../sophia-runtime" }
+tracing.workspace = true
+sha2.workspace = true
+rustix = { version = "1.1", default-features = false, features = ["process", "rand", "system", "fs", "time", "pipe", "event", "thread"] }
+zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+sophia-9p-authority = { path = "../sophia-9p-authority" }
 sophia-broker = { path = "../sophia-broker" }
 sophia-config = { path = "../sophia-config" }
 sophia-engine = { path = "../sophia-engine" }
 sophia-input-authority = { path = "../sophia-input-authority" }
 sophia-factotum-pam = { path = "../sophia-factotum-pam" }
 sophia-portal = { path = "../sophia-portal" }
-sophia-protocol = { path = "../sophia-protocol" }
-sophia-runtime = { path = "../sophia-runtime" }
 sophia-renderer-live = { path = "../sophia-renderer-live" }
 sophia-x-authority = { path = "../sophia-x-authority" }
 sophia-xshmfence = { path = "../sophia-xshmfence" }
-tracing.workspace = true
-sha2.workspace = true
-rustix = { version = "1.1", default-features = false, features = ["process", "rand", "system", "fs", "time", "pipe", "event", "thread"] }
 x11rb = { version = "0.13.1", features = ["xtest"] }
-zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sophia-launch-client.workspace = true
+sophia-9p-client.workspace = true
 
 [dev-dependencies]
 zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
@@ -119,7 +125,13 @@ sophia-lock-protocol = { workspace = true }
 sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
+[[bin]]
+name = "sophia-darwin-session"
+path = "src/darwin_session.rs"
+required-features = ["darwin-headless"]
+
 [features]
+darwin-headless = ["dep:sophia-linux-peer", "dep:sophia-factotum"]
 assistant-login = ["native-session"]
 remote-login = ["native-session", "dep:zeroize"]
 assistant-signer = ["native-session", "dep:ssh-key", "dep:zeroize"]

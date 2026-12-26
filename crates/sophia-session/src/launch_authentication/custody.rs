@@ -17,8 +17,12 @@ pub struct WorkerAuthority {
     audience: u64,
     active: Arc<AtomicBool>,
     ingress: Ingress,
+    #[cfg(target_os = "macos")]
+    pub(super) darwin_child: Arc<sophia_linux_peer::DarwinChild>,
     custody: LaunchCustody,
+    #[cfg(not(target_os = "macos"))]
     confined_pid: Option<u32>,
+    #[cfg(not(target_os = "macos"))]
     grant: Option<Arc<super::grants::Life>>,
 }
 
@@ -30,6 +34,7 @@ impl WorkerAuthority {
 
     /// Neither host clients nor independent observation grants are confined
     /// operator launches, even if they use the same authentication service.
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn operator_launch(&self, ingress: &Ingress) -> Option<(Identity, u64)> {
         (self.confined_pid.is_some()
             && self.ingress.same_connection(ingress)
@@ -38,6 +43,7 @@ impl WorkerAuthority {
     }
 
     /// Compare the connector while the original launch is still pinned.
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn operator_connector(&self, wire: &std::os::unix::net::UnixStream) -> bool {
         rustix::net::sockopt::socket_peercred(wire).is_ok_and(|peer| {
             peer.uid == rustix::process::geteuid()
@@ -46,9 +52,11 @@ impl WorkerAuthority {
         })
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn operator_custody(&self) -> (LaunchCustody, Arc<AtomicBool>) {
         (self.custody.clone(), self.active.clone())
     }
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn for_grant(
         session: u64,
         delegation: Delegation,
@@ -67,8 +75,21 @@ impl WorkerAuthority {
             active: Arc::new(AtomicBool::new(true)),
         })
     }
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn independent(&self) -> bool {
         self.grant.is_some()
+    }
+    #[cfg(target_os = "macos")]
+    pub(super) fn independent(&self) -> bool {
+        false
+    }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn live(&self) -> Result<bool, Error> {
+        Ok(self.active.load(Ordering::Acquire)
+            && self.ingress.is_open()
+            && self.custody.is_live()?
+            && self.active.load(Ordering::Acquire)
+            && self.ingress.is_open())
     }
     pub(super) fn method(&self) -> sophia_protocol::ClientAuthenticationMethod {
         use sophia_protocol::ClientAuthenticationMethod as Method;
@@ -102,6 +123,7 @@ impl WorkerAuthority {
             self.custody.visit_poll_fds(visit);
         }
     }
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn live(&self) -> Result<bool, Error> {
         Ok(self.active.load(Ordering::Acquire)
             && self.ingress.is_open()
@@ -237,15 +259,19 @@ impl LaunchBook {
             session,
             delegation: record.delegation,
             audience,
+            #[cfg(target_os = "macos")]
+            darwin_child: record.darwin_child.clone().ok_or(Error::Stale)?,
             active: record.worker_active.clone(),
             ingress,
             custody,
+            #[cfg(not(target_os = "macos"))]
             confined_pid: supervisor.protection_evidence().and_then(|e| {
                 (record.role == ProtectionDomainRole::NamespaceClient
                     && e.roles.len() == 1
                     && e.roles.contains(&ProtectionDomainRole::NamespaceClient))
                 .then_some(e.peer_pid)
             }),
+            #[cfg(not(target_os = "macos"))]
             grant: None,
         })
     }

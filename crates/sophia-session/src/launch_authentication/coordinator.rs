@@ -44,6 +44,9 @@ impl Drop for RegistrationOwner {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod darwin;
+
 struct Connection {
     generation: u64,
     ingress: Ingress,
@@ -56,6 +59,7 @@ pub struct LaunchCoordinator {
     seen: u64,
     // Supervisors outlive Factotum replacement and refuse reused generations.
     // Preserve burned numbers even if setup failed before inserting a record.
+    #[cfg(not(target_os = "macos"))]
     pool: Option<super::grants::Pool>,
     next_launch: u64,
     transports: TransportBudget,
@@ -89,6 +93,7 @@ impl LaunchCoordinator {
             })
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn visit_relay_waits<'a>(
         &'a self,
         start: usize,
@@ -107,6 +112,7 @@ impl LaunchCoordinator {
             service,
             current: None,
             seen: 0,
+            #[cfg(not(target_os = "macos"))]
             pool: None,
             next_launch: 1,
             transports: TransportBudget::new(namespaces),
@@ -151,8 +157,12 @@ impl LaunchCoordinator {
                     return Err(error);
                 }
             };
+            #[cfg(not(target_os = "macos"))]
             let mut book = book;
-            book.pool = self.pool.clone();
+            #[cfg(not(target_os = "macos"))]
+            {
+                book.pool = self.pool.clone();
+            }
             self.current = Some(Connection {
                 generation: connection.generation,
                 ingress: connection.ingress,
@@ -168,6 +178,7 @@ impl LaunchCoordinator {
         Ok(())
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn configure_issuers(&mut self, maximum: usize) -> Result<(), Error> {
         if maximum == 0 || maximum > 16 {
             return Err(Error::Invalid);
@@ -189,6 +200,7 @@ impl LaunchCoordinator {
         self.pool = Some(pool);
         Ok(())
     }
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn reserve_issuer(
         &mut self,
         policy: LaunchPolicy,
@@ -229,6 +241,7 @@ impl LaunchCoordinator {
         self.current.as_ref().is_some_and(|c| c.book.ready())
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn operator_connection(&self) -> Option<(u64, Ingress)> {
         let c = self.current.as_ref()?;
         (c.book.ready() && c.ingress.is_open()).then(|| (c.generation, c.ingress.clone()))

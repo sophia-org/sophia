@@ -2,6 +2,16 @@
 set -euo pipefail
 mode=${1:-check}
 case "$mode" in
+  session|session-guest)
+    cargo build --offline --locked --release -p sophia-session --no-default-features \
+        --features darwin-headless --bin sophia-darwin-session
+    binary="$CARGO_TARGET_DIR/release/sophia-darwin-session"
+    shasum -a 256 "$binary" >&2
+    if [[ $mode == session-guest ]]; then
+        exec python3 tools/darwin/puredarwin.py "$binary" --session
+    fi
+    exec "$binary" "${@:2}"
+    ;;
   probe) exec python3 tools/darwin/puredarwin.py --probe ;;
   check|check-headless)
     cargo test --locked -p sophia-wake -p sophia-linux-peer -p sophia-sysv-shm
@@ -19,7 +29,7 @@ case "$mode" in
     fi
     ;;
   window|guest|bench) ;;
-  *) echo 'usage: tools/darwin/run check | check-headless | probe | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
+  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N] | session-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
 esac
 cargo build --locked --release -p sophia-renderer-live --example portable_scene
 scene="$CARGO_TARGET_DIR/release/examples/portable_scene"
