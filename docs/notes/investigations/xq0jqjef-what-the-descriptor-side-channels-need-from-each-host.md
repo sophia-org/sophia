@@ -143,3 +143,16 @@ No port is admitted by this task.
 - The [portable interface direction](../concepts/fp9o6pdb-portable-plan-9-interfaces-with-native-frame-mechanisms.md)
   is the plan t256 owns. This note supplies evidence for it and admits nothing.
   t256 keeps its scope.
+
+## t424
+
+On 2026-12-26 the Mini found that installing the C SDK on macOS stops at
+`src/image_producer/offers.c:151`. That line calls `fcntl` with
+`F_DUPFD_CLOEXEC`, but the file includes `fcntl.h` only under
+`__linux__` (lines 4 to 8, read at C SDK `dba275e2a`). Linux builds are
+not affected.
+
+Decide whether the DMA-BUF source belongs in a non-Linux build at all,
+then either guard the code with the include or include the header
+everywhere. It is a change to library source, so it was kept out of the
+pin move that carried the shared-memory experiment.
