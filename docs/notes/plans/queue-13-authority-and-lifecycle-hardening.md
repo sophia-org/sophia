@@ -557,3 +557,20 @@ Xvfb (t420): of 19 differing cases this is the one Sophia fault.
 Reverse the order, correct the tests, comments and notes in the same
 patch, and confirm against Xvfb.
 
+## t422
+
+`x11_socket::routing_tests::m3_acceptance::d_start_failures` failed once
+in a run of the X authority suite on 2026-12-26: "an empty slot with no
+published join is a handle startup lost", left `InProgress`, right
+`Joined` (`tests/support/m3_acceptance_lifecycle.rs:221`). The next run
+passed, and eight repeats of the group passed.
+
+The test accepts a slot whose handle is still held, or a join already
+published. `private_worker_join.rs` documents `InProgress` as the state
+between the two. So the suspected cause is a race in the test, not in
+the product. That is read from the code and not yet proved.
+
+Reproduce it first. If it is the test, let it wait for the join to be
+published; change tests only. If the product can report a lost handle,
+that is a different fault and gets its own todo. Log of the failure:
+`~/.local/state/t331/t421/run-020dd3c35/x-authority.log`.
