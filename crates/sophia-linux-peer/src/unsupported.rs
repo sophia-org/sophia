@@ -15,6 +15,7 @@ pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
 }
 
 /// A caller treats this refusal as a peer that is gone.
+#[cfg(not(target_os = "macos"))]
 pub fn peer_gone(_socket: BorrowedFd<'_>) -> io::Result<bool> {
     Err(io::ErrorKind::Unsupported.into())
 }

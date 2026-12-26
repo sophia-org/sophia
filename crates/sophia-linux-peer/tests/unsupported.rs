@@ -16,6 +16,7 @@ fn every_socket_and_mapping_operation_refuses() {
     let kinds = [
         unsupported::socket_peer_credentials(stream.as_fd()).err(),
         unsupported::wake_pair().err(),
+        #[cfg(not(target_os = "macos"))]
         unsupported::peer_gone(stream.as_fd()).err(),
         unsupported::SealedMapping::map(file.into(), 1)
             .map(|mapping| mapping.bytes().len())

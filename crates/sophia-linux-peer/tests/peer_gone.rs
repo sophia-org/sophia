@@ -6,7 +6,7 @@
 //! taken here at the socket. Darwin raises POLLHUP for a half-close, so its
 //! detector asks for POLLIN and accepts nothing else. That detector is wrong on
 //! Linux and FreeBSD, which report a half-close only through POLLRDHUP.
-#![cfg(any(target_os = "linux", target_os = "freebsd"))]
+#![cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
@@ -47,8 +47,8 @@ fn no_interest(socket: &impl AsRawFd) -> bool {
     events(socket, 0) != 0
 }
 
-/// Wrong here, right on Darwin.
-fn darwin(socket: &impl AsRawFd) -> bool {
+/// Read interest alone misses a half-close on Linux and FreeBSD.
+fn read_hangup(socket: &impl AsRawFd) -> bool {
     !matches!(events(socket, libc::POLLIN), 0 | libc::POLLIN)
 }
 
@@ -88,7 +88,8 @@ fn end_of_input_behind_unread_bytes_is_gone() {
     assert!(!gone(&socket));
     peer.shutdown(Shutdown::Write).unwrap();
     assert!(gone(&socket));
-    assert!(!no_interest(&socket) && !darwin(&socket) && !peek(&socket));
+    assert!(!no_interest(&socket) && !peek(&socket));
+    assert_eq!(read_hangup(&socket), cfg!(target_os = "macos"));
 }
 
 #[test]
@@ -109,7 +110,8 @@ fn a_half_closed_peer_is_gone_even_while_it_still_reads() {
     assert!(!gone(&socket));
     peer.shutdown(Shutdown::Write).unwrap();
     assert!(gone(&socket));
-    assert!(!no_interest(&socket) && !darwin(&socket));
+    assert!(!no_interest(&socket));
+    assert_eq!(read_hangup(&socket), cfg!(target_os = "macos"));
     let mut byte = [0];
     socket.write_all(b"r").unwrap();
     peer.read_exact(&mut byte).unwrap();
@@ -118,6 +120,19 @@ fn a_half_closed_peer_is_gone_even_while_it_still_reads() {
     let (socket, _peer) = UnixStream::pair().unwrap();
     socket.shutdown(Shutdown::Write).unwrap();
     assert!(!gone(&socket));
+}
+
+#[test]
+fn a_peer_that_stopped_reading_can_still_send() {
+    let _guard = no_forks();
+    let (mut socket, mut peer) = UnixStream::pair().unwrap();
+    peer.shutdown(Shutdown::Read).unwrap();
+    assert!(!gone(&socket));
+    peer.write_all(b"r").unwrap();
+    assert!(!gone(&socket));
+    let mut byte = [0];
+    socket.read_exact(&mut byte).unwrap();
+    assert_eq!(&byte, b"r");
 }
 
 #[test]
@@ -139,6 +154,7 @@ fn a_reset_with_unread_bytes_on_both_sides_is_gone() {
 
 /// `peer_gone` is not a type check. These pin the answers its contract
 /// disclaims: Linux calls a file present, FreeBSD rejects the question.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 #[test]
 fn a_descriptor_that_is_not_a_socket_has_no_portable_answer() {
     let _guard = no_forks();
