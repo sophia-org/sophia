@@ -660,6 +660,21 @@ The shell keeps its Offer body, 152 bytes with the fields and offsets
 of the shipping record, under the new magic. The application uses its own
 80-byte Offer in `frames`.
 
+### Shell files
+
+**PROPOSED** with shell revision 14. The rule is the one that revision 10
+has today:
+
+- The shell's `pixel-ring-v1` is write only. It takes the control records.
+- The shell reads the ring events from its `events` file. They are part of the
+  one shell journal and share its sequence, its acknowledgement and its custody.
+  A reader looks at their magic before it decodes the ordinary shell header, and
+  only on a connection that has the capability.
+- The final ResourceStatus of an offer comes before its SlotReleased.
+
+An application reads its ring events from its own ring file, below, and the
+sequence there belongs to that file.
+
 ### Application files
 
 An application's ring records live in one file per window,
