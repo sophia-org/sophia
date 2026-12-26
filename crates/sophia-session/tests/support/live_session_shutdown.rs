@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use super::super::shutdown::{
-    AuthorityWorkWait, disconnect_frontend_for_drain, take_authority_work,
+    AuthorityWorkWait, disconnect_frontend_for_drain, route_pending_raster, take_authority_work,
 };
 use super::super::{
     AuthorityIngressState, AuthorityObservedTransactionBatch, SessionQuiescence,
@@ -9,9 +9,9 @@ use super::super::{
     observe_authority_ingress, stop_frontend_intake,
 };
 use crate::live_session::FrontendService;
-use sophia_protocol::TransactionId;
+use sophia_protocol::{Size, SurfaceId, SurfaceRasterRequirements, TransactionId};
 use sophia_x_authority::XServerFrontendServiceCommand;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
@@ -249,6 +249,58 @@ fn authority_disconnect_before_quiescence_remains_fatal() {
         ),
         Err("persistent X authority transaction channel disconnected")
     );
+}
+
+fn pending_raster() -> BTreeMap<SurfaceId, SurfaceRasterRequirements> {
+    [1, 2]
+        .map(|index| {
+            let surface = SurfaceId::new(index, 1);
+            let requirements = SurfaceRasterRequirements {
+                surface,
+                committed_content_generation: 1,
+                requirement_generation: 1,
+                logical_extent: Size {
+                    width: 8,
+                    height: 8,
+                },
+                classes: Vec::new(),
+            };
+            (surface, requirements)
+        })
+        .into()
+}
+
+#[test]
+fn quiescence_drops_raster_requirements_when_the_frontend_closed_their_route() {
+    let (sender, receiver) = sync_channel(2);
+    drop(receiver);
+    let mut pending = pending_raster();
+    route_pending_raster(&mut pending, true, |r| sender.try_send(r)).unwrap();
+    assert!(pending.is_empty());
+}
+
+#[test]
+fn closed_raster_route_before_quiescence_remains_fatal() {
+    let (sender, receiver) = sync_channel(2);
+    drop(receiver);
+    assert_eq!(
+        route_pending_raster(&mut pending_raster(), false, |r| sender.try_send(r)),
+        Err("X Authority raster route disconnected")
+    );
+}
+
+#[test]
+fn full_raster_route_keeps_what_it_refused() {
+    for quiescing in [false, true] {
+        let (sender, receiver) = sync_channel(1);
+        let mut pending = pending_raster();
+        route_pending_raster(&mut pending, quiescing, |r| sender.try_send(r)).unwrap();
+        assert_eq!(receiver.recv().unwrap().surface, SurfaceId::new(1, 1));
+        assert_eq!(
+            pending.into_keys().collect::<Vec<_>>(),
+            [SurfaceId::new(2, 1)]
+        );
+    }
 }
 
 #[test]
