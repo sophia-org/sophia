@@ -680,7 +680,8 @@ impl XSoftwareBufferStore {
 /// makes every refusal `packed_patch` makes about a rectangle -- an empty or
 /// fully clipped rect, an unrepresentable offset, a snapshot too short for the
 /// rows it claims -- and returning `None` here is what turns those into
-/// `InvalidResource`. What is gone is the copy: the patch was built and dropped
+/// `InvalidResource`. Callers whose damage comes from a client clip it first,
+/// so a draw outside the drawable never reaches this as a refusal. What is gone is the copy: the patch was built and dropped
 /// without being read, and the snapshot was cloned whole for a caller that
 /// wanted its handle.
 ///

@@ -374,6 +374,9 @@ impl XAuthorityRuntime {
             Ok(target) => target,
             Err(error) => return XAuthorityResponsePacket::rejected(transaction, error),
         };
+        if nothing_visible(spans, size) {
+            return XAuthorityResponsePacket::accepted(transaction);
+        }
         let Some(buffer) = self.software_buffers.paint_damage(window, size, spans, gc) else {
             return XAuthorityResponsePacket::rejected(
                 transaction,
@@ -411,6 +414,9 @@ impl XAuthorityRuntime {
             Ok(target) => target,
             Err(error) => return XAuthorityResponsePacket::rejected(transaction, error),
         };
+        if nothing_visible(&damage.rects, size) {
+            return XAuthorityResponsePacket::accepted(transaction);
+        }
         let Some(buffer) = self
             .software_buffers
             .paint_damage(window, size, &damage.rects, gc)
@@ -768,15 +774,14 @@ impl XAuthorityRuntime {
         let Some(rect) = damage.rects.first().copied() else {
             return XAuthorityResponsePacket::accepted(transaction);
         };
-        let Some(buffer) = self.software_buffers.clear(
-            window,
-            Size {
-                width: record.geometry.width,
-                height: record.geometry.height,
-            },
-            rect,
-            pixel,
-        ) else {
+        let size = Size {
+            width: record.geometry.width,
+            height: record.geometry.height,
+        };
+        if nothing_visible(&[rect], size) {
+            return XAuthorityResponsePacket::accepted(transaction);
+        }
+        let Some(buffer) = self.software_buffers.clear(window, size, rect, pixel) else {
             return XAuthorityResponsePacket::rejected(
                 transaction,
                 XAuthorityRuntimeError::InvalidResource,
@@ -797,6 +802,20 @@ impl XAuthorityRuntime {
 }
 
 /// The smallest rectangle covering every span.
+/// A client can still be drawing at its old size after a resize. A draw that
+/// lands wholly outside the drawable is not drawn and is not an error.
+fn nothing_visible(rects: &[Rect], size: Size) -> bool {
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        width: size.width,
+        height: size.height,
+    };
+    !rects
+        .iter()
+        .any(|rect| crate::software::intersect_rects(*rect, bounds).is_some())
+}
+
 fn bounding_rect(spans: &[Rect]) -> Option<Rect> {
     let mut bounds: Option<Rect> = None;
     for span in spans {

@@ -292,6 +292,8 @@ fn dispatch_render_picture_request(
                 Ok(response) => {
                     let outputs =
                         if let XAuthorityResponseOutcome::Rejected(error) = response.outcome {
+                            // Clients such as xterm exit on this error; name its cause.
+                            tracing::warn!(?error, "sophia_x11_render_fill status=rejected");
                             vec![XClientOutput::Error(x_error_from_runtime(
                                 error,
                                 context.sequence,

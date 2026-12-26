@@ -492,6 +492,9 @@ impl XAuthorityRuntime {
         else {
             return Err(XRenderPictureError::Drawable);
         };
+        if nothing_visible(rectangles, size) {
+            return Ok(XAuthorityResponsePacket::accepted(transaction));
+        }
         // Wire colors are premultiplied, per the protocol; the store works in
         // premultiplied bytes, so the conversion is a narrowing.
         let color = [
