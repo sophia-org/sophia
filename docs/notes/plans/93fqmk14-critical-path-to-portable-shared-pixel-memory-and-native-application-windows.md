@@ -291,6 +291,8 @@ niltempus's words.
 - NetBSD and OpenBSD join when their guests exist (t451). For DragonFly and
   Redox no design choice shuts them out, and each gap is written down.
 - A host without a proved pixel path runs all the rest, and refuses images.
+- PureDarwin cannot start a 9P server yet, for want of a wake pair; that is
+  with [t447](#t447).
 - A Sophia display on another host is not implied.
 
 Moved here from t443 on 2026-12-26:
@@ -417,6 +419,11 @@ connection or an inherited socket pair is the only common identity that
 cannot be reused. Redox has no `SOCK_SEQPACKET` and a stream there may
 merge messages with their descriptors, so t378's question about stream
 sockets needs framing rules.
+
+On PureDarwin 25.5.0 there is no `pipe2`, so `wake_pair` and `Server::new`
+return `Unsupported` until the host layer can provide and test a nonblocking
+wake pair with both ends close-on-exec from creation. That is a prerequisite
+for the headless 9P run of [t379](#t379).
 
 Run on macOS by the Mini on 2026-12-26, C SDK `4be5e9d20`
 (`~/.local/state/sophia-mini-crunch/sdk-portable-b9b79178e/t256-wire-mac.tar.gz`):
