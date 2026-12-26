@@ -845,6 +845,21 @@ differs from every retired one, which is what Session compares.
 Nothing here rests on a host feature. It is the same on Linux, macOS,
 PureDarwin, the BSDs and Redox.
 
+### Closed on 2026-12-26
+
+Landed as `ecf5fcd79`, with a further test in `4a5013ab8`. The first
+tip removed the test that showed a refusal costing only the newcomer,
+and no new test held every range with live clients at once.
+`with_every_range_held_by_a_connected_client_only_the_newcomer_is_refused`
+restores that: 2,045 ranges held by clients still in setup and 2 by
+served connections, since a socket for each would pass the descriptor
+limit. The newcomer is refused, the bystander is answered, and the
+next client gets exactly the range of the one that left.
+
+The full check of `4a5013ab8` passed on Crunch with no failures, and
+the new test ran in it. Not run: a whole session showing a window in a
+reused range.
+
 ## t433
 
 The Rust SDK test
@@ -1142,3 +1157,20 @@ catch them.
 The smoke is the only check that follows a real client's fences, so it
 is worth having back. Until then the test on branch `t436-gpu-check`
 covers fences through the real registry.
+
+## t440
+
+Two test children print a panic while their parent tests pass
+(seen 2026-12-26 in full-check session logs).
+
+- `live_session::reload::tests::desktop_launch_reload::policy_transport_selection::selected_transport_child`
+  panics at `crates/sophia-session/tests/support/policy_selection_peer.rs:21`
+  on `Wire(Io(ConnectionReset))`. It did so in 8 of 8 repeats, and the
+  same line is in the t425 and t434 logs, so it is long-standing.
+- `shell_component_processes::authentication::tests::custody::protected_custody_child`
+  panics at `crates/sophia-runtime/tests/support/shell_sdk_image.rs:126`
+  on `Pipeline(Poisoned)`. Seen once, in the t428 run.
+
+Find out whether each parent expects its child to fail. If it does,
+the child should end without a panic so that a real one stands out. If
+it does not, the parent is passing without checking what it claims to.
