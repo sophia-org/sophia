@@ -1604,11 +1604,19 @@ offset and cut only to the toplevel (`production_present_scheduler.rs`),
 and it replaces the toplevel's content instead of lying in it. To close
 that, the visible region has to reach the renderer with the submission,
 and a surface has to show a buffer over its own pixels. Both are outside
-the X authority and need their own task.
+the X authority; t459 holds them.
 
 **Also not covered.** The child's own shape and those of its ancestors
 below the toplevel do not cut a Present, as they do not cut an ordinary
 draw today. The toplevel's shape does.
+
+### Closed on 2026-12-26
+
+Landed on master as `416f566e3`. The full check of that commit passed on
+bean-void: 10,765 tests, none failed, 290 ignored. That host has no GPU, so
+buffer age and GLX/EGL pixels were not proved there. The comparison with
+master under load broke one of its own rules; t458 tells why. The DMA-BUF
+part of the exit moved to t459.
 
 ## t456
 
@@ -1702,3 +1710,40 @@ Settle two things:
    supported system has before choosing it.
 
 Do not raise a limit to make a test pass.
+
+## t459
+
+A client that presents a DMA-BUF to a child window can still change pixels
+outside that child. Any DRI3 client with a mapped child window can do it:
+GL and Vulkan programs that draw into a child, or a program embedded in
+another's window. t455 closed only the case where nothing of the child is
+visible. By reading, not shown by a test:
+
+- The buffer is placed at the child's offset and cut to the toplevel, not
+  to the child, its ancestors or the windows above it
+  (`production_present_scheduler.rs`).
+- It becomes the toplevel's content, so what the toplevel shows around the
+  child is replaced and not kept.
+
+It stays inside one toplevel: the target is cut to that surface's
+geometry, and the window must be in the caller's namespace.
+
+What the renderer must know with each submission:
+
+1. The part of the child that can be seen: its rectangle, cut by its
+   ancestors, without the windows above it and its own mapped children. The
+   X authority has this already (`present_visibility`).
+2. That the buffer lies over the toplevel's own pixels, so both are needed
+   for a frame, and which of the toplevel's pixels are newer.
+
+A window mapped or moved over the child after the Present changes the first
+without a new buffer, so it cannot be fixed at submission. Direct scanout
+has to refuse such a frame unless the child covers the whole toplevel.
+
+First write the failing tests: a sibling over the child, a child larger
+than its parent, and a toplevel that draws beside its child. Keep
+`child_dri3_present_projects_onto_the_managed_toplevel` passing; Firefox
+presents that way.
+
+Done when those tests pass for DMA-BUF with the same pixels as the shared
+memory path, and a run with a real GPU shows it.
