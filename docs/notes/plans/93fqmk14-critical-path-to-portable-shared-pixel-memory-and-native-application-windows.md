@@ -166,6 +166,23 @@ Exit: the numbers for today's receiver are recorded, every missing
 check named above exists and passes, and B1 is kept or dropped on the
 measured gain.
 
+**B1 is dropped (2026-12-26).** `c9156da51` on `t448-neighbours` reuses the
+receiver's buffers and passes its tests. Over 20 interleaved pairs the
+median frame was 11 to 22 percent cheaper, but the parts of the frame with
+identical code in both builds moved by about as much, so the gain cannot be
+credited to it. The machine was loaded throughout. The slots were at most
+1920 x 512; the cost of a new 4K buffer is a question for application
+windows and stays open there.
+
+The A4 tests found two things that are not faults against a contract:
+
+- A neighbour that floods Session with requests costs it about 12 ms in each
+  owner pass, which held the panel to about 13 frames a second. That is a
+  debug build. Measure a release build, then decide whether one component
+  needs a smaller share of a pass.
+- When one owner pass finds two finished copies, it accepts them in job
+  table order, which can be the reverse of the offers.
+
 ### t445
 
 Stage 2, after t444 and t448. Requiring the further seal waits for
