@@ -2,11 +2,7 @@
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
-pub struct ReceivedRights {
-    pub bytes: usize,
-    pub descriptors: [Option<OwnedFd>; 4],
-    pub count: usize,
-}
+use crate::ReceivedRights;
 
 /// `cmsg_len` is a `size_t` on Linux and a `socklen_t` on FreeBSD.
 #[allow(clippy::unnecessary_cast)]
@@ -15,7 +11,7 @@ pub(crate) fn cmsg_len(header: &libc::cmsghdr) -> usize {
 }
 
 /// Linux SEQPACKET always keeps message boundaries and reports truncation.
-#[cfg(not(target_os = "freebsd"))]
+#[cfg(target_os = "linux")]
 pub(crate) fn whole_record(
     _socket: BorrowedFd<'_>,
     _bytes: usize,

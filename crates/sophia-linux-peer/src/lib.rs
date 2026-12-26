@@ -3,19 +3,43 @@
 //!
 //! Linux is the reference. FreeBSD implements what its kernel can guarantee
 //! equally; every other operation returns `ErrorKind::Unsupported` there.
+//! Any other host gets the refusals in `unsupported`: the crate compiles there
+//! and every operation that needs its kernel fails.
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
 mod exec_gate;
 mod producer_ring;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod rights;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod sealed_mapping;
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+mod unsupported;
 pub use exec_gate::{ExecGate, ExecGateChild};
 #[cfg(target_has_atomic = "64")]
 pub use producer_ring::AtomicRing;
 pub use producer_ring::ProducerRing;
-pub use rights::{ReceivedRights, receive_rights};
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub use rights::receive_rights;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use sealed_mapping::SealedMapping;
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+pub use unsupported::{
+    SealedMapping, receive_rights, recv_plain, socket_peer_credentials, wake_pair,
+};
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+use unsupported::{
+    refuse_exec as mark_non_stdio_cloexec, refuse_exec as set_no_new_privs,
+    refuse_exec as set_parent_death_kill,
+};
+
+/// What one message carried: its byte count and the descriptors it installed.
+pub struct ReceivedRights {
+    pub bytes: usize,
+    pub descriptors: [Option<OwnedFd>; 4],
+    pub count: usize,
+}
 
 /// Duplicate an inherited descriptor without claiming ownership of its number.
 /// An invalid number returns EBADF; callers must authenticate the channel.
@@ -28,6 +52,20 @@ pub fn duplicate_inherited_fd(descriptor: i32) -> io::Result<OwnedFd> {
     }
     // SAFETY: successful F_DUPFD_CLOEXEC returns a fresh owned descriptor.
     Ok(unsafe { OwnedFd::from_raw_fd(duplicate) })
+}
+
+/// A wake channel as (reader, writer). Both ends are nonblocking and
+/// close-on-exec from creation, so no program another thread starts can keep
+/// them. A wake is a hint and carries no authority.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut ends: [libc::c_int; 2] = [-1; 2];
+    // SAFETY: pipe2 fills the live two-descriptor array.
+    if unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a successful pipe2 returns two fresh owned descriptors.
+    Ok(unsafe { (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])) })
 }
 
 /// FreeBSD has no descriptor for a socket's connector, so a peer cannot be
@@ -68,6 +106,7 @@ pub fn socket_peer_pidfd(socket: BorrowedFd<'_>) -> io::Result<OwnedFd> {
 
 /// Receive only ordinary bytes. Kernel-installed rights are closed before
 /// rejecting ancillary data, even on a truncated message or peek.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn recv_plain(socket: BorrowedFd<'_>, buffer: &mut [u8], peek: bool) -> io::Result<usize> {
     let mut iov = libc::iovec {
         iov_base: buffer.as_mut_ptr().cast(),
@@ -89,9 +128,12 @@ pub fn recv_plain(socket: BorrowedFd<'_>, buffer: &mut [u8], peek: bool) -> io::
         return Err(io::Error::last_os_error());
     }
     let had_ancillary = header.msg_controllen != 0;
+    #[cfg(target_os = "linux")]
+    let installed = true;
     // A FreeBSD peek copies the kernel's internal form and installs nothing:
     // its payload must not be read as descriptors.
-    let installed = cfg!(target_os = "linux") || !peek;
+    #[cfg(target_os = "freebsd")]
+    let installed = !peek;
     // SAFETY: libc's traversal checks the bounds of the kernel-filled buffer.
     unsafe {
         let mut item = libc::CMSG_FIRSTHDR(&header);
@@ -126,8 +168,42 @@ pub fn recv_plain(socket: BorrowedFd<'_>, buffer: &mut [u8], peek: bool) -> io::
     Ok(count as usize)
 }
 
+/// The PID, UID and GID the kernel recorded when the peer connected, or for
+/// both ends when a socket pair was created. The PID is a number only: nothing
+/// here pins the process, and a connector that this PID namespace cannot see
+/// is reported as 0.
+///
+/// METADATA, NEVER AUTHORITY. Credentials may refuse a peer. They must never
+/// admit one by themselves. A host without all three fields refuses.
+#[cfg(target_os = "linux")]
+pub fn socket_peer_credentials(socket: BorrowedFd<'_>) -> io::Result<(i32, u32, u32)> {
+    // SAFETY: zero initializes a plain credential record; getsockopt fills it.
+    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
+    // SAFETY: the output pointer and length refer to the live record above.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut length,
+        )
+    };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if length as usize != std::mem::size_of::<libc::ucred>() {
+        return Err(io::Error::other("SO_PEERCRED record"));
+    }
+    Ok((credentials.pid, credentials.uid, credentials.gid))
+}
+
 /// The PID, UID and GID the kernel recorded when the peer connected. The PID is
 /// a number only: nothing here pins the process.
+///
+/// METADATA, NEVER AUTHORITY. Credentials may refuse a peer. They must never
+/// admit one by themselves.
 #[cfg(target_os = "freebsd")]
 pub fn socket_peer_credentials(socket: BorrowedFd<'_>) -> io::Result<(i32, u32, u32)> {
     // From sys/un.h; absent from libc.
@@ -160,47 +236,15 @@ pub fn socket_peer_credentials(socket: BorrowedFd<'_>) -> io::Result<(i32, u32, 
     Ok((pid, credentials.cr_uid, credentials.cr_groups[0]))
 }
 
-/// Return the UID only for the expected socket peer. The caller must
-/// independently pin the process.
-#[cfg(target_os = "freebsd")]
+/// Return the UID only for the expected socket peer. Reject an invisible
+/// PID before converting it. The caller must independently pin the process.
 pub fn socket_peer_uid(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u32> {
     match socket_peer_credentials(socket)? {
-        (peer, uid, _) if peer as u32 == pid => Ok(uid),
+        (peer, uid, _) if peer > 0 && peer as u32 == pid => Ok(uid),
         _ => Err(io::Error::other(
             "process identity does not name the socket peer",
         )),
     }
-}
-
-/// Return the UID only for the expected socket peer. Reject an invisible
-/// PID before converting it. The caller must independently pin the process.
-#[cfg(target_os = "linux")]
-pub fn socket_peer_uid(socket: BorrowedFd<'_>, pid: u32) -> io::Result<u32> {
-    // SAFETY: zero initializes a plain credential record; getsockopt fills it.
-    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
-    let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
-    // SAFETY: the output pointer and length refer to the live record above.
-    let result = unsafe {
-        libc::getsockopt(
-            socket.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut credentials as *mut libc::ucred).cast(),
-            &mut length,
-        )
-    };
-    if result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if length as usize != std::mem::size_of::<libc::ucred>()
-        || credentials.pid <= 0
-        || credentials.pid as u32 != pid
-    {
-        return Err(io::Error::other(
-            "process identity does not name the socket peer",
-        ));
-    }
-    Ok(credentials.uid)
 }
 
 /// Without a pinned connector the start time could belong to a reused PID.
@@ -464,6 +508,7 @@ pub fn inherit_launch_fds_on_exec(
 }
 
 /// Called only from the child pre-exec hooks above.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn mark_non_stdio_cloexec() -> io::Result<()> {
     // SAFETY: close_range with CLOEXEC changes flags, not ownership or memory.
     #[cfg(target_os = "freebsd")]
