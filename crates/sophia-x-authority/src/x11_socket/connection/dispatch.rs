@@ -523,7 +523,9 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 }
             }
             debug_assert!(authorization.permits(setup_request));
-            let (lease, setup_success) = state.next_client_setup_success()?;
+            let Some((lease, setup_success)) = state.next_client_setup_success()? else {
+                return Ok(None);
+            };
             let (pinned, pin) = state.pin_connection_device(lease.client)?;
             connection_state = Some(pinned);
             _device_pin = Some(pin);

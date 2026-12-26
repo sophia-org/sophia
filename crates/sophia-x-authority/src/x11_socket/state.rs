@@ -332,9 +332,10 @@ impl X11CoreSocketServerState {
         })
     }
 
+    /// `None` when every client resource range has been given out.
     fn next_client_setup_success(
         &self,
-    ) -> Result<(XServerFrontendClientLease, XSetupSuccess), X11SetupSocketError> {
+    ) -> Result<Option<(XServerFrontendClientLease, XSetupSuccess)>, X11SetupSocketError> {
         let root_size = self
             .runtime
             .lock()
@@ -351,9 +352,8 @@ impl X11CoreSocketServerState {
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
         if clients.next_client_resource_range > X11_MAX_CLIENT_RESOURCE_RANGES {
-            return Err(X11SetupSocketError::new(
-                "Sophia X Server Frontend exhausted X11 client resource ranges",
-            ));
+            tracing::warn!("sophia_x11_setup status=refused cause=client_ranges_exhausted");
+            return Ok(None);
         }
         let resource_id_base =
             u32::from(clients.next_client_resource_range) * X11_CLIENT_RESOURCE_RANGE_SIZE;
@@ -366,7 +366,7 @@ impl X11CoreSocketServerState {
             base: resource_id_base,
             mask: X_SETUP_DEFAULT_RESOURCE_ID_MASK,
         };
-        Ok((
+        Ok(Some((
             XServerFrontendClientLease {
                 client,
                 resource_id_range,
@@ -378,7 +378,7 @@ impl X11CoreSocketServerState {
                 root_size,
                 ..XSetupSuccess::client_compatible()
             },
-        ))
+        )))
     }
 
     fn register_client(

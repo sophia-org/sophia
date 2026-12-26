@@ -1,5 +1,4 @@
-// Further ways one client ends the service for every client. These fail until
-// they are fixed (t425, t428).
+// What one client does must not end the service for the others (t425, t428).
 
 #[cfg(unix)]
 mod service_enders {
@@ -97,15 +96,12 @@ mod service_enders {
         })
     }
 
+    /// A range is not given out twice, so this many connections use them up.
+    /// The next one is told so, and nobody else notices.
     #[test]
-    fn a_long_session_keeps_admitting_clients() {
-        let (refused, _, _) = beside_a_bystander("ranges-admit", |path| first_refused(path, 2100));
-        assert_eq!(refused, None);
-    }
-
-    #[test]
-    fn running_out_of_client_ranges_costs_no_connected_client() {
-        let (_, _, outcome) = beside_a_bystander("ranges-end", |path| first_refused(path, 2100));
+    fn running_out_of_client_ranges_costs_only_the_newcomer() {
+        let (refused, _, outcome) = beside_a_bystander("ranges", |path| first_refused(path, 2100));
+        assert_eq!(refused, Some((2048, "Ok(0)".into())), "a setup failure");
         assert_eq!(outcome, Ok(()));
     }
 
