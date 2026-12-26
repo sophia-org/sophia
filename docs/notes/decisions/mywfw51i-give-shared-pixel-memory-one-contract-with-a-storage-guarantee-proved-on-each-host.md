@@ -165,8 +165,8 @@ record of the answers is `~/.local/state/t331/t379/decisions-walkthrough.txt`.
    revocation.
 2. **Whole images, by opt-in.** A grant may state a slot of up to
    33,177,600 bytes, one 3840 x 2160 frame. No bands in version 1. The
-   shell's 4 MiB limit is unchanged. The totals for one application and
-   for all are not decided.
+   shell's 4 MiB limit is unchanged. The totals for one launch account
+   and for all have rules but no numbers, below.
 3. **Three slots asked for by default; Session may grant two.** A client
    must work with two.
 4. **Four required guarantees**: the source cannot shrink; the client
@@ -287,7 +287,7 @@ copies privately.
 Accepted on 2026-12-26 by niltempus's decisions of that day: the
 approach, the four statements, the rule for a host that has proved
 nothing, and the fifteen items of the walk-through. Still open under
-t443: the memory totals, Engine's lifetime rule and the carrier of
+t443: the numbers of the memory totals, Engine's lifetime rule and the carrier of
 item 12. The Mini's
 Codex reviewed the Darwin statements and the unproved-host rule. Supporting evidence is under `~/.local/state/t331/t379/` and
 `~/.local/state/sophia-mini-crunch/`. Related:
@@ -307,3 +307,33 @@ backing pages" as it stood, which Linux fails.
 This does not qualify Linux. The contract lists what a host must prove
 while pages are replaced, and two things stay open: old pages that a pin
 keeps alive beside a refill, and slow 4K copies that nobody has explained.
+
+## Limits and accounts, decided on 2026-12-26
+
+niltempus approved each of these three, with the Mini's Codex agreeing.
+
+- **The number of sources.** Two limits, for one application and for all.
+  A source counts from before its creation until it is proved free,
+  revoked ones included, and reuse does not count again. File handles,
+  mappings and queue space have a separate budget from the machine's real
+  limits, with room for everything else. A window size whose smallest
+  usable window does not fit is not offered. The numbers are policy: 256
+  and 1,024 are starting limits for testing only.
+- **Who carries the charge of an ended program.** The launch account of
+  its entry in Session's policy, and the total for all, from reservation
+  on. Closing moves nothing. A program started from a terminal or by
+  another program counts against its launcher. One without an established
+  launcher uses a small account shared by the user's programs of that
+  kind; refusing it was the alternative. Restart, rename or reconnect
+  gives no fresh allowance.
+- **The totals.** No numbers yet: 512 MiB and 1 GiB stay suggestions until
+  the Linux release tests are done. The rules hold now. The full cost is
+  reserved before anything is created, with no borrowing and no eviction.
+  A refusal changes nothing else. A request may wait until its original
+  deadline, and the application learns whether to try again. It never gets
+  fewer slots or a smaller size without being told.
+
+Codex's review corrected three things in the text. Private images are
+counted by themselves, because a window that grows twice could reach a
+fifth. The place for the answer is reserved before a request is accepted,
+and all else before creation. Dropping a handle does not end a charge.

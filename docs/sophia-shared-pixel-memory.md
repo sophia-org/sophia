@@ -35,6 +35,7 @@ DMA-BUF, pixels carried in 9P writes, and drawing commands are out of scope.
 | Offer | A client record saying that one slot holds one complete image |
 | Accepted image | Session's private copy, after every check has passed |
 | Application | One admitted client, with its connection and the image grant it holds |
+| Launch account | The account in Session that carries the charges of one launch entry of its policy. See [Launch accounts](#launch-accounts) |
 | Returned, revoked | The two ways a ring that was ready ends. Only returned memory can be used again, and only an application has any. See [Returned and revoked](#returned-and-revoked) |
 | Release proof | A tested sign from the host that the memory of one source is back with it: no handle, no mapping and no kernel use of any of its pages is left. The end of the object alone is not enough. The only thing that ends a source's charge. No host has one. See [Old sources](#old-sources) |
 | Settled | Said of an offer: its slot was released, or was invalidated for good. See [Terminal invalidation](#terminal-invalidation) |
@@ -313,7 +314,7 @@ Backing is never lent to another client and never reused after revocation.
 | 2 | Client | Image channel | Hello | 40 | Existing record. No handle |
 | 3 | Session | 9P | ChannelReady | existing | Existing record |
 | 4 | Client | Ring file | RingRequest | 96 | Asks for slots, capacity and format. Carries no storage. May name returned memory |
-| 5 | Session | none | **Create** | | Checks limits. Reserves the source, the private images, the queue places and every event the ring can owe. Creates the source, allocates its whole extent and fixes its size. Does not map it |
+| 5 | Session | none | **Create** | | Checks limits. Reserves everything the ring needs, [in one step](#reserving-before-creating). Creates the source, allocates its whole extent and fixes its size. Does not map it |
 | 6 | Session | Ring events | RingGranted | 120 | Names the ring and its exact geometry. The budget is held |
 | 7 | Session | Image channel | RingSource and one handle | 72 | Same identity and geometry. The handle allows writing |
 | 8 | Client | Ring file | RingMapped | 56 | The client has made its one writable mapping and closed the handle |
@@ -347,6 +348,27 @@ A refusal at any step publishes RingRefused with a nonzero reason, drops
 Session's view and handle, and settles the charge under the
 [accounting rules](#7-limits-and-accounting). A second live request for the
 same window answers `EAGAIN`.
+
+### Reserving before creating
+
+1. **The answer first.** Before Session accepts a RingRequest, it reserves the
+   place for the record that answers it, RingGranted or RingRefused. If that
+   place is not free, the write answers `EAGAIN`. The request number is not
+   spent and no deadline starts. Session never promises a record that it has no
+   room for.
+2. **Everything else in one step.** Before Create, or before Session claims
+   returned memory, it reserves all the rest: the source's bytes and its place
+   in the counts, both private images, all other records and queue places, and
+   the [live resources](#live-resources). Either all of it is reserved or none.
+   Nothing is created, and no claim is made, for a part.
+
+A request that does not fit now may wait for memory, until its original
+deadline and no longer. While it waits it holds its answer place and nothing
+else. It holds no worker, and Session's owner thread does not wait with it. If
+it turns out that it can never fit, Session refuses it at once.
+
+**A refusal changes nothing else.** The ready ring, the image on screen,
+returned memory and every record that Session owes stay as they were.
 
 ### Create and Secure on each kind of host
 
@@ -504,8 +526,10 @@ see the next window's pixels must not name that memory again.
    old capacity. The format may differ.
 4. In one step on the owner thread, Session finds the returned memory in the
    connection, checks it, and **claims** it for this request. A claim is
-   exclusive across all windows of the connection. Session also reserves the
-   new private images, queue places and events.
+   exclusive across all windows of the connection. Session
+   [reserves](#reserving-before-creating) the new private images, records and
+   live resources before the claim, in the same step. The source is already
+   charged and counted, and adds nothing.
 5. Session publishes RingGranted with a **fresh ring id and ring generation**,
    the old slot count, the old capacity, and `reused` set to 1. There is no
    RingSource and no RingMapped.
@@ -518,6 +542,13 @@ see the next window's pixels must not name that memory again.
    identity stop naming the memory. Offers may begin, under the new identity
    only.
 
+**A claimed source keeps its place among the 32 returned ones** until RingReady.
+If the claim is rolled back, there is always room for the memory to return to.
+
+**A request that waits has claimed nothing yet.** The memory it names stays
+returned. Another RingRequest that names it answers `EAGAIN`. A discard of it
+succeeds, and the waiting request is then refused with reason 5.
+
 **Geometry and charge are those of the memory, not of the request.** Slot
 count, capacity, stride and the rounded charge stay exactly as they were, even
 when less was asked. The whole old extent and the old capacity are checked
@@ -526,11 +557,11 @@ capacity, because an offer may use all of it.
 
 | Request that names memory | Answer | The memory |
 | --- | --- | --- |
-| Return not yet complete, or claimed by another request | `EAGAIN` | Unchanged |
+| Return not yet complete, or claimed by another request, or named by one that waits | `EAGAIN` | Unchanged |
 | Unknown, revoked, already in use again, or another connection's | `ESTALE` | Unchanged |
 | Slot count differs, or capacity asked is larger | `EINVAL` | Stays returned |
-| Old extent or capacity is above the limits in force | RingRefused | Stays returned |
-| Images, places or events cannot be reserved | RingRefused | Stays returned |
+| Old extent or capacity is above the limits in force | RingRefused reason 2 | Stays returned |
+| Images, records or live resources cannot be reserved | It may wait. Then RingRefused reason 1, 2 or 3 | Stays returned |
 | Window closes before RingReady, while the connection, grant and channel live and the backing is still good | None can be delivered | Back to returned |
 | The client discards the **new** ring before RingReady | RingRefused reason 5 | Revoked |
 | Secure fails, or the grant, channel or connection ends | RingRefused if it can be delivered | Revoked |
@@ -623,7 +654,9 @@ it must name the window whose file it was written to, or the answer is
 
 For fresh memory the slot count asked is a preference. Session grants the
 smaller of that count and the grant's own, and never fewer than two. It grants
-exactly the capacity asked and never shrinks it. For reused memory the granted
+exactly the capacity asked and never shrinks it. **A shortage of memory never
+lowers either.** Fewer slots come only from the grant's own count, which is
+known beforehand, and RingGranted states them. For reused memory the granted
 geometry is that of the returned ring. A client must use the granted values,
 and must work with two slots.
 
@@ -635,17 +668,25 @@ that cannot clear before Session ends.
 
 | Value | RingRefused reason | RingClosed reason |
 | ---: | --- | --- |
-| 1 | A memory limit is reached now. A later request may succeed | Returned. The memory may be named again. Applications only |
-| 2 | A memory limit cannot admit this request **before Session ends**: the charges that cannot end sooner, plus this request alone, exceed it. Asking again does not help | The image grant or channel ended |
-| 3 | The deadline passed | The host broke a guarantee |
+| 1 | A limit is reached now, and some of what fills it can end. A later request may succeed | Returned. The memory may be named again. Applications only |
+| 2 | A limit cannot admit this request **before Session ends**: once every charge that can end has ended, those that remain, plus this request alone, still exceed it. Asking again does not help | The image grant or channel ended |
+| 3 | The deadline passed, also while the request waited for memory. It does not say that the request can never fit. The client may ask again | The host broke a guarantee |
 | 4 | The host could not create, protect or fully back the source | The client discarded the memory |
 | 5 | The request was cancelled: by RingDiscard, or because the grant or channel ended | Session closed the ring for another reason |
 
-Every RingClosed reason except 1 means revoked. Reason 2 of RingRefused counts
-only charges that are certain to last, which are the sources already sent on a
-host without a [release proof](#old-sources). If the limit is full for any
-other reason, even in part, the reason is 1. A window that closes gets neither
-record, because its files are stale.
+Every RingClosed reason except 1 means revoked.
+
+A limit in reasons 1 and 2 is any that applies: the bytes and the count of
+sources of the launch account and of all applications, the bytes of the image
+grant, the private images of the window, and the live resources. A limit of the
+grant is judged for as long as that grant lives. Reason 2 counts only charges
+that are certain to last, which are the sources already sent on a host without a
+[release proof](#old-sources). If a limit is full for any other reason, even in
+part, the reason is 1. A window that closes gets neither record, because its
+files are stale.
+
+`app-v1` Refused says the same of a window: cause 2 where a limit may clear, and
+cause 5 where it cannot before Session ends.
 
 **Order of checks.** Every control record is checked in this order, and the
 first failure is the answer:
@@ -745,7 +786,7 @@ created.
 | ImageLimits | Layout kept, reserved word stays zero. `max_sealed_backing_bytes` covers source extents and private images for this source kind |
 | Channel packet header role | Gains 3, application |
 | `frames` Offer and Released | The 16-byte source gets a layout. Outcome gets the results in [section 6](#outcomes-and-release) |
-| `app-v1` Refused | Gains cause 4, this host has no pixel path, and cause 5, a memory limit cannot admit the window before Session ends, with the meaning of RingRefused reason 2. Cause 2 stays for a budget that may clear. The last 20 bytes of its body stay zero, and a reader refuses a record where they are not |
+| `app-v1` Refused | Gains cause 4, this host has no pixel path, and cause 5, a limit cannot admit the window before Session ends, with the meaning of RingRefused reason 2. Cause 2 stays for a budget that may clear. The last 20 bytes of its body stay zero, and a reader refuses a record where they are not |
 | `app-v1` Retire and Retired | Unchanged. The window's files are stale at once |
 
 ## 5. Layout
@@ -1000,12 +1041,15 @@ refresh waits for Presented, not for Outcome.
 
 **Unread records stay bounded.** With each ring of N slots Session reserves N
 queue places, N Outcome, N Released and N + 2 Presented records, and its
-RingGranted or RingRefused, RingReady and RingClosed. They stay reserved until
-each record is delivered or can no longer be, as when the window closes. A
-window holds reserved or unread records for at most two rings. A third
-RingRequest answers `EAGAIN` until the client has read what the oldest one
-left. A client that reuses a slot only after it has read its Released never
-meets a full bound.
+RingGranted or RingRefused, RingReady and RingClosed. The place for RingGranted
+or RingRefused is reserved before the request is accepted, the others [before
+Create or the claim](#reserving-before-creating). They stay reserved until each
+record is delivered or can no longer be, as when the window closes. A window
+holds reserved or unread records for at most two rings. A third RingRequest
+answers `EAGAIN` until the client has read what the oldest one left. A client
+that reuses a slot only after it has read its Released never meets a full
+bound. This bounds records and nothing else. Private images have [a bound of
+their own](#private-images-are-counted-by-themselves).
 
 **A pending presentation is bounded in number, not in time.** Both private
 images of a ring can be held: one on screen, and one accepted next. While a
@@ -1133,14 +1177,16 @@ designed, and must meet all of these:
 | Image | Whole, tightly packed. No bands |
 | Capacity per slot | Set per grant. At most 33,177,600 bytes, one 3840x2160 frame |
 | Shell capacity | 4,194,304 bytes, unchanged. Nothing here raises it |
-| Slots per ring | 2 to 4 on the wire. An application asks for 3 by default. Session grants at most what the grant holds, which may be 2, and a client must work with 2 |
-| Private images | 2 for each ring, each of the ring's capacity: one on screen, one accepted next. A window therefore has 2, and up to 4 while its ring is replaced |
+| Slots per ring | 2 to 4 on the wire. An application asks for 3 by default. Session grants at most what the grant holds, which may be 2, never fewer because memory is short, and a client must work with 2 |
+| Private images | 2 for each ring, each of the ring's capacity: one on screen, one accepted next. A window has at most 4 outstanding, [whichever rings](#private-images-are-counted-by-themselves) they came from |
 | Live offers per ring | At most the granted slots, and at most 4 |
 | Rings per window | One ready, plus one during replacement |
-| Returned sources kept for reuse | At most 32 per application, a starting value. A ring returned above that is revoked |
-| Charged sources in any state, revoked ones included | **Open.** See [Owner decisions](#owner-decisions) |
-| Total per application | **Open.** See [What each total admits](#what-each-total-admits) |
-| Total for all applications | **Open.** Apart from the shell's 64 MiB store |
+| Returned sources kept for reuse | At most 32 per connection, claimed ones included, a starting value. A ring returned above that is revoked |
+| Charged sources, for one launch account | A limit is required. Its number is policy. See [Counting sources](#counting-sources) |
+| Charged sources, for all applications | The same |
+| Live resources | A budget is required, from the host's real limits. See [Live resources](#live-resources) |
+| Total bytes for one launch account | A limit is required. **Open:** its number. See [What each total admits](#what-each-total-admits) |
+| Total bytes for all applications | The same. Apart from the shell's 64 MiB store |
 | Copy unit | At most 1 MiB between deadline checks |
 | Time from RingRequest to RingReady | One deadline, the role's transfer timeout |
 
@@ -1151,7 +1197,7 @@ revision, an output size or a client's request.
 The limit of 32 bounds one thing: how many returned sources Session keeps ready
 for reuse, with their handles. It does not bound bytes, and it does not bound
 revoked memory, which is where a ring goes when the 32 are full. Bytes are
-bounded by the totals. The number of objects needs its own limit, because the
+bounded by the totals. The number of sources has its own limits, because the
 smallest source is 16,384 bytes. At a unit of 4 KiB, 256 MiB would admit 16,384
 of them, each with bookkeeping. At 2 MiB it admits 128.
 
@@ -1163,22 +1209,30 @@ An application cannot show a window larger than its granted capacity, such as
 | Charge | Amount | From | Until |
 | --- | --- | --- | --- |
 | Source | The whole extent, rounded to the host's allocation unit. The host adapter states the unit. On the Linux configuration measured it is 2 MiB, below | Before the source is created | There is a [release proof](#old-sources) for it |
-| Private images | Two for each ring, each the ring's capacity rounded to the host's allocation unit. Spare images count | Before the source is created | For each image alone: its ring takes no more offers, and its last consumer has finished |
-| Queue places, records and events | All that the ring can owe, as listed in [section 6](#outcomes-and-release) | Before RingGranted | Each is delivered, or can no longer be. A replaced or closed ring keeps its own until then |
+| Private images | Two for each ring, each the ring's capacity rounded to the host's ordinary unit. Spare images count | Before the source is created | For each image alone: its ring takes no more offers, and its last consumer has finished |
+| Queue places, records and events | All that the ring can owe, as listed in [section 6](#outcomes-and-release) | The place for RingGranted or RingRefused before the request is accepted. All others before Create or the claim | Each is delivered, or can no longer be. A replaced or closed ring keeps its own until then |
+| Live resources | The handles, mappings, proof state and queue places that the ring needs on this host | Before Create or the claim | Each is closed, unmapped or given back |
 
 The charge is made in full before anything is created, with checked sums,
-against the grant, the application and the role's total. If it does not fit,
-nothing is created. Temporary pressure may wait inside the original deadline.
-A client can never make Session borrow from the shell, the lock or another
-application. An accepted image is charged once when it moves from Session to a
-consumer.
+against the image grant, the launch account and the total for all applications.
+All of them must have room. If one has not, nothing is created. A request may
+[wait](#reserving-before-creating) inside its original deadline. A client can
+never make Session borrow from the shell, the lock or another application, and
+Session never takes memory from one client to admit another. An accepted image
+is charged once when it moves from Session to a consumer.
+
+**Nothing but its own end gives a charge back.** Reading a record, closing a
+window, returning a ring, using memory again under a new identity, or the exit
+of a program frees neither bytes nor a count.
 
 **The unit for a source belongs to the host. It is not a constant of this
 contract.** On the Linux configuration measured, `MADV_COLLAPSE` can grow the
 backing of a source to the next 2 MiB boundary, so each source is charged
-rounded up to 2 MiB there. Another host, or a Linux with another huge page size,
-states its own unit. Private images are Session's own memory, which no client
-can grow, and keep the ordinary unit.
+rounded up to 2 MiB there. **That is an example of one configuration.** Every
+adapter, and every new way of making a source, establishes three things again:
+its unit, the pages that a pin can keep, and how it learns of release. Private
+images are Session's own memory, which no client can grow, and keep the
+ordinary unit.
 
 **That charge counts current backing. It is not a bound on all the memory that a
 client can hold.** Before the last seal a client can pin pages, for example with
@@ -1200,6 +1254,83 @@ it to one round.
 This is [open](#work-and-proof). The kept pages must be bounded, charged or
 ruled out before any charge here is called a total bound.
 
+### Counting sources
+
+Bytes alone do not bound the number of sources, and each one costs bookkeeping.
+Two limits on their number are therefore required: one for each launch account,
+and one for all applications together.
+
+- One distinct source counts once, from its reservation before Create until its
+  charge ends, by a [release proof](#old-sources) or because its handle was
+  never sent. Its state does not matter: a revoked source counts like a ready
+  one.
+- Reuse counts nothing more. It is the same source.
+- The numbers are Session's policy and not part of this contract. Tests may
+  start with 256 for one launch account and 1,024 for all. Neither is measured.
+
+### Live resources
+
+Some costs end with use and not with a release proof: descriptors or Mach
+rights, mappings, what the adapter keeps for a proof, and queue places. They
+have a budget of their own, apart from the counts above. The host adapter reads
+the real limits of the host and of its process, and leaves room for everything
+else that Session does. A full budget is a limit like any other: it refuses the
+request before anything is created, and never shows itself as a failed call
+halfway.
+
+### The smallest usable window
+
+Session offers an application a window size only if the smallest usable window
+of that size fits an image grant with nothing else in it, and the limits that
+apply. That is one ring of two slots, its two private images, and their live
+resources. A size above that is never put in a Configure. This does not promise
+that a resize or a second window will fit later.
+
+### Launch accounts
+
+- Every charge goes to one launch account and to the total for all applications,
+  from its reservation on. Closing, revocation and exit move nothing.
+- The account belongs to the launch entry in Session's policy. It is never named
+  by a process number, a path or a window name.
+- Instances and restarts of one entry, within one Session, share its account.
+  They never share memory, rights or replies. The account says who pays, and
+  gives access to nothing.
+- A program started from a terminal, or by another program, counts against the
+  account of its launcher.
+- A program with no established launcher uses one small account that all such
+  programs of the same user share.
+- A restart, a new name, a new connection or a new image grant gives no fresh
+  allowance.
+- A Session that restarts begins with empty accounts. That [proves
+  nothing](#old-sources) about the memory of the one before.
+
+### Private images are counted by themselves
+
+Session counts every private image of a window that is reserved, held or still
+being read, whichever ring it was made for. It does not derive the number from
+rings, records or sources. A window has at most four, and each stays charged
+until its own last reader has finished.
+
+An example, for a window that grows twice:
+
+| Step | Outstanding images |
+| --- | ---: |
+| A is on screen. Its ring was replaced and closed, and every record about it was read | 1 |
+| B's ring is ready, and nothing was accepted from it yet | 1 + 2 = 3 |
+| The size changes again. C's ring would need two more | 3 + 2 = 5, so it does not fit |
+
+Counting rings would admit C: only B's is left. C waits inside its deadline, or
+is refused with reason 1. A is not taken from Engine, however long it has been
+there.
+
+**The client makes room by ending B's ring**, which no longer fits the window
+anyway. B's unused images end with it: 1 + 2 = 3, and C fits. If one image of B
+was already accepted, it is 1 + 1 + 2 = 4, and C fits as well. Waiting alone
+need not help, because A stays until a newer image is used.
+
+When a window closes, its images stay charged to the launch account and to the
+total for all until their last reader has finished.
+
 ### Old sources
 
 A client keeps its mapping after Session has dropped its own, and a handle can
@@ -1214,10 +1345,14 @@ enough, because the kernel can keep its pages after the object is gone. Until
 then the whole charge stays, across return, revocation, window close, exit and
 reconnection.
 
-One case needs no proof. A source whose handle was **never sent**, and of which
-Session has dropped every handle and view of its own, is freed and its charge
-ends. If a send was started and its result is not certain, the handle counts as
-sent.
+One case needs no proof: a source whose handle was **never sent**. Its charge
+ends when Session has dropped every handle and view of its own, and nothing
+that the adapter or the kernel holds for Session is left either. If a send is
+queued, or was started and its result is not certain, the handle counts as
+sent. Every source that was sent needs the proof.
+
+An adapter may close its own handle early to save live resources. It then loses
+every proof that needs that handle.
 
 A host adapter may claim a release proof only after `storage-release` has
 passed on that host:
@@ -1237,21 +1372,22 @@ passed on that host:
 | Others | None named |
 
 **No host has a release proof today.** On a host without one, a source stays
-charged until Session ends, and the totals below are the stated limit. When
-they are reached, the application is told so. Where nothing can clear before
+charged until Session ends, and the totals and counts are the stated limit. When
+one is reached, the application is told so. Where nothing can clear before
 Session ends, that is RingRefused reason 2 for a ring and `app-v1` Refused
 cause 5 for a window. Nothing else fails, and what is on screen stays.
 
-- The charge that an ended application leaves behind counts against the total
-  for all applications. **Open:** whose own total it counts against as well.
+- The charge that an ended application leaves behind stays on its
+  [launch account](#launch-accounts) and in the total for all applications.
 - **A restart of Session proves nothing.** The new Session starts its own
   accounts at zero, but a process that outlived the old one may still hold its
   memory. The totals count the current backing that one Session has handed
   out, not what the machine still holds from an earlier one.
 - **Returned memory cannot be credited**, on any host, even if the client has
   unmapped it. Session still has a handle to it, so a release proof cannot come.
-  It stays charged until its connection, grant or channel ends, or until the
-  client sends RingDiscard. Only then does Session drop its handle.
+  When its connection, grant or channel ends, or when the client sends
+  RingDiscard, Session drops that handle. **That ends the handle, not the
+  charge.** It only makes a release proof possible.
 - RingDiscard credits nothing by itself. The charge still waits for the release
   proof, and so for the client to unmap and for every kernel use to end.
 - On reuse the charge moves to the new ring identity. It is never dropped and
@@ -1303,9 +1439,10 @@ discarded and there is a release proof. Without one, the window stays at
 ### What each total admits
 
 Three slots, sources charged at 2 MiB as on the Linux configuration measured.
-This is arithmetic on current backing, not measurement, and no total here bounds
-the pages that a [pin keeps alive](#what-is-charged). The choice is
-[open](#owner-decisions).
+This is arithmetic on current backing, not measurement, and no total here
+bounds the pages that a [pin keeps alive](#what-is-charged). **No total is
+approved.** 512 MiB for one launch account and 1 GiB for all are suggestions
+that [wait](#owner-decisions) for the Linux release tests.
 
 | Total | Steady 3840x2160 windows | Steady 1920x1080 windows | The 3840x2160 replacement above | The same, with one more old 3840x2160 source charged | Runs of one 3840x2160 program without a release proof |
 | ---: | ---: | ---: | --- | --- | ---: |
@@ -1317,11 +1454,20 @@ the pages that a [pin keeps alive](#what-is-charged). The choice is
 
 The last column is how many times a program that opens one such window and
 exits can run in one Session before it is refused. For 1920x1080 it is 10, 15,
-20, 42 and 84.
+20, 42 and 84. With two slots, 512 MiB and 1 GiB allow 7 and 15 runs at
+3840x2160, and 31 and 63 at 1920x1080. These numbers assume one window, nothing
+else charged, and every earlier private image finished.
 
 If a total cannot hold the peak, the request is refused, or waits inside its
-deadline for the old images to be credited. Two slots for the new ring do not
-bring the 3840x2160 case under 256 MiB: it needs 300,451,840 bytes.
+deadline for the old images to be credited. Whether 256 MiB, which is
+268,435,456 bytes, holds the 3840x2160 replacement depends on the slots of
+**both** rings. With images rounded to 4 KiB:
+
+| Old ring | New ring | Peak | Fits 256 MiB |
+| --- | --- | ---: | --- |
+| 3 slots | 3 slots | 334,012,416 | No |
+| 3 slots | 2 slots | 300,457,984 | No |
+| 2 slots | 2 slots | 266,903,552 | Yes, with nothing else charged |
 
 The third slot lets one image be read, one wait and one be drawn. With two, a
 client that draws faster than Session reads has to wait.
@@ -1357,6 +1503,9 @@ milliseconds at 4K, which is why the image comes from reserved storage.
    request is refused, the old ring stays usable for images that fit it, and
    the last accepted image stays on screen. The window has then not answered
    its Configure, and may ask again when memory is free.
+5. A window that changes size again before it has drawn at the last one may meet
+   its [bound on private images](#private-images-are-counted-by-themselves). The
+   client then ends the ring that no longer fits before it asks for the next.
 
 A ring is never resized. A smaller window does not shrink its ring.
 
@@ -1381,6 +1530,8 @@ waits for nobody. In that step:
 - A running copy stops at its next check. It keeps the source mapped until its
   last read, and is cleaned up afterwards. Neither it nor any other reader of
   the window's storage holds up the close.
+- Nothing is credited by the close. Sources and private images stay on the
+  launch account until each one's own end.
 
 **A client that wants its memory back returns the ring before it writes
 Retire:**
@@ -1641,6 +1792,35 @@ and that no new handle was sent.
 | Each withdrawal case again, with the window closed before its events are delivered | Only Retired is delivered. The close waits for no reader |
 | Damage that is empty; that wraps or leaves the image; and that is empty or partial in the first frame after a Configure | In that order: admitted, refused, refused |
 
+### Limits and accounting
+
+Each case also runs with the fault in the last column built in. The case must
+then fail.
+
+| Case | Required result | Control that must fail |
+| --- | --- | --- |
+| The growing window [above](#private-images-are-counted-by-themselves), with every record about A read | C waits or is refused with reason 1. A stays, and no fifth image is reserved | Images counted by rings, or by unread records |
+| The same, then B's ring is discarded and C asked for again | C is granted, with three images outstanding | B's unused images kept until C is ready |
+| The same again, with a reader that never finishes and a clock moved past every limit | The bytes and the image stay charged. Another window is not delayed | An image freed when a time has passed |
+| The source count of a launch account is filled by revoked sources, and bytes are left | Refused, with reason 2 on a host without a release proof | Only live rings counted |
+| The source count for all applications is full, and the account's is not | Refused | Only the account checked |
+| Reuse of returned memory while the count is full | Granted. Bytes and count of sources do not change | Reuse counted again |
+| A program exits, starts again, connects again and changes its name | The old charge stays on the same account, and the allowance is not fresh | The account keyed by process, connection or name |
+| Two instances of one launch entry, one naming the other's returned ring | They share one allowance. The naming answers `ESTALE` | Memory looked up in the account |
+| A program started from a terminal; one with no established launcher; two such programs of one user | The terminal's account; the shared account of the user; the same one for both | A new account for each process |
+| Each resource in turn is one short: grant, account and total bytes, both counts, images, records, live resources | Nothing is created, nothing stays reserved, and the old ring, image and records are unchanged | Reservation piece by piece, with no way back |
+| No room for the answer to a RingRequest | `EAGAIN`. The same number is accepted later | The number spent before the place is reserved |
+| Sizes whose sum or rounding passes 64 bits | Refused before any reservation | Unchecked sums |
+| A request waits for memory while its client, another window and the lock go on | They are not delayed, and it holds no worker. Memory that comes free in time grants it. Otherwise reason 3 at the original deadline | The wait on the owner thread, or a deadline that starts again |
+| A request for reuse waits, and the memory it names is discarded | The discard succeeds. RingRefused reason 5 | The memory claimed before all is reserved |
+| Three slots asked, three granted by policy, and room for two only | It waits or is refused. It never becomes two | Slots lowered to fit |
+| A claim is rolled back while the client has filled the other places of the 32 | The memory is returned again | The place given up at the claim |
+| A window is closed while Engine reads its image | The image leaves the account at its last reader, not at the close | Credit at close |
+| A source is discarded, or its connection ends | Session's handle is gone, and the charge stays | Credit when the handle is dropped |
+| Create succeeds and the ring is refused: before any send; with a send queued; with a send whose result is unknown | The charge ends in the first case only, after Session's last handle and view | Credit whenever no send was confirmed |
+| The host's limit on handles or mappings is set low | Refused by the budget before Create, and the rest of Session still opens files | Handles taken until the host refuses |
+| A size whose smallest window does not fit an empty grant | It is in no Configure | Only the bytes of one image compared |
+
 ### Performance
 
 Passing these tests admits nothing on speed. Each host records CPU per frame
@@ -1692,9 +1872,13 @@ positioned read needs its own storage tests like any other read path.
 
 | | Question | This draft recommends | The other SDK owner's position | Blocks |
 | ---: | --- | --- | --- | --- |
-| 1 | The two memory totals | 512 MiB for one application and 1 GiB for all, from [the table](#what-each-total-admits). Nothing is measured | Policy candidates only, until real windows are measured | The application grant |
-| 2 | A limit on the number of charged sources | 256 for one application. Bytes alone would admit very many tiny ones | A limit beside the bytes, for each application and for all together, with revoked sources counted | The application grant |
-| 3 | Where the charge of an ended program goes | To the total for all, and to the same launch entry when Session starts it again | To a stable launch identity of Session and to the total for all. Never to a process number | Every host, while none has a release proof |
+| 1 | The numbers for the two memory totals. The rules are decided | 512 MiB for one launch account and 1 GiB for all, from [the table](#what-each-total-admits). Neither is approved | Wait for the Linux release tests | The application grant |
+
+The limits on the number of sources and the account that carries the charge were
+decided on 2026-12-26, and are in [section 7](#7-limits-and-accounting).
+
+**Open:** how many sources the shell may have under this contract. The two
+counts cover applications.
 
 ### Work and proof
 
