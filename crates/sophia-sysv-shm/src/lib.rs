@@ -11,7 +11,9 @@
 //! anything that does not need a raw pointer belongs somewhere else.
 
 use core::ptr::NonNull;
+use std::fs::File;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::unix::fs::FileExt;
 
 /// The largest segment this adapter will map.
 ///
@@ -36,6 +38,10 @@ pub enum AccessError {
     ReadOnlySegment,
     /// Larger than `MAX_SEGMENT_BYTES`.
     TooLarge,
+    /// The client's file no longer holds the range, or refused the copy.
+    FileRefused,
+    /// Keeping another file would leave this process short of descriptors.
+    TooManyFiles,
 }
 
 impl core::fmt::Display for AccessError {
@@ -133,14 +139,12 @@ impl Drop for ReadOnlyMapping {
     }
 }
 
-/// Shared memory named by a file descriptor, as MIT-SHM 1.2 passes it.
+/// A file sealed against shrinking, mapped: the segments `CreateSegment` makes.
 ///
 /// The length is taken from the descriptor when it is mapped and every access
-/// is bounded by it, so a client that lies about a segment's size is refused
-/// rather than obeyed. That check is the whole point: reading past the end of
-/// a mapping is not an error the process can catch, it is a `SIGBUS`, and a
-/// display server that dies because a client shortened a file it owns is a
-/// denial of service with extra steps.
+/// is bounded by it. That holds only because the file cannot get shorter:
+/// reading past its end would be a `SIGBUS`, which ends the process. A file a
+/// client attached has no such promise and is a [`ClientFile`].
 #[derive(Debug)]
 pub struct DescriptorMapping {
     address: NonNull<u8>,
@@ -154,12 +158,14 @@ unsafe impl Send for DescriptorMapping {}
 unsafe impl Sync for DescriptorMapping {}
 
 impl DescriptorMapping {
-    /// Maps a descriptor a client attached.
+    /// Maps a descriptor that is sealed against shrinking, and no other.
     ///
-    /// `read_only` is the client's own declaration, and mapping `PROT_READ`
-    /// when it is set means a later write cannot reach memory the client asked
-    /// us not to touch even if some caller forgets to ask.
+    /// Mapping `PROT_READ` when `read_only` is set means a later write cannot
+    /// reach the memory even if some caller forgets to ask.
     pub fn map(descriptor: BorrowedFd<'_>, read_only: bool) -> Result<Self, AccessError> {
+        if seals(descriptor).is_none_or(|seals| seals & libc::F_SEAL_SHRINK == 0) {
+            return Err(AccessError::MapFailed);
+        }
         let len = descriptor_len(descriptor)?;
         if len == 0 {
             return Err(AccessError::OutOfBounds);
@@ -193,11 +199,9 @@ impl DescriptorMapping {
 
     /// Allocates a segment the server owns and seals it against resizing.
     ///
-    /// Sealing is what separates a segment that can be read safely from one a
-    /// client can truncate underneath the read. It is available because the
-    /// descriptor is ours: for a descriptor a client attached, the same
-    /// guarantee cannot be assumed and the length check on every access is
-    /// what stands in for it.
+    /// Sealing is what separates a segment that can be mapped safely from one
+    /// a client can truncate underneath the read. It is available because the
+    /// descriptor is ours.
     ///
     /// Returns the mapping and the descriptor to hand back to the client.
     pub fn create_sealed(len: usize) -> Result<(Self, OwnedFd), AccessError> {
@@ -303,12 +307,156 @@ impl Drop for DescriptorMapping {
     }
 }
 
+/// A file a client attached, as MIT-SHM 1.2 passes it. Never mapped.
+///
+/// The client can shorten it at any time. A copy through the kernel then comes
+/// up short and is refused, where a mapping would be a `SIGBUS`.
+#[derive(Debug)]
+pub struct ClientFile {
+    file: File,
+    len: usize,
+    writable: bool,
+}
+
+impl ClientFile {
+    /// `read_only` is the client's own declaration.
+    pub fn attach(descriptor: OwnedFd, read_only: bool) -> Result<Self, AccessError> {
+        // A new descriptor takes the lowest free number, so a high one means
+        // most are in use. The rest are for what this process cannot refuse.
+        if descriptor.as_raw_fd() >= descriptor_limit() / 4 * 3 {
+            return Err(AccessError::TooManyFiles);
+        }
+        let len = descriptor_len(descriptor.as_fd())?;
+        if len == 0 {
+            return Err(AccessError::OutOfBounds);
+        }
+        // SAFETY: the descriptor is live and F_GETFL takes no argument.
+        let flags = unsafe { libc::fcntl(descriptor.as_raw_fd(), libc::F_GETFL) };
+        let mode = flags & libc::O_ACCMODE;
+        let allowed = mode == libc::O_RDWR || (read_only && mode == libc::O_RDONLY);
+        if flags < 0 || flags & libc::O_PATH != 0 || !allowed {
+            return Err(AccessError::MapFailed);
+        }
+        Ok(Self {
+            file: descriptor.into(),
+            len,
+            writable: !read_only,
+        })
+    }
+
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Whether the file is, or could be, sealed against shrinking.
+    pub fn sealable(&self) -> bool {
+        seals(self.file.as_fd())
+            .is_some_and(|seals| seals & libc::F_SEAL_SHRINK != 0 || seals & libc::F_SEAL_SEAL == 0)
+    }
+
+    pub fn copy_bytes(&self, offset: usize, len: usize) -> Result<Vec<u8>, AccessError> {
+        checked_end(offset, len, self.len)?;
+        let mut output = Vec::<u8>::with_capacity(len);
+        // One call, unless the kernel stops early.
+        while output.len() < len {
+            let done = output.len();
+            let at = libc::off_t::try_from(offset + done).map_err(|_| AccessError::TooLarge)?;
+            // SAFETY: done..len is spare capacity of this vector.
+            let read = unsafe {
+                libc::pread(
+                    self.file.as_raw_fd(),
+                    output.as_mut_ptr().add(done).cast(),
+                    len - done,
+                    at,
+                )
+            };
+            match usize::try_from(read) {
+                Ok(0) => return Err(AccessError::FileRefused),
+                // SAFETY: the kernel initialized the next `read` bytes.
+                Ok(read) => unsafe { output.set_len(done + read) },
+                Err(_) if interrupted() => {}
+                Err(_) => return Err(AccessError::FileRefused),
+            }
+        }
+        Ok(output)
+    }
+
+    /// Reads from the first row to the last in one call and packs the rows.
+    /// The bytes between rows cost less than a call for each row.
+    pub fn copy_rows(
+        &self,
+        offset: usize,
+        stride: usize,
+        row_offset: usize,
+        row_bytes: usize,
+        row_count: usize,
+    ) -> Result<Vec<u8>, AccessError> {
+        if row_bytes == 0 || row_count == 0 || row_offset.saturating_add(row_bytes) > stride {
+            return Err(AccessError::OutOfBounds);
+        }
+        let start = offset
+            .checked_add(row_offset)
+            .ok_or(AccessError::RangeOverflow)?;
+        let span = stride
+            .checked_mul(row_count - 1)
+            .and_then(|rows| rows.checked_add(row_bytes))
+            .ok_or(AccessError::RangeOverflow)?;
+        let mut output = self.copy_bytes(start, span)?;
+        if row_bytes != stride {
+            for row in 1..row_count {
+                output.copy_within(row * stride..row * stride + row_bytes, row * row_bytes);
+            }
+            output.truncate(row_bytes * row_count);
+        }
+        Ok(output)
+    }
+
+    pub fn write_bytes(&self, offset: usize, bytes: &[u8]) -> Result<(), AccessError> {
+        if !self.writable {
+            return Err(AccessError::ReadOnlySegment);
+        }
+        let end = checked_end(offset, bytes.len(), self.len)?;
+        // Writing past the end would not fail but grow the file back.
+        let held = self.file.metadata().map_err(|_| AccessError::FileRefused)?;
+        if held.len() < end as u64 {
+            return Err(AccessError::FileRefused);
+        }
+        self.file
+            .write_all_at(bytes, offset as u64)
+            .map_err(|_| AccessError::FileRefused)
+    }
+}
+
+fn descriptor_limit() -> libc::c_int {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: limit points to writable storage for `getrlimit`.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } != 0 {
+        return 0;
+    }
+    libc::c_int::try_from(limit.rlim_cur).unwrap_or(libc::c_int::MAX)
+}
+
+fn interrupted() -> bool {
+    std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+}
+
+/// The seals on a file, or `None` for a file that can have none.
+fn seals(descriptor: BorrowedFd<'_>) -> Option<libc::c_int> {
+    // SAFETY: the descriptor is live and F_GET_SEALS takes no argument.
+    let seals = unsafe { libc::fcntl(descriptor.as_raw_fd(), libc::F_GET_SEALS) };
+    (seals >= 0).then_some(seals)
+}
+
 /// Shared memory a client made available, however the client named it.
 ///
-/// The two backings differ only in how they were obtained, so callers that
-/// copy pixels should not have to care which one they hold. Keeping the choice
-/// here rather than in the X frontend is what makes MIT-SHM 1.2 a second
-/// variant of an existing path instead of a second path.
+/// Callers that copy pixels do not have to care which one they hold.
 #[derive(Debug)]
 pub enum ClientMapping {
     /// 1.1: named by SysV id, which `write_bytes` still needs to reattach for
@@ -317,8 +465,10 @@ pub enum ClientMapping {
         shmid: u32,
         mapping: ReadOnlyMapping,
     },
-    /// 1.2: named by descriptor.
+    /// 1.2 `CreateSegment`: our own sealed file.
     Descriptor(DescriptorMapping),
+    /// 1.2 `AttachFd`: the client's file.
+    File(ClientFile),
 }
 
 impl ClientMapping {
@@ -333,6 +483,7 @@ impl ClientMapping {
         match self {
             Self::Sysv { mapping, .. } => mapping.len(),
             Self::Descriptor(mapping) => mapping.len(),
+            Self::File(file) => file.len(),
         }
     }
 
@@ -344,6 +495,7 @@ impl ClientMapping {
         match self {
             Self::Sysv { mapping, .. } => mapping.copy_bytes(offset, len),
             Self::Descriptor(mapping) => mapping.copy_bytes(offset, len),
+            Self::File(file) => file.copy_bytes(offset, len),
         }
     }
 
@@ -362,6 +514,7 @@ impl ClientMapping {
             Self::Descriptor(mapping) => {
                 mapping.copy_rows(offset, stride, row_offset, row_bytes, row_count)
             }
+            Self::File(file) => file.copy_rows(offset, stride, row_offset, row_bytes, row_count),
         }
     }
 
@@ -369,6 +522,7 @@ impl ClientMapping {
         match self {
             Self::Sysv { shmid, .. } => write_bytes(*shmid, offset, bytes),
             Self::Descriptor(mapping) => mapping.write_bytes(offset, bytes),
+            Self::File(file) => file.write_bytes(offset, bytes),
         }
     }
 }

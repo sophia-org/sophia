@@ -10,6 +10,7 @@ pub(super) fn record(name: &str) -> bool {
             | "sophia_x_present_timing"
             | "sophia_x11_client_output"
             | "sophia_x11_dri3_fence"
+            | "sophia_x11_shm_attach_fd"
     )
 }
 
@@ -55,6 +56,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         | "limit_bytes"
         | "silence_msec"
         | "allowance_msec"
+        | "size"
         | "observed_monotonic_usec" => Some(u64::MAX),
         "surface" | "generation" | "serial" => Some(u64::from(u32::MAX)),
         "sequence" | "width" | "height" => Some(u64::from(u16::MAX)),
@@ -79,6 +81,8 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         // A connection ended by its own output: the two bounds of t165.
         ("sophia_x11_client_output", "status") => value == "ended",
         ("sophia_x11_client_output", "cause") => matches!(value, "saturated" | "silent"),
+        ("sophia_x11_shm_attach_fd", "status") => value == "attached",
+        ("sophia_x11_shm_attach_fd", "sealable") => matches!(value, "true" | "false"),
         ("sophia_x11_dri3_fence", "status") => value == "refused",
         ("sophia_x11_dri3_fence", "cause") => matches!(
             value,

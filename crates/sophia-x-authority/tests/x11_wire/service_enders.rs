@@ -181,41 +181,91 @@ mod service_enders {
         assert_refused("unsealable-fence", &memory_file(MemfdFlags::empty(), 4096));
     }
 
-    /// Draws from a shared memory file twice, cut to `then` bytes in between.
-    fn draw_twice(path: &Path, then: u64) {
-        let file = memory_file(MemfdFlags::ALLOW_SEALING, 64 * 48 * 4);
-        let (mut client, base) = connected(path, ORDER);
-        let [window, gc, segment] = [1, 2, 3].map(|n| base + n);
-        client.write_all(&create_window_request(ORDER, window, 0, 0, 64, 48)).unwrap();
-        client.write_all(&create_gc_request(ORDER, gc, window)).unwrap();
-        send_with(&client, &mit_shm_attach_fd_request(ORDER, segment, true), &file);
-        let draw = mit_shm_put_image_request(ORDER, window, gc, segment, 0);
-        client.write_all(&draw).unwrap();
-        assert!(served(ORDER, &mut client), "drawing from the whole file");
-        rustix::fs::ftruncate(&file, then).unwrap();
-        client.write_all(&draw).unwrap();
-        let _ = client.write_all(&get_input_focus(ORDER));
-        let _ = client.read(&mut [0; 32]);
-    }
-
-    #[test]
-    fn drawing_twice_from_a_shared_memory_file() {
-        assert_eq!(beside_a_bystander("shm-whole", |path| draw_twice(path, 64 * 48 * 4)).2, Ok(()));
-    }
-
-    /// Runs in a child, because the failure is a signal that ends the process.
-    #[test]
-    fn a_client_that_shrinks_its_shared_memory_file() {
-        const CHILD: &str = "SOPHIA_TEST_SHRUNK_SHM_CHILD";
-        if std::env::var_os(CHILD).is_some() {
-            assert_eq!(beside_a_bystander("shm-shrunk", |path| draw_twice(path, 0)).2, Ok(()));
-            return;
+    /// The next answer: the refusal as (error code, major, minor), or `None`
+    /// for a reply that comes before any error.
+    fn refusal(client: &mut UnixStream) -> Option<(u8, u8, u8)> {
+        client.write_all(&get_input_focus(ORDER)).unwrap();
+        let mut refusal = None;
+        let mut record = [0u8; 32];
+        loop {
+            client.read_exact(&mut record).expect("the client was cut off");
+            match record[0] {
+                0 => refusal = refusal.or(Some((record[1], record[10], record[8]))),
+                // Only the shared-memory image reply carries a size here.
+                1 if record[1] != 0 && record[12..16] != [0; 4] => {}
+                1 => return refusal,
+                _ => {}
+            }
         }
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "service_enders::a_client_that_shrinks_its_shared_memory_file"])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(child.status.success(), "{}", child.status);
+    }
+
+    const IMAGE: u64 = 64 * 48 * 4;
+    const BAD_ACCESS: u8 = 10;
+
+    /// Does `request` on a whole shared memory file, cuts the file to `then`
+    /// bytes and does it again. Answers both refusals.
+    fn twice(path: &Path, then: u64, request: impl Fn(u32, u32, u32, u32) -> Vec<u8>) -> [Option<(u8, u8, u8)>; 2] {
+        let file = memory_file(MemfdFlags::ALLOW_SEALING, IMAGE);
+        let (mut client, base) = connected(path, ORDER);
+        let [window, gc, segment, pixmap] = [1, 2, 3, 4].map(|n| base + n);
+        client.write_all(&create_window_request(ORDER, window, 0, 0, 64, 48)).unwrap();
+        client.write_all(&map_window_request(ORDER, window)).unwrap();
+        client.write_all(&create_gc_request(ORDER, gc, window)).unwrap();
+        send_with(&client, &mit_shm_attach_fd_request(ORDER, segment, false), &file);
+        client.write_all(&mit_shm_create_pixmap_request(ORDER, pixmap, window, segment, 0)).unwrap();
+        client.write_all(&request(window, gc, segment, pixmap)).unwrap();
+        let whole = refusal(&mut client);
+        std::thread::sleep(Duration::from_millis(50));
+        rustix::fs::ftruncate(&file, then).unwrap();
+        client.write_all(&request(window, gc, segment, pixmap)).unwrap();
+        let cut = refusal(&mut client);
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(served(ORDER, &mut client));
+        assert_eq!(rustix::fs::fstat(&file).unwrap().st_size as u64, then, "nobody grew it back");
+        [whole, cut]
+    }
+
+    fn put_image(window: u32, gc: u32, segment: u32, _: u32) -> Vec<u8> {
+        mit_shm_put_image_request(ORDER, window, gc, segment, 0)
+    }
+
+    #[test]
+    fn drawing_from_a_shared_memory_file_the_client_cut_short() {
+        for (name, then, expected) in [
+            ("shm-whole", IMAGE, None),
+            ("shm-inside", IMAGE / 2, Some((BAD_ACCESS, X_MIT_SHM_MAJOR_OPCODE, X_MIT_SHM_PUT_IMAGE_MINOR_OPCODE))),
+            ("shm-empty", 0, Some((BAD_ACCESS, X_MIT_SHM_MAJOR_OPCODE, X_MIT_SHM_PUT_IMAGE_MINOR_OPCODE))),
+        ] {
+            let (refusals, _, outcome) = beside_a_bystander(name, |path| twice(path, then, put_image));
+            assert_eq!(refusals, [None, expected], "{name}");
+            assert_eq!(outcome, Ok(()), "{name}");
+        }
+    }
+
+    #[test]
+    fn reading_back_into_a_shared_memory_file_the_client_cut_short() {
+        for (name, then, expected) in [
+            ("shm-get-whole", IMAGE, None),
+            ("shm-get-inside", 1000, Some((BAD_ACCESS, X_MIT_SHM_MAJOR_OPCODE, X_MIT_SHM_GET_IMAGE_MINOR_OPCODE))),
+            ("shm-get-empty", 0, Some((BAD_ACCESS, X_MIT_SHM_MAJOR_OPCODE, X_MIT_SHM_GET_IMAGE_MINOR_OPCODE))),
+        ] {
+            let get = |_, _, segment, pixmap| mit_shm_get_image_request(ORDER, pixmap, segment, 0);
+            let (refusals, _, outcome) = beside_a_bystander(name, |path| twice(path, then, get));
+            assert_eq!(refusals, [None, expected], "{name}");
+            assert_eq!(outcome, Ok(()), "{name}");
+        }
+    }
+
+    /// The pixels are copied after the request, so no error can name it.
+    #[test]
+    fn presenting_a_pixmap_in_a_shared_memory_file_the_client_cut_short() {
+        for (name, then) in [("shm-present-whole", IMAGE), ("shm-present-cut", 1000)] {
+            let present = |window: u32, _, _, pixmap: u32| {
+                present_pixmap_request(ORDER, XResourceId::new(window.into(), 1), XResourceId::new(pixmap.into(), 1), 1)
+            };
+            let (refusals, _, outcome) = beside_a_bystander(name, |path| twice(path, then, present));
+            assert_eq!(refusals, [None, None], "{name}");
+            assert_eq!(outcome, Ok(()), "{name}");
+        }
     }
 }

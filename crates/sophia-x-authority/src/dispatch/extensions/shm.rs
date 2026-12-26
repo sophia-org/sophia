@@ -247,6 +247,7 @@ fn dispatch_shm_request(
                         width: i32::from(src_width),
                         height: i32::from(src_height),
                     });
+                    let mut refused = false;
                     let image = runtime
                         .shm_segment_mapping(context.namespace, segment)
                         .ok()
@@ -264,9 +265,24 @@ fn dispatch_shm_request(
                                 depth,
                                 format,
                                 },
-                                |offset, len| mapping.copy_bytes(offset, len).ok(),
+                                |offset, len| {
+                                    let copied = mapping.copy_bytes(offset, len);
+                                    refused = matches!(copied, Err(sophia_sysv_shm::AccessError::FileRefused));
+                                    copied.ok()
+                                },
                             )
                         });
+                    if refused {
+                        return Handled(XDispatchResult {
+                            response: Some(XAuthorityResponsePacket::accepted(transaction)),
+                            outputs: vec![XClientOutput::Error(refused_segment(
+                                context,
+                                segment,
+                                crate::X_MIT_SHM_PUT_IMAGE_MINOR_OPCODE,
+                            ))],
+                            metadata_candidates: Vec::new(),
+                        });
+                    }
                     // `copy_shm_image_region` already normalized the segment
                     // into tight canonical pixel rows or returned nothing,
                     // so the journal sees the normalized form rather than the
@@ -371,10 +387,13 @@ fn dispatch_shm_request(
                                     })?,
                                     &readback.data,
                                 )
-                                .map_err(|_| {
-                                    XShmGetImageError::Runtime(
+                                .map_err(|error| match error {
+                                    sophia_sysv_shm::AccessError::FileRefused => {
+                                        XShmGetImageError::Refused
+                                    }
+                                    _ => XShmGetImageError::Runtime(
                                         XAuthorityRuntimeError::InvalidResource,
-                                    )
+                                    ),
                                 })?;
                             Ok(readback)
                         });
@@ -393,6 +412,13 @@ fn dispatch_shm_request(
                                 drawable,
                                 format,
                                 error,
+                            ))]
+                        }
+                        Err(XShmGetImageError::Refused) => {
+                            vec![XClientOutput::Error(refused_segment(
+                                context,
+                                segment,
+                                crate::X_MIT_SHM_GET_IMAGE_MINOR_OPCODE,
                             ))]
                         }
                         Err(XShmGetImageError::Runtime(error)) => {
@@ -414,7 +440,24 @@ fn dispatch_shm_request(
     })
 }
 
+/// The client's file no longer holds what the request names. BadAccess on the
+/// segment, as for a segment the client never attached.
+fn refused_segment(
+    context: XDispatchContext,
+    segment: crate::XResourceId,
+    minor_code: u8,
+) -> crate::XClientError {
+    crate::XClientError {
+        code: XErrorCode::BadAccess,
+        sequence: context.sequence,
+        resource_id: u32::try_from(segment.local.raw()).unwrap_or(0),
+        minor_code: u16::from(minor_code),
+        major_code: context.major_opcode,
+    }
+}
+
 enum XShmGetImageError {
+    Refused,
     Runtime(XAuthorityRuntimeError),
     Image(crate::image::XImageReadbackError),
 }

@@ -2791,29 +2791,37 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             })?);
                         }
                     }
-                    // The descriptor is the segment's memory, so it is mapped
+                    // The descriptor is the segment's memory, so it is kept
                     // here rather than in dispatch, which never sees it. A
-                    // descriptor that cannot be mapped leaves nothing recorded
+                    // descriptor that cannot be used leaves nothing recorded
                     // and the client is told, instead of holding a segment name
                     // that answers with no memory.
                     if dispatch_succeeded
                         && let Some((segment, read_only)) = shm_attach_fd
                     {
-                        let mapped = received_fds
+                        let attached = received_fds
                             .first()
                             .ok_or(sophia_sysv_shm::AccessError::MissingSegment)
                             .and_then(|descriptor| {
-                                sophia_sysv_shm::DescriptorMapping::map(
-                                    descriptor.as_fd(),
-                                    read_only,
-                                )
+                                let descriptor = descriptor
+                                    .try_clone()
+                                    .map_err(|_| sophia_sysv_shm::AccessError::AttachFailed)?;
+                                sophia_sysv_shm::ClientFile::attach(descriptor, read_only)
                             });
-                        match mapped {
-                            Ok(mapping) => runtime
+                        if let Ok(file) = &attached {
+                            tracing::info!(
+                                "sophia_x11_shm_attach_fd schema=1 status=attached sealable={} size={} client={}",
+                                file.sealable(),
+                                file.len(),
+                                client.raw()
+                            );
+                        }
+                        match attached {
+                            Ok(file) => runtime
                                 .attach_shm_descriptor_segment(
                                     namespace,
                                     segment,
-                                    Arc::new(sophia_sysv_shm::ClientMapping::Descriptor(mapping)),
+                                    Arc::new(sophia_sysv_shm::ClientMapping::File(file)),
                                     read_only,
                                     u64::from(sequence),
                                 )
@@ -2822,10 +2830,16 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                         "failed to record MIT-SHM segment: {error:?}"
                                     ))
                                 })?,
-                            Err(_) => {
+                            Err(refusal) => {
                                 output.outputs =
                                     vec![crate::XClientOutput::Error(crate::XClientError {
-                                        code: crate::XErrorCode::BadValue,
+                                        code: match refusal {
+                                            sophia_sysv_shm::AccessError::AttachFailed
+                                            | sophia_sysv_shm::AccessError::TooManyFiles => {
+                                                crate::XErrorCode::BadAlloc
+                                            }
+                                            _ => crate::XErrorCode::BadValue,
+                                        },
                                         sequence,
                                         resource_id: u32::try_from(segment.local.raw())
                                             .unwrap_or(0),
