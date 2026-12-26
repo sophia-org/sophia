@@ -230,6 +230,11 @@ owns its scope. Moved here from t443 on 2026-12-26:
   launch account and 1 GiB for all are suggestions.
 - 2: measured numbers for the counts of sources. 256 and 1,024 are for
   tests only.
+- 18, open: how Session establishes which launcher started a program.
+- 19, open: the size of the account that programs with no established
+  launcher share.
+- 20, open: what happens to a launch account, and to the charges on it,
+  when its policy entry changes or is removed.
 
 Code for the contract's
 [rule on Engine's references](../../sophia-shared-pixel-memory.md#handing-the-accepted-image-to-engine),
@@ -244,8 +249,9 @@ from a design read against `88cf0d83f`:
 - A retired list for each launch account, and a count of all outstanding
   images of a window that does not depend on its rings.
 
-Exit, beside that of its plan: both totals are decided and both counts are
-measured before an application gets a pixel ring, and the contract's state
+Exit, beside that of its plan: both totals are decided, both counts are
+measured and 18 to 20 are settled before an application gets a pixel ring,
+and the contract's state
 tests for Engine's references pass, each with its control failing.
 
 ### t377

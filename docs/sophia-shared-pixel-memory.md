@@ -1942,7 +1942,7 @@ skipped cleanup.
 | 4 | In the revision 10 receiver, require all four ring seals, restore complete backing, then copy through a mapping | Records unchanged. Admission is stricter | Storage tests pass for the mapped path. Step 1 passes unchanged |
 | 5 | Remove the positioned read | None | Step 4 accepted |
 | 6 | Add the application role under this contract, with its own budget | New | Sections 3 and 10 pass. The items marked **Open** that it needs are settled |
-| 7 | Add a shell revision that uses this contract | New | Step 6 has passed. Step 1 passes beside revision 10. Both SDKs ready |
+| 7 | Add a shell revision that uses this contract | New | Step 6 has passed. Step 1 passes beside revision 10. Both SDKs ready. **Open:** how many sources the shell may have is decided |
 | 8 | Remove the revision 10 ring | Removal | Revision 13 frame transactions, which use this ring, have a replacement. No supported client uses the ring |
 
 **Step 4 names memfd seals, which are being replaced under t444**, as in
@@ -1957,9 +1957,9 @@ positioned read needs its own storage tests like any other read path.
 
 ## Open under t443
 
-**Open, in no task yet:** how many sources the shell may have under this
-contract. The two counts in [section 7](#7-limits-and-accounting) cover
-applications.
+**Open:** how many sources the shell may have under this contract. The two counts
+in [section 7](#7-limits-and-accounting) cover applications. It is to be decided
+before step 7 of the [migration](#11-migration). No task owns that step yet.
 
 ### Moved to other tasks
 
@@ -1977,9 +1977,12 @@ open.
 | 7 | The handle carrier without `SOCK_SEQPACKET` | t378 | macOS, PureDarwin, Redox |
 | 8 | Page discard on FreeBSD, and on each later BSD host: OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | t377, then each host's own | Those hosts |
 | 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin | t446 | Those hosts |
-| 10 | Freezing record sizes, magics, reasons and causes. The draft byte contract and its corpus exist and two codecs agree. It comes with the SDK pin move, which niltempus decides separately | t444 | Both SDKs |
+| 10 | Freezing record sizes, magics, reasons and causes. The draft byte contract and its corpus exist and two codecs agree. It comes with the SDK pin move, which niltempus decides separately. The same move says in `docs/sophia-shell-files.md` that bits 21 and 22 are also reserved at revision 14. Both SDKs carry a checked copy of that file, so it cannot change alone | t444 | Both SDKs |
 | 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | t444 | Qualifying Linux. Calling any charge a total bound |
 | 17 | On Linux a client can keep Session's copy faulting with collapses that fail. Find a mechanism that prevents it. Also the storage tests with swap in use, not run | t444 | Qualifying Linux |
+| 18 | How Session establishes which launcher started a program, for its [launch account](#launch-accounts) | t379 | The application grant |
+| 19 | The size of the account that programs with no established launcher share | t379 | The application grant |
+| 20 | What happens to a launch account, and to the charges on it, when its policy entry changes or is removed | t379 | The application grant |
 
 The other SDK owner signed off an earlier version of this text as a draft on
 2026-12-26, for both the C and the Rust SDK, with no host qualified and no wire
