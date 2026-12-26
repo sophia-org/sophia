@@ -16,6 +16,13 @@ use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 /// Flags that mean the peer is gone rather than merely quiet.
 const DEPARTED: PollFlags = PollFlags::HUP.union(PollFlags::ERR).union(PollFlags::NVAL);
 
+/// How long a wait sleeps before it looks whether its peer has gone, where
+/// `poll` would not say so by itself.
+///
+/// It bounds how long a worker outlives such a peer, and costs two short polls
+/// a second for each one that waits.
+const PEER_LOOK_INTERVAL: Duration = Duration::from_secs(1);
+
 /// A wake source that can share a `poll` set with a connection's socket.
 ///
 /// An ordinary channel cannot be polled alongside a descriptor, so a connection
@@ -294,7 +301,7 @@ impl<'fd> ConnectionWait<'fd> {
                     if now >= deadline {
                         return Ok(ConnectionWake::Deadline);
                     }
-                    Some(timespec_of(deadline - now))
+                    Some(deadline - now)
                 }
                 None => None,
             };
@@ -307,6 +314,17 @@ impl<'fd> ConnectionWait<'fd> {
             } else {
                 PollFlags::RDHUP
             };
+            // Not every host reports a hangup to an empty interest, so the wait
+            // then sleeps in steps and looks for itself after each. The look
+            // answers only `Departed`: a wake that never came still hangs here
+            // instead of turning into a slow poll of the caller's condition.
+            let looks = interest.is_empty()
+                && remaining.is_none_or(|remaining| remaining > PEER_LOOK_INTERVAL);
+            let timeout = if looks {
+                Some(PEER_LOOK_INTERVAL)
+            } else {
+                remaining
+            };
             let stream = self.stream;
             let notifier = self.notifier.descriptor.as_fd();
             let mut descriptors = [
@@ -315,7 +333,7 @@ impl<'fd> ConnectionWait<'fd> {
             ];
 
             self.poll_rounds = self.poll_rounds.saturating_add(1);
-            let ready = match poll(&mut descriptors, remaining.as_ref()) {
+            let ready = match poll(&mut descriptors, timeout.map(timespec_of).as_ref()) {
                 Ok(ready) => ready,
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(error) => return Err(error.into()),
@@ -346,8 +364,26 @@ impl<'fd> ConnectionWait<'fd> {
                 continue;
             }
             if ready == 0 {
-                return Ok(ConnectionWake::Deadline);
+                if !looks {
+                    return Ok(ConnectionWake::Deadline);
+                }
+                if self.peer_has_gone()? {
+                    return Ok(ConnectionWake::Departed);
+                }
             }
+        }
+    }
+
+    /// Asked for `POLLOUT`, every host reports the hangup of a socket that is
+    /// closed in both directions, and none does while the peer has only closed
+    /// its writing half.
+    fn peer_has_gone(&mut self) -> io::Result<bool> {
+        let mut descriptor = [PollFd::new(&self.stream, PollFlags::OUT)];
+        self.poll_rounds = self.poll_rounds.saturating_add(1);
+        match poll(&mut descriptor, Some(&timespec_of(Duration::ZERO))) {
+            Ok(_) => Ok(descriptor[0].revents().intersects(DEPARTED)),
+            Err(rustix::io::Errno::INTR) => Ok(false),
+            Err(error) => Err(error.into()),
         }
     }
 }

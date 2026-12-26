@@ -158,6 +158,89 @@ fn ending_the_connection_ends_every_wait_on_it() {
     assert_eq!(wake, ConnectionWake::Departed);
 }
 
+/// FreeBSD answers our own shutdown with `POLLRDHUP` alone while the peer
+/// stays, and an empty interest then hears nothing more.
+#[test]
+fn our_own_shutdown_ends_the_wait_while_the_peer_stays() {
+    let (ours, _peer) = pair();
+    ours.shutdown(std::net::Shutdown::Both)
+        .expect("our shutdown");
+    let notifier = ConnectionNotifier::new().expect("an eventfd");
+
+    let wake = ConnectionWait::new(ours.as_fd(), &notifier)
+        .wait_until(Some(Instant::now() + Duration::from_secs(3)))
+        .expect("the wait to complete");
+
+    assert_eq!(wake, ConnectionWake::Departed);
+}
+
+#[test]
+fn a_half_closed_peer_that_leaves_during_the_wait_ends_it() {
+    let (ours, peer) = pair();
+    peer.shutdown(std::net::Shutdown::Write)
+        .expect("the half close");
+    let notifier = ConnectionNotifier::new().expect("an eventfd");
+    // The close has to come while the wait sleeps: a poll that begins after it
+    // reports the hangup on every host.
+    let leaving = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        drop(peer);
+    });
+
+    let wake = ConnectionWait::new(ours.as_fd(), &notifier)
+        .wait_until(Some(Instant::now() + Duration::from_secs(3)))
+        .expect("the wait to complete");
+
+    leaving.join().expect("the leaving peer");
+    assert_eq!(wake, ConnectionWake::Departed);
+}
+
+#[test]
+fn a_peer_that_only_stopped_reading_does_not_end_the_wait() {
+    let (ours, peer) = pair();
+    peer.shutdown(std::net::Shutdown::Read)
+        .expect("the half close");
+    let notifier = ConnectionNotifier::new().expect("an eventfd");
+
+    let mut wait = ConnectionWait::new(ours.as_fd(), &notifier);
+    let wake = wait
+        .wait_until(Some(Instant::now() + Duration::from_millis(1500)))
+        .expect("the wait to complete");
+
+    assert_eq!(wake, ConnectionWake::Deadline);
+    assert!(!wait.half_closed());
+}
+
+/// Half-closed peers that stay keep waiting, and a hundred of them together
+/// cost at most two short polls a second each.
+#[test]
+fn a_hundred_half_closed_peers_wait_without_spinning() {
+    let waits: Vec<_> = (0..100)
+        .map(|_| {
+            std::thread::spawn(|| {
+                let (ours, peer) = pair();
+                peer.shutdown(std::net::Shutdown::Write)
+                    .expect("the half close");
+                let notifier = ConnectionNotifier::new().expect("an eventfd");
+                let mut wait = ConnectionWait::new(ours.as_fd(), &notifier);
+                let wake = wait
+                    .wait_until(Some(Instant::now() + Duration::from_millis(2500)))
+                    .expect("the wait to complete");
+                (wake, wait.poll_rounds())
+            })
+        })
+        .collect();
+
+    let mut rounds = 0;
+    for wait in waits {
+        let (wake, polled) = wait.join().expect("a waiting thread");
+        assert_eq!(wake, ConnectionWake::Deadline);
+        rounds += polled;
+    }
+    // One poll each to see the half close, then two for each second begun.
+    assert!(rounds <= 100 * (1 + 2 * 3), "{rounds} polls");
+}
+
 #[test]
 fn a_registry_forgets_a_subscriber_that_departed() {
     let notifier = ConnectionNotifier::new().expect("an eventfd");
