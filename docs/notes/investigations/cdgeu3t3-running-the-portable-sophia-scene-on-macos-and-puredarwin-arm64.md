@@ -14,8 +14,9 @@ The [frame transfer](#transferred-frames-and-native-adapters-25-december-2026)
 at `ab5079323` survived producer exit on both hosts. It checked the
 post-exec sender and discarded a second offer after local revocation.
 The [Darwin role checks](#direct-darwin-launch-and-role-checks) now
-require a pinned direct child and an active registration. A protected
-launcher and live endpoint integration remain open. The trusted CPU scene passed the
+require a pinned direct child and an active registration. The [private Session exercise](#trusted-headless-session-on-darwin)
+now joins these checks to a real SDK child on both systems. Confinement
+and live desktop endpoints remain open. The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
 The [local SDK and build](#sdk-and-build) passed a scratch build of
@@ -473,12 +474,85 @@ Seven additional wire tests passed in isolation with the scratch SDK.
 **Live clients remain disabled.** Full native Session still stops with
 the pinned SDK's `SocketFlags` errors. A disposable build using the
 previously staged `36f763649` reached libseat, libudev, unsupported
-Factotum host operations and Linux renderer dependencies. The trusted
-Darwin protected launcher and the production endpoint owner still need
-to supply the child and accepted transport. Neither the isolated tests
-nor the Linux gate can qualify those paths. Reproduction files, earlier
+Factotum host operations and Linux renderer dependencies. The direct launch below covers a private diagnostic endpoint.
+A protected desktop launcher and production role endpoints remain open. Reproduction files, earlier
 failures and guest serial logs are in
 `~/.local/state/sophia-mini/shared-memory.JFc1Xs/launch/`.
+
+### Trusted headless Session on Darwin
+
+The diagnostic at `c81cfbaca` on `17694ea13` exercises one fixed,
+trusted executable. It reopens stdio on `/dev/null` and passes only the
+launch socket at fd 3 through `posix_spawn` with close-on-exec by
+default. The owner pins the direct child's task, checks the accepted
+socket against its audit token and watches exit through kqueue. The
+reservation must be the very one consumed by the supervisor.
+
+A private socket pair joins the real Session client and Factotum export
+on separate threads in the same process. Only launch operations are
+available. System entropy failure refuses a challenge. The coordinator
+publishes one namespace client under a classic shared namespace with
+no extra capabilities. A Session endpoint grant gates a private
+read-only `status` file on the shared 9P core. The SDK child reads it,
+negotiates Tversion and proves its identity again. Between negotiations
+the retained namespace lease cannot authorize the side channel.
+Revoking the launch while a third read waits must produce a wire error.
+A disconnect or timeout alone fails the check.
+
+Build this binary alone in a disposable Sophia checkout with the Rust
+SDK importer pointed at `36f763649`. The shipped pin `74cfbf4a` still
+fails at `sophia-9p-client/src/client_codec.rs:440` on both
+`SocketFlags::NONBLOCK` and `SocketFlags::CLOEXEC`. The diagnostic
+uses `--no-default-features --features darwin-headless`. The live
+Session library is excluded in this macOS configuration. Do not combine
+it with desktop builds or treat the feature as a general Session port.
+
+```sh
+tools/darwin/run session
+tools/darwin/run session --check
+tools/darwin/run session --iterations 100
+tools/darwin/run session-guest
+```
+
+Both the Mini and the isolated PureDarwin ARM64 guest passed the
+refusal checks. They covered a same-user foreign task, another
+reservation with the same generation, incorrect principal, generation,
+namespace or audience, attach without proof and a disconnected substitute
+relay. Losing Factotum or the grant denied the pending read. A separate
+exit case held the registration active and required the exit event,
+the collected status and denial of the retained verdict. The child
+checked its inherited descriptors. The parent compared its descriptor
+set across the runs.
+
+On the Mini the 100 consecutive runs passed. Times in microseconds are
+wall time for one invocation of the launch cycle inside the process.
+The 95th percentile is the 95th sorted observation in each column.
+
+| Phase | Median | 95th percentile |
+| --- | ---: | ---: |
+| Startup through activation | 584.5 | 1,152 |
+| Activation through first admission | 1,435.5 | 2,599 |
+| Reads and fresh authentication | 527.5 | 786 |
+| Withdrawal through shutdown | 275.5 | 467 |
+| Whole cycle | 2,824.5 | 4,971 |
+
+With one read pending for about half a second, the owner returned
+early once on each system. Process CPU time was 110 µs on the Mini
+and 163 µs in the guest. This includes the two owner threads and
+excludes the child. These samples do not qualify frame performance.
+
+A separate scratch integration with the two t415 commits through
+`99aee4e30` kept one unconditional verdict clear at reset. It passed
+another 100 Mini runs and both hosts' checks. Neither t415 nor the SDK
+import is part of this branch. Evidence on the Mini is under
+`~/.local/state/sophia-mini/headless-session-17694ea13/evidence/`.
+Use `tip-*` for the candidate with only the SDK prerequisite in the
+build, and `native-*` and `guest-*` for t415. Run `python3 verify.py`
+there to check the results and binary hashes.
+
+The child is trusted to retain its socket. This does not establish
+per-message identity after delegation, sandbox isolation, supervised
+descendants, PAM login, desktop role support or live client admission.
 
 ### SDK and build
 
