@@ -277,3 +277,21 @@ from a cross-built package, and the tests of `sophia-linux-peer` and
 `sophia-9p`. Known before the first run: the logging library Hagia
 uses reads a clock number that NetBSD does not have (reported upstream
 by someone else), so the first log line may fail there.
+
+### t453
+
+Found by the Mini's Codex on 2026-12-26 during t256. When the server
+answers wire number 11 (`EAGAIN`) for an image discovery file
+(`image-channel`, `image-limits`, `image-formats`), the C SDK reads the
+set again with a delay of 4 to 256 ms; its `docs/parity/api.md` says so.
+The Rust shell and lock clients treat it as a failed discovery, which
+ends images for that connection. I read the Rust lock path
+(`sophia-lock-client/src/image.rs`, `read_complete`: only a missing
+first file is told apart, all else is a failure); the Rust shell path is
+Codex's report. Both behaviours have tests or documents. The t256
+candidates keep the split.
+
+To decide: whether Sophia may answer `EAGAIN` there at all. If it may,
+the contract should say that a client retries until its startup deadline,
+and Rust changes. If it may not, the contract should say so, and C may
+treat it as a failure too.
