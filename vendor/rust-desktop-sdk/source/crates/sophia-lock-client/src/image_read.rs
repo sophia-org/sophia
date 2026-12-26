@@ -1,6 +1,6 @@
 //! Bounded whole-file reads on the session pipeline for image discovery.
-//! A successful result is visible only after EOF and clunk. Remote errors keep
-//! their errno; the adapter alone decides whether an absent file permits bytes.
+//! Success requires EOF and clunk. The adapter distinguishes a missing
+//! channel from a failed companion using the server's 9P refusal number.
 use sophia_9p_client::pipeline::Reply;
 use sophia_9p_records::{Fid, QidKind};
 
@@ -25,6 +25,11 @@ pub enum Operation {
     Clunk(Fid),
 }
 
+enum Failure {
+    Remote(u32),
+    Oversized,
+}
+
 pub struct ImageRead {
     stage: Stage,
     pending: bool,
@@ -34,7 +39,7 @@ pub struct ImageRead {
     sent: usize,
     cap: usize,
     bytes: Vec<u8>,
-    remote: Option<u32>,
+    failure: Option<Failure>,
     clunk_failed: bool,
 }
 impl ImageRead {
@@ -52,7 +57,7 @@ impl ImageRead {
             sent: 0,
             cap,
             bytes: Vec::new(),
-            remote: None,
+            failure: None,
             clunk_failed: false,
         })
     }
@@ -112,11 +117,9 @@ impl ImageRead {
         self.pending = false;
         if let Reply::Error(errno) = reply {
             if self.stage == Stage::Clunk {
-                self.remote = Some(errno.0);
                 self.clunk_failed = true;
-            } else {
-                self.remote.get_or_insert(errno.0);
             }
+            self.failure = Some(Failure::Remote(errno.0));
             self.stage = match self.stage {
                 Stage::Walk | Stage::Clunk => Stage::Done,
                 _ => Stage::Clunk,
@@ -141,7 +144,7 @@ impl ImageRead {
                     return Err(Error::Invalid);
                 }
                 if bytes.len() > self.cap - self.bytes.len() {
-                    self.remote = Some(71); // EPROTO: failed discovery, never absence.
+                    self.failure = Some(Failure::Oversized);
                     self.stage = Stage::Clunk;
                     return Ok(());
                 }
@@ -156,13 +159,16 @@ impl ImageRead {
         }
         Ok(())
     }
+    /// After clunk, an oversized file is locally invalid. Only a received
+    /// Rlerror can supply the inner error, including wire number zero.
     pub fn into_result(self) -> Result<Result<Vec<u8>, u32>, Error> {
         if !self.done() {
             return Err(Error::Busy);
         }
-        Ok(match self.remote {
-            Some(errno) => Err(errno),
-            None => Ok(self.bytes),
-        })
+        match self.failure {
+            Some(Failure::Remote(number)) => Ok(Err(number)),
+            Some(Failure::Oversized) => Err(Error::Invalid),
+            None => Ok(Ok(self.bytes)),
+        }
     }
 }

@@ -86,6 +86,7 @@ void sophia_lc_internal_image_status(struct sophia_lc_client *,
 void sophia_lc_internal_image_settled(struct sophia_lc_client *, int refused);
 int sophia_lc_internal_file_read(struct sophia_lc_client *, const char *name,
                                  void *buf, size_t cap);
+/* AGAIN/REMOTE carry the wire number, including zero. INVALID is local. */
 int sophia_lc_internal_file_result(struct sophia_lc_client *, size_t *bytes,
                                    uint32_t *error);
 int sophia_lc_internal_file_drive(struct sophia_lc_client *);

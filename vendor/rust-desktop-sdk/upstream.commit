@@ -1,14 +1,22 @@
-tree 57b55fb555b1812baecb7f1768f3522f56ec6c0b
-parent 312a4c5ce999f38995f171dd8d55af2c5b11770e
-author Mason Green <mason@greenm01.net> 1798258080 -0500
-committer Mason Green <mason@greenm01.net> 1798258080 -0500
+tree a083c61b86f480a0fb67c6bac79254a20cff10fa
+parent 449d0c646ec4f8a56f86ea1a64b8c5640f68288e
+author Mason Austin Green <mason@greenm01.net> 1798327349 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798327349 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay89oBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGK7HwD8D3Rrc+vYnwQjxm45hJkc
- R2hMuDLtJ30LuCU+iiaZTOYA/iYSJ6IcByORsYDCCwOlIUebAoQOdHZSUJQGu5H/
- ySIE
- =qarY
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazBMNhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGI9YAD/W1sd8li7HBgBep7DketC
+ ULCBLEJTjk/s+o4+/rcZxIABAKjuW+kwhD88PjEPQOo/p8LH7qUYfmTlpLM/pEVX
+ augE
+ =vGKB
  -----END PGP SIGNATURE-----
 
-State when the pinned Sophia commits reach master (Sophia t333)
+Read revision 10 ring sources into caller storage in bounded units (t444)
+
+Check the exact source length after the grow and shrink seals. Let a
+worker read headers or pixels at a checked offset in one call of up to
+1 MiB. Distinguish setup errors, short reads and system failures so the
+owner can stop between units and discard an incomplete copy.
+
+Keep the existing four-seal reader and 4 MiB pools. Check version 1
+layouts against the role and grant without importing a client handle.

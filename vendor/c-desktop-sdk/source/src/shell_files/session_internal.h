@@ -35,8 +35,8 @@ int sf_session_event_decode(const struct sophia_sf_client *, const uint8_t *, si
                             struct sophia_sf_record *);
 /* One whole small file from the root: walk, open, read to EOF, clunk.
  * BUSY while another read is active. The result is 0 with *bytes, or
- * AGAIN/INVALID with the Rlerror in *error (0 when the file overflowed or
- * the reply was malformed). */
+ * AGAIN/REMOTE with the Rlerror in *error (possibly zero), or INVALID
+ * for a local size or reply failure. */
 int sf_session_file_read(struct sophia_sf_client *, const char *name, void *buf, size_t cap);
 int sf_session_file_result(struct sophia_sf_client *, size_t *bytes, uint32_t *error);
 int sf_session_file_drive(struct sophia_sf_client *);

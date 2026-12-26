@@ -7,6 +7,34 @@
 #define SOPHIA_9P_FIDS 128u
 #define SOPHIA_9P_NOTAG UINT16_MAX
 #define SOPHIA_9P_NOFID UINT32_MAX
+/* Rlerror carries fixed 9P2000.L numbers on every host. Keep the raw
+ * uint32_t for unlisted refusals. Local API results are separate below. */
+enum sophia_9p_errno {
+    SOPHIA_9P_EPERM = 1,
+    SOPHIA_9P_ENOENT = 2,
+    SOPHIA_9P_EIO = 5,
+    SOPHIA_9P_EBADF = 9,
+    SOPHIA_9P_EAGAIN = 11,
+    SOPHIA_9P_EACCES = 13,
+    SOPHIA_9P_EBUSY = 16,
+    SOPHIA_9P_ENOTDIR = 20,
+    SOPHIA_9P_EISDIR = 21,
+    SOPHIA_9P_EINVAL = 22,
+    SOPHIA_9P_EMFILE = 24,
+    SOPHIA_9P_ENOSPC = 28,
+    SOPHIA_9P_ERANGE = 34,
+    SOPHIA_9P_ENOSYS = 38,
+    SOPHIA_9P_ENOMSG = 42,
+    SOPHIA_9P_EPROTO = 71,
+    SOPHIA_9P_EMSGSIZE = 90,
+    SOPHIA_9P_EPROTONOSUPPORT = 93,
+    SOPHIA_9P_EOPNOTSUPP = 95,
+    SOPHIA_9P_ETIMEDOUT = 110,
+    SOPHIA_9P_EALREADY = 114,
+    SOPHIA_9P_ESTALE = 116,
+    SOPHIA_9P_ECANCELED = 125
+};
+
 enum sophia_9p_result {
     SOPHIA_9P_OK = 0,
     SOPHIA_9P_AGAIN = 1,
@@ -14,7 +42,8 @@ enum sophia_9p_result {
     SOPHIA_9P_INVALID = -1,
     SOPHIA_9P_IO = -2,
     SOPHIA_9P_CLOSED = -3,
-    SOPHIA_9P_ARGUMENT = -4
+    SOPHIA_9P_ARGUMENT = -4,
+    SOPHIA_9P_REMOTE = -5 /* Rlerror, including an unlisted number or zero */
 };
 struct sophia_9p_handle {
     uint64_t serial;

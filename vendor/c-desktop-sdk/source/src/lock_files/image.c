@@ -117,7 +117,7 @@ int sophia_lc_internal_file_reply(struct sophia_lc_client *c,
     return 0;
   }
   if (r->type == 7) {
-    int status = r->error == 11 ? SOPHIA_9P_AGAIN : SOPHIA_9P_INVALID;
+    int status = r->error == SOPHIA_9P_EAGAIN ? SOPHIA_9P_AGAIN : SOPHIA_9P_REMOTE;
     if (c->file_stage == 1) {
       /* No fid was created; nothing to clunk. */
       c->file_stage = 0;

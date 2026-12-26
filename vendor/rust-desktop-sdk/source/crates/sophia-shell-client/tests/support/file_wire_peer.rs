@@ -188,6 +188,7 @@ pub struct Peer {
     /// When set, object reads wait until [`Peer::release_object_reads`].
     pub hold_object_reads: bool,
     pub object_read_error: Option<u32>,
+    pub read_error_nodes: HashMap<String, u32>,
     /// When set, object opens advertise this iounit and any larger object
     /// read is refused with EINVAL rather than answered short.
     pub object_iounit: Option<u32>,
@@ -426,6 +427,7 @@ impl Peer {
             held_clunks: 0,
             hold_object_reads: false,
             object_read_error: None,
+            read_error_nodes: HashMap::new(),
             object_iounit: None,
             open_error_nodes: HashMap::new(),
             held_object_reads: VecDeque::new(),
@@ -822,7 +824,12 @@ impl Peer {
                             offset,
                             count,
                         };
-                        if let Some(errno) = self.object_read_error {
+                        if let Some(errno) = self
+                            .read_error_nodes
+                            .get(&node)
+                            .copied()
+                            .or(self.object_read_error)
+                        {
                             self.answer_error(tag, errno);
                         } else if self.object_iounit.is_some_and(|iounit| count > iounit) {
                             self.answer_error(tag, 22);

@@ -481,12 +481,9 @@ impl FileWire {
         }
     }
 
-    /// Exact read errno, mirroring the C adapter: ENOENT on
-    /// `image-channel` alone is clean absence; every other read
-    /// error - including ESTALE and EAGAIN from the node - is a
-    /// fatal discovery error. The only retryable discovery outcome
-    /// is a generation mismatch, which the producer reports after a
-    /// complete set has been read.
+    /// Only ENOENT on `image-channel` means absence. Wire errors on
+    /// walk, open or read (including EAGAIN) otherwise end discovery.
+    /// The producer checks generation mismatch after a complete set.
     fn fail_image_fetch(&mut self, errno: Errno, fid: Option<Fid>) -> Result<(), ShellClientError> {
         let action = {
             let fetch = self.image_fetch.as_ref().expect("fetch in flight");

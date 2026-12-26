@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include "sophia_desktop_connection.h"
 #include <errno.h>
+#ifdef __APPLE__
+#include <fcntl.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -56,7 +59,7 @@ static int authenticate(struct sophia_desktop_connection *c)
         return fail(c, SOPHIA_DESKTOP_CONNECT_IO, errno);
     if (length != sizeof(peer) || peer.uid != geteuid())
         return fail(c, SOPHIA_DESKTOP_CONNECT_PEER, EACCES);
-#elif defined(__FreeBSD__)
+#elif defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
     uid_t uid;
     gid_t gid;
     if (getpeereid(c->fd, &uid, &gid))
@@ -80,12 +83,28 @@ int sophia_desktop_connection_begin(struct sophia_desktop_connection *c, const c
     if (!S_ISSOCK(metadata.st_mode) || metadata.st_uid != geteuid())
         return fail(c, SOPHIA_DESKTOP_CONNECT_PEER, EACCES);
     memcpy(address.sun_path, path, strlen(path) + 1);
-#if defined(__FreeBSD__)
+#if defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
     address.sun_len = sizeof(address);
 #endif
+#ifdef __APPLE__
+    /* Callers must serialize setup against concurrent fork/exec. Darwin has
+     * no atomic socket flags. Take ownership before any fallible setup. */
+    c->fd = socket(AF_UNIX, SOCK_STREAM, 0);
+#else
     c->fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+#endif
     if (c->fd < 0) return fail(c, SOPHIA_DESKTOP_CONNECT_IO, errno);
     c->owns_fd = 1;
+#ifdef __APPLE__
+    {
+        int flags, enabled = 1;
+        if (fcntl(c->fd, F_SETFD, FD_CLOEXEC) ||
+            (flags = fcntl(c->fd, F_GETFL)) < 0 ||
+            fcntl(c->fd, F_SETFL, flags | O_NONBLOCK) ||
+            setsockopt(c->fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)))
+            return fail(c, SOPHIA_DESKTOP_CONNECT_IO, errno);
+    }
+#endif
     if (connect(c->fd, (struct sockaddr *)&address, sizeof(address))) {
         if (errno == EAGAIN || errno == EWOULDBLOCK)
             return fail(c, SOPHIA_DESKTOP_CONNECT_RETRY, errno);

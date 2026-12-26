@@ -1,0 +1,42 @@
+# Shared pixel memory version 1, layout vectors. Frozen.
+# Where the slots or the capacity are refused, extent is "reject" and
+# source_bytes is "-". Otherwise both are decimal counts above zero. A runner
+# compares the result itself: a success with zeros is not a refusal.
+# All distinct rows of both codecs; none is left out.
+#
+# name	role	slots	capacity	extent	source_bytes
+small	app	2	4	8192	16384
+aligned	app	2	4096	8192	16384
+next	app	2	4100	12288	24576
+max-shell	shell	4	4194304	4198400	16793600
+hd-two	app	2	8294400	8298496	16596992
+hd-three	app	3	8294400	8298496	24895488
+hd-short	app	3	8286720	8294400	24883200
+4k-two	app	2	33177600	33181696	66363392
+4k-three	app	3	33177600	33181696	99545088
+4k-four	app	4	33177600	33181696	132726784
+4k-short	app	3	33162240	33169408	99508224
+one	app	1	4	reject	-
+five	app	5	4	reject	-
+zero	app	0	4	reject	-
+empty	app	3	0	reject	-
+misaligned	app	3	4097	reject	-
+shell-limit	shell	2	4194308	reject	-
+app-limit	app	4	33177604	reject	-
+extent-round	app	4	18446744073709551612	reject	-
+extent-header	app	4	18446744073709547520	reject	-
+extent-multiply	app	4	4611686018427387904	reject	-
+slots-multiply	app	18446744073709551615	4	reject	-
+app-2-4092	app	2	4092	8192	16384
+app-3-4096	app	3	4096	8192	24576
+app-4-4100	app	4	4100	12288	49152
+shell-2-4194304	shell	2	4194304	4198400	8396800
+shell-4-4194300	shell	4	4194300	4198400	16793600
+app-0-4096	app	0	4096	reject	-
+app-1-4096	app	1	4096	reject	-
+app-5-4096	app	5	4096	reject	-
+app-2-0	app	2	0	reject	-
+app-2-4098	app	2	4098	reject	-
+app-2-33177604	app	2	33177604	reject	-
+app-2-18446744073709551612	app	2	18446744073709551612	reject	-
+shell-min	shell	2	4	8192	16384

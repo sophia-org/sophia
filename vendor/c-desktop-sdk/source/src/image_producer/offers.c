@@ -1,8 +1,8 @@
 #define _GNU_SOURCE
 #include "internal.h"
 #include <errno.h>
-#ifdef __linux__
 #include <fcntl.h>
+#ifdef __linux__
 #include <sys/stat.h>
 #include <unistd.h>
 #endif

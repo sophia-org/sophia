@@ -1,5 +1,45 @@
 # C and Rust SDK API parity
 
+## 9P refusals, 2026-12-26
+
+The Rust and C SDKs name the same 23 wire numbers. Both preserve unlisted
+values in a 32-bit field. The policy peers use literal 11 for an idle read
+and 35 for a terminal refusal, independent of the host.
+
+The namespace tests check the exact refusal on both walk and open.
+PipelineError::Remote corresponds to SOPHIA_9P_REMOTE and the wire number
+from the C openers with an error output. The lock discovery reader
+reports an oversized file as locally invalid after clunk. A real 71
+is still a remote refusal. Both failures close image discovery while
+leaving the role session usable.
+
+For both shell and lock, only ENOENT on image-channel means absence.
+Wire 11 on walk, open or read of any of the three discovery files ends
+image discovery for the connection (Sophia t453). Both scripted peers
+exercise all nine cases. The shell then reads status and the lock
+receives a submission receipt for a new frame demand. A complete set
+with mismatched generations can still be read again on a later pass.
+The C change is needed alongside these tests before updating the pins.
+
+## Positioned source reads, 2026-12-26
+
+| Rust | C |
+| --- | --- |
+| `SourceLayout::new`, `source_bytes`, `slot_extent` | `sophia_sm_source_bytes` with a local `sophia_sm_source_layout` |
+| `slot_offset` | `sophia_sm_slot_offset` |
+| `SourceReader::import_r10` | `sophia_sm_import_r10` |
+| `SourceReader::read_at` | `sophia_sm_read_at` |
+| `SourceError::{Invalid, BadSeals, WrongLength}` | `SOPHIA_SM_INVALID`, `SOPHIA_SM_BAD_SEALS`, `SOPHIA_SM_WRONG_LENGTH` |
+| `SourceError::{ShortRead, System, Unsupported}` | `SOPHIA_SM_SHORT_READ`, `SOPHIA_SM_SYSTEM`, `SOPHIA_SM_UNSUPPORTED` |
+
+Both imports consume the descriptor even on failure. Linux accepts the
+revision 10 shell only. A Rust owner can share a reader by reference
+or `Arc`. A C owner may share a const reader and must wait for all
+users before calling `sophia_sm_source_reader_free`. Each read uses a
+private destination. Both SDKs check the shared layout table and have
+independent admission, worker, short-read and interruption tests.
+No client-supplied source is accepted for a version 1 role.
+
 ## Experimental shared memory, 2026-12-25
 
 **This is a gap, not parity.** Both SDKs carry the same experimental storage:
@@ -2244,3 +2284,16 @@ the existing control-ring handshake when the host grants frame transactions.
 A missing discovery file leaves the negotiated frame stream on ordinary 9P.
 The experiment retains the same mapping charges, deadlines and disconnect
 rules as revision 10. Desktop releases still use their pinned contracts.
+
+## Draft application image setup, 2026-12-26
+
+Sophia 769925c1e defines Channel, Ready and Closed in the read-only
+application file `pixel-channel-v1`. Rust uses `Family::Channel` and C
+uses `PX_CHANNEL_FILE`. Both own a copy of the endpoint bytes. Use its
+explicit length. A name can fill all 64 bytes. A Channel describes fixed
+limits for one connection. It carries no running balance. The caller
+checks serial order, freshness, connection state and authority.
+
+These are draft byte codecs. The same Sophia tables exercise both
+implementations, including 541 new application channel rows. No file
+is opened by a codec. This adds no server, host admission or negotiation.

@@ -1,5 +1,19 @@
 # Provenance
 
+## Shared pixel records and image discovery, 2026-12-26
+
+Signed Sophia revision `07cddc781467ecdcccecdec3d2cbbe5738a78417` supplies
+the shared pixel memory contract, its version 1 KDL and four tables, and
+the shell and image channel contracts. The copies in `spec/` and
+`spec/golden/` are checked by `spec/SHA256SUMS`. Both SDKs test the same
+record, layout and admission rows. The fourth table lists the faults used
+to assess test coverage. The channel rows were added after that assessment.
+
+The codec checks bytes. No host gains a storage guarantee, and this change
+does not negotiate shell revision 14 or enable a pixel channel. On a live
+role connection, a wire 11 refusal during image discovery ends that image
+attempt. The client keeps serving the role.
+
 ## WM indicator steps, 2026-12-25
 
 Signed Sophia commit `1b18f176312a1b9d220cb56a7c43f79918af9226` supplies

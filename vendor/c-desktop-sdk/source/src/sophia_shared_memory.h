@@ -2,8 +2,8 @@
 #define SOPHIA_SHARED_MEMORY_H
 
 /* Experimental storage only. No session or transport authority.
- * Serialize handle access. Borrowed pointers expire at the next state change
- * or destruction. Output pointers receive an owned handle on success only.
+ * Serialize handle access except where noted. Borrowed pointers expire at
+ * the next state change or destruction. Outputs receive ownership on success only.
  * Never use or destroy fork-excluded mappings in a child. */
 #include <stddef.h>
 #include <stdint.h>
@@ -17,7 +17,8 @@ extern "C" {
 
 enum sophia_sm_status {
     SOPHIA_SM_OK, SOPHIA_SM_INVALID, SOPHIA_SM_BUSY, SOPHIA_SM_STALE,
-    SOPHIA_SM_CHANGED, SOPHIA_SM_EXHAUSTED, SOPHIA_SM_UNSUPPORTED, SOPHIA_SM_SYSTEM
+    SOPHIA_SM_CHANGED, SOPHIA_SM_EXHAUSTED, SOPHIA_SM_UNSUPPORTED, SOPHIA_SM_SYSTEM,
+    SOPHIA_SM_BAD_SEALS, SOPHIA_SM_WRONG_LENGTH, SOPHIA_SM_SHORT_READ
 };
 struct sophia_sm_caps {
     int local_freeze, verified_import, ring, reversible_transfer;
@@ -44,6 +45,31 @@ int sophia_sm_freeze(sophia_sm_writer *writer, sophia_sm_frozen **out);
 int sophia_sm_try_transfer(sophia_sm_writer *writer);
 const unsigned char *sophia_sm_read(const sophia_sm_frozen *region, size_t *bytes);
 void sophia_sm_frozen_free(sophia_sm_frozen *region);
+
+/* Positioned source reads. Choose the role and per-slot maximum locally.
+ * Check the grant's slot count and total budgets separately. */
+#define SOPHIA_SM_MAX_READ_BYTES (1024u * 1024u)
+enum sophia_sm_source_role {
+    SOPHIA_SM_SHELL_R10 = 1, SOPHIA_SM_SHELL, SOPHIA_SM_APPLICATION
+};
+struct sophia_sm_source_layout {
+    enum sophia_sm_source_role role;
+    size_t slots, capacity, max_slot_bytes;
+};
+typedef struct sophia_sm_source_reader sophia_sm_source_reader;
+/* Returns zero on invalid geometry. Optional extent is set on success. */
+size_t sophia_sm_source_bytes(struct sophia_sm_source_layout layout, size_t *slot_extent);
+int sophia_sm_slot_offset(struct sophia_sm_source_layout layout, size_t slot, uint64_t *offset);
+/* Consumes fd on all paths. Only r10 on Linux accepts an external source. */
+int sophia_sm_import_r10(int fd, struct sophia_sm_source_layout layout,
+                         sophia_sm_source_reader **out);
+/* One read at any in-range offset, including headers, of 1 to 1048576 bytes.
+ * No retry or allocation. Discard the entire attempted image on any failure.
+ * This reader may be shared with a worker. Give each read a private destination.
+ * Keep the reader and charge alive until all reads have finished. */
+int sophia_sm_read_at(const sophia_sm_source_reader *reader, uint64_t offset,
+                      void *dst, size_t bytes);
+void sophia_sm_source_reader_free(sophia_sm_source_reader *reader);
 
 int sophia_sm_ring_new(size_t slots, size_t capacity, uint64_t epoch, sophia_sm_ring **out);
 void sophia_sm_ring_free(sophia_sm_ring *ring);

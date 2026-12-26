@@ -1,5 +1,24 @@
 # C and Rust SDK API parity
 
+## Positioned source reads, 2026-12-26
+
+| Rust | C |
+| --- | --- |
+| `SourceLayout::new`, `source_bytes`, `slot_extent` | `sophia_sm_source_bytes` with a local `sophia_sm_source_layout` |
+| `slot_offset` | `sophia_sm_slot_offset` |
+| `SourceReader::import_r10` | `sophia_sm_import_r10` |
+| `SourceReader::read_at` | `sophia_sm_read_at` |
+| `SourceError::{Invalid, BadSeals, WrongLength}` | `SOPHIA_SM_INVALID`, `SOPHIA_SM_BAD_SEALS`, `SOPHIA_SM_WRONG_LENGTH` |
+| `SourceError::{ShortRead, System, Unsupported}` | `SOPHIA_SM_SHORT_READ`, `SOPHIA_SM_SYSTEM`, `SOPHIA_SM_UNSUPPORTED` |
+
+Both imports consume the descriptor even on failure. Linux accepts the
+revision 10 shell only. A Rust owner can share a reader by reference
+or `Arc`. A C owner may share a const reader and must wait for all
+users before calling `sophia_sm_source_reader_free`. Each read uses a
+private destination. Both SDKs check the shared layout table and have
+independent admission, worker, short-read and interruption tests.
+No client-supplied source is accepted for a version 1 role.
+
 ## Experimental shared memory, 2026-12-25
 
 **This is a gap, not parity.** Both SDKs carry the same experimental storage:
@@ -437,6 +456,21 @@ is used only by callers that ask for it. See
   - The init deadline bounds the whole reader, idle time included.
     Fetch refuses at or past that deadline and never extends it: a later
     fetch deadline is clamped to it.
+
+## Initial file refusals and image reads, 2026-12-26
+
+The inspection and portal openers now return SOPHIA_9P_REMOTE for a
+refused initial walk or open. Callers that inspected errno must switch
+to sophia_ns_inspection_open_with_error or sophia_ns_portal_open_with_error.
+These variants also write the full 32-bit number, including zero. Check
+the return status first. This matches Rust PipelineError::Remote. Local
+timeouts and malformed replies still have their own failure paths.
+
+The adapters keep the wire number apart from the local read result.
+Only wire ENOENT on image-channel itself yields ABSENT. An oversized
+file or missing companion fails discovery. Neither allows byte fallback.
+The standalone producer still takes a local read error. See the
+[coverage record](../coverage.md) for the matching C and Rust wire 11 tests.
 
 ## Automatic portal recipient transport, 2026-12-18
 
@@ -1035,8 +1069,12 @@ requested. After an r9 welcome with sealed images, the adapter reads
 image-channel, image-limits and image-formats through the session's own 9P
 wire, one complete set per pass, hands the set to the producer, connects the
 discovered endpoint beneath the caller's endpoint directory and attaches it.
-Discovery and connect retries use the session's EAGAIN policy (4 ms doubling
-to 256 ms) inside the producer's startup deadline.
+For shell and lock, a wire refusal of walk, open or read on any of the
+three discovery files ends image discovery for this connection. Only
+ENOENT on image-channel means absence. Wire 11 is a discovery failure.
+The role session stays usable. A complete set with mismatched generations
+and a retryable connect still use the same backoff (4 ms doubling to
+256 ms) inside the original startup deadline.
 The image-formats read is capped at the contract's 64 + 40 * 4096 bytes even
 when the caller's storage is larger, so a longer file is a discovery error.
 

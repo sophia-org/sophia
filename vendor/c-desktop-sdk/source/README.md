@@ -68,11 +68,15 @@ must not send the record again on a new attach.
 
 ## Platforms
 
-Linux is the tested platform. FreeBSD comes next, and OpenBSD and NetBSD will
-each need test results of their own. The wire codecs and session logic are
-portable, and the socket and credential code sits in a small adapter. That
-adapter has a FreeBSD path that has never run on FreeBSD, so it is not a
-support claim. 9P2000.L error numbers are wire values and do not depend on the
+Linux runs the full suite. macOS, FreeBSD, NetBSD and OpenBSD use
+`getpeereid` to check the effective user on a local desktop connection.
+On these systems `make check` names the four Linux image and handoff
+fixtures it leaves out. It still checks that invalid image requests fail
+and that a valid request for unsupported sealed storage leaves the caller's
+outputs unchanged.
+
+Building the adapter alone does not qualify a desktop or enable pixel
+transport. 9P2000.L error numbers are wire values independent of the
 host's errno.
 
 ## Documentation

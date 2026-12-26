@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "handoff_internal.h"
-#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <string.h>
@@ -248,7 +247,7 @@ static int complete(struct sophia_handoff *s)
 static int accept_reply(struct sophia_handoff *s, const struct sophia_9p_reply *r)
 {
     if (r->type == 7) {
-        if ((s->stage == READ_OFFER || s->stage == READ_RECEIPT) && r->error == EAGAIN) {
+        if ((s->stage == READ_OFFER || s->stage == READ_RECEIPT) && r->error == SOPHIA_9P_EAGAIN) {
             s->idle = 1;
             s->stage = s->stage == READ_OFFER ? AWAIT_OFFER : AWAIT_RECEIPT;
             return 0;

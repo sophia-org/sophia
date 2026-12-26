@@ -572,7 +572,7 @@ static void absent_and_denied_discovery(void)
     unsigned i, base = fd_count();
     /* ENOENT on image-channel: image admission ends for the epoch. */
     image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
-    t.r.p.image_error[0] = ENOENT;
+    t.r.p.image_error[0] = 2;
     rig_settle(&t.r);
     for (i = 0; i < 32; i++)
         image_step(&t);
@@ -581,7 +581,7 @@ static void absent_and_denied_discovery(void)
     assert(sophia_ss_state(&t.r.s) == SOPHIA_SS_READY);
     image_close(&t);
     image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
-    t.r.p.image_error[0] = ENOENT;
+    t.r.p.image_error[0] = 2;
     rig_settle(&t.r);
     for (i = 0; i < 32; i++)
         image_step(&t);
@@ -590,21 +590,23 @@ static void absent_and_denied_discovery(void)
     image_close(&t);
     /* A missing companion is a discovery error. */
     image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
-    t.r.p.image_error[2] = ENOENT;
+    t.r.p.image_error[2] = 2;
     rig_settle(&t.r);
     for (i = 0; i < 32; i++)
         image_step(&t);
     p = sophia_ss_image_producer(&t.img);
     assert(sophia_ip_cause(p) == SOPHIA_IPX_DISCOVERY && sophia_ip_path(p) == SOPHIA_IPP_ERROR);
+    assert(t.img.read_error == 2);
     image_close(&t);
     /* Denied image-channel: an error, never absent. */
     image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
-    t.r.p.image_error[0] = EACCES;
+    t.r.p.image_error[0] = 13;
     rig_settle(&t.r);
     for (i = 0; i < 32; i++)
         image_step(&t);
     p = sophia_ss_image_producer(&t.img);
     assert(sophia_ip_cause(p) == SOPHIA_IPX_DISCOVERY);
+    assert(t.img.read_error == 13);
     image_close(&t);
     assert(fd_count() == base);
 }
@@ -1124,6 +1126,43 @@ static void status_line(struct image_rig *t, char *b, size_t n)
     t->r.p.image_data[3] = (const uint8_t *)b;
     t->r.p.image_bytes[3] = strlen(b);
 }
+static void discovery_again(unsigned file, unsigned type)
+{
+    struct image_rig t;
+    struct sophia_ip *p;
+    struct sophia_sf_status s;
+    char b[200];
+    unsigned i, base = fd_count();
+    int r = SOPHIA_9P_AGAIN;
+    image_start(&t, SOPHIA_IC_KIND_BIT_SEALED);
+    status_line(&t, b, sizeof(b));
+    t.r.p.again_file = F_IMAGE_CHANNEL + file;
+    t.r.p.again_type = type;
+    rig_settle(&t.r);
+    for (i = 0; i < 128; ++i) {
+        ++t.r.now;
+        image_step(&t);
+    }
+    p = sophia_ss_image_producer(&t.img);
+    assert(!t.r.p.again_type && sophia_ss_state(&t.r.s) == SOPHIA_SS_READY);
+    assert(p && sophia_ip_cause(p) == SOPHIA_IPX_DISCOVERY && t.img.read_error == 11);
+    assert(sophia_ip_path(p) == SOPHIA_IPP_ERROR);
+    /* Status reuses the same reader after the refused request. */
+    assert(!sophia_ss_request_status(&t.r.s));
+    for (i = 0; i < 64 && r == SOPHIA_9P_AGAIN; ++i) {
+        image_step(&t);
+        r = sophia_ss_take_status(&t.r.s, &s);
+    }
+    assert(!r && s.available && sophia_ss_state(&t.r.s) == SOPHIA_SS_READY);
+    for (i = 0; i < 3; ++i) {
+        assert(t.r.p.image_walks[i] == (unsigned)(i <= file));
+        assert(t.r.p.image_reads[i] == (i < file ? 2u : (unsigned)(i == file && type == 116)));
+        assert(t.r.p.image_clunks[i] == (unsigned)(i < file || (i == file && type != 110)));
+    }
+    image_close(&t);
+    assert(fd_count() == base);
+}
+
 static int discovered(const struct image_rig *t)
 {
     return t->r.p.image_walks[0] == 1 && t->r.p.image_walks[1] == 1 && t->r.p.image_walks[2] == 1;
@@ -1186,6 +1225,11 @@ int main(void)
     sealed_offer_end_to_end(SOPHIA_SF_LAUNCHER, 1);
     refusals_without_fallback();
     absent_and_denied_discovery();
+    for (unsigned file = 0; file < 3; ++file) {
+        discovery_again(file, 110); /* walk */
+        discovery_again(file, 12); /* open */
+        discovery_again(file, 116); /* read */
+    }
     status_and_discovery_take_turns();
     channel_closed_and_session_end();
     unattached_session_unchanged();

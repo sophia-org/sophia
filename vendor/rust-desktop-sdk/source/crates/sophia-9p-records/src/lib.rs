@@ -62,16 +62,23 @@ impl Errno {
     pub const EBADF: Self = Self(9);
     pub const EAGAIN: Self = Self(11);
     pub const EACCES: Self = Self(13);
+    pub const EBUSY: Self = Self(16);
     pub const ENOTDIR: Self = Self(20);
     pub const EISDIR: Self = Self(21);
     pub const EINVAL: Self = Self(22);
     pub const EMFILE: Self = Self(24);
     pub const ENOSPC: Self = Self(28);
+    pub const ERANGE: Self = Self(34);
     pub const ENOSYS: Self = Self(38);
+    pub const ENOMSG: Self = Self(42);
     pub const EPROTO: Self = Self(71);
+    pub const EMSGSIZE: Self = Self(90);
+    pub const EPROTONOSUPPORT: Self = Self(93);
     pub const EOPNOTSUPP: Self = Self(95);
+    pub const ETIMEDOUT: Self = Self(110);
     pub const EALREADY: Self = Self(114);
     pub const ESTALE: Self = Self(116);
+    pub const ECANCELED: Self = Self(125);
 }
 
 /// `Tlopen` flags, in the generic Linux values 9P2000.L carries.

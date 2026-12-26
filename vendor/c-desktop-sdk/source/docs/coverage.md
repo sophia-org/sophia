@@ -1,5 +1,28 @@
 # Desktop SDK coverage
 
+## 9P refusals, 2026-12-26
+
+The client test compares all 23 named wire errors with literal numbers and
+checks that unlisted replies retain their full 32 bits. The policy and
+notification peers send 11 for an idle read and 35 for a terminal refusal.
+Opening a policy file can still fail with 11. The Linux handoff fixture
+checks both offer and receipt reads. The Rust clients already compare
+these replies with the wire value in `Errno::EAGAIN`.
+
+The portable wire_refusal_test sends 0, 2, 11, 13, 35, 71 and UINT32_MAX
+at both the walk and open of the inspection snapshot and portal API.
+It checks an empty walk as a local failure. It also checks the shell and
+lock file readers after a successful clunk. An oversized file is locally
+invalid. Only an actual refusal returns a wire number.
+
+The shell and lock image peers each refuse walk, open and read on
+each of the three discovery files with wire 11 (Sophia t453). The
+adapter ends discovery for this connection, releases the fid if there
+is one and leaves the role usable. The shell then reads status. The
+lock requests and receives a frame permit. The lock peer also serves
+a mixed set of generations, then a coherent one on a later pass.
+The broader t333 parity gate remains open.
+
 ## Clipboard v2 trial, 2026-12-18
 
 All of these run in `make check`:
@@ -110,6 +133,11 @@ Shell r10 owned-ring producers (`sophia_owned_ring.h`, `sophia_ip_ring_*`,
 [owned-ring map](parity/api.md#shell-r10-owned-ring-2026-10-21) records custody,
 settlement, the shared corpus and scripted coverage. Production-export runs
 and client migration remain separate gates.
+
+The [version 1 pixel codec](../src/tests/pixel/README.md) checks the
+application and shell records in the experimental archive against the
+same tables as Rust. Live state tests and host qualification remain open.
+The existing r10 and r13 clients keep their negotiated capabilities.
 
 The [launch operation map](parity/launch.md) compares C's caller-driven
 authentication with Rust, including partial I/O, deadlines and relay ownership.
@@ -292,3 +320,13 @@ No native or performance qualification is inferred.
 
 Independent observer provisioning is covered in [launch parity](parity/launch.md#independent-grants-december-16).
 The protected peer runs separately under Sophia.
+
+## Experimental source reads
+
+The [storage library](shared-memory.md) checks the three role layouts and
+supports bounded revision 10 shell reads on Linux. The reader test covers
+admission, descriptor lifetime, sharing with a worker and failed units.
+The codec test compares the layout helper against both corpora. A host
+without this import checks geometry, refusal and descriptor cleanup.
+Session owns the live copy and cancellation tests. This archive remains
+outside the installed client libraries.

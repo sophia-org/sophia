@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 enum Case {
     Absent,
     Narrow,
-    Refused,
+    Refused(u32),
+    RefusedOpen(u32),
+    EmptyWalk,
     MissingWalk,
     DeniedWalk,
     Declined,
@@ -72,13 +74,21 @@ fn check_file(case: Case, portal: bool) {
             assert!(buf.ends_with(name));
             return;
         }
-        if case == Case::Refused {
-            assert!(exchange(110, 7, &13u32.to_le_bytes()).ends_with(name));
+        if let Case::Refused(code) = case {
+            assert!(exchange(110, 7, &code.to_le_bytes()).ends_with(name));
+            return;
+        }
+        if case == Case::EmptyWalk {
+            assert!(exchange(110, 111, &[0, 0]).ends_with(name));
             return;
         }
         let mut walk = [0; 15];
         walk[0] = 1;
         assert!(exchange(110, 111, &walk).ends_with(name));
+        if let Case::RefusedOpen(code) = case {
+            exchange(12, 7, &code.to_le_bytes());
+            return;
+        }
         exchange(12, 13, &[0; 17]);
         if case == Case::DeniedWalk {
             assert!(exchange(110, 7, &13u32.to_le_bytes()).ends_with(b"transport-ring-v1"));
@@ -109,7 +119,10 @@ fn check_file(case: Case, portal: bool) {
     assert!(matches!(role.wait(tag, until()), Ok(Reply::Attach(_))));
     let opened = open(&mut role, root);
     match case {
-        Case::Refused => assert!(matches!(opened, Err(PipelineError::Remote(_)))),
+        Case::Refused(code) | Case::RefusedOpen(code) => {
+            assert!(matches!(opened, Err(PipelineError::Remote(error)) if error.0 == code));
+        }
+        Case::EmptyWalk => assert!(matches!(opened, Err(PipelineError::Protocol(_)))),
         Case::DeniedWalk => assert!(matches!(opened, Err(PipelineError::Limit(_))), "{opened:?}"),
         Case::Silent => assert_eq!(opened, Err(PipelineError::Timeout)),
         _ => {
@@ -144,7 +157,11 @@ fn automatic_openers_keep_the_same_socket_and_fid_on_clean_refusal() {
 
 #[test]
 fn automatic_openers_do_not_retry_denial_or_timeout() {
-    check(Case::Refused);
+    for code in [0, 2, 11, 13, 35, 71, u32::MAX] {
+        check(Case::Refused(code));
+        check(Case::RefusedOpen(code));
+    }
+    check(Case::EmptyWalk);
     check(Case::DeniedWalk);
     check(Case::Silent);
 }

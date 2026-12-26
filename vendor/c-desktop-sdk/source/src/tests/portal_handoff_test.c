@@ -21,6 +21,8 @@ enum {
     F_NONE,
     F_EMPTY,
     F_MISSING,
+    F_OFFER_35,
+    F_RECEIPT_35,
     F_IOUNIT,
     F_BAD_TYPE,
     F_DUP_TYPE,
@@ -247,7 +249,7 @@ static void owner(int listen9, int listen_side, int mode, int fault)
                 check_pairing(fd, side);
             }
             if (fault == F_MISSING) {
-                error(fd, tag, ENOENT);
+                error(fd, tag, 2);
                 break;
             }
             r[0] = 1;
@@ -268,7 +270,8 @@ static void owner(int listen9, int listen_side, int mode, int fault)
             assert(get(b + 11, 8) == 0 && get(b + 19, 4) == 4128);
             reads++;
             if (reads == 1 || reads == 3) {
-                error(fd, tag, EAGAIN);
+                int refuse = reads == 1 ? fault == F_OFFER_35 : fault == F_RECEIPT_35;
+                error(fd, tag, refuse ? 35 : 11);
                 break;
             }
             assert(reads == 2 || (reads == 4 && writes == 1));
@@ -366,7 +369,7 @@ static void owner(int listen9, int listen_side, int mode, int fault)
                 assert(recv(side, packet, sizeof packet, MSG_DONTWAIT) < 0 && errno == EAGAIN);
             }
             if (fault == F_REFUSED) {
-                error(fd, tag, EACCES);
+                error(fd, tag, 13);
                 break;
             }
             put(r, fault == F_SHORT_ACK ? 39 : 40, 4);
@@ -596,6 +599,8 @@ static int expected(int mode, int fault)
         return 0;
     case F_CANCEL:
         return 2;
+    case F_OFFER_35:
+    case F_RECEIPT_35:
     case F_MISSING:
     case F_REFUSED:
         return SOPHIA_HANDOFF_REMOTE;
@@ -635,6 +640,8 @@ static int applies(int mode, int fault)
     case F_URI_OFFER:
     case F_URI_TAIL:
         return !file_mode(mode);
+    case F_OFFER_35:
+    case F_RECEIPT_35:
     case F_URI_AUTHORITY:
         return mode == HTTP;
     default:
@@ -759,9 +766,11 @@ static void session(int mode, int fault)
                 h.remote_error);
     assert(rc == want);
     if (fault == F_MISSING)
-        assert(h.remote_error == ENOENT);
+        assert(h.remote_error == 2);
     if (fault == F_REFUSED)
-        assert(h.remote_error == EACCES);
+        assert(h.remote_error == 13);
+    if (fault == F_OFFER_35 || fault == F_RECEIPT_35)
+        assert(h.remote_error == 35);
     if (rc < 0) {
         /* Terminal: nothing exposed, every descriptor released. */
         const struct sophia_handoff_result *res;

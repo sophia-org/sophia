@@ -42,7 +42,7 @@ static int quiescent(const struct sophia_9p_client *c, uint32_t root)
 
 /* Wait for the one reply this stream can have outstanding. */
 static int answer(struct sophia_9p_client *c, struct sophia_9p_handle h, uint8_t type,
-                  uint64_t end)
+                  uint64_t end, uint32_t *remote_error)
 {
     for (;;) {
         struct sophia_9p_reply r;
@@ -52,12 +52,14 @@ static int answer(struct sophia_9p_client *c, struct sophia_9p_handle h, uint8_t
         if (rc < 0) return rc;
         rc = sophia_9p_peek(c, &r);
         if (rc == SOPHIA_9P_OK) {
-            int ok = r.handle.serial == h.serial && r.type == type &&
-                     (type != 111 || r.count == 1);
-            int error = r.type == 7 && r.error ? (int)r.error : EPROTO;
+            int matches = r.handle.serial == h.serial && r.handle.slot == h.slot;
             if (sophia_9p_consume(c, r.handle)) return SOPHIA_9P_INVALID;
-            if (ok) return 0;
-            errno = error;
+            if (matches && r.type == 7) {
+                *remote_error = r.error;
+                return SOPHIA_9P_REMOTE;
+            }
+            if (matches && r.type == type && (type != 111 || r.count == 1)) return 0;
+            errno = EPROTO;
             return SOPHIA_9P_INVALID;
         }
         if (rc != SOPHIA_9P_AGAIN) return rc;
@@ -114,13 +116,16 @@ static int negotiate(struct sophia_9p_local *s, uint64_t end)
 #endif
 
 static int open_initial_file(int directory_fd, struct sophia_9p_client *c, uint32_t root,
-                             struct sophia_9p_local *local, uint32_t *opened, const char *name)
+                             struct sophia_9p_local *local, uint32_t *opened,
+                             uint32_t *remote_error, const char *name)
 {
     struct sophia_9p_handle h;
     uint64_t start, end;
     uint32_t fid = SOPHIA_9P_NOFID;
     int rc, side = -1;
+    if (remote_error) *remote_error = 0;
     if (opened) *opened = SOPHIA_9P_NOFID;
+    if (!remote_error || opened == remote_error) return SOPHIA_9P_ARGUMENT;
     if (directory_fd < 0 || !c || !local || !opened || root == SOPHIA_9P_NOFID ||
         local->wire || local->phase || local->deadline || !quiescent(c, root))
         return SOPHIA_9P_ARGUMENT;
@@ -136,11 +141,11 @@ static int open_initial_file(int directory_fd, struct sophia_9p_client *c, uint3
     /* File round trips on the socket come first: by the time the host
      * answers them it has accepted the side channel, before discovery. */
     rc = sophia_9p_walk(c, root, &name, 1, &h, &fid);
-    if (!rc) rc = answer(c, h, 111, end);
+    if (!rc) rc = answer(c, h, 111, end, remote_error);
     if (!rc) rc = sophia_9p_lopen(c, fid, 0, &h);
-    if (!rc) rc = answer(c, h, 13, end);
+    if (!rc) rc = answer(c, h, 13, end, remote_error);
     if (rc) {
-        int saved = errno;
+        int saved = rc == SOPHIA_9P_REMOTE ? 0 : errno;
         if (side >= 0) close(side);
         errno = saved;
         return rc;
@@ -165,11 +170,27 @@ static int open_initial_file(int directory_fd, struct sophia_9p_client *c, uint3
 int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *c, uint32_t root,
                               struct sophia_9p_local *local, uint32_t *snapshot)
 {
-    return open_initial_file(directory_fd, c, root, local, snapshot, "snapshot");
+    uint32_t ignored;
+    return sophia_ns_inspection_open_with_error(directory_fd, c, root, local, snapshot, &ignored);
 }
 
 int sophia_ns_portal_open(int directory_fd, struct sophia_9p_client *c, uint32_t root,
                           struct sophia_9p_local *local, uint32_t *api)
 {
-    return open_initial_file(directory_fd, c, root, local, api, "api");
+    uint32_t ignored;
+    return sophia_ns_portal_open_with_error(directory_fd, c, root, local, api, &ignored);
+}
+
+int sophia_ns_inspection_open_with_error(int directory_fd, struct sophia_9p_client *c,
+                                         uint32_t root, struct sophia_9p_local *local,
+                                         uint32_t *snapshot, uint32_t *remote_error)
+{
+    return open_initial_file(directory_fd, c, root, local, snapshot, remote_error, "snapshot");
+}
+
+int sophia_ns_portal_open_with_error(int directory_fd, struct sophia_9p_client *c,
+                                     uint32_t root, struct sophia_9p_local *local,
+                                     uint32_t *api, uint32_t *remote_error)
+{
+    return open_initial_file(directory_fd, c, root, local, api, remote_error, "api");
 }

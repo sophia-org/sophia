@@ -11,7 +11,7 @@ pub(crate) enum CursorError {
     TrailingBytes(usize),
 }
 
-pub(crate) struct Cursor<'a> {
+pub struct Cursor<'a> {
     bytes: &'a [u8],
     offset: usize,
 }

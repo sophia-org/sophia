@@ -159,7 +159,7 @@ int sf_session_file_reply(struct sophia_sf_client *c, const struct sophia_9p_rep
     }
     if (r->type == 7) {
         uint32_t error = r->error;
-        int status = error == 11 ? SOPHIA_9P_AGAIN : SOPHIA_9P_INVALID;
+        int status = error == SOPHIA_9P_EAGAIN ? SOPHIA_9P_AGAIN : SOPHIA_9P_REMOTE;
         if (c->file_stage == 1) {
             /* No fid was created; nothing to clunk. */
             c->file_walk_refused = 1;

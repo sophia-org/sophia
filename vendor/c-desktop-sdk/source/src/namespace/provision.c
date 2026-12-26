@@ -54,7 +54,7 @@ static int reply(struct wire *w, unsigned type, unsigned char *data,
   errno = EPROTO;
   if (rc || r.handle.serial != w->tag.serial || r.handle.slot != w->tag.slot)
     return -1;
-  if (r.type == 7 && r.error == EAGAIN)
+  if (r.type == 7 && r.error == SOPHIA_9P_EAGAIN)
     rc = -2;
   else if (r.type != type)
     return -1;

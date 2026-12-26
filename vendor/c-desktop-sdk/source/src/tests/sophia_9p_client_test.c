@@ -231,6 +231,56 @@ static void walk_shape_and_failures(void)
         finish(&f);
     }
 }
+/* Feed the peer's literal numbers independently of the SDK and libc. */
+static void wire_errors(void)
+{
+    static const struct {
+        uint32_t number;
+        enum sophia_9p_errno name;
+    } known[] = {
+        {1, SOPHIA_9P_EPERM},
+        {2, SOPHIA_9P_ENOENT},
+        {5, SOPHIA_9P_EIO},
+        {9, SOPHIA_9P_EBADF},
+        {11, SOPHIA_9P_EAGAIN},
+        {13, SOPHIA_9P_EACCES},
+        {16, SOPHIA_9P_EBUSY},
+        {20, SOPHIA_9P_ENOTDIR},
+        {21, SOPHIA_9P_EISDIR},
+        {22, SOPHIA_9P_EINVAL},
+        {24, SOPHIA_9P_EMFILE},
+        {28, SOPHIA_9P_ENOSPC},
+        {34, SOPHIA_9P_ERANGE},
+        {38, SOPHIA_9P_ENOSYS},
+        {42, SOPHIA_9P_ENOMSG},
+        {71, SOPHIA_9P_EPROTO},
+        {90, SOPHIA_9P_EMSGSIZE},
+        {93, SOPHIA_9P_EPROTONOSUPPORT},
+        {95, SOPHIA_9P_EOPNOTSUPP},
+        {110, SOPHIA_9P_ETIMEDOUT},
+        {114, SOPHIA_9P_EALREADY},
+        {116, SOPHIA_9P_ESTALE},
+        {125, SOPHIA_9P_ECANCELED}
+    };
+    static const uint32_t other[] = {0, 35, 4096, UINT32_MAX};
+    const size_t count = sizeof known / sizeof known[0];
+    struct fixture f;
+    size_t i;
+    init(&f, 1, 1);
+    for (i = 0; i < count + sizeof other / sizeof other[0]; i++) {
+        struct sophia_9p_handle h;
+        uint32_t number = i < count ? known[i].number : other[i - count];
+        uint8_t body[4];
+        if (i < count)
+            assert(known[i].name == number);
+        put(body, number, 4);
+        assert(!sophia_9p_read(&f.c, 0, 0, 1, &h));
+        answer(&f, 7, request(&f, 116), body, sizeof body);
+        assert(take(&f, 7).error == number);
+    }
+    finish(&f);
+}
+
 static void preflight_and_errors(void)
 {
     struct fixture f;
@@ -626,6 +676,7 @@ int main(void)
     fflush(stdout);
     flush_fids_and_capacity();
     walk_shape_and_failures();
+    wire_errors();
     preflight_and_errors();
     outstanding_read_fragmented_reply_and_eof();
     reply_shape_poisoning();

@@ -1,4 +1,5 @@
-use crate::image_read::ImageRead;
+use crate::image_read::{Error as ReadError, ImageRead};
+use sophia_9p_records::Errno;
 use sophia_image_producer::{
     ChannelState, CloseCause, DiscoveryRead, ImagePath, ImageProducer, ImageProducerConfig,
     ImageRole, ProducerError, ProducerMetadata, ProducerRoleBounds, ReadyEvents,
@@ -216,18 +217,22 @@ impl LockImageAdapter {
         }
         let read = self.read.take().unwrap();
         let clunk_failed = read.clunk_failed();
-        let result = read.into_result().map_err(|_| ImageError::Protocol)?;
-        match result {
-            Ok(bytes) => self.objects[self.index] = bytes,
-            Err(errno) => {
-                let read = if errno == 2 && self.index == 0 && !clunk_failed {
-                    DiscoveryRead::Absent
-                } else {
-                    DiscoveryRead::Failed
-                };
-                let _ = self.producer.discover(read, self.pass, now);
-                return Ok(());
+        let failure = match read.into_result() {
+            Ok(Ok(bytes)) => {
+                self.objects[self.index] = bytes;
+                None
             }
+            Ok(Err(number))
+                if Errno(number) == Errno::ENOENT && self.index == 0 && !clunk_failed =>
+            {
+                Some(DiscoveryRead::Absent)
+            }
+            Ok(Err(_)) | Err(ReadError::Invalid) => Some(DiscoveryRead::Failed),
+            Err(ReadError::Busy) => return Err(ImageError::Protocol),
+        };
+        if let Some(outcome) = failure {
+            let _ = self.producer.discover(outcome, self.pass, now);
+            return Ok(());
         }
         self.index += 1;
         if self.index < 3 {

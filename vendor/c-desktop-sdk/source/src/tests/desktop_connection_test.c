@@ -75,7 +75,13 @@ int main(void)
     assert(!unsetenv("SOPHIA_OUTPUT_9P_SOCKET"));
     assert(mkdtemp(directory));
     assert(snprintf(address.sun_path, sizeof(address.sun_path), "%s/socket", directory) > 0);
+#ifdef __APPLE__
+    address.sun_len = sizeof(address);
+    listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(listener >= 0 && !fcntl(listener, F_SETFD, FD_CLOEXEC));
+#else
     listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+#endif
     assert(listener >= 0);
     assert(!bind(listener, (struct sockaddr *)&address, sizeof(address)));
     assert(!listen(listener, 4));
@@ -93,6 +99,14 @@ int main(void)
     assert(sophia_desktop_connection_take(&connection) == -1);
     assert(fcntl(fd, F_GETFL) & O_NONBLOCK);
     assert(fcntl(fd, F_GETFD) & FD_CLOEXEC);
+#ifdef __APPLE__
+    {
+        int enabled = 0;
+        socklen_t len = sizeof(enabled);
+        assert(!getsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, &len));
+        assert(enabled);
+    }
+#endif
     peer = accept(listener, NULL, NULL);
     assert(peer >= 0);
     close(peer);

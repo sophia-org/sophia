@@ -1,6 +1,6 @@
 //! Linux file seals. Keep mappings private to this adapter.
 #![allow(unsafe_code)]
-use crate::{Error, Result};
+use crate::{Error, Result, SourceError};
 use std::fs::File;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
@@ -22,23 +22,66 @@ fn seal(fd: &OwnedFd, flags: i32) -> Result<()> {
     Ok(())
 }
 
-fn validate(fd: OwnedFd, len: usize, required: i32) -> Result<File> {
-    // SAFETY: the descriptor stays live. Require a close-on-exec handoff.
+// Classify the new receiver's setup errors without changing the legacy
+// frozen and four-seal readers' public error contract.
+fn check_seals(fd: &OwnedFd, required: i32) -> std::result::Result<(), SourceError> {
+    // SAFETY: each fcntl borrows the live descriptor and takes no third argument.
     let fd_flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
-    if fd_flags < 0 || fd_flags & libc::FD_CLOEXEC == 0 {
-        return Err(Error::Invalid);
+    if fd_flags < 0 {
+        return Err(SourceError::System(std::io::Error::last_os_error()));
     }
-    // SAFETY: check seals before querying the size.
+    if fd_flags & libc::FD_CLOEXEC == 0 {
+        return Err(SourceError::Invalid);
+    }
+    // SAFETY: the descriptor is owned and remains live throughout the call.
     let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GET_SEALS) };
-    if flags < 0 || flags & required != required {
-        return Err(Error::Invalid);
+    if flags < 0 {
+        let e = std::io::Error::last_os_error();
+        return Err(if e.raw_os_error() == Some(libc::EINVAL) {
+            SourceError::BadSeals
+        } else {
+            SourceError::System(e)
+        });
     }
+    if flags & required != required {
+        return Err(SourceError::BadSeals);
+    }
+    Ok(())
+}
+
+fn checked_file(fd: OwnedFd, len: usize) -> std::result::Result<File, SourceError> {
     let file = File::from(fd);
-    let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.len() != len as u64 {
-        return Err(Error::Invalid);
+    let metadata = file.metadata().map_err(SourceError::System)?;
+    if !metadata.is_file() {
+        return Err(SourceError::Invalid);
+    }
+    if metadata.len() != len as u64 {
+        return Err(SourceError::WrongLength);
     }
     Ok(file)
+}
+
+fn validate(fd: OwnedFd, len: usize, required: i32) -> Result<File> {
+    check_seals(&fd, required).map_err(|_| Error::Invalid)?;
+    checked_file(fd, len).map_err(|e| match e {
+        SourceError::System(e) => Error::System(e),
+        _ => Error::Invalid,
+    })
+}
+
+pub(super) fn import_r10(fd: OwnedFd, len: usize) -> std::result::Result<File, SourceError> {
+    // SAFETY: F_GETFL only queries the open file description.
+    let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) };
+    if flags < 0 {
+        return Err(SourceError::System(std::io::Error::last_os_error()));
+    }
+    if flags & libc::O_PATH != 0
+        || !matches!(flags & libc::O_ACCMODE, libc::O_RDONLY | libc::O_RDWR)
+    {
+        return Err(SourceError::Invalid);
+    }
+    check_seals(&fd, SIZE)?;
+    checked_file(fd, len)
 }
 
 struct Map {

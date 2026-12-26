@@ -61,7 +61,7 @@ static void an_older_server_reports_unavailable_and_stays_ready(void)
     struct rig r;
     struct sophia_sf_status s;
     rig_ready(&r, &rig_config);
-    r.p.image_error[STATUS] = ENOENT;
+    r.p.image_error[STATUS] = 2;
     memset(&s, 0xff, sizeof(s));
     assert(!sophia_ss_request_status(&r.s));
     assert(!take(&r, &s) && !s.available && !s.journal_records);

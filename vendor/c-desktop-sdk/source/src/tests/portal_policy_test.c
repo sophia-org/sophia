@@ -109,6 +109,7 @@ enum {
     F_NONE,
     F_MISSING,
     F_BUSY,
+    F_READ_35,
     F_IOUNIT,
     F_SHORT_ACK,
     F_ESTALE,
@@ -180,7 +181,7 @@ static void owner(int fd, unsigned fault)
         case 110:
             assert(get(b + 15, 2) == 1 && get(b + 17, 2) == 9 && !memcmp(b + 19, "policy-v1", 9));
             if (fault == F_MISSING) {
-                error(fd, tag, ENOENT);
+                error(fd, tag, 2);
                 break;
             }
             r[0] = 1;
@@ -189,7 +190,7 @@ static void owner(int fd, unsigned fault)
         case 12:
             assert(get(b + 11, 4) == 2);
             if (fault == F_BUSY) {
-                error(fd, tag, EAGAIN);
+                error(fd, tag, 11);
                 break;
             }
             put(r + 13, fault == F_IOUNIT ? 63 : 64, 4);
@@ -199,7 +200,7 @@ static void owner(int fd, unsigned fault)
             /* One read at a time, never while a question awaits its answer. */
             assert(get(b + 11, 8) == 0 && get(b + 19, 4) == 64 && reads == writes + (reads > 0));
             if (!reads++) {
-                error(fd, tag, EAGAIN);
+                error(fd, tag, fault == F_READ_35 ? 35 : 11);
                 break;
             }
             assert(reads - 2 < 3);
@@ -233,7 +234,7 @@ static void owner(int fd, unsigned fault)
             if (fault == F_ACK_LATE)
                 break;
             if (fault == F_ESTALE) {
-                error(fd, tag, ESTALE);
+                error(fd, tag, 116);
                 break;
             }
             put(r, fault == F_SHORT_ACK ? 23 : 24, 4);
@@ -328,8 +329,7 @@ static void session(unsigned fault)
     assert(sophia_policy_dispatch(&p, 65536, 899) == SOPHIA_9P_ARGUMENT && !p.error);
     r = settle(&p, 900);
     if (fault == F_MISSING || fault == F_BUSY) {
-        assert(r == SOPHIA_POLICY_REMOTE &&
-               p.remote_error == (fault == F_MISSING ? ENOENT : EAGAIN));
+        assert(r == SOPHIA_POLICY_REMOTE && p.remote_error == (fault == F_MISSING ? 2u : 11u));
         goto done;
     }
     if (fault == F_IOUNIT) {
@@ -338,6 +338,13 @@ static void session(unsigned fault)
     }
     assert(!r && sophia_policy_ready(&p) && !sophia_policy_idle(&p));
     assert(sophia_policy_answer(&p, SOPHIA_POLICY_DENY, 9, 3, 1000) == SOPHIA_9P_ARGUMENT);
+    /* Wire 35 stays a refusal even where the local EAGAIN is 35. */
+    if (fault == F_READ_35) {
+        assert(!sophia_policy_poll(&p, 1000));
+        assert(settle(&p, 1000) == SOPHIA_POLICY_REMOTE && p.remote_error == 35);
+        assert(!sophia_policy_idle(&p));
+        goto done;
+    }
     /* Idle: EAGAIN is not an error, and nothing is read until the next poll. */
     assert(!sophia_policy_poll(&p, 1000) && !settle(&p, 1000) && sophia_policy_idle(&p));
     assert(!sophia_policy_dispatch(&p, 65536, 1000) && sophia_policy_idle(&p));
@@ -388,7 +395,7 @@ static void session(unsigned fault)
     r = settle(&p, 1100);
     if (fault == F_SHORT_ACK || fault == F_ESTALE) {
         assert(r == (fault == F_ESTALE ? SOPHIA_POLICY_REMOTE : SOPHIA_9P_INVALID));
-        assert(fault != F_ESTALE || p.remote_error == ESTALE);
+        assert(fault != F_ESTALE || p.remote_error == 116);
         assert(sophia_policy_poll(&p, 1200) == SOPHIA_9P_ARGUMENT);
         goto done;
     }

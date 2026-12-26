@@ -196,6 +196,40 @@ fn failure_keeps_session(case: peer::Case, cause: sophia_image_producer::CloseCa
     assert_eq!(session.selected_revision(), Some(2));
     assert_eq!(session.image().unwrap().cause(), cause);
     assert_eq!(session.image().unwrap().producer().cause(), cause);
+    if matches!(case, peer::Case::Again(..)) {
+        use sophia_lock_client::{
+            Candidate, SessionError,
+            submission::{Custody, Error},
+        };
+        let demand = Candidate::FrameDemand(LockFrameDemand {
+            transaction: 90,
+            lock_epoch: 1,
+            allocation_id: 41,
+            allocation_generation: 4,
+            demand_id: 1,
+        });
+        // Negotiation may still own the transaction fid. Only local Busy
+        // permits another attempt to admit this fresh demand.
+        let id = loop {
+            match session.submit(&demand) {
+                Ok(id) => break id,
+                Err(SessionError::Submission(Error::Busy)) => (),
+                Err(err) => panic!("{err:?}"),
+            }
+            assert!(start.elapsed() < Duration::from_secs(3));
+            session
+                .dispatch(start.elapsed().as_millis() as u64, 65536)
+                .unwrap();
+            thread::yield_now();
+        };
+        while session.latest_submission() != Some((id, Custody::Submitted)) {
+            assert!(start.elapsed() < Duration::from_secs(3));
+            session
+                .dispatch(start.elapsed().as_millis() as u64, 65536)
+                .unwrap();
+            thread::yield_now();
+        }
+    }
     // The image channel may fail, but further 9P drives remain valid.
     for _ in 0..4 {
         session
@@ -216,11 +250,25 @@ fn discovery_failures_do_not_kill_the_role_session() {
         peer::Case::Oversized,
         peer::Case::ClunkError(5),
         peer::Case::ClunkError(2),
-        peer::Case::ReadError(13),
-        peer::Case::ReadError(116),
-        peer::Case::ReadError(11),
+        peer::Case::WalkError(0),
+        peer::Case::WalkError(13),
+        peer::Case::WalkError(71),
+        peer::Case::WalkError(u32::MAX),
+        peer::Case::WalkError(116),
+        peer::Case::WalkError(11),
     ] {
         failure_keeps_session(case, CloseCause::Discovery);
+    }
+}
+#[test]
+fn eagain_ends_only_image_discovery() {
+    for file in ["image-channel", "image-limits", "image-formats"] {
+        for operation in [110, 12, 116] {
+            failure_keeps_session(
+                peer::Case::Again(file, operation),
+                sophia_image_producer::CloseCause::Discovery,
+            );
+        }
     }
 }
 #[test]

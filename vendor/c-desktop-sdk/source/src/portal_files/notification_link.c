@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "notification_internal.h"
-#include <errno.h>
 #include <string.h>
 #include <sys/socket.h>
 
@@ -193,7 +192,9 @@ int p9n_step(struct sophia_notify_link *l, size_t budget, uint64_t now, const ch
         return p9n_fail(l, SOPHIA_9P_INVALID);
     l->active = 0;
     if (reply->type == 7) {
-        r = l->stage == P9N_READ && reply->error == EAGAIN ? 0 : SOPHIA_NOTIFY_REMOTE;
+        r = l->stage == P9N_READ && reply->error == SOPHIA_9P_EAGAIN
+                ? 0
+                : SOPHIA_NOTIFY_REMOTE;
         if (r)
             l->remote_error = reply->error;
         else

@@ -136,8 +136,9 @@ int sophia_ip_init(struct sophia_ip *, const struct sophia_ip_config *, uint64_t
 
 /* One discovery set per caller pass: the image-channel text and the limits
  * and formats records, read by the role client in one pass. read_errno is 0
- * or the read failure; only ENOENT means absent. A repeated pass number is
- * AGAIN without reading. Mixed generations are AGAIN (read a fresh set on a
+ * or a local read error. Only local ENOENT means absent. Never pass a wire
+ * number here. A repeated pass number is AGAIN without reading. Mixed
+ * generations are AGAIN (read a fresh set on a
  * later pass, within the startup deadline). Malformed, incoherent or denied
  * sets close the channel with DISCOVERY, as does a set naming a source kind
  * outside granted_kinds. A set without the sealed kind is clean

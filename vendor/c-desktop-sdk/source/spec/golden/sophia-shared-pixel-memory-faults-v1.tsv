@@ -1,0 +1,285 @@
+# The single faults that the shared pixel memory tables, version 1, were tried on.
+# Each is one change to the Rust codec, built and run against every table.
+# full is the merged input of both owners, before reduction, with their
+# residual rows; reduced is the tables in this directory. "caught every fault"
+# means every fault on this list and no more.
+# The inputs mark a refused admission with 0, which hides an accepted image of
+# width or height 0. The reduced tables say reject.
+# The records of pixel-channel-v1 came later. Both codecs read their rows, but no
+# fault of theirs was run.
+# fault	full	reduced
+RingRequest request may be 0	caught	caught
+ShellOffer offer may be 0	caught	caught
+ShellOffer resource may be 0	caught	caught
+ShellOffer resource_generation may be 0	caught	caught
+ShellOffer allocation may be 0	caught	caught
+ShellOffer allocation_generation may be 0	caught	caught
+ShellOffer output may be 0	caught	caught
+ShellOffer output_generation may be 0	caught	caught
+ShellOffer topology_generation may be 0	caught	caught
+ShellOffer width may be 0	caught	caught
+RingGranted sequence may be 0	caught	caught
+RingGranted request may be 0	caught	caught
+RingReady sequence may be 0	caught	caught
+RingRefused sequence may be 0	caught	caught
+SlotReleased sequence may be 0	caught	caught
+SlotReleased offer may be 0	caught	caught
+SlotReleased resource may be 0	caught	caught
+SlotReleased resource_generation may be 0	caught	caught
+FrameOffer frame may be 0	caught	caught
+FrameOffer configure may be 0	caught	caught
+FrameOffer width may be 0	caught	caught
+Outcome serial may be 0	caught	caught
+Presented serial may be 0	caught	caught
+CreateRefused serial may be 0	caught	caught
+Released serial may be 0	caught	caught
+ShellOffer height may be 0	caught	caught
+RingReady request may be 0	caught	caught
+RingRefused request may be 0	caught	caught
+Outcome frame may be 0	caught	caught
+Presented frame may be 0	caught	caught
+CreateRefused request may be 0	caught	caught
+FrameOffer height may be 0	caught	caught
+RingClosed sequence may be 0	caught	caught
+ShellOffer: swap offer/slot_generation	caught	caught
+ShellOffer: swap resource/resource_generation	caught	caught
+ShellOffer: swap resource_generation/allocation	caught	caught
+ShellOffer: swap allocation/allocation_generation	caught	caught
+ShellOffer: swap allocation_generation/output	caught	caught
+ShellOffer: swap output/output_generation	caught	caught
+ShellOffer: swap output_generation/topology_generation	caught	caught
+ShellOffer: swap width/height	caught	caught
+RingRequest: swap request/target	caught	caught
+RingReady: swap sequence/request	caught	caught
+SlotReleased: swap sequence/offer	caught	caught
+SlotReleased: swap resource/resource_generation	caught	caught
+FrameOffer: swap frame/configure	caught	caught
+FrameOffer: swap width/height	caught	caught
+CreateRefused: swap serial/request	caught	caught
+FrameOffer: swap x/y	caught	caught
+RingRefused: swap sequence/request	caught	caught
+RingGranted: swap sequence/request	caught	caught
+Outcome: swap serial/frame	caught	caught
+Presented: swap serial/frame	caught	caught
+Epochs: swap grant/channel	caught	caught
+Epochs: swap connection/grant	caught	caught
+RingRef: swap id/generation	caught	caught
+RingRequest: shell may name returned ring	caught	caught
+RingGranted: shell may be reused	caught	caught
+RingReturn: shell allowed	caught	caught
+RingClosed: shell reason 1	caught	caught
+ShellOffer: application allowed	caught	caught
+SlotReleased: application allowed	caught	caught
+SAW1: shell allowed	caught	caught
+target rule: application zero target	caught	caught
+target rule: shell nonzero target	caught	caught
+application ring id may be wide	caught	caught
+application capacity ceiling +4	caught	caught
+application capacity ceiling -4	caught	caught
+shell capacity ceiling +4	caught	caught
+shell capacity ceiling -4	caught	caught
+capacity multiple of 2	caught	caught
+capacity any multiple	caught	caught
+slots 1 allowed	caught	caught
+slots 5 allowed	caught	caught
+slots 4 refused	caught	caught
+slot 4 allowed	caught	caught
+slot 3 refused	caught	caught
+odd generation allowed	caught	caught
+zero generation allowed	caught	caught
+narrow() truncates slots/slot/width/height/reason	caught	caught
+flag 2 allowed	caught	caught
+format codes from low byte	caught	caught
+RingGranted format from low half	caught	caught
+RingRefused reason from low half	caught	caught
+RingClosed reason from low half	caught	caught
+changed without reason	caught	caught
+RingRefusedReason: 6 accepted too	caught	caught
+RingClosedReason: 6 accepted too	caught	caught
+OutcomeCause: 6 accepted too	caught	caught
+NeverShownCause: 4 accepted too	caught	caught
+CreateRefusedCause: 6 accepted too	caught	caught
+PixelFormat: 3 accepted too	caught	caught
+RingGranted: reserved	caught	caught
+RingReady: reserved	caught	caught
+RingRefused: reserved	caught	caught
+RingClosed: reserved	caught	caught
+FrameOffer: reserved	caught	caught
+Outcome: reserved	caught	caught
+Released: reserved	caught	caught
+Presented: reserved	caught	caught
+CreateRefused: reserved	caught	caught
+unused words checked in first byte only	caught	caught
+unused words checked in low half only	caught	caught
+SAW1 flags	caught	caught
+total_bytes unchecked	caught	caught
+PX magic unchecked	caught	caught
+SAW1 magic unchecked	caught	caught
+PX kind narrowed to u32	caught	caught
+PX kind narrowed to u8	caught	caught
+SAW1 kind narrowed to u8	caught	caught
+admission: width 0	missed	caught
+admission: height 0	missed	caught
+admission: product saturates/wraps	caught	caught
+admission: product wraps u32	caught	caught
+admission: capacity ignored	caught	caught
+admission: capacity strict <	caught	caught
+admission: damage x	caught	caught
+admission: damage y	caught	caught
+admission: damage x wraps	caught	caught
+admission: damage y wraps	caught	caught
+admission: first ignores height	caught	caught
+admission: first ignores width	caught	caught
+admission: first ignored	caught	caught
+admission: empty damage refused	caught	caught
+admission: generation >=	caught	caught
+admission: shape of generation unchecked	caught	caught
+layout extent without header	caught	caught
+RingRequest request: nonzero seen through the low 32 bits only	caught	caught
+RingRequest request: nonzero seen through the high 32 bits only	caught	caught
+ShellOffer offer: nonzero seen through the low 32 bits only	caught	caught
+ShellOffer offer: nonzero seen through the high 32 bits only	caught	caught
+ShellOffer resource: nonzero seen through the low 32 bits only	caught	caught
+ShellOffer resource: nonzero seen through the high 32 bits only	caught	caught
+ShellOffer resource_generation: nonzero seen through the low 32 bits only	caught	caught
+ShellOffer resource_generation: nonzero seen through the high 32 bits only	caught	caught
+ShellOffer allocation: nonzero seen through the low 32 bits only	caught	caught
+ShellOffer allocation: nonzero seen through the high 32 bits only	caught	caught
+ShellOffer allocation_generation: nonzero seen through the low 32 bits only	caught	caught
+ShellOffer allocation_generation: nonzero seen through the high 32 bits only	caught	caught
+ShellOffer output: nonzero seen through the low 32 bits only	caught	caught
+ShellOffer output: nonzero seen through the high 32 bits only	caught	caught
+ShellOffer output_generation: nonzero seen through the low 32 bits only	caught	caught
+ShellOffer output_generation: nonzero seen through the high 32 bits only	caught	caught
+ShellOffer topology_generation: nonzero seen through the low 32 bits only	caught	caught
+ShellOffer topology_generation: nonzero seen through the high 32 bits only	caught	caught
+RingGranted sequence: nonzero seen through the low 32 bits only	caught	caught
+RingGranted sequence: nonzero seen through the high 32 bits only	caught	caught
+RingGranted request: nonzero seen through the low 32 bits only	caught	caught
+RingGranted request: nonzero seen through the high 32 bits only	caught	caught
+RingReady sequence: nonzero seen through the low 32 bits only	caught	caught
+RingReady sequence: nonzero seen through the high 32 bits only	caught	caught
+RingReady request: nonzero seen through the low 32 bits only	caught	caught
+RingReady request: nonzero seen through the high 32 bits only	caught	caught
+RingRefused sequence: nonzero seen through the low 32 bits only	caught	caught
+RingRefused sequence: nonzero seen through the high 32 bits only	caught	caught
+RingRefused request: nonzero seen through the low 32 bits only	caught	caught
+RingRefused request: nonzero seen through the high 32 bits only	caught	caught
+SlotReleased sequence: nonzero seen through the low 32 bits only	caught	caught
+SlotReleased sequence: nonzero seen through the high 32 bits only	caught	caught
+SlotReleased offer: nonzero seen through the low 32 bits only	caught	caught
+SlotReleased offer: nonzero seen through the high 32 bits only	caught	caught
+SlotReleased resource: nonzero seen through the low 32 bits only	caught	caught
+SlotReleased resource: nonzero seen through the high 32 bits only	caught	caught
+SlotReleased resource_generation: nonzero seen through the low 32 bits only	caught	caught
+SlotReleased resource_generation: nonzero seen through the high 32 bits only	caught	caught
+RingClosed sequence: nonzero seen through the low 32 bits only	caught	caught
+RingClosed sequence: nonzero seen through the high 32 bits only	caught	caught
+FrameOffer frame: nonzero seen through the low 32 bits only	caught	caught
+FrameOffer frame: nonzero seen through the high 32 bits only	caught	caught
+FrameOffer configure: nonzero seen through the low 32 bits only	caught	caught
+FrameOffer configure: nonzero seen through the high 32 bits only	caught	caught
+Outcome serial: nonzero seen through the low 32 bits only	caught	caught
+Outcome serial: nonzero seen through the high 32 bits only	caught	caught
+Outcome frame: nonzero seen through the low 32 bits only	caught	caught
+Outcome frame: nonzero seen through the high 32 bits only	caught	caught
+Released serial: nonzero seen through the low 32 bits only	caught	caught
+Released serial: nonzero seen through the high 32 bits only	caught	caught
+Presented serial: nonzero seen through the low 32 bits only	caught	caught
+Presented serial: nonzero seen through the high 32 bits only	caught	caught
+Presented frame: nonzero seen through the low 32 bits only	caught	caught
+Presented frame: nonzero seen through the high 32 bits only	caught	caught
+CreateRefused serial: nonzero seen through the low 32 bits only	caught	caught
+CreateRefused serial: nonzero seen through the high 32 bits only	caught	caught
+CreateRefused request: nonzero seen through the low 32 bits only	caught	caught
+CreateRefused request: nonzero seen through the high 32 bits only	caught	caught
+FrameOffer width: nonzero seen through the low 16 bits only	missed	caught
+FrameOffer width: nonzero seen through the high 16 bits only	caught	caught
+FrameOffer height: nonzero seen through the low 16 bits only	missed	caught
+FrameOffer height: nonzero seen through the high 16 bits only	caught	caught
+ShellOffer width: nonzero seen through the low 16 bits only	missed	caught
+ShellOffer width: nonzero seen through the high 16 bits only	caught	caught
+ShellOffer height: nonzero seen through the low 16 bits only	missed	caught
+ShellOffer height: nonzero seen through the high 16 bits only	caught	caught
+Epochs connection_epoch: nonzero seen through the low 32 bits only	caught	caught
+Epochs connection_epoch: nonzero seen through the high 32 bits only	caught	caught
+Epochs content_grant_epoch: nonzero seen through the low 32 bits only	caught	caught
+Epochs content_grant_epoch: nonzero seen through the high 32 bits only	caught	caught
+Epochs channel_generation: nonzero seen through the low 32 bits only	caught	caught
+Epochs channel_generation: nonzero seen through the high 32 bits only	caught	caught
+RingRef generation: nonzero seen through the low 32 bits only	caught	caught
+RingRef generation: nonzero seen through the high 32 bits only	caught	caught
+RingRef id: nonzero seen through the low 32 bits only	caught	caught
+RingRef id: nonzero seen through the low 16 bits of 32	caught	caught
+SlotUse ring: nonzero seen through the low 16 bits only	missed	caught
+RingRef id: nonzero seen through the high 16 bits of 32	caught	caught
+SlotUse ring: nonzero seen through the high 16 bits only	caught	caught
+slot generation: nonzero seen through the low 32 bits only	caught	caught
+slot generation: nonzero seen through the high 32 bits only	caught	caught
+RingRequest target: zero seen through the low 32 bits only	caught	caught
+RingRequest target: zero seen through the high 32 bits only	caught	caught
+optional ring: absent if both low halves are zero	caught	caught
+optional ring: id alone decides	caught	caught
+optional ring: generation alone decides	caught	caught
+application ring id: only bits 32 to 47 seen	caught	caught
+total length read as u8	caught	caught
+PX kind read as u8	caught	caught
+SAW1 kind read as u8	caught	caught
+slots read as u8	caught	caught
+ShellOffer slot read as u8	caught	caught
+SlotReleased slot read as u8	caught	caught
+flag words read as u8	caught	caught
+RingRequest format read as u8	caught	caught
+RingGranted format read as u8	caught	caught
+RingRefused reason read as u8	caught	caught
+RingClosed reason read as u8	caught	caught
+guarantees read as u8	caught	caught
+SlotUse slot read as u8	caught	caught
+Outcome result read as u8	caught	caught
+Outcome cause read as u8	caught	caught
+Presented result read as u8	caught	caught
+Presented cause read as u8	caught	caught
+CreateRefused cause read as u8	caught	caught
+total length read as u16	caught	caught
+PX kind read as u16	caught	caught
+slots read as u16	caught	caught
+ShellOffer slot read as u16	caught	caught
+SlotReleased slot read as u16	caught	caught
+SlotReleased reason read as u16 of u16	caught	caught
+flag words read as u16	caught	caught
+RingRequest format read as u16	caught	caught
+RingGranted format read as u16	caught	caught
+RingRefused reason read as u16	caught	caught
+RingClosed reason read as u16	caught	caught
+guarantees read as u16	caught	caught
+SlotUse slot read as u16	caught	caught
+Outcome result read as u16	caught	caught
+Outcome cause read as u16	caught	caught
+Presented result read as u16	caught	caught
+Presented cause read as u16	caught	caught
+CreateRefused cause read as u16	caught	caught
+PX kind read as u32	caught	caught
+slots read as u32	caught	caught
+capacity read as u32	caught	caught
+ShellOffer slot read as u32	caught	caught
+SlotReleased slot read as u32	caught	caught
+ShellOffer width read as u32	caught	caught
+ShellOffer height read as u32	caught	caught
+SlotReleased reason read as u16 of u32	caught	caught
+flag words read as u32	caught	caught
+RingRequest format read as u32	caught	caught
+RingGranted format read as u32	caught	caught
+RingRefused reason read as u32	caught	caught
+RingClosed reason read as u32	caught	caught
+guarantees read as u32	caught	caught
+SlotReleased reason read as its low u16	caught	caught
+unused words: byte 0 of each word unchecked	caught	caught
+unused words: byte 1 of each word unchecked	caught	caught
+unused words: byte 2 of each word unchecked	caught	caught
+unused words: byte 3 of each word unchecked	caught	caught
+unused words: byte 4 of each word unchecked	caught	caught
+unused words: byte 5 of each word unchecked	caught	caught
+unused words: byte 6 of each word unchecked	caught	caught
+unused words: byte 7 of each word unchecked	caught	caught
+SAW1 flags: low byte only	caught	caught
+SAW1 flags: high byte only	caught	caught

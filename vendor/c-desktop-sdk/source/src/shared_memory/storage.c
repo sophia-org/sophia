@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #if defined(__linux__)
+#include <errno.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
 
@@ -50,16 +51,41 @@ int sophia_sm_storage_new(struct sm_storage *s, size_t len, int ring)
     return SOPHIA_SM_OK;
 }
 
+static int check_source(int fd, size_t len, int required)
+{
+    int flags = fcntl(fd, F_GETFD);
+    struct stat st;
+    if (flags < 0)
+        return SOPHIA_SM_SYSTEM;
+    if (!(flags & FD_CLOEXEC))
+        return SOPHIA_SM_INVALID;
+    /* Establish the size seals before inspecting the logical length. */
+    flags = fcntl(fd, F_GET_SEALS);
+    if (flags < 0)
+        return errno == EINVAL ? SOPHIA_SM_BAD_SEALS : SOPHIA_SM_SYSTEM;
+    if ((flags & required) != required)
+        return SOPHIA_SM_BAD_SEALS;
+    if (fstat(fd, &st))
+        return SOPHIA_SM_SYSTEM;
+    if (!S_ISREG(st.st_mode))
+        return SOPHIA_SM_INVALID;
+    return st.st_size == (off_t)len ? SOPHIA_SM_OK : SOPHIA_SM_WRONG_LENGTH;
+}
+
+int sophia_sm_storage_check_r10(int fd, size_t len)
+{
+    int flags = fcntl(fd, F_GETFL);
+    if (flags < 0)
+        return SOPHIA_SM_SYSTEM;
+    if ((flags & O_PATH) ||
+        ((flags & O_ACCMODE) != O_RDONLY && (flags & O_ACCMODE) != O_RDWR))
+        return SOPHIA_SM_INVALID;
+    return check_source(fd, len, SIZE_SEALS);
+}
+
 int sophia_sm_storage_import(int fd, size_t len, int frozen, struct sm_storage *out)
 {
-    int required = frozen ? IMMUTABLE : RING;
-    int fd_flags = fcntl(fd, F_GETFD);
-    int flags = fcntl(fd, F_GET_SEALS);
-    struct stat st;
-    /* Require seals before checking the extent. A ring can still change. */
-    if (fd_flags < 0 || !(fd_flags & FD_CLOEXEC) ||
-        flags < 0 || (flags & required) != required || fstat(fd, &st) ||
-        !S_ISREG(st.st_mode) || st.st_size != (off_t)len) {
+    if (check_source(fd, len, frozen ? IMMUTABLE : RING)) {
         close(fd);
         return SOPHIA_SM_INVALID;
     }

@@ -92,6 +92,18 @@ int sophia_ip_discover(struct sophia_ip *p, const void *text, size_t text_bytes,
                        const void *limits, size_t limits_bytes, const void *formats,
                        size_t formats_bytes, int read_errno, uint64_t pass, uint64_t now_ms)
 {
+    enum sophia_ip_cause failure = SOPHIA_IPX_NONE;
+    if (read_errno)
+        failure = read_errno == ENOENT ? SOPHIA_IPX_ABSENT : SOPHIA_IPX_DISCOVERY;
+    return sophia_ip_internal_discover(p, text, text_bytes, limits, limits_bytes, formats,
+                                       formats_bytes, failure, pass, now_ms);
+}
+
+int sophia_ip_internal_discover(struct sophia_ip *p, const void *text, size_t text_bytes,
+                                const void *limits, size_t limits_bytes, const void *formats,
+                                size_t formats_bytes, enum sophia_ip_cause failure,
+                                uint64_t pass, uint64_t now_ms)
+{
     struct sophia_ic_discovery d;
     struct sophia_ic_record l, f;
     if (!p || !ip_clock(p, now_ms))
@@ -106,8 +118,8 @@ int sophia_ip_discover(struct sophia_ip *p, const void *text, size_t text_bytes,
         return SOPHIA_IPR_AGAIN;
     p->have_pass = 1;
     p->last_pass = pass;
-    if (read_errno) {
-        ip_fail(p, read_errno == ENOENT ? SOPHIA_IPX_ABSENT : SOPHIA_IPX_DISCOVERY);
+    if (failure != SOPHIA_IPX_NONE) {
+        ip_fail(p, failure);
         return SOPHIA_IPR_CLOSED;
     }
     if (!text || !limits || !formats ||

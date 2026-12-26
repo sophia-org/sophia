@@ -516,28 +516,49 @@ fn estale_discovery_read_is_fatal_not_retried() {
 }
 
 #[test]
-fn eagain_discovery_read_is_fatal_not_absent_or_retried() {
-    let (mut connection, mut peer, dir, _listener) = connect_image("eagain");
-    peer.object_read_error = Some(11);
-    drive(&mut connection, &mut peer, |connection, _| {
-        connection.image_adapter().unwrap().channel() == Some(ImageChannelState::Closed)
-    });
-    assert_eq!(
-        connection.image_adapter().unwrap().cause(),
-        Some(ImageCloseCause::Discovery)
-    );
-    let walks = peer.walk_count("image-channel");
-    for _ in 0..50 {
-        connection.poll_io().unwrap();
-        peer.pump();
-        std::thread::sleep(Duration::from_millis(1));
+fn eagain_ends_only_image_discovery() {
+    let files = ["image-channel", "image-limits", "image-formats"];
+    for (index, file) in files.iter().enumerate() {
+        for operation in [110, 12, 116] {
+            let (mut connection, mut peer, dir, _listener) = connect_image("eagain");
+            let errors = match operation {
+                110 => &mut peer.error_nodes,
+                12 => &mut peer.open_error_nodes,
+                116 => &mut peer.read_error_nodes,
+                _ => unreachable!(),
+            };
+            errors.insert((*file).into(), 11);
+            drive(&mut connection, &mut peer, |connection, _| {
+                connection.image_adapter().unwrap().channel() == Some(ImageChannelState::Closed)
+            });
+            let adapter = connection.image_adapter().unwrap();
+            assert_eq!(adapter.cause(), Some(ImageCloseCause::Discovery));
+            assert_eq!(adapter.path(), Some(ImagePath::Error));
+            peer.error_nodes.clear();
+            peer.open_error_nodes.clear();
+            peer.read_error_nodes.clear();
+            peer.objects
+                .insert("status".to_owned(), status_object(&connection));
+            connection.request_status().unwrap();
+            assert!(matches!(
+                taken_status(&mut connection, &mut peer),
+                ShellStatus::Available { .. }
+            ));
+            for _ in 0..50 {
+                connection.poll_io().unwrap();
+                peer.pump();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            for (i, name) in files.iter().enumerate() {
+                assert_eq!(
+                    peer.walk_count(name),
+                    usize::from(i <= index),
+                    "{file} on {operation}"
+                );
+            }
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
-    assert_eq!(
-        peer.walk_count("image-channel"),
-        walks,
-        "a fatal discovery error starts no second pass"
-    );
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

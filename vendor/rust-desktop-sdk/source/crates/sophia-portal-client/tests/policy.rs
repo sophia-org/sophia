@@ -209,6 +209,20 @@ fn two_independent_answers_and_a_stale_action() {
 }
 
 #[test]
+fn a_wire_35_read_is_terminal_even_where_the_host_calls_it_again() {
+    session(
+        64,
+        |s| exchange(s, 116, 7, |_| 35u32.to_le_bytes().to_vec()),
+        |p| {
+            assert_eq!(progress(p), Ok(Status::Idle));
+            p.request(Instant::now()).unwrap();
+            assert_eq!(progress(p), Err(Error::Remote(Errno(35))));
+            assert_eq!(progress(p), Err(Error::Closed));
+        },
+    );
+}
+
+#[test]
 fn stale_or_uncertain_decisions_are_terminal() {
     for error in [Errno::ENOENT, Errno::EAGAIN] {
         peer(

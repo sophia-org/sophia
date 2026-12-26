@@ -62,11 +62,11 @@ fn capacity_requires_eof_probe_and_successful_clunk() {
     issue(&mut f, Reply::Read(vec![2])).unwrap();
     assert!(!f.done());
     issue(&mut f, Reply::Clunk).unwrap();
-    assert_eq!(f.into_result().unwrap(), Err(71));
+    assert_eq!(f.into_result(), Err(Error::Invalid));
 }
 #[test]
 fn read_errors_retain_errno_and_release_the_fid_before_result() {
-    for errno in [2, 13, 116, 5] {
+    for errno in [0, 2, 5, 11, 13, 35, 71, 116, u32::MAX] {
         let mut f = opened(16);
         issue(&mut f, Reply::Error(Errno(errno))).unwrap();
         assert_eq!(f.operation(4096).unwrap(), Some(Operation::Clunk(Fid(8))));

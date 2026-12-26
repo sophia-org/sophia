@@ -3,6 +3,13 @@
 #include "../image_channel/internal.h"
 #include "../sophia_image_producer.h"
 
+/* Role adapters classify file failures before entering the producer.
+ * The cause is NONE, ABSENT or DISCOVERY. */
+int sophia_ip_internal_discover(struct sophia_ip *, const void *text, size_t text_bytes,
+                                const void *limits, size_t limits_bytes, const void *formats,
+                                size_t formats_bytes, enum sophia_ip_cause failure,
+                                uint64_t pass, uint64_t now_ms);
+
 /* Accepts now_ms if it does not go backwards. */
 int ip_clock(struct sophia_ip *, uint64_t now_ms);
 /* Closes the channel once with cause; later causes do not replace it, except

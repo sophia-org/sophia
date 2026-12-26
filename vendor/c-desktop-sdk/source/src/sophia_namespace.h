@@ -60,8 +60,9 @@ struct sophia_9p_local;
  * drive it as sophia_9p_local.h describes and end it before closing the
  * stream. Otherwise drive the client directly. ARGUMENT leaves the
  * connection unchanged. All failures set *snapshot to NOFID if supplied.
- * Retire the connection on any other failure. A refused snapshot carries
- * the host's errno. Nothing is replayed. */
+ * Retire the connection on any other failure. A refused initial walk or
+ * open returns SOPHIA_9P_REMOTE. No wire number is placed in errno.
+ * Nothing is replayed. */
 int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *, uint32_t root,
                               struct sophia_9p_local *, uint32_t *snapshot);
 /* Once after portal-client authentication, open the read-only "api" fid.
@@ -69,6 +70,16 @@ int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *, uint3
  * fallback and failure rules apply as for sophia_ns_inspection_open. */
 int sophia_ns_portal_open(int directory_fd, struct sophia_9p_client *, uint32_t root,
                           struct sophia_9p_local *, uint32_t *api);
+
+/* These variants also report the full Rlerror number on SOPHIA_9P_REMOTE.
+ * Zero is a possible refusal. Use the return status to tell. On other
+ * returns the number is cleared. Supply two distinct, non-null outputs. */
+int sophia_ns_inspection_open_with_error(int directory_fd, struct sophia_9p_client *,
+                                         uint32_t root, struct sophia_9p_local *,
+                                         uint32_t *snapshot, uint32_t *remote_error);
+int sophia_ns_portal_open_with_error(int directory_fd, struct sophia_9p_client *,
+                                     uint32_t root, struct sophia_9p_local *,
+                                     uint32_t *api, uint32_t *remote_error);
 
 #define SOPHIA_NS_ISSUER_ENV "SOPHIA_GRANT_ISSUER_FD"
 enum sophia_ns_operation { SOPHIA_NS_ISSUE=1, SOPHIA_NS_RENEW, SOPHIA_NS_REVOKE,

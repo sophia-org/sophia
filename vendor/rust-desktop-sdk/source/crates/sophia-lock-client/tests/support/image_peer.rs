@@ -131,7 +131,7 @@ fn files() -> HashMap<String, Vec<u8>> {
 pub fn start(absent: bool, cancel: bool) -> Peer {
     start_case(
         if absent {
-            Case::ReadError(2)
+            Case::WalkError(2)
         } else {
             Case::Normal
         },
@@ -141,7 +141,8 @@ pub fn start(absent: bool, cancel: bool) -> Peer {
 #[derive(Clone, Copy)]
 pub enum Case {
     Normal,
-    ReadError(u32),
+    WalkError(u32),
+    Again(&'static str, u8),
     Malformed,
     Oversized,
     ClunkError(u32),
@@ -185,7 +186,9 @@ pub fn start_case(case: Case, cancel: bool) -> Peer {
         if matches!(case, Case::Oversized) {
             objects.get_mut("image-formats").unwrap().push(0);
         }
-        let mut fids = HashMap::new();
+        let mut fids = HashMap::<u32, String>::new();
+        let mut refused = false;
+        let mut submitted = false;
         let mut journal = vec![];
         let mut seq = 0;
         let mut tx = vec![];
@@ -324,6 +327,19 @@ pub fn start_case(case: Case, cancel: bool) -> Peer {
                 stream.read_exact(&mut b).unwrap();
                 let tag = n(&h, 5, 2) as u16;
                 let fid = if b.len() >= 4 { n(&b, 0, 4) as u32 } else { 0 };
+                if let Case::Again(file, operation) = case {
+                    let name = match h[4] {
+                        110 => std::str::from_utf8(&b[12..12 + n(&b, 10, 2) as usize]).unwrap(),
+                        12 | 116 => fids[&fid].as_str(),
+                        _ => "",
+                    };
+                    assert!(!refused || !name.starts_with("image-"), "discovery retried");
+                    if h[4] == operation && name == file {
+                        refused = true;
+                        send(&mut stream, 7, tag, &11u32.to_le_bytes());
+                        continue;
+                    }
+                }
                 match h[4] {
                     100 => send(&mut stream, 101, tag, &b),
                     104 => {
@@ -333,7 +349,7 @@ pub fn start_case(case: Case, cancel: bool) -> Peer {
                     110 => {
                         let len = n(&b, 10, 2) as usize;
                         let name = std::str::from_utf8(&b[12..12 + len]).unwrap();
-                        if let Case::ReadError(errno) = case
+                        if let Case::WalkError(errno) = case
                             && name == "image-channel"
                         {
                             send(&mut stream, 7, tag, &errno.to_le_bytes());
@@ -446,6 +462,7 @@ pub fn start_case(case: Case, cancel: bool) -> Peer {
                                             append(&mut journal, &mut seq, 0x7001, &tx[32..]);
                                         }
                                     }
+                                    263 if refused => submitted = true,
                                     260 if cancel => {
                                         let m = image_begin.unwrap();
                                         assert_eq!(n(&tx, 32, 8), m.offer_id);
@@ -488,6 +505,10 @@ pub fn start_case(case: Case, cancel: bool) -> Peer {
                 );
                 pending = None;
             }
+        }
+        if matches!(case, Case::Again(..)) {
+            assert!(refused && submitted && side.is_none());
+            assert!(fids.values().all(|name| !name.starts_with("image-")));
         }
         sources
     });

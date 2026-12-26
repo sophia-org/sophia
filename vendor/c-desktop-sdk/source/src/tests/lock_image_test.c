@@ -657,6 +657,49 @@ static void selection_one_is_unavailable(void) {
   assert(fd_count() == base);
 }
 
+static void discovery_again(unsigned file, unsigned type) {
+  struct image_rig t;
+  struct sophia_lf_negotiate o = image_offer(1, 2, CAPS | SOPHIA_LF_CAP_IMAGE_SEALED);
+  struct sophia_lf_record demand = {0};
+  struct sophia_ip *p;
+  unsigned i, base = fd_count();
+  int permitted = 0;
+  image_start(&t, 2, &o);
+  t.r->peer.again_file = F_IMAGE + file;
+  t.r->peer.again_type = type;
+  settle(&t);
+  steps(&t, 128);
+  p = sophia_lc_image_producer(&t.img);
+  assert(!t.r->peer.again_type && sophia_lc_ready(&t.r->client));
+  assert(p && sophia_ip_cause(p) == SOPHIA_IPX_DISCOVERY && t.img.read_error == 11);
+  assert(sophia_ip_path(p) == SOPHIA_IPP_ERROR);
+  /* Prove that a fresh role submission still reaches the same peer. */
+  demand.header.kind = SOPHIA_LF_FRAME_DEMAND;
+  demand.value.frame_demand.transaction = 90;
+  demand.value.frame_demand.lock_epoch = 1;
+  demand.value.frame_demand.allocation = 41;
+  demand.value.frame_demand.allocation_generation = 4;
+  demand.value.frame_demand.demand = 1;
+  assert(!sophia_lc_submit(&t.r->client, &demand));
+  for (i = 0; !permitted && i < 64; ++i) {
+    uint16_t kinds[8];
+    unsigned j, n;
+    assert(!image_step(&t));
+    n = app_events(&t, kinds, 8);
+    assert(n <= 8);
+    for (j = 0; j < n; ++j)
+      permitted |= kinds[j] == SOPHIA_LF_FRAME_PERMIT;
+  }
+  assert(permitted && sophia_lc_ready(&t.r->client));
+  for (i = 0; i < 3; ++i) {
+    assert(t.r->peer.image_walks[i] == (unsigned)(i <= file));
+    assert(t.r->peer.image_reads[i] == (i < file ? 2u : (unsigned)(i == file && type == 116)));
+    assert(t.r->peer.image_clunks[i] == (unsigned)(i < file || (i == file && type != 110)));
+  }
+  image_close(&t);
+  assert(fd_count() == base);
+}
+
 static void discovery_outcomes(void) {
   struct image_rig t;
   struct sophia_lf_negotiate o = image_offer(1, 2, CAPS | SOPHIA_LF_CAP_IMAGE_SEALED);
@@ -664,7 +707,7 @@ static void discovery_outcomes(void) {
   unsigned base = fd_count();
   /* ENOENT on image-channel alone is absent. */
   image_start(&t, 2, &o);
-  t.r->peer.image_error[0] = ENOENT;
+  t.r->peer.image_error[0] = 2;
   settle(&t);
   steps(&t, 48);
   p = sophia_lc_image_producer(&t.img);
@@ -673,25 +716,30 @@ static void discovery_outcomes(void) {
   image_close(&t);
   /* A missing companion or a denied channel file is a discovery error. */
   image_start(&t, 2, &o);
-  t.r->peer.image_error[2] = ENOENT;
+  t.r->peer.image_error[2] = 2;
   settle(&t);
   steps(&t, 48);
   assert(sophia_ip_cause(sophia_lc_image_producer(&t.img)) == SOPHIA_IPX_DISCOVERY);
+  assert(t.img.read_error == 2);
   image_close(&t);
   image_start(&t, 2, &o);
-  t.r->peer.image_error[0] = EACCES;
+  t.r->peer.image_error[0] = 13;
   settle(&t);
   steps(&t, 48);
   assert(sophia_ip_cause(sophia_lc_image_producer(&t.img)) == SOPHIA_IPX_DISCOVERY);
+  assert(t.img.read_error == 13);
   image_close(&t);
-  /* EAGAIN backs off and a later pass completes. */
+  /* Only a complete set with mismatched generations backs off. */
   image_start(&t, 2, &o);
-  t.r->peer.image_error[1] = EAGAIN;
+  char *generation = strstr(t.set.text, "formats_generation=5");
+  assert(generation);
+  generation += strlen("formats_generation=");
+  *generation = '7';
   settle(&t);
   {
     unsigned passes = 0, backed = 0, k;
     uint16_t kinds[8];
-    for (k = 0; k < 64; k++) {
+    for (k = 0; k < 256; k++) {
       uint8_t before;
       assert(!sophia_lc_service(&t.r->client, 65536));
       pump(&t.r->peer);
@@ -712,7 +760,7 @@ static void discovery_outcomes(void) {
   p = sophia_lc_image_producer(&t.img);
   assert(p && sophia_ip_channel(p) == SOPHIA_IPC_IDLE &&
          sophia_lc_image_timeout(&t.img, t.now) >= 0);
-  t.r->peer.image_error[1] = 0;
+  *generation = '5';
   steps(&t, 300);
   assert(sophia_ip_channel(p) == SOPHIA_IPC_HELLO_SENT);
   image_close(&t);
@@ -1081,6 +1129,11 @@ int main(void) {
   refused_submit_and_busy();
   selection_one_is_unavailable();
   discovery_outcomes();
+  for (unsigned file = 0; file < 3; ++file) {
+    discovery_again(file, 110); /* walk */
+    discovery_again(file, 12); /* open */
+    discovery_again(file, 116); /* read */
+  }
   channel_closed_and_contradictions();
   journal_loss();
   cancellation();

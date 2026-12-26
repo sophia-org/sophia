@@ -3,7 +3,6 @@
 #include "client_internal.h"
 #include "../sophia_lock_image.h"
 #include "../image_producer/internal.h"
-#include <errno.h>
 #include <unistd.h>
 
 void sophia_lc_internal_image_record(struct sophia_lc_image *,
@@ -136,11 +135,11 @@ static int read_next(struct sophia_lc_image *img) {
 }
 
 /* One set per pass. ENOENT on image-channel alone means absent; on a
- * companion, any read failure or an over-long file is a discovery error. */
+ * companion, any terminal read failure or an over-long file fails discovery. */
 static void discovery(struct sophia_lc_image *img, uint64_t now) {
   size_t n;
-  uint32_t error;
-  int r, read_errno = 0;
+  enum sophia_ip_cause failure = SOPHIA_IPX_NONE;
+  int r;
   if (!img->file) {
     if (now < img->retry_at)
       return;
@@ -151,17 +150,15 @@ static void discovery(struct sophia_lc_image *img, uint64_t now) {
       img->file = 0;
     return;
   }
-  r = sophia_lc_internal_file_result(img->client, &n, &error);
+  r = sophia_lc_internal_file_result(img->client, &n, &img->read_error);
   if (r == SOPHIA_9P_BUSY)
     return;
-  if (r == SOPHIA_9P_AGAIN) {
-    img->file = 0;
-    back_off(img, now);
-    return;
-  }
+  /* Wire 11 on a discovery file ends the image attempt. A complete
+   * set with mismatched generations still retries below. */
   if (r) {
-    read_errno =
-        !error || (error == ENOENT && img->file != 1) ? EPROTO : (int)error;
+    failure = SOPHIA_IPX_DISCOVERY;
+    if (r == SOPHIA_9P_REMOTE && img->file == 1 && img->read_error == SOPHIA_9P_ENOENT)
+      failure = SOPHIA_IPX_ABSENT;
   } else {
     if (img->file == 1)
       img->text_used = n;
@@ -179,9 +176,9 @@ static void discovery(struct sophia_lc_image *img, uint64_t now) {
     }
   }
   img->file = 0;
-  r = sophia_ip_discover(&img->producer, img->text, img->text_used,
-                         img->limits, img->limits_used, img->config.formats,
-                         img->formats_used, read_errno, img->pass, now);
+  r = sophia_ip_internal_discover(&img->producer, img->text, img->text_used,
+                                  img->limits, img->limits_used, img->config.formats,
+                                  img->formats_used, failure, img->pass, now);
   if (r == SOPHIA_IPR_OK) {
     img->stage = STAGE_CONNECTING;
     img->retry_delay = 0;

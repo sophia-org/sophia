@@ -1,4 +1,4 @@
-use crate::{Error, MAX_SLOTS, Result, check_size, platform};
+use crate::{Error, MAX_BYTES, MAX_SLOTS, Result, platform};
 use std::sync::Arc;
 
 const HEADER: usize = 4096;
@@ -12,8 +12,15 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(slots: usize, capacity: usize) -> Result<Self> {
-        check_size(capacity)?;
-        if !(1..=MAX_SLOTS).contains(&slots) || !capacity.is_multiple_of(4) {
+        Self::bounded(slots, capacity, MAX_BYTES)
+    }
+    // Only SourceLayout may use a higher ceiling. Never pass such a layout
+    // to the old producers or snapshot pools.
+    pub(super) fn bounded(slots: usize, capacity: usize, ceiling: usize) -> Result<Self> {
+        if !(1..=MAX_SLOTS).contains(&slots)
+            || !(1..=ceiling).contains(&capacity)
+            || !capacity.is_multiple_of(4)
+        {
             return Err(Error::Invalid);
         }
         // Wire alignment stays 4096 even when VM pages are larger.
@@ -97,11 +104,9 @@ impl ProducerRing {
     /// Create once at registration. The reader owns an independent reference.
     pub fn reader(&mut self) -> Result<RingReader> {
         self.register()?;
-        Ok(RingReader::new(
-            self.layout,
-            self.epoch,
-            self.source.reader()?,
-        ))
+        self.source
+            .reader()
+            .map(|source| RingReader::new(self.layout, self.epoch, source))
     }
     pub fn acquire(&mut self, bytes: usize) -> Result<SlotGuard<'_>> {
         if bytes == 0 || bytes > self.layout.capacity || !bytes.is_multiple_of(4) {

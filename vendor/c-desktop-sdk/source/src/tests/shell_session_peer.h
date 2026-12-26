@@ -79,6 +79,8 @@ struct peer {
     const uint8_t *image_data[4];
     size_t image_bytes[4];
     uint32_t image_error[4];
+    /* One Rlerror(11) on a chosen discovery request. */
+    unsigned again_file, again_type, image_clunks[3], image_reads[3];
     unsigned image_walks[4];
     /* Rlerror for Tlopen or Tread of the status file, after a good walk. */
     uint32_t status_open_error, status_read_error;
@@ -366,6 +368,20 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
     size_t n;
     unsigned i;
     (void)size;
+    if (type == 12 || type == 116 || type == 120) {
+        file = peer_file(p, (uint32_t)peer_get(body, 4));
+        if (file >= F_IMAGE_CHANNEL && file <= F_IMAGE_FORMATS) {
+            if (type == 116)
+                ++p->image_reads[file - F_IMAGE_CHANNEL];
+            if (type == 120)
+                ++p->image_clunks[file - F_IMAGE_CHANNEL];
+            if (type == p->again_type && file == p->again_file) {
+                p->again_type = 0;
+                peer_error(p, tag, 11);
+                return;
+            }
+        }
+    }
     switch (type) {
     case 100:
         assert(!p->attached_only && "shell handoff must not reset its admitted wire");
@@ -418,6 +434,11 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             p->ring_walks++;
         else if (file >= F_IMAGE_CHANNEL && file <= F_STATUS) {
             p->image_walks[file - F_IMAGE_CHANNEL]++;
+            if (p->again_type == 110 && file == p->again_file) {
+                p->again_type = 0;
+                peer_error(p, tag, 11);
+                return;
+            }
             if (p->image_error[file - F_IMAGE_CHANNEL]) {
                 peer_error(p, tag, p->image_error[file - F_IMAGE_CHANNEL]);
                 return;

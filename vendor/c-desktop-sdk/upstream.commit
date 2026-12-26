@@ -1,14 +1,22 @@
-tree 1752f647108634ac1c666428ec1d562fc0d3c945
-parent dba275e2a2b5ef4be860606ccafcb9cce93151d7
-author Mason Green <mason@greenm01.net> 1798258624 -0500
-committer Mason Green <mason@greenm01.net> 1798258624 -0500
+tree 2bffc26cc06a0982606dc8432488ca9d3f02d31d
+parent 730d3cf01a747d215d6367ab0f078889da27c927
+author Mason Austin Green <mason@greenm01.net> 1798327347 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798327347 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay8/wBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKyZgEA9dux6qfY+vSgygE4W8je
- zxF5L6VocjGJ2o48YmgoPmAA/jnm5d8UOKWYlSEJB8sw7KIwNHXiZG74Ir0sLlD7
- 6XkD
- =c5X0
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazBMNBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLCfAEA0+uKkpj6udK1epHbdfJ5
+ qq8bL9ETHZqjQZO1qV7+rJMBAN1Xe2WVfmblZCMUyq+YFX9VFM4VaVJWVrVOybcE
+ 2g8M
+ =VTWH
  -----END PGP SIGNATURE-----
 
-Keep the experimental shared-memory header out of the install (Sophia t333)
+Read revision 10 ring sources into caller storage in bounded units (t444)
+
+Check the exact source length after the grow and shrink seals. Let a
+worker read headers or pixels at a checked offset in one call of up to
+1 MiB. Distinguish setup errors, short reads and system failures so the
+owner can stop between units and discard an incomplete copy.
+
+Keep the existing four-seal reader and 4 MiB pools. Check version 1
+layouts against the role and grant without importing a client handle.

@@ -4,7 +4,6 @@
 #if SOPHIA_CONTROL_RING
 #include "../shell_files/internal.h"
 #include "../image_producer/internal.h"
-#include <errno.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -138,7 +137,7 @@ int ss_control_reply(struct sophia_ss_image *img, const struct sophia_9p_reply *
     c->request.serial = 0;
     switch (c->phase) {
     case WALK:
-        if (r->type == 7 && r->error == ENOENT) {
+        if (r->type == 7 && r->error == SOPHIA_9P_ENOENT) {
             c->phase = ENDED;
             img->session->files.control_image = NULL;
             return 0;
@@ -151,7 +150,7 @@ int ss_control_reply(struct sophia_ss_image *img, const struct sophia_9p_reply *
         c->phase = PREPARE;
         return 0;
     case PREPARE:
-        if (r->type == 7 && r->error == EAGAIN) {
+        if (r->type == 7 && r->error == SOPHIA_9P_EAGAIN) {
             c->phase = DECLINE;
             return 0;
         }

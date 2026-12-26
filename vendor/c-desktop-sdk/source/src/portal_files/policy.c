@@ -1,5 +1,4 @@
 #include "../sophia_portal_policy.h"
-#include <errno.h>
 #include <string.h>
 
 enum { WALK = 1, OPEN, READY, READ, QUESTION, WRITE, CLOSED };
@@ -95,7 +94,7 @@ static int accept(struct sophia_policy *s, const struct sophia_9p_reply *r, uint
     struct sophia_policy_question *q = &s->current;
     if (r->type == 7) {
         /* EAGAIN on a read is the idle answer; everything else is terminal. */
-        if (s->stage == READ && r->error == EAGAIN) {
+        if (s->stage == READ && r->error == SOPHIA_9P_EAGAIN) {
             s->idle = 1;
             s->stage = READY;
             return 0;

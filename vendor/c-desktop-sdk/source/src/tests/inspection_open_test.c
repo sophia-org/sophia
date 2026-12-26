@@ -93,15 +93,15 @@ static void host(int fd, int log, enum scenario s)
         case 104: reply(fd, 105, m + 5, zero, 13); break;
         case 110:
             if (s == FILE_REFUSED || (s == DENIED && strstr(line, "transport-ring-v1")))
-                error(fd, m + 5, EACCES);
+                error(fd, m + 5, 13);
             else if (strstr(line, "transport-ring-v1") && s == DISCOVERY_ENOENT)
-                error(fd, m + 5, ENOENT);
+                error(fd, m + 5, 2);
             else reply(fd, 111, m + 5, walk, sizeof walk);
             break;
         case 12: reply(fd, 13, m + 5, zero, 17); break;
-        case 116: error(fd, m + 5, EAGAIN); break;
+        case 116: error(fd, m + 5, 11); break;
         case 120: reply(fd, 121, m + 5, NULL, 0); break;
-        default: error(fd, m + 5, EOPNOTSUPP);
+        default: error(fd, m + 5, 95);
         }
     }
 }
@@ -264,7 +264,7 @@ static void check_opener(int portal)
 
     /* A refused file fails before any switch begins. */
     r = scenario(FILE_REFUSED, portal);
-    assert(r.rc == SOPHIA_9P_INVALID && r.error == EACCES && r.snapshot == SOPHIA_9P_NOFID);
+    assert(r.rc == SOPHIA_9P_REMOTE && !r.error && r.snapshot == SOPHIA_9P_NOFID);
     assert(!r.wired && !strstr(r.seen, "transport-ring-v1"));
 
     /* A silent host meets the three-second bound. */

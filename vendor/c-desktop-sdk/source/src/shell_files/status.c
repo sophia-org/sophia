@@ -49,7 +49,7 @@ int sf_session_status_finish(struct sophia_sf_client *c)
     c->status_pending = 0;
     memset(&c->status, 0, sizeof(c->status));
     /* Only a walk that finds no such name is an older server. */
-    if (r && walk_refused && error == 2) {
+    if (r == SOPHIA_9P_REMOTE && walk_refused && error == SOPHIA_9P_ENOENT) {
         c->status_ready = 1;
         return 0;
     }

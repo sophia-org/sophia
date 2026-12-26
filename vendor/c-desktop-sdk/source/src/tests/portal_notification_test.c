@@ -1,8 +1,11 @@
 #define _GNU_SOURCE
 #include "sophia_portal_notification.h"
+#include "open_fds.h"
 #include <assert.h>
-#include <dirent.h>
 #include <errno.h>
+#ifdef __APPLE__
+#include <fcntl.h>
+#endif
 #include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -29,17 +32,6 @@ static uint64_t get(const uint8_t *p, unsigned n)
     while (n--)
         v = v << 8 | p[n];
     return v;
-}
-static int open_fds(void)
-{
-    DIR *d = opendir("/proc/self/fd");
-    struct dirent *e;
-    int n = 0;
-    assert(d);
-    while ((e = readdir(d)))
-        n += e->d_name[0] != '.';
-    closedir(d);
-    return n;
 }
 
 /* ---- independent record writers ---- */
@@ -260,7 +252,14 @@ static void begin(struct run *x)
     size_t bytes = sophia_9p_storage_bytes(4096, 4);
     int pair[2];
     x->before = open_fds();
+#ifdef __APPLE__
+    /* This single-threaded fixture forks only after both descriptors are set. */
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+    assert(!fcntl(pair[0], F_SETFD, FD_CLOEXEC));
+    assert(!fcntl(pair[1], F_SETFD, FD_CLOEXEC));
+#else
     assert(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair));
+#endif
     x->child = fork();
     assert(x->child >= 0);
     if (!x->child) {
@@ -363,6 +362,7 @@ enum {
     S_RESULT_LONG,
     S_RESULT_MAGIC,
     S_READ_ERROR,
+    S_READ_35,
     S_WRITE_DEADLINE,
     S_READ_DEADLINE,
     S_CLOCK,
@@ -485,6 +485,7 @@ static int expected_sender(int f)
     case S_MISSING:
     case S_STALE_REPLACE:
     case S_READ_ERROR:
+    case S_READ_35:
         return SOPHIA_NOTIFY_REMOTE;
     case S_WRITE_DEADLINE:
     case S_READ_DEADLINE:
@@ -508,7 +509,7 @@ static void sender(int f)
     unsigned outcome = 1, index = 2;
     reset("notify-v1", 2);
     if (f == S_MISSING)
-        script.walk_error = ENOENT;
+        script.walk_error = 2;
     if (f == S_IOUNIT)
         script.iounit = 1535;
     int opens = f != S_MISSING && f != S_IOUNIT;
@@ -522,15 +523,15 @@ static void sender(int f)
                      f == S_WRITE_DEADLINE ? HOLD : 0);
     }
     if (replaces) {
-        step(116, EAGAIN);
+        step(116, 11);
         n = snn1(b, 2, 2, &ready);
         if (f != S_CLOCK)
-            write_expect(b, n, (uint32_t)n, f == S_STALE_REPLACE ? ESTALE : 0);
+            write_expect(b, n, (uint32_t)n, f == S_STALE_REPLACE ? 116 : 0);
     }
     if (results) {
-        step(116, EAGAIN);
-        if (f == S_READ_ERROR) {
-            step(116, EIO);
+        step(116, 11);
+        if (f == S_READ_ERROR || f == S_READ_35) {
+            step(116, f == S_READ_35 ? 35 : 5);
         } else if (f == S_READ_DEADLINE) {
             step(116, HOLD);
         } else {
@@ -648,9 +649,11 @@ check:
                 s.link.remote_error);
     assert(rc == want);
     if (f == S_MISSING)
-        assert(s.link.remote_error == ENOENT);
+        assert(s.link.remote_error == 2);
     if (f == S_STALE_REPLACE)
-        assert(s.link.remote_error == ESTALE);
+        assert(s.link.remote_error == 116);
+    if (f == S_READ_35)
+        assert(s.link.remote_error == 35);
     if (rc < 0) {
         static const uint8_t zero[SOPHIA_NOTIFY_READ_BYTES];
         assert(!memcmp(s.out, zero, sizeof zero));
@@ -752,13 +755,13 @@ static void presenter(int f)
     int rc = 0, want = expected_presenter(f), faulty = f >= P_GRANT && f <= P_SHORT;
     reset("notices-v1", 0);
     if (f == P_MISSING)
-        script.walk_error = ENOENT;
+        script.walk_error = 2;
     if (f == P_IOUNIT)
         script.iounit = 1535;
     if (f == P_MAX_TICKET)
         d.ticket = SOPHIA_NOTIFY_MAX_TICKET, d.remaining = 10000;
     if (f != P_MISSING && f != P_IOUNIT) {
-        step(116, EAGAIN);
+        step(116, 11);
         /* The first display, or a fault in it. */
         e = d;
         if (f == P_GRANT)
@@ -793,7 +796,7 @@ static void presenter(int f)
         read_reply(b, k);
     }
     if (f == P_READ_ERROR)
-        step(116, EIO);
+        step(116, 5);
     if (f == P_DEADLINE || f == P_NOTICE_DEADLINE)
         step(116, HOLD);
     if (f == P_PASS || f == P_MAX_TICKET || (f >= P_LOWER && f <= P_CHANGED_RESERVED_TAIL)) {
@@ -822,7 +825,7 @@ static void presenter(int f)
         show(&e); /* late repeat after expiry */
         e.ticket = 6, e.text = &other, e.ns = 44, e.remaining = 10000;
         show(&e);
-        step(116, EAGAIN);
+        step(116, 11);
         show(&e); /* repeat of a ticket removed by idle */
     }
     begin(&x);
@@ -957,7 +960,7 @@ check:
                 p.link.remote_error);
     assert(rc == want);
     if (f == P_MISSING)
-        assert(p.link.remote_error == ENOENT);
+        assert(p.link.remote_error == 2);
     if (rc < 0) {
         /* Terminal: nothing shown and every text byte scrubbed. */
         static const uint8_t zero[SOPHIA_NOTIFY_READ_BYTES];

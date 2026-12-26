@@ -17,6 +17,9 @@ mod platform;
 #[cfg(target_os = "macos")]
 pub use platform::MachRingEntry;
 
+mod source;
+pub use source::{MAX_READ_BYTES, SourceError, SourceLayout, SourceReader, SourceRole};
+
 mod ring;
 pub use ring::{FrameLease, Layout, Offer, ProducerRing, RingReader, SlotGuard, SnapshotPool};
 

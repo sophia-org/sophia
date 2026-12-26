@@ -7,6 +7,7 @@
 //! frame. The Sophia session serves this contract with the same types.
 
 mod byte_cursor;
+pub mod pixel_ring;
 pub mod shell;
 pub mod shell_files;
 

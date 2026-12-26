@@ -987,8 +987,8 @@ static void status_lines_refused_at_dispatch(void) {
       STATUS_LINE(1, 0),      /* a record with no bytes */
       STATUS_LINE(0, 32),     /* bytes with no record */
       STATUS_LINE(2, 63),     /* less than two headers */
-      "sophia-output-status version=1 epoch=41 selected=3 journal_records=0 journal_bytes=0 "
-      "padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding\n",
+      ("sophia-output-status version=1 epoch=41 selected=3 journal_records=0 journal_bytes=0 "
+      "padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding\n"),
       "",
   };
   unsigned i;

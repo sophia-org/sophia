@@ -2,9 +2,9 @@
 
 Run `make check-shared-memory` at the SDK root. This builds an independent
 static archive and test with no Rust dependency. Nothing is installed.
-The opt-in header is `src/sophia_shared_memory.h`. Use a single serialized
-owner for all handles, including related leases and their pool. The reference
-counts are ordinary C99 values. Do not access them concurrently.
+The opt-in header is `src/sophia_shared_memory.h`. Serialize access to all
+handles except the positioned reader described below. Pool and lease
+reference counts are ordinary C99 values.
 
 A successful constructor or registration returns a new owned handle. Never
 use an output value on failure. Cancel a pending fill explicitly or publish
@@ -13,6 +13,50 @@ A pool preallocates 1 to 4 private destinations. Each capture or retain
 requires one drop. A lease pins its destination across pool destruction.
 All consumers must finish reading it before the last drop. Signal with a
 write that suppresses SIGPIPE or handle that signal in the application.
+
+## Positioned reads for the revision 10 shell
+
+The receiving owner selects the role and the grant limit. The source
+layout checks the per-slot limit against both the role and the grant.
+Check granted slot count, total bytes, identity and authority separately.
+
+| Role | Slots | Maximum pixel bytes per slot |
+| --- | --- | --- |
+| Revision 10 shell | 1–4 | 4,194,304 |
+| Version 1 shell | 2–4 | 4,194,304 |
+| Version 1 application | 2–4 | 33,177,600 |
+
+The source includes a 4096-byte header per slot and its rounded pixel
+extent. A four-slot application source can be 132,726,784 bytes. Host
+accounting rounds separately. Version 1 has geometry only here.
+Session creates that backing. The revision 10 entry point rejects
+both version 1 roles. Existing pools, producers and immutable regions
+retain their previous limits.
+
+Linux revision 10 import consumes one descriptor on every outcome.
+It requires a readable, close-on-exec regular file with grow and shrink
+seals and the exact source length. Check seals before length. Additional
+seals are allowed. The older experimental ring import still requires
+all four seals. Other hosts refuse revision 10 import.
+
+Use `sophia_sm_source_bytes` to validate the layout before calling
+`sophia_sm_import_r10`. The owner and one worker can share a pointer to
+the reader. Call `sophia_sm_read_at` with a separate buffer for each read.
+Call `sophia_sm_source_reader_free` only after the worker has finished.
+
+Setup can report `SOPHIA_SM_BAD_SEALS` or `SOPHIA_SM_WRONG_LENGTH`.
+A short read reports `SOPHIA_SM_SHORT_READ`. A host call that fails
+during setup or a read reports `SOPHIA_SM_SYSTEM` and preserves errno.
+
+A read copies 1 to 1,048,576 bytes at any checked source offset into
+the caller's exclusive destination. That includes eight bytes at a
+slot start for the generation. It has no retry loop and uses no pool.
+The unit limits bytes per call. It gives no bound on elapsed time.
+The owner reserves the destination, orders and checks both generation
+reads, checks cancellation and the original deadline between units,
+and discards the entire image after any failed read. Release the
+source charge only under the owner's lifetime rules and never while
+a worker still needs the reader. No host acquires a storage guarantee.
 
 ## Scope and guarantees
 

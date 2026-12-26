@@ -41,7 +41,7 @@ $(BUILD)/%.pc: pkgconfig/%.pc.in GNUmakefile
 FILE_TESTS = shell_session_attached_test shell_session_status_test sophia_9p_client_test launch_auth_test sophia_shell_files_test sophia_shell_files_roles_test sophia_shell_files_descriptors_test sophia_shell_files_descriptor_candidates_test sophia_shell_files_descriptor_objects_test sophia_shell_files_staging_test desktop_connection_test shell_session_custody_test shell_session_events_test shell_session_descriptors_test shell_session_staging_test native_session_test wm_files_test wm_session_test output_files_test output_session_test lock_files_test lock_client_test lock_image_test
 FILE_TESTS += shell_focused_labels_test
 FILE_TESTS += shell_workspace_wheel_test
-FILE_TESTS += namespace_test provision_result_test
+FILE_TESTS += namespace_test provision_result_test wire_refusal_test
 FILE_TESTS += image_channel_codec_test owned_ring_codec_test
 FILE_TESTS += image_receipt_test
 FILE_TESTS += frame_transactions_test
@@ -91,7 +91,18 @@ FILE_TESTS += portal_requester_transaction_test
 FILE_TESTS += portal_requester_session_test
 FILE_TESTS += portal_requester_transfer_test
 FILE_TESTS += portal_requester_upload_test
-ifeq ($(shell uname -s),Linux)
+HOST_OS := $(shell uname -s)
+ifneq ($(filter Darwin FreeBSD NetBSD OpenBSD,$(HOST_OS)),)
+# The positive descriptor fixtures require Linux memfd seals and SEQPACKET.
+# Other hosts still exercise bounds and refusal in isb_mapped_test.
+LINUX_DESCRIPTOR_TESTS = lock_image_test image_producer_test shell_image_test portal_handoff_test
+FILE_TESTS := $(filter-out $(LINUX_DESCRIPTOR_TESTS),$(FILE_TESTS))
+check-files: | report-linux-fixtures
+.PHONY: report-linux-fixtures
+report-linux-fixtures:
+	@echo "Linux-only descriptor fixtures on $(HOST_OS) (excluded) $(LINUX_DESCRIPTOR_TESTS)"
+endif
+ifeq ($(HOST_OS),Linux)
 FILE_TESTS += descriptor_kernel_test descriptor_lifecycle_test descriptor_custody_test
 FILE_TESTS += local_transport_test inspection_open_test
 $(BUILD)/desktop_connection_test: WRAPS = -Wl,--wrap=getsockopt
@@ -189,7 +200,26 @@ $(BUILD)/libsophia-shared-memory.a: $(SM_OBJECTS) GNUmakefile
 $(BUILD)/shared_memory_test: src/tests/shared_memory_test.c $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
 
+ifeq ($(HOST_OS),Linux)
+$(BUILD)/source_reader_test: WRAPS = -Wl,--wrap=pread -pthread
+endif
+$(BUILD)/source_reader_test: src/tests/source_reader_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(WRAPS) $(LDFLAGS) $(LDLIBS) -o $@
+
 .PHONY: check-shared-memory
-check-shared-memory: $(BUILD)/shared_memory_test
+check-shared-memory: $(BUILD)/shared_memory_test $(BUILD)/source_reader_test
 	$< src/tests/shared_memory_layout.tsv
+	$(BUILD)/source_reader_test
 check: check-shared-memory
+
+# Independent and shared version 1 vectors. The installed libraries and headers do not use them.
+$(BUILD)/pixel_codec_test: src/tests/pixel_codec_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
+
+.PHONY: check-pixel-codec
+check-pixel-codec: $(BUILD)/pixel_codec_test
+	$< src/tests/pixel/pixel-records.tsv src/tests/pixel/pixel-layout.tsv src/tests/pixel/pixel-admission.tsv
+	$< spec/golden/sophia-shared-pixel-memory-v1.tsv \
+	   spec/golden/sophia-shared-pixel-memory-layout-v1.tsv \
+	   spec/golden/sophia-shared-pixel-memory-admission-v1.tsv shared
+check-shared-memory: check-pixel-codec

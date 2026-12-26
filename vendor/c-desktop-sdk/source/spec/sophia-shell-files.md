@@ -66,8 +66,15 @@ The GPU permission is ADR
 | 13 | sealed CPU source (retired) | r9 | refused on r10 |
 | 14 | DMA-BUF capture | r10 | capture enabled and configured |
 | 15 | owned ring | r10 | 7, authenticated attach and image channel |
-| 21 | workspace wheel | r10 only | 7, 8, 9, 10, bar role and `workspace-wheel #true` on that component |
-| 22 | focused-window label | r10 only | 7, 9, bar role and `focused-label "class"` on that component |
+| 21 | workspace wheel | r10; reserved at r14 | 7, 8, 9, 10, bar role and `workspace-wheel #true` on that component |
+| 22 | focused-window label | r10; reserved at r14 | 7, 9, bar role and `focused-label "class"` on that component |
+
+Bits 21 and 22 are also reserved at revision 14, for the bar only, with the
+same meaning, records and conditions as at revision 10. The [allocation
+ledger](../protocol/sophia-shell-allocations.md) assigns revision 14 to the
+[shared pixel memory contract](sophia-shared-pixel-memory.md). A reservation
+enables nothing. While revision 14 is not offered, the sections below that
+allow these bits only at revision 10 hold as they stand.
 
 A client's required capabilities are a requirement: an unavailable bit is
 refused, never silently downgraded (`docs/sophia-shell-v1-direction.md`).

@@ -63,6 +63,8 @@ struct peer {
   const uint8_t *image_data[3];
   size_t image_bytes[3];
   uint32_t image_error[3];
+  /* One Rlerror(11) on a chosen discovery request. */
+  unsigned again_file, again_type, image_clunks[3], image_reads[3];
   unsigned image_walks[3], image_begins;
   struct sophia_ic_record image_begin;
   /* A ResourceCancel naming the last ImageBegin's resource, which the test
@@ -397,6 +399,11 @@ static void walk(struct peer *p, uint16_t tag, uint32_t fid, const uint8_t *q) {
   file = file_name(q + 12, length);
   if (file >= F_IMAGE) {
     ++p->image_walks[file - F_IMAGE];
+    if (p->again_type == 110 && file == p->again_file) {
+      p->again_type = 0;
+      error(p, tag, 11);
+      return;
+    }
     if (p->image_error[file - F_IMAGE]) {
       error(p, tag, p->image_error[file - F_IMAGE]);
       return;
@@ -430,6 +437,17 @@ static void request(struct peer *p, const uint8_t *m) {
   }
   assert(fid < 256);
   file = p->files[fid];
+  if (file >= F_IMAGE && type != 110) {
+    if (type == 116)
+      ++p->image_reads[file - F_IMAGE];
+    if (type == 120)
+      ++p->image_clunks[file - F_IMAGE];
+    if (type == p->again_type && file == p->again_file) {
+      p->again_type = 0;
+      error(p, tag, 11);
+      return;
+    }
+  }
   if (type == 104) {
     assert(!p->attaches++); /* one admitted attach per epoch */
     p->files[fid] = F_ROOT;

@@ -18,3 +18,11 @@ explicitly. A lock provider only renders: the contract carries no secret and no
 unlock.
 `spec/SHA256SUMS` holds every digest; Sophia's gate refuses a vendored SDK
 whose copies differ from its own.
+
+## Shared pixel records
+
+The [contract](../spec/sophia-shared-pixel-memory.md) and
+[KDL](../spec/sophia-shared-pixel-memory-v1.kdl) define version 1.
+The independent codec in `sophia_shell_protocol::pixel_ring` checks
+1,755 records, 35 layouts and 86 admissions from `spec/golden/`.
+Host qualification and channel negotiation remain separate.

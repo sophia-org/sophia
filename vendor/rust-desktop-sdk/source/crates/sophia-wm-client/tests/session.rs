@@ -908,14 +908,27 @@ fn snapshot_open_retries_do_not_extend_the_original_deadline() {
     s.request_snapshot(deadline).unwrap();
     s.consume().unwrap();
     let end = Instant::now() + Duration::from_secs(2);
-    while s.error().is_none() {
+    // Advance the test clock only after the peer's refusal has arrived.
+    // A dispatch loop that ticks while waiting can close the socket in
+    // the middle of the reply, or time out without exercising a retry.
+    loop {
         assert!(Instant::now() < end);
-        now += 1;
-        let _ = s.dispatch(now, 65536);
+        s.dispatch(now, 65536).unwrap();
+        let obligations = s.obligations();
+        assert_eq!(obligations.deadline, Some(deadline));
+        if let Some(retry) = obligations.retry_at.filter(|&at| at > now) {
+            if retry >= deadline {
+                break;
+            }
+            now = retry;
+        }
         thread::yield_now();
     }
+    assert_eq!(s.wake_deadline(), Some(deadline));
+    s.dispatch(deadline - 1, 65536).unwrap();
+    assert_eq!(s.dispatch(deadline, 65536), Err(SessionError::Deadline));
     assert_eq!(s.error(), Some(&SessionError::Deadline));
-    assert_eq!(now, deadline);
+    assert!(s.fd().is_none());
     assert!(s.snapshot_result().is_none());
-    peer.join().unwrap();
+    assert!(peer.join().unwrap().snapshot_opens >= 2);
 }

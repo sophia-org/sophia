@@ -141,7 +141,7 @@ static int transition(struct sophia_9p_local *s, const struct sophia_9p_reply *r
     size_t i;
     switch (s->phase) {
     case WALK:
-        if (r->type == 7 && r->error == ENOENT) { s->phase = SOCKET; break; }
+        if (r->type == 7 && r->error == SOPHIA_9P_ENOENT) { s->phase = SOCKET; break; }
         if (r->type != 111 || r->count != 1) return SOPHIA_9P_INVALID;
         s->phase = OPEN;
         break;
@@ -150,7 +150,7 @@ static int transition(struct sophia_9p_local *s, const struct sophia_9p_reply *r
         s->phase = PREPARE;
         break;
     case PREPARE:
-        if (r->type == 7 && r->error == EAGAIN) { s->phase = DECLINE; break; }
+        if (r->type == 7 && r->error == SOPHIA_9P_EAGAIN) { s->phase = DECLINE; break; }
         if (r->type != 117 || r->count != sizeof s->binding ||
             p9_u32(r->data) != sizeof s->binding || memcmp(r->data + 4, "T1PR", 4))
             return SOPHIA_9P_INVALID;

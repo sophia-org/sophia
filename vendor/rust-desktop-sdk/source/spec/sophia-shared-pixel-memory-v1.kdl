@@ -1,0 +1,378 @@
+// Shared pixel memory byte contract, version 1 (t444). Frozen: a change to a
+// size, an offset, a magic, a rule or a code needs a new version. This file
+// enables nothing. Which hosts may offer a pixel ring is in the contract below.
+// Shell revision 14 and shell capability bit 23 are reserved for this contract in
+// protocol/sophia-shell-allocations.md, which assigns such numbers.
+//
+// Meaning, order of checks and lifecycle: docs/sophia-shared-pixel-memory.md.
+// Golden bytes: protocol/golden/sophia-shared-pixel-memory-v1.tsv, with the
+// -layout- and -admission- tables beside it. Every verdict in the record table
+// follows from this file: crates/sophia-protocol/tests/shared_pixel_memory_contract.rs.
+//
+// Reading a record: the caller knows the role and the family from the file or
+// socket the bytes came from. A kind selects a record only within its family.
+// Lengths are exact. Offsets count from the start of the record. A field is
+// refused unless every rule on it holds. "role" and "when" children add rules
+// for one role, or for one value of another field in the same record.
+// Refuse a value before narrowing it. Parsing proves shape only, never
+// authority, custody or freshness.
+protocol "sophia_shared_pixel_memory_v1" status="frozen" version=1 byte-order="little" {
+    // A carrier says where a role finds the records of a family. access is the
+    // client's. writer, on each record, says who sends it.
+    family "control" framing="ring" magic="PXC1" roles="application shell" {
+        carrier "application" file="windows/<name>/pixel-ring-v1" access="read-write"
+        carrier "shell" file="pixel-ring-v1" access="write"
+    }
+    // One packet on the image channel, with exactly one handle. The handle
+    // count is checked on the carrier; the bytes do not state it.
+    family "source" framing="ring" magic="PXF1" roles="application shell" {
+        carrier "application" channel="image" rights=1
+        carrier "shell" channel="image" rights=1
+    }
+    // The shell's events are part of its one journal and share its sequence,
+    // acknowledgement and custody. With shell revision 14 this magic
+    // is looked at before the ordinary shell header, and only on a connection
+    // with capability bit 23. An application's sequence belongs to its file.
+    family "event" framing="ring" magic="PXE1" roles="application shell" {
+        carrier "application" file="windows/<name>/pixel-ring-v1" access="read-write" sequence="file"
+        carrier "shell" file="events" access="read" sequence="shell-journal" magic-before-envelope=#true
+    }
+    family "frames" framing="window" magic="SAW1" roles="application" {
+        carrier "application" file="windows/<name>/frames" access="read-write"
+    }
+    // Only the changed Refused record of app-v1 is stated here.
+    family "app" framing="window" magic="SAW1" roles="application" {
+        carrier "application" file="app-v1" access="read-write"
+    }
+    // How an application learns its image settings. One open at a time. A shell
+    // or lock connection never has this file.
+    family "channel" framing="window" magic="SAW1" roles="application" {
+        carrier "application" file="pixel-channel-v1" access="read" sequence="file"
+    }
+
+    // total_bytes equals the size of the record.
+    framing "ring" size=8 {
+        field "total_bytes" type="u32" offset=0
+        field "magic" type="ascii" offset=4 size=4
+    }
+    framing "window" size=8 {
+        field "magic" type="ascii" offset=0 size=4
+        field "kind" type="u16" offset=4
+        field "flags" type="u16" offset=6 value=0
+    }
+
+    row "Epochs" size=24 {
+        field "connection_epoch" type="u64" offset=0 nonzero=#true
+        field "content_grant_epoch" type="u64" offset=8 nonzero=#true
+        field "channel_generation" type="u64" offset=16 nonzero=#true
+    }
+    // An optional Ring is absent when both words are zero. One zero word alone
+    // is refused.
+    row "Ring" size=16 {
+        field "ring_id" type="u64" offset=0 nonzero=#true {
+            role "application" max=4294967295
+        }
+        field "ring_generation" type="u64" offset=8 nonzero=#true
+    }
+    // The role's largest capacity is checked here. A grant may set less, which
+    // is checked with the state.
+    row "Geometry" size=16 {
+        field "slots" type="u64" offset=0 min=2 max=4
+        field "capacity" type="u64" offset=8 min=4 multiple-of=4 {
+            role "application" max=33177600
+            role "shell" max=4194304
+        }
+    }
+    // One exact use of an application's slot.
+    row "SlotUse" size=16 {
+        field "ring_id" type="u32" offset=0 nonzero=#true
+        field "slot" type="u32" offset=4 max=3
+        field "slot_generation" type="u64" offset=8 nonzero=#true even=#true
+    }
+
+    record "RingRequest" family="control" writer="client" kind=1 size=96 roles="application shell" {
+        field "kind" type="u64" offset=8 value=1
+        field "epochs" type="Epochs" offset=16
+        field "request" type="u64" offset=40 nonzero=#true
+        // The window name's 16 lowercase hexadecimal digits as one number,
+        // first digit most significant.
+        field "target" type="u64" offset=48 {
+            role "application" nonzero=#true
+            role "shell" value=0
+        }
+        field "geometry" type="Geometry" offset=56
+        field "format" type="u64" offset=72 min=1 max=2
+        field "returned" type="Ring" offset=80 optional=#true {
+            role "shell" value=0
+        }
+    }
+    record "ShellOffer" family="control" writer="client" kind=2 size=152 roles="shell" {
+        field "kind" type="u64" offset=8 value=2
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "offer_id" type="u64" offset=56 nonzero=#true
+        field "slot" type="u64" offset=64 max=3
+        field "slot_generation" type="u64" offset=72 nonzero=#true even=#true
+        field "resource_id" type="u64" offset=80 nonzero=#true
+        field "resource_generation" type="u64" offset=88 nonzero=#true
+        field "allocation_id" type="u64" offset=96 nonzero=#true
+        field "allocation_generation" type="u64" offset=104 nonzero=#true
+        field "output_id" type="u64" offset=112 nonzero=#true
+        field "output_generation" type="u64" offset=120 nonzero=#true
+        field "topology_generation" type="u64" offset=128 nonzero=#true
+        field "width" type="u64" offset=136 nonzero=#true max=4294967295
+        field "height" type="u64" offset=144 nonzero=#true max=4294967295
+    }
+    record "RingMapped" family="control" writer="client" kind=3 size=56 roles="application shell" {
+        field "kind" type="u64" offset=8 value=3
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+    }
+    // Only an application can return memory. The shell sends RingDiscard.
+    record "RingReturn" family="control" writer="client" kind=4 size=56 roles="application" {
+        field "kind" type="u64" offset=8 value=4
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+    }
+    record "RingDiscard" family="control" writer="client" kind=5 size=56 roles="application shell" {
+        field "kind" type="u64" offset=8 value=5
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+    }
+
+    record "RingSource" family="source" writer="session" kind=1 size=72 roles="application shell" {
+        field "kind" type="u64" offset=8 value=1
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "geometry" type="Geometry" offset=56
+    }
+
+    record "RingGranted" family="event" writer="session" kind=1 size=120 roles="application shell" {
+        field "kind" type="u64" offset=8 value=1
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "request" type="u64" offset=64 nonzero=#true
+        field "geometry" type="Geometry" offset=72
+        field "format" type="u64" offset=88 min=1 max=2
+        // Bits 0 to 3 are required of every host, bit 4 is optional.
+        field "guarantees" type="u64" offset=96 required-mask=15 mask=31
+        field "reserved" type="u64" offset=104 value=0
+        field "reused" type="u64" offset=112 max=1 {
+            role "shell" value=0
+        }
+    }
+    record "RingReady" family="event" writer="session" kind=2 size=120 roles="application shell" {
+        field "kind" type="u64" offset=8 value=2
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "request" type="u64" offset=64 nonzero=#true
+        field "reserved" type="bytes" offset=72 size=48 value=0
+    }
+    // The ring is absent if the request failed before a grant.
+    record "RingRefused" family="event" writer="session" kind=3 size=120 roles="application shell" {
+        field "kind" type="u64" offset=8 value=3
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40 optional=#true
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "request" type="u64" offset=64 nonzero=#true
+        field "reserved" type="bytes" offset=72 size=32 value=0
+        field "reason" type="u64" offset=104 min=1 max=5
+        field "reserved_flag" type="u64" offset=112 value=0
+    }
+    // The final ResourceStatus of an offer comes before its SlotReleased.
+    record "SlotReleased" family="event" writer="session" kind=4 size=120 roles="shell" {
+        field "kind" type="u64" offset=8 value=4
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "offer_id" type="u64" offset=64 nonzero=#true
+        field "slot" type="u64" offset=72 max=3
+        field "slot_generation" type="u64" offset=80 nonzero=#true even=#true
+        field "resource_id" type="u64" offset=88 nonzero=#true
+        field "resource_generation" type="u64" offset=96 nonzero=#true
+        field "reason" type="u64" offset=104 max=65535 {
+            when "changed_generation" 1 nonzero=#true
+        }
+        field "changed_generation" type="u64" offset=112 max=1
+    }
+    record "RingClosed" family="event" writer="session" kind=5 size=120 roles="application shell" {
+        field "kind" type="u64" offset=8 value=5
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "reserved" type="bytes" offset=64 size=40 value=0
+        field "reason" type="u64" offset=104 min=1 max=5 {
+            role "shell" min=2
+        }
+        field "reserved_flag" type="u64" offset=112 value=0
+    }
+
+    // Damage and size are related to each other, the capacity and the
+    // Configure at admission, not here.
+    record "FrameOffer" family="frames" writer="client" kind=1 size=80 roles="application" {
+        field "frame" type="u64" offset=8 nonzero=#true
+        field "configure" type="u64" offset=16 nonzero=#true
+        field "width" type="u32" offset=24 nonzero=#true
+        field "height" type="u32" offset=28 nonzero=#true
+        field "damage_x" type="u32" offset=32
+        field "damage_y" type="u32" offset=36
+        field "damage_width" type="u32" offset=40
+        field "damage_height" type="u32" offset=44
+        field "source" type="SlotUse" offset=48
+        field "reserved" type="bytes" offset=64 size=16 value=0
+    }
+    // Result 2 superseded, 3 refused, 4 accepted.
+    record "Outcome" family="frames" writer="session" kind=2 size=80 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "frame" type="u64" offset=16 nonzero=#true
+        field "result" type="u32" offset=24 min=2 max=4
+        field "cause" type="u32" offset=28 {
+            when "result" 2 value=0
+            when "result" 3 min=1 max=5
+            when "result" 4 value=0
+        }
+        field "time_usec" type="u64" offset=32 value=0
+        field "refresh_count" type="u64" offset=40 value=0
+        field "reserved" type="bytes" offset=48 size=32 value=0
+    }
+    record "Released" family="frames" writer="session" kind=3 size=80 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "source" type="SlotUse" offset=16
+        field "reserved" type="bytes" offset=32 size=48 value=0
+    }
+    // Result 1 shown, whose time and refresh count may be zero; 2 never shown.
+    record "Presented" family="frames" writer="session" kind=4 size=80 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "frame" type="u64" offset=16 nonzero=#true
+        field "result" type="u32" offset=24 min=1 max=2
+        field "cause" type="u32" offset=28 {
+            when "result" 1 value=0
+            when "result" 2 min=1 max=3
+        }
+        field "time_usec" type="u64" offset=32 {
+            when "result" 2 value=0
+        }
+        field "refresh_count" type="u64" offset=40 {
+            when "result" 2 value=0
+        }
+        field "reserved" type="bytes" offset=48 size=32 value=0
+    }
+
+    record "CreateRefused" family="app" writer="session" kind=3 size=48 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "request" type="u64" offset=16 nonzero=#true
+        field "cause" type="u32" offset=24 min=1 max=5
+        field "reserved" type="bytes" offset=28 size=20 value=0
+    }
+
+    // The first record of every open: a snapshot, the same each time but for its
+    // serial. The limits are the fixed ceilings of this connection's image
+    // grant. They are not what is left of it, and no other account is stated.
+    record "Channel" family="channel" writer="session" kind=1 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "epochs" type="Epochs" offset=16
+        field "max_slot_bytes" type="u64" offset=40 min=4 max=33177600 multiple-of=4
+        // Source extents and private images together, as they are charged.
+        field "max_grant_bytes" type="u64" offset=48 nonzero=#true
+        field "max_width" type="u32" offset=56 nonzero=#true
+        field "max_height" type="u32" offset=60 nonzero=#true
+        field "max_slots" type="u32" offset=64 min=2 max=4
+        field "hello_timeout_ms" type="u32" offset=68 nonzero=#true
+        field "validation_timeout_ms" type="u32" offset=72 nonzero=#true
+        field "endpoint_length" type="u32" offset=76 min=1 max=64
+        // A single name beside the 9P socket, never a path. The first
+        // endpoint_length bytes are in chars, a list of characters and ranges,
+        // and are not "." or "..". The rest are zero.
+        field "endpoint" type="name" offset=80 size=64 length="endpoint_length" chars="A-Z a-z 0-9 _ - ."
+        field "reserved" type="bytes" offset=144 size=16 value=0
+    }
+    // Hello was accepted, and the channel is open now.
+    record "Ready" family="channel" writer="session" kind=2 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "channel_generation" type="u64" offset=16 nonzero=#true
+        field "reserved" type="bytes" offset=24 size=136 value=0
+    }
+    // Final for this connection. The reasons are those of ChannelClosed on the
+    // image channel.
+    record "Closed" family="channel" writer="session" kind=3 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "channel_generation" type="u64" offset=16 nonzero=#true
+        field "reason" type="u32" offset=24 min=1 max=4
+        field "reserved" type="bytes" offset=28 size=132 value=0
+    }
+
+    format "premultiplied_bgra8" value=1
+    format "opaque_bgrx8" value=2
+
+    guarantee "SIZE_FIXED" bit=0 required=#true
+    guarantee "PAGES_FIXED" bit=1 required=#true
+    guarantee "READ_CANNOT_FAULT" bit=2 required=#true
+    guarantee "PEER_CANNOT_BLOCK" bit=3 required=#true
+    guarantee "READER_CANNOT_WRITE" bit=4 required=#false
+
+    refused-reason "limit_reached" value=1
+    refused-reason "limit_until_session_ends" value=2
+    refused-reason "deadline" value=3
+    refused-reason "storage" value=4
+    refused-reason "cancelled" value=5
+
+    closed-reason "returned" value=1 roles="application"
+    closed-reason "grant_or_channel_ended" value=2
+    closed-reason "guarantee_broken" value=3
+    closed-reason "discarded" value=4
+    closed-reason "session" value=5
+
+    outcome-result "superseded" value=2
+    outcome-result "refused" value=3
+    outcome-result "accepted" value=4
+
+    outcome-cause "generation_changed" value=1
+    outcome-cause "pixel_format" value=2
+    outcome-cause "deadline" value=3
+    outcome-cause "cancelled" value=4
+    outcome-cause "guarantee_broken" value=5
+
+    presented-result "shown" value=1
+    presented-result "never_shown" value=2
+
+    never-shown-cause "withdrawn" value=1
+    never-shown-cause "engine_ended" value=2
+    never-shown-cause "not_showable" value=3
+
+    create-refused-cause "window_limit" value=1
+    create-refused-cause "budget" value=2
+    create-refused-cause "not_permitted" value=3
+    create-refused-cause "no_pixel_path" value=4
+    create-refused-cause "budget_until_session_ends" value=5
+
+    channel-closed-reason "peer_disconnect" value=1
+    channel-closed-reason "protocol_fault" value=2
+    channel-closed-reason "hello_timeout" value=3
+    channel-closed-reason "grant_revoked" value=4
+
+    // slot extent = header-bytes + round_up(capacity, header-bytes)
+    // slot n starts at n * extent; source length = slots * extent
+    // All with checked 64-bit arithmetic, on a geometry valid for the role.
+    // These are lengths on the wire, before a host rounds what it charges.
+    layout header-bytes=4096 {
+        field "slot_generation" type="u64" offset=0
+        field "reserved" type="bytes" offset=8 size=4088
+        field "pixels" type="bytes" offset=4096
+    }
+
+    // The numeric checks on an application's offer, after its shape and
+    // before it is admitted. Capacity is the ring's and already valid.
+    // previous is the last generation offered in the slot, zero if none; it is
+    // compared and not checked itself. Sums and products do not wrap. The size
+    // and generation checks hold for a ShellOffer too, which has no damage.
+    admission bytes-per-pixel=4 {
+        check "width_and_height_nonzero"
+        check "image_bytes_within_capacity"
+        check "damage_inside_image" empty="allowed"
+        check "damage_covers_image" when="first_after_configure"
+        check "generation_nonzero_and_even"
+        check "generation_above_previous"
+    }
+}
