@@ -143,6 +143,22 @@ Exit: one crate serves both ends on master, its tests pass on the three
 hosts with their controls failing as they should, and the duplicates
 named in the inventory are gone or listed with a reason.
 
+Moved here from t443 on 2026-12-26, by the numbers in the
+[contract's list](../../sophia-shared-pixel-memory.md#moved-to-other-tasks):
+
+- 5: a release proof on Linux, by `storage-release`.
+- 6: the four named storage tests on Linux, between two processes.
+- 10: freezing the record sizes and codes, with the SDK pin move. The pin
+  move is a separate decision of niltempus's.
+- 16: old pages that a pin keeps alive beside a refill are bounded, charged
+  or ruled out.
+- 17: a client cannot keep Session's copy faulting, and the storage tests
+  also ran with swap in use.
+
+The exit also needs these: each has a recorded result on Linux, and the
+byte contract is frozen or its freeze is waiting only for the pin decision.
+Until 5, 6, 16 and 17 pass, Linux offers no pixel ring under the contract.
+
 ### t448
 
 Starts now; it needs neither the contract nor the shared crate. The
@@ -204,6 +220,44 @@ Exit: the shell's checks pass before and after on the same workload, the
 copy cost for each frame is recorded for both, and no shell invariant is
 weakened.
 
+### t379
+
+Stage 3. The [application plan](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md)
+owns its scope. Moved here from t443 on 2026-12-26:
+
+- 1: the numbers for the two memory totals, before the application grant.
+  They need t444's release result and niltempus's decision. 512 MiB for one
+  launch account and 1 GiB for all are suggestions.
+- 2: measured numbers for the counts of sources. 256 and 1,024 are for
+  tests only.
+
+Exit, beside that of its plan: both totals are decided and both counts are
+measured before an application gets a pixel ring.
+
+### t377
+
+Stage 4. Its scope is in the
+[side channel investigation](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t377).
+Moved here from t443 on 2026-12-26:
+
+- 8: whether a client can discard pages of a source on FreeBSD, which has
+  no future-write seal. Each later BSD host answers the same for itself.
+
+Exit, beside the one there: a test on FreeBSD with a failing control shows
+the answer, or FreeBSD offers no pixel ring.
+
+### t378
+
+Its scope is in the
+[side channel investigation](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378).
+Moved here from t443 on 2026-12-26:
+
+- 7: the carrier for the handle on hosts without `SOCK_SEQPACKET`: macOS,
+  PureDarwin and Redox.
+
+Exit, beside the one there: the carrier is decided, keeps whole records and
+attaches exactly one handle, before such a host is admitted.
+
 ### t446
 
 Stage 4. Enable the pixel path on Darwin behind the contract. The Mini's
@@ -217,6 +271,10 @@ diagnostics stay isolated. Darwin decisions are Codex's and niltempus's.
 Exit: a headless Session on macOS and PureDarwin shows application
 frames through the contract with its storage guarantee proved there, and
 the Linux full check passes on the result.
+
+Moved here from t443 on 2026-12-26: 9, a mechanism that fixes the pages of a
+source, and one that proves release, on macOS and on PureDarwin. The exit
+needs the first. Without the second, sources stay charged until Session ends.
 
 ### t447
 

@@ -1258,8 +1258,8 @@ it to one round.
 - While a page is replaced, the old and the new one can exist together. That
   overlap is not counted either.
 
-This is [open](#work-and-proof). The kept pages must be bounded, charged or
-ruled out before any charge here is called a total bound.
+This is [open](#moved-to-other-tasks). The kept pages must be bounded, charged
+or ruled out before any charge here is called a total bound.
 
 ### Counting sources
 
@@ -1449,7 +1449,7 @@ Three slots, sources charged at 2 MiB as on the Linux configuration measured.
 This is arithmetic on current backing, not measurement, and no total here
 bounds the pages that a [pin keeps alive](#what-is-charged). **No total is
 approved.** 512 MiB for one launch account and 1 GiB for all are suggestions
-that [wait](#owner-decisions) for the Linux release tests.
+that [wait](#moved-to-other-tasks) for the Linux release tests.
 
 | Total | Steady 3840x2160 windows | Steady 1920x1080 windows | The 3840x2160 replacement above | The same, with one more old 3840x2160 source charged | Runs of one 3840x2160 program without a release proof |
 | ---: | ---: | ---: | --- | --- | ---: |
@@ -1876,31 +1876,35 @@ positioned read needs its own storage tests like any other read path.
 
 ## Open under t443
 
-### Owner decisions
-
-| | Question | This draft recommends | The other SDK owner's position | Blocks |
-| ---: | --- | --- | --- | --- |
-| 1 | The numbers for the two memory totals. The rules are decided | 512 MiB for one launch account and 1 GiB for all, from [the table](#what-each-total-admits). Neither is approved | Wait for the Linux release tests | The application grant |
-
-The limits on the number of sources and the account that carries the charge were
-decided on 2026-12-26, and are in [section 7](#7-limits-and-accounting).
-
-**Open:** how many sources the shell may have under this contract. The two
-counts cover applications.
-
-### Work and proof
+### Still to be written here
 
 | | Open | Blocks |
 | ---: | --- | --- |
 | 4 | Engine's lifetime rule for the image reference, under the eleven constraints in [section 6](#handing-the-accepted-image-to-engine) | Showing an application's frame |
-| 5 | A release proof on Linux. The watch for the object's deletion failed, because pinned pages outlive the object. Until another mechanism passes `storage-release`, every source that was sent stays charged until Session ends | Ending any charge |
-| 6 | The named storage tests on Linux: all four, between two processes, with the recorded time limit | The first host |
-| 7 | The handle carrier without `SOCK_SEQPACKET` (t378) | macOS, PureDarwin, Redox |
-| 8 | Page discard on FreeBSD, OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | Those hosts |
-| 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin | Those hosts |
-| 10 | Record sizes, magics, reasons and causes: the draft byte contract and its corpus exist and two codecs agree; freeze them | Both SDKs |
-| 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | Qualifying Linux. Calling any charge a total bound |
-| 17 | On Linux a client can keep Session's copy faulting with collapses that fail. Find a mechanism that prevents it, or bound the delay and say who bears it. Also the storage tests with swap in use, not run | Qualifying Linux |
+
+**Open, in no task yet:** how many sources the shell may have under this
+contract. The two counts in [section 7](#7-limits-and-accounting) cover
+applications.
+
+### Moved to other tasks
+
+On 2026-12-26 niltempus decided that t443 ends when this text is complete and
+the owner of both SDKs has signed it. That qualifies no host. What only a test,
+a measurement or a port can settle belongs to these tasks. Each item is still
+open.
+
+| | Open | Task | Blocks |
+| ---: | --- | --- | --- |
+| 1 | The numbers for the two memory totals. The rules are decided. 512 MiB for one launch account and 1 GiB for all are suggestions, from [the table](#what-each-total-admits). They wait for the Linux release tests | t379 | The application grant |
+| 2 | Measured numbers for the [counts of sources](#counting-sources). 256 and 1,024 are starting limits for tests only | t379 | The application grant |
+| 5 | A release proof on Linux. The watch for the object's deletion failed, because pinned pages outlive the object. Until another mechanism passes `storage-release`, every source that was sent stays charged until Session ends | t444 | Ending any charge |
+| 6 | The named storage tests on Linux: all four, between two processes, with the recorded time limit | t444 | The first host |
+| 7 | The handle carrier without `SOCK_SEQPACKET` | t378 | macOS, PureDarwin, Redox |
+| 8 | Page discard on FreeBSD, and on each later BSD host: OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | t377, then each host's own | Those hosts |
+| 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin | t446 | Those hosts |
+| 10 | Freezing record sizes, magics, reasons and causes. The draft byte contract and its corpus exist and two codecs agree. It comes with the SDK pin move, which niltempus decides separately | t444 | Both SDKs |
+| 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | t444 | Qualifying Linux. Calling any charge a total bound |
+| 17 | On Linux a client can keep Session's copy faulting with collapses that fail. Find a mechanism that prevents it. Also the storage tests with swap in use, not run | t444 | Qualifying Linux |
 
 The other SDK owner signed off an earlier version of this text as a draft on
 2026-12-26, for both the C and the Rust SDK, with no host qualified and no wire
