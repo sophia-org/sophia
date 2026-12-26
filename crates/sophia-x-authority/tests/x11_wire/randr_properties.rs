@@ -352,13 +352,22 @@ fn randr_properties_independent_xcb_client() {
     use std::process::Command;
     let binary = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("randr-properties-probe-{}", std::process::id()));
-    let compiled = Command::new("/usr/bin/cc")
+    let flags = Command::new("pkg-config")
+        .args(["--cflags", "--libs", "xcb", "xcb-randr"])
+        .output()
+        .expect("pkg-config");
+    assert!(
+        flags.status.success(),
+        "libxcb, xcb-randr and their headers are required"
+    );
+    let compiled = Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/support/randr_properties.c"
         ))
-        .args(["-lxcb", "-lxcb-randr", "-o"])
+        .args(String::from_utf8(flags.stdout).unwrap().split_whitespace())
+        .arg("-o")
         .arg(&binary)
         .output()
         .unwrap();

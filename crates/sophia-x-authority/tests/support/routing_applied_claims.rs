@@ -1143,18 +1143,9 @@ fn a_frame_still_owed_bytes_cannot_be_abandoned() {
         ..X11OrderedSendState::default()
     };
 
-    // Fill the buffer so a large frame stops part way through.
-    loop {
-        if state.frame_complete() {
-            state.retire_frame().expect("it went whole");
-        }
-        if state.frame.is_none() {
-            state.begin_frame([1u8; 1 << 16].to_vec()).expect("nothing owed");
-        }
-        if send_pending_frame(&writer, &mut state).is_err() {
-            break;
-        }
-    }
+    // Larger than any host's socket buffer, so it stops part way through.
+    state.begin_frame([1u8; 1 << 22].to_vec()).expect("nothing owed");
+    send_pending_frame(&writer, &mut state).expect_err("the reader takes nothing");
     assert!(!state.frame_complete(), "a frame is still owed bytes");
 
     // Those bytes are an event's beginning and the recipient is waiting for

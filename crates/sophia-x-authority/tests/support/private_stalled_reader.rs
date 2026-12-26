@@ -181,6 +181,11 @@ fn receipt_of_delivery(
     }
 }
 
+/// Far above the stalled reader's ids, which count up for as long as the
+/// host's socket takes its events.
+#[cfg(unix)]
+const HEALTHY_IDS: u64 = 11_700_000;
+
 /// A request answered, one scroll and one press and release delivered to
 /// the healthy reader, each read back as its exact core frames within the
 /// bound and each settled Flushed. Every bound here is a claim about the
@@ -315,7 +320,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
         let receipt = match receipt_of_delivery(&service.deliveries, id, Duration::from_millis(300), &mut others) {
             Some(receipt) => receipt,
             None => {
-                healthy_peer_continues(&service, &mut healthy, &keys, 11_604_000 + u64::from(healthy_rounds_inside_the_stall) * 4, &mut others);
+                healthy_peer_continues(&service, &mut healthy, &keys, HEALTHY_IDS + u64::from(healthy_rounds_inside_the_stall) * 4, &mut others);
                 healthy_rounds_inside_the_stall += 1;
                 receipt_of_delivery(&service.deliveries, id, Duration::from_secs(12), &mut others)
                     .expect("the blocked delivery is answered within the declared allowance")
@@ -356,7 +361,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
     }
     let _ = timed_out;
     // AND THE HEALTHY PEER IS STILL SERVED AFTER IT.
-    healthy_peer_continues(&service, &mut healthy, &keys, 11_605_000, &mut others);
+    healthy_peer_continues(&service, &mut healthy, &keys, HEALTHY_IDS + 100_000, &mut others);
     service.command(XServerFrontendServiceCommand::StopAndDisconnect);
     let closed = service.closed();
     assert!(closed.succeeded, "the instance stops cleanly with one reader ended: {:?}", closed.error);

@@ -770,8 +770,15 @@ fn a_recipient_that_will_not_take_its_bytes_ends_the_connection_before_returning
         AuthorityInputDeliveryOutcome::WriteFailed,
         "a send that failed is a writer fact, not a recipient settlement"
     );
+    // Some hosts have disconnected this end already when the peer closed, and
+    // answer a shutdown with ENOTCONN. The connection has ended there too.
+    let gone = || {
+        socket
+            .shutdown(std::net::Shutdown::Both)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotConnected)
+    };
     assert!(
-        shutdown,
+        shutdown || gone(),
         "and the connection was ended before this returned, not left for a \
          caller to remember"
     );

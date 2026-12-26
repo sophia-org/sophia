@@ -66,6 +66,10 @@ fn assert_previous(d: &mut Delivery, property: u32) {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn streamed_text_crosses_both_limits_for_both_selections_and_orders() {
     for (selection, order) in [
         ("CLIPBOARD", XByteOrder::LittleEndian),
@@ -99,6 +103,10 @@ fn streamed_text_crosses_both_limits_for_both_selections_and_orders() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn each_transfer_stops_exactly_at_its_own_limit() {
     for (streaming, limit) in [(true, STREAM), (false, MAX_CLIPBOARD_TEXT_HANDOFF_BYTES)] {
         let mut d = Delivery::configured(
@@ -138,6 +146,10 @@ fn each_transfer_stops_exactly_at_its_own_limit() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn retained_deliveries_are_bounded_and_released() {
     let mut d = streamed("CLIPBOARD", XByteOrder::LittleEndian);
     let window = d.recipient.window;
@@ -212,6 +224,10 @@ fn retained_deliveries_are_bounded_and_released() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "counts threads through /proc/self/task"
+)]
 fn a_one_mib_second_choice_survives_both_incr_ends_once() {
     use XByteOrder::{BigEndian, LittleEndian};
     for selection in ["CLIPBOARD", "PRIMARY"] {

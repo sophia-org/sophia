@@ -12,6 +12,7 @@ const NS: NamespaceId = NamespaceId::from_raw(1);
 const SEG: XResourceId = XResourceId::new(0x200001, 1);
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires ipcmk from util-linux")]
 fn attached_sysv_mapping_survives_between_requests_and_ends_at_detach() {
     let segment = Segment::new(17);
     let mut runtime = XAuthorityRuntime::new();
@@ -49,6 +50,7 @@ fn attached_sysv_mapping_survives_between_requests_and_ends_at_detach() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires ipcmk from util-linux")]
 fn sysv_alias_and_pixmap_own_the_mapping_independently() {
     let segment = Segment::new(23);
     let alias = XResourceId::new(0x200002, 1);
@@ -92,6 +94,7 @@ fn sysv_alias_and_pixmap_own_the_mapping_independently() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "requires ipcmk from util-linux")]
 fn disconnect_and_segment_replacement_do_not_keep_old_mappings() {
     let first = Segment::new(31);
     let second = Segment::new(47);

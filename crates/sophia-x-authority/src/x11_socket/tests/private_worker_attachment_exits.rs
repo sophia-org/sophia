@@ -17,11 +17,12 @@ fn home_held(custody: &PrivateEvidenceCustody) -> bool {
 /// Supply capsules until the connection's queue stays full: the worker is
 /// then blocked writing to a peer that does not read.
 ///
-/// THE CAPSULES ARE BUILT BEFORE ANY IS SENT. Building one takes a whole
-/// native fixture, and a blocked send has its own bound; sending a batch
+/// EACH BATCH IS BUILT BEFORE ANY OF IT IS SENT. Building a capsule takes a
+/// whole native fixture, and a blocked send has its own bound; sending a batch
 /// already built keeps the interval between the first blocked frame and
 /// the observation well inside that bound. Count and time are harness
-/// limits, not product ones.
+/// limits, not product ones: hosts' sockets hold from a few hundred to a few
+/// thousand of these events, and one that takes every batch never blocks.
 /// Returns how many were accepted, whether the queue stayed full, and the
 /// completions and recoveries behind every capsule made, so what was never
 /// answered can be read after the service has gone.
@@ -30,47 +31,51 @@ fn fill_until_blocked(
     custody: &PrivateEvidenceCustody,
     first_delivery: u64,
 ) -> (usize, bool, Vec<(Arc<PrivateDeliveryCompletion>, InputRecovery)>) {
+    const BATCHES: usize = 16;
+    const BATCH: usize = 360;
     let client = custody.cleanup_record().client;
     let sender = registry_sender(registry, client);
     let mut kept: Vec<(Arc<PrivateDeliveryCompletion>, InputRecovery)> = Vec::new();
-    let mut batch = Vec::new();
-    for offset in 0..360u64 {
-        let (capsule, completion, recovery, _receipts) =
-            supplied_capsule(first_delivery + offset, custody);
-        kept.push((completion, recovery));
-        batch.push(capsule);
-    }
+    let mut deliveries = first_delivery..;
     let mut sent = 0;
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    for capsule in batch {
-        let mut capsule = Some(capsule);
-        let mut full_since: Option<std::time::Instant> = None;
-        loop {
-            if std::time::Instant::now() > deadline {
-                return (sent, false, kept);
-            }
-            let notice = sender.arm_wake();
-            match gated_send(&sender, capsule.take().expect("held")) {
-                Ok(()) => {
-                    drop(notice);
-                    break;
-                }
-                Err(std::sync::mpsc::TrySendError::Full(back)) => {
-                    drop(notice);
-                    capsule = Some(back);
-                    let since = *full_since.get_or_insert_with(std::time::Instant::now);
-                    if since.elapsed() > Duration::from_millis(400) {
-                        // Full and staying full: the worker is not draining.
-                        return (sent, true, kept);
-                    }
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+    for _ in 0..BATCHES {
+        let mut batch = Vec::new();
+        for delivery in deliveries.by_ref().take(BATCH) {
+            let (capsule, completion, recovery, _receipts) = supplied_capsule(delivery, custody);
+            kept.push((completion, recovery));
+            batch.push(capsule);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        for capsule in batch {
+            let mut capsule = Some(capsule);
+            let mut full_since: Option<std::time::Instant> = None;
+            loop {
+                if std::time::Instant::now() > deadline {
                     return (sent, false, kept);
                 }
+                let notice = sender.arm_wake();
+                match gated_send(&sender, capsule.take().expect("held")) {
+                    Ok(()) => {
+                        drop(notice);
+                        break;
+                    }
+                    Err(std::sync::mpsc::TrySendError::Full(back)) => {
+                        drop(notice);
+                        capsule = Some(back);
+                        let since = *full_since.get_or_insert_with(std::time::Instant::now);
+                        if since.elapsed() > Duration::from_millis(400) {
+                            // Full and staying full: the worker is not draining.
+                            return (sent, true, kept);
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                        return (sent, false, kept);
+                    }
+                }
             }
+            sent += 1;
         }
-        sent += 1;
     }
     (sent, false, kept)
 }
