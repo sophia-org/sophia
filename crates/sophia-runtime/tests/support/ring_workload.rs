@@ -5,9 +5,7 @@
 //! Nothing here decides an outcome by timing: where an outcome depends on
 //! order, the Session side holds its own service until the order is fixed.
 use sophia_protocol::{shell_files::*, *};
-use sophia_runtime::owned_ring_protocol::{
-    CAPABILITY, CONTROL_FILE, Event, EventKind, Identity, Offer, Registration, SOURCE_KIND,
-};
+use sophia_runtime::owned_ring_protocol::{Event, EventKind, Identity, SOURCE_KIND};
 use sophia_runtime::{
     ContentAllocationSnapshot, ContentEpochRegistry, ContentMemoryUsage, ContentResourceLease,
     OwnedCopyImageRequest, OwnedRingGeometry, OwnedSlotIdentity, ProtectionBackendKind,
@@ -22,18 +20,19 @@ use std::time::{Duration, Instant};
 
 #[path = "image_test_authority.rs"]
 mod authority;
+#[path = "ring_workload/client.rs"]
+mod client;
 #[path = "ring_workload/producer.rs"]
 mod producer;
 #[path = "shell_file_peer.rs"]
 mod raw;
 #[path = "ring_workload/worker.rs"]
 mod worker;
+use client::{RingClient, SLOTS, WAIT};
+pub use client::{WIDTH, check_pixels, paint};
 use producer::Producer;
 pub use worker::{Worker, WorkerUse};
 
-pub const WIDTH: u32 = 1920;
-const SLOTS: usize = 2;
-const WAIT: Duration = Duration::from_secs(10);
 const GRANT: ContentGrant = ContentGrant {
     connection_epoch: 1,
     content_grant_epoch: 1,
@@ -123,32 +122,6 @@ impl Workload {
             busy_poll: false,
         }
     }
-}
-
-/// Opaque pixels that depend on the frame and on the pixel's place, so a
-/// stale, shifted or torn frame differs from the expected one.
-pub fn paint(frame: u64, bytes: &mut [u8]) {
-    let (pixels, rest) = bytes.as_chunks_mut::<4>();
-    assert!(rest.is_empty());
-    for (index, pixel) in pixels.iter_mut().enumerate() {
-        let mixed = (frame << 32 | index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        *pixel = ((mixed ^ mixed >> 29) as u32 | 0xff00_0000).to_le_bytes();
-    }
-}
-
-/// Compares every byte of an accepted frame with an independent drawing of it.
-pub fn check_pixels(frame: u64, height: u32, bytes: &[u8]) -> Result<(), String> {
-    let mut expected = vec![0; WIDTH as usize * height as usize * 4];
-    paint(frame, &mut expected);
-    if bytes == expected {
-        return Ok(());
-    }
-    let at = bytes.iter().zip(&expected).position(|(a, b)| a != b);
-    Err(format!(
-        "frame {frame}: {} bytes, expected {}, first difference at {at:?}",
-        bytes.len(),
-        expected.len()
-    ))
 }
 
 #[derive(Clone, Copy, Debug)]
