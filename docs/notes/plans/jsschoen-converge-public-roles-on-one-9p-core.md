@@ -1670,8 +1670,13 @@ against a real session:
 
 1. Connect over 9P2000.L and read one file.
 2. Complete launch authentication.
-3. Show pixels through the shared-memory path.
+3. Show pixels as a bar, and pass `shell_content_conformance_host`,
+   the host that already runs SDK clients through a content proof.
 
 Use the documents and `protocol/*.kdl` only. Each time the SDK source
 had to be read, record the file and the missing fact here. Those entries
 are faults in the documents or the contracts, and they are the result.
+
+The client stays under `examples/` as a third, independent
+implementation of the client side. Nothing in the build, the checks or
+the release may depend on OCaml.
