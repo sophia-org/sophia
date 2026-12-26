@@ -73,16 +73,7 @@ fn cleanup_actual_effect(kind: AuthorityControlKind) {
     let mut client = connect_private_client(&service.path);
     let window = handshake_ids(&mut client) | 0x0e01;
     let custody = wait_attached(&service.registry);
-    let source = custody
-        .cleanup_record()
-        .connection_state
-        .get()
-        .unwrap()
-        .control_source
-        .get()
-        .unwrap()
-        .upgrade()
-        .unwrap();
+    let source = super::m3_acceptance::control_source_of(&custody);
     let surface = control_target_window(
         &source.state,
         &mut client,

@@ -2,7 +2,7 @@
 // m3_acceptance.rs beside m3_acceptance_c.rs (t026).
 
 /// The control source this connection's own registration published.
-fn control_source_of(custody: &Arc<PrivateEvidenceCustody>) -> Arc<PrivateControlClientSource> {
+pub(super) fn control_source_of(custody: &Arc<PrivateEvidenceCustody>) -> Arc<PrivateControlClientSource> {
     // WAITED FOR ON THIS EXACT CUSTODY. A newly minted custody is not a
     // finished attachment: the registration and the control source it
     // publishes are applied afterwards, so reading them the instant the
