@@ -20,7 +20,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::pipe::{PipeFlags, pipe_with};
 
 use crate::connection::{Connection, ConnectionId, InPlaceTarget};
 use crate::export::{Export, PeerCredentials};
@@ -132,17 +131,7 @@ impl Subscription {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn peer_credentials(stream: &UnixStream) -> Option<PeerCredentials> {
-    let credentials = rustix::net::sockopt::socket_peercred(stream).ok()?;
-    Some(PeerCredentials {
-        pid: rustix::process::Pid::as_raw(Some(credentials.pid)),
-        uid: credentials.uid.as_raw(),
-        gid: credentials.gid.as_raw(),
-    })
-}
-
-#[cfg(target_os = "freebsd")]
+/// A peer the host cannot describe is `None`, which an export may only refuse.
 fn peer_credentials(stream: &UnixStream) -> Option<PeerCredentials> {
     let (pid, uid, gid) = sophia_linux_peer::socket_peer_credentials(stream.as_fd()).ok()?;
     Some(PeerCredentials { pid, uid, gid })
@@ -174,7 +163,7 @@ impl<E: Export> Server<E> {
         let identity = NEXT_SERVER
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| io::Error::other("server identity exhausted"))?;
-        let (reader, writer) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK)?;
+        let (reader, writer) = sophia_linux_peer::wake_pair()?;
         Ok(Self {
             export,
             limits,
