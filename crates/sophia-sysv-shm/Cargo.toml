@@ -9,5 +9,8 @@ rust-version.workspace = true
 [dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+rustix = { workspace = true, features = ["process", "std"] }
+
 [lints.clippy]
 new_without_default = "allow"

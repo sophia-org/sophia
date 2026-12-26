@@ -1126,6 +1126,16 @@ fn the_client_output_ending_keeps_its_cause_and_its_numbers() {
 }
 
 #[test]
+fn an_attached_shared_memory_file_keeps_its_size_and_whether_it_seals() {
+    for sealable in [true, false] {
+        let record = format!(
+            "sophia_x11_shm_attach_fd schema=1 status=attached sealable={sealable} size=8294400 client=7"
+        );
+        assert_eq!(reduced_record(&record).as_deref(), Some(record.as_str()));
+    }
+}
+
+#[test]
 fn a_refused_fence_keeps_its_reason_and_its_client() {
     for cause in ["too_small", "cannot_seal", "cannot_map"] {
         let record =
