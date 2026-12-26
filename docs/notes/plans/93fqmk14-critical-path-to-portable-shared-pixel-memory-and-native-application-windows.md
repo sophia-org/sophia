@@ -30,8 +30,20 @@ PureDarwin and FreeBSD with each host's storage guarantee proved by a
 test that runs there; and a host that has proved nothing refuses image
 negotiation.
 
-Beside the path, not on it: the 9P core's portability (t256, t447, t378),
-X authority hardening (t437, t420, t441, t442) and Hagia's own ledger.
+**Two ways to run an app, 2026-12-26.** niltempus: "ah, the goal of running an
+app on sophia across all platforms should have two goals: 9p (when 379 is
+complete) and also x-authority...". So there are two tracks: native 9P (t379),
+which is this path, and X11 through the X authority ([t460](#t460)). The X
+track runs beside the path. It does not hold up t443, t444 or t379, and does
+not wait for them.
+
+Each track has one [proof app](#proof-app). Both run without a screen first. A
+real display on another system is a later goal, and has no task yet. That order
+is the lead's, not niltempus's words.
+
+Beside the path, not on it: the X authority on other hosts (t460), the 9P
+core's portability (t256, t447, t378), X authority hardening (t437, t420, t441,
+t442) and Hagia's own ledger.
 
 Off the path unless niltempus says otherwise: physical acceptance, the
 release, install and lock runs, and acceptance of the Lom desktop. Those
@@ -277,7 +289,9 @@ tests for Engine's references pass, each with its control failing. The
 portability list above holds: every part has a recorded test run on Linux,
 FreeBSD, macOS and PureDarwin, a host without a proved pixel path passes all of
 them but those that need images and is shown to refuse images, and the gaps on
-the other hosts are written down.
+the other hosts are written down. The native [proof app](#proof-app) passes in C
+and in Rust, without a screen, on each of those four hosts that has a proved
+pixel path. On the others it is refused as the contract says.
 
 ### t377
 
@@ -397,6 +411,44 @@ from a cross-built package, and the tests of `sophia-linux-peer` and
 `sophia-9p`. Known before the first run: the logging library Hagia
 uses reads a clock number that NetBSD does not have (reported upstream
 by someone else), so the first log line may fail there.
+
+### t460
+
+Beside the path. Build and test the X authority on FreeBSD first, then on
+macOS and PureDarwin with Codex.
+
+- **Baseline on every host:** core X11, with images over the socket
+  (`PutImage`). It needs no shared memory, so it does not wait for the pixel
+  memory proof.
+- **MIT-SHM, DRI3 and DMA-BUF** are advertised only where the host has them and
+  has proved them.
+- **Who connected** is decided by the host's peer rules, in part B.2 of
+  `~/.local/state/t331/t379/9p-core-portability-design.md`. A host that cannot
+  say who connected must refuse, or use a stated admission rule. **Open:**
+  which of the two. macOS and PureDarwin are such hosts today.
+- NetBSD and OpenBSD join when their guests exist (t451). For DragonFly and
+  Redox the gaps are written down.
+
+Exit: the X [proof app](#proof-app) passes without a screen on FreeBSD, macOS
+and PureDarwin, with its control failing; an extension that the host has not
+proved is not advertised, and a test shows it; the admission rule is decided
+for hosts that cannot say who connected; and the Linux full check passes on
+the result.
+
+### Proof app
+
+niltempus, 2026-12-26: "the app should be bare-bones simple just to prove it
+works". The rest of this section is the lead's reading.
+
+There is one for each track, the smallest that can prove it. It connects, opens
+one window, fills it with one solid colour, changes the colour on a key or a
+click, takes one resize and closes. The test reads the pixels back and checks
+them after each step, with a control that must fail.
+
+- No toolkit. The source file is the same on every host.
+- The X one uses only core requests. It belongs to t460.
+- The native one uses the SDK, once in C and once in Rust. It belongs to t379.
+- It is a test, not a product.
 
 ### t453
 
