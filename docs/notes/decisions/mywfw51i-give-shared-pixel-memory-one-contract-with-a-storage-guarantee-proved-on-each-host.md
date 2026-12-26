@@ -182,9 +182,10 @@ record of the answers is `~/.local/state/t331/t379/decisions-walkthrough.txt`.
    process exit is not proof, since another process may hold the
    handle. A host with no such proof charges until Session ends, under
    a stated limit, and the application is refused plainly at that
-   limit. On Linux the candidate is a watch on the object that fires
-   when its last reference goes; it counts only once a test qualifies
-   it. Darwin has none: the Mini's Codex showed that a no-senders
+   limit. No host has a proof. On Linux a watch on the object was the
+   candidate and it failed on 2026-12-26: it fires when the object goes,
+   while a pipe, an io_uring buffer or a DMA-BUF can still hold its
+   pages. Darwin has none: the Mini's Codex showed that a no-senders
    notice is refused on a named entry and that a handle passed on
    outlives the process it was given to. A live connection may use its
    own returned memory again under a new ring identity, with seals and
