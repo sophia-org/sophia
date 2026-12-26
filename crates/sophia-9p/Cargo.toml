@@ -7,9 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-rustix = { workspace = true, features = ["event", "net", "std"] }
+rustix = { workspace = true, features = ["event", "net", "pipe", "std"] }
 sophia-9p-records = { workspace = true }
-sophia-linux-peer = { path = "../sophia-linux-peer" }
 
 [dev-dependencies]
 stats_alloc = "=0.1.10"
@@ -24,3 +23,6 @@ panel-control-ring = ["dep:sophia-ring-transport"]
 
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dependencies]
 sophia-ring-transport = { path = "../../vendor/rust-desktop-sdk/source/crates/sophia-ring-transport", optional = true }
+
+[target.'cfg(target_os = "freebsd")'.dependencies]
+sophia-linux-peer = { path = "../sophia-linux-peer" }
