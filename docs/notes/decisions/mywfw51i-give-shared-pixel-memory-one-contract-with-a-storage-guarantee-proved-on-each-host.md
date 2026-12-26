@@ -375,3 +375,13 @@ first picture for an older Configure once a picture that answers a newer one is
 accepted, and only if Engine has not used it. The Mini's Codex agreed. The
 [rule](../../sophia-shared-pixel-memory.md#the-first-answer-to-a-configure) says
 what does not permit it, and that a wait inside one ring can still block.
+
+## A hidden window may run out of room, agreed on 2026-12-26
+
+A hidden window whose client drew more than once at a size can still get no
+memory for its next ring until it is drawn. niltempus agreed, with "yes", to
+leave an extra rule for this out of version 1 and to state the
+[limit](../../sophia-shared-pixel-memory.md#the-limit-for-a-hidden-window) in
+the contract. The Mini's Codex and the lead had recommended it. A rule to drop
+any older waiting picture when a resize waits was withdrawn: the places for
+records answer `EAGAIN` before it could begin.
