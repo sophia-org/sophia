@@ -746,4 +746,3 @@ in the client. That is a reading of the panic, not a proof.
 Each failure costs a full check of ten minutes and delays whatever was
 being landed. The fix belongs in the SDK repository and reaches Sophia
 with the next pin move.
-
