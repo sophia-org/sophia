@@ -746,3 +746,34 @@ in the client. That is a reading of the panic, not a proof.
 Each failure costs a full check of ten minutes and delays whatever was
 being landed. The fix belongs in the SDK repository and reaches Sophia
 with the next pin move.
+
+## t434
+
+Found on 2026-12-26 during t425 and proved by a test the same day. An X
+client attaches its own file with MIT-SHM `AttachFd`, draws once, cuts
+the file to 0 bytes and draws again. The process dies with SIGBUS, 20
+runs of 20. The same steps with the file left whole pass 20 of 20. The
+test is on branch `x11-shm-shrink` (`d2e3ce49c`), red by design, with
+the failing part in a child process.
+
+`sophia-sysv-shm` `DescriptorMapping::map` reads the file's size once.
+Its comment says the length check stands in for a seal, but the check
+uses the size from before the client shrank the file. X.Org catches
+the signal instead.
+
+Shown in the X service's test program, not in a live session. The X
+service runs inside the session process, so the whole session is
+expected to end, not only X. The fence work under t425 does not fix
+this.
+
+Two designs, neither tried:
+
+- Seal and refuse, as for fences. Simple, but it refuses every program
+  whose shared file cannot be sealed, such as one under `/dev/shm`.
+  That is expected to hit more real programs than the fence rule.
+- Do not map client files. Read and write them with `pread` and
+  `pwrite`. A file cut short gives a short read, which becomes an X
+  error for that client, with no signal. No program is refused and no
+  signal handler is needed. The cost is one system call for each copy,
+  more when rows are copied separately; measure it per frame before
+  deciding.
