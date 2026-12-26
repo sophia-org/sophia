@@ -1,8 +1,8 @@
-// DRAFT. Shared pixel memory byte contract, version 1 (t444). Sizes, magics and
-// codes are not frozen, nothing negotiates them, no SDK pin carries them and no
-// host is qualified to offer a pixel ring.
+// Shared pixel memory byte contract, version 1 (t444). Frozen: a change to a
+// size, an offset, a magic, a rule or a code needs a new version. This file
+// enables nothing. Which hosts may offer a pixel ring is in the contract below.
 // Shell revision 14 and shell capability bit 23 are reserved for this contract in
-// protocol/sophia-shell-allocations.md, which assigns such numbers. Not enabled.
+// protocol/sophia-shell-allocations.md, which assigns such numbers.
 //
 // Meaning, order of checks and lifecycle: docs/sophia-shared-pixel-memory.md.
 // Golden bytes: protocol/golden/sophia-shared-pixel-memory-v1.tsv, with the
@@ -16,7 +16,7 @@
 // for one role, or for one value of another field in the same record.
 // Refuse a value before narrowing it. Parsing proves shape only, never
 // authority, custody or freshness.
-protocol "sophia_shared_pixel_memory_v1" status="draft" version=1 byte-order="little" {
+protocol "sophia_shared_pixel_memory_v1" status="frozen" version=1 byte-order="little" {
     // A carrier says where a role finds the records of a family. access is the
     // client's. writer, on each record, says who sends it.
     family "control" framing="ring" magic="PXC1" roles="application shell" {
@@ -45,7 +45,7 @@ protocol "sophia_shared_pixel_memory_v1" status="draft" version=1 byte-order="li
         carrier "application" file="app-v1" access="read-write"
     }
     // How an application learns its image settings. One open at a time. A shell
-    // or lock connection never has this file. No server offers it.
+    // or lock connection never has this file.
     family "channel" framing="window" magic="SAW1" roles="application" {
         carrier "application" file="pixel-channel-v1" access="read" sequence="file"
     }

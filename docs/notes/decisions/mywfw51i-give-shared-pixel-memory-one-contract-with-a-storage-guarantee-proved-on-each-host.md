@@ -388,13 +388,13 @@ records answer `EAGAIN` before it could begin.
 
 The [contract](../../sophia-shared-pixel-memory.md) is accepted as version 1,
 after three independent reviews and the review of the owner of both SDKs. Their
-findings are in the text. The byte contract stays a draft until the SDK pin
-move, which niltempus decides separately. No host is qualified, and nothing is
-switched on.
+findings are in the text. The byte contract was still a draft on that day. It
+is frozen with the SDK pin move, which niltempus decides separately. No host is
+qualified, and nothing is switched on.
 
 What stays open, and who has it:
 
-- t444: the Linux release proof, and freezing the byte contract.
+- t444: the Linux release proof.
 - t463, cancelled on 2026-12-26 with nothing proved: the Linux storage proofs
   against a client that does not cooperate. They have no task.
 - t379: the memory totals and source counts for applications, the launch

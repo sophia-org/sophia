@@ -568,7 +568,18 @@ and max_fds=4 exactly; a reader refuses any other values.
 Unknown, reordered, missing or duplicate fields are refused in version 1.
 
 The three files are immutable snapshots per open fid. Reads at different offsets
-on that fid cannot mix versions. Discovery names the limits and formats
+on that fid cannot mix versions.
+
+Once Session discloses the channel, it must make all three snapshots available
+together. It must not use EAGAIN (wire 11) to defer a walk, open or read of
+image-channel, image-limits or image-formats. Only ENOENT on image-channel
+means that the channel is absent. Any other refusal of those operations,
+including wire 11, ends image discovery for this connection. The client closes
+any fid it acquired, sends no Hello and keeps the role session running while
+that session remains live. A complete set with mismatched generations still
+follows the next-pass rule below.
+
+Discovery names the limits and formats
 generations; their connection epochs and body channel generations must match
 discovery. The authenticated role root supplies the contract family; the common
 record header does not repeat it. After a

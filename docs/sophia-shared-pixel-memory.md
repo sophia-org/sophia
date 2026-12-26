@@ -1,8 +1,8 @@
 # Shared pixel memory contract, version 1
 
 **Accepted, version 1, on 2026-12-26.** The byte contract, that is record
-sizes, codes and byte vectors, stays a draft until the SDK pin move, which is
-item 10 of the [list of open items](#moved-to-other-tasks). No host is
+sizes, codes and byte vectors, is frozen with the SDK pin move. A change to it
+needs a new [version](#9-versioning-and-negotiation). No host is
 qualified, nothing here is implemented or switched on, and no host may offer a
 ring under it yet. The decisions, and the evidence behind the observations
 below, are in the [decision
@@ -2217,10 +2217,10 @@ For the shell the vectors also hold a RingRequest with either returned word
 set, a RingGranted with `reused` set, a RingReturn and a RingClosed with reason
 1. Each is refused.
 
-The draft of this corpus is `protocol/golden/sophia-shared-pixel-memory-v1.tsv`
+This corpus is `protocol/golden/sophia-shared-pixel-memory-v1.tsv`
 with the tables beside it, for [the byte
 contract](../protocol/sophia-shared-pixel-memory-v1.kdl). The C and Rust codecs
-match every row, on Linux, macOS and PureDarwin. Both are drafts as well.
+match every row, on Linux, macOS and PureDarwin.
 Different authors wrote the two codecs independently. One author later added
 `pixel-channel-v1` to both. The claim is limited to the 275 single faults
 listed there, and none of them is in the records of `pixel-channel-v1`.
@@ -2545,7 +2545,6 @@ open.
 | 7 | The handle carrier without `SOCK_SEQPACKET` | t378 | macOS, PureDarwin, Redox |
 | 8 | Page discard on FreeBSD, and on each later BSD host: OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | t377, then each host's own | Those hosts |
 | 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin. The candidate for the first is that Session locks the pages of its own mapping. There is none for release | t446 | Those hosts |
-| 10 | Freezing record sizes, magics, reasons and causes. The draft byte contract and its corpus exist and two codecs agree. It comes with the SDK pin move, which niltempus decides separately. The same move says in `docs/sophia-shell-files.md` that bits 21 and 22 are also reserved at revision 14. Both SDKs carry a checked copy of that file, so it cannot change alone | t444 | Both SDKs |
 | 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | None. t463 was cancelled | Qualifying Linux. Calling any charge a total bound |
 | 17 | On Linux Session's copy does not yet keep its limit against a hostile client. Find a mechanism that makes it. Also the storage tests with swap in use, not run | None. t463 was cancelled | Qualifying Linux |
 | 18 | How Session establishes which launcher started a program, for its [launch account](#launch-accounts) | t379 | The application grant |

@@ -1,5 +1,5 @@
-# DRAFT. Shared pixel memory version 1, record vectors for
-# sophia-shared-pixel-memory-v1.kdl. Not frozen, not negotiated.
+# Shared pixel memory version 1, record vectors for
+# sophia-shared-pixel-memory-v1.kdl. Frozen with it.
 # A decoder is given the role, the family and the bytes. For ok it must return
 # the listed values and encode them to the same bytes. Values are the words
 # after the PX header, or the SAW1 kind and then each field.
@@ -7,7 +7,9 @@
 # A name without "/" is an accepted literal from one of the two independent
 # codecs (Rust: distinct-*; C: the others). The literals are the only input.
 # The family "channel" is newer: a script wrote its literals and rows from the
-# rules below, and no codec has read them yet. They are its last 541 rows.
+# rules below. They are its last 541 rows. Both codecs have read every row of
+# this table. Different authors wrote the two codecs independently, but one
+# author later added the family "channel" to both.
 # Every other row is a literal, then edits, applied in order:
 #   OFFSET.WIDTH=VALUE  write VALUE, little-endian, over WIDTH bytes at OFFSET
 #   len=N               cut to N bytes, or fill with zero bytes up to N

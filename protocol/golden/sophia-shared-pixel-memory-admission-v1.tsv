@@ -1,4 +1,4 @@
-# DRAFT. Shared pixel memory version 1, admission vectors.
+# Shared pixel memory version 1, admission vectors. Frozen.
 # capacity is the slot's; previous is the last offered generation of the slot.
 # first is 1 until a frame that answers the Configure has been accepted.
 # image_bytes is "reject" where the offer is refused, else a decimal count above

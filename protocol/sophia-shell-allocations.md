@@ -17,7 +17,7 @@ vendored snapshots retain their historical contracts and evidence.
 | 13 | 20 (`FRAME_LEAN`, `0x100000`) | Lean SFT commits: header-word ACK, no Submitted; requires bits 18 and 19 | Allocated explicit owner/peer opt-in; qualification pending |
 | 10, 14 | 21 (`WORKSPACE_WHEEL`, `0x200000`) | t040 workspace wheel steps | Allocated for an explicitly enabled bar with bits 7, 8, 9 and 10; default off |
 | 10, 14 | 22 (`FOCUSED_LABEL`, `0x400000`) | t043 per-output focused label | Allocated for an explicitly enabled bar with bits 7 and 9; default off |
-| 14 | 23 (`0x800000`; its constant is named with the codec) | [Shared pixel memory contract](../docs/sophia-shared-pixel-memory.md), version 1 | Reserved, 2026-12-26. Not enabled: no codec, SDK or host offers it, and its byte contract is a draft |
+| 14 | 23 (`0x800000`; its constant is named with the codec) | [Shared pixel memory contract](../docs/sophia-shared-pixel-memory.md), version 1 | Reserved, 2026-12-26. Its byte contract is frozen. Not enabled: no host offers it |
 
 Revision 11 / bit 16 remains owned by draw even while t341 is deferred. Its
 DrawSettled event kind 54 also remains assigned to draw. Deferral does not make
@@ -214,7 +214,7 @@ Shell revision 14 and shell capability bit 23 are reserved for the [shared
 pixel memory contract](../docs/sophia-shared-pixel-memory.md). Bit 23 selects
 exactly revision 14. Neither implies the other: a client asks for both, and
 only negotiation grants the bit. Its records, file and source kind are in the
-[draft byte contract](sophia-shared-pixel-memory-v1.kdl), which is not frozen.
+[byte contract](sophia-shared-pixel-memory-v1.kdl), which is frozen.
 
 Bits 21 and 22 may also be used at revision 14, for the bar only, with the same
 meaning, records and conditions as at revision 10. Bits 18, 19 and 20 stay

@@ -1,4 +1,4 @@
-# DRAFT. Shared pixel memory version 1, layout vectors.
+# Shared pixel memory version 1, layout vectors. Frozen.
 # Where the slots or the capacity are refused, extent is "reject" and
 # source_bytes is "-". Otherwise both are decimal counts above zero. A runner
 # compares the result itself: a success with zeros is not a refusal.

@@ -173,16 +173,12 @@ Moved here from t443 on 2026-12-26, by the numbers in the
 [contract's list](../../sophia-shared-pixel-memory.md#moved-to-other-tasks):
 
 - 5: a release proof on Linux, by `storage-release`.
-- 10: freezing the record sizes and codes, with the SDK pin move. The pin
-  move is a separate decision of niltempus's. The headers of two tables
-  still say that no codec has read the rows of `pixel-channel-v1`. Both have.
-  Different authors wrote the two draft codecs independently, but one author
-  later added `pixel-channel-v1` to both.
-  The headers are corrected with the pin move, because the reviews name the
-  tables by their hashes.
+- 10, settled by the SDK pin move: the record sizes and codes are frozen. The
+  headers of the byte contract and of its four tables changed with it. No
+  record, code or table row did.
 
-The exit also needs these: 5 has a recorded result on Linux, and the
-byte contract is frozen or its freeze is waiting only for the pin decision.
+The exit also needs 5 to have a recorded result on Linux. The byte contract
+is frozen.
 Items 6, 16 and 17 went to [t463](#t463) on 2026-12-26. On Linux the tests of
 this task use a cooperating client and qualify nothing. Until 5, 6, 16 and 17
 pass, Linux offers no pixel ring under the contract.

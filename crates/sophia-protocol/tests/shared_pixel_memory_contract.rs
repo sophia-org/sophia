@@ -1,4 +1,4 @@
-//! The draft shared pixel memory layout against its golden tables. Contract
+//! The shared pixel memory layout against its golden tables. Contract
 //! and vector checks only: Sophia has no codec for these records yet, and
 //! nothing negotiates them.
 //!
@@ -545,10 +545,10 @@ fn unmet(records: &[Record], table: &[Row]) -> Vec<String> {
 }
 
 #[test]
-fn contract_is_a_draft_that_claims_no_allocation() {
+fn contract_is_frozen_and_claims_no_allocation() {
     let doc = KdlDocument::parse_v2(CONTRACT).unwrap();
     let root = &doc.nodes()[0];
-    assert_eq!(text(root, "status"), "draft");
+    assert_eq!(text(root, "status"), "frozen");
     assert!(root.get("shell-revision").is_none());
     assert!(root.get("capability-bit").is_none());
     let records = records(root);
