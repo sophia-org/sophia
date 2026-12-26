@@ -1157,6 +1157,99 @@ file (t434); this change keeps that path.
 sees it. If it is longer than a 60 Hz frame, the copy has to leave the
 lock, and that is proposed with the numbers before it is built.
 
+### The region part, built on 2026-12-26
+
+`software/areas.rs` does the walk. The Present's read, the copy into the
+window, the windows above it and the shape's mask all use it, so other
+draws that list many areas gain too. The published update no longer
+repeats pixels either: a short list whose patches would hold more than
+the window is sent as the whole window.
+
+How long another client waited, on release builds with other work on the
+machine. Each is the median of seven Presents, but the 1,243 ms is one:
+
+| One Present | Before | After |
+| --- | --- | --- |
+| 1080p, one full area | 5.1 ms | 2.2 ms |
+| 1080p, 2,048 full areas | 1,243 ms | 2.3 ms |
+| 1080p, 2,048 staggered columns | not timed | 8.2 ms |
+| 4K, one full area | 17.7 ms | 35.7 ms |
+| 4K, 2,048 full areas | not timed | 13.7 ms |
+| 4K, 2,048 columns | not timed | 31.0 ms |
+| 64 MB, one full area | 79.2 ms | 85.2 ms |
+| 64 MB, 2,048 columns | not timed | 86.8 ms |
+
+The rows for one full area copy the same bytes before and after; their
+difference is the machine's other work. 600 generated lists show the same
+pixels as copying each area in turn, in the window and in the pixmap.
+
+### Copying outside the lock: proposed, not built
+
+One full copy is longer than a 60 Hz frame (16.7 ms) at 64 MB, and at 4K
+in some runs. Timed inside the service, reading the file is the smaller
+part: 3.7 of 11.8 ms at 4K and 27 of 78 ms at 64 MB. The rest is three
+more copies: to the pixmap's backing, to the window, to the patch sent
+on. Moving the read alone leaves about 52 ms at 64 MB.
+
+So a large Present builds its result outside the lock and swaps it in:
+
+1. Under the lock: check the request; take the file handle, the region,
+   and shared references to the pixmap's and the window's images with
+   their generations.
+2. Outside: read the file, then make the new images and the update.
+3. Under the lock again: check, then replace the references. No pixels
+   are copied.
+
+What step 3 checks:
+
+- the Present is still queued: its window destroyed or its client gone
+  cancels it, and the private images are dropped;
+- the pixmap is the same one. A freed pixmap stays held by the Present,
+  as today, and so does its file after the segment is detached;
+- the images' generations, the window's size, its place in its parent and
+  its shape are those of step 1. If not, the result is made again. After
+  a second change it is made under the lock, so it always ends.
+
+A shrunk file still gives a short read in step 2, on every host that
+reads the file. The request then ends with today's error and nothing is
+swapped in.
+
+A small Present stays as it is: private images cost a copy of the whole,
+so this is for changes above a size to be measured.
+
+To decide: where step 2 runs. A Present that must wait for its time or
+its fence is carried out by the service thread, which also routes input.
+Copying there without the lock would still hold up input. It needs a
+thread of its own, one for the service, taking one Present at a time and
+keeping each window's order.
+
+### Other requests that loop over the client's list under the lock
+
+Not fixed here. One request each on a 1080p window, release build, five
+servers running at once; how long another client waited:
+
+| Request | Wait |
+| --- | --- |
+| PolyFillRectangle, one full rectangle | 12.7 ms |
+| PolyFillRectangle, 2,048 full rectangles | 9.4 s |
+| One full fill of a window shaped by 2,048 rectangles | 7.0 s |
+| XFixes union of 2,048 staggered columns with another region | 198 ms |
+| MIT-SHM PutImage of one pixel from a 64 MB image | 48 ms |
+
+- PolyFillRectangle draws each rectangle in turn, and so does RENDER
+  FillRectangles (`render_fill`; read, not timed). For an operation such
+  as Xor the overlaps count, so a union is not right for every request.
+- The shape's mask tests each pixel against each rectangle
+  (`mask_rect_to_shape`). RENDER fills with a clip list do the same.
+- The XFixes operations, Copy among them, go through `region_algebra`,
+  whose time grows with the square of the list and faster.
+- PutImage from shared memory reads the whole image, then cuts out the
+  part asked for.
+- PutImage and CopyArea take one rectangle each. CopyArea from a
+  shared-memory pixmap reads no file: it copies the backing as the last
+  Present left it, so a client that wrote to the segment since sees old
+  pixels. That is a fault of its own.
+
 ## t438
 
 `sophia-xshmfence` declares two functions of `libxshmfence` with the
