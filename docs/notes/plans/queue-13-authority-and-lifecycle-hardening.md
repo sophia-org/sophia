@@ -1198,45 +1198,80 @@ The rows for one full area copy the same bytes before and after; their
 difference is the machine's other work. 600 generated lists show the same
 pixels as copying each area in turn, in the window and in the pixmap.
 
-### Copying outside the lock: proposed, not built
+### Copying outside the lock, built on 2026-12-26
 
-One full copy is longer than a 60 Hz frame (16.7 ms) at 64 MB, and at 4K
-in some runs. Timed inside the service, reading the file is the smaller
-part: 3.7 of 11.8 ms at 4K and 27 of 78 ms at 64 MB. The rest is three
-more copies: to the pixmap's backing, to the window, to the patch sent
-on. Moving the read alone leaves about 52 ms at 64 MB.
+One full copy is longer than a 60 Hz frame (16.7 ms) at 4K and at 64 MB,
+and reading the file is the smaller part of it: 3.7 of 11.8 ms at 4K and
+27 of 78 ms at 64 MB. So a large Present makes all of its result outside
+the lock (`runtime/present_copy.rs`):
 
-So a large Present builds its result outside the lock and swaps it in:
+1. Under the lock: take the file handle, the region, and shared
+   references to the pixmap's and the window's images.
+2. On a worker thread: read the file, then make the new images and the
+   update, with the same functions a copy under the lock uses.
+3. Under the lock again: check, then replace the references. No pixel is
+   copied. The old images go back to the worker, which frees them: that
+   takes about 10 ms for 64 MB, and the service also routes input.
 
-1. Under the lock: check the request; take the file handle, the region,
-   and shared references to the pixmap's and the window's images with
-   their generations.
-2. Outside: read the file, then make the new images and the update.
-3. Under the lock again: check, then replace the references. No pixels
-   are copied.
+The Present stays in the queue of prepared Presents all the while, so its
+order, its bounds (64 for a client, 256 in all) and every way to cancel it
+are the queue's own. There is no second queue.
 
-What step 3 checks:
+**What step 3 checks.** The two images' generations, the window's size,
+its place in its toplevel and its shape are those of step 1. If not, the
+images are made again, three times at most. Then the Present ends as a
+Skip, for that client alone, and `sophia_x_present_copy` in the log names
+the client and the window, once a second at most. Only a client that draws
+in the window or the pixmap, or changes the window, during its own Present
+can lose a frame so. A freed pixmap stays held by the Present, and so does
+its file after the segment is detached or replaced: neither is a change.
+A shrunk file gives a short read, no image changes, and the Present ends
+as a Skip too.
 
-- the Present is still queued: its window destroyed or its client gone
-  cancels it, and the private images are dropped;
-- the pixmap is the same one. A freed pixmap stays held by the Present,
-  as today, and so does its file after the segment is detached;
-- the images' generations, the window's size, its place in its parent and
-  its shape are those of step 1. If not, the result is made again. After
-  a second change it is made under the lock, so it always ends.
+**What is large.** More than 8 MiB, counting 32 bytes more for each row
+of each area, or a window image of that size that must be made anew. One
+full 1080p image is just under it and is copied under the lock.
 
-A shrunk file still gives a short read in step 2, on every host that
-reads the file. The request then ends with today's error and nothing is
-swapped in.
+**Whose turn it is.** There is one worker and it has one Present, so
+at most one set of new images waits to be used. Clients take turns by
+their number. A window whose next Present waits takes no later one; other
+windows go on. A client that resets a fence it already signalled loses
+its turn, not the others theirs.
 
-A small Present stays as it is: private images cost a copy of the whole,
-so this is for changes above a size to be measured.
+**Hosts.** A thread, a channel and the service's existing wake; no new
+host feature. The file is read as t434 left it.
 
-To decide: where step 2 runs. A Present that must wait for its time or
-its fence is carried out by the service thread, which also routes input.
-Copying there without the lock would still hold up input. It needs a
-thread of its own, one for the service, taking one Present at a time and
-keeping each window's order.
+How long another client waited during one Present, over the loop a
+session uses, with other work on the machine. Release build, nine
+Presents each, median and worst:
+
+| One Present | Under the lock | Now |
+| --- | --- | --- |
+| 1080p, one full area (just under the limit) | 3.5, 8.5 ms | 2.7, 7.3 ms |
+| 1080p, 960 columns | 7.2, 15.3 ms | 0.1, 0.3 ms |
+| 1920x1092, 960 columns | 7.1, 20.2 ms | 2.2, 3.7 ms |
+| 4K, one full area | 38.5, 46.3 ms | 0.3, 3.0 ms |
+| 4K, 2,048 full areas | 25.1, 36.8 ms | 0.3, 3.5 ms |
+| 4K, 1,920 columns | 29.2, 49.7 ms | 0.4, 2.0 ms |
+| 64 MB, one full area | 75.9, 88.6 ms | 0.9, 2.0 ms |
+| 64 MB, 2,048 full areas | 50.5, 92.3 ms | 0.6, 1.0 ms |
+| 64 MB, 2,048 columns | 84.7, 122.0 ms | 0.2, 2.9 ms |
+
+The worst wait during a Present that is copied under the lock is the
+first row's.
+
+**What it costs.** A 4K client showing one frame after another, 100
+frames, from its request to Complete: median 24.4 ms under the lock,
+29.9 ms now, worst 30.7 and 87.0 ms. The new images are fresh memory each
+time. A draw into an image the worker still reads copies that image under
+the lock, as one full fill does.
+
+**One worker is a limit.** The same 4K client beside clients that each
+keep eight 64 MB Presents waiting: median 128 ms and worst 171 ms a frame
+beside one of them, 427 and 496 ms beside four. A frame waits for about
+one hostile copy for each such client. Under the lock, beside one, it was
+161 and 374 ms, and every other client waited as well. A bound on size
+for each client, or a second worker, would be decided on these numbers.
 
 ### Other requests that loop over the client's list under the lock
 
@@ -1270,17 +1305,8 @@ servers running at once; how long another client waited:
 The region part is on master as `fc0ea03f1`. The merge `35953130f`
 passed the full check on Crunch with no failures. The task stays open:
 one full copy still holds other clients up for about 36 ms at 4K and
-85 ms at 64 MB. Part two, copying outside the lock, is being built
-with these conditions: the swap under the retaken lock copies no pixel;
-every recheck has a test that makes it fail; a Present that fails its
-recheck three times ends as a skip to that client alone, never a copy
-under the lock, and is logged; a waiting Present cannot hold up input
-routing; two Presents to one window complete in the order sent; the
-queue is bounded so that a flooding client pays alone. The task closes
-when a bystander waits less than 16.7 ms during a 4K Present and
-during a 64 MB one. The delay one flooding client can cause another
-client's large Presents through the single worker is to be measured
-and stated, not fixed here.
+85 ms at 64 MB. Part two is the section above on copying
+outside the lock.
 
 ## t438
 
