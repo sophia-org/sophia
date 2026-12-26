@@ -898,8 +898,8 @@ directory of the 9P socket, as for the shell. Session first checks that whoever
 connects there is the process pinned for this 9P connection, and that the
 connection and its image grant are live. Anyone else is dropped, and changes
 nothing. `hello_timeout_ms` starts when Session has accepted that connection,
-and not at any read of the file. Within it a Hello must arrive with role 3 and the
-connection epoch and channel generation of Channel. If it does not, the channel
+and not at any read of the file. Within it a Hello must arrive with role 3 and
+the connection epoch and channel generation of Channel. If it does not, the channel
 has ended: Closed reason 3, or reason 2 for a wrong Hello. A Hello that comes
 later is not read. The generation has one channel, so a second connection is
 dropped while the first is live and after it has ended.
@@ -1141,7 +1141,8 @@ longer than 1 MiB must be split so that the checks in step 3 still run.
 **Order within a window.** Copies of different windows may run in parallel. One
 window has at most one copy running, taken in the order of admission. Images
 are therefore accepted in that order, handed to Engine in that order, and
-reported in that order, without any sorting of late results.
+reported in that order, without any sorting of late results. One report can come
+late: the Presented of a [withdrawn](#the-first-answer-to-a-configure) frame.
 
 There is one copy per frame. Statement 1 is what keeps a client from holding
 the worker. A job of one client must also not consume a job or an image
@@ -1205,8 +1206,9 @@ damage to Engine for every later frame of that window, whatever the client
 stated. This ends only when a frame accepted after the newest withdrawn one,
 and passed on with full damage, is actually shown. A failed copy, a superseded
 offer, another withdrawal, or the late report of an older frame does not end it.
-Session remembers the newest withdrawn frame of each window. No record carries
-any of this.
+If such a frame was already shown when the confirmation arrives, nothing is left
+to do, and no full damage begins. Session remembers the newest withdrawn frame
+of each window. No record carries any of this.
 
 ### Supersession
 
@@ -1214,7 +1216,9 @@ These rules apply to applications. The newest frame wins.
 
 - Only an **unread** offer may be superseded: no worker has started on it.
 - The newer offer must be for the same live window, grant, ring, size and
-  configuration. The first offer that answers a Configure is never skipped.
+  configuration. An offer for one Configure never supersedes an offer for
+  another. What can happen to an accepted first answer is under
+  [its own heading](#the-first-answer-to-a-configure).
 - **Supersession takes effect when the newer offer is admitted.** If its write
   is refused with an errno, the older one stands. Once it is admitted, the
   older one is released, and nothing brings it back. If the newer copy then
@@ -1264,7 +1268,7 @@ shown frame may be zero: a reader does not refuse them.
 
 | Cause | Outcome refused | Presented, never shown |
 | ---: | --- | --- |
-| 1 | The generation changed | Withdrawn to make room for newer work. That work may still fail, so this does not say that a newer image was accepted |
+| 1 | The generation changed | Withdrawn, for one of two reasons: a newer offer needed its memory, or a frame for a newer Configure had been accepted. The record does not say which. In the first case that offer may still fail, so this does not say that a newer image was accepted |
 | 2 | The pixels break the format's rules | Engine ended while it had the image |
 | 3 | The deadline passed | The window may no longer be shown |
 | 4 | Cancelled, the grant ended, or the Configure is [no longer current](#when-a-configure-is-current) | Not used |
@@ -1290,8 +1294,9 @@ their own](#private-images-are-counted-by-themselves).
 **A pending presentation is bounded in number, not in time.** Both private
 images of a ring can be held: one in use, and one accepted next. While a
 window is not being drawn, the second may wait for as long as that lasts. The
-client holds up only itself. When a newer offer waits, Session asks Engine to
-give the second image back.
+client holds up only itself. When a newer offer waits for it, Session asks
+Engine to give the second image back, unless that is [the first answer to a
+Configure](#the-first-answer-to-a-configure).
 
 **Engine decides once between using an image and giving it back.** What counts
 as use is under
@@ -1303,8 +1308,9 @@ as use is under
   its normal release, or for the release of the window's other image, whichever
   comes first.
 - A confirmed withdrawal is final. Session reports one Presented, result 2 cause
-  1, after that frame's Outcome and Released, if it can still be delivered. Only
-  then does it copy the newer offer into the storage.
+  1, after that frame's Outcome and Released, if it can still be delivered. If
+  it asked because a newer offer needs the storage, only then does it copy that
+  offer into it.
 - If that copy fails, the withdrawn image does not come back, and the image on
   screen, if there is one, stays. The next frames carry
   [full damage](#damage).
@@ -1321,7 +1327,32 @@ Session never assumes that the withdrawal won.
 - A late answer from the old Engine is ignored.
 - If the frame was already reported as shown, that report stands.
 
-Session never withdraws the first frame that answers a Configure.
+#### The first answer to a Configure
+
+The first accepted frame that answers a Configure is not withdrawn to make room.
+niltempus allowed one exception on 2026-12-26: **once a frame that answers a
+strictly newer Configure of the same live window has been accepted, that first
+answer is outdated.** Session then asks Engine to give it back, once.
+
+- **Nothing earlier permits it:** not sending a newer Configure, not a new
+  RingReady, not the admission of an offer, not a copy that failed, and not
+  another frame for the same Configure.
+- Engine decides as always. If it has used the outdated image, that image is
+  shown in the normal way before the newer one, and Session does not ask again.
+- If the withdrawal is confirmed, the frame gets its one Presented, result 2
+  cause 1, like any withdrawn frame. Its storage and charge are free, or end if
+  its ring has ended.
+- Nothing has to be copied for this. The newer image is already accepted, in
+  storage of its own, and it [covers the whole image](#damage).
+- **The confirmation may reach Session after the newer frame was shown.** The
+  Presented of the outdated frame then comes after that of the newer one. It
+  still gets exactly one, and the picture on screen does not change.
+
+**This does not end a wait inside one ring.** If the newer Configure's offer
+waits for a private image in the ring that holds the first answer, that offer
+is not accepted, so nothing is outdated. It waits until Engine uses an image,
+as long as the window is not drawn. The client may use another ring, if the
+window's bounds have room for it.
 
 ### Cancellation
 
@@ -1629,6 +1660,25 @@ anyway. B's unused images end with it, if no offer of B is waiting:
 waits keeps the image that it needs until it has settled. Waiting alone need not
 help, because A stays until a newer image is used.
 
+**A hidden window can go on in this way through any number of sizes.** Engine
+uses none of its waiting images. A is on screen or was last there:
+
+| Step | Outstanding images |
+| --- | ---: |
+| B's first frame is accepted, and B's ring is ended | 1 + 1 = 2 |
+| C's ring is granted | 2 + 2 = 4 |
+| C's first frame is accepted. B's image is now [outdated](#the-first-answer-to-a-configure), and Engine gives it back | 4 - 1 = 3 |
+| C's ring is ended, and with it C's unused image | 3 - 1 = 2 |
+| D's ring is granted | 2 + 2 = 4 |
+
+If B's first answer had to stay, D's step would need five. **This shows progress
+for the bound of four images and for nothing else.** It assumes that the bytes
+and counts of sources, the grant's bytes, the records and the live resources
+have room each time, that the client reads its records, that its frames are
+accepted, and that Engine answers. Each ended ring stays charged as an [old
+source](#old-sources), so on a host without a release proof the source budget
+ends this after some number of sizes.
+
 When a window closes, its images stay charged to the launch account and to the
 total for all until their last reader has finished.
 
@@ -1808,6 +1858,8 @@ milliseconds at 4K, which is why the image comes from reserved storage.
 5. A window that changes size again before it has drawn at the last one may meet
    its [bound on private images](#private-images-are-counted-by-themselves). The
    client then ends the ring that no longer fits before it asks for the next.
+   If it did draw at the last size and the window is hidden, that picture makes
+   room once a [newer one is accepted](#the-first-answer-to-a-configure).
 
 A ring is never resized. A smaller window does not shrink its ring.
 
@@ -2062,7 +2114,7 @@ Each is paired with the same case done correctly, which must pass.
 | Engine holds both images while the client goes on offering | Offers wait and supersede each other. No worker is held, and another window is not delayed |
 | Each cell of the [cancellation table](#cancellation) | Exactly the records listed, and every reservation given back once |
 | Changes in opposite corners, the first of them superseded; the same with the first refused | Both appear on screen, and Engine was told of both |
-| Resize between two offers | The Configure's frame is not skipped |
+| Resize between two offers | Neither offer supersedes the other. The first answer to the older Configure stays until one to the newer is accepted |
 | Host missing a required guarantee | No capability, no file, and a metadata-only role still works |
 | SDK reports a capability that the host lacks | Nothing is enabled |
 
@@ -2100,6 +2152,13 @@ column built in, and must then fail.
 | The same, for a frame already reported as shown | The report stands. No second Presented | Every image of an ended Engine settled again |
 | A is on screen, B is withdrawn, C and D fail their copies, E is shown, then F with partial damage | A stays until E. E has full-window damage. F may be partial. B never comes back | E passed on with the damage that the client stated |
 | The same, with a report for A arriving after the withdrawal of B | A's report does not end the full damage | Any Presented ends the full damage |
+| The first answer to a Configure waits. Then, one at a time: a newer Configure is sent; its ring is ready; its offer is admitted; its copy fails; another frame for the same Configure is offered and accepted | Engine is not asked for the first answer | Each of the five in turn taken as the permission |
+| The first answer waits, and a frame for a newer Configure is accepted | Engine is asked once. Outcome, Released, then one Presented result 2 cause 1. The newer frame is shown with full damage | Never asked; asked again at the next accepted frame |
+| The same, but Engine used the first answer before it was asked | Both frames are shown, in order, with result 1 each | The use undone |
+| The same, but the confirmation is held until the newer frame was shown | One late Presented result 2 cause 1. The picture stays, and a next frame with partial damage goes on as partial | The report dropped as too old; full damage begun |
+| The same, but the grant ends, or Engine ends, before the answer | One Presented, with cause 3 or cause 2, and never two | The question counted as a withdrawal |
+| A hidden window is resized three times and answers each, with a new ring each time | The ring for the third size is granted, and never more than four images are outstanding | The first answer never outdated |
+| A hidden window whose ring holds one used image and one first answer, and an offer for a newer Configure in that same ring | The offer waits. Another window goes on | The first answer given back for an offer |
 | Each withdrawal case again, with the window closed before its events are delivered | No record of `frames` or `pixel-ring-v1` is delivered. Only End and Retired are. The close waits for no reader | Queued records delivered after the close |
 | Damage that is empty; that wraps or leaves the image; and that is empty or partial in the first frame after a Configure | In that order: admitted, refused, refused | An empty rectangle taken as the whole image |
 
@@ -2168,7 +2227,8 @@ control is a deliberate fault that must make the test fail.
 | `withdraw_before_use_returns_storage` | Given back, one Presented result 2 cause 1, and the storage is free at once | Always answer "used" |
 | `use_before_withdraw_keeps_image` | The answer is "used", the frame goes on, one Presented result 1 | Let a withdrawal remove a used image |
 | `withdraw_answers_while_renderer_is_held` | The answer comes with no renderer reply and no page flip | Answer only after the reply |
-| `configure_answer_is_not_withdrawn` | The first answer to a Configure stays | Leave out that check |
+| `configure_answer_is_not_withdrawn` | The first answer to a Configure stays while no frame for a newer one was accepted | Leave out that check |
+| `outdated_configure_answer_is_withdrawn` | It is given back once a frame for a newer Configure was accepted, if it was not used | Compare with the newest Configure sent |
 | `reuse_waits_for_last_reader` | No write while a held frame has a reference, though the image's successor was shown | Reuse when the successor is shown |
 | `reused_storage_has_new_generation` | The new picture is drawn | Keep the old generation |
 | `stall_limit_does_not_free` | After the renderer's stall limit, on a test clock, bytes and charge remain | Free at the limit |

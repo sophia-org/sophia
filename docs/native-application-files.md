@@ -313,8 +313,12 @@ The newest frame wins. niltempus chose this on 2026-12-24. An
 application may offer whenever it holds a free source. No permit is
 needed. If a newer offer arrives before Session has read an older one
 of the same size and configuration, the older one is superseded and
-its Outcome says so. Session never skips a frame that answers a
-Configure, and never reclaims a source a reader has taken. The
+its Outcome says so. Session does not skip the first frame that answers
+a Configure, with one exception that niltempus made on 2026-12-26: once
+a frame that answers a newer Configure is accepted, the older one may be
+[dropped](sophia-shared-pixel-memory.md#the-first-answer-to-a-configure)
+if Engine has not used it. Session never reclaims a source a reader has
+taken. The
 [plan](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#when-the-producer-outruns-the-display)
 gives the damage rule: the displayed result includes every accepted
 change, so damage accumulates from the last presented frame.

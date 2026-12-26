@@ -365,3 +365,13 @@ files. It shows only the limits of the application's own image grant. The
 Mini's Codex agreed, with conditions on reopening, flushing, the time limit of
 Hello and delivery after the grant has ended. They are in the contract's
 [section on the file](../../sophia-shared-pixel-memory.md#the-settings-file-of-an-application).
+
+## An outdated first answer may be dropped, decided on 2026-12-26
+
+On 2026-12-24 niltempus approved that a frame that answers a Configure is never
+skipped. A hidden window that was resized three times could then get no image
+space until it was shown. niltempus changed the rule: Session may drop the
+first picture for an older Configure once a picture that answers a newer one is
+accepted, and only if Engine has not used it. The Mini's Codex agreed. The
+[rule](../../sophia-shared-pixel-memory.md#the-first-answer-to-a-configure) says
+what does not permit it, and that a wait inside one ring can still block.

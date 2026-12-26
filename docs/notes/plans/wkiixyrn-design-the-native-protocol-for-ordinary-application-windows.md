@@ -172,7 +172,8 @@ predict Session copy cost for either size.
 When the queue fills, test replacing the oldest **unread** offer before
 copying it. Supersede only within the same live window, grant, size and
 configuration. Never skip a resize acknowledgement or reclaim a slot
-a reader has taken.
+a reader has taken. The [rule on pacing](#5-scope-of-version-1) was
+changed for accepted frames on 2026-12-26.
 If the new offer is invalid, keep the last valid image.
 
 For example, if one frame changes the left edge and the next changes
@@ -309,9 +310,9 @@ cannot qualify an application or the current default build.
 performance comparison only. It does not hold back the protocol or its
 tests on other hosts, which [Portability](#portability) covers. For each
 port require parity with Linux Sophia on the same hardware, booting each OS
-natively and running the same workload with equivalent CPU accounting. Report the host's
-own compositor separately as context. Measure every extra copy,
-allocation or round trip from a [host substitution](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md)
+natively and running the same workload with equivalent CPU accounting.
+Report the host's own compositor separately as context. Measure every
+extra copy, allocation or round trip from a [host substitution](../investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md)
 and state what would remove it. A VM can establish correctness. A port
 remains unqualified for performance until measured on hardware.
 
@@ -477,6 +478,11 @@ On 2026-12-24 niltempus approved these window rules.
 - **Pacing.** Offers need no permit. For the same size and configuration,
   a newer frame supersedes an unread older offer. Report that outcome
   for the older offer. Never skip a frame that answers a Configure.
+  **Changed on 2026-12-26 by niltempus:** Session may drop the first
+  frame for an older Configure once a frame that answers a newer one is
+  accepted, and only if Engine has not used it. The
+  [pixel memory contract](../../sophia-shared-pixel-memory.md#the-first-answer-to-a-configure)
+  has the rule.
 - **Size.** Create may suggest initial geometry through
   `SurfacePresentationIntent.geometry`. The WM decides and issues
   Configure. Later on December 24 niltempus deferred application
