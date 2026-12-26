@@ -170,7 +170,8 @@ record of the answers is `~/.local/state/t331/t379/decisions-walkthrough.txt`.
 3. **Three slots asked for by default; Session may grant two.** A client
    must work with two.
 4. **Four required guarantees**: the source cannot shrink; the client
-   cannot remove or replace backing pages; nothing the client does
+   cannot lose, remove or change what Session reads, except by writing
+   pixels (reworded on 2026-12-26, below); nothing the client does
    turns Session's read into a signal or error; nothing the client does
    makes Session's read wait on it. A fifth, that Session's view cannot
    be made writable, is optional. A guarantee is established by a
@@ -294,3 +295,15 @@ Codex reviewed the Darwin statements and the unproved-host rule. Supporting evid
 [portable interfaces](../concepts/fp9o6pdb-portable-plan-9-interfaces-with-native-frame-mechanisms.md),
 [the image channel](../../sophia-image-channel.md) and
 [the pixel ring](../../sophia-owned-ring.md). Tasks: t377, t378, t379.
+
+## Replaced pages, decided on 2026-12-26
+
+A Linux client can have the kernel merge its small pages into a huge page
+after all seals (`MADV_COLLAPSE`). niltempus chose option A: the kernel
+may move unchanged content to other pages, and each source is charged
+rounded up to 2 MiB on Linux. The alternative was to keep "cannot replace
+backing pages" as it stood, which Linux fails.
+
+This does not qualify Linux. The contract lists what a host must prove
+while pages are replaced, and two things stay open: old pages that a pin
+keeps alive beside a refill, and slow 4K copies that nobody has explained.

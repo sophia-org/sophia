@@ -35,7 +35,7 @@ DMA-BUF, pixels carried in 9P writes, and drawing commands are out of scope.
 | Offer | A client record saying that one slot holds one complete image |
 | Accepted image | Session's private copy, after every check has passed |
 | Application | One admitted client, with its connection and the image grant it holds |
-| Returned, revoked | The two ways a ring that was ready ends. Only returned memory can be used again. See [Returned and revoked](#returned-and-revoked) |
+| Returned, revoked | The two ways a ring that was ready ends. Only returned memory can be used again, and only an application has any. See [Returned and revoked](#returned-and-revoked) |
 | Release proof | A tested sign from the host that the memory of one source is back with it: no handle, no mapping and no kernel use of any of its pages is left. The end of the object alone is not enough. The only thing that ends a source's charge. No host has one. See [Old sources](#old-sources) |
 | Settled | Said of an offer: its slot was released, or was invalidated for good. See [Terminal invalidation](#terminal-invalidation) |
 | Handle | What gives a process access to the source: a descriptor, a Mach send right, or a host equivalent |
@@ -83,7 +83,7 @@ of the operating system.
 | Bit | Guarantee | Required | Precise meaning |
 | ---: | --- | --- | --- |
 | 0 | `SIZE_FIXED` | Yes | The source cannot shrink. No operation available to a holder of the client's handle or mapping reduces the extent that Session can read |
-| 1 | `PAGES_FIXED` | Yes | The client cannot remove or replace backing pages. No operation available to such a holder makes the object lose or swap a page inside the extent. Writing to a page is allowed. So is a call that only drops the client's own page-table entries and leaves the object fully backed |
+| 1 | `PAGES_FIXED` | Yes | The client cannot lose, remove or change what Session reads, except by writing pixels. No operation available to such a holder leaves a page inside the extent without backing, or gives it content that nobody wrote there. The kernel may move unchanged content to other pages, even at the client's request, on a host that proves [what that needs](#when-the-kernel-can-replace-pages). A call that only drops the client's own page-table entries is allowed |
 | 2 | `READ_CANNOT_FAULT` | Yes | No operation available to the client turns a load inside the extent into a signal, exception or error in Session. This includes protecting or dropping the client's own view, closing the handle and exiting |
 | 3 | `PEER_CANNOT_BLOCK` | Yes | No operation available to the client makes Session's read wait for the client, or for work the client can repeat without limit. This includes any request that the client's own process would serve |
 | 4 | `READER_CANNOT_WRITE` | No | The view Session reads through cannot be made writable. It protects a client's pixels from a fault in Session. No Session decision depends on it |
@@ -105,6 +105,23 @@ them separately for each implementation it uses:
 | Mapped copy | The normal path. Needs bits 0 to 3 for loads through Session's mapping |
 | Positioned read, or a kernel copy call | Permitted only as a separately proven implementation. Needs the same guarantees for the call, exact copies with no short read, and a recorded cost per frame. It is never a fallback chosen at run time because the mapped path failed |
 
+### When the kernel can replace pages
+
+Some kernels can move the content of a page to another page, and some let the
+client ask for it. That keeps the content at rest. It does not by itself show
+that Session can read throughout. A host whose kernel can do this must prove,
+while pages are being replaced:
+
+1. The full range stays readable, from before the replacement until after it.
+2. Writes made at the same time keep this contract. None is lost, and the
+   ordered stores and loads of the [generation](#generation) mean what they mean
+   without a replacement.
+3. No refill at read time depends on the client, or on an allocation that can
+   fail.
+4. The host's recorded limit for a copy holds while replacement is repeated.
+
+A host that can swap must show the same with swap in use.
+
 ### Proof
 
 A guarantee is proved on a host only by a named test that passed on that host,
@@ -115,9 +132,9 @@ makes the test void.
 | Test | It must show | Control that must fail |
 | --- | --- | --- |
 | `storage-size-fixed` | A second process with the client's handle and mapping tries every resizing operation the host has. All are refused, and Session reads the last byte afterwards | The same reader over an object without size protection, shrunk while mapped. The reader must die or get the host's error |
-| `storage-pages-fixed` | The second process tries every operation that removes or replaces pages, through the handle and through its mapping. Each is refused or leaves the object's backing complete, as the host reports it. Each page keeps the last value written, and the client's mapping still writes | The same operations on an object with size protection only. At least one must succeed, and the reader must see the page lost |
+| `storage-pages-fixed` | The second process tries every operation that removes or replaces pages, through the handle and through its mapping. Each is refused or leaves the object's backing complete, as the host reports it. Each page keeps the last value written, and the client's mapping still writes. Where the kernel can replace pages, conditions 1 to 3 [above](#when-the-kernel-can-replace-pages) hold while replacement is repeated: Session reads the whole extent, and the client writes pixels and generations, all the while | The same operations on an object with size protection only. At least one must succeed, and the reader must see the page lost |
 | `storage-read-no-fault` | The second process protects, unmaps, closes and exits, before, during and after a copy. Every load by the reader completes, and the source's reported backing stays complete | An object whose pages or size can be taken away. The reader must fault or get an error |
-| `storage-peer-cannot-block` | The second process repeats all of the above in a tight loop, then stops itself, while the reader makes full-frame copies at both sizes in this contract. Copy time stays within the host's recorded limit, and reader faults do not grow with the loop | The same loop with size protection only. Copy time or reader faults must pass the limit |
+| `storage-peer-cannot-block` | The second process repeats all of the above in a tight loop, then stops itself, while the reader makes full-frame copies at both sizes in this contract. Copy time stays within the host's recorded limit, and reader faults do not grow with the loop. Where the kernel can replace pages, the loop also has it replace them again and again, and the same limit holds | The same loop with size protection only. Copy time or reader faults must pass the limit |
 | `storage-reader-cannot-write` | Every attempt to write through, or to raise, Session's view is refused | A view mapped writable accepts the write |
 
 A sixth test, `storage-release`, belongs to accounting and not to the four
@@ -136,18 +153,30 @@ On Linux the control for `storage-pages-fixed` is an object with the grow and
 shrink seals only: removing a page with `fallocate` must succeed on it, and
 must be refused once the future-write seal is present.
 
-Two limits of the Linux mechanism:
+Limits of the Linux mechanism:
 
 - **Writing goes on after the last seal.** No fresh writable `mmap` can be made
-  from the handle. A writable mapping made before the seal survives, and its
-  holder can duplicate it with `mremap` and an old size of zero. So the seals
-  bound neither the number of writable mappings nor how long they last.
+  from the original handle. A writable mapping made before the seal survives,
+  and its holder can duplicate it with `mremap` and an old size of zero. So the
+  seals bound neither the number of writable mappings nor how long they last.
 - **A block count alone does not prove that the whole extent is backed.** It
   counts pages of the object, not which ones, and it can include pages past the
   end. A count below the extent shows that something is missing. A count at or
   above it shows nothing by itself. What establishes the backing is an
   allocation of the whole extent that succeeds after the last seal. A test of
   complete backing looks at every page.
+
+**A handle made from the original is a separate thing on Linux.** The seals say
+what can be done with the original handle. They are not a statement about every
+way to map the memory:
+
+- A DMA-BUF that the client made from the object with `udmabuf` before the last
+  seal still gives fresh writable mappings after it. Observed on Linux 6.18.
+- After the last seal the kernel refuses to make one, with `EINVAL`.
+- Session cannot see whether one exists. Every guarantee must therefore hold
+  against mappings made from it as well, and the tests must try them.
+- A DMA-BUF also keeps pages alive after the object has ended. See
+  [Old sources](#old-sources).
 
 ### Reporting
 
@@ -189,7 +218,7 @@ not run at all.
 
 | Host | Mechanism | `SIZE_FIXED` | `PAGES_FIXED` | `READ_CANNOT_FAULT` | `PEER_CANNOT_BLOCK` |
 | --- | --- | --- | --- | --- | --- |
-| Linux | memfd: grow and shrink seals at creation, future-write seal after the client has mapped | Observed, with a failing control. Not qualified | Observed inside one process, with a failing control. Not qualified | Observed for shrinking only. Not qualified | Observed to **fail** with the size seals alone. With all four seals no hostile loop was run. Not qualified |
+| Linux | memfd: grow and shrink seals at creation, future-write seal after the client has mapped | Observed, with a failing control. Not qualified | Observed inside one process, with a failing control. Not qualified | Observed for shrinking only. Not qualified | Observed to **fail** with the size seals alone. With all four seals a hostile loop was measured, with copies that nobody has explained, as below. Not qualified |
 | FreeBSD | memfd with grow and shrink seals. It has no future-write seal | Observed in a 15.2 guest, with a failing control. Not qualified | None. Not qualified | Observed for shrinking only. Not qualified | None. Not qualified |
 | macOS | Named memory entry created by Session, mapped read-only by Session | Read. Not qualified | **Not met.** Observed: the client's free calls are accepted and clear the dirty state. No page loss was seen. Not qualified | Observed only for a client that protects and unmaps its own view. Not qualified | None. Not qualified |
 | PureDarwin | As macOS | Read. Not qualified | Observed to **fail**, on a debug kernel. Not qualified | Observed only for a client that protects and unmaps its own view. Not qualified | None. Not qualified |
@@ -197,6 +226,22 @@ not run at all.
 | NetBSD | memfd with seals, from 11.0 | Read. Not qualified | Read. Not qualified | Read. Not qualified | None. Not qualified |
 | DragonFly | SysV shared memory for a fixed size | Read. Not qualified | None. Not qualified | None. Not qualified | None. Not qualified |
 | Redox | Session is a scheme and shares its own memory | Read. Not qualified | Read. Not qualified | Read. Not qualified | None. Not qualified |
+
+**Linux stays unqualified, also with the wording of `PAGES_FIXED` above.** With
+all four seals in place a client can still call `MADV_COLLAPSE`, which has the
+kernel replace backing pages with a huge page. Observed on one Linux 6.18 host:
+
+- The backing grew to the next 2 MiB boundary and never further.
+- The content never differed.
+- The slowest copy during the loop took 3.2 ms for 8,294,400 bytes and 15.4 ms
+  for 33,177,600 bytes.
+- **Not explained:** in 9 of 39 runs the mean copy of 33,177,600 bytes took
+  about 6.5 ms during the loop, against 1.2 to 1.7 ms after it. Some runs
+  without the loop reached 4.4 ms.
+- **Not tested:** swap, because that host has none.
+
+Until both are settled, the four conditions for a kernel that can replace pages
+are not proved there.
 
 **macOS and PureDarwin are off.** Both were run by the other SDK owner on those
 hosts: macOS 27.2.1 (release kernel) and PureDarwin 25.5.0 (debug kernel).
@@ -268,6 +313,8 @@ page that is already gone. Session must therefore re-establish the
 complete backing after the protection is in place and before any read, or refuse
 the ring. The grant pays for that backing in full: the charge made at step 5
 covers the whole extent, whatever the client removed, before the first frame.
+It does not cover removed pages that the client keeps alive by other means. See
+[What is charged](#what-is-charged).
 
 The client consumes ChannelReady before RingRequest, RingGranted before it uses
 a received RingSource, and RingReady before its first Offer. Order on one
@@ -301,10 +348,11 @@ same window answers `EAGAIN`.
   failed populate as a refusal of the ring. It must not map, read or retry.
 - Populating the source takes time that grows with its size. It must not run on
   the input or lock owner's turn.
-- The client's mapping made before step 9 keeps working. After step 9 no fresh
-  writable mapping can be made from the handle. A client that has unmapped its
-  last writable mapping has lost the ring and
-  cannot use that memory again: it sends RingDiscard and asks for fresh memory.
+- The client's mapping made before step 9 keeps working. On Linux no fresh
+  writable mapping can be made from the original handle after step 9. That says
+  nothing about [a handle made from it](#proof) earlier. A client that has
+  unmapped its last writable mapping has lost the ring and cannot use that
+  memory again: it sends RingDiscard and asks for fresh memory.
 - Fresh backing is made only for a RingRequest. A Configure that fits the ready
   ring allocates nothing.
 
@@ -333,6 +381,10 @@ admitted, and it does not change any record here.
 
 A ring that was ready ends in one of two ways. Both are final for its identity.
 A ring that was granted but never ready is always revoked.
+
+**Only an application can return memory.** The shell has no RingReturn, no
+returned memory and no reuse. It closes a ring with
+[RingDiscard](#discarding-memory), so a shell ring always ends revoked.
 
 | | Returned | Revoked |
 | --- | --- | --- |
@@ -368,15 +420,19 @@ identity names:
 
 | The identity names | Effect | Memory | Record |
 | --- | --- | --- | --- |
-| A ready ring of this window | It takes no new offer and settles as for RingReturn | Revoked | RingClosed reason 4 |
+| A ready ring of this window, or a ready shell ring | It takes no new offer. Its live offers settle, and RingClosed follows when no copy job refers to the source | Revoked | RingClosed reason 4 |
+| A ring of this window whose RingReturn is still settling | `EAGAIN`. The return goes on, and no deadline is reset | Unchanged | None |
 | A ring of this window that was granted and is not ready | The request is cancelled | Revoked, and so is returned memory that the request had claimed | RingRefused reason 5, if it can be delivered |
 | Returned memory of this connection, image grant and channel, whichever window it came from | It leaves the returned list | Revoked | None. The reply to the write is the whole answer, and no second RingClosed follows |
 | Returned memory that a request has claimed | `EAGAIN` | Unchanged | None |
-| Anything else, including a ring that was never granted | `ESTALE` | Unchanged | None |
+| Anything else, including a ring that was never granted, one that was revoked, and another window's ring whose return is still settling | `ESTALE` | Unchanged | None |
 
 - **Returned memory can be discarded through the ring file of any live window**
   of the connection, also after its own window has retired. The file itself must
   be live: a stale file answers `ESTALE` whatever the record names.
+- **A discard that met a settling return can be sent again.** Once the return is
+  complete the memory is returned, and the discard succeeds, with no further
+  event. If the ring was revoked instead, the answer is `ESTALE`.
 - **There is no ring to name before RingGranted.** Until Session queues that
   record, an identity that a client guesses answers `ESTALE`, even if Session
   has already chosen it. A client cannot cancel a request before then. It waits
@@ -405,15 +461,16 @@ The one that fails leaves the winner and its deadline alone.
 
 ### Reuse of returned memory
 
-A live connection may ask to use its own returned memory again, for the same
-window or another of its windows. The client asks. Session never substitutes
+Reuse is for applications only. A live application connection may ask to use its
+own returned memory again, for the same window or another of its windows. The
+client asks. Session never substitutes
 returned memory for a request that did not name it, or fresh memory for one
 that did.
 
 **Reuse is by the mapping the client kept, and only that.** No second handle is
 sent and no new mapping is made. After Secure a host may refuse one: on Linux
-the future-write seal does. A client that has unmapped must ask for fresh
-memory.
+the future-write seal does, for the original handle. A client that has unmapped
+must ask for fresh memory.
 
 Reuse never leaves one **disclosure domain**. Whoever still holds the old
 mapping or handle can read every pixel drawn later in that memory. In version 1
@@ -490,7 +547,9 @@ table below allows zero. Parsing proves shape only.
 largest capacity for the role, 33,177,600 bytes for an application and
 4,194,304 for the shell, is checked there for RingRequest, RingGranted and
 RingSource. So are a slot count outside 2 to 4, a slot above 3, and an
-application's ring id that does not fit 32 bits, a returned one included.
+application's ring id that does not fit 32 bits, a returned one included. For
+the shell so are a RingRequest whose returned pair is not zero, a RingGranted
+with `reused` set, a RingReturn, and a RingClosed with reason 1.
 Everything that depends on the grant, the window, the ring, a sequence or an
 earlier generation is checked afterwards.
 
@@ -509,10 +568,10 @@ nonzero and never reused within a connection.
 | Connection epoch, content grant epoch, channel generation | 16, 24, 32 | Current values |
 | Request number | 40 | Nonzero, and above every earlier one in this file. It has no meaning in another window's file |
 | Target | 48 | Application: the window, as below. Shell: zero |
-| Slots wanted | 56 | 2 to 4 |
-| Capacity wanted | 64 | Bytes per slot, nonzero, a multiple of four, at most the role's largest. A grant may set a lower limit, checked later |
+| Slots wanted | 56 | 2 to 4. A preference: the grant may hold fewer |
+| Capacity wanted | 64 | Bytes per slot, nonzero, a multiple of four, at most the role's largest. A grant may set a lower limit, checked with the state |
 | Format | 72 | See [Layout](#5-layout) |
-| Returned ring id, returned ring generation | 80, 88 | Both zero for fresh memory. Both nonzero to reuse returned memory. Looked up in the connection, not in the window |
+| Returned ring id, returned ring generation | 80, 88 | Both zero for fresh memory. Both nonzero to reuse returned memory. Looked up in the connection, not in the window. Shell: always both zero |
 
 **A window name as a number.** The 16 lowercase hexadecimal digits are read as
 one number, first digit most significant. That number is stored as a
@@ -523,7 +582,7 @@ it must name the window whose file it was written to, or the answer is
 
 | RingMapped, RingReturn and RingDiscard, 56 bytes, `PXC1` | Offset | Rule |
 | --- | ---: | --- |
-| Kind | 8 | 3 RingMapped, 4 RingReturn, 5 RingDiscard. Kind 2 is the shell Offer |
+| Kind | 8 | 3 RingMapped, 4 RingReturn, for applications only, 5 RingDiscard. Kind 2 is the shell Offer |
 | Identity | 16 to 48 | The five identity words. The ring must belong to the window whose file it was written to, or the answer is `ESTALE`. One exception: a RingDiscard may name returned memory of any window, as under [Discarding memory](#discarding-memory) |
 
 | RingSource, 72 bytes, `PXF1`, one handle | Offset | Rule |
@@ -543,16 +602,23 @@ it must name the window whose file it was written to, or the answer is
 | Word D | 88 | format | 0 | 0 | resource id | 0 |
 | Word E | 96 | guarantee word | 0 | 0 | resource generation | 0 |
 | Reason | 104 | 0 | 0 | nonzero, below | 0 to 65,535, nonzero if `changed_generation` is 1 | nonzero, below |
-| Flag | 112 | `reused`, 0 or 1 | 0 | 0 | `changed_generation`, 0 or 1 | 0 |
+| Flag | 112 | `reused`, 0 or 1. Shell: 0 | 0 | 0 | `changed_generation`, 0 or 1 | 0 |
 
-For fresh memory Session may grant fewer slots than were asked, never more and
-never fewer than two, and exactly the capacity asked. For reused memory the
-granted geometry is that of the returned ring. A client must use the granted
-values, and must work with two slots.
+For fresh memory the slot count asked is a preference. Session grants the
+smaller of that count and the grant's own, and never fewer than two. It grants
+exactly the capacity asked and never shrinks it. For reused memory the granted
+geometry is that of the returned ring. A client must use the granted values,
+and must work with two slots.
+
+**A fresh request for more bytes per slot than the live grant allows**, but no
+more than the role's largest, answers `EINVAL` at the state check. Nothing is
+admitted or charged, no event follows, and the request number is not spent. This
+is not a RingRefused: reason 1 is a budget that may clear, and reason 2 is one
+that cannot clear before Session ends.
 
 | Value | RingRefused reason | RingClosed reason |
 | ---: | --- | --- |
-| 1 | A memory limit is reached now. A later request may succeed | Returned. The memory may be named again |
+| 1 | A memory limit is reached now. A later request may succeed | Returned. The memory may be named again. Applications only |
 | 2 | A memory limit cannot admit this request **before Session ends**: the charges that cannot end sooner, plus this request alone, exceed it. Asking again does not help | The image grant or channel ended |
 | 3 | The deadline passed | The host broke a guarantee |
 | 4 | The host could not create, protect or fully back the source | The client discarded the memory |
@@ -926,6 +992,18 @@ give the second image back.
   screen, if there is one, stays. The next frames carry
   [full damage](#damage).
 
+**If Engine ends before it answers, that is Engine ending, not a withdrawal.**
+Session never assumes that the withdrawal won.
+
+- It keeps the image and its charge until it is proved that the old Engine can
+  no longer use the image.
+- Then the Engine column of [Cancellation](#cancellation) applies. The newest
+  accepted image is offered to the next Engine with full-window damage. An
+  unshown image that a newer one has displaced is settled once, as Presented
+  result 2 cause 2.
+- A late answer from the old Engine is ignored.
+- If the frame was already reported as shown, that report stands.
+
 Session never withdraws the first frame that answers a Configure.
 
 ### Cancellation
@@ -934,7 +1012,7 @@ Session never withdraws the first frame that answers a Configure.
 | --- | --- | --- | --- | --- |
 | Waiting unread | Keeps waiting | Refused 5, invalidated | Refused 4, invalidated | Invalidated. Nothing delivered |
 | Being copied | The copy finishes. The image is kept for the next Engine | The copy stops. Refused 5, invalidated | The copy stops. Refused 4, invalidated | The copy stops. Invalidated. Nothing delivered |
-| Accepted, not shown | The newest is offered to the next Engine and reported when shown. An older one gets Presented 2, cause 2 | Shown as usual. It is private | Presented 2, cause 3 | Discarded. Nothing delivered |
+| Accepted, not shown | The newest is offered to the next Engine with full-window damage, and reported when shown. A withdrawal not yet answered changes nothing here. An older one gets Presented 2, cause 2 | Shown as usual. It is private | Presented 2, cause 3 | Discarded. Nothing delivered |
 | On screen | Offered to the next Engine. No second Presented | Stays | Stays until its window ends | Removed at once |
 
 The Engine column depends on the lifetime rule that is still open below.
@@ -1012,7 +1090,7 @@ designed, and must meet all of these:
     result 2, unless terminal invalidation comes first.
 11. Session can withdraw a reference that Engine has not begun to use. The
     answer says which of the two happened first, without waiting for the
-    display.
+    display. If Engine ends first, the withdrawal has not won.
 
 ## 7. Limits and accounting
 
@@ -1021,7 +1099,7 @@ designed, and must meet all of these:
 | Image | Whole, tightly packed. No bands |
 | Capacity per slot | Set per grant. At most 33,177,600 bytes, one 3840x2160 frame |
 | Shell capacity | 4,194,304 bytes, unchanged. Nothing here raises it |
-| Slots per ring | 2 to 4 on the wire. An application asks for 3 by default. Session may grant 2, and a client must work with 2 |
+| Slots per ring | 2 to 4 on the wire. An application asks for 3 by default. Session grants at most what the grant holds, which may be 2, and a client must work with 2 |
 | Private images | 2 for each ring, each of the ring's capacity: one on screen, one accepted next. A window therefore has 2, and up to 4 while its ring is replaced |
 | Live offers per ring | At most the granted slots, and at most 4 |
 | Rings per window | One ready, plus one during replacement |
@@ -1040,8 +1118,8 @@ The limit of 32 bounds one thing: how many returned sources Session keeps ready
 for reuse, with their handles. It does not bound bytes, and it does not bound
 revoked memory, which is where a ring goes when the 32 are full. Bytes are
 bounded by the totals. The number of objects needs its own limit, because the
-smallest source is 16,384 bytes: 256 MiB would admit 16,384 of them, each with
-bookkeeping.
+smallest source is 16,384 bytes. At a unit of 4 KiB, 256 MiB would admit 16,384
+of them, each with bookkeeping. At 2 MiB it admits 128.
 
 An application cannot show a window larger than its granted capacity, such as
 5120x2880, at full size in version 1. There are no bands.
@@ -1050,7 +1128,7 @@ An application cannot show a window larger than its granted capacity, such as
 
 | Charge | Amount | From | Until |
 | --- | --- | --- | --- |
-| Source | The whole extent, rounded to the host's allocation unit | Before the source is created | There is a [release proof](#old-sources) for it |
+| Source | The whole extent, rounded to the host's allocation unit. The host adapter states the unit. On the Linux configuration measured it is 2 MiB, below | Before the source is created | There is a [release proof](#old-sources) for it |
 | Private images | Two for each ring, each the ring's capacity rounded to the host's allocation unit. Spare images count | Before the source is created | For each image alone: its ring takes no more offers, and its last consumer has finished |
 | Queue places, records and events | All that the ring can owe, as listed in [section 6](#outcomes-and-release) | Before RingGranted | Each is delivered, or can no longer be. A replaced or closed ring keeps its own until then |
 
@@ -1060,6 +1138,33 @@ nothing is created. Temporary pressure may wait inside the original deadline.
 A client can never make Session borrow from the shell, the lock or another
 application. An accepted image is charged once when it moves from Session to a
 consumer.
+
+**The unit for a source belongs to the host. It is not a constant of this
+contract.** On the Linux configuration measured, `MADV_COLLAPSE` can grow the
+backing of a source to the next 2 MiB boundary, so each source is charged
+rounded up to 2 MiB there. Another host, or a Linux with another huge page size,
+states its own unit. Private images are Session's own memory, which no client
+can grow, and keep the ordinary unit.
+
+**That charge counts current backing. It is not a bound on all the memory that a
+client can hold.** Before the last seal a client can pin pages, for example with
+`vmsplice`, `io_uring` or `udmabuf`, and then remove them from the object.
+Session refills the object, and the pinned pages stay alive beside the refill.
+Observed on Linux 6.18 for one page and one round. Nothing was found that limits
+it to one round.
+
+- No Sophia account counts those pages.
+- Which memory cgroup pays was only read in the Linux 6.18 source, not tested.
+  A page is charged to the group of the process whose call or access brought it
+  in, until the page is freed. Pages that Session allocated in Create would then
+  stay on Session's group while the client pins them, and so would the refill.
+  Pages that the client brought back itself would be on the client's group.
+- Whether the pages kept this way have any limit in total is not known.
+- While a page is replaced, the old and the new one can exist together. That
+  overlap is not counted either.
+
+This is [open](#work-and-proof). The kept pages must be bounded, charged or
+ruled out before any charge here is called a total bound.
 
 ### Old sources
 
@@ -1085,7 +1190,7 @@ passed on that host:
 
 | `storage-release` must show | |
 | --- | --- |
-| No credit while any one of these is the last holder | Session's handle or view; the client's handle; the client's mapping with its handle closed; a child after the client has exited; an unrelated process that was sent the handle; a handle still in a socket queue, unread; each kind of kernel use that can outlive the handles and mappings, taken before Session's last protection step. On Linux these include a pipe filled by `vmsplice`, a buffer registered with `io_uring` and a DMA-BUF made by `udmabuf` |
+| No credit while any one of these is the last holder | Session's handle or view; the client's handle; the client's mapping with its handle closed; a child after the client has exited; an unrelated process that was sent the handle; a handle still in a socket queue, unread; each kind of kernel use that can outlive the handles and mappings, taken before Session's last protection step, held across it, and taken after it where the host allows that. On Linux these include a pipe filled by `vmsplice`, a buffer registered with `io_uring` and a DMA-BUF made by `udmabuf` |
 | Credit once, when the last of them is gone | And the memory is back with the host, not only the object |
 | Each sign belongs to one source | Two sources released in either order, and a source created after another was freed, are never confused |
 | A lost or uncertain sign never credits | A notice that was dropped, could not be asked for, was asked for only after the handle was sent, or whose receiver restarted |
@@ -1093,7 +1198,7 @@ passed on that host:
 
 | Host | Release proof |
 | --- | --- |
-| Linux | None. A watch for the deletion of the object (`IN_DELETE_SELF`) was tried on Linux 6.18 and **failed**. It fired while the pages were still held by a `vmsplice` pipe, by a registered `io_uring` buffer and by a `udmabuf` DMA-BUF, each taken before Session's last seal. It shows that the object is gone, not that the memory is back, and must never be credited |
+| Linux | None. A watch for the deletion of the object (`IN_DELETE_SELF`) was tried on Linux 6.18 and **failed**. A page pinned by a `vmsplice` pipe or a registered `io_uring` buffer outlived the end of the object, whether the pin was taken before Session's last seal, held across it or taken after it. A page held by a `udmabuf` DMA-BUF did so when the DMA-BUF was made before the last seal. After that seal the kernel refuses to make one, with `EINVAL`. The watch shows that the object is gone, not that the memory is back, and must never be credited |
 | macOS, PureDarwin | None. The kernel refuses a no-senders notice for a named entry, and even that would say nothing about a mapping. The page reference count is approximate by the kernel's own source, and must never be credited |
 | Others | None named |
 
@@ -1107,8 +1212,8 @@ cause 5 for a window. Nothing else fails, and what is on screen stays.
   for all applications. **Open:** whose own total it counts against as well.
 - **A restart of Session proves nothing.** The new Session starts its own
   accounts at zero, but a process that outlived the old one may still hold its
-  memory. The totals bound what one Session has handed out, not what the
-  machine still holds from an earlier one.
+  memory. The totals count the current backing that one Session has handed
+  out, not what the machine still holds from an earlier one.
 - **Returned memory cannot be credited**, on any host, even if the client has
   unmapped it. Session still has a handle to it, so a release proof cannot come.
   It stays charged until its connection, grant or channel ends, or until the
@@ -1131,36 +1236,41 @@ that it will not use again.
 | Image | 8,294,400 | 33,177,600 |
 | Slot | 8,298,496 | 33,181,696 |
 | Source, 2 slots | 16,596,992 | 66,363,392 |
+| Source, 2 slots, charged at 2 MiB | 16,777,216 | 67,108,864 |
 | Source, 3 slots | 24,895,488 | 99,545,088 |
+| Source, 3 slots, charged at 2 MiB | 25,165,824 | 100,663,296 |
 | Two private images | 16,588,800 | 66,355,200 |
-| **Window, 2 slots** | **33,185,792 (33.2 MB)** | **132,718,592 (132.7 MB)** |
-| **Window, 3 slots** | **41,484,288 (41.5 MB)** | **165,900,288 (165.9 MB)** |
-| Window, 3 slots, all rounded to 16 KiB | 41,517,056 | 165,904,384 |
+| **Window, 2 slots** | **33,366,016 (33.4 MB)** | **133,464,064 (133.5 MB)** |
+| **Window, 3 slots** | **41,754,624 (41.8 MB)** | **167,018,496 (167.0 MB)** |
+| Window, 3 slots, on a host that rounds all to 16 KiB | 41,517,056 | 165,904,384 |
 
-Bookkeeping is not included.
+The windows use the 2 MiB charge of the Linux configuration measured. They count
+current backing only. Bookkeeping is not included.
 
 **Replacing a ring holds two sources and four images.** The new images must be
 larger, or the ring would not be replaced, so the old pair can never serve the
 new ring. The old pair is still in use, or may be, until its last consumer has
-finished. With three slots and 4 KiB pages:
+finished. With three slots, and sources charged at 2 MiB:
 
 | | 1920x1079 to 1920x1080 | 3840x2159 to 3840x2160 |
 | --- | ---: | ---: |
-| Old source | 24,883,200 | 99,508,224 |
-| New source | 24,895,488 | 99,545,088 |
+| Old source | 25,165,824 | 100,663,296 |
+| New source | 25,165,824 | 100,663,296 |
 | Old pair of images | 16,573,440 | 66,324,480 |
 | New pair of images | 16,588,800 | 66,355,200 |
-| **Peak** | **82,940,928** | **331,732,992** |
-| Peak, images rounded to 4 KiB | 82,948,096 | 331,739,136 |
-| Peak, all rounded to 16 KiB | 82,984,960 | 331,776,000 |
+| **Peak** | **83,493,888** | **334,006,272** |
+| Peak, images rounded to 4 KiB | 83,501,056 | 334,012,416 |
+| Peak, on a host that rounds all to 16 KiB | 82,984,960 | 331,776,000 |
 
 After the change the old images are credited, and the old source only if it is
 discarded and there is a release proof. Without one, the window stays at
-265,408,512 bytes at 3840x2160.
+267,681,792 bytes at 3840x2160.
 
 ### What each total admits
 
-Three slots, 4 KiB pages. This is arithmetic, not measurement. The choice is
+Three slots, sources charged at 2 MiB as on the Linux configuration measured.
+This is arithmetic on current backing, not measurement, and no total here bounds
+the pages that a [pin keeps alive](#what-is-charged). The choice is
 [open](#owner-decisions).
 
 | Total | Steady 3840x2160 windows | Steady 1920x1080 windows | The 3840x2160 replacement above | The same, with one more old 3840x2160 source charged | Runs of one 3840x2160 program without a release proof |
@@ -1173,11 +1283,11 @@ Three slots, 4 KiB pages. This is arithmetic, not measurement. The choice is
 
 The last column is how many times a program that opens one such window and
 exits can run in one Session before it is refused. For 1920x1080 it is 10, 15,
-20, 42 and 85.
+20, 42 and 84.
 
 If a total cannot hold the peak, the request is refused, or waits inside its
 deadline for the old images to be credited. Two slots for the new ring do not
-bring the 3840x2160 case under 256 MiB: it needs 298,551,296 bytes.
+bring the 3840x2160 case under 256 MiB: it needs 300,451,840 bytes.
 
 The third slot lets one image be read, one wait and one be drawn. With two, a
 client that draws faster than Session reads has to wait.
@@ -1206,8 +1316,8 @@ milliseconds at 4K, which is why the image comes from reserved storage.
 2. Otherwise the client sends RingRequest. The ready ring stays usable and its
    offers finish normally.
 3. When the new ring is ready, the old ring takes no new offers. Its live
-   offers settle, then the client sends RingReturn, or RingDiscard if it will
-   not use that memory again.
+   offers settle. An application then sends RingReturn, or RingDiscard if it
+   will not use that memory again. The shell sends RingDiscard.
 4. The old ring's memory stays charged after either. Returning it first
    does not make room for the new one. If the budget cannot hold both, the
    request is refused, the old ring stays usable for images that fit it, and
@@ -1300,6 +1410,8 @@ like any other [old source](#old-sources). This cost was accepted on 2026-12-26.
 | Exact repeat of the RingRequest that put that memory in use | Success, as for any repeat |
 | RingMapped or RingReturn naming a ring of another window | `ESTALE`. Neither ring changes |
 | RingDiscard of returned memory, through any live window's ring file | As under [Discarding memory](#discarding-memory) |
+| RingDiscard of a ring whose RingReturn is still settling | `EAGAIN` through its own window, `ESTALE` through another. The return goes on |
+| RingReturn from the shell, or a shell RingRequest that names returned memory | `EINVAL`. Nothing changes |
 | Exact repeat of a RingDiscard that succeeded | `ESTALE`. Nothing more happens |
 | RingDiscard naming a ring before its RingGranted | `ESTALE`. The request goes on |
 | RingSource after the client gave up on the request | The client closes the handle. Once it has read RingGranted, it sends RingDiscard, unless it has read RingRefused. The ring was never ready, so it is revoked |
@@ -1368,7 +1480,10 @@ On a host whose Create or Secure step applies protection, these also run:
 | Session's read-back shows a protection missing | RingRefused. Session never maps the source |
 | Client never sends RingMapped, or sends it without mapping | The deadline refuses the ring in the first case. In the second the ring is ready and useless to the client, and Session is unharmed |
 | Client's mapping made before Secure | Still writes afterwards |
-| Client makes a fresh writable mapping from the handle after RingReady | Refused, where the host claims it |
+| Client makes a fresh writable mapping from the original handle after RingReady | Refused, where the host claims it. The claim covers that handle only |
+| Client makes another handle to the memory before Secure (on Linux, a DMA-BUF), and maps that writable after RingReady | It may succeed. Every guarantee holds against that mapping too |
+| Client tries to make such a handle after Secure | Refused, where the host claims it |
+| Client has the kernel replace pages again and again while it writes and Session copies, where the kernel can | The four [conditions](#when-the-kernel-can-replace-pages) hold |
 | Client duplicates the writable mapping it had before Secure | Allowed. Every guarantee still holds against both mappings |
 | Client reuses returned memory through the mapping it kept | The protection is read back, the backing is complete, and new frames arrive exactly |
 
@@ -1382,6 +1497,9 @@ reserved word and every unused body byte; overflow in width, height and extent;
 and each guarantee word that a client must refuse. A second table lists slots,
 capacity and extent. A third lists the admission checks of an application's
 offer: capacity, size, damage, first frame after a Configure, and generations.
+For the shell the vectors also hold a RingRequest with either returned word
+set, a RingGranted with `reused` set, a RingReturn and a RingClosed with reason
+1. Each is refused.
 
 There is one Rust implementation of layout, records and copy, used by Sophia
 and the Rust SDK. The C implementation is independent and shares only the
@@ -1466,7 +1584,17 @@ and that no new handle was sent.
 | A discard that fails, then the exact repeat of the last accepted record | The repeat still succeeds |
 | Return a ring, retire the last window, create another | The memory is still returned. The new window can use it or discard it |
 | Return a ring, retire the last window, disconnect | The memory is revoked, and stays charged |
+| Discard, twice, through the same window while the ring's own return waits for a running copy | `EAGAIN` both times. No deadline moves. One RingClosed reason 1 when the copy has stopped. The same discard then succeeds, with no further event |
+| The same, but the grant ends before the return completes | `ESTALE`. The memory is revoked, and stays charged |
+| The same, through another live window | `ESTALE` while the return settles. Once it is complete, the discard succeeds |
+| The shell discards a ready ring with an offer still being copied | The offer settles, then one RingClosed reason 4. The memory is revoked, and stays charged |
+| Fresh request for four slots under a grant of three | Three slots, and exactly the capacity asked |
+| Fresh request above the grant's bytes per slot and within the role's, then a smaller one with the same request number | `EINVAL`, with no charge and no event. The second is accepted |
 | Withdrawal against Engine's first read, both orders | Exactly one wins. If the read wins, the frame ends normally. If the withdrawal wins, one Presented result 2 cause 1 |
+| Engine ends before it answers a withdrawal of the newest image | The image stays, charged, until the old Engine can no longer use it. The next Engine gets it with full-window damage. One Presented, when it is shown |
+| The same, for an unshown image that a newer one has displaced | One Presented result 2 cause 2, and never cause 1 |
+| The old Engine's answer arrives after that | Ignored. No second Presented, and no storage is freed twice |
+| The same, for a frame already reported as shown | The report stands. No second Presented |
 | A is on screen, B is withdrawn, C and D fail their copies, E is shown, then F with partial damage | A stays until E. E has full-window damage. F may be partial. B never comes back |
 | The same, with a report for A arriving after the withdrawal of B | A's report does not end the full damage |
 | Each withdrawal case again, with the window closed before its events are delivered | Only Retired is delivered. The close waits for no reader |
@@ -1507,7 +1635,7 @@ skipped cleanup.
 | 5 | Remove the positioned read | None | Step 4 accepted |
 | 6 | Add the application role under this contract, with its own budget | New | Sections 3 and 10 pass. The items marked **Open** that it needs are settled |
 | 7 | Add a shell revision that uses this contract | New | Step 6 has passed. Step 1 passes beside revision 10. Both SDKs ready |
-| 8 | Remove the revision 10 ring | Removal | No supported client uses it |
+| 8 | Remove the revision 10 ring | Removal | Revision 13 frame transactions, which use this ring, have a replacement. No supported client uses the ring |
 
 Step 4 must not be done with the grow and shrink seals alone. A hostile shell
 component could then remove pages under a mapped read. Both shipped SDK
@@ -1526,7 +1654,6 @@ positioned read needs its own storage tests like any other read path.
 | 1 | The two memory totals | 512 MiB for one application and 1 GiB for all, from [the table](#what-each-total-admits). Nothing is measured | Policy candidates only, until real windows are measured | The application grant |
 | 2 | A limit on the number of charged sources | 256 for one application. Bytes alone would admit very many tiny ones | A limit beside the bytes, for each application and for all together, with revoked sources counted | The application grant |
 | 3 | Where the charge of an ended program goes | To the total for all, and to the same launch entry when Session starts it again | To a stable launch identity of Session and to the total for all. Never to a process number | Every host, while none has a release proof |
-| 12 | On Linux, `MADV_COLLAPSE` after all seals replaces backing pages with a huge page. The content is kept, and the backing grows past the end of the source. `PAGES_FIXED` says that no page may be replaced, and the charge does not cover the growth. Does this break the guarantee, or does the guarantee need other words? | Nothing yet. Measurements are being taken, and the wording stays as it is until then | Not stated | `PAGES_FIXED` on Linux |
 
 ### Work and proof
 
@@ -1539,9 +1666,8 @@ positioned read needs its own storage tests like any other read path.
 | 8 | Page discard on FreeBSD, OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | Those hosts |
 | 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin | Those hosts |
 | 10 | Record sizes, magics, reasons and causes: pinned by a codec and byte vectors. Shell revision 14, bit 23, and bits 21 and 22 on revision 14: entered in the allocation ledger | Both SDKs |
-| 13 | Revision 13 frame transactions use today's pixel ring, and revision 14 as proposed has none. So the last migration step, which removes that ring, would end frame transactions. Either they are allocated again on revision 14 or that step waits | Migration step 8 |
-| 14 | May the shell reuse its own returned memory? The record table allows a shell RingRequest to name it; the text gives reuse to applications only | Both SDKs |
-| 15 | Three answers not yet written as rules: a discard while a return is still settling; Engine ending before it answers a withdrawal; a fresh request above its own grant's slot limit but within the role's | Both SDKs |
+| 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | Qualifying Linux. Calling any charge a total bound |
+| 17 | The slow copies of 33,177,600 bytes on Linux, not explained, and the storage tests with swap in use, not run | Qualifying Linux |
 
 The other SDK owner signed off an earlier version of this text as a draft on
 2026-12-26, for both the C and the Rust SDK, with no host qualified and no wire
