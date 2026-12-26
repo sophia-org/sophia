@@ -1091,3 +1091,22 @@ and its investigation note. The crate has changed since, so use it as
 a reference and not as a base. Keeping the library open saved 0.3 to
 0.4 microseconds a call with the library already resident, which is
 small; the return types are the reason to do this.
+
+## t439
+
+`sophia x-authority-vkcube-admission-smoke` fails on Crunch's render
+node, six runs of six, on master `d4dad2fee` and on the t436 merge
+alike (2026-12-26). vkcube sends one ChangeProperty with atom 0, the X
+authority answers BadAtom, and the smoke treats any X error as fatal.
+
+A reading, not checked: vkcube looks up an atom that only a running
+window manager creates, gets none, and uses the result anyway. First
+find which atom it is, from the InternAtom before the ChangeProperty.
+Then decide where the fault lies: the smoke may need a window manager's
+atoms present, or it may need to accept the one error X.Org also
+gives. Do not make the smoke ignore X errors in general; it exists to
+catch them.
+
+The smoke is the only check that follows a real client's fences, so it
+is worth having back. Until then the test on branch `t436-gpu-check`
+covers fences through the real registry.
