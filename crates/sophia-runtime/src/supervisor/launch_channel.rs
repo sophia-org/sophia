@@ -88,6 +88,7 @@ impl LaunchChannel {
 
     /// Reserve a fresh send-only issuer endpoint beside the protected application's
     /// authentication channel. The owner receives datagrams on the second return value.
+    #[cfg(not(target_os = "macos"))]
     pub fn reserve_for_issuer(generation: u64) -> io::Result<(UnixStream, OwnedFd, Self)> {
         use rustix::net::{AddressFamily, Shutdown, SocketFlags, SocketType, shutdown, socketpair};
         let (auth, mut channel) = Self::reserve(generation)?;

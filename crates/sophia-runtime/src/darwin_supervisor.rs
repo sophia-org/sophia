@@ -1,7 +1,105 @@
-// Only the pure policy reducer is available. Process launch requires
-// peer lifetime and confinement evidence that this host cannot supply.
-use std::time::Duration;
-
+//! Host custody for one trusted direct launch. No issuer, process-domain
+//! isolation, process-tree supervision or arbitrary executable selection.
+use sophia_linux_peer::{DarwinChild, DarwinProcess};
+use std::{
+    io,
+    os::fd::OwnedFd,
+    process::ExitStatus,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 #[path = "supervisor/policy.rs"]
 mod policy;
 pub use policy::*;
+#[path = "supervisor/launch_channel.rs"]
+mod launch_channel;
+pub use launch_channel::*;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProtectionDomainRole {
+    NamespaceClient,
+}
+
+#[derive(Clone)]
+pub struct LaunchCustody {
+    pin: Arc<DarwinChild>,
+    exit: Arc<OwnedFd>,
+    active: Arc<AtomicBool>,
+}
+impl LaunchCustody {
+    pub fn is_live(&self) -> io::Result<bool> {
+        Ok(self.active.load(Ordering::Acquire)
+            && self.pin.check_live().is_ok()
+            && self.active.load(Ordering::Acquire))
+    }
+    pub fn visit_poll_fds<'a>(&'a self, visit: &mut dyn FnMut(rustix::event::PollFd<'a>)) {
+        visit(rustix::event::PollFd::new(
+            &*self.exit,
+            rustix::event::PollFlags::IN,
+        ));
+    }
+    pub fn task(&self) -> Arc<DarwinChild> {
+        self.pin.clone()
+    }
+}
+
+pub struct ProcessSupervisor {
+    process: DarwinProcess,
+    reservation: LaunchReservation,
+    custody: LaunchCustody,
+}
+
+impl ProcessSupervisor {
+    pub fn spawn_diagnostic(channel: LaunchChannel, path: &str, mode: &str) -> io::Result<Self> {
+        if channel.issuer.is_some() || channel.generation != channel.reservation.generation() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut process = DarwinProcess::spawn_self(path, mode, channel.child)?;
+        let (pin, exit) = process.watch()?;
+        Ok(Self {
+            process,
+            reservation: channel.reservation,
+            custody: LaunchCustody {
+                pin,
+                exit: Arc::new(exit),
+                active: Arc::new(AtomicBool::new(true)),
+            },
+        })
+    }
+    pub fn has_live_launch(
+        &mut self,
+        reservation: &LaunchReservation,
+        role: ProtectionDomainRole,
+    ) -> io::Result<bool> {
+        Ok(role == ProtectionDomainRole::NamespaceClient
+            && reservation == &self.reservation
+            && self.custody.is_live()?)
+    }
+    pub fn launch_custody(
+        &mut self,
+        reservation: &LaunchReservation,
+        role: ProtectionDomainRole,
+    ) -> io::Result<Option<LaunchCustody>> {
+        Ok(self
+            .has_live_launch(reservation, role)?
+            .then(|| self.custody.clone()))
+    }
+    pub fn exit_event(&self) -> &OwnedFd {
+        &self.custody.exit
+    }
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        let status = self.process.try_wait()?;
+        if status.is_some() {
+            self.custody.active.store(false, Ordering::Release);
+        }
+        Ok(status)
+    }
+}
+impl Drop for ProcessSupervisor {
+    fn drop(&mut self) {
+        self.custody.active.store(false, Ordering::Release);
+    }
+}

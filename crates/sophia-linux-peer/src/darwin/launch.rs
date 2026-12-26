@@ -64,7 +64,10 @@ impl DarwinChild {
         if child.try_wait()?.is_some() {
             return Err(io::ErrorKind::NotFound.into());
         }
-        let pid = child.id();
+        Self::pin_spawned(child.id())
+    }
+
+    pub(super) fn pin_spawned(pid: libc::id_t) -> io::Result<Self> {
         let mut name = 0;
         // SAFETY: name is writable and the PID belongs to this Child.
         let kr = unsafe { task_name_for_pid(mach_task_self_, pid as libc::pid_t, &mut name) };

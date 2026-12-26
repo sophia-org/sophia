@@ -4,6 +4,8 @@ use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 
 mod launch;
+mod spawn;
+pub use spawn::DarwinProcess;
 mod wait;
 pub use launch::DarwinChild;
 pub use wait::{SocketEvents, wait_socket};
