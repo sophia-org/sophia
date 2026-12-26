@@ -3,13 +3,16 @@
 //!
 //! Linux is the reference. FreeBSD implements what its kernel can guarantee
 //! equally; every other operation returns `ErrorKind::Unsupported` there.
-//! Any other host gets the refusals in `unsupported`.
+//! Any other host gets the refusals in `unsupported`: the crate compiles there
+//! and every operation that needs its kernel fails.
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
 mod exec_gate;
 mod producer_ring;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod rights;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod sealed_mapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 mod unsupported;
@@ -17,10 +20,26 @@ pub use exec_gate::{ExecGate, ExecGateChild};
 #[cfg(target_has_atomic = "64")]
 pub use producer_ring::AtomicRing;
 pub use producer_ring::ProducerRing;
-pub use rights::{ReceivedRights, receive_rights};
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub use rights::receive_rights;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use sealed_mapping::SealedMapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-pub use unsupported::{socket_peer_credentials, wake_pair};
+pub use unsupported::{
+    SealedMapping, receive_rights, recv_plain, socket_peer_credentials, wake_pair,
+};
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+use unsupported::{
+    refuse_exec as mark_non_stdio_cloexec, refuse_exec as set_no_new_privs,
+    refuse_exec as set_parent_death_kill,
+};
+
+/// What one message carried: its byte count and the descriptors it installed.
+pub struct ReceivedRights {
+    pub bytes: usize,
+    pub descriptors: [Option<OwnedFd>; 4],
+    pub count: usize,
+}
 
 /// Duplicate an inherited descriptor without claiming ownership of its number.
 /// An invalid number returns EBADF; callers must authenticate the channel.
@@ -87,6 +106,7 @@ pub fn socket_peer_pidfd(socket: BorrowedFd<'_>) -> io::Result<OwnedFd> {
 
 /// Receive only ordinary bytes. Kernel-installed rights are closed before
 /// rejecting ancillary data, even on a truncated message or peek.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn recv_plain(socket: BorrowedFd<'_>, buffer: &mut [u8], peek: bool) -> io::Result<usize> {
     let mut iov = libc::iovec {
         iov_base: buffer.as_mut_ptr().cast(),
@@ -108,9 +128,12 @@ pub fn recv_plain(socket: BorrowedFd<'_>, buffer: &mut [u8], peek: bool) -> io::
         return Err(io::Error::last_os_error());
     }
     let had_ancillary = header.msg_controllen != 0;
+    #[cfg(target_os = "linux")]
+    let installed = true;
     // A FreeBSD peek copies the kernel's internal form and installs nothing:
     // its payload must not be read as descriptors.
-    let installed = cfg!(target_os = "linux") || !peek;
+    #[cfg(target_os = "freebsd")]
+    let installed = !peek;
     // SAFETY: libc's traversal checks the bounds of the kernel-filled buffer.
     unsafe {
         let mut item = libc::CMSG_FIRSTHDR(&header);
@@ -485,6 +508,7 @@ pub fn inherit_launch_fds_on_exec(
 }
 
 /// Called only from the child pre-exec hooks above.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn mark_non_stdio_cloexec() -> io::Result<()> {
     // SAFETY: close_range with CLOEXEC changes flags, not ownership or memory.
     #[cfg(target_os = "freebsd")]

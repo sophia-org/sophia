@@ -4,10 +4,43 @@
 use std::io;
 use std::os::fd::{BorrowedFd, OwnedFd};
 
+use crate::ReceivedRights;
+
 pub fn socket_peer_credentials(_socket: BorrowedFd<'_>) -> io::Result<(i32, u32, u32)> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
 pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
     Err(io::ErrorKind::Unsupported.into())
+}
+
+/// Nothing is read: the descriptors in a message could not be owned safely.
+pub fn recv_plain(_socket: BorrowedFd<'_>, _buffer: &mut [u8], _peek: bool) -> io::Result<usize> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+/// As for `recv_plain`.
+pub fn receive_rights(_socket: BorrowedFd<'_>, _bytes: &mut [u8]) -> io::Result<ReceivedRights> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+/// Without seals a backing could change or shrink under its reader, so no
+/// value of this type exists here.
+pub struct SealedMapping(std::convert::Infallible);
+
+impl SealedMapping {
+    pub fn map(_file: OwnedFd, _expected_bytes: usize) -> io::Result<Self> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        match self.0 {}
+    }
+}
+
+/// The body of a pre-exec hook this host cannot honour: `spawn` fails and the
+/// program never runs. Only an errno crosses from the forked child, and ENOSYS
+/// is the one that reads as `ErrorKind::Unsupported` on every host.
+pub(crate) fn refuse_exec() -> io::Result<()> {
+    Err(io::Error::from_raw_os_error(libc::ENOSYS))
 }
