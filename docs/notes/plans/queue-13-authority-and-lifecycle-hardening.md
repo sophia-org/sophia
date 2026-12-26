@@ -1359,6 +1359,10 @@ not the length of the list, with the exact-pixel comparison against the
 unoptimised result as the test. `region_algebra` took 1.9 s on 2,048
 thin columns, so it is part of the problem and not the tool.
 
+Added on 2026-12-26, measured by the review of t437: one fill of 40
+rectangles with `IncludeInferiors` in a 4K window held every other client
+for 44 ms.
+
 ## t442
 
 Read on 2026-12-26, not run: CopyArea from a shared-memory pixmap does
@@ -1450,3 +1454,25 @@ Fix: cut the areas to the child's visible region before the copy,
 nothing if it is not mapped, and make that region one of the values
 rechecked after a copy outside the lock. It lands before part three of
 t437, which changes the same code.
+
+Mapped children of the window must stay on top as well, not only the
+windows above it: X.Org copies a Present with the default
+`ClipByChildren` (p4's reading, to be shown by a test).
+
+## t456
+
+Found on 2026-12-26 by the review of t437. Dropping the last reference to
+a large image gives its memory back to the kernel, and that takes time in
+proportion to its size. Two places still do it while the runtime is
+locked:
+
+- A Present that is skipped or cancelled drops its images there. A
+  Present that completes leaves that to its worker; these two have no
+  worker left to take it.
+- `free_pixmap` (`runtime/render_resources.rs`) drops the pixmap's
+  software image there (`software_buffers.remove`).
+
+Both are from reading the code. Measure first: one `FreePixmap` of a 4K
+pixmap and one cancelled 4K Present, with another client's wait as the
+result. If it matters, one way to hand images to be dropped outside the
+lock should serve both.
