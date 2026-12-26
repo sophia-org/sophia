@@ -383,6 +383,33 @@ static void configuration_lifecycle_rows(void) {
   p[108] = 1; /* reserved */
   reject(p, n, caps);
 }
+/* One empty output and one step row (Sophia t040). */
+static void indicator_step_rows(void) {
+  const uint64_t caps = SOPHIA_WF_CAP_INDICATOR_STEPS | SOPHIA_WF_CAP_ACTIONS |
+                        SOPHIA_WF_CAP_INDICATORS | SOPHIA_WF_CAP_OUTPUT_ACTIONS;
+  uint8_t p[512];
+  size_t n = record(p, 262, 40 + 16 + 24 + 16 + 32);
+  put(p + 32, 71, 8);
+  put(p + 40, 7, 8);
+  put(p + 48, 9, 8);
+  put(p + 56, 10, 8);
+  put(p + 64, 2, 2);
+  put(p + 72, 1, 2);
+  put(p + 76, 1, 4);
+  put(p + 80, 24, 4);
+  put(p + 88, 10, 8);
+  put(p + 112, 65295, 2);
+  put(p + 116, 1, 4);
+  put(p + 120, 32, 4);
+  put(p + 128, 10, 8);
+  put(p + 136, 7, 8);
+  put(p + 152, 5, 8);
+  roundtrip(p, n, caps);
+  reject(p, n, caps & ~SOPHIA_WF_CAP_INDICATOR_STEPS);
+  reject(p, n, caps & ~SOPHIA_WF_CAP_ACTIONS);
+  reject(p, n, caps & ~SOPHIA_WF_CAP_INDICATORS);
+  reject(p, n, caps & ~SOPHIA_WF_CAP_OUTPUT_ACTIONS);
+}
 static void sections(void) {
   uint8_t p[4096], encoded[4096], unchanged[4096];
   struct sophia_wf_record r;
@@ -442,6 +469,7 @@ static void sections(void) {
   put(p + 112, 1, 2);
   reject(p, n, UINT64_MAX);
   configuration_lifecycle_rows();
+  indicator_step_rows();
 }
 static void control_writes(void) {
   uint8_t p[24], old[24];
@@ -555,11 +583,14 @@ static void golden_rows(void) {
                                             v.role == 1 && v.action == 0);
     ROW(projection_presentation_binding,
         v.action == 5 && v.keycode == 28 && v.modifiers == 0);
+    ROW(projection_indicator_step, v.output == 1 && v.indicator == 7 &&
+                                       !v.previous_action &&
+                                       v.next_action == 5);
     ROW(configuration_action_lifecycle, v.action == 5 && v.held_ms == 150);
     assert(!"unrecognized golden row");
   row_done:;
   }
-  assert(!ferror(file) && seen == 23);
+  assert(!ferror(file) && seen == 24);
   assert(!fclose(file));
 }
 #undef ROW

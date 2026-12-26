@@ -12,6 +12,9 @@ repository.workspace = true
 rustix = { workspace = true, features = ["event", "net", "std"] }
 sophia-9p-records = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
 [lints]
 workspace = true
 

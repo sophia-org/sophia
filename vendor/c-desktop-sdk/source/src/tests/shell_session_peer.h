@@ -15,7 +15,8 @@
 
 enum { F_NONE, F_ROOT, F_API, F_EVENTS, F_TX, F_SUBMIT, F_ACK, F_LIMITS, F_OUTPUTS, F_UPLOAD,
        F_CATALOG, F_INDICATORS, F_DESCRIPTORS, F_TABS, F_SHORTCUTS, F_IMAGE_CHANNEL,
-       F_IMAGE_LIMITS, F_IMAGE_FORMATS, F_STATUS, F_OWNED_RING, F_FRAME_SUBMIT, F_CONTROL_RING };
+       F_IMAGE_LIMITS, F_IMAGE_FORMATS, F_STATUS, F_OWNED_RING, F_FRAME_SUBMIT, F_CONTROL_RING,
+       F_FOCUSED_LABELS };
 /* ACCEPT: Rwrite then Submitted. SILENT: Rwrite only. HOLD: no reply.
  * ERROR: Rlerror. CUSTODY: Submitted journaled while the Rwrite is held. */
 enum { P_ACCEPT, P_SILENT, P_HOLD, P_ERROR, P_CUSTODY };
@@ -65,11 +66,11 @@ struct peer {
     struct sophia_sf_record held_negotiated;
     const char *api_override;
     const struct sophia_sf_negotiated *welcome_override;
-    const uint8_t *object_data[8];
-    size_t object_bytes[8];
-    uint64_t object_qids[8];
-    unsigned object_walks[8];
-    unsigned object_eofs[8];
+    const uint8_t *object_data[9];
+    size_t object_bytes[9];
+    uint64_t object_qids[9];
+    unsigned object_walks[9];
+    unsigned object_eofs[9];
     /* Image adapter tests: the negotiated codec revision for journalled
      * records (0: plain), and the three image discovery files with an
      * optional walk Rlerror each. */
@@ -98,6 +99,7 @@ static inline unsigned peer_object_kind(uint8_t file)
     case F_DESCRIPTORS: return SOPHIA_SF_DESCRIPTORS;
     case F_TABS: return SOPHIA_SF_TABS;
     case F_SHORTCUTS: return SOPHIA_SF_SHORTCUTS;
+    case F_FOCUSED_LABELS: return SOPHIA_SF_FOCUSED_LABELS;
     default: return 0;
     }
 }
@@ -354,7 +356,8 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
                                         "submit", "ack",    "limits", "outputs", "upload",
                                         "catalog", "indicators", "descriptors", "tabs", "shortcuts",
                                         "image-channel", "image-limits", "image-formats", "status",
-                                        "owned-ring-v1", "frame-submit", "control-ring-v1"};
+                                        "owned-ring-v1", "frame-submit", "control-ring-v1",
+                                        "focused-labels"};
     uint8_t type = m[4], b[16384], file;
     uint16_t tag = (uint16_t)peer_get(m + 5, 2);
     const uint8_t *body = m + 7;

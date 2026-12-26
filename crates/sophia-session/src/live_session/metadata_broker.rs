@@ -254,6 +254,9 @@ impl MetadataBrokerView for LiveMetadataBroker {
     fn descriptors(&self) -> &sophia_engine::ChromeDescriptorTable {
         self.driver.owner().descriptors()
     }
+    fn rule(&self, surface: SurfaceId) -> Option<sophia_protocol::MetadataDisclosureRule> {
+        self.driver.owner().rule(surface)
+    }
     fn grants(&self) -> &BTreeMap<SurfaceId, sophia_protocol::BrokerToplevelActionGrant> {
         self.driver.owner().grants()
     }
@@ -264,7 +267,31 @@ impl MetadataBrokerView for LiveMetadataBroker {
 pub(super) trait MetadataBrokerView {
     fn connection_epoch(&self) -> u64;
     fn descriptors(&self) -> &sophia_engine::ChromeDescriptorTable;
+    fn rule(&self, surface: SurfaceId) -> Option<sophia_protocol::MetadataDisclosureRule>;
     fn grants(&self) -> &BTreeMap<SurfaceId, sophia_protocol::BrokerToplevelActionGrant>;
+
+    /// What a bar's label may say about the window policy last focused.
+    ///
+    /// Committed focus and the descriptor both outlive an unmap, for as long
+    /// as policy is slow, restarting or gone. A window that cannot answer
+    /// input therefore has no identity here, whatever policy still says.
+    // No caller until the shell wire has a record for it (t043).
+    #[allow(dead_code)]
+    fn focused_identity(
+        &self,
+        layout: &PersistentLiveLayout,
+        surface: SurfaceId,
+    ) -> Option<crate::focused_label_projection::DisclosedIdentity<'_>> {
+        if !layout.input_eligible(surface) {
+            return None;
+        }
+        Some(crate::focused_label_projection::DisclosedIdentity {
+            ceiling: self.rule(surface)?.disclosure,
+            label: self.descriptors().get(surface)?.label.as_ref(),
+            // Broker files revision 2 does not carry the class separately.
+            class: None,
+        })
+    }
 
     fn shell_sources(
         &self,

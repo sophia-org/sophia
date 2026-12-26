@@ -1,14 +1,14 @@
-tree abc033c49a5adf8ad8a5f2bdceb63f2afaffd779
-parent 5ce2abc9c2eda73f464faef18d70f44675aa3feb
-author Mason Green <mason@greenm01.net> 1798172409 -0500
-committer Mason Green <mason@greenm01.net> 1798172409 -0500
+tree 57b55fb555b1812baecb7f1768f3522f56ec6c0b
+parent 312a4c5ce999f38995f171dd8d55af2c5b11770e
+author Mason Green <mason@greenm01.net> 1798258080 -0500
+committer Mason Green <mason@greenm01.net> 1798258080 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3u+RsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJfowEAkvG0q8O6XK/ZaZAZBDoB
- vi9lpGJeNAatzR3rdilzkmEA/1wRrjjGRZrzyGY/MocrOiASa5Ecnow1VM9DJ4uq
- BMMD
- =ipp/
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay89oBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGK7HwD8D3Rrc+vYnwQjxm45hJkc
+ R2hMuDLtJ30LuCU+iiaZTOYA/iYSJ6IcByORsYDCCwOlIUebAoQOdHZSUJQGu5H/
+ ySIE
+ =qarY
  -----END PGP SIGNATURE-----
 
-Describe shell journal credit and queue order (Sophia t405)
+State when the pinned Sophia commits reach master (Sophia t333)

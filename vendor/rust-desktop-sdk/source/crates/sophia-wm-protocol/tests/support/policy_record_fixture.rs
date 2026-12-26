@@ -95,6 +95,12 @@ pub fn proposal() -> PolicyProjectionProposal {
             state_bits: 0,
             label: "one".into(),
         }],
+        indicator_steps: vec![PolicyProjectionIndicatorStep {
+            output,
+            indicator: 1,
+            previous: None,
+            next: Some(WmActionId::from_raw(5)),
+        }],
         output_statuses: vec![PolicyProjectionOutputStatus {
             output,
             focus_bits: 0,

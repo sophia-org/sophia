@@ -28,6 +28,7 @@ an error.
 | [Broker session](guides/broker-session.md) | Requests, responses and explicit retry. |
 | [Portal trials](guides/portal-trials.md) | Notifications, file and URI handoff, the policy provider and frame buffers. |
 | [Native text trial](guides/native-text.md) | The text and input-method client. |
+| [Experimental shared memory](../crates/sophia-shared-memory/README.md) | Storage for supervised processes; no role client uses it. |
 | [Experimental lock clients](guides/lock-client.md) | The lock provider session against its draft contract. |
 
 ## Parity records

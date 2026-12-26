@@ -153,6 +153,7 @@ fn configuration_and_projection_preserve_domain_values() {
         }],
         presentation: None,
         output_launch_contexts: vec![],
+        indicator_steps: vec![],
         launch_contexts: vec![],
         translation_groups: vec![],
         tab_groups: vec![],

@@ -23,6 +23,7 @@ connection.
 | `sophia-9p-records` | 9P2000.L value records: tags, fids, qids, wire error numbers, requests and replies. Sophia's server shares them. |
 | `sophia-9p-client` | Bounded 9P2000.L clients: a blocking read-only client and the nonblocking pipeline that the role clients drive. |
 | `sophia-ring-transport` | Experimental shared-memory ring transport for Linux. |
+| `sophia-shared-memory` | Experimental frozen regions, reusable slots and private snapshots for supervised processes on Linux and macOS. No role client uses it. |
 | `sophia-desktop-ids` | Identifiers shared by every role contract. |
 | `sophia-launch-client` | Launch-channel authentication, which ends with an admitted role root. |
 | `sophia-namespace-client` | Discovery of the endpoints in a namespace directory. Seeing an endpoint grants nothing. |
@@ -35,7 +36,7 @@ connection.
 | `sophia-text-protocol`, `sophia-text-client` | Native text and input-method trial. |
 | `sophia-lock-protocol`, `sophia-lock-client` | Lock provider codec and session. Experimental, against a draft contract. |
 | `sophia-image-producer` | Image upload for the shell and lock roles: sealed buffers, owned rings and optional DMA-BUF capture. |
-| `sophia-isb` | Builder for a mapped Immutable Shared Buffer. It is the only crate that permits `unsafe`, in one private module. |
+| `sophia-isb` | Builder for a mapped Immutable Shared Buffer. It permits `unsafe` in one private module; the only other crate that does is `sophia-shared-memory`. |
 
 A session owns its connection. The caller supplies the clock, drives
 `dispatch` from its own event loop and reads the socket interests and the

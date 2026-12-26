@@ -19,6 +19,9 @@
 //! SourceReleased. Journal loss reports Unknown, never safe GPU completion.
 //! Shell r10 CPU images use the separate owned-ring producer.
 
+#[cfg(target_os = "macos")]
+#[path = "../../sophia-9p-client/src/darwin_socket.rs"]
+mod darwin_socket;
 mod io;
 mod isb;
 mod offers;

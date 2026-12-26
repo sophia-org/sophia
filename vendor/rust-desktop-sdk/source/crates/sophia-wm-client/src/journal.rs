@@ -281,6 +281,12 @@ fn valid_selection(caps: u64, limits: WmFileLimits, offer: WmFileNegotiationOffe
             SOPHIA_WM_CAPABILITY_HELD_CAPTURE,
             SOPHIA_WM_CAPABILITY_SURFACE_INSTANCES | SOPHIA_WM_CAPABILITY_PRESENTATION_ACTIONS,
         ),
+        (
+            SOPHIA_WM_CAPABILITY_INDICATOR_STEPS,
+            SOPHIA_WM_CAPABILITY_ACTIONS
+                | SOPHIA_WM_CAPABILITY_INDICATORS
+                | SOPHIA_WM_CAPABILITY_OUTPUT_ACTIONS,
+        ),
     ];
     dependencies
         .into_iter()

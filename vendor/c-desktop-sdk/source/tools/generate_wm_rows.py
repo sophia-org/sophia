@@ -9,7 +9,7 @@ SCHEMA = "spec/sophia-wm-files-v1.kdl"
 HEADER = "src/sophia_wm_records.h"
 SOURCE = "src/wm_files/rows.c"
 ORDINARY_ROWS = 8
-EXTENSION_ROWS = 15
+EXTENSION_ROWS = 16
 EXTENSION_FLOOR = 0xFF00
 HEADER_PROPS = ("interface-major", "interface-revision", "max-outputs",
                 "max-surfaces", "max-bindings")
@@ -281,6 +281,8 @@ def render(rows):
             cap_expr += " | SOPHIA_WF_CAP_ACTIONS | SOPHIA_WF_CAP_SURFACE_INSTANCES"
         if cap == "ACTION_LIFECYCLE":
             cap_expr += " | SOPHIA_WF_CAP_ACTIONS | SOPHIA_WF_CAP_CONFIGURATION"
+        if cap == "INDICATOR_STEPS":
+            cap_expr += " | SOPHIA_WF_CAP_ACTIONS | SOPHIA_WF_CAP_INDICATORS | SOPHIA_WF_CAP_OUTPUT_ACTIONS"
         cond = f"family == {row_family(name, family)} && kind == {kind}u"
         if name == "snapshot_action":
             cond = f"(family == SOPHIA_WF_SNAPSHOT || family == SOPHIA_WF_CONFIGURATION) && kind == {kind}u"

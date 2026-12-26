@@ -1,5 +1,27 @@
 # C and Rust SDK API parity
 
+## Experimental shared memory, 2026-12-25
+
+**This is a gap, not parity.** Both SDKs carry the same experimental storage:
+frozen regions, a ring of reusable slots and private snapshots. Both have
+storage and custody tests, and their layout files are identical (SHA-256
+`c69bb1813567b7e28534ce1630421488a7e9e1a16a095123e5996354e498ebdf`).
+
+On macOS and PureDarwin they differ:
+
+- C has only `sophia_sm_inherit_read_only`, for a supervised, single-threaded
+  fork fixture. A C client started as a separate program cannot register a
+  ring by passing a Mach memory entry.
+- Rust also has `ProducerRing::mach_entry` and `RingReader::import_mach`, for a
+  supervised diagnostic between two programs. The caller authenticates the
+  sender, chooses the layout and epoch itself and checks authorization again
+  before it uses a frame.
+
+Consequence for a release: do not claim that separately started C clients can
+use the Darwin ring. The experiment adds no client operation, 9P record or
+permission in either SDK, and no role client uses it. The gap stays open under
+Sophia t333.
+
 ## Notification trial, 2026-12-19
 
 This opt-in client is for t363. Its contract is
@@ -296,6 +318,43 @@ pinned from Sophia with hash `9863d29e`.
 - `src/tests/text_peer.c` is a separate peer for a joined host run. It is
   built by `make build/text_peer`. No host run has used it yet.
 - Rust parity is not recorded here yet.
+
+## Workspace wheel, 2026-12-25
+
+A revision 10 bar granted capability bit 21 receives whole wheel steps over its
+presented targets and may answer one with an indicator step (Sophia t040).
+
+- C puts this event's acknowledgement in `wheel_steps.ack`. The caller sets its
+  disposition and transaction, then submits INDICATOR_STEP and ACTION_ACK, in
+  that order, in one `sophia_ss_submit` group. Rust builds the same pair with
+  `enqueue_wheel_response`, which also refuses a step for a stale event. C
+  leaves that rule to the caller; Session enforces it either way.
+- Both SDKs refuse the event, the submission and its receipt at every other
+  revision and without bit 21.
+- `src/tests/shell_workspace_wheel_test.c` holds the byte fixtures, which match
+  the Rust SDK's `shell_files_workspace_wheel.rs`.
+
+WM clients that select capability bit 27 add `ProjectionIndicatorStep` rows
+(kind 65295). Both SDKs need `actions`, `indicators`, `output_actions` and
+`indicator_steps` for them, in the codec and in negotiation. Rust also checks
+each row's identities, that one direction is set, and that an indicator has one
+row. C checks the layout and leaves row meaning to the caller, as it does for
+its other rows. Session checks both.
+
+## Focused-window labels, 2026-12-25
+
+A revision 10 bar granted capability bit 22 receives one optional label for
+the focused window of each output (Sophia t043).
+
+- C fetches `SOPHIA_SF_FOCUSED_LABELS` with `sophia_ss_object`, like any
+  other announced object. Rust uses `poll_focused_labels` and
+  `take_focused_labels`.
+- Rust keeps only the newest undelivered object. C has no object queue: a
+  newer announcement replaces the fetch that is owed.
+- Both SDKs refuse the kind, and its announcement, at every other revision and
+  without bit 22.
+- `src/tests/shell_focused_labels_test.c` holds the byte fixtures, which match
+  the Rust SDK's `shell_files_focused_labels.rs`.
 
 ## Edge provider profile trial, 2026-12-19
 

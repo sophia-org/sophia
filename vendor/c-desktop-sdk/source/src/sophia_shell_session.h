@@ -92,7 +92,7 @@ struct sophia_ss {
     uint8_t flight, waiting, progress, object_requested, refused, reserved;
     struct sophia_ss_entry entries[SOPHIA_SS_SLOTS];
     /* holds: announcements owed a fetch; seen: the last verified fetch. */
-    struct sophia_ss_hold holds[7], seen[7];
+    struct sophia_ss_hold holds[SOPHIA_SF_FOCUSED_LABELS], seen[SOPHIA_SF_FOCUSED_LABELS];
     struct sophia_ss_ticket tickets[SOPHIA_SS_OUTCOMES];
     /* Optional image adapter (sophia_shell_image.h); NULL keeps every path
      * byte-identical. Set only by sophia_ss_image_attach. */

@@ -48,6 +48,7 @@ fn proposal(
     };
     let transaction = TransactionId::from_raw(epoch);
     let projection = sophia_protocol::PolicyProjectionProposal {
+        indicator_steps: vec![],
         transaction,
         connection_epoch: 1,
         request_id: epoch,

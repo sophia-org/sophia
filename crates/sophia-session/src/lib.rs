@@ -120,6 +120,9 @@ pub mod desktop_output_topology;
 pub mod desktop_profile_activation;
 pub mod diagnostics;
 pub mod emergency_input;
+// No caller until the shell wire has a record for it (t043).
+#[allow(dead_code)]
+pub(crate) mod focused_label_projection;
 pub mod input_delivery;
 pub mod input_latency_samples;
 pub mod input_proof;

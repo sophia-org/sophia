@@ -22,18 +22,20 @@ use super::values::{
     encode_presentation, invalid, push_policy_section,
 };
 use super::{
-    PROJECTION_LAUNCH_CONTEXT_RECORD_KIND, PROJECTION_OUTPUT_LAUNCH_CONTEXT_RECORD_KIND,
-    PROJECTION_PRESENTATION_BINDING_RECORD_KIND, PROJECTION_PRESENTATION_OUTPUT_RECORD_KIND,
-    PROJECTION_PRESENTATION_RECORD_KIND, PROJECTION_PRESENTATION_REGION_RECORD_KIND,
-    PROJECTION_SURFACE_INSTANCE_RECORD_KIND, PROJECTION_TAB_GROUP_RECORD_KIND,
-    PROJECTION_TAB_MEMBER_RECORD_KIND, PROJECTION_TRANSLATION_GROUP_RECORD_KIND,
-    PROJECTION_TRANSLATION_MEMBER_RECORD_KIND, PolicyProjectionMetadata, PolicyRecordContext,
-    PolicyRecordSection, PolicyRecordSectionRef, decode_policy_launch_contexts_records,
+    PROJECTION_INDICATOR_STEP_RECORD_KIND, PROJECTION_LAUNCH_CONTEXT_RECORD_KIND,
+    PROJECTION_OUTPUT_LAUNCH_CONTEXT_RECORD_KIND, PROJECTION_PRESENTATION_BINDING_RECORD_KIND,
+    PROJECTION_PRESENTATION_OUTPUT_RECORD_KIND, PROJECTION_PRESENTATION_RECORD_KIND,
+    PROJECTION_PRESENTATION_REGION_RECORD_KIND, PROJECTION_SURFACE_INSTANCE_RECORD_KIND,
+    PROJECTION_TAB_GROUP_RECORD_KIND, PROJECTION_TAB_MEMBER_RECORD_KIND,
+    PROJECTION_TRANSLATION_GROUP_RECORD_KIND, PROJECTION_TRANSLATION_MEMBER_RECORD_KIND,
+    PolicyProjectionMetadata, PolicyRecordContext, PolicyRecordSection, PolicyRecordSectionRef,
+    decode_policy_indicator_steps_records, decode_policy_launch_contexts_records,
     decode_policy_output_launch_contexts_records, decode_policy_presentation_records,
     decode_policy_tab_groups_records, decode_policy_translation_groups_records,
-    encode_policy_launch_contexts_records, encode_policy_output_launch_contexts_records,
-    encode_policy_presentation_records, encode_policy_tab_groups_records,
-    encode_policy_translation_groups_records, validate_policy_record_sections,
+    encode_policy_indicator_steps_records, encode_policy_launch_contexts_records,
+    encode_policy_output_launch_contexts_records, encode_policy_presentation_records,
+    encode_policy_tab_groups_records, encode_policy_translation_groups_records,
+    validate_policy_record_sections,
 };
 
 pub fn encode_policy_projection_records(
@@ -142,6 +144,9 @@ pub fn encode_policy_projection_records(
         proposal.presentation.as_ref(),
         proposal.connection_epoch,
     )?);
+    sections.extend(encode_policy_indicator_steps_records(
+        &proposal.indicator_steps,
+    )?);
     Ok(sections)
 }
 
@@ -184,7 +189,8 @@ pub fn decode_policy_projection_records(
             | PROJECTION_PRESENTATION_OUTPUT_RECORD_KIND
             | PROJECTION_SURFACE_INSTANCE_RECORD_KIND
             | PROJECTION_PRESENTATION_REGION_RECORD_KIND
-            | PROJECTION_PRESENTATION_BINDING_RECORD_KIND => {}
+            | PROJECTION_PRESENTATION_BINDING_RECORD_KIND
+            | PROJECTION_INDICATOR_STEP_RECORD_KIND => {}
             other => return Err(invalid("projection_record_kind", u32::from(other))),
         }
     }
@@ -220,6 +226,7 @@ pub fn decode_policy_projection_records(
             metadata.connection_epoch,
             sections,
         )?,
+        indicator_steps: decode_policy_indicator_steps_records(sections)?,
         translation_groups: decode_policy_translation_groups_records(sections)?,
         tab_groups: decode_policy_tab_groups_records(sections)?,
         transaction: metadata.transaction,

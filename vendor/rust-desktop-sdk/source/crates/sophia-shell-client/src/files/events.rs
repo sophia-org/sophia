@@ -89,6 +89,7 @@ impl FileWire {
                 Inbound::Descriptor(value) => JournalRecord::Descriptor(value),
                 Inbound::IndicatorOutcome(tx, value) => JournalRecord::IndicatorOutcome(*tx, value),
                 Inbound::CatalogOutcome(tx, value) => JournalRecord::CatalogOutcome(*tx, value),
+                Inbound::WheelSteps(tx, value) => JournalRecord::WheelSteps(*tx, value),
                 _ => unreachable!("snapshot values are not journal events"),
             },
             Event::Submitted(..) | Event::Image(_) => unreachable!("custody events are SDK-owned"),
@@ -230,7 +231,7 @@ impl FileWire {
         let ring_record = self.image_enabled && self.event_buf.get(4..8) == Some(b"D4E1");
         let header = if ring_record {
             None
-        } else if self.image_enabled || self.revision == SHELL_FRAME_REVISION {
+        } else if self.extended_kinds() {
             Some(
                 decode_shell_file_record_at_revision(
                     &self.event_buf[..size],
@@ -296,9 +297,24 @@ impl FileWire {
             }
             ShellFileKind::Catalog => SOPHIA_SHELL_CAPABILITY_PERSISTENT_CATALOG,
             ShellFileKind::Indicators => SOPHIA_SHELL_CAPABILITY_VIEW_INDICATORS,
+            ShellFileKind::FocusedLabels if self.revision == 10 => {
+                sophia_shell_protocol::SOPHIA_SHELL_CAPABILITY_FOCUSED_LABEL
+            }
             _ => return false,
         };
         self.capabilities & needed != 0
+    }
+
+    /// A bar granted the workspace wheel; no other session has it.
+    pub(super) fn workspace_wheel(&self) -> bool {
+        self.revision == 10
+            && self.capabilities & sophia_shell_protocol::SOPHIA_SHELL_CAPABILITY_WORKSPACE_WHEEL
+                != 0
+    }
+
+    /// Whether this session's records use kinds newer than revision 8.
+    pub(super) fn extended_kinds(&self) -> bool {
+        self.image_enabled || self.revision == SHELL_FRAME_REVISION || self.workspace_wheel()
     }
 
     /// Whether a later same-feed announcement is already buffered.
@@ -308,7 +324,8 @@ impl FileWire {
             let record = &rest[..size];
             if let Ok(parsed) = decode_shell_file_record(record, ShellFileClass::Event)
                 && parsed.header.kind == ShellFileKind::ObjectPublished
-                && let Ok(published) = decode_shell_file_object_published(record)
+                && let Ok(published) =
+                    decode_shell_file_object_published_at_revision(record, self.revision)
                 && published.object == feed
             {
                 return true;
@@ -473,7 +490,7 @@ impl FileWire {
                 return Err(ShellClientError::MissingCapability);
             }
             ShellFileKind::Submitted => {
-                let value = if self.image_enabled || self.revision == SHELL_FRAME_REVISION {
+                let value = if self.extended_kinds() {
                     sophia_shell_protocol::shell_files::decode_shell_file_submitted_at_revision(
                         record,
                         self.revision,
@@ -484,7 +501,8 @@ impl FileWire {
                 Event::Submitted(value.submission_id, value.candidate_kind)
             }
             ShellFileKind::ObjectPublished => {
-                let published = decode_shell_file_object_published(record)?;
+                let published =
+                    decode_shell_file_object_published_at_revision(record, self.revision)?;
                 let index = feed_index(published.object)
                     .filter(|_| self.feed_disclosed(published.object))
                     .ok_or(ShellClientError::Protocol("announced object kind"))?;
@@ -530,6 +548,13 @@ impl FileWire {
             ShellFileKind::IndicatorActivationOutcome => {
                 let value = decode_shell_file_indicator_activation_outcome(record)?;
                 Event::Inbound(Inbound::IndicatorOutcome(value.transaction, value.outcome))
+            }
+            ShellFileKind::WheelSteps => {
+                if !self.workspace_wheel() {
+                    return Err(ShellClientError::MissingCapability);
+                }
+                let value = decode_shell_file_wheel_steps(record)?;
+                Event::Inbound(Inbound::WheelSteps(value.transaction, value.steps))
             }
             ShellFileKind::NativeOpening
             | ShellFileKind::NativeFocus
@@ -702,6 +727,7 @@ impl FileWire {
             ShellFileKind::Outputs => b"outputs",
             ShellFileKind::Catalog => b"catalog",
             ShellFileKind::Indicators => b"indicators",
+            ShellFileKind::FocusedLabels => b"focused-labels",
             ShellFileKind::Descriptors => b"descriptors",
             ShellFileKind::Tabs => b"tabs",
             ShellFileKind::Shortcuts => b"shortcuts",
@@ -908,6 +934,9 @@ impl FileWire {
             ShellFileKind::Indicators => {
                 inbox.retain(|queued| !matches!(queued, Inbound::Indicators(..)))
             }
+            ShellFileKind::FocusedLabels => {
+                inbox.retain(|queued| !matches!(queued, Inbound::FocusedLabels(..)))
+            }
             ShellFileKind::Outputs => inbox.retain(|queued| {
                 !matches!(
                     queued,
@@ -916,7 +945,12 @@ impl FileWire {
             }),
             kind => inbox.retain(|queued| !matches!(queued, Inbound::Descriptor(value) if shell_file_descriptor_kind(&value.record) == kind)),
         }
-        let header = decode_shell_file_record(&fetch.buf, ShellFileClass::Object)?.header;
+        let header = decode_shell_file_record_at_revision(
+            &fetch.buf,
+            ShellFileClass::Object,
+            self.revision,
+        )?
+        .header;
         if header.kind != fetch.feed || header.connection_epoch != self.epoch {
             return Err(ShellClientError::Protocol(
                 "snapshot object from another feed or connection epoch",
@@ -966,6 +1000,14 @@ impl FileWire {
                 (
                     value.snapshot.generation,
                     Inbound::Indicators(value.transaction, value.snapshot),
+                )
+            }
+            // The encoded cap and row limit already bound the decoded size.
+            ShellFileKind::FocusedLabels => {
+                let value = decode_shell_file_focused_labels(&fetch.buf)?;
+                (
+                    value.labels.generation,
+                    Inbound::FocusedLabels(value.transaction, value.labels),
                 )
             }
             ShellFileKind::Descriptors | ShellFileKind::Tabs | ShellFileKind::Shortcuts => {

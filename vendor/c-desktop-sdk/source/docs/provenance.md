@@ -1,5 +1,33 @@
 # Extraction and contract provenance
 
+## WM indicator steps, 2026-12-25
+
+Signed Sophia commit `1b18f176312a1b9d220cb56a7c43f79918af9226` supplies
+`spec/sophia-wm-files.md` and `spec/sophia-wm-files-v1.kdl`. It allocates
+capability bit 27 and Projection row 65295 (Sophia t040). Signed Sophia commit
+`d287b278c41deafe55940b515cf0ae86bdadf06f` supplies the golden row in
+`spec/golden/sophia-wm-v1.records`. Both commits reach Sophia's master by a
+merge, in the same change that pins this SDK, so their ids are final. See
+`spec/SHA256SUMS` for the digests.
+
+## Workspace wheel, 2026-12-25
+
+Signed Sophia commit `1b18f176312a1b9d220cb56a7c43f79918af9226` supplies
+`spec/sophia-shell-files.md` and `spec/sophia-shell-files-v1.kdl`. It follows
+`093436f8e` below and allocates capability bit 21, event 59 and submission 282
+for revision 10 (Sophia t040). Both commits reach Sophia's master by a merge,
+in the same change that pins this SDK, so their ids are final. See
+`spec/SHA256SUMS` for the digests.
+
+## Focused-window labels, 2026-12-25
+
+Signed Sophia commit `093436f8e17695f483ac08a8915eea459a3c8ba5` supplies
+`spec/sophia-shell-files.md` and `spec/sophia-shell-files-v1.kdl`. It allocates
+capability bit 22 and object kind 8 for revision 10 (Sophia t043) and words the
+stall limit from the first blockage (t406). The commit reaches Sophia's master
+by a merge, in the same change that pins this SDK, so its id is final. See
+`spec/SHA256SUMS` for the digests.
+
 ## Shell journal credit and order, 2026-12-24
 
 Signed Sophia commit `1a8f80e4509981dc0f5eefd3626420bf5c88b370` supplies
@@ -1317,17 +1345,18 @@ use existing records and keep the original presentation identity.
 ## Shell status, 2026-12-24
 
 `spec/sophia-shell-files.md` copies the shell contract from signed Sophia
-`dbb482bb399426d62b5fa043d4c3d938690462af` (branch `t257-shell-status`, not yet merged), including the optional
-read-only `status` file. The binary schema and `spec/sophia-shell-files-v1.kdl`
-are unchanged. See `spec/SHA256SUMS` for the exact bytes.
+`dbb482bb399426d62b5fa043d4c3d938690462af` (now on Sophia's master), including
+the optional read-only `status` file. The binary schema and
+`spec/sophia-shell-files-v1.kdl` are unchanged. See `spec/SHA256SUMS` for the
+exact bytes.
 
 c3aeb43404334d72ed5041f0194fb41aa29975c15a9f82ac8412647e5572a124  spec/sophia-shell-files.md
 
 ## Output status, 2026-12-24
 
 `spec/sophia-output-files.md` and `spec/sophia-output-files-v1.kdl` copy the
-output contract and schema from signed Sophia `2541c65e408c85db9fcbf1916c02e2a61d569729` (branch
-`t257-output-status`, local and not yet merged at the time of import). They add
+output contract and schema from signed Sophia
+`2541c65e408c85db9fcbf1916c02e2a61d569729` (now on Sophia's master). They add
 the optional read-only `status` file and its `file` entry. No record layout
 changes. See `spec/SHA256SUMS` for the exact bytes.
 
@@ -1337,9 +1366,22 @@ changes. See `spec/SHA256SUMS` for the exact bytes.
 ## Broker status, 2026-12-24
 
 `spec/sophia-broker-files.md` copies the broker contract from signed Sophia
-`91793c19cb1fb6cc37ea2f115761d841e5200af6` (branch `t257-broker-status`, local and not yet merged at the time
-of import). It adds the optional read-only `status` file, and its opening
-paragraph now says the Session's broker runs on this contract. The schema
-lists no files and is unchanged. See `spec/SHA256SUMS` for the exact bytes.
+`91793c19cb1fb6cc37ea2f115761d841e5200af6` (now on Sophia's master). It adds
+the optional read-only `status` file, and its opening paragraph now says the
+Session's broker runs on this contract. The schema lists no files and is
+unchanged. See `spec/SHA256SUMS` for the exact bytes.
 
 62fc87fc9bdf47dd85a809872a5c1b36a9f4fc1a77d71ba2001f953e04847e43  spec/sophia-broker-files.md
+
+## Experimental shared memory, 2026-12-25
+
+`src/shared_memory` and `src/sophia_shared_memory.h` were written in this
+repository, not copied from Sophia. They come from commit
+`ca2012c317480af7c388611efa7012bb8c1f028d`. The layout cases in
+`src/tests/shared_memory_layout.tsv` match the Rust SDK's at
+`4cd7aa9c14e3b06dbf7f44f30d1ee682d5abf562`:
+
+c69bb1813567b7e28534ce1630421488a7e9e1a16a095123e5996354e498ebdf  src/tests/shared_memory_layout.tsv
+
+Rust has a Mach handoff on macOS that C lacks; see
+[API parity](parity/api.md#experimental-shared-memory-2026-12-25).

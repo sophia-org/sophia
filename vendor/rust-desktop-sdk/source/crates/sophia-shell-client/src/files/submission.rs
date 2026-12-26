@@ -65,9 +65,7 @@ impl FileWire {
                 let bytes = output
                     .front()
                     .expect("pending mirrors the outbox one-for-one");
-                let header = if self.image_enabled
-                    || self.revision == sophia_shell_protocol::shell_files::SHELL_FRAME_REVISION
-                {
+                let header = if self.extended_kinds() {
                     sophia_shell_protocol::shell_files::decode_shell_file_record_at_revision(
                         bytes,
                         ShellFileClass::Candidate,

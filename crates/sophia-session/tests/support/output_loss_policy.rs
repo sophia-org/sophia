@@ -9,7 +9,7 @@ use sophia_protocol::{
 
 // Supplied committed policy and authority facts; no card, WM process or pixel
 // retirement. The topology update, scene validation and outgoing cycle are real.
-fn occupied_outputs() -> (
+pub(super) fn occupied_outputs() -> (
     ReloadFixture,
     PersistentLiveLayout,
     [sophia_engine::HeadlessOutput; 2],
@@ -146,6 +146,7 @@ fn removing_an_occupied_output_keeps_its_window_for_a_fresh_policy_cycle() {
         let public = fixture.wm.public.as_mut().unwrap();
         assert_eq!(request.scene_generation, public.reducer.scene().generation);
         let proposal = PolicyProjectionProposal {
+            indicator_steps: vec![],
             transaction: TransactionId::from_raw(70),
             connection_epoch: request.connection_epoch,
             request_id: request.request_id,
@@ -231,6 +232,7 @@ fn output_return_does_not_restore_a_stale_placement_or_focus() {
         .issue_request(vec![left.id, right.id])
         .unwrap();
     let proposal = PolicyProjectionProposal {
+        indicator_steps: vec![],
         transaction: TransactionId::from_raw(71),
         connection_epoch: request.connection_epoch,
         request_id: request.request_id,
@@ -474,6 +476,7 @@ fn reply_to_a_drag_in_flight(moves: bool) {
         presentation: s.current_state,
     };
     let reply = PolicyProjectionProposal {
+        indicator_steps: vec![],
         transaction: TransactionId::from_raw(71),
         connection_epoch: request.connection_epoch,
         request_id: request.request_id,

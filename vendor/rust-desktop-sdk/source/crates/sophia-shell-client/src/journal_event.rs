@@ -1,6 +1,7 @@
 //! Caller-consumed journal heads; snapshot results retain their ordinary APIs.
 use sophia_shell_protocol::{
-    CatalogActivationOutcome, ShellContentRecord, ShellIndicatorActivationOutcome, TransactionId,
+    CatalogActivationOutcome, ShellContentRecord, ShellIndicatorActivationOutcome, ShellWheelSteps,
+    TransactionId,
     shell_files::{
         ShellFileDescriptorRecord, ShellFileNativeLauncherRecord, ShellFileObjectPublished,
     },
@@ -22,6 +23,7 @@ pub enum JournalRecord<'a> {
     Descriptor(&'a ShellFileDescriptorRecord),
     IndicatorOutcome(TransactionId, &'a ShellIndicatorActivationOutcome),
     CatalogOutcome(TransactionId, &'a CatalogActivationOutcome),
+    WheelSteps(TransactionId, &'a ShellWheelSteps),
 }
 
 impl ShellConnection {

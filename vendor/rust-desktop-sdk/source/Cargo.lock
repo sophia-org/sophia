@@ -302,6 +302,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sophia-shared-memory"
+version = "0.4.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "sophia-shell-client"
 version = "0.4.0"
 dependencies = [

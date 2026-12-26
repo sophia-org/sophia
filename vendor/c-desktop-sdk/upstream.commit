@@ -1,14 +1,14 @@
-tree b3b5fc21d848392c0d47d08332a1332228803857
-parent 58ea089e34a2cb9a84eea6256db87e5b44468f10
-author Mason Green <mason@greenm01.net> 1798172409 -0500
-committer Mason Green <mason@greenm01.net> 1798172409 -0500
+tree 1752f647108634ac1c666428ec1d562fc0d3c945
+parent dba275e2a2b5ef4be860606ccafcb9cce93151d7
+author Mason Green <mason@greenm01.net> 1798258624 -0500
+committer Mason Green <mason@greenm01.net> 1798258624 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay3u+RsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJWiQEA0mzQF2piIOGNFg1W+sCw
- o27qEK4dDs7sTAbHs/YeW6YBAILooqKlScaW5PWcR1L7+Th/hKnpWjl1CyQoFzge
- VyYM
- =CsnJ
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCay8/wBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKyZgEA9dux6qfY+vSgygE4W8je
+ zxF5L6VocjGJ2o48YmgoPmAA/jnm5d8UOKWYlSEJB8sw7KIwNHXiZG74Ir0sLlD7
+ 6XkD
+ =c5X0
  -----END PGP SIGNATURE-----
 
-Describe shell journal credit and queue order (Sophia t405)
+Keep the experimental shared-memory header out of the install (Sophia t333)

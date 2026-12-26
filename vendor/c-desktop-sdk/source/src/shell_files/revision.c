@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "roles_internal.h"
 #include "../sophia_shell_frames.h"
 
 /* Shell r9 adds two values that the shared helpers keep refusing, so
@@ -9,12 +9,15 @@
  *   ImageBegin candidate; the kind is carried, never relabeled.
  * Only these explicit entry points, given negotiated revision 9, accept
  * either value; r10 also admits ImageBegin receipts for optional DMA-BUF. Each one is validated by the legacy codec with one
- * legal stand-in value, then the r9 value is restored. */
+ * legal stand-in value, then the r9 value is restored.
+ * Revision 10 alone also carries FocusedLabels (kind 8) and announces it, and
+ * carries WheelSteps and IndicatorStep (kinds 59 and 282) with the receipt. */
 #define STATUS_AT (SOPHIA_SF_HEADER_BYTES + 40)
 #define REASON_AT (SOPHIA_SF_HEADER_BYTES + 42)
 #define STATUS_BYTES (SOPHIA_SF_HEADER_BYTES + 56)
 #define CANDIDATE_KIND_AT (SOPHIA_SF_HEADER_BYTES + 8)
 #define SUBMITTED_BYTES (SOPHIA_SF_HEADER_BYTES + 16)
+#define PUBLISHED_BYTES (SOPHIA_SF_HEADER_BYTES + 24)
 #define REJECTED 3
 
 static int r9_rejection(uint16_t revision, uint16_t kind, uint16_t status, uint16_t reason)
@@ -30,9 +33,23 @@ static int extended_receipt(uint16_t revision, uint16_t kind, uint16_t candidate
     if (revision == SOPHIA_SFT_REVISION)
         return candidate_kind == SOPHIA_SF_KIND_IMAGE_BEGIN ||
                (candidate_kind >= SOPHIA_SFT_OPEN && candidate_kind <= SOPHIA_SFT_COMMIT);
+    if (revision == SOPHIA_SF_REVISION_OWNED_RING && candidate_kind == SOPHIA_SF_INDICATOR_STEP)
+        return 1;
     return (revision == SOPHIA_SF_REVISION_IMAGE_CHANNEL ||
             revision == SOPHIA_SF_REVISION_OWNED_RING) &&
            candidate_kind == SOPHIA_SF_KIND_IMAGE_BEGIN;
+}
+
+static int workspace_wheel(uint16_t revision, uint64_t kind)
+{
+    return revision == SOPHIA_SF_REVISION_OWNED_RING &&
+           (kind == SOPHIA_SF_WHEEL_STEPS || kind == SOPHIA_SF_INDICATOR_STEP);
+}
+
+static int labels_published(uint16_t revision, uint16_t kind, uint16_t object_kind)
+{
+    return revision == SOPHIA_SF_REVISION_OWNED_RING && kind == SOPHIA_SF_OBJECT_PUBLISHED &&
+           object_kind == SOPHIA_SF_FOCUSED_LABELS;
 }
 
 /* Decode a copy with the field at `at` set to `stand_in`. */
@@ -65,6 +82,11 @@ int sophia_sf_decode_revision(const void *src, size_t bytes, uint16_t revision,
         *out = v;
         return 0;
     }
+    if (revision == SOPHIA_SF_REVISION_OWNED_RING && bytes >= SOPHIA_SF_HEADER_BYTES &&
+        sf_get(b + 6, 2) == SOPHIA_SF_FOCUSED_LABELS)
+        return sf_focused_labels_decode(b, bytes, out);
+    if (bytes >= SOPHIA_SF_HEADER_BYTES && workspace_wheel(revision, sf_get(b + 6, 2)))
+        return sf_workspace_wheel_decode(b, bytes, out);
     if (bytes == STATUS_BYTES &&
         r9_rejection(revision, (uint16_t)sf_get(b + 6, 2), (uint16_t)sf_get(b + STATUS_AT, 2),
                      (uint16_t)sf_get(b + REASON_AT, 2))) {
@@ -77,6 +99,12 @@ int sophia_sf_decode_revision(const void *src, size_t bytes, uint16_t revision,
         if (decode_substituted(b, bytes, CANDIDATE_KIND_AT, SOPHIA_SF_NEGOTIATE, &v))
             return -1;
         v.value.submitted.candidate_kind = (uint16_t)sf_get(b + CANDIDATE_KIND_AT, 2);
+    } else if (bytes == PUBLISHED_BYTES &&
+               labels_published(revision, (uint16_t)sf_get(b + 6, 2),
+                                (uint16_t)sf_get(b + SOPHIA_SF_HEADER_BYTES, 2))) {
+        if (decode_substituted(b, bytes, SOPHIA_SF_HEADER_BYTES, SOPHIA_SF_LIMITS, &v))
+            return -1;
+        v.value.object_published.object_kind = SOPHIA_SF_FOCUSED_LABELS;
     } else {
         return sophia_sf_decode(src, bytes, out);
     }
@@ -100,6 +128,10 @@ int sophia_sf_encode_revision(void *dst, size_t capacity, uint16_t revision,
         const struct sophia_sft_record frame = {r->header, r->value.frame};
         return sophia_sft_encode(dst, capacity, revision, &frame, written);
     }
+    if (revision == SOPHIA_SF_REVISION_OWNED_RING && r->header.kind == SOPHIA_SF_FOCUSED_LABELS)
+        return sf_focused_labels_encode(dst, capacity, r, written);
+    if (workspace_wheel(revision, r->header.kind))
+        return sf_workspace_wheel_encode(dst, capacity, r, written);
     copy = *r;
     if (r->header.kind == SOPHIA_SF_RESOURCE_STATUS &&
         r9_rejection(revision, r->header.kind, r->value.resource_status.status,
@@ -112,6 +144,11 @@ int sophia_sf_encode_revision(void *dst, size_t capacity, uint16_t revision,
         copy.value.submitted.candidate_kind = SOPHIA_SF_NEGOTIATE;
         at = CANDIDATE_KIND_AT;
         value = r->value.submitted.candidate_kind;
+    } else if (r->header.kind == SOPHIA_SF_OBJECT_PUBLISHED &&
+               labels_published(revision, r->header.kind, r->value.object_published.object_kind)) {
+        copy.value.object_published.object_kind = SOPHIA_SF_LIMITS;
+        at = SOPHIA_SF_HEADER_BYTES;
+        value = SOPHIA_SF_FOCUSED_LABELS;
     } else {
         return sophia_sf_encode(dst, capacity, r, written);
     }

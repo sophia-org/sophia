@@ -35,6 +35,11 @@ or change the borrowed rows. Encode into separate storage: destinations must not
 the input value or its borrowed data. Failed encoding leaves destinations
 unchanged; failed decoding leaves output values unchanged.
 
+FocusedLabels (revision 10 with capability bit 22) borrows its rows the same
+way, but only `sophia_sf_encode_revision` and `sophia_sf_decode_revision` carry
+it. It can take 2496 bytes and the inline object buffer holds 1024, so give the
+session at least 4096 bytes of object storage.
+
 The largest record cap is 4 MiB (`SOPHIA_SF_MAX_RECORD`); submission staging
 retains its 64 KiB cap (`SOPHIA_SF_MAX_TRANSACTION`), and native/catalog
 candidates remain bounded to 8192 bytes. The record union contains bounded

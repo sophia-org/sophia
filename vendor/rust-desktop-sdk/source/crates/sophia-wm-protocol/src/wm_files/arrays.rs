@@ -35,6 +35,12 @@ fn section_capabilities(context: PolicyRecordContext, kind: u16) -> u64 {
             PolicyRecordContext::Projection,
             PROJECTION_INDICATOR_RECORD_KIND | PROJECTION_OUTPUT_STATUS_RECORD_KIND,
         ) => SOPHIA_WM_CAPABILITY_INDICATORS,
+        (PolicyRecordContext::Projection, PROJECTION_INDICATOR_STEP_RECORD_KIND) => {
+            SOPHIA_WM_CAPABILITY_INDICATOR_STEPS
+                | SOPHIA_WM_CAPABILITY_ACTIONS
+                | SOPHIA_WM_CAPABILITY_INDICATORS
+                | SOPHIA_WM_CAPABILITY_OUTPUT_ACTIONS
+        }
         (
             PolicyRecordContext::Projection,
             PROJECTION_TAB_GROUP_RECORD_KIND | PROJECTION_TAB_MEMBER_RECORD_KIND,

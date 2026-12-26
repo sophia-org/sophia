@@ -10,6 +10,19 @@ C consumers and foreign-language bindings before adoption. Do not mix old
 headers with this library or move/reinitialize a session with a live reservation.
 The wire contract is unchanged. [API parity](parity/api.md) maps the Rust controls.
 
+Adds `SOPHIA_SF_FOCUSED_LABELS`, the focused-window labels a revision 10 bar
+receives with capability bit 22 (Sophia t043). `struct sophia_ss` has grown, so
+C consumers and foreign-language bindings must be rebuilt with the new headers.
+
+Adds `SOPHIA_SF_WHEEL_STEPS` and `SOPHIA_SF_INDICATOR_STEP`: a revision 10 bar
+with capability bit 21 can answer wheel movement over an indicator with one
+step (Sophia t040). WM clients can state what a step does in
+`ProjectionIndicatorStep` rows with capability bit 27.
+
+Adds experimental shared-memory storage in a separate archive that no role
+client links. On macOS it lacks the Mach handoff between separately started
+programs that the Rust SDK has; see [API parity](parity/api.md#experimental-shared-memory-2026-12-25).
+
 ## 0.9.0
 
 Release 0.9.0 provides a generic nonblocking 9P2000.L client, shell file

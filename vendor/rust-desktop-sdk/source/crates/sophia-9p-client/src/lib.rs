@@ -8,6 +8,10 @@
 
 pub mod client;
 mod client_codec;
+#[cfg(target_os = "macos")]
+mod darwin_socket;
+#[cfg(target_os = "macos")]
+mod darwin_timeout;
 pub mod pipeline;
 
 pub use sophia_9p_records as records;

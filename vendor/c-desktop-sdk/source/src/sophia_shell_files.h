@@ -17,6 +17,7 @@ enum sophia_sf_kind {
     SOPHIA_SF_DESCRIPTORS = 5,
     SOPHIA_SF_TABS = 6,
     SOPHIA_SF_SHORTCUTS = 7,
+    SOPHIA_SF_FOCUSED_LABELS = 8,
     SOPHIA_SF_NEGOTIATED = 16,
     SOPHIA_SF_REFUSED = 17,
     SOPHIA_SF_SUBMITTED = 18,
@@ -43,6 +44,7 @@ enum sophia_sf_kind {
     SOPHIA_SF_DESCRIPTOR_LAUNCHER_OUTCOME = 51,
     SOPHIA_SF_DESCRIPTOR_LAUNCHER_ACTIVATION = 52,
     SOPHIA_SF_DESCRIPTOR_LAUNCH_OUTCOME = 53,
+    SOPHIA_SF_WHEEL_STEPS = 59,
     SOPHIA_SF_NEGOTIATE = 256,
     SOPHIA_SF_ALLOCATION_REQUEST = 257,
     SOPHIA_SF_RESOURCE_BEGIN = 258,
@@ -66,6 +68,7 @@ enum sophia_sf_kind {
     SOPHIA_SF_REFERENCE_CANDIDATE = 276,
     SOPHIA_SF_DESCRIPTOR_LAUNCHER_CANDIDATE = 277,
     SOPHIA_SF_DESCRIPTOR_LAUNCHER_ACTIVATION_ACK = 278,
+    SOPHIA_SF_INDICATOR_STEP = 282,
 };
 struct sophia_sf_header {
     uint16_t kind;
@@ -130,6 +133,9 @@ struct sophia_sf_record {
         struct sophia_sf_descriptors descriptors;
         struct sophia_sf_tabs tabs;
         struct sophia_sf_shortcuts shortcuts;
+        struct sophia_sf_focused_labels focused_labels;
+        struct sophia_sf_wheel_steps wheel_steps;
+        struct sophia_sf_indicator_step indicator_step;
     } value;
 };
 /* Validate complete records; output arguments and destination stay unchanged on error.
@@ -153,6 +159,9 @@ int sophia_sf_ack_encode(uint8_t dst[16], uint64_t epoch, uint64_t sequence);
  * Revision 10 (spec/sophia-owned-ring.md) replaces the shell CPU image path
  * with owned rings (capability bit 15). It retires sealed ingress, so reason
  * 13 stays r9-only; candidate_kind 0x7000 also serves optional r10 DMA-BUF.
+ * Revision 10 alone also carries FocusedLabels (kind 8, capability bit 22) and
+ * its ObjectPublished, and WheelSteps, IndicatorStep and its Submitted (kinds
+ * 59 and 282, capability bit 21); sophia_sf_record_bytes is 0 for the kinds.
  * Explicit revision 13 additionally uses value.frame for SFT requests/events
  * and admits their Submitted kinds. The ordinary codecs still refuse them. */
 #define SOPHIA_SF_REVISION_IMAGE_CHANNEL 9u
@@ -161,6 +170,10 @@ int sophia_sf_ack_encode(uint8_t dst[16], uint64_t epoch, uint64_t sequence);
 #define SOPHIA_SF_CAP_SEALED_IMAGE (UINT64_C(1) << 13)
 #define SOPHIA_SF_CAP_DMABUF_IMAGE (UINT64_C(1) << 14)
 #define SOPHIA_SF_CAP_OWNED_RING (UINT64_C(1) << 15)
+/* Wheel steps over a bar's indicators (Sophia t040). */
+#define SOPHIA_SF_CAP_WORKSPACE_WHEEL (UINT64_C(1) << 21)
+/* One optional label for the focused window of each output (Sophia t043). */
+#define SOPHIA_SF_CAP_FOCUSED_LABEL (UINT64_C(1) << 22)
 /* The exact edge-provider mask: reservation, content surface, discrete
  * input and owned ring (bits 1, 7, 8, 15). */
 #define SOPHIA_SF_EDGE_CAPABILITIES UINT64_C(0x8182)

@@ -255,7 +255,7 @@ pub fn find_block<'a>(blocks: &'a [Block], name: &str) -> &'a Block {
         .unwrap_or_else(|| panic!("no `{}` block named `{name}`", blocks[0].keyword))
 }
 
-pub fn all_shell_file_kinds() -> [ShellFileKind; 63] {
+pub fn all_shell_file_kinds() -> [ShellFileKind; 66] {
     [
         ShellFileKind::Limits,
         ShellFileKind::Outputs,
@@ -299,6 +299,9 @@ pub fn all_shell_file_kinds() -> [ShellFileKind; 63] {
         ShellFileKind::Descriptors,
         ShellFileKind::Tabs,
         ShellFileKind::Shortcuts,
+        ShellFileKind::FocusedLabels,
+        ShellFileKind::WheelSteps,
+        ShellFileKind::IndicatorStep,
         ShellFileKind::DescriptorOutcome,
         ShellFileKind::DescriptorActivation,
         ShellFileKind::ReferenceRequest,
@@ -370,6 +373,9 @@ pub fn kind_name(kind: ShellFileKind) -> &'static str {
         ShellFileKind::Descriptors => "Descriptors",
         ShellFileKind::Tabs => "Tabs",
         ShellFileKind::Shortcuts => "Shortcuts",
+        ShellFileKind::FocusedLabels => "FocusedLabels",
+        ShellFileKind::WheelSteps => "WheelSteps",
+        ShellFileKind::IndicatorStep => "IndicatorStep",
         ShellFileKind::DescriptorOutcome => "DescriptorOutcome",
         ShellFileKind::DescriptorActivation => "DescriptorActivation",
         ShellFileKind::ReferenceRequest => "ReferenceRequest",

@@ -25,7 +25,11 @@ impl VersionHandshake {
         if deadline <= now {
             return Err(PipelineError::Timeout);
         }
+        #[cfg(target_os = "macos")]
+        crate::darwin_timeout::clear(&stream).map_err(io_err)?;
+        #[cfg(not(target_os = "macos"))]
         stream.set_read_timeout(None).map_err(io_err)?;
+        #[cfg(not(target_os = "macos"))]
         stream.set_write_timeout(None).map_err(io_err)?;
         stream.set_nonblocking(true).map_err(io_err)?;
         let body = client_codec::version_body(limits.msize);

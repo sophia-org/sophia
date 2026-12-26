@@ -12,6 +12,7 @@ pub mod applications;
 pub mod catalog_actions;
 pub mod content;
 pub mod descriptor;
+pub mod focused_labels;
 pub mod indicators;
 pub mod native_launcher;
 

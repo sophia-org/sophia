@@ -44,9 +44,10 @@ make install PREFIX=/usr/local DESTDIR=/path/to/staging
 The tests use Unix socket pairs. They never look for a running desktop or
 connect to one.
 
-Headers install under `include/sophia-desktop`. The pkg-config packages are
-`sophia-9p` and `sophia-desktop`. To use the role clients, link
-`-lsophia-desktop -lsophia-9p`. For the transport alone, link `-lsophia-9p`.
+Headers install under `include/sophia-desktop`, except the experimental
+`sophia_shared_memory.h`. The pkg-config packages are `sophia-9p` and
+`sophia-desktop`. To use the role clients, link `-lsophia-desktop -lsophia-9p`.
+For the transport alone, link `-lsophia-9p`.
 
 ## Contracts
 

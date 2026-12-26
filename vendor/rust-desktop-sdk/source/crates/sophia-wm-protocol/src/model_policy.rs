@@ -354,6 +354,16 @@ pub struct PolicyProjectionIndicator {
     pub label: String,
 }
 
+/// The actions one wheel step over an indicator of this Projection runs. None
+/// means no step that way; at least one is set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PolicyProjectionIndicatorStep {
+    pub output: OutputId,
+    pub indicator: u64,
+    pub previous: Option<WmActionId>,
+    pub next: Option<WmActionId>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PolicyProjectionOutputStatus {
     pub output: OutputId,
@@ -375,6 +385,7 @@ pub struct PolicyProjectionProposal {
     pub active_output: OutputId,
     pub outputs: Vec<PolicyOutputProjection>,
     pub indicators: Vec<PolicyProjectionIndicator>,
+    pub indicator_steps: Vec<PolicyProjectionIndicatorStep>,
     pub output_statuses: Vec<PolicyProjectionOutputStatus>,
 }
 

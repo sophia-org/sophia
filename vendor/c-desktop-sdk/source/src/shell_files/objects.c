@@ -1,12 +1,27 @@
 #include "session_internal.h"
 
+int sf_session_focused_labels(const struct sophia_sf_client *c)
+{
+    return c->profile == SOPHIA_SF_BAR && c->negotiated &&
+           c->welcome.selected_revision == SOPHIA_SF_REVISION_OWNED_RING &&
+           (c->welcome.capabilities & SOPHIA_SF_CAP_FOCUSED_LABEL);
+}
+int sf_session_workspace_wheel(const struct sophia_sf_client *c)
+{
+    return c->profile == SOPHIA_SF_BAR && c->negotiated &&
+           c->welcome.selected_revision == SOPHIA_SF_REVISION_OWNED_RING &&
+           (c->welcome.capabilities & SOPHIA_SF_CAP_WORKSPACE_WHEEL);
+}
 int sophia_sf_client_object(struct sophia_sf_client *c, uint16_t kind, uint64_t generation,
                             uint64_t qid)
 {
-    if (!c || kind < SOPHIA_SF_LIMITS || kind > SOPHIA_SF_SHORTCUTS)
+    if (!c || kind < SOPHIA_SF_LIMITS || kind > SOPHIA_SF_FOCUSED_LABELS)
         return SOPHIA_9P_ARGUMENT;
     if (c->profile == SOPHIA_SF_DESCRIPTOR) {
         if (!sf_descriptor_object_allowed(c, kind))
+            return SOPHIA_9P_ARGUMENT;
+    } else if (kind == SOPHIA_SF_FOCUSED_LABELS) {
+        if (!sf_session_focused_labels(c))
             return SOPHIA_9P_ARGUMENT;
     } else if (kind > SOPHIA_SF_INDICATORS ||
         (kind == SOPHIA_SF_CATALOG && (c->profile == SOPHIA_SF_BAR || c->profile == SOPHIA_SF_EDGE)) ||
@@ -29,7 +44,7 @@ int sophia_sf_client_object(struct sophia_sf_client *c, uint16_t kind, uint64_t 
 int sf_session_object_drive(struct sophia_sf_client *c)
 {
     static const char *const names[] = {"limits", "outputs", "catalog", "indicators",
-                                       "descriptors", "tabs", "shortcuts"};
+                                       "descriptors", "tabs", "shortcuts", "focused-labels"};
     const char *name;
     int r;
     uint32_t count = (uint32_t)(c->object_capacity - c->object_used);
@@ -116,7 +131,8 @@ int sf_session_object_reply(struct sophia_sf_client *c, const struct sophia_9p_r
             (c->object_kind == SOPHIA_SF_INDICATORS && n > 32768) ||
             (c->object_kind == SOPHIA_SF_DESCRIPTORS && n > 4096) ||
             (c->object_kind == SOPHIA_SF_TABS && n > 1048576) ||
-            (c->object_kind == SOPHIA_SF_SHORTCUTS && n > 131072))
+            (c->object_kind == SOPHIA_SF_SHORTCUTS && n > 131072) ||
+            (c->object_kind == SOPHIA_SF_FOCUSED_LABELS && n > 4096))
             return object_finish(c, SOPHIA_9P_INVALID);
         if (c->object_used < n)
             return 0;
@@ -128,7 +144,10 @@ int sf_session_object_reply(struct sophia_sf_client *c, const struct sophia_9p_r
     if (r->type != 117 || r->count)
         return object_finish(c, SOPHIA_9P_INVALID);
     n = c->object_used;
-    if (sophia_sf_decode(c->object_storage, n, &c->object) ||
+    if ((c->object_kind == SOPHIA_SF_FOCUSED_LABELS
+             ? sophia_sf_decode_revision(c->object_storage, n, c->welcome.selected_revision,
+                                         &c->object)
+             : sophia_sf_decode(c->object_storage, n, &c->object)) ||
         c->object.header.kind != c->object_kind || c->object.header.epoch != c->epoch)
         return object_finish(c, SOPHIA_9P_INVALID);
     if (c->object_kind == SOPHIA_SF_LIMITS) {
@@ -152,6 +171,8 @@ int sf_session_object_reply(struct sophia_sf_client *c, const struct sophia_9p_r
         generation = c->object.value.descriptors.snapshot_generation;
     } else if (c->object_kind == SOPHIA_SF_TABS) {
         generation = c->object.value.tabs.generation;
+    } else if (c->object_kind == SOPHIA_SF_FOCUSED_LABELS) {
+        generation = c->object.value.focused_labels.generation;
     } else {
         generation = c->object.value.shortcuts.generation;
     }

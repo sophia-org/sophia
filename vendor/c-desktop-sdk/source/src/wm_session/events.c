@@ -47,6 +47,9 @@ int ws_events_validate(struct sophia_ws *s) {
                      SOPHIA_WF_CAP_PRESENTATION_ACTIONS))) ||
           ((caps & SOPHIA_WF_CAP_OUTPUT_LAUNCH_CONTEXT) &&
            !(caps & SOPHIA_WF_CAP_LAUNCH_ORIGIN)) ||
+          ((caps & SOPHIA_WF_CAP_INDICATOR_STEPS) &&
+           (~caps & (SOPHIA_WF_CAP_ACTIONS | SOPHIA_WF_CAP_INDICATORS |
+                     SOPHIA_WF_CAP_OUTPUT_ACTIONS))) ||
           (s->limits.profile_required &&
            !(caps & SOPHIA_WF_CAP_PROFILE_ACTIVATION)))
         goto fault;

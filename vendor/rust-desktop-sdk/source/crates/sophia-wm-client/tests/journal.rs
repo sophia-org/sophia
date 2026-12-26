@@ -295,6 +295,7 @@ fn negotiation_rejects_every_missing_dependency_and_duplicate_selection() {
         SOPHIA_WM_CAPABILITY_ACTION_LIFECYCLE,
         SOPHIA_WM_CAPABILITY_CHORD_ACTIONS,
         SOPHIA_WM_CAPABILITY_HELD_CAPTURE,
+        SOPHIA_WM_CAPABILITY_INDICATOR_STEPS,
     ] {
         let mut j = journal();
         assert_eq!(

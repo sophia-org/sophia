@@ -552,7 +552,7 @@ impl Peer {
     pub fn event_in(&mut self, epoch: u64, kind: ShellFileKind, body: &[u8]) -> Vec<u8> {
         let sequence = self.next_sequence;
         self.next_sequence += 1;
-        encode_shell_file_record(
+        encode_shell_file_record_at_revision(
             ShellFileHeader {
                 kind,
                 connection_epoch: epoch,
@@ -560,6 +560,7 @@ impl Peer {
                 sequence,
             },
             body,
+            self.profile.revision,
         )
         .unwrap()
     }
@@ -583,20 +584,26 @@ impl Peer {
     }
 
     pub fn submitted(&mut self, submission_id: u64, candidate_kind: ShellFileKind) -> Vec<u8> {
-        let body = encode_shell_file_submitted_body(ShellFileSubmitted {
-            submission_id,
-            candidate_kind,
-        })
+        let body = encode_shell_file_submitted_body_at_revision(
+            ShellFileSubmitted {
+                submission_id,
+                candidate_kind,
+            },
+            self.profile.revision,
+        )
         .unwrap();
         self.event(ShellFileKind::Submitted, &body)
     }
 
     pub fn published(&mut self, object: ShellFileKind, generation: u64, qid: u64) -> Vec<u8> {
-        let body = encode_shell_file_object_published_body(ShellFileObjectPublished {
-            object,
-            generation,
-            qid,
-        })
+        let body = encode_shell_file_object_published_body_at_revision(
+            ShellFileObjectPublished {
+                object,
+                generation,
+                qid,
+            },
+            self.profile.revision,
+        )
         .unwrap();
         self.event(ShellFileKind::ObjectPublished, &body)
     }

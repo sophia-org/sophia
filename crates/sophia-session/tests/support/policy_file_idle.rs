@@ -531,6 +531,7 @@ fn active_receive_ignores_command_bell_then_handles_queued_command_before_idle()
     proposal.transaction = TransactionId::from_raw(20);
     proposal.launch_contexts.clear();
     proposal.output_launch_contexts.clear();
+    proposal.indicator_steps.clear();
     // Only the driver/transport is exercised; these rows are supplied facts.
     assert_eq!(
         peer.submit(
