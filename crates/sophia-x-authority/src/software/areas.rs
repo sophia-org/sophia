@@ -194,6 +194,10 @@ pub(super) fn copy_selection(
     Some(areas)
 }
 
+/// What is read at once of a part of an image. The host gives memory for a large
+/// read anew each time, which takes longer than the read.
+const READ_BYTES: usize = 256 << 10;
+
 impl XSoftwareBufferStore {
     /// Brings `areas` of an image up to date from `read`, which answers the
     /// packed pixels of some rows and columns. No row is asked for twice.
@@ -212,21 +216,26 @@ impl XSoftwareBufferStore {
         let stride = usize::try_from(buffer.stride).ok()?;
         for_each_band(size, areas, |band| {
             let columns = band.spans.first()?.start..band.spans.last()?.end;
-            let packed = read(band.rows.clone(), columns.clone())?;
-            if band.spans.len() == 1 && packed.len() == buffer.bytes.len() {
+            let row_bytes = columns.len() * 4;
+            if band.spans.len() == 1 && row_bytes * band.rows.len() == buffer.bytes.len() {
                 // All of it: nothing of the old image to keep, or to copy.
-                buffer.bytes = Arc::new(packed);
+                buffer.bytes = Arc::new(read(band.rows, columns)?);
                 return Some(());
             }
             let target = bytes_mut(buffer);
-            for (row, pixels) in band.rows.zip(packed.chunks_exact(columns.len() * 4)) {
-                for span in band.spans {
-                    let from = (span.start - columns.start) * 4;
-                    let to = row * stride + span.start * 4;
-                    let bytes = span.len() * 4;
-                    target
-                        .get_mut(to..to + bytes)?
-                        .copy_from_slice(&pixels[from..from + bytes]);
+            let at_once = (READ_BYTES / row_bytes).max(1);
+            for first in band.rows.clone().step_by(at_once) {
+                let rows = first..band.rows.end.min(first + at_once);
+                let packed = read(rows.clone(), columns.clone())?;
+                for (row, pixels) in rows.zip(packed.chunks_exact(row_bytes)) {
+                    for span in band.spans {
+                        let from = (span.start - columns.start) * 4;
+                        let to = row * stride + span.start * 4;
+                        let bytes = span.len() * 4;
+                        target
+                            .get_mut(to..to + bytes)?
+                            .copy_from_slice(&pixels[from..from + bytes]);
+                    }
                 }
             }
             Some(())

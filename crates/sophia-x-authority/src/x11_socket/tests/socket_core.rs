@@ -4,7 +4,7 @@
 
 #[test]
 fn pending_control_wins_the_request_runtime_lock_race() {
-    let runtime = Arc::new(Mutex::new(XAuthorityRuntime::new()));
+    let runtime = Arc::new(XRuntimeMutex::new(XAuthorityRuntime::new()));
     let control_pending = Arc::new(AtomicUsize::new(0));
     let initial_guard = runtime.lock().unwrap();
     let (request_started_sender, request_started_receiver) = sync_channel(1);
@@ -40,6 +40,56 @@ fn pending_control_wins_the_request_runtime_lock_race() {
     );
     control.join().unwrap();
     request.join().unwrap();
+}
+
+/// What the service asks before it leaves the lock alone (t437).
+#[test]
+fn the_runtime_lock_knows_who_waits_and_nobody_else() {
+    let runtime = Arc::new(XRuntimeMutex::new(XAuthorityRuntime::new()));
+    let held = runtime.lock().unwrap();
+    assert!(!runtime.is_waited_for(), "the owner does not wait");
+    assert!(runtime.try_lock().is_err());
+    assert!(!runtime.is_waited_for(), "nor does who only tried");
+    let waiting = runtime.clone();
+    let waiter = std::thread::spawn(move || waiting.lock().unwrap().present_timing_statistics());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !runtime.is_waited_for() {
+        assert!(Instant::now() < deadline, "the waiter was never seen");
+        std::thread::yield_now();
+    }
+    drop(held);
+    waiter.join().unwrap();
+    assert!(!runtime.is_waited_for(), "it has been served");
+
+}
+
+/// Counted for ever, it would make every later copy pause.
+#[test]
+fn who_waits_for_a_lock_left_by_a_panic_is_not_counted_for_ever() {
+    let runtime = Arc::new(XRuntimeMutex::new(XAuthorityRuntime::new()));
+    let (held_sender, held) = sync_channel(1);
+    let owner = {
+        let runtime = runtime.clone();
+        std::thread::spawn(move || {
+            let _held = runtime.lock().unwrap();
+            held_sender.send(()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !runtime.is_waited_for() && Instant::now() < deadline {
+                std::thread::yield_now();
+            }
+            assert!(!runtime.is_waited_for(), "poisons the lock under who waits");
+        })
+    };
+    held.recv().unwrap();
+    // The waiting thread panics too, on the poisoned lock it gets.
+    let waiting = runtime.clone();
+    let waiter = std::thread::spawn(move || drop(waiting.lock().unwrap()));
+    assert!(owner.join().is_err(), "somebody waited");
+    assert!(waiter.join().is_err(), "it met the poisoned lock");
+    assert!(!runtime.is_waited_for());
+    // Nor is who comes later.
+    assert!(runtime.lock().is_err());
+    assert!(!runtime.is_waited_for());
 }
 
 #[test]

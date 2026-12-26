@@ -13,6 +13,16 @@ const PRESENT_COPY_UNDER_LOCK_MAX_BYTES: u64 = 8 << 20;
 /// everybody by drawing all the time.
 const PRESENT_COPY_TRIES: u8 = 3;
 
+/// What the service copies for the worker in one hold of the lock. The worker
+/// must not hold an image itself: whoever draws in it then copies all of it,
+/// under the lock.
+const PRESENT_COPY_SLICE_BYTES: usize = 4 << 20;
+
+/// How long the lock is left alone after a slice if somebody waits for it. It is
+/// not fair: without a pause the service takes it again before anybody it woke
+/// is there.
+const PRESENT_COPY_SLICE_PAUSE: std::time::Duration = std::time::Duration::from_micros(500);
+
 /// Everything the copied pixels depend on, apart from the client's file. Equal
 /// before and after the copy, they are what a copy under the lock would give.
 /// What others draw in the window is not here: it is carried over.
@@ -39,7 +49,48 @@ struct XPresentCopyInFlight {
     tries: u8,
     basis: XPresentCopyBasis,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
-    result: std::sync::mpsc::Receiver<Option<Box<XPresentCopied>>>,
+    /// What it was begun from changed before the worker had its images.
+    out_of_date: bool,
+    /// The images, while the service copies into them, and when it goes on.
+    slices: Option<(Box<crate::software::XPresentAside>, std::time::Instant)>,
+    result: std::sync::mpsc::Receiver<XPresentCopyMessage>,
+    /// Gives the worker its images back.
+    returned: std::sync::mpsc::SyncSender<Box<crate::software::XPresentAside>>,
+}
+
+/// What the worker has to say.
+#[derive(Debug)]
+enum XPresentCopyMessage {
+    /// Its images need pixels the service has to copy.
+    Slices(Box<crate::software::XPresentAside>),
+    /// It is done, or could not make them.
+    Made(Option<Box<XPresentCopied>>),
+}
+
+impl XPresentCopyInFlight {
+    /// The worker's last word, if it was said. One that died made nothing.
+    fn answer(&mut self) -> Option<Option<Box<XPresentCopied>>> {
+        match self.result.try_recv() {
+            Ok(XPresentCopyMessage::Slices(aside)) => {
+                self.slices = Some((aside, std::time::Instant::now()));
+                None
+            }
+            Ok(XPresentCopyMessage::Made(copied)) => Some(copied),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(None),
+        }
+    }
+
+    /// Lets the worker go on with its images. A cancelled one frees them.
+    fn hand_back(&mut self) {
+        if let Some((aside, _)) = self.slices.take() {
+            let _ = self.returned.try_send(aside);
+        }
+    }
+
+    fn cancel(&self) {
+        self.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Who waits for the worker and who had it.
@@ -74,10 +125,8 @@ impl XPresentCopyTurns {
 
 #[derive(Debug)]
 pub(crate) struct XPresentCopied {
-    images: crate::software::XSoftwareBufferStore,
+    aside: crate::software::XPresentAside,
     update: AuthorityCpuBufferUpdate,
-    /// The Present's areas in the window.
-    areas: Vec<Rect>,
     /// Back to the worker, which waits to free what is no longer used. Large
     /// images take milliseconds to free, and the service has none to spare.
     spent: std::sync::mpsc::SyncSender<Vec<Arc<Vec<u8>>>>,
@@ -86,7 +135,7 @@ pub(crate) struct XPresentCopied {
 impl XPresentCopied {
     fn into_pixels(self) -> Vec<Arc<Vec<u8>>> {
         let mut pixels = crate::software::update_pixels(self.update);
-        pixels.extend(self.images.into_pixels());
+        pixels.extend(self.aside.images.into_pixels());
         pixels
     }
 
@@ -109,8 +158,8 @@ pub(crate) enum XPresentCopyStep {
 /// The worker's end. However it goes away, the answer or its absence is there
 /// before the service is rung: fields are dropped in this order.
 struct XPresentCopyAnswer {
-    result: std::sync::mpsc::SyncSender<Option<Box<XPresentCopied>>>,
-    _bell: XPresentCopyBell,
+    result: std::sync::mpsc::SyncSender<XPresentCopyMessage>,
+    bell: XPresentCopyBell,
 }
 
 struct XPresentCopyBell(sophia_wake::WakeSlot);
@@ -264,13 +313,15 @@ impl XAuthorityRuntime {
     }
 
     /// One step towards carrying out a ready Present. Called with the runtime
-    /// locked; an `Execute` must follow in the same hold.
+    /// locked; an `Execute` must follow in the same hold. `waited_for` tells whether
+    /// somebody else wants the lock.
     pub(crate) fn advance_present_copy(
         &mut self,
         preparation: TransactionId,
         wake: &sophia_wake::WakeSlot,
+        waited_for: &dyn Fn() -> bool,
     ) -> XPresentCopyStep {
-        let step = self.next_present_copy_step(preparation, wake);
+        let step = self.next_present_copy_step(preparation, wake, waited_for);
         if !matches!(step, XPresentCopyStep::Wait) {
             let window = self.prepared_presents[&preparation].request.window;
             self.present_copy_turns.waiting.remove(&window);
@@ -282,6 +333,7 @@ impl XAuthorityRuntime {
         &mut self,
         preparation: TransactionId,
         wake: &sophia_wake::WakeSlot,
+        waited_for: &dyn Fn() -> bool,
     ) -> XPresentCopyStep {
         let request = &self.prepared_presents[&preparation].request;
         let window = request.window;
@@ -290,25 +342,26 @@ impl XAuthorityRuntime {
             Some((waiting, tries)) if *waiting == preparation => *tries,
             _ => 0,
         };
-        if let Some(copy) = self.present_copy.as_ref().filter(|copy| copy.preparation == preparation) {
-            let copied = match copy.result.try_recv() {
-                Err(std::sync::mpsc::TryRecvError::Empty) => return XPresentCopyStep::Wait,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
-                Ok(copied) => copied,
+        if let Some(copy) = self.present_copy.as_mut().filter(|copy| copy.preparation == preparation) {
+            let Some(copied) = copy.answer() else {
+                self.copy_next_slice(preparation, waited_for);
+                return XPresentCopyStep::Wait;
             };
             let offset = (request.x_offset, request.y_offset);
             let basis = self.present_copy_basis(request.namespace, window, request.pixmap, offset);
             let copy = self.present_copy.take().expect("the copy was just read");
             self.present_copy_turns.ended(client);
-            let Some(copied) = copied else {
+            if copied.is_none() && !copy.out_of_date {
                 return self.give_up_present_copy(preparation, "not_copied");
-            };
-            if basis == Ok(copy.basis)
-                && self.software_buffers.changed_meanwhile() <= PRESENT_COPY_UNDER_LOCK_MAX_BYTES
-            {
-                return XPresentCopyStep::Execute(Some(copied));
             }
-            copied.discard();
+            if let Some(copied) = copied {
+                if basis == Ok(copy.basis)
+                    && self.software_buffers.changed_meanwhile() <= PRESENT_COPY_UNDER_LOCK_MAX_BYTES
+                {
+                    return XPresentCopyStep::Execute(Some(copied));
+                }
+                copied.discard();
+            }
             let retried = &mut self.present_timing_statistics.copies_out_of_date;
             *retried = retried.saturating_add(1);
             tries = copy.tries;
@@ -328,27 +381,31 @@ impl XAuthorityRuntime {
         let pixmap_size = request.pixmap_size;
         let areas = request.source_damage.clone();
         let binding = self.present_shm_binding(pixmap).cloned();
-        let mut images = self.software_buffers.images_for_present(pixmap, basis.target);
+        let mut aside = Box::new(self.software_buffers.images_for_present(pixmap, basis.target));
         let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (sender, result) = std::sync::mpsc::sync_channel(1);
-        let answer = XPresentCopyAnswer { result: sender, _bell: XPresentCopyBell(wake.clone()) };
+        let (returned, filled) = std::sync::mpsc::sync_channel(1);
+        let answer = XPresentCopyAnswer { result: sender, bell: XPresentCopyBell(wake.clone()) };
         let work = {
             let (basis, cancelled) = (basis.clone(), cancelled.clone());
             move || {
                 let answer = answer;
                 let wanted = || !cancelled.load(std::sync::atomic::Ordering::Relaxed);
                 let in_window = present_areas(&basis, pixmap_size, &areas);
-                images.part_from_window(basis.target, &in_window, &basis.visible.covers);
+                if aside.prepare(binding.is_some(), &areas, &in_window, &basis.visible.covers) {
+                    // Neither fails but when the service is gone.
+                    let _ = answer.result.send(XPresentCopyMessage::Slices(aside));
+                    answer.bell.0.notify();
+                    let Ok(images) = filled.recv() else { return };
+                    aside = images;
+                }
                 let update =
-                    copy_present_pixels(&mut images, pixmap, binding.as_ref(), &areas, &basis, wanted);
+                    copy_present_pixels(&mut aside.images, pixmap, binding.as_ref(), &areas, &basis, wanted);
                 let (spent, returned) = std::sync::mpsc::sync_channel(1);
                 // Refused only when nobody wants it any more; dropped here then.
-                let _ = answer.result.send(update.map(|update| Box::new(XPresentCopied {
-                    images,
-                    update,
-                    areas: in_window,
-                    spent,
-                })));
+                let _ = answer.result.send(XPresentCopyMessage::Made(
+                    update.map(|update| Box::new(XPresentCopied { aside: *aside, update, spent })),
+                ));
                 drop(answer);
                 // Ends too when the answer is dropped unread.
                 let _ = returned.recv();
@@ -357,9 +414,40 @@ impl XAuthorityRuntime {
         if (self.present_copy_spawn)(Box::new(work)).is_err() {
             return self.give_up_present_copy(preparation, "no_thread");
         }
-        self.present_copy =
-            Some(XPresentCopyInFlight { preparation, client, tries: tries + 1, basis, cancelled, result });
+        self.present_copy = Some(XPresentCopyInFlight {
+            preparation, client, tries: tries + 1, basis, cancelled, out_of_date: false, slices: None, result, returned,
+        });
         XPresentCopyStep::Wait
+    }
+
+    /// Copies a slice of what the worker waits for, if it is time to.
+    fn copy_next_slice(&mut self, preparation: TransactionId, waited_for: &dyn Fn() -> bool) {
+        let request = &self.prepared_presents[&preparation].request;
+        let pixmap = request.pixmap;
+        let offset = (request.x_offset, request.y_offset);
+        let basis = self.present_copy_basis(request.namespace, request.window, pixmap, offset);
+        let Some(copy) = self.present_copy.as_mut() else { return };
+        let Some((aside, next)) = &mut copy.slices else { return };
+        if std::time::Instant::now() < *next {
+            return;
+        }
+        if basis.as_ref() != Ok(&copy.basis) {
+            copy.out_of_date = true;
+            copy.cancel();
+            copy.hand_back();
+        } else if self.software_buffers.copy_present_slice(aside, pixmap, PRESENT_COPY_SLICE_BYTES) {
+            copy.hand_back();
+        } else {
+            let pause = if waited_for() { PRESENT_COPY_SLICE_PAUSE } else { std::time::Duration::ZERO };
+            *next = std::time::Instant::now() + pause;
+        }
+    }
+
+    /// When the service has to come back for the next slice, if there is one.
+    pub(crate) fn next_present_slice_usec(&self, now_usec: u64) -> Option<u64> {
+        let (_, next) = self.present_copy.as_ref()?.slices.as_ref()?;
+        let left = next.saturating_duration_since(std::time::Instant::now());
+        Some(now_usec.saturating_add(left.as_micros() as u64))
     }
 
     /// Says which client lost a frame, once a second for each at most, with how
@@ -390,7 +478,7 @@ impl XAuthorityRuntime {
     /// next step; a read of the client's file has to return first.
     pub(crate) fn cancel_present_copy(&self, preparation: TransactionId) {
         if let Some(copy) = self.present_copy.as_ref().filter(|copy| copy.preparation == preparation) {
-            copy.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+            copy.cancel();
         }
     }
 
@@ -398,15 +486,17 @@ impl XAuthorityRuntime {
     pub(crate) fn forget_cancelled_present_copies(&mut self) {
         let mut turns = std::mem::take(&mut self.present_copy_turns);
         turns.waiting.retain(|_, (preparation, _)| self.prepared_present_is_ready(*preparation));
-        if let Some(copy) = &self.present_copy
-            && !self.prepared_present_is_ready(copy.preparation)
+        let gone = |copy: &XPresentCopyInFlight| !self.prepared_present_is_ready(copy.preparation);
+        if self.present_copy.as_ref().is_some_and(gone)
+            && let Some(copy) = self.present_copy.as_mut()
         {
-            self.cancel_present_copy(copy.preparation);
-            let answer = copy.result.try_recv();
-            if !matches!(answer, Err(std::sync::mpsc::TryRecvError::Empty)) {
+            copy.cancel();
+            let answer = copy.answer();
+            copy.hand_back();
+            if let Some(copied) = answer {
                 turns.ended(copy.client);
                 self.present_copy = None;
-                if let Ok(Some(copied)) = answer {
+                if let Some(copied) = copied {
                     copied.discard();
                 }
             }

@@ -3,7 +3,7 @@
 #[cfg(unix)]
 #[derive(Clone)]
 pub struct X11CoreSocketServerState {
-    runtime: Arc<Mutex<XAuthorityRuntime>>,
+    runtime: Arc<XRuntimeMutex>,
     present_service_demand: Arc<AtomicBool>,
     atoms: Arc<Mutex<XAtomTable>>,
     properties: Arc<Mutex<XPropertyTable>>,
@@ -78,7 +78,7 @@ impl Default for X11CoreSocketServerState {
         let runtime = XAuthorityRuntime::default();
         let present_service_demand = runtime.present_service_demand();
         Self {
-            runtime: Arc::new(Mutex::new(runtime)),
+            runtime: Arc::new(XRuntimeMutex::new(runtime)),
             present_service_demand,
             atoms: Default::default(),
             properties: Default::default(),
@@ -287,7 +287,7 @@ impl X11CoreSocketServerState {
             })?;
         Ok(Self {
             present_service_demand: runtime.present_service_demand(),
-            runtime: Arc::new(Mutex::new(runtime)),
+            runtime: Arc::new(XRuntimeMutex::new(runtime)),
             ..Self::default()
         })
     }
@@ -310,7 +310,7 @@ impl X11CoreSocketServerState {
         runtime.index_font_path(font_path);
         Ok(Self {
             present_service_demand: runtime.present_service_demand(),
-            runtime: Arc::new(Mutex::new(runtime)),
+            runtime: Arc::new(XRuntimeMutex::new(runtime)),
             ..Self::default()
         })
     }

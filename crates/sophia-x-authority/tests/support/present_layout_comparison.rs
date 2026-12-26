@@ -484,7 +484,7 @@ fn present_layout_comparison_runtime_binding_is_permanent_and_optional_failure_i
         fixture
             .broker
             .registry
-            .bind_runtime(&Arc::new(Mutex::new(XAuthorityRuntime::new())))
+            .bind_runtime(&Arc::new(XRuntimeMutex::new(XAuthorityRuntime::new())))
             .is_err()
     );
     // Poisoning optional comparison state must not consume or suppress ordinary feedback.
@@ -512,7 +512,7 @@ fn present_layout_comparison_runtime_binding_is_permanent_and_optional_failure_i
     assert!(
         broker
             .registry
-            .bind_runtime(&Arc::new(Mutex::new(XAuthorityRuntime::new())))
+            .bind_runtime(&Arc::new(XRuntimeMutex::new(XAuthorityRuntime::new())))
             .is_err()
     );
     let outcome = broker

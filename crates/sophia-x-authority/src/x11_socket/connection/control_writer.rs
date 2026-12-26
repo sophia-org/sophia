@@ -69,7 +69,7 @@ fn spawn_x11_control_writer(
     xkb_modifiers: Arc<AtomicU16>,
     atoms: Arc<Mutex<XAtomTable>>,
     properties: Arc<Mutex<XPropertyTable>>,
-    runtime: Arc<Mutex<XAuthorityRuntime>>,
+    runtime: Arc<XRuntimeMutex>,
     control_runtime_pending: Arc<AtomicUsize>,
     resource_id_range: crate::XWireClientResourceRange,
     namespace: NamespaceId,
@@ -857,7 +857,7 @@ fn wait_for_x11_control_runtime(
 
 #[cfg(unix)]
 fn lock_x11_request_runtime<'a>(
-    runtime: &'a Mutex<XAuthorityRuntime>,
+    runtime: &'a XRuntimeMutex,
     control_runtime_pending: &AtomicUsize,
 ) -> Result<std::sync::MutexGuard<'a, XAuthorityRuntime>, X11SetupSocketError> {
     loop {
@@ -878,7 +878,7 @@ fn lock_x11_request_runtime<'a>(
 
 #[cfg(unix)]
 fn lock_x11_control_runtime<'a>(
-    runtime: &'a Mutex<XAuthorityRuntime>,
+    runtime: &'a XRuntimeMutex,
     control_runtime_pending: &AtomicUsize,
 ) -> Result<std::sync::MutexGuard<'a, XAuthorityRuntime>, X11SetupSocketError> {
     control_runtime_pending.fetch_add(1, Ordering::AcqRel);

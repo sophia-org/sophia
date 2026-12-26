@@ -19,6 +19,8 @@ struct World {
     runtime: XAuthorityRuntime,
     wake: sophia_wake::WakeSlot,
     ticket: u64,
+    /// Whether somebody else wants the lock.
+    waited_for: bool,
     /// What whoever gets the updates of the window sees.
     seen: Vec<u8>,
 }
@@ -30,7 +32,7 @@ fn part(x: i32, y: i32, width: i32, height: i32) -> Rect {
 impl World {
     /// A window and a pixmap in shared memory, every byte of its file `fill`.
     fn new(fill: u8) -> Self {
-        let mut world = Self { runtime: XAuthorityRuntime::new(), wake: Default::default(), ticket: 1, seen: Vec::new() };
+        let mut world = Self { runtime: XAuthorityRuntime::new(), wake: Default::default(), ticket: 1, waited_for: true, seen: Vec::new() };
         world.window(WINDOW, 1);
         world.share(SEGMENT, PIXMAP, fill);
         world
@@ -110,13 +112,26 @@ impl World {
 
     fn step(&mut self, id: TransactionId) -> XPresentCopyStep {
         assert!(self.runtime.poll_prepared_present_fence(id, 10_000_000).unwrap());
-        self.runtime.advance_present_copy(id, &self.wake)
+        self.runtime.advance_present_copy(id, &self.wake, &|| self.waited_for)
     }
 
     /// Starts the worker on `id`: the first lock hold.
     fn start(&mut self, id: TransactionId) {
         assert!(matches!(self.step(id), XPresentCopyStep::Wait));
         assert_eq!(self.tries(), Some(1));
+    }
+
+    /// Visits `id`, begun, until the service copied one slice of several.
+    fn first_slice(&mut self, id: TransactionId) {
+        for _ in 0..10_000 {
+            assert!(matches!(self.step(id), XPresentCopyStep::Wait));
+            let copy = self.runtime.present_copy.as_ref().unwrap();
+            if copy.slices.as_ref().is_some_and(|(_, next)| *next > std::time::Instant::now()) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(100));
+        }
+        panic!("no slice was copied");
     }
 
     fn tries(&self) -> Option<u8> {
@@ -173,7 +188,7 @@ impl World {
 
 /// A copy the test holds: it ends, unmade, when this is dropped.
 pub(crate) struct HeldPresentCopy {
-    _answer: std::sync::mpsc::SyncSender<Option<Box<XPresentCopied>>>,
+    _answer: std::sync::mpsc::SyncSender<XPresentCopyMessage>,
 }
 
 impl XAuthorityRuntime {
@@ -191,9 +206,11 @@ impl XAuthorityRuntime {
             .present_copy_basis(request.namespace, request.window, request.pixmap, offset)
             .unwrap();
         let (sender, result) = std::sync::mpsc::sync_channel(1);
+        let (returned, _) = std::sync::mpsc::sync_channel(1);
         let client = self.prepared_presents[&preparation].client;
         self.present_copy = Some(XPresentCopyInFlight {
-            preparation, client, tries: 1, basis, cancelled: Default::default(), result,
+            preparation, client, tries: 1, basis, cancelled: Default::default(),
+            out_of_date: false, slices: None, result, returned,
         });
         self.queue_present_copy_for_test(preparation);
         HeldPresentCopy { _answer: sender }
@@ -235,9 +252,9 @@ fn the_swap_moves_the_images_and_copies_no_pixel() {
         let id = world.ready(None);
         world.start(id);
         let XPresentCopyStep::Execute(Some(copied)) = world.next_answer(id) else { panic!() };
-        let window = copied.images.presentation_snapshot(WINDOW).unwrap().bytes.as_ptr();
+        let window = copied.aside.images.presentation_snapshot(WINDOW).unwrap().bytes.as_ptr();
         let sent = pixels(std::slice::from_ref(&copied.update))[0].1.as_ptr();
-        let version = copied.images.image_version(PIXMAP);
+        let version = copied.aside.images.image_version(PIXMAP);
         let updates = world.execute(id, Some(copied));
         assert_eq!(world.shown().bytes.as_ptr(), window);
         assert_eq!(pixels(&updates)[0].1.as_ptr(), sent);
@@ -346,11 +363,16 @@ fn area_lists() -> [Vec<Rect>; 3] {
 /// after `change`. They must publish and keep the same.
 fn compare(what: &str, change: Change, expected_tries: Option<u8>) {
     for areas in area_lists() {
-        compare_areas(&format!("{what}, {} areas", areas.len()), change, expected_tries, areas);
+        let what = format!("{what}, {} areas", areas.len());
+        // The columns leave more than one slice to copy.
+        if areas.len() > 2 {
+            compare_areas(&format!("{what}, between slices"), change, expected_tries, areas.clone(), true);
+        }
+        compare_areas(&what, change, expected_tries, areas, false);
     }
 }
 
-fn compare_areas(what: &str, change: Change, expected_tries: Option<u8>, areas: Vec<Rect>) {
+fn compare_areas(what: &str, change: Change, expected_tries: Option<u8>, areas: Vec<Rect>, sliced: bool) {
     let [mut aside, mut locked] = [(); 2].map(|()| {
         let mut world = World::new(1);
         let first = world.ready(None);
@@ -360,6 +382,9 @@ fn compare_areas(what: &str, change: Change, expected_tries: Option<u8>, areas: 
     });
     let id = aside.ready(Some(areas.clone()));
     aside.start(id);
+    if sliced {
+        aside.first_slice(id);
+    }
     change(&mut aside);
     let step = aside.next_answer(id);
     assert_eq!(aside.tries(), expected_tries, "{what}");
@@ -420,7 +445,11 @@ fn draw(world: &mut World, drawable: crate::XResourceId) {
 #[test]
 fn a_window_resized_or_shaped_or_a_pixmap_drawn_in_meanwhile_is_copied_again() {
     compare("resized", resize, Some(2));
-    compare("window redrawn", |world| put(world, WINDOW, WHOLE), Some(2));
+    // Before the first slice it is only what the slices copy.
+    let columns = || area_lists()[1].clone();
+    let redraw: Change = |world| put(world, WINDOW, WHOLE);
+    compare_areas("window redrawn", redraw, None, columns(), false);
+    compare_areas("window redrawn between slices", redraw, Some(2), columns(), true);
     compare("pixmap drawn in", |world| draw(world, PIXMAP), Some(2));
     compare(
         "shaped",
@@ -542,10 +571,15 @@ fn a_present_cancelled_meanwhile_leaves_nothing_behind() {
         ("window destroyed", |world| { world.runtime.destroy_window_subtree(NS, WINDOW).unwrap(); }),
         ("client gone", |world| world.runtime.cancel_client_prepared_presents(CLIENT)),
     ];
-    for (what, change) in changes {
+    for ((what, change), sliced) in changes.into_iter().flat_map(|change| [(change, false), (change, true)]) {
         let mut world = World::new(1);
-        let id = world.ready(None);
+        let first = world.ready(None);
+        world.execute(first, None);
+        let id = world.ready(sliced.then(|| area_lists()[1].clone()));
         world.start(id);
+        if sliced {
+            world.first_slice(id);
+        }
         change(&mut world);
         assert_eq!(world.runtime.prepared_present_count(), 0, "{what}");
         assert!(world.runtime.prepared_present_service_pending(), "{what}: the worker is not done");
@@ -660,10 +694,10 @@ fn a_retry_lets_the_others_go_first() {
     assert_eq!([serve_one(&mut world), serve_one(&mut world)], [CLIENT + 1, CLIENT]);
 }
 
-/// One pixel of a pixmap whose image the worker is reading. Changing that
-/// image would copy all of it first.
+/// One pixel of a pixmap whose image somebody reads. Changing that image would
+/// copy all of it first.
 #[test]
-fn a_small_present_of_a_pixmap_the_worker_reads_waits_too() {
+fn a_small_present_of_a_pixmap_somebody_reads_waits_too() {
     let mut world = World::new(1);
     let first = world.ready(None);
     world.execute(first, None);
@@ -674,7 +708,7 @@ fn a_small_present_of_a_pixmap_the_worker_reads_waits_too() {
     world.execute(warm_up, None);
     let large = world.ready(None);
     let held = world.runtime.hold_present_copy_for_test(large);
-    let reader = world.runtime.software_buffers.images_for_present(PIXMAP, WINDOW);
+    let reader = world.runtime.software_buffers.buffers[&PIXMAP].bytes.clone();
     let id = world.present(CLIENT + 1, window, Some(small));
     assert!(matches!(world.step(id), XPresentCopyStep::Wait));
     drop((held, reader));
@@ -703,7 +737,7 @@ fn a_cancelled_copy_is_told_to_stop_and_does() {
     let id = world.ready(None);
     let binding = world.runtime.present_shm_binding(PIXMAP).cloned();
     let basis = world.runtime.present_copy_basis(NS, WINDOW, PIXMAP, (0, 0)).unwrap();
-    let mut images = world.runtime.software_buffers.images_for_present(PIXMAP, WINDOW);
+    let mut images = world.runtime.software_buffers.images_for_present(PIXMAP, WINDOW).images;
     // It asks before it reads the file and before it makes the window's image.
     let mut asked_until = |no: u32| {
         let asked = std::cell::Cell::new(0);
@@ -836,41 +870,6 @@ fn a_shape_of_many_rectangles_costs_about_what_one_does() {
     assert!(many < one * 20, "one {one:?}, 960 {many:?}");
 }
 
-/// The worker needs little of a toplevel that a video covers most of, and lets
-/// go of its image before anything else, so a draw beside the video finds the
-/// image its own.
-#[test]
-fn the_worker_keeps_what_the_present_leaves_and_lets_go_of_the_rest() {
-    let mut world = World::new(1);
-    for n in 0..60 {
-        let ticket = world.ticket();
-        let place = part((n * 331) % 1800, n * 17, 97, 29);
-        let bytes = vec![n as u8 + 20; 97 * 29 * 4];
-        let area = Region::single(place);
-        world.runtime.apply_put_image(ticket, NS, WINDOW, area, Some(&bytes), None);
-    }
-    let before = world.shown().clone();
-    for areas in [
-        vec![part(0, 160, 1920, 1000)],
-        vec![part(30, 50, 700, 600), part(400, 300, 900, 500)],
-        (0..200).map(|n| part(n * 9, n, 5, 700)).collect(),
-        vec![WHOLE],
-    ] {
-        let mut images = world.runtime.software_buffers.images_for_present(PIXMAP, WINDOW);
-        assert_eq!(Arc::strong_count(&before.bytes), 3);
-        images.part_from_window(WINDOW, &areas, &[]).unwrap();
-        assert_eq!(Arc::strong_count(&before.bytes), 2, "still shared");
-        let kept = images.presentation_snapshot(WINDOW).unwrap();
-        for (at, (kept, old)) in kept.bytes.chunks_exact(4).zip(before.bytes.chunks_exact(4)).enumerate() {
-            let (x, y) = (at as i32 % SIZE.width, at as i32 / SIZE.width);
-            let filled = areas.iter().any(|area| {
-                (area.x..area.x + area.width).contains(&x) && (area.y..area.y + area.height).contains(&y)
-            });
-            assert!(filled || kept == old, "lost {x},{y}");
-        }
-    }
-}
-
 /// Nothing drawn is nothing to mask, not a failure.
 #[test]
 fn a_shaped_window_accepts_a_draw_that_shows_nothing() {
@@ -887,40 +886,6 @@ fn a_shaped_window_accepts_a_draw_that_shows_nothing() {
     let id = world.ready(Some(Vec::new()));
     world.execute(id, None);
     assert!(Arc::ptr_eq(&shown.bytes, &world.shown().bytes), "copied to change nothing");
-}
-
-/// As a page that draws many small things beside a video does.
-#[test]
-fn small_draws_all_over_the_window_cost_no_frame() {
-    let mut world = World::new(1);
-    let first = world.ready(None);
-    world.execute(first, None);
-    let mut seed = 437u64;
-    let mut below = |limit: i32| {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        ((seed >> 33) % limit as u64) as i32
-    };
-    for draws in [48, 64, 1000] {
-        let id = world.ready(None);
-        world.start(id);
-        for _ in 0..draws {
-            put(&mut world, WINDOW, part(below(SIZE.width), below(SIZE.height), 1, 1));
-        }
-        let carried = world.runtime.software_buffers.changed_meanwhile();
-        assert!(carried <= draws * 6_000, "{draws} draws are {carried} bytes");
-        let XPresentCopyStep::Execute(images @ Some(_)) = world.next_answer(id) else {
-            panic!("{draws} draws cost a try");
-        };
-        world.execute(id, images);
-        assert!(*world.shown().bytes == world.seen, "{draws} draws");
-    }
-    // Tiles at the edge count for what is inside the window.
-    let id = world.ready(None);
-    let _held = world.runtime.hold_present_copy_for_test(id);
-    world.runtime.software_buffers.images_for_present(PIXMAP, WINDOW);
-    put(&mut world, WINDOW, WHOLE);
-    let carried = world.runtime.software_buffers.changed_meanwhile();
-    assert_eq!(carried, 1100 * (1920 * 4 + 32));
 }
 
 /// A window over the presented one while the copy is made, before it, or gone
@@ -1009,3 +974,6 @@ fn a_shaped_window_above_hides_no_more_than_its_shape() {
         assert_eq!(now[0], if hidden { before[0] } else { 5 }, "{x},{y}");
     }
 }
+
+#[path = "present_copy_slices.rs"]
+mod slices;

@@ -2,7 +2,7 @@
 impl XServerFrontendRouteRegistry {
     fn bind_runtime(
         &self,
-        runtime: &Arc<Mutex<XAuthorityRuntime>>,
+        runtime: &Arc<XRuntimeMutex>,
     ) -> Result<(), X11SetupSocketError> {
         let offered = Arc::downgrade(runtime);
         let bound = self.runtime.get_or_init(|| offered.clone());

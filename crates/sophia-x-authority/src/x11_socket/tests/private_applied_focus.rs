@@ -62,7 +62,7 @@ mod private_applied_focus {
     }
     /// The shared mapping helper, bound to this module's namespace and to
     /// the runtime handle the fixtures hold.
-    fn map_focus_test_window(runtime: &Mutex<XAuthorityRuntime>, target: XResourceId) {
+    fn map_focus_test_window(runtime: &XRuntimeMutex, target: XResourceId) {
         map_test_window_for_focus(&mut runtime.lock().unwrap(), namespace(), target);
     }
     fn fixture() -> Fixture {

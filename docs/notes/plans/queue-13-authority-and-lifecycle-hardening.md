@@ -1398,6 +1398,79 @@ The task stays open for part three, after t455:
   changed pixel. With 2,048 staggered areas at 4096x4096 that holds the
   lock for 14.6 ms in the median and 24 ms at worst; before, 5.0 and 12.
 
+### Part three: nobody holds the images shown
+
+Not landed. No Present makes another client wait over the goal in steady
+running, but some cases are worse than before; see the tables.
+
+The worker held the window's image and the pixmap's while it copied from
+them, and whoever draws in an image that somebody else holds copies all
+of it first, under the lock. Now the worker holds neither:
+
+- The worker makes new images, touches their memory and works out which
+  pixels it needs of the ones shown: in the window all that the Present
+  leaves or that something hides, in the pixmap all that the client's
+  file does not fill, or without a file what is presented.
+- The service copies those pixels for it, at most 4 MiB and one row in
+  one hold of the lock. If somebody waits for the lock, which it counts, it
+  is left alone for 500 us after the slice, because it is not fair.
+- Before each slice the Present is checked against what it began from. If
+  that changed, the worker is stopped and the try is counted.
+- What others draw in the window from the first slice on is noted, a bit
+  for each pixel, and carried over when the images are put in place. A
+  line costs what its pixels do, and the Present's areas are not walked
+  again.
+
+**Hosts.** Memory, a channel and the service's existing wake and
+deadline; no new host feature. How soon a waiting thread gets the lock in
+the pause is up to each host's scheduler. It was measured on Linux only.
+
+**What a slice can cost.** By the code its work is bounded: 4 MiB, one
+row more, and for the first slice up to 2 MiB of cleared memory for the
+notes. A client's list of areas does not come into it.
+
+**Memory.** The host gives a page at its first use, which took longer than
+to copy into it. So the worker writes to each page before the service
+copies, and reads a part of a client's file 256 KiB at a time: at 4K one
+read of every second column took 32 MB and up to 8,100 page faults a frame.
+
+Measured on bean-void (WSL2), release, without timers, in turn with master
+168865e19, five runs each. How long another client waited, in milliseconds,
+in steady running: the 99th percentile, the worst of each run, and how many
+waits were over 16.7 ms:
+
+| Case | Before | Now |
+| --- | --- | --- |
+| 4096x560 child in a 64 MB toplevel whose owner draws | 0.2, 33.3 to 48.1, 300 | 0.7, 3.0 to 3.4, 0 |
+| One client flooding a 64 MB toplevel, whole frames | 40.1, 41.6 to 47.0, 484 | 1.3, 3.9 to 5.6, 0 |
+| Four such clients | 0.2, 31.8 to 44.9, 6 | 1.4, 3.9 to 4.4, 0 |
+| One with 2,048 staggered areas | 5.6, 39.2 to 46.1, 214 | 1.0, 6.2 to 8.3, 0 |
+| Four with staggered areas | 0.7, 7.4 to 31.9, 1 | 1.3, 2.9 to 7.3, 0 |
+
+From the start of the windows, waits up to 135 ms remain, before and now.
+Runs with timers put those over 10 ms down to the two requests of t462.
+Draws that include the children below hold everybody up as before: t441.
+
+What a client alone needs for a frame, the mean of ten runs, and what the
+flooding clients get done in four seconds, the median of five:
+
+| Case | Before | Now |
+| --- | --- | --- |
+| 4K, whole | 31.5 ms | 31.6 ms |
+| 4K, upper half | 27.8 ms | 27.4 ms |
+| 4K, every second column | 54.3 ms | 51.2 ms |
+| 64 MB, whole | 105.2 ms | 107.7 ms |
+| 64 MB, upper half | 89.5 ms | **94.6 ms** |
+| 64 MB, every second column | 171.1 ms | 142.4 ms |
+| One flood, whole frames | 100 frames | **80 frames** |
+| Four floods, whole frames | 115 frames | **86 frames** |
+| One flood, staggered areas | 42 frames | **39 frames** |
+| Four floods, staggered areas | 45 frames | **39 frames** |
+
+One of the ten runs had one frame of 114 to 272 ms in every case, also in
+those without slices; without it 64 MB whole takes 104.8 ms. No other run
+had any. Its cause is not known.
+
 ## t438
 
 `sophia-xshmfence` declares two functions of `libxshmfence` with the

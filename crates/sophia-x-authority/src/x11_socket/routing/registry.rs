@@ -14,7 +14,7 @@ type MetadataSendStop = (SyncSender<()>, Receiver<()>);
 #[derive(Clone)]
 struct XServerFrontendRouteRegistry {
     input_recovery: InputRecovery,
-    runtime: Arc<std::sync::OnceLock<std::sync::Weak<Mutex<XAuthorityRuntime>>>>,
+    runtime: Arc<std::sync::OnceLock<std::sync::Weak<XRuntimeMutex>>>,
     present_clock_interests: Arc<std::sync::OnceLock<crate::runtime::XPresentClockInterests>>,
     private_applied: Arc<std::sync::OnceLock<PrivateAppliedRegistryOwner>>,
     /// Where a connection's ordered continuation will go if it ever needs one.

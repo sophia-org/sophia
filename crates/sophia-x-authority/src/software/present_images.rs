@@ -6,88 +6,115 @@ use std::sync::Arc;
 
 use sophia_protocol::{Rect, Size};
 
-use super::areas::{Selection, copy_areas, copy_selection, for_each_band_of};
-use super::presentation::intersect_rects;
+use super::areas::{Selection, for_each_band_of};
+use super::pixel_mask::{ChangedPixels, PixelMask, copy_span};
+use super::raster_ops::bytes_mut;
 use super::{
-    AuthorityCpuBufferPatchRegion, AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate,
-    XResourceId, XSoftwareBufferStore,
+    AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate, XResourceId, XSoftwareBufferStore,
 };
 
-/// Where others drew in the window's image since its copy was begun, in tiles.
-/// What is noted never grows, and scattered draws do not add up to much more
-/// than they changed.
+/// Where others drew in the window's image since the service began to copy it.
 #[derive(Debug)]
 pub(super) struct XPresentationChanges {
     window: XResourceId,
-    size: Size,
-    /// By row, then column.
-    tiles: Vec<bool>,
+    pixels: ChangedPixels,
 }
 
 impl XPresentationChanges {
-    const TILE: i32 = 32;
-
-    fn new(window: XResourceId, size: Size) -> Self {
-        let mut changes = Self {
-            window,
-            size,
-            tiles: Vec::new(),
-        };
-        let rows = (size.height as usize).div_ceil(Self::TILE as usize);
-        changes.tiles = vec![false; changes.across() * rows];
-        changes
-    }
-
-    fn across(&self) -> usize {
-        (self.size.width as usize).div_ceil(Self::TILE as usize)
-    }
-
     pub(super) fn note(changes: &mut Option<Self>, window: XResourceId, damage: &[Rect]) {
-        let Some(changes) = changes.as_mut().filter(|changes| changes.window == window) else {
-            return;
-        };
-        let across = changes.across();
-        let whole = Rect {
-            x: 0,
-            y: 0,
-            width: changes.size.width,
-            height: changes.size.height,
-        };
-        for area in damage
-            .iter()
-            .filter_map(|area| intersect_rects(*area, whole))
-        {
-            let tiles = |from: i32, length: i32| {
-                (from / Self::TILE) as usize..((from + length - 1) / Self::TILE) as usize + 1
-            };
-            let columns = tiles(area.x, area.width);
-            for row in tiles(area.y, area.height) {
-                changes.tiles[row * across..][columns.clone()].fill(true);
-            }
+        if let Some(changes) = changes.as_mut().filter(|changes| changes.window == window) {
+            changes.pixels.note(damage);
         }
+    }
+}
+
+/// The images a Present is made in while the runtime goes on. Nobody else
+/// holds their pixels or, for their sake, those of the images shown, so a draw
+/// changes those in place. What they need of them the service copies in, a
+/// slice at a time.
+#[derive(Debug)]
+pub struct XPresentAside {
+    pub(crate) images: XSoftwareBufferStore,
+    window: XResourceId,
+    /// The name the pixmap has in `images`; it may have another one since.
+    pixmap: XResourceId,
+    /// What the Present leaves of the window's image.
+    window_rest: PixelMask,
+    /// What is needed of the pixmap's image: all the client's file does not
+    /// fill, or without a file what is presented.
+    pixmap_part: PixelMask,
+    /// Whether the pixmap's image is brought up to date from a file.
+    from_file: bool,
+}
+
+impl XPresentAside {
+    /// Makes room for the images and works out what the service has to copy.
+    /// `areas` are the Present's in the pixmap, `in_window` in the window, and
+    /// `covers` hide the window. Answers whether there is anything to copy.
+    pub fn prepare(
+        &mut self,
+        from_file: bool,
+        areas: &[Rect],
+        in_window: &[Rect],
+        covers: &[Rect],
+    ) -> bool {
+        self.from_file = from_file;
+        let images = &mut self.images;
+        let whole = |size: Size| {
+            [Rect {
+                x: 0,
+                y: 0,
+                width: size.width,
+                height: size.height,
+            }]
+        };
+        if let Some(image) = images.presentations.get_mut(&self.window) {
+            let rest = Selection {
+                areas: &whole(image.size),
+                except: in_window,
+                unless: covers,
+            };
+            self.window_rest = PixelMask::of(image.size, rest);
+            make_room(image, &self.window_rest);
+        }
+        if let Some(image) = images.buffers.get_mut(&self.pixmap) {
+            let whole = whole(image.size);
+            let (areas, except) = if from_file {
+                (&whole[..], areas)
+            } else {
+                (areas, &[][..])
+            };
+            let part = Selection {
+                areas,
+                except,
+                unless: &[],
+            };
+            self.pixmap_part = PixelMask::of(image.size, part);
+            make_room(image, &self.pixmap_part);
+        }
+        !self.finished()
     }
 
-    /// The tiles, those side by side as one.
-    fn areas(&self) -> Vec<Rect> {
-        let across = self.across().max(1);
-        let mut areas = Vec::new();
-        for (row, tiles) in self.tiles.chunks_exact(across).enumerate() {
-            let mut column = 0;
-            for run in tiles.chunk_by(|a, b| a == b) {
-                if run[0] {
-                    let (x, y) = (column * Self::TILE, row as i32 * Self::TILE);
-                    areas.push(Rect {
-                        x,
-                        y,
-                        width: (run.len() as i32 * Self::TILE).min(self.size.width - x),
-                        height: Self::TILE.min(self.size.height - y),
-                    });
-                }
-                column += run.len() as i32;
-            }
-        }
-        areas
+    fn finished(&self) -> bool {
+        self.window_rest.finished() && self.pixmap_part.finished()
     }
+}
+
+/// The smallest page of any host.
+const PAGE_BYTES: usize = 4096;
+
+/// New memory for all of an image. If the service will copy into it, each page
+/// is written to now: the host gives a page at its first use, which takes
+/// longer than to copy into it.
+fn make_room(image: &mut AuthorityCpuBufferSnapshot, copied: &PixelMask) {
+    let mut pixels = vec![0; image.stride as usize * image.size.height as usize];
+    if !copied.finished() {
+        // The compiler would leave out zeros written over zeros.
+        for page in std::hint::black_box(&mut pixels).chunks_mut(PAGE_BYTES) {
+            page[0] = 0;
+        }
+    }
+    image.bytes = Arc::new(pixels);
 }
 
 /// About what copying an area takes. A row of it costs as much as a few more
@@ -141,68 +168,81 @@ impl XSoftwareBufferStore {
         bytes
     }
 
-    /// A store of its own for the copies of one Present: the two images it
-    /// changes, sharing their pixels until then, and the handles it may need.
-    /// What others draw in the window from here on is noted.
-    pub fn images_for_present(&mut self, pixmap: XResourceId, window: XResourceId) -> Self {
+    /// Begins the images of one Present: like the two it changes, without
+    /// their pixels, and with the handles they may need.
+    pub fn images_for_present(
+        &mut self,
+        pixmap: XResourceId,
+        window: XResourceId,
+    ) -> XPresentAside {
         let next_handle = self.allocate_handle();
         // One for the pixmap's image and one for the window's.
         self.allocate_handle();
-        // With no image yet there is nothing to carry over.
-        self.presentation_changes = self
-            .presentations
-            .get(&window)
-            .map(|image| XPresentationChanges::new(window, image.size));
+        self.presentation_changes = None;
         let image = |images: &BTreeMap<_, AuthorityCpuBufferSnapshot>, key| {
             images
                 .get(&key)
-                .cloned()
+                .map(|image| AuthorityCpuBufferSnapshot {
+                    bytes: Arc::default(),
+                    ..*image
+                })
                 .map(|image| (key, image))
                 .into_iter()
                 .collect()
         };
-        Self {
-            next_handle,
-            buffers: image(&self.buffers, pixmap),
-            presentations: image(&self.presentations, window),
-            // Always noted: somebody may start to follow the pixmap meanwhile.
-            export_damage: BTreeMap::from([(pixmap, Default::default())]),
-            ..Self::default()
+        XPresentAside {
+            images: Self {
+                next_handle,
+                buffers: image(&self.buffers, pixmap),
+                presentations: image(&self.presentations, window),
+                // Always noted: somebody may start to follow the pixmap meanwhile.
+                export_damage: BTreeMap::from([(pixmap, Default::default())]),
+                ..Self::default()
+            },
+            window,
+            pixmap,
+            window_rest: PixelMask::default(),
+            pixmap_part: PixelMask::default(),
+            from_file: false,
         }
     }
 
-    /// Lets go of the window's old image, keeping what the Present will not fill:
-    /// all but its `areas`, and those too where `covers` hide the window. While the image is shared, a draw in the window
-    /// has to copy all of it first.
-    pub fn part_from_window(
+    /// Copies about `limit` bytes of what `aside` needs, and answers whether
+    /// that was the last. The images must be the ones it was begun with. What
+    /// others draw in the window from the first slice on is noted.
+    pub fn copy_present_slice(
         &mut self,
-        window: XResourceId,
-        areas: &[Rect],
-        covers: &[Rect],
-    ) -> Option<()> {
-        let image = self.presentations.get_mut(&window)?;
-        let mut kept = AuthorityCpuBufferSnapshot {
-            bytes: Arc::new(vec![0; image.bytes.len()]),
-            ..image.clone()
-        };
-        let whole = Rect {
-            x: 0,
-            y: 0,
-            width: image.size.width,
-            height: image.size.height,
-        };
-        let rest = Selection {
-            areas: &[whole],
-            except: areas,
-            unless: covers,
-        };
-        copy_selection(image, &mut kept, rest, (0, 0))?;
-        *image = kept;
-        Some(())
+        aside: &mut XPresentAside,
+        pixmap: XResourceId,
+        limit: usize,
+    ) -> bool {
+        let mut left = limit;
+        if let Some(shown) = self.presentations.get(&aside.window)
+            && let Some(image) = aside.images.presentations.get_mut(&aside.window)
+        {
+            if aside.window_rest.untouched() {
+                self.presentation_changes = Some(XPresentationChanges {
+                    window: aside.window,
+                    pixels: ChangedPixels::new(shown.size),
+                });
+            }
+            let _ = aside.window_rest.copy_rows(shown, image, &mut left);
+        }
+        if let Some(shown) = self.buffers.get(&pixmap)
+            && let Some(image) = aside.images.buffers.get_mut(&aside.pixmap)
+        {
+            let _ = aside.pixmap_part.copy_rows(shown, image, &mut left);
+        }
+        aside.finished()
     }
 
     /// Whether `covers` hide all of `areas`, or none of them is in the window.
     pub fn hides_all(size: Size, areas: &[Rect], covers: &[Rect]) -> bool {
+        // Asked at every visit of a Present that waits, whose list may be long:
+        // most often its first area answers.
+        if areas.len() > 1 && !Self::hides_all(size, &areas[..1], covers) {
+            return false;
+        }
         let selection = Selection {
             areas,
             except: covers,
@@ -212,33 +252,34 @@ impl XSoftwareBufferStore {
         for_each_band_of(size, selection, |_| None).is_some()
     }
 
-    /// About how many bytes others changed in the window since
-    /// [`Self::images_for_present`], to be carried into the new image.
+    /// About how many bytes others changed in the window since the first slice
+    /// was copied, to be carried into the new image.
     pub fn changed_meanwhile(&self) -> u64 {
-        self.presentation_changes.as_ref().map_or(0, |changes| {
-            changes
-                .areas()
-                .iter()
-                .map(|area| copy_bytes(area.width, area.height))
-                .sum()
-        })
+        self.presentation_changes
+            .as_ref()
+            .map_or(0, |changes| changes.pixels.copy_bytes())
     }
 
     /// Takes the images a Present's copies made and answers the pixels they
-    /// replace. The pixmap may have a new key since. `areas` are the Present's,
-    /// in the window: there its own pixels stay, elsewhere, and where `covers`
-    /// hide the window, what others drew meanwhile does.
+    /// replace. Where the Present is seen its own pixels stay, elsewhere what
+    /// others drew meanwhile does.
     pub fn swap_present_images(
         &mut self,
         pixmap: XResourceId,
-        window: XResourceId,
-        mut made: Self,
+        aside: XPresentAside,
         update: &mut AuthorityCpuBufferUpdate,
-        areas: &[Rect],
-        covers: &[Rect],
     ) -> Vec<Arc<Vec<u8>>> {
+        let XPresentAside {
+            images: mut made,
+            window,
+            pixmap: key,
+            window_rest,
+            from_file,
+            ..
+        } = aside;
         let mut spent = Vec::new();
-        if let Some((key, mut image)) = made.buffers.pop_first() {
+        // Without a file it is part of a copy, and nothing changed in it.
+        if from_file && let Some(mut image) = made.buffers.remove(&key) {
             image.drawable = pixmap.local;
             spent.extend(self.buffers.insert(pixmap, image).map(|old| old.bytes));
             if let Some(damage) = made.export_damage.remove(&key) {
@@ -248,13 +289,10 @@ impl XSoftwareBufferStore {
         let changes = self.presentation_changes.take();
         if let Some(mut image) = made.presentations.remove(&window) {
             if let Some(current) = self.presentations.get(&window) {
-                let changes = changes.map_or_else(Vec::new, |changes| changes.areas());
-                let theirs = Selection {
-                    areas: &changes,
-                    except: areas,
-                    unless: covers,
-                };
-                carry_over(current, theirs, &mut image, update);
+                if let Some(changes) = changes {
+                    carry_over(current, &changes.pixels, &window_rest, &mut image, update);
+                }
+                follow(current, &mut image, update);
             }
             spent.extend(
                 self.presentations
@@ -274,69 +312,60 @@ impl XSoftwareBufferStore {
     }
 }
 
-/// Makes `image` and `update` follow `current`, of which they were made
-/// before `changes`.
+/// Copies what `changes` name of `current` into `image`, inside `rest`, and
+/// from there into the patches of `update`, which may hold more than the
+/// Present's areas.
 fn carry_over(
     current: &AuthorityCpuBufferSnapshot,
-    changes: Selection<'_>,
+    changes: &ChangedPixels,
+    rest: &PixelMask,
     image: &mut AuthorityCpuBufferSnapshot,
     update: &mut AuthorityCpuBufferUpdate,
 ) {
     // Shared with the image, which would be copied to be changed.
-    if !changes.areas.is_empty()
-        && let AuthorityCpuBufferUpdate::Replace(update) = update
-    {
+    if let AuthorityCpuBufferUpdate::Replace(update) = update {
         update.bytes = Arc::default();
     }
-    let _ = copy_selection(current, image, changes, (0, 0));
-    image.generation = current.generation.saturating_add(1);
-    match update {
-        AuthorityCpuBufferUpdate::Replace(update) => *update = image.clone(),
-        AuthorityCpuBufferUpdate::Patch(update) => update.generation = image.generation,
-        AuthorityCpuBufferUpdate::PatchBatch(update) => {
-            update.generation = image.generation;
-            // A patch may hold more than the Present's areas.
-            for patch in &mut update.patches {
-                let origin = (-patch.rect.x, -patch.rect.y);
-                let changes = changes
-                    .areas
-                    .iter()
-                    .map(|change| Rect {
-                        x: change.x - patch.rect.x,
-                        y: change.y - patch.rect.y,
-                        ..*change
-                    })
-                    .collect::<Vec<_>>();
-                let mut pixels = as_image(
-                    AuthorityCpuBufferPatchRegion {
-                        rect: patch.rect,
-                        bytes: std::mem::take(&mut patch.bytes),
-                    },
-                    image,
-                );
-                let _ = copy_areas(image, &mut pixels, &changes, origin);
-                patch.bytes = pixels.bytes;
-            }
+    let whole = Rect {
+        x: 0,
+        y: 0,
+        width: image.size.width,
+        height: image.size.height,
+    };
+    let stride = image.stride;
+    let target = bytes_mut(image);
+    let _ = changes.for_each_span(whole, Some(rest), |row, span| {
+        copy_span(current, target, stride, row, span)
+    });
+    if let AuthorityCpuBufferUpdate::PatchBatch(update) = update {
+        for patch in &mut update.patches {
+            let (left, top) = (patch.rect.x as usize, patch.rect.y as usize);
+            let across = patch.rect.width as usize * 4;
+            let pixels = Arc::make_mut(&mut patch.bytes);
+            let _ = changes.for_each_span(patch.rect, None, |row, span| {
+                let from = row * stride as usize + span.start * 4;
+                let to = (row - top) * across + (span.start - left) * 4;
+                let bytes = span.len() * 4;
+                pixels
+                    .get_mut(to..to + bytes)?
+                    .copy_from_slice(image.bytes.get(from..from + bytes)?);
+                Some(())
+            });
         }
     }
 }
 
-/// A packed part of `of` as an image of its own.
-fn as_image(
-    part: AuthorityCpuBufferPatchRegion,
-    of: &AuthorityCpuBufferSnapshot,
-) -> AuthorityCpuBufferSnapshot {
-    AuthorityCpuBufferSnapshot {
-        handle: of.handle,
-        drawable: of.drawable,
-        size: Size {
-            width: part.rect.width,
-            height: part.rect.height,
-        },
-        stride: part.rect.width as u32 * 4,
-        format: of.format,
-        generation: of.generation,
-        bytes: part.bytes,
+/// Makes `image` and `update` the ones after `current`.
+fn follow(
+    current: &AuthorityCpuBufferSnapshot,
+    image: &mut AuthorityCpuBufferSnapshot,
+    update: &mut AuthorityCpuBufferUpdate,
+) {
+    image.generation = current.generation.saturating_add(1);
+    match update {
+        AuthorityCpuBufferUpdate::Replace(update) => *update = image.clone(),
+        AuthorityCpuBufferUpdate::Patch(update) => update.generation = image.generation,
+        AuthorityCpuBufferUpdate::PatchBatch(update) => update.generation = image.generation,
     }
 }
 

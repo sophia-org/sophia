@@ -92,10 +92,8 @@ impl XAuthorityRuntime {
                 .is_some_and(|frame| frame.from_present);
             let update = match copied.take() {
                 Some(copied) => {
- let XPresentCopied { images, mut update, areas, .. } = *copied;
-                    let spent = self.software_buffers.swap_present_images(
-                        pixmap, target_window, images, &mut update, &areas, &basis.visible.covers,
-                    );
+                    let XPresentCopied { aside, mut update, .. } = *copied;
+                    let spent = self.software_buffers.swap_present_images(pixmap, aside, &mut update);
                     self.present_copy_spent.get_or_insert_default().extend(spent);
                     Some(update)
                 }

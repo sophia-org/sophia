@@ -258,7 +258,7 @@ impl X11CoreSocketServerState {
 
 #[cfg(unix)]
 struct X11ClientDevicePin {
-    runtime: Arc<Mutex<XAuthorityRuntime>>,
+    runtime: Arc<XRuntimeMutex>,
     client: AuthorityClientId,
 }
 

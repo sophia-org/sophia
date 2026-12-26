@@ -111,7 +111,7 @@ enum X11DependentFocusEffect {
 struct X11PendingFocusPublication {
     routing: XServerFrontendRouteRegistry,
     claim: PrivateFocusClaim,
-    runtime: Arc<Mutex<XAuthorityRuntime>>,
+    runtime: Arc<XRuntimeMutex>,
     control_runtime_pending: Arc<AtomicUsize>,
     output: Arc<Mutex<X11ClientOutput>>,
     output_control_pending: Arc<AtomicUsize>,
@@ -715,7 +715,7 @@ fn x11_dispatch_private_focus(
     window: XResourceId,
     revert_to: u8,
     time: crate::XTimestamp,
-    runtime_owner: Arc<Mutex<XAuthorityRuntime>>,
+    runtime_owner: Arc<XRuntimeMutex>,
     control_runtime_pending: Arc<AtomicUsize>,
     output: Arc<Mutex<X11ClientOutput>>,
     output_control_pending: Arc<AtomicUsize>,

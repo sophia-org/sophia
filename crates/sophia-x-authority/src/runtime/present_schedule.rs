@@ -300,7 +300,8 @@ impl XAuthorityRuntime {
             let p = self.prepared_presents.get(&id)?;
             Some(if p.fences.wait.is_some() { p.fence_retry.next_usec.max(now_usec) } else { now_usec })
         }).min();
-        clock.into_iter().chain(fence).min()
+        let slice = self.next_present_slice_usec(now_usec).filter(|_| execution_available);
+        clock.into_iter().chain(fence).chain(slice).min()
     }
 
     /// Each window retains target order; windows with older ready requests

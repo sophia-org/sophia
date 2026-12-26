@@ -691,7 +691,7 @@ fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab()
     assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((0, Unresolved)));
 }
 
-fn runtime_of(fixture: &Fixture) -> &Mutex<XAuthorityRuntime> {
+fn runtime_of(fixture: &Fixture) -> &XRuntimeMutex {
     &fixture.state.runtime
 }
 

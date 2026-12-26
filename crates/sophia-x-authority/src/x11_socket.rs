@@ -67,8 +67,12 @@ use sophia_protocol::{
 
 include!("x11_socket/routing/broker.rs");
 #[cfg(unix)]
+mod runtime_mutex;
+#[cfg(unix)]
 #[path = "x11_socket/routing/window_input.rs"]
 mod window_input;
+#[cfg(unix)]
+use runtime_mutex::XRuntimeMutex;
 #[cfg(unix)]
 pub use window_input::{
     XOffscreenWindows, XWindowIngress, XWindowInput, XWindowRefusal, XWindowTicket,

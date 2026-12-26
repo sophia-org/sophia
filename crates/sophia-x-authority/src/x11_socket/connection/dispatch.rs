@@ -378,14 +378,14 @@ impl X11SurfaceGenerationLedger {
 struct X11QueryOwner<'a> {
     private: Option<(PrivateLifecycleOwner, PrivateLifecycleGate)>,
     finished: bool,
-    runtime: &'a Mutex<XAuthorityRuntime>,
+    runtime: &'a XRuntimeMutex,
     client: AuthorityClientId,
 }
 
 #[cfg(unix)]
 impl<'a> X11QueryOwner<'a> {
     fn register(
-        runtime: &'a Mutex<XAuthorityRuntime>,
+        runtime: &'a XRuntimeMutex,
         namespace: NamespaceId,
         client: AuthorityClientId,
         private: Option<(PrivateLifecycleOwner, PrivateLifecycleGate)>,

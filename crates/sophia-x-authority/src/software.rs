@@ -9,6 +9,7 @@ mod areas;
 mod copy_plane;
 pub(crate) mod fill_pattern;
 pub(crate) mod geometry;
+mod pixel_mask;
 mod pixmap_exports;
 mod present_images;
 mod presentation;
@@ -21,6 +22,7 @@ mod render_traps;
 mod update;
 mod window_background;
 use pixmap_exports::XPixmapExportDamage;
+pub use present_images::XPresentAside;
 pub(crate) use present_images::update_pixels;
 pub use presentation::{XPresentLayer, XPresentStacking};
 pub(crate) use presentation::{intersect_rects, translate_rect};
@@ -62,7 +64,7 @@ pub const X_AUTHORITY_SOFTWARE_BUFFER_MAX_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Debug, Default)]
 pub(crate) struct XSoftwareBufferStore {
     next_handle: u64,
-    buffers: BTreeMap<XResourceId, AuthorityCpuBufferSnapshot>,
+    pub(crate) buffers: BTreeMap<XResourceId, AuthorityCpuBufferSnapshot>,
     presentations: BTreeMap<XResourceId, AuthorityCpuBufferSnapshot>,
     export_damage: BTreeMap<XResourceId, XPixmapExportDamage>,
     /// Each window's background tile, as the pixmap was when it was set.

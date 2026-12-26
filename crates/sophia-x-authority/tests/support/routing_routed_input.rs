@@ -1199,7 +1199,7 @@ fn root_focus_uses_mapped_stacking_order_and_restacking() {
 
 #[test]
 fn pending_control_gets_the_next_runtime_lock() {
-    let runtime = Arc::new(Mutex::new(XAuthorityRuntime::default()));
+    let runtime = Arc::new(XRuntimeMutex::new(XAuthorityRuntime::default()));
     let held = runtime.lock().expect("initial runtime lock");
     let control_runtime_pending = Arc::new(AtomicUsize::new(0));
     let (order_sender, order_receiver) = std::sync::mpsc::channel();

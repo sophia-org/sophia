@@ -108,7 +108,7 @@ impl XServerFrontendRouteRegistry {
     /// what is wanted is coalesced here, before a ticket exists for it.
     fn resolve_pointer_cursor(
         &self,
-        runtime: &Mutex<XAuthorityRuntime>,
+        runtime: &XRuntimeMutex,
     ) -> Result<Option<sophia_protocol::AuthorityPointerCursor>, XServerFrontendRouteError> {
         let Some(wanted) = self.take_pointer_cursor_demand()? else {
             return Ok(None);
@@ -131,7 +131,7 @@ impl XServerFrontendRouteRegistry {
     fn notify_cursor_change(
         &self,
         (context, local): XPointerCursorWanted,
-        runtime: &Mutex<XAuthorityRuntime>,
+        runtime: &XRuntimeMutex,
     ) -> Result<(), XServerFrontendRouteError> {
         let Some(route) = self
             .surfaces
@@ -169,7 +169,7 @@ impl XServerFrontendRouteRegistry {
     fn sample_pointer_cursor(
         &self,
         (context, local): XPointerCursorWanted,
-        runtime: &Mutex<XAuthorityRuntime>,
+        runtime: &XRuntimeMutex,
     ) -> Result<(u64, sophia_protocol::AuthorityCursorAppearance), XServerFrontendRouteError> {
         let route = self
             .surfaces

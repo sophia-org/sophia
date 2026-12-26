@@ -163,7 +163,8 @@ fn execute_timed_present(
         runtime.skip_unrouted_prepared_present(preparation).map_err(X11SetupSocketError::new)?;
         return Ok(true);
     }
-    let images = match runtime.advance_present_copy(preparation, &routing.service_wake) {
+    let images = match runtime.advance_present_copy(preparation, &routing.service_wake,
+        &|| state.runtime.is_waited_for()) {
         crate::runtime::XPresentCopyStep::Execute(images) => images,
         crate::runtime::XPresentCopyStep::Wait => return Ok(false),
         crate::runtime::XPresentCopyStep::GiveUp => {
