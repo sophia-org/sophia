@@ -80,9 +80,48 @@ fn fill_until_blocked(
     (sent, false, kept)
 }
 
+fn assert_write_failed(seen: &WorkerSeen) {
+    assert!(
+        matches!(
+            seen.exit,
+            PrivateExitReading::Classified(PrivateWorkerOutcome {
+                trigger: PrivateWorkerTrigger::OwnerStep,
+                last: Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
+                    outcome: AuthorityInputDeliveryOutcome::WriteFailed,
+                    ..
+                })),
+            })
+        ),
+        "the write failed under the interrupt rather than timing out: {:?}",
+        seen.exit
+    );
+}
+
+/// A stop also closes admission, which makes the input watchdog shut every
+/// client's socket down: this shows that a stop frees the worker, not by which
+/// of the two.
 #[test]
 fn a_service_stop_collects_a_worker_blocked_in_a_wire_write() {
-    let (launched, socket_path) = quiet_launch("attach-blocked-write", 9405);
+    collects_a_blocked_worker(
+        XServerFrontendServiceCommand::StopAndDisconnect,
+        "attach-blocked-write",
+        9405,
+    );
+}
+
+/// A drain leaves admission open, so only the service's own shutdown of the
+/// client's socket can free the worker before its blocked-send bound.
+#[test]
+fn the_services_own_shutdown_frees_a_worker_blocked_in_a_wire_write() {
+    collects_a_blocked_worker(
+        XServerFrontendServiceCommand::DrainAndDisconnect,
+        "attach-blocked-drain",
+        9429,
+    );
+}
+
+fn collects_a_blocked_worker(command: XServerFrontendServiceCommand, tag: &str, namespace: u64) {
+    let (launched, socket_path) = quiet_launch(tag, namespace);
     let mut client = connect_private_client(&socket_path);
     handshake(&mut client);
     let custody = wait_attached(&launched.handles.registry);
@@ -94,11 +133,11 @@ fn a_service_stop_collects_a_worker_blocked_in_a_wire_write() {
     let held = home_held(&custody);
     // The connection thread stays alive: its own teardown flushes under the
     // same output mutex the blocked write holds, so it cannot end first. The
-    // service stop below is what has to reach the worker.
+    // service command below is what has to reach the worker.
     let stopped_at = std::time::Instant::now();
     launched
         .commands
-        .send(XServerFrontendServiceCommand::StopAndDisconnect)
+        .send(command)
         .expect("the service is listening for commands");
     let outcome = launch_outcome(launched.handle, &launched.finished, false, "blocked write");
     let took = stopped_at.elapsed();
@@ -117,6 +156,7 @@ fn a_service_stop_collects_a_worker_blocked_in_a_wire_write() {
     assert_eq!(outcome.ok, Some(true), "{:?}", outcome.error);
     let collected = one_collected(&outcome, "blocked write");
     assert_eq!(collected.place, custody.identity().index);
+    assert_write_failed(&seen);
     assert!(
         took < Duration::from_secs(4),
         "the interrupt freed the write at once, not after the blocked-send bound: {took:?}"
@@ -138,20 +178,6 @@ fn a_service_stop_collects_a_worker_blocked_in_a_wire_write() {
     // Kept as before: the cells are the fixture's to hold, never dropped
     // into a recovery answer the control did not make.
     std::mem::forget(cells);
-    assert!(
-        matches!(
-            seen.exit,
-            PrivateExitReading::Classified(PrivateWorkerOutcome {
-                trigger: PrivateWorkerTrigger::OwnerStep,
-                last: Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
-                    outcome: AuthorityInputDeliveryOutcome::WriteFailed,
-                    ..
-                })),
-            })
-        ),
-        "the write failed under the interrupt rather than timing out: {:?}",
-        seen.exit
-    );
     drop(client);
     let _ = std::fs::remove_file(&socket_path);
 }
@@ -790,20 +816,7 @@ fn the_owned_interrupt_frees_a_registered_worker_blocked_in_a_write_the_home_hol
     assert_eq!(workers.len(), 1);
     assert!(workers[0].joined && uncollected.is_empty());
     assert_eq!(seen.life, PrivateWorkerLife::HandedToJoiner);
-    assert!(
-        matches!(
-            seen.exit,
-            PrivateExitReading::Classified(PrivateWorkerOutcome {
-                trigger: PrivateWorkerTrigger::OwnerStep,
-                last: Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
-                    outcome: AuthorityInputDeliveryOutcome::WriteFailed,
-                    ..
-                })),
-            })
-        ),
-        "the write failed under the interrupt rather than timing out: {:?}",
-        seen.exit
-    );
+    assert_write_failed(&seen);
     drop(custody);
 }
 
