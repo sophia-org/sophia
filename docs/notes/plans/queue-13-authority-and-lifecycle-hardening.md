@@ -1592,3 +1592,28 @@ Both are from reading the code. Measure first: one `FreePixmap` of a 4K
 pixmap and one cancelled 4K Present, with another client's wait as the
 result. If it matters, one way to hand images to be dropped outside the
 lock should serve both.
+
+## t457
+
+The X authority test
+`cross_namespace_executor_installs_property_and_notifies_requestor`
+(`tests/x11_wire/clipboard_frontend.rs`) hung for 50 minutes on
+2026-12-26, on master, in one of the first two runs of the t455
+comparison with 24 busy loops beside it. How often it happens is not known.
+
+Both X clients were still connected with nothing unread on any socket.
+The test thread and its server thread each waited on a futex. That fits
+the two waits in the test that have no time limit,
+`request_receiver.recv()` and `coordinate_receiver.recv()`: both wait for
+the selection request to be reported. It is a reading, since no stacks
+could be taken. Evidence: `~/.local/state/t331/t455/hang-master-1`.
+
+One order the test leaves open: it sends `SetSelectionOwner` without
+waiting for a reply and then lets the other client ask for the selection.
+If the request is handled first, there is no owner and no report. The
+requestor should then have had an unread refusal, and it had none, so this
+does not explain everything seen.
+
+Reproduce it under load with stacks. Give both waits a time limit, so a
+hang names itself, but do not count that as the fix: first settle whether
+the test or the authority loses the request.
