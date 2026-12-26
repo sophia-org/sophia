@@ -797,3 +797,50 @@ not measured. Numbers and source are in `~/.local/state/t331/t434/`.
 Each attach by descriptor logs whether its file could have been sealed.
 That count decides later whether to keep a mapped path for sealed
 files, which would give back the speed at the price of a second path.
+
+## t435
+
+Found by reading on 2026-12-26 and reproduced in a guest the same day.
+A desktop profile that binds a key to a policy action the WM does not
+register, such as a mistyped name, never reaches a desktop. The run
+used the release built from `cfae24e34` and a copy of the guest profile
+with one added line, `bind "Super+F9" "policy:no-such-action"`.
+
+In about 60 seconds the session log holds 787 of these, and the WM was
+activated 786 times:
+
+```
+sophia_live_wm_configuration schema=1 status=rejected reason="shortcut names an unregistered policy action"
+sophia_live_wm schema=2 status=restart_requested reason=public_transport_failed error=invalid_configuration
+hagia: Sophia rejected Hagia's policy configuration
+```
+
+That is about 13 restarts a second until something outside ends the
+session. The log grew by 760 kB in that minute. Evidence is in
+`u1-bad-action` under the t018 guest state directory.
+
+Why it does not stop, by reading:
+
+- Session, not the WM, finds the unregistered action
+  (`wm/shortcut_resolution.rs`), after the WM has negotiated.
+- A WM that negotiates resets the restart budget
+  (`wm/public_policy/requests.rs`), so the limit of three is never
+  reached.
+- The first retry has no delay (`RestartPolicy::default`).
+- The startup watchdog is optional.
+
+Nothing catches the mistake earlier. `sophia config check` hands the
+policy fragment to the WM's checker and does not resolve actions
+itself, and `hagia config check` looks only at the characters of the
+name (Hagia h027).
+
+Nothing tells the user. The reason is in the log; no notice is drawn.
+The same is true of a reload that is declined: the old profile stays,
+which is right, and the reason goes to the log alone. Retained
+diagnostics drop its `detail`.
+
+To decide: a configuration the WM cannot fix by restarting should end
+the attempt, not repeat it. The restart budget should not be reset by
+a negotiation that is followed at once by a rejected configuration.
+And the user should be shown the reason, at the least on the greeter
+or a console.
