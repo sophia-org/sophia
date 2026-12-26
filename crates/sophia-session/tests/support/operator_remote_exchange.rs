@@ -29,3 +29,24 @@ fn remote_pair_second_review_outlives_the_handshake_but_never_the_lease() {
     drop(tx);
     assert!(decision(&rx, Purpose::Enroll, end).is_err());
 }
+
+#[test]
+fn launcher_hangup_is_visible_before_start_even_behind_unread_input() {
+    let (channel, mut launcher) = UnixStream::pair().unwrap();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let mut intent = pins();
+    intent.selection.agent = None;
+    let mut exchange =
+        Exchange::new(channel, Purpose::Admit, wake.notifier(), intent, None).unwrap();
+
+    // During local review the worker is waiting for Start. Only it may consume input.
+    assert!(exchange.launcher_live());
+    launcher.write_all(b"x").unwrap();
+    assert!(exchange.launcher_live());
+    launcher.shutdown(Shutdown::Write).unwrap();
+    assert!(!exchange.launcher_live());
+
+    let mut byte = [0];
+    exchange.channel.read_exact(&mut byte).unwrap();
+    assert_eq!(&byte, b"x");
+}
