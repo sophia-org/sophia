@@ -157,6 +157,7 @@ pub(super) fn queue(writer: storage::Writer, phase: usize, count: usize) -> io::
 #[derive(Default)]
 pub(super) struct Frames {
     pub stream: Option<stream::Consumer>,
+    app: Option<app::Proof>,
     reader: storage::Reader,
     images: Vec<storage::Frame>,
     accepted: usize,
@@ -180,9 +181,10 @@ fn probe(bytes: &[u8], sequence: i32) -> io::Result<()> {
 }
 
 impl Frames {
-    pub fn new(plan: Option<stream::Plan>) -> Self {
+    pub fn new(plan: Option<stream::Plan>, input: Option<&app::Input>) -> Self {
         Self {
             stream: plan.map(stream::Consumer::new),
+            app: input.map(app::Proof::new),
             ..Self::default()
         }
     }
@@ -207,9 +209,9 @@ impl Frames {
         let phase = self.images.len();
         let step = self
             .accepted
-            .checked_sub(phase * BATCH)
+            .checked_sub(phase * export.files().count(0))
             .ok_or(io::ErrorKind::InvalidData)?;
-        let count = stream::count(export.files().plan, phase);
+        let count = export.files().count(phase);
         require(
             phase < 2
                 && step < count
@@ -241,7 +243,7 @@ impl Frames {
         }
         if started.is_some() && step + 1 < count {
             probe(pixels.bytes(), scene(phase, step, count))?;
-        } else if step + 1 < count {
+        } else if self.app.is_none() && step + 1 < count {
             require(
                 pixels.bytes() == render(scene(phase, step, count))?.as_slice(),
                 "reused slot mismatch",
@@ -252,6 +254,9 @@ impl Frames {
             .check_side_channel(id, Instant::now())
             .map_err(error)?;
         require(current == admitted, "authority changed while reading")?;
+        if let Some(app) = &mut self.app {
+            app.record(pixels.bytes(), step + 1 == count)?;
+        }
         if let (Some(start), Some(metrics)) = (started, &mut self.stream) {
             if profile {
                 let end = cpu();
@@ -298,9 +303,14 @@ impl Frames {
 
     pub fn finish(self, raw: bool) -> io::Result<()> {
         require(
+            self.images.len() == 2 && self.discarded == 3,
+            "frame lifecycle",
+        )?;
+        if let Some(app) = self.app {
+            return app.finish(self.accepted, &self.images, raw);
+        }
+        require(
             self.accepted == BATCH + stream::count(self.stream.as_ref().map(|s| s.plan), 1)
-                && self.images.len() == 2
-                && self.discarded == 3
                 && self.images[0].bytes() != self.images[1].bytes(),
             "frame lifecycle",
         )?;
@@ -316,11 +326,7 @@ impl Frames {
             return metrics.finish();
         }
         if raw {
-            let mut out = io::stdout().lock();
-            for image in self.images {
-                out.write_all(image.bytes())?;
-            }
-            return out.flush();
+            return write_images(&self.images);
         }
         crate::report(format_args!(
             r#"{{"case":"{}","accepted":{},"discarded":3,"stale_denied":true,"bytes_per_frame":{FRAME_BYTES},"reset_denied":true,"revoked":true,"reaped":true,"sha256":["{:x}","{:x}"]}}"#,
@@ -330,4 +336,12 @@ impl Frames {
             Sha256::digest(self.images[1].bytes())
         ))
     }
+}
+
+pub(super) fn write_images(images: &[storage::Frame]) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for image in images {
+        out.write_all(image.bytes())?;
+    }
+    out.flush()
 }

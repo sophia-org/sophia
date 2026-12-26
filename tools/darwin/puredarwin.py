@@ -99,7 +99,7 @@ def native_probe():
     report_probe("macOS", output)
 
 
-def prepare(binary, session=False):
+def prepare(binary, session=False, app=False):
     image = fetch(f"{ASSETS}/{IMAGE}", "2004c5a2c70ed3487934f074a4a5595b45a491f86c86ab92e66df589a125adcc")
     kernel = fetch(f"{ASSETS}-kernel-fix/{KERNEL}", "f9e7772e26cec5a12c0e6a00e7d69cb60a06338735a516221b1e7866f7f0f434")
     run("zstd", "-qd", image, "-o", "guest.img")
@@ -120,6 +120,9 @@ def prepare(binary, session=False):
         debugfs = Path(subprocess.check_output(["brew", "--prefix", "e2fsprogs"], text=True).strip()) / "sbin/debugfs"
         shutil.copy(binary, "payload")
         files = [("payload", "session" if session else "portable_scene")]
+        if app:
+            shutil.copy(binary.with_name("sophia-darwin-app"), "companion")
+            files.append(("companion", "sophia-darwin-app"))
         if not session:
             source = fetch(GOP + "PDGOP.c", "cf33421d35371624694b2f2ccfd9273b79f214d44f7bd16ed80b5c0ac193bd87")
             fetch(GOP + "include/PDGOP.h", "37eef6a483eff5135dfc6dc5b018c0eefffd5fe25a66edba35fbef32f9b755b8")
@@ -195,6 +198,8 @@ def exercise(vm, reference, frames=None, stream_seconds=0):
             vm.stdin.write(script.encode("ascii"))
         elif frames is None:
             vm.stdin.write(b"uname -a; /session --check; echo EXIT=$?\r")
+        elif frames["case"] == "app":
+            vm.stdin.write(b"uname -a; /session --app; echo EXIT=$?\r")
         else:
             vm.stdin.write(b"uname -a; /session --frames; echo EXIT=$?\r")
         vm.stdin.flush()
@@ -263,7 +268,7 @@ def main(binary):
 
 
 def boot(binary, reference, frames=None, stream_seconds=0):
-    prepare(binary, session=reference is None)
+    prepare(binary, session=reference is None, app=frames is not None and frames["case"] == "app")
     firmware = Path(subprocess.check_output(["brew", "--prefix", "qemu"], text=True).strip()) / "share/qemu/edk2-aarch64-code.fd"
     args = ["qemu-system-aarch64", "-machine", "virt,highmem=off,gic-version=3",
             "-cpu", "host", "-accel", "hvf", "-smp", "2", "-m", "2048", "-bios", firmware,
@@ -285,9 +290,13 @@ if __name__ == "__main__":
     binary = None if sys.argv[1] == "--probe" else Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        if sys.argv[2:] in (["--frames"], ["--ring"]):
-            case, expected = ("ring", 16) if sys.argv[2:] == ["--ring"] else ("frames", 2)
-            frames = json.loads(subprocess.check_output([binary, "--frames"], timeout=10))
+        if sys.argv[2:] in (["--frames"], ["--ring"], ["--app"]):
+            case = sys.argv[2][2:]
+            expected = 2 if case == "frames" else 16
+            mode = "--app" if case == "app" else "--frames"
+            frames = json.loads(subprocess.check_output([binary, mode], timeout=10))
+            if case == "app" and len(bytes.fromhex(frames["sequence_sha256"])) != 32:
+                raise ValueError("missing app frame sequence digest")
             if (frames["case"] != case or frames["accepted"] != expected or frames["discarded"] != 3
                     or frames["bytes_per_frame"] != FRAME or len(set(frames["sha256"])) != 2
                     or not all(frames[key] for key in ("reset_denied", "revoked", "reaped", "stale_denied"))):

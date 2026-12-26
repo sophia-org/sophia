@@ -1,14 +1,12 @@
 //! Authenticated private status. Only the stream fixture enables a
 //! one-shot fixed-size producer report after its last acknowledgment.
-use super::stream;
+use super::{app, stream, wire::CONTENT};
 use crate::storage;
 use sophia_9p::{
     Access, AttachContext, Attachment, ConnectionId, Entry, Epoch, Errno, Export, NodeKind,
     ReadOutcome, WalkName, records::OpenFlags,
 };
 use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
-
-pub(super) const CONTENT: &[u8] = b"ready\n";
 
 #[derive(Default)]
 pub(super) struct Status {
@@ -19,6 +17,7 @@ pub(super) struct Status {
     pub report: Option<stream::Report>,
     pub frame_wait: bool,
     pub approved_frames: Option<usize>,
+    pub input: Option<app::Input>,
     acknowledged: usize,
     pub release: bool,
     pub resets: usize,
@@ -30,6 +29,16 @@ pub(super) enum Node {
     Root,
     Status,
     Report,
+    Key,
+}
+
+impl Status {
+    pub fn count(&self, phase: usize) -> usize {
+        self.input.as_ref().map_or_else(
+            || stream::count(self.plan, phase),
+            |input| input.count(phase),
+        )
+    }
 }
 
 pub(super) struct Root;
@@ -49,7 +58,7 @@ impl ProtectedFiles for Status {
     }
     fn allocate_auth_qid(&mut self) -> Result<u64, Errno> {
         self.next_qid = self.next_qid.checked_add(1).ok_or(Errno::EIO)?;
-        self.next_qid.checked_add(2).ok_or(Errno::EIO)
+        self.next_qid.checked_add(4).ok_or(Errno::EIO)
     }
     fn reset_authenticated_root(&mut self, _: ConnectionId) {
         self.resets += 1;
@@ -70,6 +79,7 @@ impl Export for Status {
     fn lookup(&mut self, node: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
         match (node, name) {
             (Node::Root, WalkName::Child(b"status")) => Ok(Node::Status),
+            (Node::Root, WalkName::Child(b"key")) if self.input.is_some() => Ok(Node::Key),
             (Node::Root, WalkName::Child(b"report")) if self.plan.is_some() && self.reads == 2 => {
                 Ok(Node::Report)
             }
@@ -84,6 +94,13 @@ impl Export for Status {
                 qid_version: 0,
                 permissions: 0o500,
                 size: 0,
+            },
+            Node::Key => Entry {
+                kind: NodeKind::File,
+                qid_path: 4,
+                qid_version: 0,
+                permissions: 0o400,
+                size: 2,
             },
             Node::Report => Entry {
                 kind: NodeKind::File,
@@ -110,6 +127,9 @@ impl Export for Status {
         {
             return Ok(());
         }
+        if *node == Node::Key && flags.0 == 0 && self.input.is_some() {
+            return Ok(());
+        }
         if *node != Node::Status || flags.0 != 0 {
             return Err(Errno::EACCES);
         }
@@ -122,6 +142,15 @@ impl Export for Status {
         offset: u64,
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
+        if *node == Node::Key {
+            if self.reads == 1 && self.resets == self.initial_resets {
+                return Err(Errno::EACCES);
+            }
+            let input = self.input.as_mut().ok_or(Errno::EACCES)?;
+            return input
+                .read(self.reads, self.acknowledged, offset, count)
+                .map(ReadOutcome::Ready);
+        }
         if *node != Node::Status {
             return Err(Errno::EACCES);
         }
@@ -137,9 +166,12 @@ impl Export for Status {
         let data = if let Some(approved) = self.approved_frames {
             let step = self
                 .acknowledged
-                .checked_sub(self.reads * storage::BATCH)
+                .checked_sub(self.reads * self.count(0))
                 .ok_or(Errno::EIO)?;
-            let batch = stream::count(self.plan, self.reads);
+            let batch = self.count(self.reads);
+            if self.input.as_ref().is_some_and(|i| !i.pending) {
+                return Err(Errno::EINVAL);
+            }
             if step >= batch {
                 return Err(Errno::EIO);
             }
@@ -154,6 +186,9 @@ impl Export for Status {
                 return Err(Errno::EIO);
             }
             self.acknowledged += 1;
+            if let Some(input) = &mut self.input {
+                input.pending = false;
+            }
             if step + 1 != batch {
                 return Ok(ReadOutcome::Ready(CONTENT.to_vec()));
             }

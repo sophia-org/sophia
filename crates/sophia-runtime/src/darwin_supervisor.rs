@@ -54,15 +54,25 @@ pub struct ProcessSupervisor {
 }
 
 impl ProcessSupervisor {
-    pub fn spawn_diagnostic(channel: LaunchChannel, path: &str, mode: &str) -> io::Result<Self> {
+    pub fn spawn_diagnostic(
+        channel: LaunchChannel,
+        path: &str,
+        mode: &str,
+        companion: Option<std::fs::File>,
+    ) -> io::Result<Self> {
         if channel.issuer.is_some() || channel.generation != channel.reservation.generation() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let frames = (mode == "frames" || mode.starts_with("stream-"))
+        let frames = (matches!(mode, "frames" | "app") || mode.starts_with("stream-"))
             .then(sophia_linux_peer::FrameInbox::new)
             .transpose()?;
-        let mut process =
-            DarwinProcess::spawn_with_inbox(path, mode, channel.child, frames.as_ref())?;
+        let mut process = match (mode, companion, frames.as_ref()) {
+            ("app", Some(file), Some(inbox)) => {
+                DarwinProcess::spawn_companion(path, channel.child, inbox, file)?
+            }
+            ("app", _, _) | (_, Some(_), _) => return Err(io::ErrorKind::InvalidInput.into()),
+            (_, None, inbox) => DarwinProcess::spawn_with_inbox(path, mode, channel.child, inbox)?,
+        };
         let (pin, exit) = process.watch()?;
         Ok(Self {
             process,

@@ -1,4 +1,4 @@
-//! Single-owner, direct re-exec of the trusted diagnostic. The parent must
+//! Single-owner, fixed-image launch of the trusted diagnostic. The parent must
 //! exclusively reap its children and must never ignore SIGCHLD.
 use super::DarwinChild;
 use std::{
@@ -79,6 +79,41 @@ impl DarwinProcess {
         frames: Option<&super::FrameInbox>,
     ) -> io::Result<Self> {
         let image = CString::new(std::env::current_exe()?.as_os_str().as_bytes())?;
+        Self::spawn(image, path, mode, channel, frames)
+    }
+
+    /// The companion is a separate executable staged by the trusted owner.
+    /// A mode string alone must never switch a self-launch to this path.
+    /// The private directory must remain under exclusive owner control
+    /// through posix_spawn, which takes a path, not the checked descriptor.
+    pub fn spawn_companion(
+        path: &str,
+        channel: UnixStream,
+        frames: &super::FrameInbox,
+        staged: std::fs::File,
+    ) -> io::Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let dir = format!("/tmp/sophia-session-{}", std::process::id());
+        if path != format!("{dir}/role") {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let image = format!("{dir}/app");
+        let name = std::fs::symlink_metadata(&image)?;
+        let file = staged.metadata()?;
+        if !name.is_file() || name.dev() != file.dev() || name.ino() != file.ino() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        drop(staged);
+        Self::spawn(CString::new(image)?, path, "app", channel, Some(frames))
+    }
+
+    fn spawn(
+        image: CString,
+        path: &str,
+        mode: &str,
+        channel: UnixStream,
+        frames: Option<&super::FrameInbox>,
+    ) -> io::Result<Self> {
         let path = CString::new(path)?;
         let mode = CString::new(mode)?;
         let argv = [

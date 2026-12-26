@@ -20,16 +20,17 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+mod app;
 mod child;
 mod controls;
 mod factotum;
 mod files;
 mod frames;
 mod stream;
+mod wire;
 
-const TIMEOUT: Duration = Duration::from_secs(5);
-const USER: &[u8] = b"diagnostic";
-const TREE: &[u8] = b"headless";
+use wire::{TIMEOUT, TREE, USER, error, require};
+
 const AUDIENCE: u64 = 1;
 const PRINCIPAL: u64 = 1;
 type Role = Server<AuthenticatedFiles<files::Status>>;
@@ -37,20 +38,11 @@ type Role = Server<AuthenticatedFiles<files::Status>>;
 fn limits() -> Limits {
     Limits::new(16384, 8192, 32, 64, 32768, 8).expect("fixed diagnostic limits")
 }
-fn error(e: impl std::fmt::Debug) -> io::Error {
-    io::Error::other(format!("{e:?}"))
-}
-fn require(ok: bool, reason: &'static str) -> io::Result<()> {
-    if ok {
-        Ok(())
-    } else {
-        Err(io::Error::other(reason))
-    }
-}
 
 struct Endpoint(String);
 impl Drop for Endpoint {
     fn drop(&mut self) {
+        let _ = std::fs::remove_file(format!("{}/app", self.0));
         let _ = std::fs::remove_file(format!("{}/role", self.0));
         let _ = std::fs::remove_dir(&self.0);
     }
@@ -138,9 +130,21 @@ fn grant(namespace: NamespaceId, registration: Registration) -> EndpointGrantPol
 }
 
 fn launch(mode: &str) -> io::Result<()> {
+    launch_with_input(mode, None)
+}
+
+fn launch_with_input(mode: &str, keys: Option<&str>) -> io::Result<()> {
     let start = Instant::now();
-    let raw = mode == "frames-bgra";
-    let mode = if raw { "frames" } else { mode };
+    let (mode, raw) = match mode {
+        "frames-bgra" => ("frames", true),
+        "app-bgra" => ("app", true),
+        mode => (mode, false),
+    };
+    let input = if mode == "app" {
+        Some(app::Input::new(keys.unwrap_or(app::DEFAULT))?)
+    } else {
+        None
+    };
     let plan = stream::Plan::parse(mode)?;
     let role = Server::new(
         AuthenticatedFiles::pending(files::Status::default()),
@@ -158,12 +162,14 @@ fn launch(mode: &str) -> io::Result<()> {
         role,
         launches,
         end: start + TIMEOUT,
-        frames: (mode == "frames" || plan.is_some()).then(|| frames::Frames::new(plan)),
+        frames: (mode == "frames" || plan.is_some() || input.is_some())
+            .then(|| frames::Frames::new(plan, input.as_ref())),
     };
     if session.frames.is_some() {
         let status = session.role.export_mut().files_mut();
         status.approved_frames = Some(0);
         status.plan = plan;
+        status.input = input;
     }
     loop {
         session.turn()?;
@@ -199,10 +205,11 @@ fn launch(mode: &str) -> io::Result<()> {
         .take_channel(registration, Instant::now())
         .map_err(error)?;
     let endpoint = Endpoint::new()?;
+    let companion = (mode == "app").then(|| app::stage(&endpoint)).transpose()?;
     let path = format!("{}/role", endpoint.0);
     let listener = UnixListener::bind(&path)?;
     listener.set_nonblocking(true)?;
-    let mut child = ProcessSupervisor::spawn_diagnostic(channel, &path, mode)?;
+    let mut child = ProcessSupervisor::spawn_diagnostic(channel, &path, mode, companion)?;
     session.activate(registration, &mut child)?;
     let active = Instant::now();
     let worker = session
@@ -439,6 +446,12 @@ pub(super) fn run() -> io::Result<()> {
         [child, path, mode] if child == "--child" => child::run(path, mode),
         [] => launch("revoke"),
         [arg] if arg == "--frames" => launch("frames"),
+        [arg, option, n] if arg == "--app" && option == "--iterations" => {
+            controls::repeat("app", n.parse().map_err(error)?)
+        }
+        [arg, keys @ ..] if matches!(arg.as_str(), "--app" | "--app-bgra") && keys.len() <= 1 => {
+            launch_with_input(&arg[2..], keys.first().map(String::as_str))
+        }
         [arg, seconds, options @ ..] if arg == "--stream" && options.len() <= 3 => {
             let mut mode = format!("stream-{}", seconds.parse::<usize>().map_err(error)?);
             for option in options {

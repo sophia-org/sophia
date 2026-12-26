@@ -8,9 +8,22 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+# The runner builds and hashes the release client before compiling its owner.
+paired-app = []
+
+[[test]]
+name = "app"
+required-features = ["paired-app"]
+
 [[bin]]
 name = "sophia-darwin-ring"
 path = "../../../crates/sophia-session/src/darwin_ring_session.rs"
+test = false
+
+[[bin]]
+name = "sophia-darwin-app"
+path = "app/main.rs"
 test = false
 
 [dependencies]

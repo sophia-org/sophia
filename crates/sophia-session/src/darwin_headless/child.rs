@@ -2,18 +2,8 @@
 use super::*;
 use crate::storage;
 use sophia_9p_client::pipeline::{PipelineError, Reply};
-use sophia_launch_client::{Authenticated, Client};
+use sophia_launch_client::Client;
 use sophia_runtime::inherited_launch_channel;
-
-fn authenticate(mut client: Client) -> io::Result<Authenticated> {
-    while !client.ready() {
-        client.poll().map_err(error)?;
-        if !client.ready() {
-            client.wait_for_io(TIMEOUT).map_err(error)?;
-        }
-    }
-    client.into_authenticated().map_err(error)
-}
 
 pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
     require(
@@ -55,19 +45,8 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
     }
     let mut client = Client::over(role, relay, USER, TREE).map_err(error)?;
     for index in 0..2 {
-        let mut auth = authenticate(client)?;
-        let pipe = &mut auth.role;
-        let end = Instant::now() + TIMEOUT;
-        let (tag, fid) = pipe.walk(auth.root, &[b"status"]).map_err(error)?;
-        require(
-            matches!(pipe.wait(tag, end), Ok(Reply::Walk(ref qids)) if qids.len() == 1),
-            "walk",
-        )?;
-        let tag = pipe.lopen(fid, 0).map_err(error)?;
-        require(
-            matches!(pipe.wait(tag, end), Ok(Reply::Lopen { .. })),
-            "open",
-        )?;
+        let mut auth = wire::authenticate(client)?;
+        let fid = wire::open(&mut auth, b"status", 0)?;
         let mut writer = (mode == "frames" || plan.is_some())
             .then(|| storage::Writer::new(index))
             .transpose()?;
@@ -93,21 +72,10 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
                 0
             };
             let published = render.map(|_| Instant::now());
-            let end = Instant::now() + TIMEOUT;
-            if index == 1 && step == 0 && writer.is_some() && offset != storage::offset(0, 0) {
-                // Repeat a genuine first-attachment offer. It must fail on
-                // the wire without consuming the newly registered ring.
-                let old = pipe.read(fid, storage::offset(0, 0), 64).map_err(error)?;
-                require(
-                    matches!(pipe.wait(old, end), Ok(Reply::Error(errno)) if sophia_9p::Errno(errno.0) == sophia_9p::Errno::EINVAL),
-                    "status accepted previous ring epoch",
-                )?;
-            }
-            let tag = pipe.read(fid, offset, 64).map_err(error)?;
-            require(
-                matches!(pipe.wait(tag, end), Ok(Reply::Read(ref data)) if data == files::CONTENT),
-                "status",
-            )?;
+            let stale =
+                (index == 1 && step == 0 && writer.is_some() && offset != storage::offset(0, 0))
+                    .then(|| storage::offset(0, 0));
+            wire::acknowledge(&mut auth.role, fid, offset, stale)?;
             if let Some(writer) = &mut writer {
                 writer.release(step)?;
             }
@@ -118,16 +86,8 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
         let end = Instant::now() + TIMEOUT;
         if let (Some(timer), Some(plan)) = (timer, plan) {
             let report = timer.finish(plan)?;
-            let (tag, results) = pipe.walk(auth.root, &[b"report"]).map_err(error)?;
-            require(
-                matches!(pipe.wait(tag, end), Ok(Reply::Walk(ref qids)) if qids.len() == 1),
-                "report walk",
-            )?;
-            let tag = pipe.lopen(results, 1).map_err(error)?;
-            require(
-                matches!(pipe.wait(tag, end), Ok(Reply::Lopen { .. })),
-                "report open",
-            )?;
+            let results = wire::open(&mut auth, b"report", 1)?;
+            let pipe = &mut auth.role;
             let tag = pipe.write(results, 0, &report).map_err(error)?;
             require(
                 matches!(pipe.wait(tag, end), Ok(Reply::Write(n)) if n as usize == report.len()),
@@ -138,19 +98,9 @@ pub(super) fn run(path: &str, mode: &str) -> io::Result<()> {
         if let Some(writer) = writer {
             frames::queue(writer, index, count)?;
         }
+        let pipe = &mut auth.role;
         if index == 1 {
-            let tag = pipe.read(fid, 0, 64).map_err(error)?;
-            let reply = pipe.wait(tag, end).map_err(error)?;
-            if mode == "exit" {
-                return require(
-                    matches!(reply, Reply::Read(data) if data.is_empty()),
-                    "exit handshake",
-                );
-            }
-            return require(
-                matches!(reply, Reply::Error(errno) if matches!(sophia_9p::Errno(errno.0), sophia_9p::Errno::ESTALE | sophia_9p::Errno::EACCES)),
-                "read after withdrawal",
-            );
+            return wire::withdrawn(pipe, fid, mode == "exit");
         }
         let tag = pipe.clunk(fid).map_err(error)?;
         require(matches!(pipe.wait(tag, end), Ok(Reply::Clunk)), "clunk")?;

@@ -2,13 +2,23 @@
 set -euo pipefail
 mode=${1:-check}
 case "$mode" in
-  session|session-guest|session-frames|session-frames-guest|session-replay|session-ring|session-ring-guest|session-ring-check|session-stream|session-stream-check|session-stream-guest)
-    if [[ $mode == session-ring* || $mode == session-stream* ]]; then
+  session|session-guest|session-frames|session-frames-guest|session-replay|session-ring|session-ring-guest|session-ring-check|session-stream|session-stream-check|session-stream-guest|session-app|session-app-guest|session-app-check|session-calc)
+    if [[ $mode == session-ring* || $mode == session-stream* || $mode == session-app* || $mode == session-calc ]]; then
         if [[ ! -f vendor/rust-desktop-sdk/source/crates/sophia-shared-memory/Cargo.toml ]]; then
             echo 'session-ring needs a disposable SDK import with Mach ring registration' >&2
             exit 1
         fi
-        cargo build --offline --locked --release --manifest-path tools/darwin/session-ring/Cargo.toml
+        manifest=tools/darwin/session-ring/Cargo.toml
+        build=(cargo build --offline --locked --release --manifest-path "$manifest")
+        unset SOPHIA_DARWIN_APP_SHA256
+        if [[ $mode == session-app* || $mode == session-calc ]]; then
+            build+=(--features paired-app)
+            "${build[@]}" --bin sophia-darwin-app
+            digest=$(shasum -a 256 "$CARGO_TARGET_DIR/release/sophia-darwin-app")
+            echo "$digest" >&2
+            export SOPHIA_DARWIN_APP_SHA256="${digest%% *}"
+        fi
+        "${build[@]}" --bin sophia-darwin-ring
         binary="$CARGO_TARGET_DIR/release/sophia-darwin-ring"
     else
         cargo build --offline --locked --release -p sophia-session --no-default-features \
@@ -16,6 +26,21 @@ case "$mode" in
         binary="$CARGO_TARGET_DIR/release/sophia-darwin-session"
     fi
     shasum -a 256 "$binary" >&2
+    if [[ $mode == session-app ]]; then
+        exec "$binary" --app "${@:2}"
+    fi
+    if [[ $mode == session-calc ]]; then
+        "${build[@]}" --example readback
+        "$binary" --app-bgra "${@:2}" | "$CARGO_TARGET_DIR/release/examples/readback"
+        exit 0
+    fi
+    if [[ $mode == session-app-check && $# == 1 ]]; then
+        exec cargo test --offline --locked --release --manifest-path "$manifest" --features paired-app --test app
+    fi
+    if [[ $mode == session-app-guest && $# == 1 ]]; then
+        exec python3 -B tools/darwin/puredarwin.py "$binary" --app
+    fi
+    if [[ $mode == session-app-* ]]; then exit 2; fi
     if [[ $mode == session-stream ]]; then
         if [[ $# == 1 ]]; then
             exec "$binary" --stream 60
@@ -73,7 +98,7 @@ case "$mode" in
     fi
     ;;
   window|guest|bench) ;;
-  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-stream [SECONDS [--direct|--staged|--reference] [--profile] [--slow]] | session-stream-check | session-stream-guest [SECONDS] | session-replay | session-ring [--iterations N] | session-ring-check | session-ring-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
+  *) echo 'usage: tools/darwin/run check | check-headless | probe | session [--check | --iterations N | --frames] | session-guest | session-frames | session-frames-guest | session-calc [KEYS] | session-app [KEYS] | session-app-check | session-app-guest | session-stream [SECONDS [--direct|--staged|--reference] [--profile] [--slow]] | session-stream-check | session-stream-guest [SECONDS] | session-replay | session-ring [--iterations N] | session-ring-check | session-ring-guest | window | guest | bench [seconds [p95_limit_us]]' >&2; exit 2 ;;
 esac
 cargo build --locked --release -p sophia-renderer-live --example portable_scene
 scene="$CARGO_TARGET_DIR/release/examples/portable_scene"
