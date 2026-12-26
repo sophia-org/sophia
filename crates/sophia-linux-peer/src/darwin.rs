@@ -5,7 +5,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 
 mod frames;
 mod launch;
-pub use frames::{FRAME_BYTES, FrameInbox, FrameOffer, publish_snapshot};
+pub use frames::{FRAME_BYTES, FrameInbox, FrameOffer, publish_ring_entry, publish_snapshot};
 mod spawn;
 pub use spawn::DarwinProcess;
 mod wait;

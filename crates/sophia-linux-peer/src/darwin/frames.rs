@@ -1,5 +1,6 @@
-//! Fixed-size private snapshot fixture for one trusted, directly spawned peer.
-//! No global service, descriptor passing, per-client format or writable alias.
+//! Private frame fixture for one trusted, directly spawned peer.
+//! No global service, file descriptor passing or per-client format. The
+//! reusable producer keeps a writable alias. Only private bytes may escape.
 use super::DarwinChild;
 use libc::mach_port_t as Port;
 use std::io;
@@ -213,14 +214,28 @@ fn extent() -> io::Result<usize> {
 
 /// Use only in the fixed child with its private bootstrap send right.
 pub fn publish_snapshot(sequence: i32, pixels: &[u8]) -> io::Result<()> {
+    let inbox = bootstrap()?;
+    send_to(inbox.0, sequence, pixels)
+}
+
+fn bootstrap() -> io::Result<SendRight> {
     let mut port = 0;
     // SAFETY: task_get_special_port returns an owned send right.
     check(
         unsafe { task_get_special_port(mach_task_self_, BOOTSTRAP, &mut port) },
         "bootstrap",
     )?;
-    let inbox = SendRight(port);
-    send_to(inbox.0, sequence, pixels)
+    Ok(SendRight(port))
+}
+
+/// Copy the registered reader right to the fixed diagnostic parent.
+///
+/// # Safety
+/// Hold a live read-only SDK ring entry for the call. Never forward an
+/// arbitrary right, an integer supplied by a client or a writable mapping.
+pub unsafe fn publish_ring_entry(sequence: i32, entry: Port) -> io::Result<()> {
+    let inbox = bootstrap()?;
+    send_entry(inbox.0, sequence, entry)
 }
 
 fn send_to(inbox: Port, sequence: i32, pixels: &[u8]) -> io::Result<()> {
@@ -268,13 +283,17 @@ fn send_to(inbox: Port, sequence: i32, pixels: &[u8]) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     drop(image);
+    send_entry(inbox, sequence, entry.0)
+}
+
+fn send_entry(inbox: Port, sequence: i32, name: Port) -> io::Result<()> {
     let mut message = Message {
         bits: COMPLEX | u32::from(COPY_SEND),
         size: size_of::<Message>() as u32,
         remote: inbox,
         id: sequence,
         count: 1,
-        name: entry.0,
+        name,
         disposition: COPY_SEND,
         ..Message::default()
     };
@@ -291,7 +310,7 @@ fn send_to(inbox: Port, sequence: i32, pixels: &[u8]) -> io::Result<()> {
                 0,
             )
         },
-        "send snapshot",
+        "send frame entry",
     )
 }
 
@@ -305,6 +324,12 @@ impl Drop for FrameOffer {
 }
 
 impl FrameOffer {
+    /// Borrow the received name for a synchronous import. The packet
+    /// releases it on drop, including on authorization or mapping failure.
+    pub fn as_raw_port(&self) -> Port {
+        self.0.message.name
+    }
+
     /// Use a private copy. No Rust reference is formed over foreign storage.
     pub fn copy_into(self, pixels: &mut [u8]) -> io::Result<()> {
         if pixels.len() != FRAME_BYTES {
