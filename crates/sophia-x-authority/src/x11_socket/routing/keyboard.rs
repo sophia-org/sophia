@@ -3,7 +3,7 @@
 struct XResolvedKeyboardInput {
     client: AuthorityClientId,
     target_window: Option<XResourceId>,
-    /// The core grab the key is delivered under.
+    /// The grab the key is delivered under.
     grab_target: Option<crate::XPointerGrabTarget>,
     event: XAuthorityInputEvent,
 }
@@ -46,7 +46,7 @@ fn resolve_x_keyboard_input(
         } else {
             grab.window
         });
-        grab_target = core_key_grab_target(grab, grab.owner_events);
+        grab_target = Some(key_grab_target(grab, pressed));
     }
 
     let mapped = if repeated {
@@ -96,9 +96,14 @@ fn resolve_x_keyboard_input(
         } else {
             grab.window
         });
-        // The press that takes a passive grab goes to its window even with
-        // owner_events set.
-        grab_target = core_key_grab_target(grab, false);
+        // The press that takes a passive grab goes to its window, whatever
+        // owner_events and an XI2 grab's mask say.
+        let target = key_grab_target(grab, true);
+        grab_target = Some(crate::XPointerGrabTarget {
+            owner_events: false,
+            xi_key: target.xi_key.map(|_| true),
+            ..target
+        });
     }
     if !pressed && !repeated {
         input_authority
@@ -123,16 +128,13 @@ fn resolve_x_keyboard_input(
     ))
 }
 
-/// How a core grab of the keyboard delivers a key. An XI2 grab has a mask of
-/// its own and is left to the selections.
+/// How a grab of the keyboard delivers a key: a core one always, an XI2 one
+/// by its mask.
 #[cfg(unix)]
-fn core_key_grab_target(
-    grab: crate::XActiveInputGrab,
-    owner_events: bool,
-) -> Option<crate::XPointerGrabTarget> {
-    (grab.xi_event_mask_words == 0).then_some(crate::XPointerGrabTarget {
-        window: grab.window,
-        owner_events,
-        event_mask: grab.event_mask,
-    })
+fn key_grab_target(grab: crate::XActiveInputGrab, pressed: bool) -> crate::XPointerGrabTarget {
+    crate::XPointerGrabTarget {
+        xi_key: (grab.xi_event_mask_words > 0)
+            .then(|| grab.selects_xi_event(xi_key_event_type(pressed))),
+        ..grab.target()
+    }
 }

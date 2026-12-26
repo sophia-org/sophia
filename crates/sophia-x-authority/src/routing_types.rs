@@ -58,6 +58,9 @@ pub struct XPointerGrabTarget {
     pub window: XResourceId,
     pub owner_events: bool,
     pub event_mask: u16,
+    /// For a key under an XI2 grab, whether the grab delivers it by its own
+    /// mask. `None` for a core grab, and for the pointer.
+    pub xi_key: Option<bool>,
 }
 
 /// A crossing a grab owes: `window` is where the pointer goes (NotifyGrab,

@@ -1,5 +1,5 @@
 /// Where one key goes for this writer's client: the selections as they are
-/// now, the focus, and a core grab the key is delivered under.
+/// now, the focus, and a grab the key is delivered under.
 #[cfg(unix)]
 struct X11KeyTargetRequest<'a> {
     receiver: &'a X11InputEventReceiver,
@@ -81,14 +81,15 @@ fn x11_key_target(
         let focus_names_a_window =
             focused != XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
         // The grabbing client hears the key on the grab window, whatever it
-        // selected there.
+        // selected there: under an XI2 grab through XI2, if the grab's mask
+        // has it.
         let grabbed = |grab: crate::XPointerGrabTarget| X11KeyTarget {
             focused_window: grab.window,
             routed_keyboard_window: Some(grab.window),
-            keyboard_selected: true,
+            keyboard_selected: grab.xi_key.is_none(),
             keyboard_discarded: None,
             focus_names_a_window,
-            xi_window: None,
+            xi_window: grab.xi_key.unwrap_or(false).then_some(grab.window),
         };
         if let Some(grab) = grab.filter(|grab| !grab.owner_events) {
             return Ok(Some(grabbed(grab)));

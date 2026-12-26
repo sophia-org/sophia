@@ -16,8 +16,9 @@
  *                              and CHILD are selections: p and r for core
  *                              presses and releases, P and R for XI2 ones, -
  *                              for none. GRAB takes key 38 (K) or the whole
- *                              keyboard (B) on the child, with o for owner
- *                              events
+ *                              keyboard (B) on the child, or the same through
+ *                              XI2 (G, D) with P and R for the grab's mask;
+ *                              with o for owner events
  *   x11_keymap watch [xi]      opens a window and prints one line for each key
  *                              press and each XKB StateNotify, until killed;
  *                              with xi, XI2 key presses instead of core ones
@@ -264,6 +265,26 @@ static void select_keys(Display *d, Window w, const char *selection) {
     XISelectEvents(d, w, &events, 1);
 }
 
+/* The grab named by GRAB, on the focused window. */
+static void grab_keys(Display *d, Window w, const char *grab) {
+    int owner_events = strchr(grab, 'o') != NULL;
+    unsigned char mask[XIMaskLen(XI_LASTEVENT)] = {0};
+    XIEventMask events = {3, sizeof(mask), mask};
+    XIGrabModifiers any = {XIAnyModifier, 0};
+    if (strchr(grab, 'P'))
+        XISetMask(mask, XI_KeyPress);
+    if (strchr(grab, 'R'))
+        XISetMask(mask, XI_KeyRelease);
+    if (*grab == 'K')
+        XGrabKey(d, 38, 0, w, owner_events, GrabModeAsync, GrabModeAsync);
+    if (*grab == 'B')
+        XGrabKeyboard(d, w, owner_events, GrabModeAsync, GrabModeAsync, CurrentTime);
+    if (*grab == 'G')
+        XIGrabKeycode(d, 3, 38, w, GrabModeAsync, GrabModeAsync, owner_events, &events, 1, &any);
+    if (*grab == 'D')
+        XIGrabDevice(d, 3, w, CurrentTime, None, GrabModeAsync, GrabModeAsync, owner_events, &events);
+}
+
 static void keys(Display *d, const char *on_parent, const char *on_child, const char *grab) {
     int opcode, event, error, major = 2, minor = 2;
     XQueryExtension(d, "XInputExtension", &opcode, &event, &error);
@@ -274,7 +295,7 @@ static void keys(Display *d, const char *on_parent, const char *on_child, const 
     select_keys(d, child, on_child);
     XMapWindow(d, child);
     XMapWindow(d, parent);
-    int owner_events = strchr(grab, 'o') != NULL, focused = 0;
+    int focused = 0;
     for (;;) {
         XEvent e;
         XNextEvent(d, &e);
@@ -285,10 +306,7 @@ static void keys(Display *d, const char *on_parent, const char *on_child, const 
         if (e.type == Expose && !focused) {
             focused = 1;
             XSetInputFocus(d, child, RevertToParent, CurrentTime);
-            if (*grab == 'K')
-                XGrabKey(d, 38, 0, child, owner_events, GrabModeAsync, GrabModeAsync);
-            if (*grab == 'B')
-                XGrabKeyboard(d, child, owner_events, GrabModeAsync, GrabModeAsync, CurrentTime);
+            grab_keys(d, child, grab);
             XSync(d, False);
             puts("ready");
         } else if (e.type == KeyPress || e.type == KeyRelease) {

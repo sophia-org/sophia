@@ -352,11 +352,7 @@ impl XServerFrontendRouteRegistry {
                     // grab window, relative to it, when owner events are
                     // off or nothing of the client's selected the event.
                     if fan_out_confined {
-                        grab_target = Some(crate::XPointerGrabTarget {
-                            window: grab.window,
-                            owner_events: grab.owner_events,
-                            event_mask: grab.event_mask,
-                        });
+                        grab_target = Some(grab.target());
                     }
                 }
                 // A grab's activation or end replayed the pointer with the
@@ -416,11 +412,7 @@ impl XServerFrontendRouteRegistry {
                     // grab window, relative to it, when owner events are
                     // off or nothing of the client's selected the event.
                     if fan_out_confined {
-                        grab_target = Some(crate::XPointerGrabTarget {
-                            window: grab.window,
-                            owner_events: grab.owner_events,
-                            event_mask: grab.event_mask,
-                        });
+                        grab_target = Some(grab.target());
                     }
                 }
                 // Under the client's button mapping (t166): the physical
@@ -641,11 +633,7 @@ impl XServerFrontendRouteRegistry {
                     // grab window, relative to it, when owner events are
                     // off or nothing of the client's selected the event.
                     if fan_out_confined {
-                        grab_target = Some(crate::XPointerGrabTarget {
-                            window: grab.window,
-                            owner_events: grab.owner_events,
-                            event_mask: grab.event_mask,
-                        });
+                        grab_target = Some(grab.target());
                     }
                 }
                 let Some(axis) = pointer.map_axis(horizontal_v120, vertical_v120) else {

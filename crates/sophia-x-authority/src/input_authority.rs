@@ -56,6 +56,16 @@ pub struct XActiveInputGrab {
 }
 
 impl XActiveInputGrab {
+    /// The grab as an event delivered under it carries it.
+    pub(crate) fn target(self) -> crate::XPointerGrabTarget {
+        crate::XPointerGrabTarget {
+            window: self.window,
+            owner_events: self.owner_events,
+            event_mask: self.event_mask,
+            xi_key: None,
+        }
+    }
+
     pub fn selects_xi_event(self, event_type: u16) -> bool {
         let word = usize::from(event_type / 32);
         word < usize::from(self.xi_event_mask_words)
