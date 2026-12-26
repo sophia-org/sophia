@@ -620,3 +620,46 @@ slow host, a test that reads before the reply is due, or a product path
 that sometimes sends nothing. Reproduce it under load first, then decide
 which. Logs: `~/.local/state/t331/mini-t378-20261225/gate16.log` (failed)
 and `gate16b.log` (passed).
+
+## t425
+
+On 2026-12-26 the t420 baseline run saw the X authority test host exit
+in Xlib3 `XCloseDisplay` purpose 14 with "X11 dispatch ended with
+unpublished authority effects". The next 51 purposes could not open the
+display. Xvfb finishes that section. The host was built from
+`fad5bd5e3`, which contains master `3245d241e`. It was seen once, while
+a release build ran on the same machine.
+
+The sequence uses core requests only:
+
+1. A client sets `SetCloseDownMode(RetainPermanent)`, creates a window,
+   a pixmap and a font, and disconnects. Its resources stay.
+2. A second client draws on the kept pixmap. That is accepted.
+3. The second client draws on the kept window. The connection breaks
+   and the server ends.
+
+This is a security fault if it holds in a live session: one local
+client ends X for every other client.
+
+### Read, not yet proved by a run
+
+- The error is likely "accepted X11 surface has no frontend owner
+  route" in `x11_socket/connection/dispatch.rs`. A disconnect removes
+  the client's surface routes, although `RetainPermanent` keeps its
+  windows. A later draw changes the surface and finds no route.
+- `frontend/service.rs` forgives only errors marked as a client
+  failure, a client disconnect or a shutdown. This one carries no mark,
+  so the service ends.
+- A second way in: the same unmarked error is raised when a request
+  that needs a file descriptor arrives without one or with too many,
+  for example MIT-SHM `AttachFd`. If so, one client with one request
+  can end the server.
+
+### Order of work
+
+1. Run the two tests on branch `x11-retained-window-draw`: two clients
+   with a retained window, and one client with a missing descriptor.
+   Record the exact failing line and whether each fails every time.
+2. Show whether a live session behaves as the test host does.
+3. Fix the cause. No request a client can send may end the service;
+   the client gets an X error or loses its own connection.
