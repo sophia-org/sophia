@@ -1103,6 +1103,31 @@ timeouts and revocation. Revoke or lock during a held key and a drag. Clear
 the holds, refuse pending input and show that unlock, target replacement
 and reconnect cannot replay it or restore a grant.
 
+## t257
+
+State on 2026-12-26. The status file is built for three roles and is on
+master: shell (`dbb482bb3`), output (`2541c65e4`) and broker
+(`91793c19c`). The [contract](../../sophia-9p-control-bus.md#dialect-transport-and-api-identity)
+holds the grammar they share. SDK readers for shell and output exist in
+both SDKs, and a C reader for the broker; they are in the SDK candidates
+for the next pin move and on neither SDK's master. A Rust broker reader
+was written and never built.
+
+Left: the portal role, the lock role and the Rust broker reader. A
+read-only review of the portal requester export found that the proposed
+line shows a connection nothing it could not already read; it did not
+examine the five other portal exports
+(`~/sophia-t257-portal-status-review-2026-12-24.md`, outside the
+repository). The portal work was held for a review that was never given.
+Nothing was stopped on security grounds.
+
+niltempus decided on 2026-12-26: the application role of
+[t379](../investigations/ks8kqzcr-how-puredarwin-applications-would-reach-sophia.md#t379)
+gets its status file as part of t379, in the same grammar. Portal and
+lock stay held until t379 version 1 exists. Each role's file may show a
+connection only its own state; the WM must learn no shell or application
+metadata through one.
+
 ## t388
 
 ### Agent control in the ordinary personal session
