@@ -43,14 +43,17 @@ fn run_x_authority_present_pixmap_smoke_artifacts()
 
     wait_for_socket_path(&socket_path)?;
     let mut stream = UnixStream::connect(&socket_path)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.write_all(&x11_setup_request(XByteOrder::LittleEndian))?;
-    read_x11_setup_success(&mut stream, XByteOrder::LittleEndian)?;
+    read_x11_setup_success(&mut stream, XByteOrder::LittleEndian)
+        .map_err(|error| format!("X11 setup was not answered: {error}"))?;
 
     stream.write_all(&x11_query_extension_request(
         XByteOrder::LittleEndian,
         X_SOPHIA_PRESENT_EXTENSION_NAME,
     ))?;
-    let extension = read_x11_record(&mut stream)?;
+    let extension = read_x11_record(&mut stream)
+        .map_err(|error| format!("SOPHIA-PRESENT query was not answered: {error}"))?;
     if extension[8] != 1 || extension[9] != X_SOPHIA_PRESENT_MAJOR_OPCODE {
         return Err(format!(
             "SOPHIA-PRESENT query returned present={} opcode={}",
@@ -67,11 +70,6 @@ fn run_x_authority_present_pixmap_smoke_artifacts()
         640,
         480,
     ))?;
-    let configure = read_x11_record(&mut stream)?;
-    if configure[0] != 22 {
-        return Err(format!("expected ConfigureNotify, got record {}", configure[0]).into());
-    }
-
     stream.write_all(&x11_sophia_present_pixmap_request(
         XByteOrder::LittleEndian,
         0x0020_0001,

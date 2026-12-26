@@ -355,6 +355,7 @@ fn routed_service_revokes_one_live_admission_without_disrupting_its_classic_peer
     let policy = Arc::new(TestXAdmissionPolicy::new(namespace, false));
     let config = XServerFrontendConfig::new_with_namespace_context(&socket_path, namespace)
         .unwrap()
+        .with_private_present_request()
         .with_admission_policy(policy.clone())
         .with_max_concurrent_clients(NonZeroUsize::new(2).unwrap());
     let (transaction_sender, transaction_receiver) =

@@ -105,7 +105,8 @@ pub fn run_x11_core_socket_server_once_config_traced_with_idle_timeout(
         config.font_path(),
     )?
     .with_optional_render_device_provider(config.render_device_provider())
-        .with_optional_pixmap_allocator(config.pixmap_allocator());
+        .with_optional_pixmap_allocator(config.pixmap_allocator())
+        .with_private_present_request(config.private_present_request());
     state.install_configured_device_bundle(&mut config)?;
     state.latch_pixmap_texture_support()?;
     serve_x11_core_socket_listener_once_with_setup_authorization(
@@ -521,7 +522,7 @@ fn run_x11_core_socket_server_once_with_trace_observer(
     observer: impl FnMut(X11DispatchObservation) -> Result<(), X11SetupSocketError>,
 ) -> Result<(), X11SetupSocketError> {
     let listener = bind_x11_core_socket_server(path)?;
-    let state = X11CoreSocketServerState::new();
+    let state = X11CoreSocketServerState::new().with_private_present_request(true);
     let authorization = XServerFrontendSetupAuthorization::default();
     serve_x11_core_socket_listener_once_with_setup_authorization(
         &listener,

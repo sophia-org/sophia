@@ -70,6 +70,7 @@ include!("x11_wire/drawing_frontend.rs");
 include!("x11_wire/admission_frontend.rs");
 include!("x11_wire/listener_groups.rs");
 include!("x11_wire/extension_enumeration_socket.rs");
+include!("x11_wire/private_present_admission.rs");
 include!("x11_wire/no_operation_socket.rs");
 include!("x11_wire/lookup_color.rs");
 include!("x11_wire/extension_minor_classification.rs");

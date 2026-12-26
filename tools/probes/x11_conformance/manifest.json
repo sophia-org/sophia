@@ -1023,14 +1023,6 @@
     }
   ],
   "extensions": {
-    "SOPHIA-PRESENT": {
-      "mandatory_cases": [
-        "extensions",
-        "extension_discovery",
-        "extension_errors"
-      ],
-      "coverage": "listed mandatory discovery/negotiation/error behaviors and selected stateful cases only; remaining extension requests are explicit coverage debt"
-    },
     "MIT-SHM": {
       "mandatory_cases": [
         "extensions",

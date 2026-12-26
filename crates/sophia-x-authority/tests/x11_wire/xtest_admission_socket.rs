@@ -198,6 +198,7 @@ mod xtest_admission_socket {
             });
             let config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(901))
                 .unwrap()
+                .with_private_present_request()
                 .with_client_toplevel_placement(client_places)
                 .with_max_concurrent_clients(NonZeroUsize::new(4).unwrap())
                 .with_admission_policy(Arc::new(SequencedXAdmissionPolicy {

@@ -129,6 +129,7 @@ impl Fixture {
         let fence = PortalExecutionFence::default();
         let config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(S))
             .unwrap()
+            .with_private_present_request()
             .with_max_concurrent_clients(NonZeroUsize::new(10).unwrap())
             .with_admission_policy(Arc::new(SequencedXAdmissionPolicy {
                 namespaces: admitted.iter().map(|id| context(*id)).collect(),
