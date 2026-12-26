@@ -105,6 +105,15 @@ mod service_enders {
         assert_eq!(outcome, Ok(()));
     }
 
+    fn send_with(client: &UnixStream, bytes: &[u8], descriptor: &OwnedFd) {
+        let borrowed = [descriptor.as_fd()];
+        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+        let mut ancillary = rustix::net::SendAncillaryBuffer::new(&mut space);
+        assert!(ancillary.push(rustix::net::SendAncillaryMessage::ScmRights(&borrowed)));
+        let sent = rustix::net::sendmsg(client, &[IoSlice::new(bytes)], &mut ancillary, rustix::net::SendFlags::empty());
+        assert_eq!(sent.unwrap(), bytes.len());
+    }
+
     /// Presents a pixmap that waits on `fence`, as a client using DRI3 does.
     /// Answers the first refusal, as (error code, major, minor).
     fn present_waiting_on(path: &Path, fence: &OwnedFd) -> Option<(u8, u8, u8)> {
@@ -114,12 +123,7 @@ mod service_enders {
         client.write_all(&map_window_request(ORDER, window)).unwrap();
         client.write_all(&create_pixmap_request(ORDER, 24, pixmap, window, 32, 32)).unwrap();
         let bytes = dri3_fence_from_fd_request(ORDER, window, wait, false);
-        let borrowed = [fence.as_fd()];
-        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut ancillary = rustix::net::SendAncillaryBuffer::new(&mut space);
-        assert!(ancillary.push(rustix::net::SendAncillaryMessage::ScmRights(&borrowed)));
-        let sent = rustix::net::sendmsg(&client, &[IoSlice::new(&bytes)], &mut ancillary, rustix::net::SendFlags::empty());
-        assert_eq!(sent.unwrap(), bytes.len());
+        send_with(&client, &bytes, fence);
         let mut present = present_pixmap_request(ORDER, XResourceId::new(window.into(), 1), XResourceId::new(pixmap.into(), 1), 1);
         present[32..36].copy_from_slice(&wait.to_le_bytes());
         client.write_all(&present).unwrap();
@@ -175,5 +179,43 @@ mod service_enders {
     #[test]
     fn a_fence_that_cannot_be_sealed_is_refused() {
         assert_refused("unsealable-fence", &memory_file(MemfdFlags::empty(), 4096));
+    }
+
+    /// Draws from a shared memory file twice, cut to `then` bytes in between.
+    fn draw_twice(path: &Path, then: u64) {
+        let file = memory_file(MemfdFlags::ALLOW_SEALING, 64 * 48 * 4);
+        let (mut client, base) = connected(path, ORDER);
+        let [window, gc, segment] = [1, 2, 3].map(|n| base + n);
+        client.write_all(&create_window_request(ORDER, window, 0, 0, 64, 48)).unwrap();
+        client.write_all(&create_gc_request(ORDER, gc, window)).unwrap();
+        send_with(&client, &mit_shm_attach_fd_request(ORDER, segment, true), &file);
+        let draw = mit_shm_put_image_request(ORDER, window, gc, segment, 0);
+        client.write_all(&draw).unwrap();
+        assert!(served(ORDER, &mut client), "drawing from the whole file");
+        rustix::fs::ftruncate(&file, then).unwrap();
+        client.write_all(&draw).unwrap();
+        let _ = client.write_all(&get_input_focus(ORDER));
+        let _ = client.read(&mut [0; 32]);
+    }
+
+    #[test]
+    fn drawing_twice_from_a_shared_memory_file() {
+        assert_eq!(beside_a_bystander("shm-whole", |path| draw_twice(path, 64 * 48 * 4)).2, Ok(()));
+    }
+
+    /// Runs in a child, because the failure is a signal that ends the process.
+    #[test]
+    fn a_client_that_shrinks_its_shared_memory_file() {
+        const CHILD: &str = "SOPHIA_TEST_SHRUNK_SHM_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            assert_eq!(beside_a_bystander("shm-shrunk", |path| draw_twice(path, 0)).2, Ok(()));
+            return;
+        }
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "service_enders::a_client_that_shrinks_its_shared_memory_file"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{}", child.status);
     }
 }
