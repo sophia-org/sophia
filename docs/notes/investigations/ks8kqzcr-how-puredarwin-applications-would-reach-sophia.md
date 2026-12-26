@@ -99,6 +99,10 @@ owns the contract. The [proposal](../plans/wkiixyrn-design-the-native-protocol-f
 reviews content, 9P operations, object allocation, input encoding and
 compatibility scope.
 
+**Relaxed on 2026-12-26:** it ends without images, as the
+[path plan](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379)
+says. In the exit below, the client opens a window instead of creating content.
+
 Exit, from that design's acceptance section: a real independent client
 creates content, responds to routed input, resizes, disconnects and
 reconnects through the production owners. Negative controls establish

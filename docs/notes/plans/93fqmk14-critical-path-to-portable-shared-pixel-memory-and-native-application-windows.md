@@ -22,6 +22,9 @@ The path has four stages. Each waits for the one before it.
 4. Enable the pixel path on further hosts behind the contract: Darwin (t446),
    then FreeBSD (t377). The rest of the protocol already runs there.
 
+**Changed on 2026-12-26:** t379 ends [without images](#t379), so the exit below is
+not reached by it and has no date.
+
 Exit: an ordinary application shows and replaces its frames over 9P on
 Linux through the one pixel path, by the acceptance in the
 [application plan](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md);
@@ -186,9 +189,12 @@ pass, Linux offers no pixel ring under the contract.
 
 ### t463
 
-Split from [t444](#t444) on 2026-12-26 at niltempus's request. **Parked: it has
-no owner.** Two agents declined or stopped, so a person is to own it. It is not
-to be handed to another agent without niltempus's word.
+**Cancelled by niltempus on 2026-12-26, not done.** It had no owner. Nothing here
+was proved, so Linux stays unqualified: Session offers no pixel ring to
+applications there. Whoever wants to change that needs a new task with the exit
+below. [t379](#t379) no longer waits for it.
+
+It was split from [t444](#t444) the same day.
 
 Qualify Linux against a client that does not cooperate. By the numbers in the
 [contract's list](../../sophia-shared-pixel-memory.md#moved-to-other-tasks):
@@ -199,13 +205,11 @@ Qualify Linux against a client that does not cooperate. By the numbers in the
 - 17: Session's copy keeps its limit against a hostile client, and the
   storage tests also ran with swap in use.
 
-The last recorded run failed its rules and stays failed. Test programs and
-their description stay private until a fix has been tested. An independent
-private reviewer is still to be chosen.
+The last recorded run failed its rules and stays failed.
 
 Exit: 6, 16 and 17 each have a passing recorded result on Linux with the
-controls failing, under limits fixed before the run, and that reviewer agrees.
-Until then Linux offers no pixel ring, and t445 and the image part of t379 wait.
+controls failing, under limits fixed before the run, and an independent reviewer
+agrees.
 
 ### t448
 
@@ -245,6 +249,10 @@ windows and stays open there.
 
 ### t445
 
+**Changed on 2026-12-26:** with [t463](#t463) cancelled, the reused buffers go
+ahead and the shell keeps its positioned read. The mapped copy waits, because
+the storage tests for it were part of that task.
+
 Stage 2, after t444 and t448. Requiring the further seal waits for
 t443. Move Sophia's ring receiver from a positioned read
 into a new buffer for each frame
@@ -279,6 +287,20 @@ share of a pass is decided on it.
 
 Stage 3. The [application plan](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md)
 owns its scope.
+
+**Relaxed by niltempus on 2026-12-26**, after cancelling [t463](#t463). t379 ends
+without images. No host has a proved pixel path for applications today, so
+each one, Linux included, runs the rest and is shown to refuse images. That leaves out what only
+images need: items 1, 2 and 18 to 21 below, the code for Engine's references,
+its state tests and the drawing part of the proof app. They stay open, have no
+task, and are still required before any host gives an application a pixel ring.
+Where the exits below ask for images, this paragraph holds instead.
+
+Sending the pixels through the 9P connection is not the way round this.
+niltempus, the same day: "we previously decided not to push pixel over 9p
+because it's too slow". The [image path
+investigation](../investigations/cerml352-what-a-fast-shell-and-lock-image-path-looks-like-beside-9p.md)
+has the reasons.
 
 **Portability, 2026-12-26.** niltempus: "t379 should also be portable and
 cross platoform". The list below is how the work reads that. It is not in
