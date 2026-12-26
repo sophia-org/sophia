@@ -150,9 +150,21 @@ impl Producer {
     /// Keeps both slots in flight; the two cases that change the Session
     /// side's service run alone.
     pub fn run(mut self, workload: &Workload) -> Run {
+        let first_due = Instant::now();
+        let mut overdue = 0;
         for frame in 1..=workload.frames {
             let fate = (workload.fate)(frame);
             let slot = (frame % SLOTS as u64) as usize;
+            if workload.pace != Pace::Pipelined {
+                self.settle_all();
+            }
+            if let Pace::Every(period) = workload.pace {
+                let due = first_due + period * (frame - 1) as u32;
+                match due.checked_duration_since(Instant::now()) {
+                    Some(early) => std::thread::sleep(early),
+                    None => overdue += u64::from(frame > 1),
+                }
+            }
             if matches!(fate, Fate::Cancelled | Fate::Expired) {
                 self.settle_all();
             }
@@ -203,6 +215,8 @@ impl Producer {
             offers: self.offers,
             records: self.records,
             idle: None,
+            worker: Vec::new(),
+            overdue,
         }
     }
 

@@ -106,6 +106,7 @@ them.
 | X11 protocol behavior on the wire, with no session or GPU | `tools/probes/x11_conformance/check.py` and `cargo xtask check x11-profile` | [X11 conformance profiles and XTS5](validation.md#x11-conformance-profiles-and-xts5), `tools/probes/x11_conformance/README.md` |
 | The X Test Suite (XTS5) against the X authority | `tools/probes/x11_conformance/xts.py` with a built `~/src/xts` | the same section |
 | Shell pixel ring frames: exact pixels and settlement, in one process with no display | `cargo test -p sophia-runtime --test shell_ring_workload` | the header of `crates/sophia-runtime/tests/support/ring_workload.rs` |
+| CPU per frame of the shell pixel ring's receiver, in burst and at 60 Hz | `crates/sophia-runtime/tests/shell_ring_cpu.rs`, ignored by default | its header |
 | Input on a guest seat with virtual devices | the native guest seat | [Disposable input on a native guest seat](validation.md#disposable-input-on-a-native-guest-seat) |
 | Login, lock and unlock in a guest | the QEMU flows | [Private remote login in QEMU](validation.md#private-remote-login-in-qemu), [Session lock in QEMU](validation.md#session-lock-in-qemu) |
 | A bounded run on the real displays | `tools/run_cpu_campaign.sh` with a run prepared by `tools/native_vt4/prepare.py` in the niltempus repository | `tools/native_vt4/README.md` there |

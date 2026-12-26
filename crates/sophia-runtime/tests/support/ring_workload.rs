@@ -85,12 +85,26 @@ impl Fate {
     }
 }
 
+/// When the producer offers its next frame.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Pace {
+    /// As soon as a slot is free, with both slots in flight.
+    Pipelined,
+    /// As soon as the previous frame has settled.
+    Burst,
+    /// On an absolute schedule, and never before the previous frame settled.
+    Every(Duration),
+}
+
 pub struct Workload {
     pub height: u32,
     pub frames: u64,
     pub fate: fn(u64) -> Fate,
     /// Draws one frame into its slot. `paint`, except in negative controls.
     pub fill: fn(u64, &mut [u8]),
+    /// Any pace but `Pipelined` leaves the worker blocked between frames, and
+    /// its use is then recorded for each accepted frame.
+    pub pace: Pace,
     /// How long to watch the settled run do nothing; zero skips the watch.
     pub idle: Duration,
     /// Never wait for readiness. Only the idle check's negative control.
@@ -104,6 +118,7 @@ impl Workload {
             frames,
             fate: |_| Fate::Accepted,
             fill: paint,
+            pace: Pace::Pipelined,
             idle: Duration::ZERO,
             busy_poll: false,
         }
@@ -226,6 +241,11 @@ pub struct Run {
     pub offers: Vec<Offered>,
     pub records: Vec<Settled>,
     pub idle: Option<IdleUse>,
+    /// The worker's counters before the first frame and after each accepted
+    /// one, read before that frame's pixels are checked. Empty if pipelined.
+    pub worker: Vec<WorkerUse>,
+    /// Frames whose scheduled time had passed before the producer was ready.
+    pub overdue: u64,
 }
 
 /// What the producer asks of the Session side. Each request is answered.
@@ -257,6 +277,12 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
     });
     let path = transport.socket_path().to_owned();
     let busy_poll = workload.busy_poll;
+    let paced = workload.pace != Pace::Pipelined;
+    let mut used = if paced {
+        vec![worker.usage()]
+    } else {
+        Vec::new()
+    };
     let (ask, asked) = channel();
     let (answer, answered) = channel();
     let bell = rustix::event::eventfd(
@@ -352,6 +378,9 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
         progress = Instant::now();
         match asked {
             Ask::Lease(frame) => {
+                if paced {
+                    used.push(worker.usage());
+                }
                 let store = epochs.resources(GRANT).unwrap();
                 leases.push_back((frame, store.lease(GRANT, resource(frame)).unwrap()));
                 if leases.len() > SLOTS {
@@ -386,6 +415,7 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
     answer.send(true).unwrap();
     let mut run = producer.join().unwrap();
     run.idle = idle;
+    run.worker = used;
     transport.disconnect(&mut epochs).unwrap();
     drop(transport);
     assert!(!directory.exists());

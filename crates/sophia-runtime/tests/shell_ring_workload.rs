@@ -5,6 +5,7 @@
 #![cfg(target_os = "linux")]
 
 #[path = "support/ring_workload.rs"]
+#[allow(dead_code)]
 mod workload;
 use std::time::Duration;
 use workload::{
