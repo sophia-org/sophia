@@ -474,7 +474,7 @@ impl BaseGuards<'_> {
         };
         self.authority
             .observe_query_modifiers(self.origin.namespace, event.modifiers_after);
-        observe_key_modifiers(selections, event.modifiers_after as u8);
+        observe_key_modifiers(selections, event.modifiers_after);
         hold.status = Status::Held;
         let payload =
             KeyEmission::new(event, plan, position, before, after).map_err(Refusal::Resolution)?;
@@ -483,10 +483,11 @@ impl BaseGuards<'_> {
     }
 }
 
-fn observe_key_modifiers(selections: &mut XCoreEventSelectionState, modifiers: u8) {
+fn observe_key_modifiers(selections: &mut XCoreEventSelectionState, modifiers: u16) {
+    let keyboard = crate::keyboard::X_KEYBOARD_STATE_MASK;
     let revision = selections.begin_applied_mutation();
     if let Some(pointer) = selections.pointer.as_mut() {
-        pointer.mask = (pointer.mask & !0xff) | u16::from(modifiers);
+        pointer.mask = (pointer.mask & !keyboard) | (modifiers & keyboard);
     }
     selections.finish_applied_mutation(revision);
 }

@@ -240,6 +240,7 @@ fn encode_x_input_reply(
                     win_y,
                     buttons,
                     modifiers,
+                    group,
                 } => {
                     let buttons_len = u16::from(buttons != 0);
                     let mut out = vec![0; 56 + usize::from(buttons_len) * 4];
@@ -257,7 +258,12 @@ fn encode_x_input_reply(
                     put_u32(byte_order, &mut out[28..32], (i32::from(win_y) << 16) as u32);
                     out[32] = 1;
                     put_u16(byte_order, &mut out[34..36], buttons_len);
+                    // libXi adds base, latched and locked up and ignores the effective
+                    // field, so the modifiers are named in both.
+                    put_u32(byte_order, &mut out[36..40], u32::from(modifiers));
                     put_u32(byte_order, &mut out[48..52], u32::from(modifiers));
+                    out[54] = group; // locked
+                    out[55] = group; // effective
                     if buttons_len != 0 {
                         put_u32(byte_order, &mut out[56..60], buttons);
                     }

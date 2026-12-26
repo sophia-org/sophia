@@ -78,14 +78,18 @@ fn dispatch_xkb_request(
                         device_id,
                     },
                 ),
-                XWireRequest::Xkb(crate::XkbRequest::XkbGetState) => XDispatchResult {
-                    response: None,
-                    outputs: vec![XClientOutput::Reply(XClientReply::XkbGetState {
-                        sequence: context.sequence,
-                        modifiers: 0,
-                    })],
-                    metadata_candidates: Vec::new(),
-                },
+                XWireRequest::Xkb(crate::XkbRequest::XkbGetState) => {
+                    let state = runtime.input_authority_mut().pointer_query_state(context.namespace).mask;
+                    XDispatchResult {
+                        response: None,
+                        outputs: vec![XClientOutput::Reply(XClientReply::XkbGetState {
+                            sequence: context.sequence,
+                            modifiers: state as u8,
+                            group: crate::keyboard::x_state_group(state),
+                        })],
+                        metadata_candidates: Vec::new(),
+                    }
+                }
                 XWireRequest::Xkb(crate::XkbRequest::XkbGetControls) => XDispatchResult {
                     response: None,
                     outputs: vec![XClientOutput::Reply(XClientReply::XkbGetControls {
@@ -206,25 +210,31 @@ fn dispatch_xkb_request(
                 }) => {
                     // SATISFIED WHEN THE STATE ASKED FOR ALREADY HOLDS, and
                     // refused when it does not, rather than accepted and
-                    // dropped. This keymap has one group and XkbGetState
-                    // reports no modifier latched or locked, so a request to
-                    // be on group zero with nothing latched or locked -- what
-                    // a client sends to put the keyboard in a known state
-                    // before synthesising keys, which is how xdotool begins
-                    // every type -- is already true and is answered by doing
-                    // nothing. Naming another group is out of range for a
-                    // one-group keymap. Asking to hold a modifier down is a
-                    // legal request this instance has no state to honour, and
+                    // dropped. XkbGetState reports no modifier latched or
+                    // locked, so a request to be on the group the keyboard is
+                    // on with nothing latched or locked -- what a client sends
+                    // to put the keyboard in a known state before synthesising
+                    // keys, which is how xdotool begins every type -- is
+                    // already true and is answered by doing nothing. A group
+                    // the keymap has not got is out of range. Another group it
+                    // has, or a modifier held down, is a legal request, but the
+                    // state is the seat's and a client does not change it:
                     // BadImplementation says that rather than pretending.
-                    let names_absent_group =
-                        (lock_group && group_lock != 0) || (latch_group && group_latch != 0);
+                    let groups = runtime.xkb_keymap().group_names().len();
+                    let current = crate::keyboard::x_state_group(
+                        runtime.input_authority_mut().pointer_query_state(context.namespace).mask,
+                    );
+                    let names_absent_group = (lock_group && usize::from(group_lock) >= groups)
+                        || (latch_group && usize::from(group_latch) >= groups);
+                    let sets_group =
+                        (lock_group && group_lock != current) || (latch_group && group_latch != 0);
                     let sets_modifier = affect_mod_locks & mod_locks != 0
                         || affect_mod_latches & mod_latches != 0;
                     let refusal = if names_absent_group {
                         Some((XErrorCode::BadValue, u32::from(group_lock.max(
                             u8::try_from(group_latch).unwrap_or(u8::MAX),
                         ))))
-                    } else if sets_modifier {
+                    } else if sets_group || sets_modifier {
                         Some((XErrorCode::BadImplementation, 0))
                     } else {
                         None

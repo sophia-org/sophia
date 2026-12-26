@@ -230,6 +230,7 @@ fn xkb_state_names_and_state_subscription_use_standard_wire_layouts() {
             sequence: 7,
             time: 11,
             modifiers: 1,
+            group: 2,
             changed: 1,
             keycode: 50,
             event_type: 2,
@@ -237,7 +238,7 @@ fn xkb_state_names_and_state_subscription_use_standard_wire_layouts() {
     );
     assert_eq!(notify[0], X_KEYBOARD_FIRST_EVENT);
     assert_eq!(notify[1], 2);
-    assert_eq!(notify[9..24], [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]);
+    assert_eq!(notify[9..24], [1, 1, 0, 0, 2, 0, 0, 0, 0, 2, 1, 1, 1, 1, 1]);
     assert_eq!(read_u16(order, &notify[24..26]), 0, "no pointer button");
     assert_eq!(read_u16(order, &notify[26..28]), 1);
     assert_eq!(notify[28..30], [50, 2]);
@@ -408,6 +409,7 @@ fn xi_query_pointer_encodes_coordinates_buttons_and_modifiers() {
             win_y: 18,
             buttons: (1 << 1) | (1 << 3),
             modifiers: 5,
+            group: 1,
         }),
     );
 
@@ -419,7 +421,9 @@ fn xi_query_pointer_encodes_coordinates_buttons_and_modifiers() {
         (-12_i32 << 16) as u32
     );
     assert_eq!(read_u16(XByteOrder::LittleEndian, &reply[34..36]), 1);
+    assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[36..40]), 5);
     assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[48..52]), 5);
+    assert_eq!(reply[52..56], [0, 0, 1, 1]);
     assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[56..60]), 10);
 }
 

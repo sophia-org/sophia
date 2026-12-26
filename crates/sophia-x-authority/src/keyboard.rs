@@ -11,6 +11,14 @@ pub const XKB_RMLVO_FIELD_MAX_BYTES: usize = 128;
 pub const XKB_DEFAULT_REPEAT_DELAY_MSEC: u16 = 660;
 pub const XKB_DEFAULT_REPEAT_INTERVAL_MSEC: u16 = 40;
 
+/// The keyboard's part of an X event state: eight modifiers and the group.
+pub(crate) const X_KEYBOARD_STATE_MASK: u16 = 0x60ff;
+
+/// The layout group in an X event state.
+pub(crate) const fn x_state_group(state: u16) -> u8 {
+    (state >> 13 & 3) as u8
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XkbRmlvoConfig {
     pub rules: String,

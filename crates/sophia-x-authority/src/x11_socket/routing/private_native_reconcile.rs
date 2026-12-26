@@ -166,7 +166,7 @@ impl Guards<'_> {
             self.authority
                 .observe_pressed_key(self.origin.namespace, hold.key, false);
         }
-        observe_key_modifiers(&mut self.selections, keyboard.modifier_mask() as u8);
+        observe_key_modifiers(&mut self.selections, keyboard.event_state());
         if let Some(activation) = hold.activation {
             hold.activation_retirement = Some(KeyActivationRetirement {
                 origin: hold.origin.clone(),

@@ -74,14 +74,16 @@ fn encode_xkb_reply(
                 XClientReply::XkbGetState {
                     sequence,
                     modifiers,
+                    group,
                 } => {
                     let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
                     write_reply_header(byte_order, &mut out, sequence, 0);
                     out[1] = 3;
                     out[8] = modifiers;
                     out[9] = modifiers;
-                    out[18] = modifiers;
-                    out[20] = modifiers;
+                    out[12] = group;
+                    out[13] = group; // locked, as StateNotify reports it
+                    out[18..23].fill(modifiers);
                     out
                 }
                 XClientReply::XkbGetControls { sequence, groups } => {

@@ -95,7 +95,8 @@ impl XInputAuthorityState {
 
     pub(crate) fn observe_query_modifiers(&mut self, namespace: NamespaceId, modifiers: u16) {
         let query = &mut self.namespaces.entry(namespace).or_default().query;
-        query.mask = (query.mask & !0xff) | (modifiers & 0xff);
+        let keyboard = crate::keyboard::X_KEYBOARD_STATE_MASK;
+        query.mask = (query.mask & !keyboard) | (modifiers & keyboard);
     }
 
     /// The actual aggregate-release producer clears only this button's query

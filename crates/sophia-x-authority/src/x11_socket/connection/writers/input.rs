@@ -782,6 +782,35 @@ fn spawn_x11_input_event_writer(
                     })?;
                     pointer_sent_to = Some(to);
                 }
+                // A change this client did not see, made while it had no focus
+                // or by a key the desktop kept, is told before the key: a
+                // client that keeps its own state would map it with the old
+                // layout. No key of this client's made it.
+                let announce_state = |stream: &mut dyn Write, state: u16, time, (keycode, event_type)| {
+                    let state = state & crate::keyboard::X_KEYBOARD_STATE_MASK;
+                    let changes = xkb_state_changes(xkb_modifiers.swap(state, Ordering::AcqRel), state);
+                    if changes & xkb_state_details.load(Ordering::Acquire) == 0 {
+                        return Ok(());
+                    }
+                    let notify = encode_x_client_event(
+                        byte_order,
+                        XClientEvent::XkbStateNotify {
+                            sequence,
+                            time,
+                            modifiers: state as u8,
+                            group: crate::keyboard::x_state_group(state),
+                            changed: changes,
+                            keycode,
+                            event_type,
+                        },
+                    );
+                    stream
+                        .write_all(&notify)
+                        .map_err(|error| x11_peer_write_error("failed to write XKB state notification", error))
+                };
+                if let XAuthorityInputEvent::Key(key) = event {
+                    announce_state(&mut *stream, key.state, key.time_msec, (0, 0))?;
+                }
                 if write_core_record {
                     stream.write_all(&record).map_err(|error| {
                         if is_x11_client_disconnect(&error) {
@@ -858,28 +887,6 @@ fn spawn_x11_input_event_writer(
                         "sophia_x11_key_delivery schema=2 stage=wire_flushed sequence={sequence} input_redacted=true"
                     );
                 }
-                if let XAuthorityInputEvent::Key(key) = event {
-                    let previous = xkb_modifiers
-                        .swap(key.modifiers_after, Ordering::AcqRel);
-                    let changed = previous ^ key.modifiers_after;
-                    let selected = xkb_state_details.load(Ordering::Acquire);
-                    if changed != 0 && selected & 1 != 0 {
-                        let state_notify = encode_x_client_event(
-                            byte_order,
-                            XClientEvent::XkbStateNotify {
-                                sequence,
-                                time: key.time_msec,
-                                modifiers: key.modifiers_after as u8,
-                                changed: 1,
-                                keycode: key.keycode,
-                                event_type: if key.pressed { 2 } else { 3 },
-                            },
-                        );
-                        stream.write_all(&state_notify).map_err(|error| {
-                            x11_peer_write_error("failed to write XKB state notification", error)
-                        })?;
-                    }
-                }
                 if let Some(event_type) = xi_event_type {
                     let delivery = xi_delivery.unwrap_or(X11XiPointerDelivery {
                         window: xi_event_window.unwrap_or(delivered_window),
@@ -928,6 +935,11 @@ fn spawn_x11_input_event_writer(
                         x11_peer_write_error("failed to write emulated XI2 wheel-button event", error)
                     })?;
                 }
+                // Last, so that every copy of the key is read in the old state.
+                if let XAuthorityInputEvent::Key(key) = event {
+                    let event_type = if key.pressed { 2 } else { 3 };
+                    announce_state(&mut *stream, key.modifiers_after, key.time_msec, (key.keycode, event_type))?;
+                }
                 stream
                     .flush()
                     .map(|()| X11InputWriteOutcome::Flushed)
@@ -973,4 +985,12 @@ fn x11_keyboard_route_ready(
     deadline_elapsed: bool,
 ) -> bool {
     !is_key || xi_selected || core_selected || deadline_elapsed
+}
+
+/// The StateNotify change bits between two keyboard states: the effective
+/// modifiers, and the effective and the locked group, which are one here.
+#[cfg(unix)]
+fn xkb_state_changes(before: u16, after: u16) -> u16 {
+    let changed = before ^ after;
+    u16::from(changed & 0xff != 0) | if changed & 0x6000 != 0 { 0x90 } else { 0 }
 }

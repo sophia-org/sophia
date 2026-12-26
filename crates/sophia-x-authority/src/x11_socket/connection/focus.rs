@@ -298,6 +298,7 @@ fn x11_focus_event_state(
     modifiers: u16,
     time_msec: u32,
 ) -> X11FocusEventState {
+    let keyboard = crate::keyboard::X_KEYBOARD_STATE_MASK;
     let pointer = selections.query_pointer(window);
     X11FocusEventState {
         time_msec,
@@ -305,8 +306,8 @@ fn x11_focus_event_state(
         root_y: pointer.map_or(0, |pointer| pointer.root_y),
         event_x: pointer.map_or(0, |pointer| pointer.win_x),
         event_y: pointer.map_or(0, |pointer| pointer.win_y),
-        state: pointer.map_or(modifiers & 0xff, |pointer| {
-            (pointer.mask & !0xff) | (modifiers & 0xff)
+        state: pointer.map_or(modifiers & keyboard, |pointer| {
+            (pointer.mask & !keyboard) | (modifiers & keyboard)
         }),
     }
 }
@@ -364,6 +365,7 @@ fn encode_xi_focus_event(
     let modifiers = u32::from(state.state & 0xff);
     write_xi_u32(byte_order, &mut out[52..56], modifiers);
     write_xi_u32(byte_order, &mut out[64..68], modifiers);
+    out[70..72].fill(crate::keyboard::x_state_group(state.state)); // locked, effective
     let buttons = (1_u8..=5).fold(0_u32, |buttons, button| {
         let core_mask = 1_u16 << (u32::from(button) + 7);
         if state.state & core_mask == 0 {

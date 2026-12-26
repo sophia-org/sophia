@@ -239,7 +239,7 @@ impl Guards<'_> {
             self.authority
                 .observe_query_modifiers(self.origin.namespace, event.modifiers_after);
         }
-        observe_key_modifiers(&mut self.selections, event.modifiers_after as u8);
+        observe_key_modifiers(&mut self.selections, event.modifiers_after);
         let retirement = hold
             .activation
             .filter(|activation| activation.trigger().is_some())

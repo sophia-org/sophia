@@ -244,6 +244,7 @@ fn dispatch_x_input_request(
                             win_y: pointer.win_y,
                             buttons: u32::from((pointer.mask >> 8) & 0x1f) << 1,
                             modifiers: pointer.mask & 0xff,
+                            group: crate::keyboard::x_state_group(pointer.mask),
                         }),
                         Err(error) => XClientOutput::Error(x_error_from_runtime(error,
                             context.sequence, context.major_opcode,

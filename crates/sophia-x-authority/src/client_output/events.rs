@@ -57,6 +57,7 @@ pub fn encode_x_client_event(byte_order: XByteOrder, event: XClientEvent) -> Vec
             sequence,
             time,
             modifiers,
+            group,
             changed,
             keycode,
             event_type,
@@ -72,6 +73,10 @@ pub fn encode_x_client_event(byte_order: XByteOrder, event: XClientEvent) -> Vec
             out[8] = 3;
             out[9] = modifiers;
             out[10] = modifiers;
+            // A client adds the base, latched and locked group up, so the
+            // seat's group is named in one of them: it is a locked one.
+            out[13] = group;
+            out[18] = group;
             // The compatibility, grab and lookup states: with no group
             // compatibility map and no ignored modifiers, all are the same.
             out[19..24].fill(modifiers);

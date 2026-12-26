@@ -293,4 +293,33 @@ mod ordered_codec_tests {
         }
         assert_eq!(maximum, 104);
     }
+    /// Enter, leave and focus events carry the layout group beside the
+    /// modifiers, and the group is no button.
+    #[test]
+    fn crossing_and_focus_events_carry_the_layout_group() {
+        let state = 2 << 13 | 5;
+        let window = XResourceId::new(0x200003, 1);
+        let key = XAuthorityInputEvent::Key(XAuthorityKeyEvent {
+            keycode: 38,
+            pressed: true,
+            state,
+            modifiers_after: state,
+            time_msec: 123,
+        });
+        let crossing = encode_xi_crossing_event(XByteOrder::LittleEndian, 1, 7, key, window);
+        let selections = XCoreEventSelectionState::default();
+        let focus = encode_xi_focus_event(
+            XByteOrder::LittleEndian,
+            1,
+            window,
+            true,
+            0,
+            0,
+            x11_focus_event_state(&selections, window, state, 123),
+        );
+        for event in [crossing, focus] {
+            assert_eq!(event[64..72], [5, 0, 0, 0, 0, 0, 2, 2]);
+            assert!(event[72..].iter().all(|byte| *byte == 0));
+        }
+    }
 }

@@ -1528,7 +1528,6 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         }) => Some((*affect_which, *clear, *select_all, *state_details)),
                         _ => None,
                     };
-                    let xkb_get_state = matches!(request, crate::XWireRequest::Xkb(crate::XkbRequest::XkbGetState));
                     let xfixes_selection_input = match &request {
                         crate::XWireRequest::Xfixes(crate::XFixesRequest::XfixesSelectSelectionInput {
                             window,
@@ -2320,17 +2319,6 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                     });
                                 }
                                 _ => {}
-                            }
-                        }
-                    }
-                    if xkb_get_state {
-                        for client_output in &mut output.outputs {
-                            if let crate::XClientOutput::Reply(crate::XClientReply::XkbGetState {
-                                modifiers,
-                                ..
-                            }) = client_output
-                            {
-                                *modifiers = xkb_modifiers.load(Ordering::Acquire) as u8;
                             }
                         }
                     }

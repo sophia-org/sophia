@@ -491,7 +491,8 @@ impl XCoreKeyboardMap {
             let mut row = chunk.to_vec();
             row.resize(usize::from(self.width), 0);
             // A row can be too narrow to show a repeated group whole, so one
-            // written back as it was read must not be read as new groups.
+            // written back as it was read must not be read as new groups. Xorg
+            // does read it so.
             if row != self.row(index, groups) {
                 self.keys[index] = rewritten_key(&row, &self.keys[index]);
             }

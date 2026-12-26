@@ -452,6 +452,7 @@ pub enum XClientReply {
     XkbGetState {
         sequence: u16,
         modifiers: u8,
+        group: u8,
     },
     XkbGetControls {
         sequence: u16,
@@ -520,6 +521,7 @@ pub enum XClientReply {
         win_y: i16,
         buttons: u32,
         modifiers: u16,
+        group: u8,
     },
     XiGetFocus {
         sequence: u16,

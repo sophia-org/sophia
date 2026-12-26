@@ -85,10 +85,13 @@ pub enum XClientEvent {
     /// It carries no sequence number: bytes 1 to 31 are the bitmap's bytes
     /// 1 to 31, QueryKeymap's without its first byte.
     KeymapNotify { keys: [u8; 31] },
+    /// The keyboard state changed, by a key or, with keycode 0, unseen by this
+    /// client.
     XkbStateNotify {
         sequence: u16,
         time: XTimestamp,
         modifiers: u8,
+        group: u8,
         changed: u16,
         keycode: u8,
         event_type: u8,

@@ -8,12 +8,16 @@
  *                              the keysym libX11 gives that key
  *   x11_keymap core CODE [KEYSYM...]
  *                              the key's core row, first rewritten if given
- *   x11_keymap watch           opens a window and prints one line for each key
- *                              press and each XKB StateNotify, until killed
+ *   x11_keymap state           the keyboard state each query request reports
+ *   x11_keymap lock GROUP      asks for that group; prints the error, if any
+ *   x11_keymap watch [xi]      opens a window and prints one line for each key
+ *                              press and each XKB StateNotify, until killed;
+ *                              with xi, XI2 key presses instead of core ones
  *
  * Driven by crates/sophia-x-authority/tests/keymap_reader.rs. */
 #include <X11/XKBlib.h>
 #include <X11/Xlib.h>
+#include <X11/extensions/XInput2.h>
 #include <X11/Xutil.h>
 #include <X11/Xlib-xcb.h>
 #include <stdio.h>
@@ -189,13 +193,62 @@ static int core(Display *d, int argc, char **argv) {
     return faults != 0;
 }
 
-static int watch(Display *d) {
+static int state(Display *d) {
+    XkbStateRec s;
+    Window root, child;
+    int x, y;
+    unsigned mask;
+    double fx, fy;
+    XIButtonState buttons;
+    XIModifierState mods;
+    XIGroupState group;
+    XkbGetState(d, XkbUseCoreKbd, &s);
+    printf("xkb mods=%x group=%d base_group=%d latched_group=%d locked_group=%d lookup=%x", s.mods, s.group,
+           s.base_group, s.latched_group, s.locked_group, s.lookup_mods);
+    XQueryPointer(d, DefaultRootWindow(d), &root, &child, &x, &y, &x, &y, &mask);
+    printf(" core=%x", mask);
+    XIQueryPointer(d, 2, DefaultRootWindow(d), &root, &child, &fx, &fy, &fx, &fy, &buttons, &mods, &group);
+    printf(" xi mods=%x group=%d locked_group=%d\n", mods.effective, group.effective, group.locked);
+    return 0;
+}
+
+static int refused(Display *d, XErrorEvent *e) {
+    (void)d;
+    printf("error %d\n", e->error_code);
+    return 0;
+}
+
+static int lock(Display *d, int group) {
+    XSetErrorHandler(refused);
+    XkbLockGroup(d, XkbUseCoreKbd, group);
+    XSync(d, False);
+    return 0;
+}
+
+static void select_xi(Display *d, Window w) {
+    unsigned char mask[XIMaskLen(XI_LASTEVENT)] = {0};
+    XIEventMask events = {XIAllMasterDevices, sizeof(mask), mask};
+    int major = 2, minor = 2;
+    XIQueryVersion(d, &major, &minor);
+    XISetMask(mask, XI_KeyPress);
+    XISetMask(mask, XI_KeyRelease);
+    XISelectEvents(d, w, &events, 1);
+}
+
+static void print_xi(XIDeviceEvent *e) {
+    printf("xi press key=%d mods=%x group=%d locked_group=%d\n", e->detail, e->mods.effective, e->group.effective,
+           e->group.locked);
+}
+
+static int watch(Display *d, int xi) {
     int opcode, event_base, error_base, major = XkbMajorVersion, minor = XkbMinorVersion;
     if (!XkbQueryExtension(d, &opcode, &event_base, &error_base, &major, &minor))
         return 3;
     Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 200, 120, 0, 0, 0x257ab3);
-    XSelectInput(d, w, KeyPressMask | ExposureMask);
+    XSelectInput(d, w, ExposureMask | (xi ? 0 : KeyPressMask));
     XkbSelectEventDetails(d, XkbUseCoreKbd, XkbStateNotify, XkbAllStateComponentsMask, XkbAllStateComponentsMask);
+    if (xi)
+        select_xi(d, w);
     XMapWindow(d, w);
     for (;;) {
         XEvent e;
@@ -203,7 +256,11 @@ static int watch(Display *d) {
         if (e.type == Expose) {
             XClearWindow(d, w);
             XFlush(d);
-        } else if (e.type == KeyPress) {
+        } else if (e.type == GenericEvent && XGetEventData(d, &e.xcookie)) {
+            if (e.xcookie.evtype == XI_KeyPress)
+                print_xi(e.xcookie.data);
+            XFreeEventData(d, &e.xcookie);
+        } else if (e.type == KeyPress && !xi) {
             printf("press key=%u state=%x\n", e.xkey.keycode, e.xkey.state);
         } else if (e.type == event_base) {
             XkbStateNotifyEvent *s = &((XkbEvent *)&e)->state;
@@ -222,14 +279,18 @@ int main(int argc, char **argv) {
         fputs("x11_keymap: cannot connect to the X server\n", stderr);
         return 2;
     }
-    if (argc == 2 && !strcmp(argv[1], "watch"))
-        return watch(d);
+    if (argc >= 2 && !strcmp(argv[1], "watch"))
+        return watch(d, argc > 2);
+    if (argc == 2 && !strcmp(argv[1], "state"))
+        return state(d);
+    if (argc == 3 && !strcmp(argv[1], "lock"))
+        return lock(d, atoi(argv[2]));
     if (argc == 3 && !strcmp(argv[1], "map"))
         return map(d, argv[2]);
     if (argc == 5 && !strcmp(argv[1], "key"))
         return key(d, argv);
     if (argc >= 3 && !strcmp(argv[1], "core"))
         return core(d, argc, argv);
-    fputs("usage: x11_keymap map LAYOUT | key CODE MODIFIERS GROUP | core CODE [KEYSYM...] | watch\n", stderr);
+    fputs("usage: x11_keymap map LAYOUT | key CODE MODIFIERS GROUP | core CODE [KEYSYM...] | state | lock GROUP | watch [xi]\n", stderr);
     return 2;
 }

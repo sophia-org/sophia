@@ -29,21 +29,36 @@ struct Desktop {
 
 impl Desktop {
     fn new(name: &str, layout: &str) -> Self {
+        Self::with_options(name, layout, "")
+    }
+
+    fn with_options(name: &str, layout: &str, options: &str) -> Self {
         let directory =
             std::env::temp_dir().join(format!("sophia-keymap-{}-{name}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
         compile(&directory.join("probe"));
         let socket = directory.join("x");
-        let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(16).unwrap());
+        let keymap = XkbRmlvoConfig {
+            layout: layout.to_owned(),
+            options: options.to_owned(),
+            ..XkbRmlvoConfig::default()
+        };
+        let (ack, _) = mpsc::sync_channel(1);
+        let (delivered, _) = mpsc::channel();
+        let broker =
+            XServerFrontendRouteBroker::with_control_and_input_delivery_senders_and_xkb_config(
+                NonZeroUsize::new(16).unwrap(),
+                ack,
+                delivered,
+                keymap.clone(),
+            )
+            .unwrap();
         let input = broker.routed_input_sender();
         let (transactions, observed) = mpsc::sync_channel(128);
         let (stop, stopped) = mpsc::sync_channel(1);
         let config = XServerFrontendConfig::new(&socket, NamespaceId::from_raw(386))
             .unwrap()
-            .with_xkb_config(XkbRmlvoConfig {
-                layout: layout.to_owned(),
-                ..XkbRmlvoConfig::default()
-            })
+            .with_xkb_config(keymap)
             .unwrap();
         let server = std::thread::spawn(move || {
             run_x_server_frontend_routed_until_stopped(config, transactions, broker, stopped)
@@ -90,9 +105,9 @@ impl Desktop {
     }
 
     /// Starts a client that prints what it hears, and waits for its window.
-    fn watch(&mut self) -> Watcher {
+    fn watch(&mut self, arguments: &[&str]) -> Watcher {
         let mut client = self
-            .probe(&["watch"])
+            .probe(arguments)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -180,7 +195,14 @@ impl Watcher {
 
 fn compile(program: &Path) {
     let flags = Command::new("pkg-config")
-        .args(["--cflags", "--libs", "x11", "x11-xcb", "xkbcommon-x11"])
+        .args([
+            "--cflags",
+            "--libs",
+            "x11",
+            "x11-xcb",
+            "xkbcommon-x11",
+            "xi",
+        ])
         .output()
         .expect("pkg-config");
     assert!(
@@ -210,7 +232,7 @@ fn compile(program: &Path) {
 #[test]
 fn a_modifier_change_is_announced_in_the_fields_the_protocol_names() {
     let mut desktop = Desktop::new("modifier", "us");
-    let client = desktop.watch();
+    let client = desktop.watch(&["watch"]);
     desktop.key(&client, 42, true, 0);
     assert_eq!(client.hears(), "press key=50 state=0");
     assert_eq!(
@@ -285,9 +307,94 @@ fn a_rewritten_key_reads_the_same_through_core_and_xkb() {
         arguments.extend(written.split(' '));
         assert_eq!(desktop.reads(&arguments), read, "{written}");
     }
-    // A row too narrow for its repeated group is not read as new groups.
+    // A row too narrow for its repeated group is not read as new groups, which
+    // every key of one group would repeat.
+    let desktop = Desktop::new("unchanged", "us");
     let row = "less greater less greater bar brokenbar bar";
     let mut arguments = vec!["core", "94"];
     arguments.extend(row.split(' '));
     assert_eq!(desktop.reads(&arguments), row);
+    assert_eq!(desktop.reads(&["core", "9"]), "Escape NoSymbol Escape");
+}
+
+/// The layout is the seat's: chosen in the launcher, or while another client
+/// had the focus, it is told before the key that needs it.
+#[test]
+fn a_layout_chosen_elsewhere_is_announced_before_the_key() {
+    let mut desktop = Desktop::new("elsewhere", "us,de");
+    let client = desktop.watch(&["watch"]);
+    desktop.key(&client, 13, true, 1);
+    assert_eq!(client.hears(), notify("90", 0, 1, 0, 0));
+    assert_eq!(client.hears(), "press key=21 state=2000");
+    desktop.key(&client, 13, false, 1);
+    // Told once: the next key comes alone.
+    desktop.key(&client, 13, true, 1);
+    assert_eq!(client.hears(), "press key=21 state=2000");
+    desktop.key(&client, 13, false, 0);
+    assert_eq!(client.hears(), notify("90", 0, 0, 0, 0));
+}
+
+/// A key that changes only the group is told after that key, which still
+/// belongs to the old one.
+#[test]
+fn a_layout_key_is_announced_after_itself() {
+    let mut desktop = Desktop::with_options("toggle", "us,de", "grp:toggle");
+    let client = desktop.watch(&["watch"]);
+    desktop.key(&client, 100, true, 0);
+    assert_eq!(client.hears(), "press key=108 state=0");
+    assert_eq!(client.hears(), notify("90", 0, 1, 108, 2));
+}
+
+/// The XI2 copy of a key is written in the old state too, and carries it.
+#[test]
+fn an_xi2_client_reads_the_group_and_the_same_order() {
+    let mut desktop = Desktop::with_options("xi", "us,de", "grp:toggle");
+    let client = desktop.watch(&["watch", "xi"]);
+    desktop.key(&client, 100, true, 0);
+    assert_eq!(
+        client.hears(),
+        "xi press key=108 mods=0 group=0 locked_group=0"
+    );
+    assert_eq!(client.hears(), notify("90", 0, 1, 108, 2));
+    desktop.key(&client, 100, false, 1);
+    desktop.key(&client, 30, true, 1);
+    assert_eq!(
+        client.hears(),
+        "xi press key=38 mods=0 group=1 locked_group=1"
+    );
+}
+
+#[test]
+fn every_state_query_names_the_group_and_no_client_changes_it() {
+    let mut desktop = Desktop::new("queries", "us,de");
+    let client = desktop.watch(&["watch"]);
+    let state = |mods, group| {
+        format!(
+            "xkb mods={mods} group={group} base_group=0 latched_group=0 locked_group={group} \
+             lookup={mods} core={}{mods:0>3} xi mods={mods} group={group} locked_group={group}",
+            group * 2
+        )
+    };
+    assert_eq!(
+        desktop.reads(&["state"]),
+        state(0, 0).replace("core=0000", "core=0")
+    );
+    desktop.key(&client, 42, true, 1);
+    assert_eq!(client.hears(), notify("90", 0, 1, 0, 0));
+    assert_eq!(client.hears(), "press key=50 state=2000");
+    assert_eq!(client.hears(), notify("1", 1, 1, 50, 2));
+    assert_eq!(desktop.reads(&["state"]), state(1, 1));
+    // The group the seat is on is satisfied, the other one is refused, and one
+    // the keymap has not got is out of range.
+    assert_eq!(desktop.reads(&["lock", "1"]), "");
+    assert_eq!(desktop.reads(&["lock", "0"]), "error 17");
+    assert_eq!(desktop.reads(&["lock", "2"]), "error 2");
+    assert_eq!(desktop.reads(&["state"]), state(1, 1));
+}
+
+fn notify(changed: &str, mods: u8, group: u8, key: u8, event: u8) -> String {
+    format!(
+        "notify changed={changed} mods={mods} group={group} base_group=0 latched_group=0 \
+         locked_group={group} buttons=0 key={key} event={event}"
+    )
 }

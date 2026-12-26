@@ -120,6 +120,7 @@ fn encode_xi_device_frame(
     );
     write_xi_u32(byte_order, &mut out.bytes[56..60], flags);
     write_xi_u32(byte_order, &mut out.bytes[72..76], u32::from(state & 0xff));
+    out.bytes[78..80].fill(crate::keyboard::x_state_group(state)); // locked, effective
     let buttons = (1_u8..=5).fold(0_u32, |buttons, button| {
         let core_mask = 1_u16 << (u32::from(button) + 7);
         if state & core_mask != 0 {
@@ -242,5 +243,6 @@ fn encode_xi_crossing_frame(
     out.bytes[48] = 1;
     out.bytes[49] = 1;
     write_xi_u32(byte_order, &mut out.bytes[64..68], u32::from(state & 0xff));
+    out.bytes[70..72].fill(crate::keyboard::x_state_group(state)); // locked, effective
     out
 }
