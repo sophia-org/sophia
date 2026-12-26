@@ -880,6 +880,24 @@ Each failure costs a full check of ten minutes and delays whatever was
 being landed. The fix belongs in the SDK repository and reaches Sophia
 with the next pin move.
 
+**2026-12-26, later.** It failed 3 of the 15 full checks whose logs reach
+it, not one in thirty. The fault is in the test, but not where the text
+above puts it: the test's clock ticked on every dispatch, so it could
+reach the deadline while the peer was still writing its refusal, or
+before any retry took place. Accepting the closed pipe would have hidden
+that.
+
+The Mini's Codex fixed it in the SDK, `7e314fe1e` on the pinned
+`548651897`: time moves only to the next scheduled retry, at least one
+retry must happen, and the peer's writes stay strict. As reported, with
+the second reply delayed by 15 ms, 20 of 20 runs failed before and 100
+of 100 passed after, on Linux and on macOS each; 1,000 plain runs passed
+on each; a deadline made one tick longer fails the test. Bundle and logs:
+`~/.local/state/sophia-mini-crunch/t433-deadline-548651897/`.
+
+Open until the single SDK pin move brings it to Sophia. Until then a full
+check can still fail on it, and is then run again, not counted as passed.
+
 ## t434
 
 Found on 2026-12-26 during t425 and proved by a test the same day. An X
