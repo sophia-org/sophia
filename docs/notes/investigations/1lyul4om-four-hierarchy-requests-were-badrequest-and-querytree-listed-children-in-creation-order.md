@@ -28,9 +28,10 @@ or CirculateRequest existed.
 
 ## Finding and resolution
 
-- UnmapSubwindows: every mapped child, top to bottom in stacking order as
+- UnmapSubwindows: every mapped child, bottom to top in stacking order as
   the protocol orders it, each through the path UnmapWindow takes, with
   its UnmapNotify; a child already unmapped is skipped.
+  (Corrected by t421: this note and the code first said top to bottom.)
 - CirculateWindow: the lowest child occluded by a mapped sibling above it
   goes to the top (RaiseLowest), the highest occluding one to the bottom
   (LowerHighest), occlusion being the siblings' rectangles meeting;

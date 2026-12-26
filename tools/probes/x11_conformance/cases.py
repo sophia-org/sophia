@@ -1057,7 +1057,7 @@ def unmap_subwindows(context):
         c.send(11, c.pack('I', parent))
         c.sync()
         unmapped = [c.u32(e, 8) for e in c.events if e[0] & 127 == 18 and c.u32(e, 4) == c.u32(e, 8)]
-        assert unmapped == [b, a], ('top to bottom, one each', unmapped)
+        assert unmapped == [a, b], ('bottom to top, one each', unmapped)
         c.events.clear()
         c.send(11, c.pack('I', parent))
         c.sync()

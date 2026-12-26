@@ -287,7 +287,7 @@ fn dispatch_window_hierarchy_request(
                         metadata_candidates: Vec::new(),
                     }
                 }
-                // Every mapped child, top to bottom, each with the UnmapNotify
+                // Every mapped child, bottom to top, each with the UnmapNotify
                 // UnmapWindow would give it; the router adds the parent's copy.
                 XWireRequest::Core(crate::XCoreRequest::UnmapSubwindows { window }) => {
                     let transaction = context.transaction;
