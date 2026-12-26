@@ -1601,6 +1601,13 @@ The X authority test
 2026-12-26, on master, in one of the first two runs of the t455
 comparison with 24 busy loops beside it. How often it happens is not known.
 
+A second hang the same day, on the t455 branch and under load, was in
+`listener_groups_transfer_clipboard_through_the_portal`. It had not ended
+after 90 seconds and was stopped. By the t455 author's reading it runs the
+same test body with listeners. That makes one hang on master and one on the
+branch; the 60 paired rounds had no other. Evidence:
+`~/.local/state/t331/t455/hang-branch-5`.
+
 Both X clients were still connected with nothing unread on any socket.
 The test thread and its server thread each waited on a futex. That fits
 the two waits in the test that have no time limit,
