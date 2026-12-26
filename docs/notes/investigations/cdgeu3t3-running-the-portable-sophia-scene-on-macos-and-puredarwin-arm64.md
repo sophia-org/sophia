@@ -21,8 +21,11 @@ two frames from that child through the headless owner. The [SDK ring
 exercise](#reusable-sdk-rings-in-a-trusted-session) reuses two slots
 across eight frames per attachment on both systems. The [paced stream](#paced-streaming-on-the-authenticated-ring)
 then sustained 60 Hz for 3,600 frames on each host. [Direct slot fill](#rendering-directly-into-the-registered-producer-slot)
-reduced Mini CPU time in the opaque rectangle exercise. Confinement
-and live desktop endpoints remain open. The trusted CPU scene passed the
+reduced Mini CPU time in the opaque rectangle exercise. A [separate
+calculator](#a-separate-calculator-on-the-private-endpoint) now keeps
+its operands across reauthentication and renders one frame per scripted
+key on both hosts. Confinement and live desktop endpoints remain open.
+The trusted CPU scene passed the
 [half-hour run](#native-half-hour-timing-25-december-2026) and guest replays.
 
 The [local SDK and build](#sdk-and-build) passed a scratch build of
@@ -791,6 +794,88 @@ outstanding read. In a separate slow test each host withheld 20 replies
 for at least 50 ms. This fixture measures CPU delivery to acknowledgement.
 It does not exercise a GPU, native windows or display pacing. See
 `~/.local/state/sophia-mini/session-direct-45845965f/evidence/` on the Mini.
+
+### A separate calculator on the private endpoint
+
+On 26 December 2026 UTC the Mini and the headless PureDarwin guest ran
+the same pair of ARM64 executables from `d946b579f`. The isolated ring
+build uses the disposable import of Rust SDK `4cd7aa9c1` described above.
+The ordinary 9P application root remains empty. This experiment uses
+the private Session launcher and its Factotum connection.
+
+~~~sh
+tools/darwin/run session-app-check
+tools/darwin/run session-calc '12+30='
+tools/darwin/run session-app
+tools/darwin/run session-app --iterations 100
+tools/darwin/run session-app-guest
+~~~
+
+The runner builds the calculator first and supplies its SHA256 when
+building Session. Session reads the companion from a fixed sibling path,
+rejects a symlink or digest mismatch and writes the checked bytes into
+its fresh mode-0700 endpoint directory. The launcher compares the device
+and inode of that file with the open descriptor before calling
+`posix_spawn`. The call takes a path. The build, account and directory
+must stay trusted throughout launch. This pairing does not confine an
+untrusted executable or defend against another process under that account.
+
+The child receives only the role path, fixed mode, launch descriptor and
+private Mach inbox send right, with standard streams reopened on
+`/dev/null`. After attach the private `key` file yields a key and a
+last-in-batch flag. The child must publish a matching offer and receive
+its status reply before it can take another key. It checks that early
+publication, duplicate reads, read-ahead and crossing the attachment
+boundary without a new proof all fail. A fresh ring replaces the old
+one on reattachment. Session checks the side channel around each SDK
+capture and checks both retained images again after child exit.
+
+The calculator accepts two to 64 keys. It evaluates integer operations
+from left to right, truncates division toward zero and displays E on
+division by zero or overflow beyond eight digits. C clears the error.
+The default keys are `12+30=*7=/3=-21=`. At the reset the display reads
+7 and the calculator still owes a multiplication by 42. The final display
+reads 77. The separate readback program decodes the two retained BGRA
+images. It has no access to the calculator state. No physical input,
+public application files, window placement or GPU are involved.
+
+All 100 Mini launches returned the same sequence of 16 accepted frames.
+The descriptor count was unchanged across the run. The 16.31 seconds
+of wall time include launch, descriptor inspection, two authentications,
+hashing and teardown on every iteration. This is a lifecycle check.
+The guest matched the two retained digests and the SHA256 over the
+ordered 32-byte SHA256 digests of all 16 private frames,
+`d00640edc5991302626b970f3276dfb1bdedb1cf6d5432dabc2b5764a1221c90`.
+Six end-to-end tests passed on the Mini. The independent three-second
+paced rectangle control delivered 180 frames at 59.999 FPS with no
+skips or late replies.
+
+### Darwin driver disconnect before commit
+
+The separate 9P authority test at `d946b579f` returned `NotTargetable`
+instead of `GrantEnded` after a disconnect. On a local Darwin socket
+pair a zero-interest poll missed both close and write shutdown. With
+read interest, the Mini reported IN for live queued data and IN plus
+HUP for either end of input, even with data queued. Two additional
+tests showed that a pending press could otherwise commit after the
+sender stopped writing. These are confined test mailboxes.
+
+At `2570505ae` the Darwin driver accepts only an idle peer or plain read
+readiness and leaves incoming data for the next 9P turn. The Linux
+RDHUP path is unchanged. The four focused cases passed 50 consecutive
+times on the Mini. The same release test executable passed 33 wire
+tests on each host. One independent SDK peer test stayed ignored.
+The expanded Mini headless check passed 550 tests. See
+`~/.local/state/sophia-mini/session-app-165988a40/evidence/` for the
+initial failures, socket observations and both guest checks.
+
+Separate scratch library checks passed for runtime, 9P authority and
+X authority. Default Session and Session without default features
+each reported 146 errors, including missing shell transport, broker
+and Engine interfaces. The native-session build stopped in libudev
+and libseat. The diagnostic does not supply those owners. The next
+portability step is to separate the portable Session dependencies
+from the Linux seat and display stack.
 
 ### SDK and build
 
