@@ -683,9 +683,23 @@ after 1 to 3 ms in the passing ones.
 The pin branch changes no line in the owner loop, the shutdown code, the
 X frontend or the routing code, and the fatal line dates from August.
 
-Fix: during quiescence, once the frontend has drained, drop pending
-raster requirements. Outside quiescence a closed route stays fatal. Add
-a test that closes the route with a requirement pending.
+Fix: once quiescence has begun, drop pending raster requirements.
+Outside quiescence a closed route stays fatal. Add a test that closes
+the route with a requirement pending.
+
+### Closed on 2026-12-26
+
+Fixed in `a3d3af40c`, merged as `cfae24e34`. The condition is that
+quiescence has begun, not that the frontend has drained: the frontend
+may close its end of the route before the owner sees it as drained.
+
+Master `09f261623`, which contains the fix, passed the full check on
+bean-void: 10,626 passed, 0 failed, 289 ignored. The release built from
+`cfae24e34` then ran seven guest sessions (frame-tree, notion, i3,
+workload, and split-tree three times) with no failure and a clean
+logout each time. The failure had appeared once in five split-tree
+runs before the fix, so three clean runs do not prove the race gone;
+the test that closes the route with a requirement pending does that.
 
 ## t428
 

@@ -83,31 +83,18 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-24 Check shell stall timing after idle and during direct indicator publication. +candidate @planning id:t406 order:406 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t406)
 2026-12-25 Decide when launcher catalog commands follow a desktop profile reload. +candidate @planning id:t408 order:408 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t408)
 2026-12-25 Trace stale image rejection and the resulting Lom restart during navigation and workload acceptance. +candidate +lom @planning id:t409 order:409 [details](docs/notes/plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t409)
-
 2026-12-25 Signal operator notice loss by shutting the socket down, so a forked child holding a copy cannot hide it from the commit check. +candidate +security @development id:t410 order:410 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t410)
-
 2026-12-25 Accept each card's report while an output rollback covers several cards, and settle on the last, so a two-card rollback no longer ends the session. +candidate @development id:t411 order:411 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t411)
-
-
 2026-12-25 Place a resized window when its layout commits even if its new-size pixels arrived first, so a relayout of two windows cannot leave one at its old place. +candidate @development id:t413 order:413 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t413)
-
 2026-12-25 Stop the C SDK portal handoff test's scripted server dying on a closed stream in the early-descriptor case, so the full check no longer fails at random. +candidate @development id:t414 order:414 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t414)
-
 2026-12-25 Drop a role transport's admitted verdict on a version reset, as the 9P profile requires, so nothing can consult it before a fresh attach. +candidate +security @development id:t415 order:415 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t415)
-
 2026-12-25 Schedule a repaint after an output rollback, so Session knows what is on screen and clicks reach their windows again. +candidate @development id:t416 order:416 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t416)
-
 2026-12-25 Find why a supervised issue request can return a valid reply without a grant when a child sends two at once. +candidate +security @development id:t417 order:417 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t417)
-
-
-
 2026-12-26 Run the X Test Suite against the X authority and record a baseline against a real X server, so protocol faults are found by the suite and not by clients dying. +candidate @development id:t420 order:420 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t420)
-
 2026-12-26 Find why the clipboard INCR refusal test sometimes receives no bytes for eight seconds, and fix the test or the product accordingly. +candidate @development id:t423 order:423 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t423)
 2026-12-26 Make the C SDK's DMA-BUF offer source build where fcntl.h is included only for Linux, so the SDK installs on macOS. +candidate +portability @development id:t424 order:424 depends:t378 [details](docs/notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t424)
 2026-12-26 Stop one X client from ending the X authority for every client: reproduce the exit on a draw to a retained window and on a request without its descriptor, then answer the client and keep serving. +candidate +security @development id:t425 order:425 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t425)
 2026-12-26 Write a native client in OCaml from the documents and contract files alone, without either SDK: connect and read, authenticate, then show pixels; record every place that needed SDK source. +candidate @development id:t426 order:426 [details](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t426)
-2026-12-26 Stop a logout from failing when a raster requirement is still pending after the X frontend has drained. +candidate @development id:t427 order:427 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t427)
 2026-12-26 Give an X client's resource range back when the client and its resources are gone, so a long session cannot run out of connections. +candidate +security @development id:t428 order:428 depends:t425 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t428)
 2026-12-26 Add guest sessions for the output shapes two side-by-side monitors cannot test: a row of three, a vertical stack, a grid of four and an offset pair; and settle the 16 against 32 output limit. +candidate @validation id:t429 order:429 [details](docs/notes/plans/queue-06-4-exercise-real-development-workflows.md#t429)
 2026-12-26 Let a profile bind the multimedia keys (volume, brightness, media), and bind them in the default profile. +candidate @development id:t430 order:430 peer:hagia/h026 [details](docs/notes/plans/queue-14-native-wm-and-shell-product.md#t430)
