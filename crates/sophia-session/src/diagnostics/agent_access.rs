@@ -1,4 +1,5 @@
-//! What an agent did while the person let it in, reduced before any other rule.
+//! What an agent did while the person let it in, and whether this login offers a
+//! passphrase prompt, reduced before any other rule.
 //!
 //! These lines outlive the login, unlike its `agent-log` file. Words from a fixed
 //! list and numbers are kept, up to the first field that is neither: the names of
@@ -19,7 +20,7 @@ pub(crate) fn stored_as(what: &str) -> &'static str {
 pub(super) fn record(name: &str) -> bool {
     matches!(
         name,
-        "sophia_agent" | "sophia_agent_client" | "sophia_agent_input"
+        "sophia_agent" | "sophia_agent_client" | "sophia_agent_input" | "sophia_passphrase"
     )
 }
 
@@ -38,6 +39,7 @@ fn allowed(field: &str) -> bool {
         None => matches!(
             field,
             "on" | "off"
+                | "enabled"
                 | "unavailable"
                 | "barred"
                 | "config"
@@ -87,6 +89,8 @@ fn allowed(field: &str) -> bool {
                 | "no-host-control" | "modifier-bound" | "chord-bound" | "not-registered"
                 | "no-native-recipe" | "recipe-not-listed" | "recipe-never" | "unknown-key" | "wrong-entry"
                 | "no-x-group"
+                // Why this login offers no passphrase prompt.
+                | "no-recipe" | "recipe-not-kept" | "no-runtime-directory" | "no-socket"
         ),
         Some(_) => false,
     }

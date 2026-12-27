@@ -44,6 +44,8 @@ mod output_file_transport;
 #[cfg(target_os = "linux")]
 pub mod owned_ring_protocol;
 #[cfg(target_os = "linux")]
+pub mod passphrase;
+#[cfg(target_os = "linux")]
 mod policy_capabilities;
 mod policy_profile_handoff;
 #[cfg(target_os = "linux")]

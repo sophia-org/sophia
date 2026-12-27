@@ -108,6 +108,7 @@ struct LiveControlState {
     operator_host: Option<Box<dyn OperatorHost>>,
     operator: Option<crate::operator::AuthenticatedSeat>,
     agent: Option<agent_access::AgentAccess>,
+    passphrase: Option<passphrase::PassphrasePrompts>,
     /// The entry at login. Later ones wait for the next.
     agent_entry: Option<Result<sophia_config::AgentAccessConfig, String>>,
     service: Option<sophia_runtime::ControlService>,
@@ -182,6 +183,7 @@ impl LiveControlState {
         };
         let mut this = Self::with_service(service);
         this.agent_entry.clone_from(&config.session_profile.candidate().agent_access);
+        this.passphrase = passphrase::PassphrasePrompts::start(config);
         this
     }
 
@@ -231,6 +233,7 @@ impl LiveControlState {
             operator_host: None,
             operator: None,
             agent: None,
+            passphrase: None,
             agent_entry: None,
             service,
             catalog: std::sync::Arc::new(sophia_protocol::ControlCatalog {
@@ -254,6 +257,9 @@ impl LiveControlState {
         }
         if let Some(service) = self.service.as_ref() {
             service.set_owner_wake(notifier.clone());
+        }
+        if let Some(passphrase) = &self.passphrase {
+            passphrase.set_owner_wake(notifier.clone());
         }
     }
 

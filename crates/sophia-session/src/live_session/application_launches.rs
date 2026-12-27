@@ -617,6 +617,49 @@ impl ApplicationLaunchTurn<'_> {
             context,
         )
     }
+    /// A program that talks over these pipes to someone outside of Session. Only
+    /// with a recipe that keeps it from an agent.
+    pub(super) fn spawn_prompt(
+        &mut self,
+        config: &PersistentXtermSessionConfig,
+        app: &SessionApplicationSpec,
+        pipes: [std::os::fd::OwnedFd; 2],
+        running: Arc<std::sync::atomic::AtomicBool>,
+    ) -> io::Result<ApplicationProcess> {
+        let prepared = self
+            .applications
+            .prepared
+            .as_mut()
+            .ok_or_else(|| io::Error::other("namespace launch resources absent"))?;
+        if prepared.policy != config.core_config_state.active().session.namespace_policy {
+            return Err(io::Error::other(
+                "namespace launch policy changed; restart required",
+            ));
+        }
+        let command = ApplicationLaunchCommand {
+            executable: app.executable.clone(),
+            arguments: app.arguments.clone(),
+            working_directory: None,
+            namespace_recipe: None,
+        };
+        let recipe = prepared
+            .recipes
+            .application(&format!("registered:{}", app.id), &command)
+            .map_err(io::Error::other)?
+            .filter(|recipe| prepared.policy.agent_never.contains(&recipe.policy().name))
+            .ok_or_else(|| io::Error::other("no recipe that is kept from an agent"))?;
+        prepared
+            .resolve(recipe, &command)?
+            .start_with_pipes(
+                &prepared.service,
+                self.authentication,
+                self.wake.clone(),
+                Instant::now(),
+                pipes,
+                crate::namespace_launch::RunningMark::new(running, self.wake.clone()),
+            )
+            .map_err(io::Error::other)
+    }
     pub(super) fn spawn(
         &mut self,
         config: &PersistentXtermSessionConfig,
@@ -698,18 +741,7 @@ impl Prepared {
                 })
             })
             .transpose()?;
-        let principal = self.next_principal;
-        self.next_principal = principal
-            .checked_add(1)
-            .ok_or_else(|| io::Error::other("application principal exhausted"))?;
-        let target = self
-            .targets
-            .get_mut(&recipe.policy().name)
-            .ok_or_else(|| io::Error::other("selected recipe resources absent"))?;
-        target.principal = principal;
-        target
-            .resolve(recipe, command)
-            .map_err(io::Error::other)?
+        self.resolve(recipe, command)?
             .start_with(
                 &self.service,
                 authentication,
@@ -719,5 +751,22 @@ impl Prepared {
                 assignment,
             )
             .map_err(io::Error::other)
+    }
+
+    fn resolve(
+        &mut self,
+        recipe: Arc<sophia_config::namespace_policy::LoadedNamespaceRecipe>,
+        command: &ApplicationLaunchCommand,
+    ) -> io::Result<crate::namespace_launch::ResolvedApplicationLaunch> {
+        let principal = self.next_principal;
+        self.next_principal = principal
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("application principal exhausted"))?;
+        let target = self
+            .targets
+            .get_mut(&recipe.policy().name)
+            .ok_or_else(|| io::Error::other("selected recipe resources absent"))?;
+        target.principal = principal;
+        target.resolve(recipe, command).map_err(io::Error::other)
     }
 }

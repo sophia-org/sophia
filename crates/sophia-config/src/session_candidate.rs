@@ -34,6 +34,8 @@ pub struct DesktopSessionCandidate {
     pub inspection: DesktopInspectionAccess,
     /// None without the entry. A wrong one is kept as its reason.
     pub agent_access: Option<Result<crate::AgentAccessConfig, String>>,
+    /// The application that asks for passphrases. As above, a wrong entry is its reason.
+    pub passphrase: Option<Result<String, String>>,
     pub components: crate::DesktopComponents,
     pub applications: Vec<crate::DesktopApplication>,
     /// Exact udev ID_PATH values; output exclusions do not imply GPU admission.
@@ -137,6 +139,21 @@ pub(crate) fn application_name(
     Ok(application_names(node, setting, 1)?.remove(0))
 }
 
+/// `passphrase application="NAME"`
+fn passphrase(node: &KdlNode) -> Result<String, String> {
+    let only = |entry: &&kdl::KdlEntry| {
+        entry.name().map(|name| name.value()) == Some("application") && entry.ty().is_none()
+    };
+    let entry = match node.entries() {
+        [entry] if node.children().is_none() && node.ty().is_none() => Some(entry).filter(only),
+        _ => None,
+    };
+    let entry = entry.ok_or("it takes application=\"NAME\" and nothing else")?;
+    let mut named = KdlNode::new("passphrase");
+    named.push(entry.value().clone());
+    application_name(&named, "passphrase").map_err(|error| error.to_string())
+}
+
 fn logout_enabled(node: &KdlNode) -> Result<bool, DesktopProfileError> {
     if node.entries().len() != 1 || node.children().is_some() || node.ty().is_some() {
         return Err(schema_error("logout requires one boolean"));
@@ -201,6 +218,7 @@ pub fn prepare_desktop_session_candidate(
         control: DesktopControlAccess::Disabled,
         inspection: DesktopInspectionAccess::Disabled,
         agent_access: None,
+        passphrase: None,
         components: crate::DesktopComponents::default(),
         applications: Vec::new(),
         excluded_gpus: std::collections::BTreeSet::new(),
@@ -289,6 +307,7 @@ pub fn prepare_desktop_session_candidate(
                 };
             }
             "agent-access" => prepared.agent_access = Some(crate::agent_access::parse(&node)),
+            "passphrase" => prepared.passphrase = Some(passphrase(&node)),
             "inspection" => {
                 if node.entries().len() != 1
                     || node.children().is_some()

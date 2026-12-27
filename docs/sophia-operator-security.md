@@ -1556,10 +1556,37 @@ Know these limits as well:
   of your account, and this section does not bound what it captures.
 - The mark works for native windows that Session starts with the marked recipe, and for
   every window that comes through the X socket of a marked group. Session does not
-  recognize a prompt by itself. One that another program starts, as gpg-agent starts
-  pinentry, has no mark.
+  recognize a prompt by itself. One that another program starts has no mark. For
+  gpg-agent there is [a way to give it one](#a-passphrase-prompt).
 - The mark bounds this access and other confined groups. It does not bound a program that
   already runs with the rights of your account.
+
+#### A passphrase prompt
+
+With `passphrase` in [the config](configuration.md#a-passphrase-prompt), Session starts the prompt
+that gpg-agent asks for through `sophia passphrase`. Session guarantees:
+
+- Whoever runs `sophia passphrase` chooses neither the program, nor its arguments, nor its recipe.
+- The recipe has the mark and an X group of its own. The limits above for a window that is kept
+  from the agent hold for all of the prompt's windows, and programs of other X groups cannot read
+  them or their keys.
+- What the prompt and gpg-agent say to each other goes through their own pipes. Session and
+  `sophia passphrase` hand the ends over and never read them. What the prompt writes to stderr is
+  thrown away.
+- Only a program of the same user, outside of every sandbox, can ask. There is one prompt at a
+  time, and none starts while the screen is locked.
+- If gpg-agent or `sophia passphrase` goes, Session ends the prompt. Nothing starts a prompt
+  without the mark instead.
+
+It does not guarantee this:
+
+- **Any program of your account can ask**, with words of its own, and gets what you type into
+  that prompt. An agent in a terminal is such a program. Type a passphrase only after access is
+  off, and only if you know what asked for it.
+- Such a program can also change the configuration of gpg-agent, use a key that gpg-agent still
+  has open, replace the prompt program if your account may write it, or put a socket of its own
+  in place of Session's and so take or stop a question.
+- A prompt in a terminal is not protected, nor one of sudo or of a browser.
 
 ### Local confirmation
 

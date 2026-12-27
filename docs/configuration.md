@@ -641,12 +641,69 @@ takes no `request`, `publish` or `developer-launch`, and no `--confined-applicat
 `--admit-xtest`, clipboard or drag-and-drop rule may name it. So **you cannot paste into such a
 window**. Sophia does not start with a config that breaks one of these rules.
 
-A prompt that another program starts, such as the pinentry of gpg-agent, is not covered. Session
-starts neither, so the mark does not reach it.
+A prompt that another program starts has no mark, because Session did not start it. For the
+passphrases of gpg-agent, use [a passphrase prompt](#a-passphrase-prompt).
 
 An application that is new or changed after a reload cannot be started by the agent until the
 next login. Access goes on. Read [the limits](sophia-operator-security.md#the-whole-desktop)
 before you use this.
+
+### A passphrase prompt
+
+gpg-agent starts a program of its own to ask for a passphrase. `sophia passphrase` takes that
+place and lets Session start the prompt, so that it has the mark. Name a registered application
+in the desktop profile:
+
+```kdl
+session {
+    application "pinentry" { exec "/usr/local/bin/pinentry-program"; }
+    passphrase application="pinentry"
+}
+```
+
+Its recipe in the core config must be `confined-x` with `agent-access="never"`:
+
+```kdl
+session {
+    namespace-policy {
+        recipe "prompt" profile="confined-x" group=7 agent-access="never"
+        application "registered:pinentry" recipe="prompt"
+    }
+}
+```
+
+The program must speak the protocol of pinentry on stdin and stdout, and must open an X window
+without a GPU. Install it as root, since any program of your account can replace one in your home
+directory. Session reads the entry at login only. A wrong entry leaves the prompt off, and the
+session log gives the reason in one word after `sophia_passphrase schema=1 unavailable`.
+
+There is one prompt at a time, and none while the screen is locked: a signature that needs a
+passphrase then fails. `sophia passphrase` ignores its arguments and never asks in a terminal. It
+fails unless exactly one login of yours offers a prompt.
+
+If the session log says `sophia_passphrase schema=1 failed`, the login has lost its prompt, for
+example because the system was briefly out of file descriptors. It has none until you log in again.
+
+This works on Linux only, like the sandbox that the prompt runs in.
+
+To keep the prompt in the terminal for SSH, give gpg-agent a script of your own as
+`pinentry-program` in `gpg-agent.conf`:
+
+```sh
+#!/bin/sh
+case "${PINENTRY_USER_DATA-}" in
+    tty) exec /usr/bin/pinentry-curses "$@" ;;
+    *) exec /usr/local/bin/sophia passphrase ;;
+esac
+```
+
+Use the full path of your own `sophia` there. Set `PINENTRY_USER_DATA=tty` in the shells of SSH logins, and `PINENTRY_USER_DATA=desktop` for the
+desktop login, before Sophia starts. **A prompt in a terminal is not protected.** Set both values:
+a program without the variable gets the value that gpg-agent itself was started with. If that was
+an SSH shell, the desktop would get the terminal prompt. Clients of gpg-agent's ssh-agent socket
+normally send no value, so they always get the one that gpg-agent was started with.
+
+Read [what this protects](sophia-operator-security.md#a-passphrase-prompt) before you rely on it.
 
 ## Discovery
 

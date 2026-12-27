@@ -23,7 +23,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     time::{Duration, Instant},
@@ -58,6 +58,10 @@ pub const NAMESPACE_CLIENT_UNAME: &[u8] = b"namespace-client";
 pub struct ClientLaunchRequest {
     pub x11_target: Option<Arc<RecipeXTarget>>,
     pub diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
+    /// Stdin and stdout of the program, for someone outside of Session.
+    pub pipes: Option<[std::os::fd::OwnedFd; 2]>,
+    /// Goes when nothing of the program is left, however it ended.
+    pub running: Option<RunningMark>,
     pub launch: ProcessLaunchSpec,
     pub recipe: Arc<LoadedNamespaceRecipe>,
     pub namespace: NamespaceId,
@@ -66,10 +70,31 @@ pub struct ClientLaunchRequest {
     pub x11: Vec<CapturedX11Socket>,
 }
 
-struct Slot(Arc<AtomicUsize>);
+/// Is set while a program is prepared, runs or is being ended, and then wakes the owner.
+pub struct RunningMark {
+    set: Arc<AtomicBool>,
+    wake: sophia_wake::Notifier,
+}
+impl RunningMark {
+    pub(crate) fn new(set: Arc<AtomicBool>, wake: sophia_wake::Notifier) -> Self {
+        set.store(true, Ordering::Release);
+        Self { set, wake }
+    }
+}
+impl Drop for RunningMark {
+    fn drop(&mut self) {
+        self.set.store(false, Ordering::Release);
+        self.wake.notify();
+    }
+}
+
+struct Slot {
+    occupied: Arc<AtomicUsize>,
+    _running: Option<RunningMark>,
+}
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.occupied.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -102,7 +127,7 @@ impl NamespaceLaunchService {
     }
     pub(crate) fn start_with(
         &self,
-        request: ClientLaunchRequest,
+        mut request: ClientLaunchRequest,
         launches: &mut LaunchCoordinator,
         wake: sophia_wake::Notifier,
         now: Instant,
@@ -170,7 +195,10 @@ impl NamespaceLaunchService {
                 (n < MAX_CLIENTS).then_some(n + 1)
             })
             .map_err(|_| "namespace client capacity exhausted")?;
-        let slot = Slot(self.slots.clone());
+        let slot = Slot {
+            occupied: self.slots.clone(),
+            _running: request.running.take(),
+        };
         let policy = LaunchPolicy {
             principal: request.principal,
             namespace: request.namespace.raw(),
@@ -302,6 +330,10 @@ fn prepare(
             stderr,
         ),
         None => ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, request.launch),
+    };
+    let supervisor = match request.pipes {
+        Some(pipes) => supervisor.with_pipes(pipes),
+        None => supervisor,
     };
     Ok(Prepared {
         issuance,

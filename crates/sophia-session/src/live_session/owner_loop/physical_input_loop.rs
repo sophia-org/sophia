@@ -183,6 +183,13 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             applications: application_launches, authentication: authenticated_launches,
             wake: owner_wake.notifier(),
         }, secondary_children, logout_requested || session_quiescence.is_some());
+        if let Some(prompts) = scripting.passphrase.as_mut() {
+            let refused = logout_requested || session_quiescence.is_some() || session_lock.holds_input();
+            prompts.turn(config, &mut ApplicationLaunchTurn {
+                applications: application_launches, authentication: authenticated_launches,
+                wake: owner_wake.notifier(),
+            }, secondary_children, refused);
+        }
         if let Some(agent) = scripting.agent.as_mut()
             && !logout_requested && session_quiescence.is_none() && !session_lock.holds_input()
         {

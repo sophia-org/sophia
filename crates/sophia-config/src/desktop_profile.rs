@@ -743,6 +743,7 @@ fn validate_setting(
             "control",
             "inspection",
             "agent-access",
+            "passphrase",
             "window-manager",
             "shell-client",
             "shell-config",

@@ -148,6 +148,26 @@ fn agent_records_keep_what_happened_and_no_name_or_error() {
 }
 
 #[test]
+fn a_login_without_a_passphrase_prompt_says_why_and_names_nothing() {
+    let kept = |record: &str| reduced_record(&format!("sophia_passphrase schema=1 {record}"));
+    for record in [
+        "enabled",
+        "failed",
+        "unavailable reason=wrong-entry",
+        "unavailable reason=not-registered",
+        "unavailable reason=no-recipe",
+        "unavailable reason=recipe-not-kept",
+        "unavailable reason=no-runtime-directory",
+        "unavailable reason=no-socket",
+    ] {
+        let whole = format!("sophia_passphrase schema=1 {record}");
+        assert_eq!(kept(record), Some(whole));
+    }
+    let failed = Some("sophia_passphrase schema=1 launch failed".into());
+    assert_eq!(kept("launch failed error=secret busy"), failed);
+}
+
+#[test]
 fn catalog_exit_evidence_keeps_outcome_and_exact_origin_without_payload() {
     for success in ["true", "false"] {
         let record = reduced_record(&format!("sophia_catalog_launch schema=1 status=process_exited transaction=3 connection_epoch=4 content_grant_epoch=5 success={success} payload=secret")).unwrap();

@@ -9,6 +9,7 @@ mod help;
 mod inspect;
 mod launch;
 mod msg;
+mod passphrase;
 mod runtime;
 mod session_prepare;
 mod x_authority;
@@ -71,6 +72,9 @@ pub(crate) fn run(args: &[String], verbose: bool) -> Result<(), Box<dyn std::err
     }
     if args.first().is_some_and(|arg| arg == "agent") {
         return agent::run(&args[1..]);
+    }
+    if args.first().is_some_and(|arg| arg == "passphrase") {
+        return passphrase::run();
     }
     if args.first().is_some_and(|arg| arg == "launch") {
         return launch::run(&args[1..]);

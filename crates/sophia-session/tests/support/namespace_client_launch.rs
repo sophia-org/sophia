@@ -75,6 +75,8 @@ impl Fixture {
         ClientLaunchRequest {
             x11_target: None,
             diagnostic: None,
+            pipes: None,
+            running: None,
             launch: ProcessLaunchSpec::new("/usr/bin/sleep")
                 .arg("30")
                 .protection_domain(

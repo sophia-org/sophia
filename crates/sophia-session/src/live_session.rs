@@ -118,6 +118,7 @@ mod agent_access;
 mod application_cursor;
 mod application_launches;
 mod developer_launches;
+mod passphrase;
 use developer_launches::LiveDeveloperLaunches;
 mod authority_file;
 mod component_catalog;

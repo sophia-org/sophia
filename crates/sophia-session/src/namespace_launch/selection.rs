@@ -181,6 +181,24 @@ impl ResolvedApplicationLaunch {
             self.services,
         ))
     }
+
+    /// Without a diagnostic, which would keep what the program writes to stderr.
+    pub(crate) fn start_with_pipes(
+        mut self,
+        service: &NamespaceLaunchService,
+        launches: &mut LaunchCoordinator,
+        wake: sophia_wake::Notifier,
+        now: Instant,
+        pipes: [std::os::fd::OwnedFd; 2],
+        running: super::RunningMark,
+    ) -> Result<ApplicationProcess, String> {
+        self.request.pipes = Some(pipes);
+        self.request.running = Some(running);
+        Ok(ApplicationProcess::namespace(
+            service.start_with(self.request, launches, wake, now, None)?,
+            self.services,
+        ))
+    }
 }
 
 impl RecipeLaunchTarget {
@@ -355,6 +373,8 @@ impl RecipeLaunchTarget {
             request: ClientLaunchRequest {
                 x11_target: self.x11.clone(),
                 diagnostic: None,
+                pipes: None,
+                running: None,
                 launch,
                 recipe,
                 namespace: self.context.id,

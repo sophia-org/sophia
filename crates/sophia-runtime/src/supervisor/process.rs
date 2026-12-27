@@ -161,6 +161,7 @@ pub struct ProcessSupervisor {
     exit_status: Option<std::process::ExitStatus>,
     last_launch_generation: u64,
     launch_stderr: Option<std::os::fd::OwnedFd>,
+    launch_pipes: Option<[std::os::fd::OwnedFd; 2]>,
     exec_gate: Option<sophia_linux_peer::ExecGateChild>,
     spawned_pid: Option<u32>,
 }
@@ -211,6 +212,7 @@ impl ProcessSupervisor {
             exit_status: None,
             last_launch_generation: 0,
             launch_stderr: None,
+            launch_pipes: None,
             exec_gate: None,
             spawned_pid: None,
         }
@@ -226,6 +228,13 @@ impl ProcessSupervisor {
         let mut supervisor = Self::new(process, spec);
         supervisor.launch_stderr = Some(stderr);
         supervisor
+    }
+
+    /// Stdin and stdout of a single protected launch, for someone outside of
+    /// Session. Its stderr goes nowhere, since Session keeps what it gets there.
+    pub fn with_pipes(mut self, pipes: [std::os::fd::OwnedFd; 2]) -> Self {
+        self.launch_pipes = Some(pipes);
+        self
     }
 
     pub const fn process(&self) -> SupervisedProcessKind {
@@ -744,7 +753,9 @@ impl ProcessSupervisor {
         if self.last_launch_generation != 0 && channel.is_none() {
             return Err(ProcessSupervisorError::LaunchChannelRequired);
         }
-        if channel.is_some() && self.spec.protection_domain.is_none() {
+        if (channel.is_some() || self.launch_pipes.is_some())
+            && self.spec.protection_domain.is_none()
+        {
             return Err(ProcessSupervisorError::ProtectedLaunchRequired);
         }
 
@@ -763,6 +774,7 @@ impl ProcessSupervisor {
                 domain,
                 channel,
                 self.launch_stderr.take(),
+                self.launch_pipes.take(),
                 self.exec_gate.take(),
             );
             let protected = match result {
