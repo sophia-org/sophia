@@ -311,3 +311,6 @@ impl ImageService {
         true
     }
 }
+
+#[path = "../../tests/support/image_link.rs"]
+pub(crate) mod tests;
