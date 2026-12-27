@@ -420,13 +420,15 @@ fn only_a_reviewed_program_gets_images(
 ) {
     use crate::namespace_launch::{image_budget, image_service, reviewed_programs};
     use sha2::{Digest, Sha256};
-    // A program of the host, which only root can change.
+    // A program of the host, which only root can change. The full check runs
+    // in a user namespace, which shows root under another number.
+    let root = std::os::unix::fs::MetadataExt::uid(&Path::new("/").metadata().unwrap());
     let reviewed = Path::new("/usr/bin/env").canonicalize().unwrap();
     let digest = Sha256::digest(std::fs::read(&reviewed).unwrap()).into();
     let list = [digest];
     let engine = sophia_runtime::EngineInstance::next().unwrap();
     let session = |list| {
-        let programs = reviewed_programs::ReviewedPrograms::new(list);
+        let programs = reviewed_programs::ReviewedPrograms::owned_by([root; 2], list);
         image_service::ImageHost::for_session(engine, programs)
     };
     assert!(session(&[]).is_none(), "nothing is reviewed");

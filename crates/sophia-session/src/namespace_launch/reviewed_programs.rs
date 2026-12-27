@@ -38,8 +38,8 @@ const LARGEST_PROGRAM: u64 = 16 * 1024 * 1024;
 #[derive(Clone)]
 pub struct ReviewedPrograms {
     reviewed: Arc<[[u8; 32]]>,
-    /// Who else than root may own a program. Only tests name another user.
-    owner: u32,
+    /// Who may own a program: only root, except in tests.
+    owners: [u32; 2],
     /// The reviewed files that were read, as they were then.
     read: Arc<Mutex<BTreeMap<PathBuf, Version>>>,
 }
@@ -58,13 +58,13 @@ impl Version {
 
 impl ReviewedPrograms {
     pub fn new(reviewed: &[[u8; 32]]) -> Self {
-        Self::owned_by(0, reviewed)
+        Self::owned_by([0, 0], reviewed)
     }
 
-    fn owned_by(owner: u32, reviewed: &[[u8; 32]]) -> Self {
+    pub(super) fn owned_by(owners: [u32; 2], reviewed: &[[u8; 32]]) -> Self {
         Self {
             reviewed: reviewed.into(),
-            owner,
+            owners,
             read: Arc::default(),
         }
     }
@@ -86,7 +86,7 @@ impl ReviewedPrograms {
         }
         for part in program.ancestors() {
             let part = part.symlink_metadata()?;
-            if ![0, self.owner].contains(&part.uid()) || part.mode() & 0o022 != 0 {
+            if !self.owners.contains(&part.uid()) || part.mode() & 0o022 != 0 {
                 return Ok(false);
             }
         }

@@ -10,8 +10,11 @@ struct Place(PathBuf);
 impl Place {
     fn new(name: &str) -> Self {
         let name = format!("reviewed-{}-{name}", std::process::id());
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
-        std::fs::create_dir(&path).unwrap();
+        // The full check mounts the rest of the source tree read-only.
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.artifacts")
+            .join(name);
+        std::fs::create_dir_all(&path).unwrap();
         set_mode(&path, 0o755);
         Self(path.canonicalize().unwrap())
     }
@@ -34,17 +37,22 @@ fn set_mode(path: &Path, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+/// Root, by the number it has here, and this user. The full check runs in a
+/// user namespace, which shows root's files under another number.
+fn owners() -> [u32; 2] {
+    let root = Path::new("/").metadata().unwrap().uid();
+    [root, rustix::process::geteuid().as_raw()]
+}
+
 fn reviewed(bytes: &[u8]) -> ReviewedPrograms {
-    let owner = rustix::process::geteuid().as_raw();
-    ReviewedPrograms::owned_by(owner, &[Sha256::digest(bytes).into()])
+    ReviewedPrograms::owned_by(owners(), &[Sha256::digest(bytes).into()])
 }
 
 #[test]
 fn only_a_listed_build_is_allowed() {
     let place = Place::new("none");
     let path = place.program(b"another build");
-    let owner = rustix::process::geteuid().as_raw();
-    assert!(!ReviewedPrograms::owned_by(owner, REVIEWED).allows(&path));
+    assert!(!ReviewedPrograms::owned_by(owners(), REVIEWED).allows(&path));
 }
 
 #[test]
