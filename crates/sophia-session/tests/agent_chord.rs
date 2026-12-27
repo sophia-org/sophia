@@ -184,3 +184,18 @@ fn pause_ends_access_from_any_device_and_is_not_passed_on() {
     assert!(!seat.on);
     assert_eq!(seat.see(pause), (vec![], 2));
 }
+
+/// Switching to another terminal closes the input while Ctrl and Alt are down.
+/// Neither their release nor the removal of the keyboard is ever seen.
+#[test]
+fn reopened_input_starts_without_the_old_devices() {
+    let mut seat = Seat::new();
+    seat.see([key(KEYBOARD, 29, true), key(KEYBOARD, 56, true)]);
+    seat.chord.forget_devices();
+    const REOPENED: u64 = 105;
+    seat.see([added(REOPENED, DeviceOrigin::Hardware)]);
+    seat.see([key(KEYBOARD, SUPER, true), key(KEYBOARD, F12, true)]);
+    assert!(!seat.on, "the old keyboard is no longer known");
+    seat.see([key(REOPENED, SUPER, true), key(REOPENED, F12, true)]);
+    assert!(seat.on);
+}

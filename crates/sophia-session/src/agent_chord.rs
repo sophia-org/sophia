@@ -48,6 +48,12 @@ impl AgentChord {
         }
     }
 
+    /// The input was opened anew. The old devices are gone without a word, and
+    /// the new ones are announced under other identities.
+    pub fn forget_devices(&mut self) {
+        *self = Self::new(self.modifiers, self.keycode);
+    }
+
     fn pressed(&self, device: DeviceId, keycode: u32, on: bool, locked: bool) -> Option<Pressed> {
         // Any device may stop an agent. Only a real keyboard lets one in.
         if keycode == PAUSE && on {

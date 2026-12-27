@@ -146,6 +146,7 @@ if let Some(controller) = seat_controller.as_mut() {
                                 // device that pressed it.
                                 flush_all_client_keys!("input_reopened");
                                 keyboard_coverage.forget_all_devices();
+                                if let Some(agent) = &mut scripting.agent { agent.input_reopened(); }
                                 // The seat is reset: its shortcut record, refusals and chords go too.
                                 if let Some(wm) = wm_session.as_mut() && let Some(shortcuts) = wm.shortcuts.as_mut() { let _ = shortcuts.clear_seat(seat); }
                                 modifiers = config.keyboard_mapper();
@@ -174,6 +175,7 @@ if let Some(controller) = seat_controller.as_mut() {
                         )?;
                         flush_all_client_keys!("input_reopened");
                         keyboard_coverage.forget_all_devices();
+                        if let Some(agent) = &mut scripting.agent { agent.input_reopened(); }
                         // The seat is reset: its shortcut record, refusals and chords go too.
                         if let Some(wm) = wm_session.as_mut() && let Some(shortcuts) = wm.shortcuts.as_mut() { let _ = shortcuts.clear_seat(seat); }
                         modifiers = config.keyboard_mapper();
@@ -215,6 +217,7 @@ if let Some(controller) = seat_controller.as_mut() {
                 )?;
                 flush_all_client_keys!("input_reopened");
                 keyboard_coverage.forget_all_devices();
+                if let Some(agent) = &mut scripting.agent { agent.input_reopened(); }
                 modifiers = config.keyboard_mapper();
                 key_repeat.cancel_seat(seat);
                 virtual_terminal_chord = VirtualTerminalChordState::default();
@@ -343,6 +346,7 @@ if let Some(controller) = seat_controller.as_mut() {
                 )?;
                 flush_all_client_keys!("input_reopened");
                 keyboard_coverage.forget_all_devices();
+                if let Some(agent) = &mut scripting.agent { agent.input_reopened(); }
                 // The seat is reset: its shortcut record, refusals and chords go too.
                 if let Some(wm) = wm_session.as_mut() && let Some(shortcuts) = wm.shortcuts.as_mut() { let _ = shortcuts.clear_seat(seat); }
                 cursor_updates = CursorUpdateState::new(pointer.position().is_some());

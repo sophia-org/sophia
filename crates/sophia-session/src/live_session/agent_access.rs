@@ -344,6 +344,10 @@ impl AgentAccess {
         self.interrupted = self.is_on();
     }
 
+    pub(super) fn input_reopened(&mut self) {
+        self.chord.forget_devices();
+    }
+
     /// The person's own input, before any of it is routed. An event of the
     /// chord or a stopping Pause goes no further.
     pub(super) fn physical(
