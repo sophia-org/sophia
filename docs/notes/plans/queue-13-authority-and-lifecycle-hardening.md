@@ -2573,6 +2573,11 @@ Measure before it lands: t466's runner without a screen, `small` and `fresh` at
 1920x1080 and 2560x1440, before and after. `fresh` must not get slower. The runner
 has to pass the fixture's rectangle on, which it does not do today.
 
+Done on 2026-12-27. `small` at 2560x1440, without a screen and unscored: snapshot
+1692 to 944 us per image, direct 821 to 169 us, and 16 KB uploaded where it was
+14.7 MB. `fresh` is no slower. Several X updates between two frames still upload
+the whole image. What is left of snapshot is the private copy, t494.
+
 ## t494
 
 At acceptance Session copies the whole image of a native window into private
