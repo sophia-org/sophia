@@ -28,7 +28,7 @@ fn replacements_preserve_disjoint_history_and_immediate_exit() {
     session.close(&successful(2, 0), "completion");
     let totals = session.snapshot(None);
     assert_eq!((totals.submissions, totals.retirements), (602, 594));
-    assert!(totals.clean());
+    assert!(totals.clean(true));
     assert_eq!(session.epoch, 7);
 }
 
@@ -49,11 +49,26 @@ fn previous_failures_and_unsettled_ownership_cannot_be_repaired_by_replacement()
     session.open("seat_resume");
     session.close(&successful(200, 199), "completion");
     let totals = session.snapshot(None);
-    assert!(!totals.clean());
+    assert!(!totals.clean(true) && !totals.clean(false));
     assert_eq!(totals.submit_failures, 1);
     assert_eq!(totals.callback_rejected, 2);
     assert_eq!(session.unsettled_owners, 1);
     assert!(totals.in_flight && totals.cleanup_pending);
+}
+
+#[test]
+fn only_a_session_without_windows_may_stay_black() {
+    let black = NativeEvidenceSnapshot {
+        nonzero_exports: 0,
+        ..successful(5, 5)
+    };
+    assert!(black.clean(false));
+    assert!(!black.clean(true));
+    let never_shown = NativeEvidenceSnapshot {
+        retirements: 0,
+        ..black
+    };
+    assert!(!never_shown.clean(false));
 }
 
 #[test]

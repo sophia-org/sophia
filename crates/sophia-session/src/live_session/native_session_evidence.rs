@@ -412,10 +412,12 @@ impl NativeEvidenceSnapshot {
         self.cleanup_pending |= next.cleanup_pending;
     }
 
-    pub fn clean(&self) -> bool {
+    /// With `windows` in the session, some picture must have had light in it.
+    /// The desktop without any is black.
+    pub fn clean(&self, windows: bool) -> bool {
         self.submissions > 0
             && self.retirements > 0
-            && self.nonzero_exports > 0
+            && (self.nonzero_exports > 0 || !windows)
             && self.submit_failures == 0
             && self.retire_failures == 0
             && self.callback_rejected == 0

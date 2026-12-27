@@ -641,7 +641,7 @@
         return Err("persistent Present resources did not retire exactly once".into());
     }
     if native_evidence.enabled()
-        && (!native_totals.clean() || native_in_flight || native_cleanup_pending
+        && (!native_totals.clean(runtime_max_surfaces > 0) || native_in_flight || native_cleanup_pending
             || native_evidence.unsettled_owners != 0 || native_evidence.settlement_failures != 0)
     {
         return Err(format!(
@@ -716,7 +716,7 @@
                 "one or more native outputs did not present and retire independently".into(),
             );
         }
-        if !native_session_exported_pixels(
+        if runtime_max_surfaces > 0 && !native_session_exported_pixels(
             native_scanout.heads.iter().map(|head| head.nonzero_exports),
         ) && !physical_output_topology_replaced
         {
