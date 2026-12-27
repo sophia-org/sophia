@@ -3,11 +3,13 @@
 //!
 //! Linux is the reference. FreeBSD implements what its kernel can guarantee
 //! equally; every other operation returns `ErrorKind::Unsupported` there.
-//! macOS implements the socket disconnect check and, from macOS 27,
-//! atomic wake pipes. Other operations refuse in `unsupported`.
+//! macOS implements a single launch channel, the disconnect check and,
+//! from macOS 27, atomic wake pipes. Other operations refuse in `unsupported`.
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
+#[cfg(target_os = "macos")]
+mod darwin_launch;
 mod exec_gate;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 mod exit_handle;
@@ -566,10 +568,16 @@ fn procctl_self(request: libc::c_int, mut value: libc::c_int) -> io::Result<()> 
 /// the child only, including any unintentionally inheritable parent descriptor.
 /// Register this last; a later hook must not create another inheritance path.
 /// The caller owns the launch policy and must use a fresh descriptor per launch.
+/// On Darwin use Command::spawn. Direct exec in the parent refuses. The
+/// child inspects its own descriptor table after fork. A later open in a
+/// parent thread cannot add to it. Other launch hooks keep their refusals.
 pub fn inherit_one_fd_on_exec(
     command: &mut std::process::Command,
     descriptor: OwnedFd,
 ) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    return darwin_launch::inherit(command, descriptor);
+    #[cfg(not(target_os = "macos"))]
     inherit_launch_fds_on_exec(command, descriptor, None)
 }
 
