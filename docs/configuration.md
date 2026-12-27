@@ -616,7 +616,8 @@ agent-access chord="Super+F12" minutes=15 reach="desktop"
 With this entry the same chord lets the agent use every native window, start every
 application that was registered at login, name the window manager's actions, and close a
 native window. That includes terminals. **Who can type into a terminal can do what your
-account can do.** X windows get no input from an agent. An `application` beside `reach` is
+account can do.** It also includes starting an application whose recipe lets it capture the
+screen or send input, which then does so with its own rights. X windows get no input from an agent. An `application` beside `reach` is
 refused, because it would look like a limit.
 
 Keep a passphrase prompt or a signing tool out with a mark on its recipe in the core config:
