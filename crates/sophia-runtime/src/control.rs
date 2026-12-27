@@ -49,6 +49,38 @@ pub struct ControlTicket {
 }
 
 impl ControlTicket {
+    /// For a command that comes to Session on another way than this service's
+    /// files. The owner has checked who asks, and answers them itself. Nothing
+    /// but the owner ends this ticket: `finish` before its dispatch cancels it.
+    pub fn by_session(generation: u64, command: ControlCommand) -> io::Result<Self> {
+        // No worker waits for the outcome, so that waking one goes nowhere.
+        let (wake, _) = UnixStream::pair()?;
+        Ok(Self {
+            connection: 0,
+            request: 0,
+            generation,
+            command,
+            received: Instant::now(),
+            state: Arc::new(TicketState {
+                // There is no peer that a worker could check.
+                phase: AtomicU8::new(4),
+                outcome: AtomicU16::new(0),
+                settled: AtomicBool::new(false),
+                wake: Arc::new(wake),
+                operator: None,
+            }),
+        })
+    }
+
+    /// None until it is settled.
+    pub fn outcome(&self) -> Option<ControlOutcome> {
+        let settled = self.state.settled.load(Ordering::Acquire);
+        let outcome = self.state.outcome.load(Ordering::Acquire);
+        settled
+            .then(|| ControlOutcome::from_wire(outcome).ok())
+            .flatten()
+    }
+
     pub fn operator(&self) -> Option<OperatorIdentity> {
         self.state.operator.as_ref().map(|grant| grant.identity)
     }

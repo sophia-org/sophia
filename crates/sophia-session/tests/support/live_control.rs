@@ -133,6 +133,39 @@ fn owner_run(delegated: bool) {
         names,
         ["focus-next", "logout", "reload-profile", "restart-wm"]
     );
+    // An agent's action takes the same way, on a ticket of Session's own.
+    for cancelled in [true, false] {
+        let command = ControlCommand {
+            owner: ControlOwner::Policy,
+            name: "focus-next".into(),
+        };
+        let generation = scripting.catalog.generation;
+        let ticket = sophia_runtime::ControlTicket::by_session(generation, command).unwrap();
+        let public = wm.public.as_mut().unwrap();
+        assert!(public.named_action("logout").is_none());
+        assert!(public.queue_action(ticket.clone()));
+        if cancelled {
+            ticket.finish(ControlOutcome::Denied);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let proposal = loop {
+            auth.tick();
+            let proposal = wm.poll_request(&mut layout, output, true).unwrap();
+            if proposal.is_some() || wm.public.as_ref().unwrap().control_tickets.is_empty() {
+                break proposal;
+            }
+            assert!(Instant::now() < deadline, "an agent's proposal");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        if cancelled {
+            assert!(proposal.is_none() && !ticket.dispatched());
+            continue;
+        }
+        assert!(ticket.dispatched() && ticket.outcome().is_none());
+        let result = layout.commit_proposal(proposal.unwrap());
+        wm.apply_commit_result(result, None, output.id).unwrap();
+        assert_eq!(ticket.outcome(), Some(ControlOutcome::Committed));
+    }
     for command in [
         ControlCommand {
             owner: ControlOwner::Policy,

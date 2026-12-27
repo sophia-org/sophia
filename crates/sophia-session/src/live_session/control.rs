@@ -556,39 +556,12 @@ impl LiveControlState {
         }
         match ticket.command.owner {
             ControlOwner::Policy => {
-                let action = public
-                    .actions
-                    .iter()
-                    .find(|a| a.name == ticket.command.name && a.session_operation_slot.is_none())
-                    .map(|a| a.action);
-                let Some(action) = action else {
-                    ticket.finish(O::Rejected);
-                    return;
-                };
-                if public.queue.len() >= WM_OWNER_REQUEST_CAPACITY {
-                    ticket.finish(O::Overloaded);
-                    return;
-                }
-                let Ok(serial) = public.mint_transaction() else {
-                    ticket.finish(O::Unavailable);
-                    return;
-                };
-                let cause = LivePublicPolicyCause {
-                    source: LiveWmProposalSource::Action(action),
-                    cause: sophia_protocol::PolicyRequestCause::Action {
-                        activation_serial: serial.raw(),
-                        action,
-                    },
-                    affected_outputs: public.all_outputs(public.active_output),
-                };
-                if public.queue_cause(cause) == LiveWmRequestAdmission::Admitted {
-                    public.control_tickets.insert(serial.raw(), ticket);
-                    #[cfg(feature = "operator-trial")]
-                    if let (Some(host), Some(seat)) = (&mut self.operator_host, &mut self.operator) {
-                        host.command_queued(seat);
-                    }
-                } else {
-                    ticket.finish(O::Overloaded);
+                let _queued = public.queue_action(ticket);
+                #[cfg(feature = "operator-trial")]
+                if _queued
+                    && let (Some(host), Some(seat)) = (&mut self.operator_host, &mut self.operator)
+                {
+                    host.command_queued(seat);
                 }
             }
             ControlOwner::Session if ticket.command.name == "reload-profile" => {
@@ -653,5 +626,48 @@ impl LiveControlState {
                 }
             }
         }
+    }
+}
+
+impl LivePublicPolicyState {
+    /// An action of the window manager that a program may name. Those behind which
+    /// an operation of Session stands are not among them.
+    fn named_action(&self, name: &str) -> Option<sophia_protocol::WmActionId> {
+        let mut actions = self.actions.iter();
+        actions
+            .find(|a| a.name == name && a.session_operation_slot.is_none())
+            .map(|a| a.action)
+    }
+
+    /// True if the action waits for the window manager. The ticket is finished
+    /// otherwise, and later with the outcome.
+    fn queue_action(&mut self, ticket: sophia_runtime::ControlTicket) -> bool {
+        use sophia_protocol::ControlOutcome as O;
+        let Some(action) = self.named_action(&ticket.command.name) else {
+            ticket.finish(O::Rejected);
+            return false;
+        };
+        if self.queue.len() >= WM_OWNER_REQUEST_CAPACITY {
+            ticket.finish(O::Overloaded);
+            return false;
+        }
+        let Ok(serial) = self.mint_transaction() else {
+            ticket.finish(O::Unavailable);
+            return false;
+        };
+        let cause = LivePublicPolicyCause {
+            source: LiveWmProposalSource::Action(action),
+            cause: sophia_protocol::PolicyRequestCause::Action {
+                activation_serial: serial.raw(),
+                action,
+            },
+            affected_outputs: self.all_outputs(self.active_output),
+        };
+        if self.queue_cause(cause) != LiveWmRequestAdmission::Admitted {
+            ticket.finish(O::Overloaded);
+            return false;
+        }
+        self.control_tickets.insert(serial.raw(), ticket);
+        true
     }
 }
