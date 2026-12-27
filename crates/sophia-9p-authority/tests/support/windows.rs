@@ -12,6 +12,9 @@ use sophia_protocol::{
 mod input;
 #[path = "window_login.rs"]
 mod login;
+#[cfg(unix)]
+#[path = "window_port.rs"]
+mod port;
 #[path = "window_seat.rs"]
 mod seat;
 

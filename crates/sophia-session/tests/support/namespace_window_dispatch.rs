@@ -2,7 +2,7 @@
 //! host has a proved pixel path, so the application is refused its window.
 #![cfg(test)]
 use super::*;
-use sophia_9p_authority::windows::ImagePath;
+use sophia_9p_authority::windows::{ImagePath, LinkEnded};
 use sophia_9p_client::pipeline::{Pipeline, PipelineError, Reply};
 use sophia_9p_client::records::{Fid, Tag};
 use sophia_protocol::application_files::{AppReply, AppRequest, CreateRefusal};
@@ -88,15 +88,21 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
             break running;
         }
     };
+    let (links, linked) = std::sync::mpsc::channel();
     let mut other = reference.clone();
     other.interface = "portal-client".into();
     assert!(
         running
-            .serve_application(&other, ImagePath::Unproved, f.wake.notifier())
+            .serve_application(
+                &other,
+                ImagePath::Unproved,
+                links.clone(),
+                f.wake.notifier()
+            )
             .is_err()
     );
     running
-        .serve_application(&reference, ImagePath::Unproved, f.wake.notifier())
+        .serve_application(&reference, ImagePath::Unproved, links, f.wake.notifier())
         .unwrap();
     while std::fs::read_to_string(&report).ok().as_deref() != Some("waiting\n") {
         assert!(
@@ -106,6 +112,8 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
         f.auth.tick();
         assert!(running.poll(&f.auth.coordinator).unwrap().is_none());
     }
+    let mut link = linked.try_recv().expect("one link for the connection");
+    assert_eq!(link.notice(), Ok(None));
     running.names.as_mut().unwrap().revoke_grants();
     loop {
         assert!(Instant::now() < deadline, "the application ends");
@@ -119,6 +127,8 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
     }
     assert_eq!(std::fs::read_to_string(&report).unwrap(), "revoked\n");
     drop(running);
+    assert_eq!(link.notice(), Err(LinkEnded));
+    assert!(linked.try_recv().is_err(), "and no other");
     f.reclaimed();
 }
 

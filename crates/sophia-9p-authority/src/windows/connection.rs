@@ -1,6 +1,7 @@
 //! One launched application's stream, behind the shared login owner.
+use super::port::{self, WindowLink, WindowPort};
 use super::{ImagePath, MAX_WINDOWS, WindowExport};
-use sophia_9p::{Limits, refusal_error, unix::Server};
+use sophia_9p::{ConnectionId, Limits, refusal_error, unix::Server};
 use sophia_file_authentication::{AuthenticatedFiles, FileAuthenticationFactory};
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -9,15 +10,20 @@ use std::time::{Duration, Instant};
 pub struct WindowConnection {
     server: Server<AuthenticatedFiles<WindowExport>>,
     factory: Box<dyn FileAuthenticationFactory>,
+    connection: ConnectionId,
+    port: WindowPort,
     closed: bool,
 }
 
 impl WindowConnection {
+    /// Session keeps the link to send its input through. `notify` wakes it
+    /// when the link has a notice.
     pub fn adopt(
         stream: UnixStream,
         images: ImagePath,
         mut factory: Box<dyn FileAuthenticationFactory>,
-    ) -> io::Result<Self> {
+        notify: Box<dyn Fn() + Send>,
+    ) -> io::Result<(Self, WindowLink)> {
         // Each window may hold its directory, `events` and `label`, with one
         // read waiting. The rest is for the root, its files and walks.
         let (reads, fids) = (MAX_WINDOWS + 8, 3 * MAX_WINDOWS + 16);
@@ -31,11 +37,16 @@ impl WindowConnection {
             .map_err(refusal_error)?;
         server.export_mut().files_mut().expect(connection, images);
         server.export_mut().install(login).map_err(refusal_error)?;
-        Ok(Self {
+        let wake = server.wake();
+        let (link, port) = port::link(Box::new(move || wake.wake()), notify);
+        let serving = Self {
             server,
             factory,
+            connection,
+            port,
             closed: false,
-        })
+        };
+        Ok((serving, link))
     }
 
     pub fn poll_fds(&self) -> Vec<rustix::event::PollFd<'_>> {
@@ -55,12 +66,15 @@ impl WindowConnection {
         let files = self.server.export_mut().files_mut();
         files.set_time(monotonic_usec());
         files.expire();
+        self.port.before(files, self.connection);
         self.server.wake().wake();
         let result = self.server.turn(Some(Duration::ZERO));
         if !matches!(result, Ok(true)) || self.server.connection_count() == 0 {
             self.close();
             return result.map(|_| false);
         }
+        let files = self.server.export_mut().files_mut();
+        self.port.after(files, self.connection);
         Ok(true)
     }
 

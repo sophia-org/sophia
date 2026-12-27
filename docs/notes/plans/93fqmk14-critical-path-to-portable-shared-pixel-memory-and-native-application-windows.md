@@ -325,7 +325,9 @@ Session also serves these files to a launched program. In a test on Linux one
 finds its endpoint, logs in, is refused a window and loses access when its grant
 is revoked. `WindowSeat` turns routed input into what each window hears, in
 order: a new window waits until the old one has acknowledged the end of its
-focus, and at most 16 records wait for it meanwhile. Left: joining that to
+focus, and at most 16 records wait for it meanwhile. `WindowLink`
+carries this to the thread that serves the application and brings back which
+window has finished, stalled, recovered or ended. Left: joining that to
 Session's input, publishing the endpoint to applications,
 both client libraries, and the runs on the other three hosts.
 
@@ -414,6 +416,24 @@ hold up no other task.
 
 Exit: both paths and the wakeups are measured by the plan's fixed method, with
 the security property of each path stated, and the result is put to niltempus.
+
+### t469
+
+Added on 2026-12-26. niltempus, as the Mini's Codex passed it on: "we are not
+doing all this work for fun, lol. of course i want to get into my live session".
+[t379](#t379) ends without images and [t466](#t466) only measures, so neither
+gets there.
+
+One ordinary native application runs in an installed Sophia on Crunch. It
+creates a window, redraws, is resized, takes real input, and closes or loses its
+connection and comes back.
+
+Not decided: which pixel path production uses. That is niltempus's decision once
+t466 has numbers. Installing a build, moving the SDK pin and an attended login
+each need their own approval.
+
+Exit: the above on an isolated installed candidate, driven by agents with its
+output kept, and then in one attended login with a way back.
 
 ### t446
 

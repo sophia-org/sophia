@@ -36,10 +36,14 @@ use crate::ApplicationExport;
 #[cfg(unix)]
 mod connection;
 mod login;
+#[cfg(unix)]
+mod port;
 mod queue;
 mod seat;
 #[cfg(unix)]
 pub use connection::WindowConnection;
+#[cfg(unix)]
+pub use port::{LinkEnded, WindowLink, WindowNotice};
 use queue::EventQueue;
 pub use seat::{WindowCommand, WindowSeat};
 
@@ -368,6 +372,11 @@ impl WindowExport {
     pub fn unfocused(&mut self, connection: ConnectionId, name: WindowName) -> bool {
         self.queue(connection, name)
             .is_ok_and(|(_, queue)| queue.unfocused())
+    }
+
+    #[cfg(unix)]
+    fn has_window(&mut self, connection: ConnectionId, name: WindowName) -> bool {
+        self.window(connection, name).is_some()
     }
 
     /// Whether a window that answered `Stalled` takes input again.
