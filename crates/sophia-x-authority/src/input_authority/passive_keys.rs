@@ -4,7 +4,8 @@
 impl XInputAuthorityState {
     /// A press takes the first passive grab met on `path`, which
     /// [`Self::key_grab_path`] gives: of two nested grabs the outer one, and
-    /// none beside the path.
+    /// none beside the path. While the keyboard is held, by whichever client
+    /// and however it took it, no passive grab starts.
     pub fn activate_key(
         &mut self,
         namespace: NamespaceId,
@@ -13,6 +14,9 @@ impl XInputAuthorityState {
         path: &[XResourceId],
     ) -> Option<XActiveInputGrab> {
         let state = self.namespaces.get_mut(&namespace)?;
+        if state.keyboard.is_some() {
+            return None;
+        }
         let passive = path.iter().find_map(|window| {
             state.keys.iter().copied().find(|grab| {
                 grab.window == *window

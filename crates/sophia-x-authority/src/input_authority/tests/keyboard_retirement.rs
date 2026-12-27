@@ -113,6 +113,8 @@ fn retiring_a_released_lock_key_preserves_the_lock_modifier_and_pointer_grab() {
 fn identical_replacement_and_foreign_namespace_cannot_answer_an_older_stamp() {
     let (mut authority, mut keyboard, activation) = fixture(38);
     keyboard.map_evdev_key(30, false).unwrap();
+    // A held keyboard starts no grab, so the first one ends before the next.
+    authority.release_key(namespace(), 38);
     authority
         .activate_key(namespace(), 38, 0, &[passive(38).window])
         .unwrap();

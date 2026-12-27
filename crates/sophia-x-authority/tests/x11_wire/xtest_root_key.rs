@@ -10,7 +10,7 @@ mod xtest_root_key {
     use super::*;
     use std::io::Write;
 
-    const ROOT: u32 = X_SETUP_DEFAULT_ROOT;
+    pub(super) const ROOT: u32 = X_SETUP_DEFAULT_ROOT;
     const POINTER_ROOT: u32 = 1;
     const NONE: u32 = 0;
     const ASYNC: u8 = 1;
@@ -18,7 +18,7 @@ mod xtest_root_key {
 
     /// The injector, with a window it never focuses, and a second client in
     /// the same namespace or in another. The pointer is over the bare root.
-    fn scene(apart: bool) -> (XtestFixture, XtestClient, XtestClient) {
+    pub(super) fn scene(apart: bool) -> (XtestFixture, XtestClient, XtestClient) {
         let mut fixture = XtestFixture::second_client_apart(apart);
         let mut injector = fixture.connect();
         let other = fixture.connect();
@@ -51,7 +51,7 @@ mod xtest_root_key {
         assert_eq!((reply[0], reply[1]), (1, 0), "the keyboard is grabbed");
     }
 
-    fn grab_key(client: &mut XtestClient, window: u32, keyboard_mode: u8) {
+    pub(super) fn grab_key(client: &mut XtestClient, window: u32, keyboard_mode: u8) {
         let mut out = vec![33, 0];
         push_u16(&mut out, client.order, 4);
         push_u32(&mut out, client.order, window);
@@ -69,7 +69,7 @@ mod xtest_root_key {
 
     /// The keys ahead of a round trip's reply: the event type, XI2 ones plus
     /// a hundred, and the event window.
-    fn heard(client: &mut XtestClient) -> Vec<(u8, u32)> {
+    pub(super) fn heard(client: &mut XtestClient) -> Vec<(u8, u32)> {
         request(client, 43, 0, &[]);
         let mut keys = Vec::new();
         loop {

@@ -80,12 +80,12 @@ fn passive_keyboard_activation_records_the_actual_trigger_and_replacement() {
         .unwrap();
     let second = observed(&state);
     assert_ne!(first.stamp(), second.stamp());
-    // Record what the existing ordinary producer actually does. This does
-    // not bless it as private passive selection or change its routing choice.
-    state
-        .activate_key(namespace(), 38, 0, &[active(10).window, active(20).window])
-        .unwrap();
-    assert_ne!(second.stamp(), observed(&state).stamp());
+    // Held by its first press, the keyboard starts no grab again.
+    assert_eq!(
+        state.activate_key(namespace(), 38, 0, &[active(10).window, active(20).window]),
+        None
+    );
+    assert_eq!(second.stamp(), observed(&state).stamp());
 }
 
 #[test]

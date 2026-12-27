@@ -1994,6 +1994,15 @@ PointerRoot goes to the window the last motion was in; it was dropped.
 Left: a pointer grab that starts while the pointer is over the bare root, and
 has been over no window, sends no EnterNotify to the grab window. Xvfb does.
 
+The held keyboard is done. While a client holds the keyboard, by GrabKeyboard,
+XIGrabDevice or a passive grab that took a key, it hears every key and no other
+passive grab starts. A grab that ends while the key is down starts none either;
+the next press does. Of the 120 cells with two grabs 30 are left, all of them a
+core and an XI2 passive grab on one window. With the grab ending while the key
+is down, 80 of 112 cells match. In the other 32 the focus is below a window
+where the second client selected the release, and it hears it: the selection
+fault in the first table, not the grab.
+
 Which clients of another namespace hear anything is not part of this decision:
 none do (t468).
 
