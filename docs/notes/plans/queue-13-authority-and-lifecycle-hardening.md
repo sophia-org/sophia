@@ -2598,6 +2598,17 @@ whole image. An application that understates its change harms only its own windo
 Needs [t493](#t493) to be worth its cost. Both come before the scored t466 run,
 or its `small` series would have to be repeated.
 
+Done on 2026-12-27. `small` on the snapshot path, without a screen and unscored,
+server CPU per image: 534 to 167 us at 1080p and 1059 to 164 us at 1440p, with
+16 KB copied in place of 14.7 MB at 1440p. That is about what direct costs. A
+repeat of `fresh`, which copies whole images, showed no difference, on a busy
+host. The runner copies in its own code by the same rule, so Session's own CPU was
+not measured.
+
+One difference from the contract's letter: whole copies end with the next accepted
+image after a withdrawal, not with the next shown one. The pixels are right in both
+cases, and nothing withdraws an image today. Settle it before anything does.
+
 ## t495
 
 Retiring a used Assistant login refuses when the login was cut off and left its
