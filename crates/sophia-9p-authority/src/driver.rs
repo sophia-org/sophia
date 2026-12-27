@@ -450,6 +450,9 @@ impl DriverService {
         while let Some(request) = f.pending.pop_front() {
             f.finish(request, Outcome::EpochChanged);
         }
+        for launch in f.peers.values_mut().filter_map(|p| p.launch.as_mut()) {
+            launch.drop_asked();
+        }
     }
 
     /// Operator grants end at lock. Resuming the seat cannot revive them.
@@ -592,7 +595,9 @@ impl DriverService {
     /// For one program of the user, outside every application's namespace. It
     /// starts with no window: the owner shares each by name, and nothing else
     /// about the desktop is visible. The owner has switched injection on for the
-    /// program's own namespace, and ends the grant itself.
+    /// program's own namespace, and ends the grant itself. That namespace must
+    /// have a number of its own: one that an X group uses would give the group's
+    /// XTEST and this program the same switch.
     pub fn admit_host(
         &mut self,
         driver: ClientAdmissionContext,
@@ -615,10 +620,16 @@ impl DriverService {
     }
 
     /// Give a host program one more window, until the window or the grant ends.
+    /// Only a native one: an ordinary window belongs to a namespace grant, and an
+    /// output to a signed one. The program's own switch is what allows its input.
+    /// The switch of the window's namespace is for confined drivers there.
     pub fn share(&mut self, grant: Grant, window: Window) -> Result<(), Errno> {
         let f = self.0.export_mut();
         if !f.windows.contains_key(&window) {
             return Err(Errno::ENOENT);
+        }
+        if !f.native.contains(&window) {
+            return Err(Errno::EACCES);
         }
         if f.taken(window) {
             return Err(Errno(16));
@@ -635,18 +646,43 @@ impl DriverService {
     }
 
     /// What follows the window's name in `windows`, which only a host program has.
-    pub fn describe(&mut self, window: Window, about: String) {
+    /// It is part of one line.
+    pub fn describe(&mut self, window: Window, about: String) -> Result<(), Errno> {
         let f = self.0.export_mut();
-        if f.windows.contains_key(&window) {
-            f.about.insert(window, about);
+        if !f.windows.contains_key(&window) {
+            return Err(Errno::ENOENT);
         }
+        if about.chars().any(char::is_control) {
+            return Err(Errno::EINVAL);
+        }
+        f.about.insert(window, about);
+        Ok(())
     }
 
-    /// The application that a host program asks for. It is told nothing until
-    /// `launched`, and can ask for no other before that.
+    /// The application that a host program asks for, while its input would be
+    /// served too. It is told nothing until `launched`, and can ask for no other
+    /// before that.
     pub fn take_launch(&mut self) -> Option<(Grant, String)> {
-        let mut peers = self.0.export_mut().peers.values_mut();
-        peers.find_map(|p| Some((p.grant, p.launch.as_mut()?.take()?)))
+        let f = self.0.export_mut();
+        let active = f.active;
+        let mut peers = f.peers.values_mut();
+        peers.find_map(|p| {
+            if !active || p.launch.is_none() || !p.live() || !p.connected() {
+                return None;
+            }
+            Some((p.grant, p.launch.as_mut()?.take()?))
+        })
+    }
+
+    /// Ask right before starting what `take_launch` gave: the grant can have
+    /// ended since.
+    pub fn may_launch(&self, grant: Grant) -> bool {
+        let f = self.0.export();
+        let peer = f.peers.get(&grant.connection);
+        f.active
+            && peer.is_some_and(|p| {
+                p.grant == grant && p.launch.is_some() && p.live() && p.connected()
+            })
     }
 
     pub fn launched(&mut self, grant: Grant, result: Launched) {

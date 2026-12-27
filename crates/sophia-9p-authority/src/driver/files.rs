@@ -62,6 +62,13 @@ impl Launch {
         Some(name)
     }
 
+    /// The owner has stopped, and never takes this one.
+    pub(super) fn drop_asked(&mut self) {
+        if let Self::Asked(open, _) = self {
+            *self = Self::Done(*open, Launched::Failed);
+        }
+    }
+
     pub(super) fn finish(&mut self, result: Launched) {
         if let Self::Taken(open) = self {
             *self = open.map_or(Self::Idle, |open| Self::Done(open, result));
@@ -276,12 +283,14 @@ impl Export for Files {
                 let about = self.about.get(window).map_or("", String::as_str);
                 text += &format!("{} {about}\n", window.name());
             }
-            let rest = usize::try_from(offset)
-                .ok()
-                .and_then(|from| text.as_bytes().get(from..))
-                .unwrap_or_default();
-            let part = &rest[..rest.len().min(count as usize)];
-            return Ok(ReadOutcome::Ready(part.to_vec()));
+            // A window can come or go before a second read, which would then
+            // begin inside another line.
+            if offset != 0 {
+                text.clear();
+            } else if (count as usize) < text.len() {
+                return Err(Errno::EINVAL);
+            }
+            return Ok(ReadOutcome::Ready(text.into_bytes()));
         }
         if !matches!(node.path, Path::Input(_)) {
             return Err(Errno::EISDIR);

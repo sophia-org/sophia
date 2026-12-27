@@ -26,14 +26,50 @@ fn in_namespace(client: u64, namespace: u64) -> Target {
     }
 }
 
+struct Shows(Target);
+impl Presented for Shows {
+    fn keyboard(&self, _: SeatId) -> Option<Target> {
+        Some(self.0)
+    }
+    fn protected(&self, _: Target, _: InputEventKind) -> bool {
+        false
+    }
+    fn pointer(
+        &self,
+        _: Target,
+        _: &sophia_protocol::RoutedInputRequest,
+        _: bool,
+    ) -> Option<Point> {
+        None
+    }
+}
+
+/// Ends when it is set.
+#[derive(Clone, Default)]
+struct Fence(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl sophia_9p_authority::driver::DriverFence for Fence {
+    fn with_live(&self, action: &mut dyn FnMut()) {
+        if !self.0.load(std::sync::atomic::Ordering::Relaxed) {
+            action();
+        }
+    }
+}
+
 /// One attached host program. No window is shared yet.
 fn attached() -> (Peer, Grant) {
+    attached_for(Duration::from_secs(10))
+}
+
+fn attached_for(time: Duration) -> (Peer, Grant) {
     let (mut s, first, ..) = setup();
     s.close_grant(first).unwrap();
     s.allow(host(6).namespace.id, true).unwrap();
     let (c, server) = UnixStream::pair().unwrap();
     c.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    let grant = s.admit_host(host(6), soon(), server).unwrap();
+    let grant = s
+        .admit_host(host(6), Instant::now() + time, server)
+        .unwrap();
     let mut p = Peer { s, c };
     p.ok(&tversion());
     p.ok(&tattach(0, b"", b"", NOFID));
@@ -72,7 +108,7 @@ fn only_a_host_program_that_the_owner_switched_on_is_admitted_and_only_one() {
     let (next, _c) = admit(&mut s, host(7), soon()).unwrap();
     s.lock();
     s.set_active(true);
-    let window = s.register(in_namespace(8, 8)).unwrap();
+    let window = s.register_native(in_namespace(8, 8)).unwrap();
     assert_eq!(s.share(next, window), Err(Errno::ESTALE));
 }
 
@@ -95,12 +131,34 @@ fn a_window_outside_the_set_is_refused_by_name_by_number_and_after_reuse() {
     for window in [shared, sibling, ordinary] {
         unknown(&mut p, &window.name());
     }
+    assert_eq!(p.s.share(grant, ordinary), Err(Errno::EACCES));
+    struct Nothing;
+    impl sophia_9p_authority::driver::WindowOutput for Nothing {
+        fn submit(
+            &mut self,
+            _: sophia_protocol::AuthorityRoutedInput,
+            _: Instant,
+        ) -> Result<(), Errno> {
+            Err(Errno::EIO)
+        }
+        fn commit(&mut self, _: Point) -> Option<Outcome> {
+            None
+        }
+        fn finish(&mut self) {}
+        fn release(&mut self, _: InputEventKind, _: u64) -> bool {
+            true
+        }
+    }
+    let output = p.s.register_output(in_namespace(9, 9), Box::new(Nothing));
+    assert_eq!(p.s.share(grant, output.unwrap()), Err(Errno::EACCES));
     p.s.share(grant, shared).unwrap();
     let list = p.ok(&treaddir(1));
     assert_eq!(&list[28..], shared.name().as_bytes());
     p.open(2, shared);
-    p.s.describe(shared, "focus-demo 640 480".into());
-    p.s.describe(sibling, "other".into());
+    p.s.describe(shared, "focus-demo 640 480".into()).unwrap();
+    let forged = format!("focus-demo\n{} mine", sibling.name());
+    assert_eq!(p.s.describe(shared, forged), Err(Errno::EINVAL));
+    p.s.describe(sibling, "other".into()).unwrap();
     p.ok(&walk(0, 4, &["windows"]));
     p.err(&tlopen(4, 2), Errno::EACCES);
     p.ok(&tlopen(4, 0));
@@ -147,30 +205,10 @@ fn input_reaches_the_shared_window_alone_and_comes_up_with_the_grant() {
     let (mut p, grant) = attached();
     p.s.allow(target().application.namespace.id, true).unwrap();
     // `Scene` shows this target alone. `setup` has it as an ordinary window.
-    let native = Target {
-        surface: SurfaceId::new(1, 2),
-        ..target()
-    };
+    let native = native();
     let w = p.s.register_native(native).unwrap();
     p.s.share(grant, w).unwrap();
     p.open(2, w);
-    struct Shows(Target);
-    impl Presented for Shows {
-        fn keyboard(&self, _: SeatId) -> Option<Target> {
-            Some(self.0)
-        }
-        fn protected(&self, _: Target, _: InputEventKind) -> bool {
-            false
-        }
-        fn pointer(
-            &self,
-            _: Target,
-            _: &sophia_protocol::RoutedInputRequest,
-            _: bool,
-        ) -> Option<Point> {
-            None
-        }
-    }
     let pressed = |p: &mut Peer, scene: &Shows| {
         p.ok(&io_request(118, 2, 16, &KEY));
         let mut sent = 0;
@@ -188,18 +226,12 @@ fn input_reaches_the_shared_window_alone_and_comes_up_with_the_grant() {
     );
     assert_eq!(pressed(&mut p, &Shows(native)), (Some(Outcome::Applied), 1));
     // No other driver gets an exclusive window that is shared.
-    struct Live;
-    impl sophia_9p_authority::driver::DriverFence for Live {
-        fn with_live(&self, action: &mut dyn FnMut()) {
-            action();
-        }
-    }
     let mut driver = admission(3);
     driver.namespace.id = NamespaceId::from_raw(5);
     let (_c, server) = UnixStream::pair().unwrap();
     let ns = target().application.namespace.id;
     let other =
-        p.s.admit_window(driver, ns, w, soon(), server, Box::new(Live))
+        p.s.admit_window(driver, ns, w, soon(), server, Box::new(Fence::default()))
             .unwrap_err();
     assert_eq!(other.kind(), std::io::ErrorKind::AlreadyExists);
     p.s.revoke(grant);
@@ -243,6 +275,7 @@ fn one_launch_at_a_time_and_its_answer_is_for_the_asking_open() {
     p.ok(&ask(3, b"two"));
     assert_eq!(p.s.take_launch().unwrap().1, "two");
     p.s.set_active(false);
+    assert!(!p.s.may_launch(grant));
     p.s.launched(grant, Launched::NotListed);
     assert_eq!(&p.ok(&read(3))[4..], b"not-listed\n");
     p.err(&ask(3, b"three"), Errno::EACCES);
@@ -250,6 +283,48 @@ fn one_launch_at_a_time_and_its_answer_is_for_the_asking_open() {
     p.ok(&ask(3, b"four"));
     p.s.revoke(grant);
     assert_eq!(p.s.take_launch(), None);
+}
+
+#[test]
+fn a_launch_asked_before_an_end_starts_nothing() {
+    type End = fn(&mut Peer, Grant);
+    let ends: [(&str, End); 5] = [
+        ("pause", |p, _| {
+            p.s.set_active(false);
+            assert_eq!(p.s.take_launch(), None);
+            p.s.set_active(true);
+        }),
+        ("lock", |p, _| p.s.lock()),
+        ("revoked", |p, grant| p.s.revoke(grant)),
+        ("time", |_, _| {
+            std::thread::sleep(Duration::from_millis(400))
+        }),
+        ("hangup", |p, _| {
+            p.c.shutdown(std::net::Shutdown::Both).unwrap()
+        }),
+    ];
+    for (why, end) in ends {
+        for taken in [false, true] {
+            let time = if why == "time" { 400 } else { 10_000 };
+            let (mut p, grant) = attached_for(Duration::from_millis(time));
+            p.ok(&walk(0, 2, &["launch"]));
+            p.ok(&tlopen(2, 2));
+            p.ok(&io_request(118, 2, 4, b"demo"));
+            if taken {
+                assert_eq!(p.s.take_launch(), Some((grant, "demo".into())));
+                assert!(p.s.may_launch(grant));
+            }
+            // No turn of the service between the end and the question.
+            end(&mut p, grant);
+            assert_eq!(p.s.take_launch(), None, "{why}");
+            // A pause that is over leaves the grant as it was.
+            assert_eq!(p.s.may_launch(grant), why == "pause", "{why}");
+            if why == "pause" && !taken {
+                let answer = p.ok(&io_request(116, 2, 64, &[]));
+                assert_eq!(&answer[4..], b"failed\n");
+            }
+        }
+    }
 }
 
 /// What a confined driver was told at 588822eee, before a host program could
@@ -290,13 +365,69 @@ const BEFORE: &[&str] = &[
     "7 09000000",
 ];
 
-fn confined(p: &mut Peer, w: Window, hidden: Window) -> Vec<String> {
+/// The same at 588822eee for a grant to one native window.
+const SINGLE_BEFORE: &[&str] = &[
+    "101 0020000008003950323030302e4c",
+    "105 80000000000800000000000000",
+    "7 02000000",
+    "7 02000000",
+    "111 0000",
+    "13 80000000000800000000000000e81f0000",
+    "41 1e000000800000000009000000000000000100000000000000040600696e6a656374",
+    "111 010080000000000900000000000000",
+    "13 80000000000900000000000000e81f0000",
+    "41 28000000[W listed]041000W",
+    "111 010080000000000900000000000000",
+    "111 030080000000000900000000000000[W][W input]",
+    "25 0303000000000000[W input]808100000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "13 [W input]e81f0000",
+    "119 10000000",
+    "117 1000000001000000000000000100000000000000",
+    "119 10000000",
+    "117 1000000002000000000000000100000000000000",
+    "119 10000000",
+    "7 74000000",
+    "7 74000000",
+    "7 74000000",
+    "7 74000000",
+    "7 74000000",
+    "121 ",
+];
+
+const UP: [u8; 16] = [16, 0, 1, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// `before` runs ahead of each request, and `commit` after each written one.
+fn converse(
+    p: &mut Peer,
+    w: Window,
+    requests: &[Vec<u8>],
+    mut before: impl FnMut(usize),
+    commit: impl Fn(&mut DriverService),
+) -> Vec<String> {
     let number = u64::from_str_radix(&w.name(), 16).unwrap();
     let directory = [&[0x80, 0, 0, 0, 0][..], &(number * 4 + 2).to_le_bytes()].concat();
     let file = [&[0, 0, 0, 0, 0][..], &(number * 4 + 3).to_le_bytes()].concat();
     let listed = [&directory[..], &number.to_le_bytes()].concat();
     let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    let up = [16, 0, 1, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut told = Vec::new();
+    for (index, request) in requests.iter().enumerate() {
+        before(index);
+        p.send(request);
+        if request[4] == 118 {
+            commit(&mut p.s);
+        }
+        let (kind, body) = p.reply();
+        let body = hex(&body)
+            .replace(&hex(w.name().as_bytes()), "W")
+            .replace(&hex(&listed), "[W listed]")
+            .replace(&hex(&directory), "[W]")
+            .replace(&hex(&file), "[W input]");
+        told.push(format!("{kind} {body}"));
+    }
+    told
+}
+
+fn confined(p: &mut Peer, w: Window, hidden: Window) -> Vec<String> {
     let name = w.name();
     let requests = [
         tversion(),
@@ -326,28 +457,75 @@ fn confined(p: &mut Peer, w: Window, hidden: Window) -> Vec<String> {
         io_request(116, 4, 15, &[]),
         io_request(116, 4, 16, &[]),
         io_request(116, 4, 16, &[]),
-        io_request(118, 4, 16, &up),
+        io_request(118, 4, 16, &UP),
         io_request(116, 4, 16, &[]),
         io_request(118, 1, 16, &KEY),
         io_request(116, 1, 16, &[]),
         frame(120, &4u32.to_le_bytes()),
         tgetattr(4),
     ];
-    let mut told = Vec::new();
-    for request in requests {
-        p.send(&request);
-        if request[4] == 118 {
-            p.s.commit_next(&Scene);
-        }
-        let (kind, body) = p.reply();
-        let body = hex(&body)
-            .replace(&hex(name.as_bytes()), "W")
-            .replace(&hex(&listed), "[W listed]")
-            .replace(&hex(&directory), "[W]")
-            .replace(&hex(&file), "[W input]");
-        told.push(format!("{kind} {body}"));
+    let commit = |s: &mut DriverService| {
+        s.commit_next(&Scene);
+    };
+    converse(p, w, &requests, |_| (), commit)
+}
+
+/// The same for a grant to one window, whose fence ends in the middle.
+fn single(s: DriverService, native: Target, w: Window, hidden: Window) -> Vec<String> {
+    let mut s = s;
+    let mut driver = admission(3);
+    driver.namespace.id = NamespaceId::from_raw(5);
+    let (c, server) = UnixStream::pair().unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let ns = native.application.namespace.id;
+    let fence = Fence::default();
+    let live = Box::new(fence.clone());
+    s.admit_window(driver, ns, w, soon(), server, live).unwrap();
+    let name = w.name();
+    let requests = [
+        tversion(),
+        tattach(0, b"", b"", NOFID),
+        walk(0, 1, &["launch"]),
+        walk(0, 1, &["windows"]),
+        walk(0, 1, &[]),
+        tlopen(1, 0),
+        treaddir(1),
+        walk(0, 2, &["inject"]),
+        tlopen(2, 0),
+        treaddir(2),
+        walk(0, 3, &["inject", &hidden.name()]),
+        walk(0, 4, &["inject", &name, "input"]),
+        tgetattr(4),
+        tlopen(4, 2),
+        io_request(118, 4, 16, &KEY),
+        io_request(116, 4, 16, &[]),
+        io_request(118, 4, 16, &UP),
+        io_request(116, 4, 16, &[]),
+        io_request(118, 4, 16, &KEY),
+        // From here the fence has ended.
+        io_request(116, 4, 16, &[]),
+        io_request(118, 4, 16, &UP),
+        tgetattr(4),
+        treaddir(2),
+        walk(0, 5, &["inject"]),
+        frame(120, &4u32.to_le_bytes()),
+    ];
+    let end = |index| {
+        fence
+            .0
+            .store(index >= 19, std::sync::atomic::Ordering::Relaxed)
+    };
+    let commit = |s: &mut DriverService| {
+        s.commit_native(&Shows(native), w, native, |_| Ok(()));
+    };
+    converse(&mut Peer { s, c }, w, &requests, end, commit)
+}
+
+fn native() -> Target {
+    Target {
+        surface: SurfaceId::new(1, 2),
+        ..target()
     }
-    told
 }
 
 #[test]
@@ -360,13 +538,41 @@ fn a_confined_driver_is_told_byte_for_byte_what_it_was_before() {
             s.allow(host(6).namespace.id, true).unwrap();
             let (kept, server) = UnixStream::pair().unwrap();
             let grant = s.admit_host(host(6), soon(), server).unwrap();
-            s.share(grant, hidden).unwrap();
             let native = s.register_native(in_namespace(7, 3)).unwrap();
             s.share(grant, native).unwrap();
             agent = Some(kept);
         }
         let told = confined(&mut Peer { s, c }, w, hidden);
         assert_eq!(told, BEFORE, "beside a host program: {beside}");
+        drop(agent);
+    }
+}
+
+#[test]
+fn a_driver_of_one_window_is_told_byte_for_byte_what_it_was_before() {
+    for beside in [false, true] {
+        let (mut s, first, _, hidden, _c) = setup();
+        s.close_grant(first).unwrap();
+        let w = s.register_native(native()).unwrap();
+        let mut agent = None;
+        if beside {
+            s.allow(host(6).namespace.id, true).unwrap();
+            let (kept, server) = UnixStream::pair().unwrap();
+            let grant = s.admit_host(host(6), soon(), server).unwrap();
+            let sibling = s.register_native(in_namespace(7, 4)).unwrap();
+            s.share(grant, sibling).unwrap();
+            agent = Some(kept);
+        }
+        let mut told = single(s, native(), w, hidden);
+        if beside {
+            // Its connection is the third, which its own two QIDs count.
+            told = told
+                .iter()
+                .map(|line| line.replace("0c00000000000000", "0800000000000000"))
+                .map(|line| line.replace("0d00000000000000", "0900000000000000"))
+                .collect();
+        }
+        assert_eq!(told, SINGLE_BEFORE, "beside a host program: {beside}");
         drop(agent);
     }
 }

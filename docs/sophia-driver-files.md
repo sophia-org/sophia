@@ -84,12 +84,15 @@ namespace. Everything above applies, with these differences:
   Any other window gives `ENOENT`, whether it is unknown, unshared or a
   successor of a shared one. The owner shares a new window anew.
 - `windows` in the root is read-only. It has one line for each shared window:
-  its name, a space, and what the owner tells about it.
+  its name, a space, and what the owner tells about it. One read at offset zero
+  gives all of it, and later offsets give nothing. A count that is too small gives
+  `EINVAL`.
 - `launch` in the root asks the owner to start an application. Open it
   read/write, write one name of 1–256 UTF-8 bytes without control characters,
   and read the answer with the same open. The read waits. The answer is one line:
   `started`, `not-listed`, `busy` or `failed`. A second request before that gives
-  `EAGAIN`. `started` does not say that a window is open.
+  `EAGAIN`. `started` does not say that a window is open. A request that the owner
+  has not taken when it stops the seat is dropped, and answers `failed`.
 
 At most one host program is admitted at a time. A confined driver sees
 neither `windows` nor `launch`.
