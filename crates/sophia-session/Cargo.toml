@@ -164,3 +164,7 @@ sophia-ring-transport = { path = "../../vendor/rust-desktop-sdk/source/crates/so
 name = "sophia-desktop-peer"
 path = "examples/desktop_peer.rs"
 required-features = ["operator-trial"]
+
+[[test]]
+name = "indicator_projection_allocations"
+harness = false

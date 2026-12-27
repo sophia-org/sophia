@@ -1,11 +1,12 @@
+//! Without the test harness, whose own thread allocates too and would be counted.
 mod support;
 use sophia_9p::{Limits, unix::Server};
 
 #[global_allocator]
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
-#[test]
-fn repeated_borrowed_readiness_does_not_allocate() {
+/// Repeated borrowed readiness does not allocate.
+fn main() {
     let (_peer, stream) = std::os::unix::net::UnixStream::pair().unwrap();
     let mut server = Server::new(support::StaticExport::new(), Limits::default()).unwrap();
     server.adopt(stream).map_err(|e| e.error).unwrap();

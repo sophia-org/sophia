@@ -1,3 +1,4 @@
+//! Without the test harness, whose own thread allocates too and would be counted.
 #[path = "../src/shell_indicator_projection.rs"]
 mod projection;
 use projection::{indicator_contents_match, indicator_snapshot};
@@ -8,8 +9,8 @@ use sophia_protocol::{
 #[global_allocator]
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
-#[test]
-fn unchanged_projection_is_allocation_free_and_every_content_field_is_compared() {
+/// An unchanged projection is allocation-free, and every content field is compared.
+fn main() {
     let output = OutputId::from_raw(1);
     let publication = sophia_engine::PolicyIndicatorPublication {
         tab_groups: vec![],

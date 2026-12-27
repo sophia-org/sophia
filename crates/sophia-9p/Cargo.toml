@@ -16,6 +16,10 @@ stats_alloc = "=0.1.10"
 # Sophia's own clients, tested here against this server core.
 sophia-9p-client = { workspace = true }
 
+[[test]]
+name = "unix_readiness_allocations"
+harness = false
+
 [lints]
 workspace = true
 
