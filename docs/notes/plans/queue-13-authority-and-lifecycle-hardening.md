@@ -2075,3 +2075,33 @@ the root, so a client cannot observe whose mask is on it.
 
 Done when each kind of delivery is listed as filtered or not shared, with a
 test for every one that needed a change.
+
+## t470
+
+Found on 2026-12-26 under t444, from a test that failed on a busy machine:
+`a_stalled_private_reader_is_contained_while_a_healthy_peer_continues`.
+
+The private input service keeps a record of each scroll and motion event it
+has sent, in a store with `input_capacity` places. A later service step frees
+a record once it has seen that the event was written, one record per step. The
+sender is told before that and sends its next event. When the service has used
+up its 2 ms for the interval, the steps fall behind and the store fills. The
+next event is then taken, refused with `NoCompletionCell` and answered with
+`RouteRejected`. The client loses that event and keeps its connection. A slow
+client is not needed for this, only a busy service.
+
+Measured at dee94406f under load, 48 runs each: with the test's four places
+the event was rejected in 7 runs, always for this reason. With 256 places it
+was rejected in none.
+
+The live session does not reach this today, as far as reading the code shows.
+It sends keyboard, pointer and XTEST input by the other route. Only the
+`native_input_conformance_host` example and tests start the private service.
+It has to be right before it carries real input.
+
+A full store must answer `Saturated` before the event is taken, as `submit`
+does for a full completion cell. More places would only hide the fault.
+
+Done when a full store refuses the event before it is taken, the sender can
+send the same event again and it arrives once, and the test above passes under
+load without a rejected event.
