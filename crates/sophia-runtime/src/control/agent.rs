@@ -50,9 +50,16 @@ impl AgentRecord {
         self.with(|record| record.open = open);
     }
 
-    /// True once for each time that the owner asked.
-    pub(super) fn take_open(&self) -> bool {
-        self.with(|record| std::mem::take(&mut record.open))
+    /// Hand one over if the owner waits for it. Under one lock, so that the
+    /// owner's stopping cannot come in between and be undone.
+    fn hand_over(&self, send: impl FnOnce() -> bool) -> bool {
+        self.with(|record| {
+            let wanted = record.open;
+            if wanted && send() {
+                record.open = false;
+            }
+            wanted
+        })
     }
 
     pub fn status_text(&self) -> String {
@@ -99,25 +106,24 @@ impl AgentDoor {
             let pid = rustix::net::sockopt::socket_peercred(&stream)
                 .ok()
                 .map(|peer| peer.pid.as_raw_nonzero().get() as u32);
-            let arrival = match domain.admit(&stream, excluded) {
-                Err(_) => AgentArrival::Refused {
-                    pid,
-                    reason: "not-allowed",
-                },
-                Ok(_) if !self.record.take_open() => AgentArrival::Refused {
-                    pid,
-                    reason: "off-or-taken",
-                },
-                Ok(peer) => AgentArrival::Admitted {
-                    program: peer.program(),
-                    pid: peer.pid,
-                    stream,
-                },
+            // A full queue drops the connection and leaves the door as it was.
+            let refuse = |reason| {
+                let _ = self
+                    .arrivals
+                    .try_send(AgentArrival::Refused { pid, reason });
             };
-            let admitted = matches!(arrival, AgentArrival::Admitted { .. });
-            if self.arrivals.try_send(arrival).is_err() && admitted {
-                // The owner still waits for one.
-                self.record.set_open(true);
+            let Ok(peer) = domain.admit(&stream, excluded) else {
+                refuse("not-allowed");
+                continue;
+            };
+            let arrival = AgentArrival::Admitted {
+                program: peer.program(),
+                pid: peer.pid,
+                stream,
+            };
+            let send = || self.arrivals.try_send(arrival).is_ok();
+            if !self.record.hand_over(send) {
+                refuse("off-or-taken");
             }
         }
     }
