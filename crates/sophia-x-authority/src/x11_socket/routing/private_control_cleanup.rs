@@ -449,14 +449,15 @@ impl XServerFrontendRouteRegistry {
         Ok(true)
     }
 
-    /// Answer a claimed control whose surface its client does not have.
+    /// Answer a control that reached no writer.
     ///
     /// An answer and not a routing error: a routing error ends the service.
     /// A full channel leaves the answer owed on the record, as for a writer.
-    fn acknowledge_unknown_surface(
+    fn answer_unrouted_control(
         &self,
         route: AuthorityClientControlCommand,
         completion: Option<ControlCompletionToken>,
+        outcome: AuthorityControlOutcome,
     ) -> Result<(), XServerFrontendRouteError> {
         let unclaimable = XServerFrontendRouteError::ControlNotClaimable {
             client: route.client,
@@ -470,7 +471,7 @@ impl XServerFrontendRouteRegistry {
                 kind: route.command.kind(),
                 transaction: route.command.transaction(),
                 surface: route.command.surface(),
-                outcome: AuthorityControlOutcome::UnknownSurface,
+                outcome,
             },
         };
         registry
@@ -507,6 +508,25 @@ impl XServerFrontendRouteRegistry {
                 flushed: false,
                 superseded: false,
             });
+        }
+        Ok(())
+    }
+
+    /// Take back what `retain_control_peer_debt` recorded for a recipient
+    /// whose queue was already gone: nothing was sent, so nothing is owed.
+    fn withdraw_control_peer_debt(
+        &self,
+        token: Option<ControlCompletionToken>,
+        recipient: &Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
+    ) -> Result<(), XServerFrontendRouteError> {
+        if let Some(execution) =
+            token.and_then(|token| self.control_completion()?.execution_of(token))
+        {
+            execution
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                .focus_peers
+                .retain(|peer| !Arc::ptr_eq(&peer.recipient, recipient));
         }
         Ok(())
     }

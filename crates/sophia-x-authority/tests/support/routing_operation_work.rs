@@ -67,7 +67,7 @@ fn a_command_cannot_claim_execution_after_its_client_is_swept() {
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
     let owner_of_durable = service_owner(&durable, 16);
-    let (mut private, _channels, _registration, _deliveries) =
+    let (mut private, channels, _registration, _deliveries) =
         private_with_client(acknowledgements, &owner_of_durable, client, surface);
     let registry = private
         .broker
@@ -92,28 +92,21 @@ fn a_command_cannot_claim_execution_after_its_client_is_swept() {
 
     // Routing must not claim it now. A record left claimable after its sweep
     // would start producing effects for a client nothing is serving.
-    assert!(matches!(
-        private.route_pending(&owner_of_durable.lease()),
-        Err(XServerFrontendRouteError::UnknownClient { .. })
-    ));
-    assert!(
-        acks.try_recv().is_err(),
-        "and nothing was answered on the way"
-    );
+    assert!(private.route_pending(&owner_of_durable.lease()).is_ok());
+    assert!(channels.control.try_recv().is_err(), "nothing was executed");
 
-    // It is still exactly what it was: accepted, unexecuted, and handed on
+    // It is answered as its client gone, once, and nothing of it is handed on
     // when the instance closes.
+    let ack = acks.try_recv().expect("an acknowledgement").acknowledgement;
+    assert_eq!(
+        (ack.transaction, ack.outcome),
+        (TransactionId::from_raw(38001), AuthorityControlOutcome::ClientGone)
+    );
+    assert_eq!(registry.outstanding(), Some(0));
     let mut report = private.shutdown();
-    let carried: Vec<_> = report
-        .pending
-        .iter()
-        .filter_map(|operation| match operation {
-            PrivateOperation::Control(control, _) => Some(control.command.transaction().raw()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(carried, vec![38001]);
-    assert_eq!(report.retry(), 1);
+    assert!(report.pending.is_empty());
+    assert_eq!(report.retry(), 0);
+    assert!(acks.try_recv().is_err(), "and exactly one outcome");
 }
 
 #[test]
@@ -499,7 +492,7 @@ fn a_running_writer_outlives_the_registration_that_expected_it() {
 fn a_parked_router_keeps_its_operation_answerable_while_its_writer_exits() {
     let client = AuthorityClientId::from_raw(339);
     let surface = SurfaceId::new(339, 1);
-    let (acknowledgements, _acks) = sync_channel(8);
+    let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
     let owner_of_durable = service_owner(&durable, 16);
     let (mut private, channels, _registration, _deliveries) =
@@ -559,14 +552,17 @@ fn a_parked_router_keeps_its_operation_answerable_while_its_writer_exits() {
     );
 
     drop(focused);
-    let (private, _outcome) = routed.join().expect("the routing thread");
-    // The router returning is the last owner leaving, and it makes the
-    // transition itself: nothing here asked for a sweep.
+    let (private, outcome) = routed.join().expect("the routing thread");
+    assert!(outcome.is_ok());
+    // The router finds the writer's queue closed and answers before it lets
+    // go. Letting go first would abandon the operation, never answered.
+    let ack = acks.try_recv().expect("an acknowledgement").acknowledgement;
     assert_eq!(
-        registry.cleanups_owed().expect("a readable registry").len(),
-        1,
-        "and when it returns, the operation is owed its cleanup"
+        (ack.transaction, ack.outcome),
+        (TransactionId::from_raw(43001), AuthorityControlOutcome::ClientGone)
     );
+    assert!(acks.try_recv().is_err(), "and exactly one outcome");
+    assert_eq!(registry.outstanding(), Some(0));
     drop(private);
 }
 

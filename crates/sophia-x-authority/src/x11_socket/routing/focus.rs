@@ -164,7 +164,24 @@ impl XServerFrontendRouteRegistry {
         Ok(())
     }
 
+    /// Tell the client that had the focus. One that has left is told nothing,
+    /// and the focus moves on: whoever gets it next is not at fault.
     fn route_focus_out(
+        &self,
+        previous: XServerFrontendSurfaceRoute,
+        time_msec: u32,
+        origin: Option<ControlCompletionToken>,
+    ) -> Result<(), XServerFrontendRouteError> {
+        match self.send_focus_out(previous, time_msec, origin) {
+            Err(
+                XServerFrontendRouteError::UnknownClient { client }
+                | XServerFrontendRouteError::ClientQueueDisconnected { client },
+            ) if client == previous.client => Ok(()),
+            result => result,
+        }
+    }
+
+    fn send_focus_out(
         &self,
         previous: XServerFrontendSurfaceRoute,
         time_msec: u32,
@@ -178,6 +195,7 @@ impl XServerFrontendRouteRegistry {
             .map_err(|cause| x11_focus_claim_route_error(previous.client, cause))?;
         self.retain_control_peer_debt(origin, &previous_incarnation, previous.window, time_msec, claim.as_ref())?;
         let sender = previous_senders.control;
+        let token = origin;
         // Counted against its origin before it is queued, so there is no
         // moment where the effect exists and nothing is waiting for it.
         //
@@ -203,7 +221,7 @@ impl XServerFrontendRouteRegistry {
                 });
             }
         };
-        self.route_control_to_client(
+        let sent = self.route_control_to_client(
             previous.client,
             &previous_incarnation,
             sender,
@@ -213,7 +231,11 @@ impl XServerFrontendRouteRegistry {
                 claim,
                 origin,
             },
-        )
+        );
+        if matches!(sent, Err(XServerFrontendRouteError::ClientQueueDisconnected { .. })) {
+            self.withdraw_control_peer_debt(token, &previous_incarnation)?;
+        }
+        sent
     }
 
     fn route_authority_control(

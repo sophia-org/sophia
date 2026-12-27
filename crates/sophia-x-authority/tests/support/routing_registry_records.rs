@@ -24,19 +24,18 @@ fn transferring_an_unexecuted_command_moves_its_credit_rather_than_freeing_it() 
     assert_eq!(private.route_pending(&owner_of_durable.lease()).expect("a turn").len(), 1);
     assert_eq!(durable.reserved().expect("a readable owner"), 1);
 
-    // A second is accepted while the client is still there, and the client
-    // goes before it can be routed. It keeps its record and never claims
-    // execution, because routing refuses before its first effect.
+    // A second is accepted while the client is still there. A turn takes it
+    // from the queue, as `route_pending` does, and ends before routing it. It
+    // keeps its record and never claims execution.
     private
         .control_producer()
         .submit(&owner_of_durable.lease(), configure(client, surface, 75002))
         .expect("the shared admission to accept control");
     assert_eq!(durable.reserved().expect("a readable owner"), 2);
     drop(registration);
-    assert!(matches!(
-        private.route_pending(&owner_of_durable.lease()),
-        Err(XServerFrontendRouteError::UnknownClient { .. })
-    ));
+    let (_, _, taken) = private.admission.take_next().unwrap().expect("accepted");
+    private.outstanding.push(PrivateIdentity::of(&taken));
+    drop(taken);
 
     // Closing transfers the unexecuted one to a single new owner. Ownership
     // moving is not the operation terminating: the identity must leave

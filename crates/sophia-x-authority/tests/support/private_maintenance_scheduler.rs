@@ -63,15 +63,21 @@ impl MaintainedService {
         owner: Arc<PrivateServiceOwner>,
         keep_settlement: bool,
     ) -> Self {
-        Self::launch_configured(exit, owner, keep_settlement, false)
+        Self::launch_configured(exit, owner, keep_settlement, None)
     }
 
     pub(super) fn launch_distinct() -> Self {
+        Self::launch_distinct_for(2)
+    }
+
+    /// Room for `clients` in all: a departed one keeps its place until no
+    /// client is connected.
+    pub(super) fn launch_distinct_for(clients: usize) -> Self {
         Self::launch_configured(
             Exit::Stop,
-            Arc::new(service_owner(&PrivateSettlementOwner::default(), 2)),
+            Arc::new(service_owner(&PrivateSettlementOwner::default(), clients)),
             false,
-            true,
+            Some(clients),
         )
     }
 
@@ -79,11 +85,11 @@ impl MaintainedService {
         exit: Exit,
         owner: Arc<PrivateServiceOwner>,
         keep_settlement: bool,
-        distinct: bool,
+        distinct: Option<usize>,
     ) -> Self {
         let path = private_service_socket(&format!("maintain-{exit:?}"));
-        let clients = if distinct { 2 } else { 4 };
-        let config = if distinct {
+        let clients = distinct.unwrap_or(4);
+        let config = if distinct.is_some() {
             distinct_config(&path, NamespaceId::from_raw(9871), clients)
         } else {
             private_service_config(&path, NamespaceId::from_raw(9871), 4)

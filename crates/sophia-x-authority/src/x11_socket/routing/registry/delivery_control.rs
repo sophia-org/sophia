@@ -105,7 +105,7 @@ impl XServerFrontendRouteRegistry {
         completion: Option<ControlCompletionToken>,
     ) -> Result<(), XServerFrontendRouteError> {
         if !self.input_recovery.active(None, route.client) {
-            return Err(XServerFrontendRouteError::UnknownClient { client: route.client });
+            return self.answer_departed_client(route, completion);
         }
         // Taken before the first authoritative effect and held across all of
         // them, because routing is one of them: focus routing sends FocusOut
@@ -117,20 +117,65 @@ impl XServerFrontendRouteRegistry {
         // deciding this client has an executor and being one. A separate
         // precheck could be true and then false before the claim.
         let Some(_executing) = self.enter_routing_execution(route.client, completion) else {
-            return Err(XServerFrontendRouteError::UnknownClient { client: route.client });
+            return self.answer_departed_client(route, completion);
         };
         // Before the first authoritative effect, which is not the writer.
         // Focus routing sends FocusOut to the previously focused client and
         // moves the focused surface before any writer runs, so a claim taken
         // at the writer would leave those effects behind a record still
         // reporting the operation unexecuted.
-        if !self.claim_control_execution(completion).permits_effects() {
-            return Err(XServerFrontendRouteError::ControlNotClaimable {
+        match self.claim_control_execution(completion) {
+            claim if claim.permits_effects() => {}
+            // The writer stopped after the lease was taken.
+            ControlExecutionClaim::Refused(ControlClaimRefusal::NoExecutor) => {
+                return self.answer_departed_client(route, completion);
+            }
+            _ => {
+                return Err(XServerFrontendRouteError::ControlNotClaimable {
+                    client: route.client,
+                });
+            }
+        }
+        // Answered here, still inside the routing lease: letting it go for a
+        // client with no writer abandons the claimed record, and an abandoned
+        // record can no longer be answered.
+        match self.route_claimed_control(route, completion) {
+            Err(
+                XServerFrontendRouteError::UnknownClient { client }
+                | XServerFrontendRouteError::ClientQueueDisconnected { client },
+            ) if completion.is_some() && client == route.client => {
+                self.answer_departed_client(route, completion)
+            }
+            result => result,
+        }
+    }
+
+    /// A control whose client has left is answered `ClientGone`, as the
+    /// public router answers it. Without a registration that router does so.
+    fn answer_departed_client(
+        &self,
+        route: AuthorityClientControlCommand,
+        completion: Option<ControlCompletionToken>,
+    ) -> Result<(), XServerFrontendRouteError> {
+        if completion.is_none() {
+            return Err(XServerFrontendRouteError::UnknownClient {
                 client: route.client,
             });
         }
+        self.answer_unrouted_control(route, completion, AuthorityControlOutcome::ClientGone)
+    }
+
+    fn route_claimed_control(
+        &self,
+        route: AuthorityClientControlCommand,
+        completion: Option<ControlCompletionToken>,
+    ) -> Result<(), XServerFrontendRouteError> {
         if !self.retain_control_route_source(route, completion)? {
-            return self.acknowledge_unknown_surface(route, completion);
+            return self.answer_unrouted_control(
+                route,
+                completion,
+                AuthorityControlOutcome::UnknownSurface,
+            );
         }
         if let Some(result) = self.route_focus_control(route, completion) {
             return result;

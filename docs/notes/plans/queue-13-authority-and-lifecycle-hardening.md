@@ -1958,6 +1958,17 @@ effect. If it is not there, or the source is not set, the control is answered
 with `UnknownSurface` through its completion record. If the acknowledgement
 channel is full, the answer stays owed on the record.
 
-Done when each of these cases is answered with `UnknownSurface`, for focus and
-other controls, while another client stays connected and keeps its focus, and
-the service then still routes controls to both clients.
+The same routing errors ended the service when a client simply left:
+
+- A control waited for a client that disconnected before it was routed. It is
+  now answered with `ClientGone` through its completion record.
+- The focused client left and the focus then moved to another. The departed
+  client stays the focused one until no client is connected, so this happened
+  every time, not only in a race. It is now sent nothing, and the focus moves.
+
+A control that already reached the departed client's writer is not answered.
+Its record is held as abandoned until its cleanup, as before.
+
+Done when each case above is answered once, for every kind of control it can
+happen to, while another client stays connected and keeps its focus, and the
+service then still routes controls.
