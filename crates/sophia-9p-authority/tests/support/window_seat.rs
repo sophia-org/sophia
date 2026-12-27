@@ -353,3 +353,37 @@ fn a_window_that_never_finishes_loses_its_turn_at_the_deadline() {
         assert!(peer.waits(&mut export, 2));
     }
 }
+
+#[test]
+fn a_window_accepts_only_while_nothing_at_the_seat_is_down() {
+    let mut seat = WindowSeat::default();
+    assert!(!seat.accepts(A), "no focus");
+    seat.focus(Some(A));
+    assert!(seat.accepts(A) && !seat.accepts(B));
+
+    seat.down(A, 30);
+    assert!(!seat.accepts(A), "a key");
+    seat.up(A, 30);
+    assert!(seat.accepts(A));
+    seat.button(A, true, 1.0);
+    assert!(!seat.accepts(A), "a button");
+    seat.button(A, false, 1.0);
+    assert!(seat.accepts(A));
+
+    for bit in 0..8 {
+        seat.keyboard(WindowModifiers::new(1 << bit), 0);
+        assert_eq!(seat.accepts(A), bit == 4 || bit == 5, "modifier {bit}");
+    }
+    seat.keyboard(NONE, 0);
+    assert!(seat.accepts(A));
+
+    seat.focus(Some(B));
+    assert!(!seat.accepts(A) && !seat.accepts(B), "A has not finished");
+    seat.take();
+    seat.settled(A);
+    assert!(seat.accepts(B));
+    seat.stalled(B);
+    assert!(!seat.accepts(B), "it does not keep up");
+    seat.ready(B);
+    assert!(seat.accepts(B));
+}

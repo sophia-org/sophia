@@ -210,3 +210,13 @@ fn a_window_is_not_placed_on_a_link_that_has_ended() {
     assert!(!inputs.place(surface(1), id, name));
     assert!(!inputs.route(&to(1, PRESS), Mode::Deliver));
 }
+
+#[test]
+fn only_the_placed_window_with_the_focus_accepts() {
+    let (mut inputs, _apps) = two();
+    assert!(!inputs.accepts(surface(1)), "no focus");
+    inputs.focus(Some(surface(1)));
+    assert!(inputs.accepts(surface(1)));
+    assert!(!inputs.accepts(surface(2)));
+    assert!(!inputs.accepts(surface(9)), "not native");
+}

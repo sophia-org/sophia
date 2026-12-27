@@ -8,6 +8,9 @@ use sophia_protocol::{AuthorityRoutedInputMode, InputEventKind, Point, RoutedInp
 
 use super::MAX_WAITING_INPUT;
 
+/// Caps Lock and Num Lock, which stay on while no key is down.
+const LOCKS: u8 = 1 << 4 | 1 << 5;
+
 /// The calls of `WindowExport` for one window, in the order they are due.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WindowCommand {
@@ -125,6 +128,18 @@ impl<T: Copy + Ord> WindowSeat<T> {
         if self.keyboard == Some(window) {
             self.keyboard = None;
         }
+    }
+
+    /// Whether an event that nobody at the seat made reaches the window at once
+    /// as meant: it has the focus and keeps up, and no key, button or modifier
+    /// is down that the event would mix with. Caps Lock and Num Lock may be on.
+    pub fn accepts(&self, window: T) -> bool {
+        self.keyboard == Some(window)
+            && self.focused
+            && self.settling.is_none()
+            && self.modifiers.bits() & !LOCKS == 0
+            && self.keys.is_empty()
+            && self.buttons.is_empty()
     }
 
     /// One routed event, after `keyboard` took the state that it leaves behind.

@@ -61,6 +61,12 @@ impl WindowInputs {
         self.send();
     }
 
+    /// `WindowSeat::accepts` for a placed window. False for any other surface.
+    pub fn accepts(&self, surface: SurfaceId) -> bool {
+        let window = self.surfaces.get(&surface);
+        window.is_some_and(|window| self.seat.accepts(*window))
+    }
+
     /// Takes an event that is for a native window. False for any other, which
     /// still tells that the pointer has left the native ones.
     pub fn route(&mut self, request: &RoutedInputRequest, mode: AuthorityRoutedInputMode) -> bool {
