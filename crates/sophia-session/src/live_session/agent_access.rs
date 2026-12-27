@@ -145,7 +145,13 @@ impl AgentSettings {
         let never = if entry.desktop {
             for (name, program) in applications {
                 let recipe = policy.applications.get(&format!("registered:{name}"));
-                if recipe.is_some_and(|recipe| policy.agent_never.contains(recipe)) {
+                // The capture of such a recipe does not look for a window that is
+                // kept from the agent.
+                let captures = |recipe| {
+                    let recipe = policy.recipes.get(recipe);
+                    recipe.is_some_and(|of| !of.capture_outputs.is_empty())
+                };
+                if recipe.is_some_and(|name| policy.agent_never.contains(name) || captures(name)) {
                     continue;
                 }
                 programs.insert(name.clone(), program.clone());

@@ -1507,7 +1507,8 @@ ends access. It adds:
 - every native window of the login, terminals included, except those of a recipe
   with [`agent-access="never"`](configuration.md#the-whole-desktop);
 - the start of every application registered at login, as the person's own shortcut
-  starts it. One without a recipe runs unconfined;
+  starts it. One without a recipe runs unconfined. One whose recipe has
+  `capture-output` is not among them;
 - the window manager's named actions. Logout, reload of the profile, restart of the
   window manager and starting applications are not among them;
 - closing a native window that the agent sees, by its name.

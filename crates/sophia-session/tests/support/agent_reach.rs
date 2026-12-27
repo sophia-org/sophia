@@ -126,6 +126,26 @@ impl Login {
     }
 }
 
+/// Its picture could show a window that is kept from the agent. The same recipe
+/// without that right starts.
+#[test]
+fn an_agent_does_not_start_what_may_capture_a_screen() {
+    let names = ["focus-demo", "camera"];
+    for (name, right) in [
+        ("reach-camera", "capture-output \"DP-1\";"),
+        ("reach-observer", ""),
+    ] {
+        let root = Root::new(name);
+        let policy = format!(
+            "recipe \"watch\" profile=\"observer\" {{ {right} }}\n\
+             application \"registered:camera\" recipe=\"watch\"\n"
+        );
+        let (settings, _) = settings(&root, WHOLE, &policy, &names).unwrap();
+        assert!(settings.programs.contains_key("focus-demo"));
+        assert_eq!(settings.programs.contains_key("camera"), right.is_empty());
+    }
+}
+
 /// With the mark nothing of the prompt is there. Without it, the same program
 /// can be seen, started and closed.
 #[test]
