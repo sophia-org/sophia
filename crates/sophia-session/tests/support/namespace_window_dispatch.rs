@@ -363,7 +363,7 @@ fn a_launched_application_hears_the_keys_and_the_pointer_of_its_window() {
     let mut native = NativeWindows::default();
     let (acks, _acks) = std::sync::mpsc::sync_channel(4);
     let (deliveries, settled) = std::sync::mpsc::channel();
-    let broker =
+    let mut broker =
         sophia_x_authority::XServerFrontendRouteBroker::with_control_and_input_delivery_senders(
             std::num::NonZeroUsize::new(4).unwrap(),
             acks,
@@ -464,7 +464,17 @@ fn a_launched_application_hears_the_keys_and_the_pointer_of_its_window() {
             // Another surface's event goes to X, which has it still to deliver.
             let other = send(10, SurfaceId::new(9, 9), InputEventKind::PointerMotion);
             assert!(input.delivery_ticket(other).is_some() && settled.try_recv().is_err());
-            send(11, window, InputEventKind::PointerMotion);
+            assert_eq!(broker.route_pending().unwrap(), 1);
+            // X is told once that the pointer left it, after the motion that is
+            // held: to where no surface is, and into a native window (t487).
+            for (held, told) in [(true, 0), (false, 1), (false, 0)] {
+                input.settle_seat(SeatKeySnapshot::default(), Some(true), held);
+                assert_eq!(broker.route_pending().unwrap(), told);
+            }
+            send(11, SurfaceId::new(9, 9), InputEventKind::PointerMotion);
+            assert_eq!(broker.route_pending().unwrap(), 1);
+            send(12, window, InputEventKind::PointerMotion);
+            assert_eq!(broker.route_pending().unwrap(), 1);
             assert!(input.advance_control_epoch(input.applied_control_epoch() + 1));
         }
         let supervisor = running.supervisor.as_mut().unwrap();

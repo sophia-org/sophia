@@ -200,4 +200,54 @@ mod pointer_window_order {
         }
         assert_eq!(desk.pointer_window(THERE), None);
     }
+
+    impl Desk {
+        /// The moves away that client 1 was told of since the last call: what
+        /// the pointer left for, and the point.
+        fn departures(&mut self) -> Vec<(XResourceId, i16, i16)> {
+            std::iter::from_fn(|| self.clients[0].1.input.try_recv().ok())
+                .filter_map(|told| match (told.pointer_left_for, told.event) {
+                    (Some(to), XAuthorityInputEvent::Pointer(at)) => Some((to, at.root_x, at.root_y)),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        /// The pointer is at 20 in client 1, which selected LeaveWindow.
+        fn in_the_first() -> Self {
+            let mut desk = Self::new();
+            let client = AuthorityClientId::from_raw(1);
+            desk.broker.registry.select_core_events(HERE, client, windows(1)[0], 1 << 5).unwrap();
+            desk.event(1, 20.0, MOTION);
+            assert!(desk.departures().is_empty());
+            desk
+        }
+    }
+
+    /// As of the bare root, once, at the last point the namespace knew: not
+    /// where in the other namespace the pointer is (t487).
+    #[test]
+    fn a_namespace_is_told_once_and_without_a_place_that_the_pointer_left_for_another() {
+        let mut desk = Desk::in_the_first();
+        desk.event(3, 70.0, MOTION);
+        assert_eq!(desk.departures(), [(ROOT, 20, 20)]);
+        assert_eq!(desk.pointer_window(HERE), Some(ROOT));
+        desk.event(3, 75.0, MOTION);
+        assert!(desk.departures().is_empty());
+        // And again after it came back.
+        desk.event(1, 30.0, MOTION);
+        desk.event(3, 70.0, MOTION);
+        assert_eq!(desk.departures(), [(ROOT, 30, 30)]);
+    }
+
+    #[test]
+    fn a_namespace_is_told_once_that_the_pointer_is_over_no_x_window() {
+        let mut desk = Desk::in_the_first();
+        for told in [vec![(ROOT, 20, 20)], vec![]] {
+            assert!(desk.broker.routed_input_sender().pointer_left(SeatId::from_raw(1)));
+            desk.broker.route_pending().unwrap();
+            assert_eq!(desk.departures(), told);
+        }
+        assert_eq!(desk.pointer_window(HERE), Some(ROOT));
+    }
 }

@@ -260,6 +260,7 @@ impl XServerFrontendRouteRegistry {
                     XPointerRouteMemory { seat: route.request.seat, device: route.request.device },
                 );
             }
+            self.seat_pointer_in(&route, Some(surface_route.namespace))?;
             let at = route.request.local_position;
             self.observe_routed_pointer(
                 surface_route,

@@ -76,6 +76,9 @@ struct XServerFrontendRouteRegistry {
     /// The surface and the window in it that the pointer is in, as far as the
     /// clients of the namespace were told (t487).
     pointer_told: Arc<Mutex<BTreeMap<NamespaceId, (XServerFrontendSurfaceRoute, XResourceId)>>>,
+    /// The namespace in whose window each seat's own pointer is. An injected
+    /// pointer is not in it.
+    seat_pointer: Arc<Mutex<BTreeMap<SeatId, NamespaceId>>>,
     input_authority: Arc<Mutex<crate::XInputAuthorityState>>,
     frozen_input: Arc<Mutex<VecDeque<XDeferredRoutedInput>>>,
     xkb_config: crate::XkbRmlvoConfig,

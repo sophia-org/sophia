@@ -106,7 +106,7 @@ pub struct XAuthorityClientInputEvent {
     /// the writer's.
     pub propagation_stop: Option<XResourceId>,
     /// The pointer left this client's window for this toplevel of another
-    /// client: the writer owes its leaves, and nothing else of the event
+    /// client, or for the root where it is over none: the writer owes its leaves, and nothing else of the event
     /// (t487).
     pub pointer_left_for: Option<XResourceId>,
     pub delivery: Option<AuthorityInputDeliveryId>,

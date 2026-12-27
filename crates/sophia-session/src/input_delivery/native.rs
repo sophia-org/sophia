@@ -22,7 +22,6 @@ pub(super) struct NativeInput {
     /// through, and then means what it meant when it was typed.
     keys: RefCell<VecDeque<(u64, SeatKeySnapshot)>>,
     state: Cell<SeatKeySnapshot>,
-    outside: Cell<bool>,
 }
 
 impl NativeInput {
@@ -38,7 +37,6 @@ impl NativeInput {
             tickets: RefCell::default(),
             keys: RefCell::default(),
             state: Cell::default(),
-            outside: Cell::default(),
         }
     }
 
@@ -52,12 +50,11 @@ impl NativeInput {
         self.state.set(state);
     }
 
-    pub(super) fn settle(&self, state: SeatKeySnapshot, outside: Option<bool>, held: bool) {
+    pub(super) fn settle(&self, state: SeatKeySnapshot, gone: bool) {
         if self.state.replace(state) != state {
             self.apply(state);
         }
-        self.outside.set(outside.unwrap_or(self.outside.get()));
-        if self.outside.get() && !held {
+        if gone {
             self.leave();
         }
     }

@@ -48,6 +48,13 @@ impl XServerFrontendRouteRegistry {
                 self.route_root_key(namespace, route, stamp)
             }
             Some(namespace) => self.route_root_motion(namespace, route, stamp),
+            // Only a motion: a key that only changes the seat's state names no
+            // surface either.
+            None if matches!(route.request.kind, InputEventKind::PointerMotion)
+                && route.request.target_surface == crate::ROOT_POINTER_SURFACE =>
+            {
+                if admitted { self.seat_pointer_in(&route, None) } else { Ok(()) }
+            }
             None => self.route_engine_input_admitted(route, stamp, admitted),
         }
     }
@@ -132,10 +139,10 @@ impl XServerFrontendRouteRegistry {
             );
         }
         let nobody = AuthorityClientId::from_raw(0);
-        self.route_to_selecting_peers(
+        let told = self.route_to_selecting_peers(
             namespace, nobody, root, Some(root), event, false, None, None, nobody,
         )?;
-        Ok(())
+        self.route_pointer_to_root(namespace, event, &told)
     }
 
     fn buttons_held(

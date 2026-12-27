@@ -158,6 +158,30 @@ impl XAuthorityRoutedInputSender {
         })
     }
 
+    /// The seat's pointer is over no X window any more. It says nothing of
+    /// where the pointer is. False if it was not taken and is to be repeated.
+    pub fn pointer_left(&self, seat: SeatId) -> bool {
+        let nowhere = sophia_protocol::Point { x: 0.0, y: 0.0 };
+        self.try_send(AuthorityRoutedInput {
+            request: sophia_protocol::RoutedInputRequest {
+                serial: 0,
+                seat,
+                device: sophia_protocol::DeviceId::from_raw(0),
+                time_msec: 0,
+                target_surface: crate::ROOT_POINTER_SURFACE,
+                global_position: nowhere,
+                local_position: nowhere,
+                kind: InputEventKind::PointerMotion,
+            },
+            route_lease: None,
+            delivery: None,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
+            seat_layout: None,
+        })
+        .is_ok()
+    }
+
     /// The queue's bound, so a saturation report can say what was exhausted
     /// rather than only that something was.
     pub const fn capacity(&self) -> usize {

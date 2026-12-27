@@ -175,7 +175,7 @@ fn write_x11_pointer_crossings<W: std::io::Write>(
 }
 
 /// The leaves owed to a client whose window the pointer left for `write.to`,
-/// a toplevel of another client (t487). It hears nothing else of the event.
+/// a toplevel of another client or the root (t487). It hears nothing else of the event.
 fn write_x11_pointer_departure<W: std::io::Write>(
     write: X11PointerCrossingWrite<'_, W>,
     client: AuthorityClientId,
@@ -194,10 +194,16 @@ fn write_x11_pointer_departure<W: std::io::Write>(
         })?;
         let mut ancestry = selections.ancestry_including(previous);
         ancestry.retain(|window| *window != write.root);
+        let entered = (write.to == write.root).then_some(write.root);
         // The source device's record comes before the master's.
-        for device in [crate::X_INPUT_POINTER_SOURCE_ID, 2] {
+        for (device, event_type, windows) in [
+            (crate::X_INPUT_POINTER_SOURCE_ID, write.out_type, &ancestry[..]),
+            (crate::X_INPUT_POINTER_SOURCE_ID, write.in_type, entered.as_slice()),
+            (2, write.out_type, &ancestry[..]),
+            (2, write.in_type, entered.as_slice()),
+        ] {
             let Some(target) = x11_selected_xi_event_window(
-                &authority, write.namespace, client.raw(), &ancestry, device, write.out_type,
+                &authority, write.namespace, client.raw(), windows, device, event_type,
             ) else {
                 continue;
             };
@@ -205,7 +211,7 @@ fn write_x11_pointer_departure<W: std::io::Write>(
                 selections.coordinates_relative_to(target, pointer.root_x, pointer.root_y);
             let event = XAuthorityInputEvent::Pointer(XAuthorityPointerEvent { event_x, event_y, ..pointer });
             let mut record =
-                encode_xi_crossing_event(write.byte_order, write.sequence, write.out_type, event, target);
+                encode_xi_crossing_event(write.byte_order, write.sequence, event_type, event, target);
             write_xi_u16(write.byte_order, &mut record[10..12], device);
             records.push(record);
         }

@@ -3,7 +3,11 @@
 use std::sync::mpsc::TrySendError;
 use std::time::Instant;
 #[cfg(all(target_os = "linux", feature = "native-session"))]
-use std::{cell::RefCell, rc::Rc, sync::mpsc::Sender};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::mpsc::Sender,
+};
 
 #[cfg(all(target_os = "linux", feature = "native-session"))]
 use sophia_9p_authority::windows::WindowInputs;
@@ -21,6 +25,11 @@ pub struct FrontendInput {
     sender: XAuthorityRoutedInputSender,
     #[cfg(all(target_os = "linux", feature = "native-session"))]
     native: Option<super::native::NativeInput>,
+    #[cfg(all(target_os = "linux", feature = "native-session"))]
+    outside: Cell<bool>,
+    /// The seat whose pointer the X side was last told is in an X window.
+    #[cfg(all(target_os = "linux", feature = "native-session"))]
+    in_x: Cell<Option<sophia_protocol::SeatId>>,
 }
 
 impl FrontendInput {
@@ -29,6 +38,10 @@ impl FrontendInput {
             sender,
             #[cfg(all(target_os = "linux", feature = "native-session"))]
             native: None,
+            #[cfg(all(target_os = "linux", feature = "native-session"))]
+            outside: Cell::default(),
+            #[cfg(all(target_os = "linux", feature = "native-session"))]
+            in_x: Cell::default(),
         }
     }
 
@@ -62,8 +75,24 @@ impl FrontendInput {
         outside: Option<bool>,
         motion_held: bool,
     ) {
+        self.outside.set(outside.unwrap_or(self.outside.get()));
+        let gone = self.outside.get() && !motion_held;
         if let Some(native) = &self.native {
-            native.settle(state, outside, motion_held);
+            native.settle(state, gone);
+        }
+        if gone {
+            self.leave_x();
+        }
+    }
+
+    /// Tells the X side once that the pointer left its windows. What a full
+    /// queue refuses is said again after the next turn.
+    #[cfg(all(target_os = "linux", feature = "native-session"))]
+    fn leave_x(&self) {
+        if let Some(seat) = self.in_x.get()
+            && self.sender.pointer_left(seat)
+        {
+            self.in_x.set(None);
         }
     }
 
@@ -87,16 +116,29 @@ impl FrontendInput {
         if let Some(native) = &self.native
             && native.take(&route)
         {
+            if seat_pointer(&route).is_some() {
+                self.leave_x();
+            }
             return Ok(());
         }
-        self.sender.try_send(route)
+        #[cfg(all(target_os = "linux", feature = "native-session"))]
+        let seat = seat_pointer(&route);
+        self.sender.try_send(route)?;
+        #[cfg(all(target_os = "linux", feature = "native-session"))]
+        self.in_x.set(seat.or(self.in_x.get()));
+        Ok(())
     }
 
     pub fn send(
         &self,
         route: AuthorityRoutedInput,
     ) -> Result<(), std::sync::mpsc::SendError<AuthorityRoutedInput>> {
-        self.sender.send(route)
+        #[cfg(all(target_os = "linux", feature = "native-session"))]
+        let seat = seat_pointer(&route);
+        self.sender.send(route)?;
+        #[cfg(all(target_os = "linux", feature = "native-session"))]
+        self.in_x.set(seat.or(self.in_x.get()));
+        Ok(())
     }
 
     /// Settles a delivery in the recovery ledger. False means the ledger did
@@ -153,4 +195,15 @@ impl FrontendInput {
         }
         self.sender.advance_control_epoch(next)
     }
+}
+
+/// The seat, if the event is of its own pointer.
+#[cfg(all(target_os = "linux", feature = "native-session"))]
+fn seat_pointer(route: &AuthorityRoutedInput) -> Option<sophia_protocol::SeatId> {
+    (route.origin == sophia_protocol::AuthorityRoutedInputOrigin::Physical
+        && !matches!(
+            route.request.kind,
+            sophia_protocol::InputEventKind::Key { .. }
+        ))
+    .then_some(route.request.seat)
 }

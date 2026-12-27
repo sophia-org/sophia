@@ -617,4 +617,26 @@ mod pointer_crossing_socket {
         first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 25, 5);
         first.assert_quiet("no leave of the root on the way back");
     }
+
+    /// Onto the bare root: detail Ancestor. A client that also hears the
+    /// motion there makes the crossing from it, and is not told twice.
+    #[test]
+    fn a_client_is_told_once_that_the_pointer_left_for_the_bare_root() {
+        const LEAVE: u32 = 1 << 5;
+        let (_fixture, [mut first, _second], windows) = two_neighbours(LEAVE);
+        for root_motion in [false, true] {
+            if root_motion {
+                let select = change_window_event_mask_request(first.order, X_SETUP_DEFAULT_ROOT, 1 << 6);
+                first.stream.write_all(&select).unwrap();
+            }
+            first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 25, 5);
+            first.settle();
+            first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 200, 100);
+            assert_eq!(crossing(&first.next_event(8)), (8, windows[0], 0), "Ancestor");
+            if root_motion {
+                first.next_event(6);
+            }
+            first.assert_quiet("one leave");
+        }
+    }
 }

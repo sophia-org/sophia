@@ -15,8 +15,6 @@ impl XServerFrontendRouteRegistry {
         confined_by_grab: bool,
         told: &[AuthorityClientId],
     ) -> Result<(), XServerFrontendRouteError> {
-        const LEAVE_WINDOW: u32 = 1 << 5;
-        const XI_LEAVE: u16 = 8;
         let XAuthorityInputEvent::Pointer(pointer) = event else {
             return Ok(());
         };
@@ -38,21 +36,133 @@ impl XServerFrontendRouteRegistry {
         let Some((old, left)) = left.filter(|(old, _)| old.client != surface.client) else {
             return Ok(());
         };
-        // The root is above both windows, so the pointer has not left it.
+        self.tell_of_departure(old, left, surface.window, pointer, told)
+    }
+
+    /// The same for a pointer that is now over no window of the namespace.
+    fn route_pointer_to_root(
+        &self,
+        namespace: NamespaceId,
+        event: XAuthorityInputEvent,
+        told: &[AuthorityClientId],
+    ) -> Result<(), XServerFrontendRouteError> {
+        let left = self
+            .pointer_told
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .remove(&namespace);
+        let (Some((old, left)), XAuthorityInputEvent::Pointer(pointer)) = (left, event) else {
+            return Ok(());
+        };
+        let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+        self.tell_of_departure(old, left, root, pointer, told)
+    }
+
+    /// The seat's own pointer is in a window of namespace `now`, or in no X
+    /// window. The namespace that it was in before is told once, as of a move
+    /// to the bare root, at the last position that it knew: where the pointer
+    /// went is not its business.
+    fn seat_pointer_in(
+        &self,
+        route: &AuthorityRoutedInput,
+        now: Option<NamespaceId>,
+    ) -> Result<(), XServerFrontendRouteError> {
+        if route.origin != AuthorityRoutedInputOrigin::Physical {
+            return Ok(());
+        }
+        let seat = route.request.seat;
+        let mut seats = self
+            .seat_pointer
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+        let before = seats.get(&seat).copied();
+        if before == now {
+            return Ok(());
+        }
+        let mut gone = None;
+        if let Some(namespace) = before {
+            let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+            let mut authority = self
+                .input_authority
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+            // shortcut: Session does not repeat a move to no X window, so one
+            // that meets a grab here is lost. Its route leases send a grab's
+            // events to the grab; repeat it if that ever changes.
+            if authority.pointer_grab_confines(namespace) {
+                return Ok(());
+            }
+            let query = authority.pointer_query_state(namespace);
+            if let Some(at) = query.position {
+                let event = XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
+                    kind: XAuthorityPointerEventKind::Motion,
+                    surface: crate::ROOT_POINTER_SURFACE,
+                    root_x: at.root_x,
+                    root_y: at.root_y,
+                    event_x: at.root_x,
+                    event_y: at.root_y,
+                    state: query.mask,
+                    time_msec: query.last_time_msec,
+                });
+                authority.observe_query_input(namespace, root, event);
+                authority.observe_pointer_window(namespace, root);
+                gone = Some((namespace, event));
+            }
+        }
+        match now {
+            Some(namespace) => seats.insert(seat, namespace),
+            None => seats.remove(&seat),
+        };
+        drop(seats);
+        let Some((namespace, event)) = gone else {
+            return Ok(());
+        };
+        // A replay would put the pointer back into the window that it left.
+        self.last_pointer_route
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .remove(&namespace);
+        self.route_pointer_to_root(namespace, event, &[])
+    }
+
+    /// Sends the move from `left` to `to` to the clients that selected a
+    /// crossing on its way and are not among `told`.
+    fn tell_of_departure(
+        &self,
+        old: XServerFrontendSurfaceRoute,
+        left: XResourceId,
+        to: XResourceId,
+        pointer: XAuthorityPointerEvent,
+        told: &[AuthorityClientId],
+    ) -> Result<(), XServerFrontendRouteError> {
+        const ENTER_WINDOW: u32 = 1 << 4;
+        const LEAVE_WINDOW: u32 = 1 << 5;
+        const XI_ENTER: u16 = 7;
+        const XI_LEAVE: u16 = 8;
+        let namespace = old.namespace;
+        // The root is above every window, so the pointer never leaves it. It
+        // enters the root itself where no window is under it.
         let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
         let mut path = self.window_ancestry(old.client, left)?;
         path.retain(|window| *window != root);
+        let mut crossed = path
+            .into_iter()
+            .map(|window| (window, LEAVE_WINDOW, XI_LEAVE))
+            .collect::<Vec<_>>();
+        if to == root {
+            crossed.push((root, ENTER_WINDOW, XI_ENTER));
+        }
         let mut leavers = Vec::new();
-        for window in &path {
-            leavers.extend(self.core_event_subscribers(namespace, *window, LEAVE_WINDOW)?);
+        for (window, mask, _) in &crossed {
+            leavers.extend(self.core_event_subscribers(namespace, *window, *mask)?);
         }
         {
             let authority = self
                 .input_authority
                 .lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-            for window in &path {
-                let selectors = authority.xi_pointer_selectors(namespace, *window, XI_LEAVE);
+            for (window, _, xi) in &crossed {
+                let selectors = authority.xi_pointer_selectors(namespace, *window, *xi);
                 leavers.extend(selectors.into_iter().map(AuthorityClientId::from_raw));
             }
         }
@@ -75,7 +185,7 @@ impl XServerFrontendRouteRegistry {
                 grab_crossing: None,
                 grab_target: None,
                 propagation_stop: None,
-                pointer_left_for: Some(surface.window),
+                pointer_left_for: Some(to),
                 delivery: None,
             };
             if let Err(error) = self.route_input(route) {
