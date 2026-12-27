@@ -12,6 +12,7 @@ enum Path {
     Inject,
     Launch,
     Act,
+    Capture,
     Window(Window),
     Input(Window),
     Windows,
@@ -20,12 +21,14 @@ enum Path {
 /// The longest request, such as the name of a registered application.
 const NAME: usize = 256;
 
-/// What became of a request in `launch` or `act`.
+/// What became of a request in `launch`, `act` or `capture`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Launched {
     Started,
     /// What `act` asked for has happened.
     Done,
+    /// The picture with this number waits to be taken.
+    Ready(u64),
     /// Not one of those that the owner allows. A window or an application that
     /// is kept from the program gets this answer as well as one that is not there.
     NotListed,
@@ -35,14 +38,16 @@ pub enum Launched {
 }
 
 impl Launched {
-    fn text(self) -> &'static [u8] {
+    fn text(self) -> String {
         match self {
-            Self::Started => b"started\n",
-            Self::Done => b"done\n",
-            Self::NotListed => b"not-listed\n",
-            Self::Busy => b"busy\n",
-            Self::Failed => b"failed\n",
+            Self::Started => "started\n",
+            Self::Done => "done\n",
+            Self::Ready(serial) => return format!("ready {serial}\n"),
+            Self::NotListed => "not-listed\n",
+            Self::Busy => "busy\n",
+            Self::Failed => "failed\n",
         }
+        .into()
     }
 }
 
@@ -102,6 +107,7 @@ impl Path {
         match self {
             Self::Launch => peer.launch.as_mut(),
             Self::Act => peer.act.as_mut(),
+            Self::Capture => peer.capture.as_mut(),
             _ => None,
         }
     }
@@ -190,6 +196,7 @@ impl Export for Files {
             (Path::Root, WalkName::Child(b"inject")) => Path::Inject,
             (Path::Root, WalkName::Child(b"launch")) if peer.launch.is_some() => Path::Launch,
             (Path::Root, WalkName::Child(b"act")) if peer.act.is_some() => Path::Act,
+            (Path::Root, WalkName::Child(b"capture")) if peer.capture.is_some() => Path::Capture,
             (Path::Root, WalkName::Child(b"windows")) if peer.launch.is_some() => Path::Windows,
             (Path::Inject, WalkName::Child(name)) => {
                 let window = Window::parse(name).ok_or(Errno::ENOENT)?;
@@ -211,6 +218,7 @@ impl Export for Files {
             Path::Root => node.connection.0 * 4,
             Path::Inject => node.connection.0 * 4 + 1,
             // No connection and no window has the number 0.
+            Path::Capture => 0,
             Path::Act => 1,
             Path::Launch => 2,
             Path::Windows => 3,
@@ -236,7 +244,10 @@ impl Export for Files {
     }
 
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<u64, Errno> {
-        if matches!(node.path, Path::Input(_) | Path::Launch | Path::Act) {
+        if matches!(
+            node.path,
+            Path::Input(_) | Path::Launch | Path::Act | Path::Capture
+        ) {
             if flags.0 != 2 {
                 return Err(Errno::EACCES);
             }
@@ -252,7 +263,7 @@ impl Export for Files {
     fn write(&mut self, node: &Node, open: &mut u64, _: u64, bytes: &[u8]) -> Result<u32, Errno> {
         let window = match node.path {
             Path::Input(window) => window,
-            Path::Launch | Path::Act => return self.ask(node, *open, bytes),
+            Path::Launch | Path::Act | Path::Capture => return self.ask(node, *open, bytes),
             _ => return Err(Errno::EISDIR),
         };
         let transition = Transition::decode(bytes);
@@ -276,7 +287,7 @@ impl Export for Files {
         offset: u64,
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
-        if matches!(node.path, Path::Launch | Path::Act) {
+        if matches!(node.path, Path::Launch | Path::Act | Path::Capture) {
             let peer = self.peers.get_mut(&node.connection).ok_or(Errno::ESTALE)?;
             let launch = node.path.requests(peer).ok_or(Errno::ESTALE)?;
             return Ok(match launch {
@@ -286,7 +297,7 @@ impl Export for Files {
                         return Err(Errno::EINVAL);
                     }
                     *launch = Launch::Idle;
-                    ReadOutcome::Ready(text.to_vec())
+                    ReadOutcome::Ready(text.into_bytes())
                 }
                 Launch::Asked(by, _) | Launch::Taken(Some(by)) if by == open => {
                     ReadOutcome::Pending
@@ -328,7 +339,7 @@ impl Export for Files {
     }
 
     fn release(&mut self, node: Node, handle: Option<u64>) {
-        if matches!(node.path, Path::Launch | Path::Act) {
+        if matches!(node.path, Path::Launch | Path::Act | Path::Capture) {
             let peer = self.peers.get_mut(&node.connection);
             if let Some(launch) = peer.and_then(|p| node.path.requests(p)) {
                 match launch {
@@ -378,11 +389,12 @@ impl Export for Files {
                     (Path::Launch, "launch", 2),
                     (Path::Windows, "windows", 3),
                     (Path::Act, "act", 4),
+                    (Path::Capture, "capture", 5),
                 ];
                 let count = match (&peer.launch, &peer.act) {
                     (None, _) => 1,
                     (_, None) => 3,
-                    _ => 4,
+                    _ => 5,
                 };
                 Ok(names
                     .into_iter()
@@ -400,7 +412,9 @@ impl Export for Files {
                 .map(|&w| entry(Path::Window(w), w.name().into_bytes(), w.0))
                 .collect()),
             Path::Window(w) if cookie == 0 => Ok(vec![entry(Path::Input(w), b"input".to_vec(), 1)]),
-            Path::Input(_) | Path::Windows | Path::Launch | Path::Act => Err(Errno::ENOTDIR),
+            Path::Input(_) | Path::Windows | Path::Launch | Path::Act | Path::Capture => {
+                Err(Errno::ENOTDIR)
+            }
             _ => Ok(Vec::new()),
         }
     }

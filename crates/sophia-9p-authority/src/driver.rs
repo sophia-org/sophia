@@ -133,6 +133,8 @@ struct Peer {
     launch: Option<files::Launch>,
     /// Only one with the whole desktop has this file.
     act: Option<files::Launch>,
+    /// It comes with `act`.
+    capture: Option<files::Launch>,
     /// Dropped at revocation, which lets the owner end its side.
     fence: Option<Box<dyn DriverFence>>,
     attached: bool,
@@ -373,6 +375,7 @@ impl Files {
         peer.cell = None;
         peer.launch = None;
         peer.act = None;
+        peer.capture = None;
     }
 
     fn advance(&mut self, now: Instant) {
@@ -454,7 +457,10 @@ impl DriverService {
             f.finish(request, Outcome::EpochChanged);
         }
         let requests = f.peers.values_mut();
-        for asked in requests.flat_map(|p| [&mut p.launch, &mut p.act]).flatten() {
+        for asked in requests
+            .flat_map(|p| [&mut p.launch, &mut p.act, &mut p.capture])
+            .flatten()
+        {
             asked.drop_asked();
         }
     }
@@ -663,12 +669,14 @@ impl DriverService {
         Ok(())
     }
 
-    /// Give a host program the file `act` as well. Call it before the first turn
+    /// Give a host program the files `act` and `capture` as well. Call it before the first turn
     /// after its admission, so that the program sees one root.
     pub fn allow_acts(&mut self, grant: Grant) -> Result<(), Errno> {
         let peer = self.0.export_mut().peers.get_mut(&grant.connection);
         let peer = peer.filter(|p| p.grant == grant && p.launch.is_some());
-        peer.ok_or(Errno::ESTALE)?.act = Some(files::Launch::default());
+        let peer = peer.ok_or(Errno::ESTALE)?;
+        peer.act = Some(files::Launch::default());
+        peer.capture = Some(files::Launch::default());
         Ok(())
     }
 
@@ -689,6 +697,20 @@ impl DriverService {
         let peer = peer.filter(|p| p.grant == grant);
         if let Some(act) = peer.and_then(|p| p.act.as_mut()) {
             act.finish(result);
+        }
+    }
+
+    /// As `take_launch`, for the screen that a host program writes to `capture`.
+    pub fn take_capture(&mut self) -> Option<(Grant, String)> {
+        self.take(|p| p.capture.as_mut())
+    }
+
+    /// The answer to what `take_capture` gave.
+    pub fn captured(&mut self, grant: Grant, result: Launched) {
+        let peer = self.0.export_mut().peers.get_mut(&grant.connection);
+        let peer = peer.filter(|p| p.grant == grant);
+        if let Some(capture) = peer.and_then(|p| p.capture.as_mut()) {
+            capture.finish(result);
         }
     }
 
@@ -714,7 +736,7 @@ impl DriverService {
         })
     }
 
-    /// Ask right before doing what `take_launch` or `take_act` gave: the grant
+    /// Ask right before doing what one of the three gave: the grant
     /// can have ended since.
     pub fn may_launch(&self, grant: Grant) -> bool {
         let f = self.0.export();
@@ -822,6 +844,7 @@ impl DriverService {
                 scope,
                 launch,
                 act: None,
+                capture: None,
                 fence,
                 deadline,
                 attached: false,
