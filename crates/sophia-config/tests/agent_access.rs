@@ -86,3 +86,28 @@ fn a_wrong_entry_is_kept_as_its_reason() {
         assert!(told.contains(reason), "{entry}: {told}");
     }
 }
+
+#[test]
+fn the_whole_desktop_is_named_and_never_follows_from_a_missing_list() {
+    let listed = "agent-access chord=\"Super+F12\" { application \"a\"; };";
+    assert!(!read("listed", listed).unwrap().unwrap().desktop);
+    let whole = "agent-access chord=\"Super+F12\" minutes=5 reach=\"desktop\";";
+    let access = read("whole", whole).unwrap().unwrap();
+    assert!(access.desktop && access.applications.is_empty());
+    assert_eq!(access.minutes, 5);
+    for (index, (entry, reason)) in [
+        ("reach=\"desktop\" { application \"a\"; }", "takes no list"),
+        ("reach=\"desktop\" { }", "takes no list"),
+        ("reach=\"all\"", "only be"),
+        ("reach=\"\" { application \"a\"; }", "only be"),
+        ("reach=#true", "only be"),
+        ("reach=\"desktop\" reach=\"desktop\"", "repeated"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let entry = format!("agent-access chord=\"Super+F12\" {entry};");
+        let told = read(&format!("r{index}"), &entry).unwrap().unwrap_err();
+        assert!(told.contains(reason), "{entry}: {told}");
+    }
+}

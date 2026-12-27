@@ -14,18 +14,23 @@ const APPLICATIONS: usize = 16;
 pub struct AgentAccessConfig {
     pub chord: DesktopShortcutChord,
     pub minutes: u8,
+    /// Empty only with `desktop`.
     pub applications: Vec<String>,
+    /// `reach="desktop"`: every native window and every registered application.
+    pub desktop: bool,
 }
 
 pub(crate) fn parse(node: &KdlNode) -> Result<AgentAccessConfig, String> {
     let mut chord = None;
     let mut minutes = None;
+    let mut reach = None;
     for entry in node.entries() {
         let slot = match entry.name().map(|name| name.value()) {
             Some("chord") => &mut chord,
             Some("minutes") => &mut minutes,
+            Some("reach") => &mut reach,
             Some(other) => return Err(format!("unknown property {other:?}")),
-            None => return Err("only chord and minutes are properties".into()),
+            None => return Err("only chord, minutes and reach are properties".into()),
         };
         if entry.ty().is_some() || slot.replace(entry.value()).is_some() {
             return Err("a property is typed or repeated".into());
@@ -50,6 +55,15 @@ pub(crate) fn parse(node: &KdlNode) -> Result<AgentAccessConfig, String> {
             .and_then(|minutes| u8::try_from(minutes).ok())
             .ok_or("minutes must be 1 to 60")?,
     };
+    let desktop = match reach.map(|value| value.as_string()) {
+        None => false,
+        Some(Some("desktop")) => true,
+        Some(_) => return Err("reach can only be \"desktop\"".into()),
+    };
+    // A list beside it would look like a limit.
+    if desktop && node.children().is_some() {
+        return Err("reach=\"desktop\" takes no list of applications".into());
+    }
     let mut applications = Vec::new();
     for child in node.children().map_or(&[][..], |list| list.nodes()) {
         if child.name().value() != "application" {
@@ -62,12 +76,13 @@ pub(crate) fn parse(node: &KdlNode) -> Result<AgentAccessConfig, String> {
         }
         applications.push(name);
     }
-    if !(1..=APPLICATIONS).contains(&applications.len()) {
+    if !desktop && !(1..=APPLICATIONS).contains(&applications.len()) {
         return Err(format!("list 1 to {APPLICATIONS} applications"));
     }
     Ok(AgentAccessConfig {
         chord,
         minutes,
         applications,
+        desktop,
     })
 }
