@@ -35,6 +35,16 @@ impl XAuthorityRoutedInputSender {
         route: AuthorityRoutedInput,
         ticket: PrivateBarrierTicket,
     ) -> Result<(), std::sync::mpsc::SendError<AuthorityRoutedInput>> {
+        self.send_ticketed(route, None, ticket)
+    }
+
+    /// The same, for a key that goes to the root window of `root_key`.
+    fn send_ticketed(
+        &self,
+        route: AuthorityRoutedInput,
+        root_key: Option<NamespaceId>,
+        ticket: PrivateBarrierTicket,
+    ) -> Result<(), std::sync::mpsc::SendError<AuthorityRoutedInput>> {
         let stamp = match self.stamp() {
             Ok(stamp) => stamp,
             Err(()) => {
@@ -48,6 +58,7 @@ impl XAuthorityRoutedInputSender {
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,
+            root_key,
             reservation: None,
             completion: Some(ticket),
         };

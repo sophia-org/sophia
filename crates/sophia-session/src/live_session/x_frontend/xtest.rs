@@ -396,6 +396,18 @@ impl XTestInjector for LiveXTestInjector {
         )
     }
 
+    fn submit_root_key(
+        &self,
+        namespace: sophia_protocol::NamespaceId,
+        keycode: u32,
+        pressed: bool,
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
+        self.counted(
+            &self.evidence.injected_keys,
+            self.inner.submit_root_key(namespace, keycode, pressed),
+        )
+    }
+
     fn submit_button(
         &self,
         target: SurfaceId,

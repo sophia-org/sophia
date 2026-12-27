@@ -643,8 +643,8 @@ mod xtest_admission_socket {
         assert_eq!((at(&key, 20), at(&key, 22), at(&key, 24), at(&key, 26)), (25, 5, 5, 5), "the key names where the pointer is");
         client.fake_input(3, 38);
         let _ = client.next_event(3);
-        // Over the bare root, a button or a key has nowhere to go and is
-        // dropped without parking the connection.
+        // Over the bare root a button has nowhere to go, and nobody selected
+        // the key there: both are dropped without parking the connection.
         client.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 100, 100);
         client.fake_input(4, 1);
         client.fake_input(5, 1);

@@ -120,16 +120,10 @@ mod focus_destruction {
             focus(&mut client, tree[1], TO_PARENT);
             request(&mut client, DESTROY, 0, &[tree[destroyed]]);
             client.settle();
-            // XTEST has no target for a key over the bare root yet, so the
-            // pointer stays over a window.
-            let under = window(&mut client, X_SETUP_DEFAULT_ROOT, 80);
-            client.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 5, 5);
             client.fake_input(2, 38);
             client.fake_input(3, 38);
             client.settle();
             assert_eq!(presses(&mut shortcuts), [X_SETUP_DEFAULT_ROOT], "window {destroyed} destroyed");
-            request(&mut client, DESTROY, 0, &[under]);
-            client.settle();
         }
     }
 }

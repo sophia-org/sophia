@@ -62,6 +62,12 @@ enum XTestPlan {
         keycode: u32,
         pressed: bool,
     },
+    /// A key for the root window of the injector's namespace.
+    RootKey {
+        namespace: NamespaceId,
+        keycode: u32,
+        pressed: bool,
+    },
     Button {
         target: SurfaceId,
         button: u32,
@@ -84,8 +90,9 @@ enum XTestPlan {
 /// desynchronise the client's sequence accounting. They are recorded instead.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum XTestUnplanned {
-    /// A key or a button with focus on the root, or on a window this
-    /// namespace cannot see: there is no client to receive it.
+    /// A button with focus on the root, or a key or a button with focus on a
+    /// window this namespace cannot see, or a key over a window this instance
+    /// did not place: there is no client to receive it.
     NoTarget,
     /// The root's geometry could not be read, so nothing can be clipped
     /// against it.
@@ -384,8 +391,9 @@ impl XTestConnection {
     ) -> Result<XTestPlan, XTestUnplanned> {
         let (focused_window, _revert_to) = runtime.input_focus(namespace);
         let focused_surface = runtime.window_surface(namespace, focused_window);
-        // A key or a button needs a client to receive it, so focus on the
-        // root, which is no client's window, leaves them nowhere to go. A
+        // A button needs a client to receive it, so focus on the root, which
+        // is no client's window, leaves it nowhere to go; a key has a plan
+        // of its own there. A
         // motion is different: the pointer can be over the bare root, and
         // the executor names that state with a surface of its own so the
         // position can move and a client that selected motion on the root
@@ -396,30 +404,42 @@ impl XTestConnection {
             (None, _) => None,
         };
         match request.event_type {
-            2 | 3 => Ok(XTestPlan::Key {
+            2 | 3 => {
+                // The executor takes evdev; X keycodes sit eight above it.
+                // The dispatcher refused anything below eight.
+                let keycode = u32::from(request.detail) - 8;
+                let pressed = request.event_type == 2;
                 // With the focus on the root the protocol's PointerRoot rule
                 // applies: the key goes to the window under the pointer,
                 // which this instance resolves only where it placed the
                 // toplevels itself.
-                target: focused_target
-                    .or_else(|| {
-                        let (x, y) = runtime
-                            .input_authority_mut()
-                            .pointer_query_state(namespace)
-                            .position
-                            .map_or((0, 0), |pointer| {
-                                (i32::from(pointer.root_x), i32::from(pointer.root_y))
-                            });
-                        runtime
-                            .client_placed_toplevel_at(namespace, x, y)
-                            .and_then(|toplevel| runtime.window_surface(namespace, toplevel))
-                    })
-                    .ok_or(XTestUnplanned::NoTarget)?,
-                // The executor takes evdev; X keycodes sit eight above it.
-                // The dispatcher refused anything below eight.
-                keycode: u32::from(request.detail) - 8,
-                pressed: request.event_type == 2,
-            }),
+                let target = focused_target.or_else(|| {
+                    let (x, y) = runtime
+                        .input_authority_mut()
+                        .pointer_query_state(namespace)
+                        .position
+                        .map_or((0, 0), |pointer| {
+                            (i32::from(pointer.root_x), i32::from(pointer.root_y))
+                        });
+                    runtime
+                        .client_placed_toplevel_at(namespace, x, y)
+                        .and_then(|toplevel| runtime.window_surface(namespace, toplevel))
+                });
+                if let Some(target) = target {
+                    return Ok(XTestPlan::Key { target, keycode, pressed });
+                }
+                // Over none of this namespace's windows, the key is the
+                // root's (t464). None goes there too, for a keyboard grab.
+                let root = u64::from(crate::X_SETUP_DEFAULT_ROOT);
+                let names_no_window = [0, 1, root].contains(&focused_window.local.raw());
+                let over_a_window = runtime
+                    .pointer_window(namespace)
+                    .is_some_and(|window| window.local.raw() != root);
+                if !names_no_window || over_a_window {
+                    return Err(XTestUnplanned::NoTarget);
+                }
+                Ok(XTestPlan::RootKey { namespace, keycode, pressed })
+            }
             4 | 5 => {
                 let pressed = request.event_type == 4;
                 if let Some(button) = xtest_evdev_button(request.detail) {
@@ -500,6 +520,11 @@ impl XTestConnection {
                 keycode,
                 pressed,
             } => self.injector.submit_key(target, keycode, pressed),
+            XTestPlan::RootKey {
+                namespace,
+                keycode,
+                pressed,
+            } => self.injector.submit_root_key(namespace, keycode, pressed),
             XTestPlan::Button {
                 target,
                 button,

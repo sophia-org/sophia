@@ -231,6 +231,7 @@ impl XWindowInput {
                 route,
                 control_epoch: stamp.control_epoch,
                 publication: stamp.publication,
+                root_key: None,
                 reservation: None,
                 completion: None,
             })

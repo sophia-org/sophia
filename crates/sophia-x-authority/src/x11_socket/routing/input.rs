@@ -776,13 +776,13 @@ impl XServerFrontendRouteRegistry {
             // Cancellation must consume its tombstone even while the grab
             // remains frozen; waiting for a thaw would leak queue credit.
             if !self.input_recovery.begin_routing(route.delivery) { continue; }
-            let surface_route = self
+            let surface_namespace = self
                 .surfaces
                 .lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
                 .get(&route.request.target_surface)
-                .copied();
-            let Some(surface_route) = surface_route else {
+                .map(|surface| surface.namespace);
+            let Some(namespace) = deferred.root_key.or(surface_namespace) else {
                 tracing::warn!("sophia_x11_input_route status=rejected reason=deferred_target_gone client={} content=redacted", deferred.client.raw());
                 self.send_input_delivery(
                     deferred.client,
@@ -791,7 +791,7 @@ impl XServerFrontendRouteRegistry {
                 )?;
                 continue;
             };
-            if self.route_is_frozen(&route, surface_route.namespace)? {
+            if self.route_is_frozen(&route, namespace)? {
                 self.frozen_input
                     .lock()
                     .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
@@ -800,6 +800,7 @@ impl XServerFrontendRouteRegistry {
                         control_epoch: deferred.control_epoch,
                         publication: deferred.publication,
                         route,
+                        root_key: deferred.root_key,
                     });
             } else {
                 let stamp = crate::ControlStamp {
@@ -810,7 +811,7 @@ impl XServerFrontendRouteRegistry {
                     Some(gate) => gate.admits(stamp).is_ok(),
                     None => deferred.control_epoch == current_control_epoch,
                 };
-                self.route_engine_input_admitted(route, stamp, admitted)?;
+                self.route_input_or_root_key(route, deferred.root_key, stamp, admitted)?;
                 routed = routed.saturating_add(1);
             }
         }

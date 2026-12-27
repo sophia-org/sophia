@@ -160,6 +160,18 @@ pub trait XTestInjector: Send + 'static {
         pressed: bool,
     ) -> Result<InjectionAccepted, InjectionRefusal>;
 
+    /// A key with the focus on the root and the pointer over no window. It
+    /// goes to the root window of `namespace`, the connection's own, and no
+    /// other namespace hears it. An injector that has no such route refuses.
+    fn submit_root_key(
+        &self,
+        _namespace: sophia_protocol::NamespaceId,
+        _keycode: u32,
+        _pressed: bool,
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
+        Err(InjectionRefusal::Denied)
+    }
+
     /// `global` and `local` are where the pointer is: an XTEST button carries
     /// no position of its own. An injector whose executor keeps its own
     /// pointer state may ignore them.

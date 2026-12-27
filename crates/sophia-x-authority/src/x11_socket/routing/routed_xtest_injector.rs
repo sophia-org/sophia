@@ -66,6 +66,7 @@ impl RoutedXTestInjector {
     fn submit(
         &self,
         target: sophia_protocol::SurfaceId,
+        root_key: Option<NamespaceId>,
         global: sophia_protocol::Point,
         local: sophia_protocol::Point,
         kind: sophia_protocol::InputEventKind,
@@ -112,7 +113,7 @@ impl RoutedXTestInjector {
         // does not wait on it; the refusal names a dead receiver, which no
         // retry mends.
         self.sender
-            .send_with_completion(route, ticket)
+            .send_ticketed(route, root_key, ticket)
             .map(|()| sophia_protocol::authority::InjectionAccepted { sequence: None })
             .map_err(|_| sophia_protocol::authority::InjectionRefusal::Disconnected)
     }
@@ -131,6 +132,22 @@ impl crate::XTestInjector for RoutedXTestInjector {
     ) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
         self.submit(
             target,
+            None,
+            sophia_protocol::Point::default(),
+            sophia_protocol::Point::default(),
+            sophia_protocol::InputEventKind::Key { keycode, pressed },
+        )
+    }
+
+    fn submit_root_key(
+        &self,
+        namespace: NamespaceId,
+        keycode: u32,
+        pressed: bool,
+    ) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
+        self.submit(
+            crate::ROOT_POINTER_SURFACE,
+            Some(namespace),
             sophia_protocol::Point::default(),
             sophia_protocol::Point::default(),
             sophia_protocol::InputEventKind::Key { keycode, pressed },
@@ -149,6 +166,7 @@ impl crate::XTestInjector for RoutedXTestInjector {
         // button must carry the pointer's; the origin put every press there.
         self.submit(
             target,
+            None,
             global,
             local,
             sophia_protocol::InputEventKind::PointerButton { button, pressed },
@@ -163,6 +181,7 @@ impl crate::XTestInjector for RoutedXTestInjector {
     ) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
         self.submit(
             target,
+            None,
             global,
             local,
             sophia_protocol::InputEventKind::PointerMotion,

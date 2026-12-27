@@ -185,6 +185,7 @@ struct XDeferredRoutedInput {
     /// given, rather than half of it. Zero where no coordinator is present.
     publication: u64,
     route: AuthorityRoutedInput,
+    root_key: Option<NamespaceId>,
 }
 
 #[cfg(unix)]
@@ -196,6 +197,8 @@ struct XAuthorityEpochRoutedInput {
     /// Zero when no coordinator is present, where publication plays no part.
     publication: u64,
     route: AuthorityRoutedInput,
+    /// Set for a key that goes to the root window of this namespace.
+    root_key: Option<NamespaceId>,
     /// The request reserved for this work, when it was reserved before being
     /// published.
     ///
@@ -950,3 +953,4 @@ include!("registry/present_msc.rs");
 include!("registry/present_layout.rs");
 
 include!("registry/window_parents.rs");
+include!("registry/root_key.rs");

@@ -46,6 +46,25 @@ impl XInputAuthorityState {
         }
     }
 
+    /// The clients that selected this XI2 key event on `window`.
+    pub(crate) fn xi_key_selectors(
+        &self,
+        namespace: NamespaceId,
+        window: XResourceId,
+        event_type: u16,
+    ) -> Vec<u64> {
+        let mut owners = self
+            .xi_selections
+            .keys()
+            .filter(|(selected_in, _, selected, _)| *selected_in == namespace && *selected == window)
+            .map(|(_, owner, _, _)| *owner)
+            .filter(|owner| self.xi_event_selected(namespace, *owner, window, 3, event_type))
+            .collect::<Vec<_>>();
+        owners.sort_unstable();
+        owners.dedup();
+        owners
+    }
+
     pub(crate) fn observe_focus(&mut self, namespace: NamespaceId, focus: XResourceId) {
         self.namespaces.entry(namespace).or_default().focus = Some(focus);
     }

@@ -1967,6 +1967,28 @@ Found with it: when the window with the focus is destroyed and its revert-to is
 Parent, the focus becomes None. Xvfb gives it to the nearest viewable ancestor.
 Unmapping the window is right. That is t471.
 
+The first is done for XTEST. With the focus PointerRoot and the pointer over
+none of its windows, a key goes to the root window of the injector's namespace:
+to the client that holds the keyboard, else to a passive grab on the root, else
+to those that selected it there, through XI2 if any did. With the focus None,
+only a held keyboard hears it. The namespace is the connection's own, no
+request names it, and no other namespace hears the key. The reserved chord is
+refused there as elsewhere, and a frozen keyboard holds the key back. The
+one-client set matches Xvfb in all 160 cells; of the 250 cells with two grabs,
+120 are left, none of them over the root. The private path refuses such a key,
+as before.
+
+A physical key is unchanged. With no window focused the Session drops it before
+the X side sees it and counts it as `no_focus`, so over the empty desktop no
+client hears a physical key, one that holds the keyboard included. This is from
+the code and the engine's focus test. Which namespace should hear it is a
+decision for the owner.
+
+Found with it, not fixed: a motion onto the bare root is not recorded while the
+pointer has been over no window yet. The next XTEST key then goes by the
+position (0, 0). And where the Session places the windows, a key with the focus
+PointerRoot and the pointer over a window is dropped, as before.
+
 Which clients of another namespace hear anything is not part of this decision:
 none do (t468).
 
@@ -2146,6 +2168,7 @@ first, moves the focus to the parent, frees that, and ends at None. Here the
 focus goes to the ancestor that stays.
 
 Two things are left. The private path settles its focus inside the
-destruction, one window at a time, and still ends at None with Parent. And
+destruction, one window at a time, and still ends at None with Parent; it needs
+the same rule before it carries real input, as with t470. And
 FocusOut and FocusIn come after DestroyNotify here, before it in Xvfb; their
 windows and details are the same.
