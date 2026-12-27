@@ -23,6 +23,7 @@ use std::sync::mpsc::Sender;
 const WINDOW: SurfaceId = SurfaceId::new(71, 1);
 const PLACE: Rect = rect(10, 20, 64, 48);
 const SMALLER: Rect = rect(30, 40, 32, 24);
+const LARGER: Rect = rect(5, 10, 96, 72);
 const SCREEN: Rect = rect(0, 0, 200, 100);
 
 const fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
@@ -468,6 +469,130 @@ fn a_window_that_is_resized_while_an_image_is_on_its_way_gets_its_new_size() {
     assert_eq!(committed(&desk), Some(size(SMALLER)));
     assert!(!desk.layout.awaiting_visual_commits.surface_awaiting(WINDOW));
     assert_eq!(desk.told(), [(2, SHOWN), (3, SHOWN)]);
+}
+
+/// The application draws on at the size that it has, because it was refused the
+/// memory for the new one or has not come to it. The picture is shown at the
+/// old place, and only a frame of the new size ends the wait for it.
+#[test]
+fn a_frame_of_the_old_size_is_shown_and_does_not_end_a_resize() {
+    for new_place in [SMALLER, LARGER] {
+        let mut desk = Desk::shown();
+        desk.place(new_place);
+        let committed = |desk: &Desk| desk.layout.layout_epochs.committed_size(WINDOW);
+        for number in [2, 3] {
+            desk.draw(number, PLACE);
+            assert_eq!(desk.turn(), 1);
+            let old = desk.one();
+            assert!(desk.layout.pending.is_some(), "the resize is settled");
+            assert_eq!(
+                (frame(&old), old.transactions[0].target_geometry),
+                (number, PLACE)
+            );
+            // Submitted again, it is still of the old size.
+            desk.screens.retirements += 1;
+            desk.discard(&old);
+            assert_eq!(desk.turn(), 1);
+            let again = desk.one();
+            assert!(desk.layout.pending.is_some(), "the resize is settled");
+            assert_eq!(again.transactions[0].target_geometry, PLACE);
+            desk.show(&again);
+            assert_eq!(committed(&desk), Some(size(PLACE)));
+            assert_eq!(desk.told(), [(number, SHOWN)]);
+        }
+
+        desk.draw(4, new_place);
+        assert_eq!(desk.turn(), 1);
+        let new = desk.one();
+        assert!(desk.layout.pending.is_none(), "the resize still waits");
+        assert_eq!(
+            (frame(&new), new.transactions[0].target_geometry),
+            (4, new_place)
+        );
+        desk.show(&new);
+        assert_eq!(committed(&desk), Some(size(new_place)));
+        assert_eq!(desk.told(), [(4, SHOWN)]);
+    }
+}
+
+/// No frame of the new size came in time. The old size is the window's again,
+/// and its frames are shown and end the return to it.
+#[test]
+fn a_resize_that_no_frame_answers_gives_the_old_size_back() {
+    let mut desk = Desk::shown();
+    desk.place(SMALLER);
+    desk.draw(2, PLACE);
+    assert_eq!(desk.turn(), 1);
+    let old = desk.one();
+    desk.show(&old);
+    // Only what the end of the wait asks for is delivered here.
+    desk.controls = SessionControlQueue::default();
+    assert!(desk.layout.force_pending_timeout());
+    let expired = desk.layout.expire_pending(&mut desk.controls).unwrap();
+    let outcome = expired.unwrap().update.commit.outcome;
+    assert_eq!(outcome, TransactionOutcome::TimedOut);
+    let (sender, commands) = std::sync::mpsc::sync_channel(1);
+    let (_acknowledgements, receiver) = std::sync::mpsc::sync_channel(1);
+    let now = Instant::now();
+    desk.controls
+        .service(&sender, &receiver, now, &mut Vec::new())
+        .unwrap();
+    let back = commands.try_recv().unwrap();
+    let transaction = back.command.transaction();
+    desk.native.control(back);
+    assert_eq!(desk.native.placement(WINDOW).unwrap().0, PLACE);
+    assert!(
+        desk.layout
+            .layout_epochs
+            .acknowledge_recovery_configure(transaction, WINDOW)
+    );
+    desk.draw(3, PLACE);
+    assert_eq!(desk.turn(), 1);
+    let kept = desk.one();
+    assert_eq!(
+        (frame(&kept), kept.transactions[0].target_geometry),
+        (3, PLACE)
+    );
+    desk.show(&kept);
+    let committed = desk.layout.layout_epochs.committed_size(WINDOW);
+    assert_eq!(committed, Some(size(PLACE)));
+    assert_eq!(desk.told(), [(2, SHOWN), (3, SHOWN)]);
+    // The window can be resized once more.
+    desk.place(SMALLER);
+    desk.draw(4, SMALLER);
+    assert_eq!(desk.turn(), 1);
+    let new = desk.one();
+    assert!(desk.layout.pending.is_none());
+    assert_eq!(new.transactions[0].target_geometry, SMALLER);
+}
+
+/// The place changed while the first image was drawn. The window opens at the
+/// size that it has, and takes the new one after that.
+#[test]
+fn a_first_image_of_an_older_size_opens_the_window_at_that_size() {
+    let mut desk = Desk::new();
+    desk.place(PLACE);
+    desk.place(SMALLER);
+    desk.draw(1, PLACE);
+    assert_eq!(desk.turn(), 1);
+    assert!(desk.run().is_empty(), "the layout holds it");
+    let opens_at = desk.layout.layout_epochs.recovery_extent(WINDOW);
+    assert_eq!(opens_at, Some(size(PLACE)));
+    assert!(desk.layout.constraint_relayout_required());
+    // What the policy answers to that.
+    desk.place(PLACE);
+    let first = desk.one();
+    assert_eq!(first.transactions[0].target_geometry, PLACE);
+    desk.show(&first);
+    assert!(desk.is_managed());
+    desk.place(SMALLER);
+    desk.draw(2, SMALLER);
+    assert_eq!(desk.turn(), 1);
+    let new = desk.one();
+    assert!(desk.layout.pending.is_none());
+    assert_eq!(new.transactions[0].target_geometry, SMALLER);
+    desk.show(&new);
+    assert_eq!(desk.told(), [(1, SHOWN), (2, SHOWN)]);
 }
 
 #[test]

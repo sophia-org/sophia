@@ -156,7 +156,13 @@ impl WindowImageGroups {
             target_geometry: at.place,
             input_region: None,
             content,
-            presentation_extent: extent,
+            // What the window asks for, not what this image has: by it the
+            // layout tells a frame of an older size from one that ends a
+            // resize.
+            presentation_extent: Size {
+                width: at.place.width,
+                height: at.place.height,
+            },
             damage: Region::single(at.place),
             readiness: SurfaceTransactionReadiness::Ready,
             timeout_msec: 0,
