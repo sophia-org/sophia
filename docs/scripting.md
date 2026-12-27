@@ -132,7 +132,7 @@ outside the first command scope.
 ### An agent's input
 
 While the person has switched [agent access](configuration.md#agent-access) on, one program
-can use the listed applications through `sophia agent`. It reads one JSON request from
+can use the listed applications, or the whole desktop, through `sophia agent`. It reads one JSON request from
 each line of stdin and writes one answer to each line of stdout:
 
 ```sh
@@ -145,6 +145,20 @@ printf '%s\n' '{"op":"windows"}' | sophia agent
 | `{"op":"launch","application":"NAME"}` | Starts a listed application. `ok` does not say that its window is open. |
 | `{"op":"key","window":"ID","key":"escape"}` | Presses and releases one key |
 | `{"op":"click","window":"ID","x":10,"y":20}` | Clicks the left button at a place in the window |
+
+With [`reach="desktop"`](configuration.md#the-whole-desktop) there are two more:
+
+| Request | What it does |
+| --- | --- |
+| `{"op":"policy","action":"NAME"}` | Names one of the window manager's actions, as `sophia msg commands` lists them |
+| `{"op":"close","window":"ID"}` | Asks one listed window to close, as the person's shortcut does |
+
+There, the window with the focus has `"focused":true` in `windows`. No action takes a window's
+name: name a focus action and look again until the right one has the focus. No window has the
+mark while the focus is on one that the agent cannot see. `ok` says that the window manager
+did the action, or that the window was asked to close. `failed` does not say that nothing
+happened. `not-listed` is the answer for every name that the agent cannot use, whether there is
+such a thing or not.
 
 An answer has `"ok":true`, or `"ok":false` with `error`. `ok` for input says that Session
 delivered it, not what the application did. A key that closes the window gives
@@ -170,13 +184,16 @@ client 4711 /usr/bin/sophia
 last 2026-12-27T14:03:20Z connected client=4711 program=/usr/bin/sophia
 ```
 
+With `reach="desktop"` the first line is `state on reach desktop`, and `apps` has every
+application that the agent may start.
+
 While access is off, `state off` stands alone or is followed by `ended` with the time and the
 reason. A `barred` line says that a listed application changed, and that access stays off
 until the next login. `client none` means that no agent is connected. Later versions may add
 lines, so ignore unknown ones.
 
 `agent-log` keeps the last 256 lines of this login. The first line, `older N`, counts
-those that are gone. It records switching on and off, connections, refusals, launches,
+those that are gone. It records switching on and off, connections, refusals, launches, named actions,
 windows, and the kind and outcome of each input event. Refusals get one line a second,
 and `refused more=N unrecorded=M` counts the others. It never records which key or where
 a click was. Open a file again to read it anew. The file ends with the login. The

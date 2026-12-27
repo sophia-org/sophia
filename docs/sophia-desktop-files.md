@@ -5,7 +5,10 @@ Only the [desktop approval](sophia-operator-security.md#desktop-approval)
 can issue input or frame streams. Screenshots and launch each need their own approval.
 No login, shell, application or other operator
 role can request these files through its own tree. Keep these off on
-personal desktops. A client can save every pixel it receives. Input to
+personal desktops. The one exception there uses none of these files:
+[access by key chord](sophia-operator-security.md#access-by-key-chord), which with
+`reach="desktop"` gives input to native windows and starts applications, without
+pixels or clipboard, until the chord, Pause, a lock or the time limit ends it. A client can save every pixel it receives. Input to
 an unrestricted application can confer account authority.
 
 ## Connections

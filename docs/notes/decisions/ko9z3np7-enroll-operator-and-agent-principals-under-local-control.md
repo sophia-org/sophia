@@ -48,3 +48,9 @@ ruled out vendor-dependent identities. This accepts that boundary. The
 consent and remaining integration work. The private Session trial verifies
 the principal through Factotum before passing it to the
 [grant owner](../../sophia-operator-files.md).
+
+On 2026-12-27 niltempus decided one exception: a program of the same user that the
+person lets in by [key chord](../../sophia-operator-security.md#access-by-key-chord)
+is not enrolled and proves no identity. The desktop profile sets its limits: listed
+native applications, or the whole desktop with `reach="desktop"`, for at most 60
+minutes, until the chord, Pause or a lock ends it. It is no operator grant.

@@ -233,6 +233,13 @@ the start of listed applications. It gets no other desktop input, no screen
 capture and no clipboard. Installing the release and adding the entry
 to the profile stay niltempus's separate approvals.
 
+On 2026-12-27 niltempus approved one exception to the list, for
+[t497](queue-13-authority-and-lifecycle-hardening.md#t497): with `reach="desktop"`
+in the profile, the same chord opens the whole desktop, terminals included,
+within [its limits](../../sophia-operator-security.md#the-whole-desktop). There is still
+no screen capture and no clipboard. A native authentication prompt must have the
+mark `agent-access="never"` before it is used with this entry.
+
 ### Evidence required
 
 1. In a disposable guest with the ordinary greeter, start with access off and check

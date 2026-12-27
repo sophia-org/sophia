@@ -204,7 +204,11 @@ remains distinct from headless tests with simulated completion.
 This section is the reviewed design for t320. The
 [private window driver trial](sophia-driver-files.md) fixes its first
 wire records for t364. Only the [disposable X11 trial](sophia-operator-security.md#single-window-input)
-issues a driver grant. The
+issues a driver grant to a confined driver. The one exception is a program of
+the host, which the person admits by
+[key chord](sophia-operator-security.md#access-by-key-chord) for a limited time. It
+gets the windows of listed native applications, or with `reach="desktop"` every
+native window that is not kept from agents. The
 [seam decision](notes/decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md)
 was accepted on 2026-12-01. The
 [synthetic input principles](notes/decisions/htm85gg0-admission-ingress-and-provenance-for-synthetic-input.md)

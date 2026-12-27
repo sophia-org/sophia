@@ -294,7 +294,9 @@ All but `observer` have no added portal participation by default. `request` and
 screen-capture, screen-recording, URI-open or notification transfers. These
 capabilities do not approve individual transfers. Observer permits only
 screen-capture requests and supplies that default; it cannot publish or acquire
-clipboard participation. Developer launch is off by default and requires a
+clipboard participation. `agent-access="never"` on a `native` recipe keeps its
+application from [an agent with the whole desktop](configuration.md#the-whole-desktop).
+Developer launch is off by default and requires a
 confined profile plus the separately admitted administrative launch request.
 
 An observer recipe may separately list `capture-output "DP-1"` entries to

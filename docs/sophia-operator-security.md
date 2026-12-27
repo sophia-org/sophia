@@ -17,7 +17,11 @@ can authenticate a human device while locked. Only the disposable
 The [installed SSH check](#remote-application-over-ssh) drives a
 headless application while Session keeps its simulated heads locked.
 Remote-only login, hardware verification and
-personal desktop input remain targets. The
+personal desktop input remain targets of these grants. The one exception on a
+personal desktop is [access by key chord](#access-by-key-chord), which is no
+operator grant: the person's chord switches it on, for listed native
+applications, or with `reach="desktop"` for the whole desktop within
+[its limits](#the-whole-desktop). The
 [single-window grant](#window-input-approval) reaches one confined
 X11 or native application in the [disposable installation](#single-window-input).
 The [desktop approval](#desktop-approval) reaches the disposable
@@ -1367,6 +1371,11 @@ runtime, scene and scanout. A separate display is eligible only for a
 disposable seat with native scanout disabled and no input seat or devices.
 Only the test host supplies one. The personal desktop launcher supplies no host.
 
+[Access by key chord](#access-by-key-chord) is the one exception to this
+section. It has no review and no notice, with or without `reach="desktop"`.
+The chord, Pause, lock, logout, a VT switch, a change of the outputs and the
+time limit stop it.
+
 The [authenticated seat](../crates/sophia-session/src/operator/admission.rs)
 retains the verified statement. The owner gets the review with
 [`pending_notice`](../crates/sophia-session/src/operator/admission/display.rs)
@@ -1470,8 +1479,10 @@ focus, and start a listed application. Session guarantees:
   changes them, access ends and stays off until the next login.
 - At most four applications that an agent started run at the same time.
 - It reaches no screen contents, clipboard, X window, command or administration.
+  [`reach="desktop"`](#the-whole-desktop) is the one exception, for the commands
+  named there.
 
-Nothing on the screen says that access is on. The [`agent` and `agent-log`
+Nothing on the screen says that access is on, also with `reach="desktop"`. The [`agent` and `agent-log`
 files](scripting.md#what-an-agent-did) do. A panel may show them.
 
 Know these limits before switching it on:
@@ -1485,6 +1496,45 @@ Know these limits before switching it on:
   programs that the user's other programs cannot replace.
 - Input can do whatever the application can. List only applications in which a wrong
   key does no harm. Never list a terminal, a password prompt or a signing tool.
+
+#### The whole desktop
+
+The owner decided on 2026-12-27 that the config may open the whole desktop to
+this access, with the same chord. `reach="desktop"` is the one exception to the
+list of applications above. Everything else there stays as it is, above all what
+ends access. It adds:
+
+- every native window of the login, terminals included, except those of a recipe
+  with [`agent-access="never"`](configuration.md#the-whole-desktop);
+- the start of every application registered at login, as the person's own shortcut
+  starts it. One without a recipe runs unconfined;
+- the window manager's named actions. Logout, reload of the profile, restart of the
+  window manager and starting applications are not among them;
+- closing a native window that the agent sees, by its name.
+
+Session guarantees:
+
+- An action, a close or a start is taken only after 2 seconds without the person's
+  input, and only one action at a time.
+- An action that the window manager does not have yet is cancelled by the person's
+  input and by everything that ends access. One that it has may still finish.
+- A window that is kept from the agent has no name for it. An answer never says that
+  there is such a window. While it has the focus, actions and starts answer `busy`, as they
+  do while the person types.
+- The lock screen, the greeter, the shell and X windows get no input from it and
+  cannot be closed by it.
+
+Know these limits as well:
+
+- **It has the authority of your account.** A terminal takes any command, and the
+  2 seconds and the time limit do not bound what a command started.
+- The window manager's actions work on the focused window, whatever it is. They can
+  move the focus from or onto an X window, and can move or resize one. That includes a
+  passphrase prompt that is an X program, such as today's pinentry. The agent cannot type
+  or click in it. But your next keys go to the window that has the focus. **Type a
+  passphrase only after access is off.**
+- The mark works for native windows that Session starts with the marked recipe. Session
+  does not recognize a prompt by itself.
 
 ### Local confirmation
 
@@ -3847,6 +3897,10 @@ receipt store against that rollback. Never reuse the directory pair after
 a change of owner or policy authority.
 
 ## Acceptance checks
+
+These are for operator grants. [Access by key chord](#access-by-key-chord) is
+the one exception. Its checks are in the
+[plan](notes/plans/rqyvas44-run-a-native-application-window-on-the-installed-crunch-desktop.md#evidence-required).
 
 Run on a disposable Session with vendor services unreachable. These are
 required observations for the target, separate from the

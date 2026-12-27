@@ -5,7 +5,10 @@
 The [disposable X11 or native trial](sophia-operator-security.md#single-window-input)
 grants this role. An ordinary login grants it only through
 [access by key chord](sophia-operator-security.md#access-by-key-chord), to one
-[host program](#a-host-programs-grant). Keep the driver separate from
+[host program](#a-host-programs-grant). That is the one exception to what
+follows here: the person's chord admits it for listed native applications, or with
+`reach="desktop"` for [every native window](sophia-operator-security.md#the-whole-desktop)
+that is not kept from agents, until the chord, Pause, a lock or the time limit ends it. Keep the driver separate from
 inspection, commands, XTEST, clipboard and capture. The grant excludes
 trusted surfaces and other namespaces. Driving a terminal or another
 application with account authority can confer that authority. Use only
@@ -95,9 +98,16 @@ namespace. Everything above applies, with these differences:
   `started`, `not-listed`, `busy` or `failed`. A second request before that gives
   `EAGAIN`. `started` does not say that a window is open. A request that the owner
   has not taken when it stops the seat is dropped, and answers `failed`.
+- `act` in the root is there only if the owner gives it, as Session does with
+  `reach="desktop"`. It works as `launch` does. A request is `policy NAME`, for an action
+  of the window manager, or `close WINDOW`, for a window in `inject`. The answer is `done`,
+  `not-listed`, `busy` or `failed`. `done` after `close` says that the window was asked.
+  `failed` does not say that nothing happened. `not-listed` is the answer for every window
+  outside `inject`, whether it exists or not.
+- With `act`, a line in `windows` ends in ` focused` for the window that has the focus.
 
 At most one host program is admitted at a time. A confined driver sees
-neither `windows` nor `launch`.
+none of `windows`, `launch` and `act`.
 
 ## Examples
 

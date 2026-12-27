@@ -577,7 +577,7 @@ for disclosure, reader limits and loss/revocation behavior.
 
 ## Agent access
 
-One agent can use listed applications while the person has switched access on. Add the
+One agent can use listed applications, or the whole desktop, while the person has switched access on. Add the
 entry to the `session` block of the desktop profile, beside `control "host-admin"`:
 
 ```kdl
@@ -596,6 +596,7 @@ session {
 - `application` names 1 to 16 registered applications. Each needs a recipe
   with `profile="native"` in the core config, and that recipe must start nothing that
   is not listed here.
+- `reach="desktop"` takes the place of the list. See [the whole desktop](#the-whole-desktop).
 
 Access is off without the entry, and off after each login. A wrong entry leaves it off, and the
 session log gives the reason in one word after `sophia_agent schema=1 unavailable`. Session reads
@@ -605,6 +606,34 @@ application ends access until the next login.
 The agent runs [`sophia agent`](scripting.md#an-agents-input). Read
 [what it can reach](sophia-operator-security.md#access-by-key-chord) before you list an
 application.
+
+### The whole desktop
+
+```kdl
+agent-access chord="Super+F12" minutes=15 reach="desktop"
+```
+
+With this entry the same chord lets the agent use every native window, start every
+application that was registered at login, name the window manager's actions, and close a
+native window. That includes terminals. **Who can type into a terminal can do what your
+account can do.** X windows get no input from an agent. An `application` beside `reach` is
+refused, because it would look like a limit.
+
+Keep a passphrase prompt or a signing tool out with a mark on its recipe in the core config:
+
+```kdl
+recipe "prompt" profile="native" agent-access="never"
+```
+
+Its windows do not exist for the agent, which can neither start nor close it. While one of them
+has the focus, the agent cannot name an action or start anything. The mark counts for a
+recipe with `profile="native"` only and is refused on others. It covers what Session starts
+with that recipe, so give the program no second name with another one. A listed
+application whose recipe has the mark leaves access off. A change of the mark needs a new login.
+
+An application that is new or changed after a reload cannot be started by the agent until the
+next login. Access goes on. Read [the limits](sophia-operator-security.md#the-whole-desktop)
+before you use this.
 
 ## Discovery
 
