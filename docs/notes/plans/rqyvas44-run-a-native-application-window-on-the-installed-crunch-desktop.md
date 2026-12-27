@@ -165,20 +165,21 @@ These are software times with a simulated 60 Hz refresh, not latencies on a scre
 client that needs nearly a whole refresh to draw was not tried, nor a Session that is
 late because of other windows.
 
-### Known cost: how many rings one entry gets
+### Known cost: how many rings one recipe gets
 
 Session cannot see when a source that it sent is free again, so each one stays
-charged until Session ends. The account of one launch entry holds 512 MiB, and all
-starts of that entry pay from it. Discarding a ring or ending the program gives
-nothing back. Once the account is full, the entry gets no window memory until the
-next login.
+charged until Session ends. The account of one policy recipe holds 512 MiB. All
+starts of every program with that recipe pay from it. Discarding a ring or ending
+the program gives nothing back. Once the account is full, none of these programs
+gets window memory until the next login. The configuration on Crunch gives both
+colour clients the recipe `window`, so they share one account; the demo has its own.
 
-**Condition for a release:** one account for all starts of an entry must not ship
+**Condition for a release:** one account for all starts of a recipe must not ship
 before the clients ask by the steps under [Choosing a size](#choosing-a-size). The
-colour clients and the demo ask for three slots at the 4K ceiling, 96 MiB, so an entry
+colour clients and the demo ask for three slots at the 4K ceiling, 96 MiB, so a recipe
 would get no window memory after 4 starts.
 
-Starts of one entry until the next login, one after the other, with one ring each.
+Starts of one recipe until the next login, one after the other, with one ring each.
 Calculated, with room left for the private images of the last ring:
 
 | First size | Two slots | Three slots |
@@ -190,6 +191,10 @@ Calculated, with room left for the private images of the last ring:
 
 A client that asks once more for two slots when three are refused gets 128, 21, 10 and 5
 in the last column. Each ring for a larger size costs as much as a start at that size.
+
+Counted in a guest with two slots and 2560 × 1440: 127 starts at 245 × 1398, 31 at half
+the width and 15 at the full width, as calculated. After 31 starts of `colour-c`,
+`colour-rs` got no window.
 
 Memory that is returned and used again costs nothing more. The shell has the same
 question, with numbers of its own to be decided:
