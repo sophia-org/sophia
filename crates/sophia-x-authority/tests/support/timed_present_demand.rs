@@ -201,7 +201,7 @@ fn executed_fake_feedback_keeps_service_alive_after_prepared_queue_empties() {
     let f = Fixture::new(true);
     f.broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     f.schedule(crate::AuthorityPresentClockSample::background(1_000_000), 2);
     let mut generated = XGeneratedEgress::default();

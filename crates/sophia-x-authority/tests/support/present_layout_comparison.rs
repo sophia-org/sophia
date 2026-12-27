@@ -134,7 +134,7 @@ impl Fixture {
             .unwrap();
         broker
             .registry
-            .select_present_input(PRESENTER, XResourceId::new(0x400003, 1), WINDOW, 6)
+            .select_present_input(NS, PRESENTER, XResourceId::new(0x400003, 1), WINDOW, 6)
             .unwrap();
         let comparison = {
             let mut runtime = state.runtime.lock().unwrap();
@@ -198,7 +198,7 @@ impl Fixture {
     fn admit(&self) {
         self.broker
             .registry
-            .queue_present(TRANSACTION, PRESENTER, WINDOW, PIXMAP, 99, None, false)
+            .queue_present(TRANSACTION, NS, PRESENTER, WINDOW, PIXMAP, 99, None, false)
             .unwrap();
         let mut runtime = self.state.runtime.lock().unwrap();
         let response =
@@ -745,7 +745,7 @@ fn present_layout_comparison_rejects_unbound_subjects_and_policy_pending_windows
     fixture
         .broker
         .registry
-        .queue_present(TRANSACTION, PRESENTER, WINDOW, PIXMAP, 99, None, false)
+        .queue_present(TRANSACTION, NS, PRESENTER, WINDOW, PIXMAP, 99, None, false)
         .unwrap();
     fixture.assert_completion(AuthorityLayoutComparisonResult::Rejected);
 
@@ -823,7 +823,7 @@ fn present_layout_comparison_never_borrows_the_parents_preference_for_a_child() 
     fixture
         .broker
         .registry
-        .queue_present(TRANSACTION, PRESENTER, WINDOW, PIXMAP, 99, None, false)
+        .queue_present(TRANSACTION, NS, PRESENTER, WINDOW, PIXMAP, 99, None, false)
         .unwrap();
     fixture
         .broker

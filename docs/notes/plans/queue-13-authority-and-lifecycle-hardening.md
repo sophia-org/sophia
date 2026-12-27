@@ -2048,7 +2048,30 @@ properties, SendEvent to the root, focus and keymap notices, the windows of a
 departed client, and the redirect of a map, MapSubwindows, configure and
 circulate.
 
-Still to do: the same review for every delivery that does not use this lookup.
+The same review for what does not use this lookup, by kind:
+
+- Within the namespace: KillClient, which finds a live client, a retained
+  range, and with AllTemporary every temporary range, only in the requester's
+  namespace, and answers any other resource with BadValue; every Present
+  notice; the do-not-propagate mask; XI2 selections, core and XI2 grabs and
+  GrabServer; XFixes selection and cursor notices; selection owners and their
+  notices; MappingNotify; focus and pointer state; root properties and the root
+  cursor; and the private path.
+- To the requesting or owning client only: ShapeNotify, XKB notices. Bell sends
+  no event, and there is no Damage extension.
+- By a window or a client that belongs to one namespace: the clipboard's
+  recipients, save-sets and window parents. The portal carries a transfer
+  between namespaces on purpose, under its grant.
+- To every client that asked, in any namespace: RandR's screen and output
+  notices. They describe the outputs, which all namespaces share.
+
+The lookup of the client that holds a resource requires the namespace too, as
+do the lookups of retained ranges and Present selections.
+
+Tested in the same way: KillClient of a live client, of a retained range and of
+all temporary ranges, and PresentNotifyMSC on the root. The other Present
+notices are tested at the registry, and so is the mask: nothing propagates past
+the root, so a client cannot observe whose mask is on it.
 
 Done when each kind of delivery is listed as filtered or not shared, with a
 test for every one that needed a change.

@@ -186,21 +186,21 @@ fn clearing_old_present_selection_preserves_active_window_feedback() {
 
     broker
         .registry
-        .select_present_input(client, bootstrap_event, bootstrap_window, 7)
+        .select_present_input(namespace, client, bootstrap_event, bootstrap_window, 7)
         .unwrap();
     broker
         .registry
-        .select_present_input(client, main_event, main_window, 7)
+        .select_present_input(namespace, client, main_event, main_window, 7)
         .unwrap();
     broker
         .registry
-        .select_present_input(client, bootstrap_event, bootstrap_window, 0)
+        .select_present_input(namespace, client, bootstrap_event, bootstrap_window, 0)
         .unwrap();
     broker
         .registry
         .queue_present(
             transaction,
-            client,
+            namespace, client,
             main_window,
             pixmap,
             1,
@@ -264,12 +264,12 @@ fn present_feedback_reaches_every_matching_event_selection() {
     for event_id in [first_event, second_event] {
         broker
             .registry
-            .select_present_input(client, event_id, window, 7)
+            .select_present_input(namespace, client, event_id, window, 7)
             .unwrap();
     }
     broker
         .registry
-        .queue_present(transaction, client, window, pixmap, 2, None, false)
+        .queue_present(transaction, namespace, client, window, pixmap, 2, None, false)
         .unwrap();
 
     assert_eq!(
@@ -299,7 +299,7 @@ fn present_feedback_reaches_every_matching_event_selection() {
     let disconnected = TransactionId::from_raw(204);
     broker
         .registry
-        .queue_present(disconnected, client, window, pixmap, 3, None, false)
+        .queue_present(disconnected, namespace, client, window, pixmap, 3, None, false)
         .unwrap();
     drop(registration);
     assert_eq!(
@@ -334,11 +334,11 @@ fn present_protocol_capacity_covers_both_lifecycle_phases() {
         .unwrap();
     broker
         .registry
-        .select_present_input(client, event, window, 0b110)
+        .select_present_input(namespace, client, event, window, 0b110)
         .unwrap();
     broker
         .registry
-        .queue_present(transaction, client, window, pixmap, 1, None, false)
+        .queue_present(transaction, namespace, client, window, pixmap, 1, None, false)
         .unwrap();
 
     assert_eq!(
@@ -363,25 +363,25 @@ fn present_configure_selection_uses_only_masked_matching_windows() {
 
     broker
         .registry
-        .select_present_input(client, configure, window, 0b111)
+        .select_present_input(NamespaceId::from_raw(1), client, configure, window, 0b111)
         .unwrap();
     broker
         .registry
-        .select_present_input(client, feedback_only, window, 0b110)
+        .select_present_input(NamespaceId::from_raw(1), client, feedback_only, window, 0b110)
         .unwrap();
     broker
         .registry
-        .select_present_input(client, wrong_window, other_window, 0b001)
+        .select_present_input(NamespaceId::from_raw(1), client, wrong_window, other_window, 0b001)
         .unwrap();
     broker
         .registry
-        .select_present_input(other_client, wrong_client, window, 0b001)
+        .select_present_input(NamespaceId::from_raw(1), other_client, wrong_client, window, 0b001)
         .unwrap();
 
     assert_eq!(
         broker
             .registry
-            .present_configure_subscribers(window)
+            .present_subscribers(NamespaceId::from_raw(1), window, 1)
             .unwrap(),
         vec![(client, configure), (other_client, wrong_client)]
     );
@@ -493,11 +493,11 @@ fn present_feedback_reaches_the_client_that_subscribed_not_the_one_that_presente
     // The watcher subscribes on a window it does not own.
     broker
         .registry
-        .select_present_input(watcher, event_id, window, 7)
+        .select_present_input(namespace, watcher, event_id, window, 7)
         .unwrap();
     broker
         .registry
-        .queue_present(transaction, owner, window, pixmap, 2, None, false)
+        .queue_present(transaction, namespace, owner, window, pixmap, 2, None, false)
         .unwrap();
 
     assert_eq!(
@@ -541,12 +541,12 @@ fn a_present_from_a_client_that_did_not_create_the_window_is_admitted() {
         .unwrap();
     broker
         .registry
-        .select_present_input(presenter, event_id, window, 7)
+        .select_present_input(namespace, presenter, event_id, window, 7)
         .unwrap();
 
     broker
         .registry
-        .queue_present(transaction, presenter, window, pixmap, 3, None, false)
+        .queue_present(transaction, namespace, presenter, window, pixmap, 3, None, false)
         .expect("the window decides the surface; the presenter need not own it");
 
     assert_eq!(
@@ -574,7 +574,7 @@ fn a_present_to_a_window_without_a_route_names_the_window() {
 
     let refused = broker.registry.queue_present(
         TransactionId::from_raw(231),
-        presenter,
+        NamespaceId::from_raw(1), presenter,
         window,
         XResourceId::new(0x400041, 1),
         1,
@@ -606,12 +606,12 @@ fn a_notify_msc_at_or_behind_the_clock_answers_immediately() {
         .unwrap();
     broker
         .registry
-        .select_present_input(watcher, event_id, window, 7)
+        .select_present_input(namespace, watcher, event_id, window, 7)
         .unwrap();
 
     for delivery in broker
         .registry
-        .prepare_present_msc_notify(window, 9, 0)
+        .prepare_present_msc_notify(namespace, window, 9, 0)
         .unwrap()
     {
         broker
@@ -647,14 +647,14 @@ fn a_notify_msc_ahead_of_the_clock_waits_for_a_completion_to_ripen() {
         .unwrap();
     broker
         .registry
-        .select_present_input(owner, event_id, window, 7)
+        .select_present_input(namespace, owner, event_id, window, 7)
         .unwrap();
 
     // Target 30 is ahead of a zero clock: nothing may arrive yet.
     assert!(
         broker
             .registry
-            .prepare_present_msc_notify(window, 4, 30)
+            .prepare_present_msc_notify(namespace, window, 4, 30)
             .unwrap()
             .is_empty()
     );
@@ -663,7 +663,7 @@ fn a_notify_msc_ahead_of_the_clock_waits_for_a_completion_to_ripen() {
     // A completion at msc 42 advances the clock past the target and ripens it.
     broker
         .registry
-        .queue_present(transaction, owner, window, pixmap, 5, None, false)
+        .queue_present(transaction, namespace, owner, window, pixmap, 5, None, false)
         .unwrap();
     assert_eq!(
         broker.route_present_complete(transaction, 100, 42, AuthorityPresentCompletionMode::Flip),

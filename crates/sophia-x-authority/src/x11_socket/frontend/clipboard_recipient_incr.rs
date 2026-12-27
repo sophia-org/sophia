@@ -4,10 +4,10 @@ const CLIPBOARD_RECIPIENT_INCR_SWEEP: std::time::Duration = std::time::Duration:
 
 #[cfg(unix)]
 impl XServerFrontendClipboardExecutor {
-    /// Whether `client` still owns `window`'s resource range.
-    fn owns_recipient_window(&self, window: crate::XResourceId, client: u64) -> bool {
+    /// Whether `client`, of `namespace`, still owns `window`'s resource range.
+    fn owns_recipient_window(&self, namespace: NamespaceId, window: crate::XResourceId, client: u64) -> bool {
         self.state
-            .client_for_resource(window)
+            .client_for_resource(namespace, window)
             .ok()
             .flatten()
             .is_some_and(|owner| owner.raw() == client)
@@ -32,7 +32,7 @@ impl XServerFrontendClipboardExecutor {
         let Some(delivery) = lock()?.clipboard_recipient_delivery(key) else {
             return Ok(None);
         };
-        let admitted = delivery.client == client && self.owns_recipient_window(key.1, client);
+        let admitted = delivery.client == client && self.owns_recipient_window(key.0, key.1, client);
         let written = admitted
             .then(|| {
                 delivery.lease.with_access(|| {
@@ -82,7 +82,7 @@ impl XServerFrontendClipboardExecutor {
                     return;
                 };
                 for delivery in deliveries {
-                    let live = executor.owns_recipient_window(delivery.key.1, delivery.client)
+                    let live = executor.owns_recipient_window(delivery.key.0, delivery.key.1, delivery.client)
                         && delivery.lease.with_access(|| ()).is_some();
                     if !live && let Ok(mut runtime) = executor.state.runtime.lock() {
                         runtime.expire_clipboard_recipient_incr(delivery.key, delivery.transfer);

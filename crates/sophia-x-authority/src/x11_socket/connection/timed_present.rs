@@ -41,7 +41,7 @@ fn service_timed_presents(
             settled = true;
         }
         for notify in runtime.ready_prepared_msc_notifies() {
-            routing.route_present_msc_notify(notify.window, notify.serial, notify.ust, notify.msc)
+            routing.route_present_msc_notify(notify.namespace, notify.window, notify.serial, notify.ust, notify.msc)
                 .map_err(|_| X11SetupSocketError::new("timed NotifyMSC delivery failed"))?;
             runtime.record_unclocked_notify_settled(notify.request);
             runtime.cancel_prepared_msc_notify(notify.request);

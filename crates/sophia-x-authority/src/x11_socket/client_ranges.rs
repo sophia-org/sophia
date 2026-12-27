@@ -133,12 +133,12 @@ impl XServerFrontendRouteRegistry {
         let poison = || XServerFrontendRouteError::RegistryPoisoned;
         self.window_parents.lock().map_err(|_| poison())?.retain(|(_, window), _| !range.names(*window));
         self.core_event_subscriptions.lock().map_err(|_| poison())?.retain(|(_, window), _| !range.names(*window));
-        self.core_do_not_propagate.lock().map_err(|_| poison())?.retain(|window, _| !range.names(*window));
+        self.core_do_not_propagate.lock().map_err(|_| poison())?.retain(|(_, window), _| !range.names(*window));
         self.randr_subscriptions.lock().map_err(|_| poison())?.retain(|_, (window, _)| !range.names(*window));
         self.xfixes_selection_subscriptions.lock().map_err(|_| poison())?.retain(|(_, window, _), _| !range.names(*window));
         self.xfixes_cursor_subscriptions.lock().map_err(|_| poison())?.retain(|(_, window), _| !range.names(*window));
         self.present_subscriptions.lock().map_err(|_| poison())?.retain(|_, subscription| !range.names(subscription.window));
-        self.pending_msc_notifies.lock().map_err(|_| poison())?.retain(|(window, _, _)| !range.names(*window));
+        self.pending_msc_notifies.lock().map_err(|_| poison())?.retain(|(_, window, _, _)| !range.names(*window));
         let connections = self.clients.lock().map_err(|_| poison())?
             .values()
             .filter_map(|client| client.connection_state.get().map(|state| state.selections.clone()))

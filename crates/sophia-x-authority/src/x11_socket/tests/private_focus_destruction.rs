@@ -311,7 +311,7 @@ fn a_root_cursor_ends_with_its_namespaces_last_range_and_not_with_anothers() {
     // holder and the account goes with it.
     let retained = fixture
         .state
-        .take_retained_range_for_resource(XResourceId::new(0x300001, 1))
+        .take_retained_range_for_resource(ours, XResourceId::new(0x300001, 1))
         .unwrap()
         .expect("the retained range is found by a resource in it");
     let mut output = XDispatchResult { response: None, outputs: Vec::new(), metadata_candidates: Vec::new() };
@@ -393,7 +393,7 @@ fn a_failed_receipt_neither_orphans_a_hold_nor_loses_a_retained_range() {
     assert_eq!((holds(), root_shown()), (Some(1), true));
     let retained = fixture
         .state
-        .take_retained_range_for_resource(XResourceId::new(0x300261, 1))
+        .take_retained_range_for_resource(ours, XResourceId::new(0x300261, 1))
         .unwrap()
         .expect("the range is discoverable after the failed receipt");
     let again = lease(912, retained.range.base);
@@ -410,7 +410,7 @@ fn a_failed_receipt_neither_orphans_a_hold_nor_loses_a_retained_range() {
     };
     fixture.state.retain_client_range(range(921, 0x600000)).unwrap();
     fixture.state.retain_client_range(range(922, 0x700000)).unwrap();
-    let taken = fixture.state.take_retained_temporary_ranges().unwrap();
+    let taken = fixture.state.take_retained_temporary_ranges(ours).unwrap();
     let mut attempted = Vec::new();
     let failed = free_x11_retained_ranges(&fixture.state, taken, |retained| {
         attempted.push(retained.range.base);
@@ -418,7 +418,7 @@ fn a_failed_receipt_neither_orphans_a_hold_nor_loses_a_retained_range() {
     });
     assert!(failed.unwrap_err().to_string().contains("first range failed"));
     assert_eq!(attempted, [0x600000]);
-    let left = fixture.state.take_retained_temporary_ranges().unwrap();
+    let left = fixture.state.take_retained_temporary_ranges(ours).unwrap();
     assert_eq!(left.iter().map(|retained| (retained.range.base, retained.temporary)).collect::<Vec<_>>(), [(0x700000, true)]);
 
     // A range whose hold is missing is reported and resets nothing.

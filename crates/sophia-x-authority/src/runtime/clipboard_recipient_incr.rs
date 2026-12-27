@@ -63,10 +63,10 @@ impl XAuthorityRuntime {
     pub(crate) fn pending_clipboard_recipient(
         &self,
         transfer: sophia_protocol::PortalTransferId,
-    ) -> Option<(crate::XResourceId, Option<u64>)> {
+    ) -> Option<(NamespaceId, crate::XResourceId, Option<u64>)> {
         self.pending_clipboard
             .get(&transfer)
-            .map(|pending| (pending.portal_request.failure.requestor, pending.client))
+            .map(|pending| (pending.namespace, pending.portal_request.failure.requestor, pending.client))
     }
 
     /// Ends a delivery and releases its retained conversion without any

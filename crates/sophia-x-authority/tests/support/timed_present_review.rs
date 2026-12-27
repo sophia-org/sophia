@@ -67,6 +67,7 @@ fn add_window(fixture: &Fixture, number: u32) -> OtherWindow {
         .registry
         .queue_present(
             preparation,
+            NS,
             client,
             window,
             PIXMAP,
@@ -428,7 +429,7 @@ fn timed_present_capacity_wait_releases_locks_needed_by_execution() {
     let registry = fixture.broker.registry.clone();
     let (done, completion) = sync_channel(1);
     let waiter = std::thread::spawn(move || {
-        done.send(registry.queue_present(next, CLIENT, WINDOW, PIXMAP, 999, None, false))
+        done.send(registry.queue_present(next, NS, CLIENT, WINDOW, PIXMAP, 999, None, false))
             .unwrap();
     });
     assert!(waited_for(|| fixture
@@ -550,6 +551,7 @@ fn timed_present_multiple_clients_execute_without_owner_round_trips() {
             .registry
             .queue_present(
                 TransactionId::from_raw(id),
+                NS,
                 AuthorityClientId::from_raw(origin.0),
                 origin.2,
                 PIXMAP,
@@ -643,7 +645,7 @@ fn timed_present_repeated_clock_rejections_settle_only_the_failed_binding_once()
     fixture
         .broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     let router = fixture.broker.present_clock_router();
     // Valid same-source progress resets the streak; unrelated fake service

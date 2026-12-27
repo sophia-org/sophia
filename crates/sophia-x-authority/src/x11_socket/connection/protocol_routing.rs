@@ -11,7 +11,7 @@ fn route_x11_dispatch_protocol_outputs(
     capture_clipboard_proxy_payload(state, routing, namespace, client, byte_order, output)?;
     advance_clipboard_recipient_incr(state, routing, namespace, client, output)?;
     route_sent_events(state, routing, namespace, client, output)?;
-    route_selection_event(state, routing, client, output)?;
+    route_selection_event(state, routing, namespace, client, output)?;
     route_property_events(routing, namespace, client, output)?;
     route_mapping_notify_events(routing, namespace, client, output)?;
     route_colormap_events(routing, namespace, client, output)?;
@@ -616,17 +616,19 @@ fn lifecycle_event_for_parent(event: XClientEvent, parent: XResourceId) -> XClie
 #[cfg(unix)]
 fn route_x11_present_configure(
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     sequence: u16,
     window: XResourceId,
     geometry: Rect,
 ) -> Result<Vec<XClientEvent>, X11SetupSocketError> {
-    route_x11_present_configure_with_control(routing, client, sequence, window, geometry, None)
+    route_x11_present_configure_with_control(routing, namespace, client, sequence, window, geometry, None)
 }
 
 #[cfg(unix)]
 fn route_x11_present_configure_with_control(
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     sequence: u16,
     window: XResourceId,
@@ -636,7 +638,7 @@ fn route_x11_present_configure_with_control(
     let width = crate::dispatch::clamp_u16(geometry.width);
     let height = crate::dispatch::clamp_u16(geometry.height);
     let subscribers = routing
-        .present_configure_subscribers(window)
+        .present_subscribers(namespace, window, 1)
         .map_err(|error| {
             X11SetupSocketError::new(format!(
                 "failed to resolve Present ConfigureNotify subscriptions: {error}"
@@ -718,7 +720,7 @@ fn route_sent_events(
     let mut remove = Vec::new();
     for (index, destination, event_mask, propagate, event) in sent {
         let recipients = if event_mask == 0 {
-            state.client_for_resource(destination)?.into_iter().collect::<Vec<_>>()
+            state.client_for_resource(namespace, destination)?.into_iter().collect::<Vec<_>>()
         } else {
             let mut window = Some(destination);
             let mut found = Vec::new();
@@ -756,6 +758,7 @@ fn route_sent_events(
 fn route_selection_event(
     state: &X11CoreSocketServerState,
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
@@ -789,7 +792,7 @@ fn route_selection_event(
     else {
         return Ok(());
     };
-    let Some(target) = state.client_for_resource(destination)? else {
+    let Some(target) = state.client_for_resource(namespace, destination)? else {
         trace_selection_transfer("destination_missing", property_present);
         return Ok(());
     };

@@ -670,7 +670,7 @@ impl XServerFrontendRouteRegistry {
             // goes no further. Keys and motion keep the walks they had
             // (t220).
             if mask & (BUTTON_PRESS | BUTTON_RELEASE) != 0
-                && self.core_do_not_propagate(window, mask)?
+                && self.core_do_not_propagate(namespace, window, mask)?
             {
                 return Ok(());
             }
@@ -858,7 +858,7 @@ impl XServerFrontendRouteRegistry {
             // stop as well: nobody has a selection there or nearer, so no
             // writer delivers.
             if !self.core_event_subscribers(namespace, window, mask)?.is_empty()
-                || self.core_do_not_propagate(window, mask)?
+                || self.core_do_not_propagate(namespace, window, mask)?
             {
                 return Ok(Some(window));
             }

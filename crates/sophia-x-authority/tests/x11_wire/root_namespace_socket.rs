@@ -7,7 +7,7 @@
 mod root_namespace_socket {
     use super::xtest_admission_socket::{XtestClient, XtestFixture};
     use super::*;
-    use std::io::Write;
+    use std::{io::Write, time::Duration};
 
     const STRUCTURE: u32 = 1 << 19;
     const REDIRECT: u32 = 1 << 20;
@@ -223,5 +223,90 @@ mod root_namespace_socket {
         stays_in_its_namespace(&[27], REDIRECT, prepare, |actor, _| {
             send(actor, &words(13, 0, &[X_SETUP_DEFAULT_ROOT]));
         });
+    }
+
+    /// The second client asks to end the first. Returns what it was answered
+    /// and whether the first is still served.
+    fn kill_by_the_second_client(apart: bool) -> (Vec<u8>, bool) {
+        let mut fixture = XtestFixture::second_client_apart(apart);
+        let mut target = fixture.connect();
+        let mut killer = fixture.connect();
+        let window = target.next;
+        create(&mut target, window);
+        target.settle();
+        send(&mut killer, &words(113, 0, &[window]));
+        let answer = heard(&mut killer);
+        // An ended client reads the end of its stream, a served one a reply.
+        let _ = target.stream.write_all(&words(43, 0, &[]));
+        let mut record = [0; 32];
+        let served = std::io::Read::read_exact(&mut target.stream, &mut record).is_ok();
+        (answer, served)
+    }
+
+    #[test]
+    fn kill_client_ends_no_client_of_another_namespace() {
+        assert_eq!(kill_by_the_second_client(false), (vec![], false), "one namespace");
+        assert_eq!(kill_by_the_second_client(true), (vec![0], true), "another namespace: BadValue");
+    }
+
+    /// The first client leaves its window behind; the second names it, or
+    /// all temporary ranges. The third, in the first's namespace, looks.
+    fn retained_window_survives(apart: bool, mode: u8, by_window: bool) -> bool {
+        let mut fixture = XtestFixture::second_client_apart(apart);
+        let mut departing = fixture.connect();
+        let mut killer = fixture.connect();
+        let mut witness = fixture.connect();
+        let window = departing.next;
+        create(&mut departing, window);
+        send(&mut departing, &words(112, mode, &[]));
+        departing.settle();
+        drop(departing);
+        // Until the departure is worked off, the range has no retained owner.
+        // KillClient then finds a live one or none, so ask again.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            send(&mut killer, &words(113, 0, &[if by_window { window } else { 0 }]));
+            killer.settle();
+            send(&mut witness, &words(3, 0, &[window]));
+            let survives = read_x_reply(&mut witness.stream, witness.order)[0] == 1;
+            if !survives || std::time::Instant::now() >= deadline {
+                return survives;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn kill_client_frees_no_retained_range_of_another_namespace() {
+        for (mode, by_window) in [(1, true), (2, false)] {
+            assert!(!retained_window_survives(false, mode, by_window), "one namespace, mode {mode}");
+            assert!(retained_window_survives(true, mode, by_window), "another namespace, mode {mode}");
+        }
+    }
+
+    #[test]
+    fn present_notices_on_the_root() {
+        for (apart, expected) in [(false, vec![35]), (true, vec![])] {
+            let mut fixture = XtestFixture::second_client_apart(apart);
+            let mut actor = fixture.connect();
+            let mut listener = fixture.connect();
+            let select = |client: &XtestClient| {
+                present_select_input_request(client.order, client.next + 0x100, X_SETUP_DEFAULT_ROOT, 2)
+            };
+            for client in [&mut actor, &mut listener] {
+                let request = select(client);
+                send(client, &request);
+                client.settle();
+            }
+            // PresentNotifyMSC on the root, due at once: serial 7, all else 0.
+            let notify = words(X_PRESENT_MAJOR_OPCODE, X_PRESENT_NOTIFY_MSC_MINOR_OPCODE, &[X_SETUP_DEFAULT_ROOT, 7, 0, 0, 0, 0, 0, 0, 0]);
+            send(&mut actor, &notify);
+            assert_eq!(heard(&mut actor), [35], "apart={apart}: the requester's own notice");
+            // A peer's notice follows the requester's own, through another
+            // connection's writer.
+            actor.settle();
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(heard(&mut listener), expected, "apart={apart}");
+        }
     }
 }

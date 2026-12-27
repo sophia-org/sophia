@@ -29,7 +29,7 @@ fn relay_xdnd_messages(
         let inbound = crate::xdnd::XdndInbound {
             namespace, client: client.raw(), byte_order, proxy, window, message_type, data,
         };
-        let owns_source = state.client_for_resource(XResourceId::new(u64::from(data[0]), 1))?
+        let owns_source = state.client_for_resource(namespace, XResourceId::new(u64::from(data[0]), 1))?
             == Some(client);
         let relays = xdnd_step(state, xdnd, inbound, owns_source)?;
         route_xdnd_relays(routing, relays);
@@ -81,7 +81,7 @@ fn xdnd_step(
     }
     let mut admitted = None;
     if let Some(candidate) = candidate
-        && let Some(recipient) = state.client_for_resource(candidate.recipient)?
+        && let Some(recipient) = state.client_for_resource(candidate.namespace, candidate.recipient)?
         && xdnd.admits(gate.namespace, candidate.namespace, gate.generation)
     {
         admitted = Some((candidate, recipient.raw()));

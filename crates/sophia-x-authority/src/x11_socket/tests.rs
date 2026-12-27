@@ -31,6 +31,7 @@ include!("tests/protocol_watermark.rs");
 include!("tests/review_private_deadline.rs");
 include!("tests/private_lifecycle_integration.rs");
 include!("tests/stalled_recipients.rs");
+include!("tests/shared_root_registry.rs");
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/support/routing_routed_input.rs"

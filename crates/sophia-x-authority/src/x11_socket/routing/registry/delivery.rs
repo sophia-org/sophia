@@ -474,7 +474,7 @@ impl XServerFrontendRouteRegistry {
                         if subscribers.is_empty() {
                             // The window's do-not-propagate mask ends the
                             // search: the press is delivered to nobody.
-                            if self.core_do_not_propagate(*window, 1 << 2)? {
+                            if self.core_do_not_propagate(surface_route.namespace, *window, 1 << 2)? {
                                 break;
                             }
                             continue;

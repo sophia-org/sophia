@@ -44,7 +44,7 @@ fn execution_freezes_the_offset_and_idle_does_not_release_completion_demand() {
     let f = Fixture::new(true);
     f.broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     let clocks = f.broker.present_clock_router();
     let feedback = f.broker.protocol_router();
@@ -142,7 +142,7 @@ fn execution_freezes_the_offset_and_idle_does_not_release_completion_demand() {
 fn subscribe(f: &Fixture) {
     f.broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
 }
 

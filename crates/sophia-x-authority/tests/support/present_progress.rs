@@ -47,7 +47,13 @@ fn three_windows_reuse_buffers_while_one_exact_present_remains_held() {
                 .unwrap();
             broker
                 .registry
-                .select_present_input(gpu, XResourceId::new(0x400010 + index as u64, 1), window, 6)
+                .select_present_input(
+                    NamespaceId::from_raw(1),
+                    gpu,
+                    XResourceId::new(0x400010 + index as u64, 1),
+                    window,
+                    6,
+                )
                 .unwrap();
         }
         let held = TransactionId::from_raw(1);
@@ -55,6 +61,7 @@ fn three_windows_reuse_buffers_while_one_exact_present_remains_held() {
             .registry
             .queue_present(
                 held,
+                NamespaceId::from_raw(1),
                 gpu,
                 windows[0],
                 XResourceId::new(0x500001, 1),
@@ -71,7 +78,16 @@ fn three_windows_reuse_buffers_while_one_exact_present_remains_held() {
                     XResourceId::new(0x500010 + index as u64 * 2 + u64::from(cycle % 2), 1);
                 broker
                     .registry
-                    .queue_present(transaction, gpu, window, pixmap, serial, None, false)
+                    .queue_present(
+                        transaction,
+                        NamespaceId::from_raw(1),
+                        gpu,
+                        window,
+                        pixmap,
+                        serial,
+                        None,
+                        false,
+                    )
                     .unwrap();
                 let idle_first = cycle % 2 == 0;
                 if idle_first {

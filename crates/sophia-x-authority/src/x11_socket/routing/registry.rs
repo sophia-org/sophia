@@ -42,8 +42,9 @@ struct XServerFrontendRouteRegistry {
         Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XResourceId>>>,
     core_event_subscriptions: XCoreEventSubscriptions,
     /// A window's do-not-propagate mask. It is the window's, not a
-    /// client's: whoever set it, it stops every client's propagation.
-    core_do_not_propagate: Arc<Mutex<BTreeMap<XResourceId, u32>>>,
+    /// client's: whoever set it, it stops the propagation of every client in
+    /// the namespace. The root is one window in each namespace.
+    core_do_not_propagate: Arc<Mutex<BTreeMap<(NamespaceId, XResourceId), u32>>>,
     randr_subscriptions: Arc<Mutex<BTreeMap<AuthorityClientId, (XResourceId, u16)>>>,
     /// Selections a client watches, keyed by the window it named when it
     /// subscribed. One client may watch several selections, and the same
@@ -58,8 +59,8 @@ struct XServerFrontendRouteRegistry {
     /// NotifyMSC answer reads. `None` until the first frame completes.
     present_clock: Arc<Mutex<Option<(u64, u64)>>>,
     /// MSC notifications whose target is still ahead of the clock, flushed as
-    /// completions advance it. (window, serial, target_msc)
-    pending_msc_notifies: Arc<Mutex<Vec<(XResourceId, u32, u64)>>>,
+    /// completions advance it.
+    pending_msc_notifies: Arc<Mutex<Vec<XPendingMscNotify>>>,
     pointer_state: Arc<Mutex<BTreeMap<(NamespaceId, SeatId), crate::XCorePointerMapper>>>,
     /// The seat and device of the last pointer event routed in each
     /// namespace: what a replay of the pointer's position after a
@@ -125,10 +126,15 @@ struct XServerFrontendSurfaceRoute {
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
 struct XPresentSubscription {
+    namespace: NamespaceId,
     event_id: XResourceId,
     window: XResourceId,
     mask: u32,
 }
+
+/// Its namespace, window, serial and target MSC.
+#[cfg(unix)]
+type XPendingMscNotify = (NamespaceId, XResourceId, u32, u64);
 
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
@@ -138,6 +144,7 @@ struct XPendingPresent {
     accepted_usec: u64,
     client: AuthorityClientId,
     admission: Option<ClientAdmissionContext>,
+    namespace: NamespaceId,
     window: XResourceId,
     pixmap: XResourceId,
     serial: u32,

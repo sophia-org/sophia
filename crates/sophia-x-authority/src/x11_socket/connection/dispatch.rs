@@ -1637,6 +1637,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     {
                         match routing.queue_present(
                             transaction,
+                            namespace,
                             client,
                             window,
                             pixmap,
@@ -2599,7 +2600,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                 );
                             }
                             routing
-                                .select_present_input(client, event_id, window, mask)
+                                .select_present_input(namespace, client, event_id, window, mask)
                                 .map_err(|error| {
                                     X11SetupSocketError::new(format!(
                                         "failed to update Present subscription: {error}"
@@ -2614,7 +2615,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             // dispatch validated the window -- an invalid window
                             // gets its error instead, never a stray event.
                             pending_msc_deliveries = routing
-                                .prepare_present_msc_notify(window, serial, target_msc)
+                                .prepare_present_msc_notify(namespace, window, serial, target_msc)
                                 .map_err(|error| {
                                     X11SetupSocketError::new(format!(
                                         "failed to answer Present NotifyMSC: {error}"
@@ -2634,7 +2635,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         && let Some((window, _, Some(mask))) = event_selection
                         && let Some(routing) = protocol_routing.as_ref()
                     {
-                        routing.set_core_do_not_propagate(client, window, mask).map_err(|error| {
+                        routing.set_core_do_not_propagate(namespace, client, window, mask).map_err(|error| {
                             X11SetupSocketError::new(format!(
                                 "failed to update core X11 do-not-propagate mask: {error}"
                             ))
@@ -3065,6 +3066,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         let ended_self = apply_x11_kill_client(
                             state,
                             protocol_routing.as_ref(),
+                            namespace,
                             client,
                             resource,
                             transaction,
@@ -3317,6 +3319,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 if let Some((window, geometry)) = present_configure {
                     let events = route_x11_present_configure(
                         routing,
+                        namespace,
                         client,
                         sequence,
                         window,

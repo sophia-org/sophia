@@ -43,7 +43,7 @@ fn present(
         .unwrap();
     f.broker
         .registry
-        .queue_present(id, client, window, pixmap, id.raw() as u32, None, true)
+        .queue_present(id, NS, client, window, pixmap, id.raw() as u32, None, true)
         .unwrap();
     schedule(f, id);
     id
@@ -224,7 +224,7 @@ fn a_present_given_up_ends_as_a_skip_for_its_client_alone() {
         let event = XResourceId::new(window.local.raw() + 9, 1);
         f.broker
             .registry
-            .select_present_input(client, event, window, 6)
+            .select_present_input(NS, client, event, window, 6)
             .unwrap();
     }
     schedule(&f, f.preparation);

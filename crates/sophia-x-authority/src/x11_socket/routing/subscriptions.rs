@@ -57,6 +57,7 @@ impl XServerFrontendRouteRegistry {
     /// `setter` has already written its own table and released it.
     fn set_core_do_not_propagate(
         &self,
+        namespace: NamespaceId,
         setter: AuthorityClientId,
         window: XResourceId,
         mask: u32,
@@ -67,15 +68,16 @@ impl XServerFrontendRouteRegistry {
                 .lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
             if mask == 0 {
-                masks.remove(&window);
+                masks.remove(&(namespace, window));
             } else {
-                masks.insert(window, mask);
+                masks.insert((namespace, window), mask);
             }
         }
         let others = self.clients.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .iter().filter(|(client, _)| **client != setter)
             .filter_map(|(_, client)| client.connection_state.get()
+                .filter(|state| state.namespace == namespace)
                 .map(|state| state.selections.clone())).collect::<Vec<_>>();
         for selections in others {
             selections.lock().map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
@@ -87,6 +89,7 @@ impl XServerFrontendRouteRegistry {
     /// Whether the window's do-not-propagate mask names any of `mask`.
     fn core_do_not_propagate(
         &self,
+        namespace: NamespaceId,
         window: XResourceId,
         mask: u32,
     ) -> Result<bool, XServerFrontendRouteError> {
@@ -94,7 +97,7 @@ impl XServerFrontendRouteRegistry {
             .core_do_not_propagate
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .get(&window)
+            .get(&(namespace, window))
             .is_some_and(|stopped| stopped & mask != 0))
     }
 
@@ -105,7 +108,7 @@ impl XServerFrontendRouteRegistry {
         self.core_do_not_propagate
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .remove(&window);
+            .retain(|(_, candidate), _| *candidate != window);
         self.core_event_subscriptions
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?

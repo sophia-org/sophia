@@ -32,7 +32,7 @@ fn fixture() -> Fixture {
     f.broker.registry.cancel_present(f.preparation).unwrap();
     f.broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     f
 }

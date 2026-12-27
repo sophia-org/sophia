@@ -313,7 +313,7 @@ fn queued_unclocked_fence_loss_releases_pixels_and_reports_skip_idle_once() {
     let (f, fd) = fenced_fixture();
     f.broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     f.schedule(sample(100_000), 1_000_000);
     {
@@ -361,7 +361,7 @@ fn unclocked_full_updates_do_not_scrap_a_fence_blocked_request() {
     let (f, fd) = fenced_fixture();
     f.broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     f.schedule(sample(100_000), 1_000_000);
     let next = f.prepare_next(PIXMAP, false);

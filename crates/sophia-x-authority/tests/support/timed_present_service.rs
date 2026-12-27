@@ -96,7 +96,7 @@ impl Fixture {
         }
         broker
             .registry
-            .queue_present(preparation, CLIENT, WINDOW, PIXMAP, 41, None, true)
+            .queue_present(preparation, NS, CLIENT, WINDOW, PIXMAP, 41, None, true)
             .unwrap();
         Self {
             state,
@@ -155,7 +155,7 @@ impl Fixture {
             .unwrap();
         self.broker
             .registry
-            .queue_present(id, CLIENT, WINDOW, pixmap, id.raw() as u32, None, false)
+            .queue_present(id, NS, CLIENT, WINDOW, pixmap, id.raw() as u32, None, false)
             .unwrap();
         id
     }
@@ -170,7 +170,7 @@ fn timed_present_scrap_releases_only_pixels_and_idle_before_the_target() {
     fixture
         .broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     {
         let mut runtime = fixture.state.runtime.lock().unwrap();
@@ -433,7 +433,7 @@ fn timed_present_skip_waits_for_its_original_head_and_keeps_its_frozen_msc() {
     fixture
         .broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     let next = fixture.prepare_next(PIXMAP, false);
     {
@@ -549,7 +549,7 @@ fn timed_present_lost_head_settles_skip_and_idle_once_without_execution() {
     fixture
         .broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     let router = fixture.broker.present_clock_router();
     router.lose_source(source).unwrap();
@@ -727,7 +727,7 @@ fn timed_present_rejection_publishes_an_empty_fresh_ticket() {
     fixture
         .broker
         .registry
-        .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
+        .select_present_input(NS, CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
     let mut generated = XGeneratedEgress::default();
     assert!(

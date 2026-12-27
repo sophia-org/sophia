@@ -116,7 +116,7 @@ impl XServerFrontendClipboardExecutor {
         -> Result<crate::ClipboardSelectionProxy, X11SetupSocketError> {
         let target = self
             .state
-            .client_for_resource(proxy.owner)?
+            .client_for_resource(proxy.namespace, proxy.owner)?
             .ok_or_else(|| X11SetupSocketError::new("clipboard owner disconnected"))?;
         self.state.runtime.lock()
             .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
@@ -148,7 +148,7 @@ impl XServerFrontendClipboardExecutor {
         payload: &[u8],
     ) -> Result<crate::ClipboardSelectionExecutionOutcome, X11SetupSocketError> {
         let outcome = self.execute_effect(grant, payload)?;
-        self.route_outcome(&outcome)?;
+        self.route_outcome(grant.target_namespace, &outcome)?;
         Ok(outcome)
     }
 
@@ -173,8 +173,8 @@ impl XServerFrontendClipboardExecutor {
         } else {
             None
         };
-        let recipient = pending.and_then(|(window, client)| {
-            client.filter(|client| self.owns_recipient_window(window, *client))
+        let recipient = pending.and_then(|(namespace, window, client)| {
+            client.filter(|client| self.owns_recipient_window(namespace, window, *client))
         });
         let outcome = {
             let mut runtime = self.state.runtime.lock().map_err(|_| X11SetupSocketError::new("runtime lock poisoned"))?;
@@ -184,7 +184,7 @@ impl XServerFrontendClipboardExecutor {
                 &mut || self.start_recipient_incr_sweep(), &mut atoms, &mut properties)
                 .map_err(|_| X11SetupSocketError::new("admitted clipboard effect refused"))?
         };
-        if let Err(error) = self.route_outcome(&outcome) {
+        if let Err(error) = self.route_outcome(work.grant.target_namespace, &outcome) {
             tracing::warn!("portal recipient notification unavailable: {error}");
         }
         Ok(outcome)
@@ -232,13 +232,16 @@ impl XServerFrontendClipboardExecutor {
             .runtime
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
+        let requestor = runtime.pending_clipboard_recipient(transfer);
         let outcome = runtime
             .fail_clipboard_transfer(transfer, error)
             .map_err(|error| {
                 X11SetupSocketError::new(format!("clipboard failure rejected: {error:?}"))
             })?;
         drop(runtime);
-        self.route_outcome(&outcome)?;
+        if let Some((namespace, _, _)) = requestor {
+            self.route_outcome(namespace, &outcome)?;
+        }
         Ok(outcome)
     }
 
@@ -286,6 +289,7 @@ impl XServerFrontendClipboardExecutor {
 
     fn route_outcome(
         &self,
+        namespace: NamespaceId,
         outcome: &crate::ClipboardSelectionExecutionOutcome,
     ) -> Result<(), X11SetupSocketError> {
         let notify = match &outcome {
@@ -294,7 +298,7 @@ impl XServerFrontendClipboardExecutor {
         };
         let target = self
             .state
-            .client_for_resource(notify.requestor)?
+            .client_for_resource(namespace, notify.requestor)?
             .ok_or_else(|| X11SetupSocketError::new("clipboard requestor disconnected"))?;
         self.routing
             .route_protocol_contained(

@@ -15,6 +15,7 @@ enum XPresentCompletionClock<'a> {
 impl XServerFrontendRouteRegistry {
     fn select_present_input(
         &self,
+        namespace: NamespaceId,
         client: AuthorityClientId,
         event_id: XResourceId,
         window: XResourceId,
@@ -31,6 +32,7 @@ impl XServerFrontendRouteRegistry {
             subscriptions.insert(
                 key,
                 XPresentSubscription {
+                    namespace,
                     event_id,
                     window,
                     mask,
@@ -40,9 +42,18 @@ impl XServerFrontendRouteRegistry {
         Ok(())
     }
 
-    fn present_configure_subscribers(
+    /// The clients of `namespace` whose Present selection on `window` has
+    /// `mask`, with the event id each gave. A Present subscription belongs to
+    /// whoever took it, not to whoever presents. A browser subscribes from its
+    /// GPU process for a window its browser process created, which X permits
+    /// and Mesa relies on: it blocks in xcb_wait_for_special_event until an
+    /// idle notify arrives, so an event withheld from such a client is one
+    /// that never draws again.
+    fn present_subscribers(
         &self,
+        namespace: NamespaceId,
         window: XResourceId,
+        mask: u32,
     ) -> Result<Vec<(AuthorityClientId, XResourceId)>, XServerFrontendRouteError> {
         Ok(self
             .present_subscriptions
@@ -50,7 +61,9 @@ impl XServerFrontendRouteRegistry {
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .iter()
             .filter_map(|((subscription_client, _), subscription)| {
-                (subscription.window == window && subscription.mask & 1 != 0)
+                (subscription.namespace == namespace
+                    && subscription.window == window
+                    && subscription.mask & mask != 0)
                     .then_some((*subscription_client, subscription.event_id))
             })
             .collect())
@@ -59,6 +72,7 @@ impl XServerFrontendRouteRegistry {
     fn queue_present(
         &self,
         transaction: TransactionId,
+        namespace: NamespaceId,
         client: AuthorityClientId,
         window: XResourceId,
         pixmap: XResourceId,
@@ -133,6 +147,7 @@ impl XServerFrontendRouteRegistry {
                 accepted_usec,
                 client,
                 admission,
+                namespace,
                 window,
                 pixmap,
                 serial,
@@ -273,26 +288,17 @@ impl XServerFrontendRouteRegistry {
                     .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
                 let (ripe, waiting) = pending
                     .drain(..)
-                    .partition::<Vec<_>, _>(|(_, _, target)| *target <= msc);
+                    .partition::<Vec<_>, _>(|(_, _, _, target)| *target <= msc);
                 *pending = waiting;
                 ripe
             };
-            for (window, serial, _) in ripe {
-                self.route_present_msc_notify(window, serial, ust, msc)?;
+            for (namespace, window, serial, _) in ripe {
+                self.route_present_msc_notify(namespace, window, serial, ust, msc)?;
             }
         }
-        let subscriptions = self
-            .present_subscriptions
-            .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .iter()
-            .filter_map(|((client, _), subscription)| {
-                (subscription.window == presentation.window
-                    && subscription.mask & (1 << 1) != 0)
-                    .then_some((*client, *subscription))
-            })
-            .collect::<Vec<_>>();
-        if subscriptions.is_empty() {
+        let subscribers =
+            self.present_subscribers(presentation.namespace, presentation.window, 1 << 1)?;
+        if subscribers.is_empty() {
             return Ok(crate::AuthorityPresentCompleteRouteOutcome {
                 routed: false,
                 mode,
@@ -311,16 +317,10 @@ impl XServerFrontendRouteRegistry {
                     presentation.request_transaction.raw(), transaction.raw(), presentation.accepted_usec);
             }
         }
-        // A Present subscription belongs to whoever took it, not to
-        // whoever presents. A browser subscribes from its GPU process for a
-        // window its browser process created, which X permits and Mesa
-        // relies on: it blocks in xcb_wait_for_special_event until an idle
-        // notify arrives, so an event withheld here is not an error the
-        // client can see -- it is a client that never draws again.
-        for (target, subscription) in subscriptions {
+        for (target, event_id) in subscribers {
             let event = XClientEvent::PresentCompleteNotify {
                 sequence: 0,
-                event_id: subscription.event_id,
+                event_id,
                 window: presentation.window,
                 serial: presentation.serial,
                 ust,
@@ -357,7 +357,7 @@ impl XServerFrontendRouteRegistry {
         self.pending_presentations.capacity_changed.notify_all();
         self.pending_msc_notifies.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .retain(|(target, _, _)| *target != window);
+            .retain(|(_, target, _, _)| *target != window);
         self.present_subscriptions.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .retain(|_, subscription| subscription.window != window);
@@ -390,24 +390,15 @@ impl XServerFrontendRouteRegistry {
             }
             presentation
         };
-        let subscriptions = self
-            .present_subscriptions
-            .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .iter()
-            .filter_map(|((client, _), subscription)| {
-                (subscription.window == presentation.window
-                    && subscription.mask & (1 << 2) != 0)
-                    .then_some((*client, *subscription))
-            })
-            .collect::<Vec<_>>();
-        if subscriptions.is_empty() {
+        let subscribers =
+            self.present_subscribers(presentation.namespace, presentation.window, 1 << 2)?;
+        if subscribers.is_empty() {
             return Ok(false);
         }
-        for (target, subscription) in subscriptions {
+        for (target, event_id) in subscribers {
             let event = XClientEvent::PresentIdleNotify {
                 sequence: 0,
-                event_id: subscription.event_id,
+                event_id,
                 window: presentation.window,
                 serial: presentation.serial,
                 pixmap: presentation.pixmap,

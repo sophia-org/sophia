@@ -15,6 +15,7 @@ fn queue(fixture: &Fixture, serial: u32, suboptimal: bool) -> TransactionId {
         .registry
         .queue_present(
             transaction,
+            NS,
             PRESENTER,
             WINDOW,
             PIXMAP,
@@ -400,7 +401,7 @@ fn suboptimal_completion_with_a_blocked_recipient_keeps_the_claim_spent() {
             fixture
                 .broker
                 .registry
-                .select_present_input(other, event_id, WINDOW, 2)
+                .select_present_input(NS, other, event_id, WINDOW, 2)
                 .unwrap();
         }
         let blocked = if partial { other } else { PRESENTER };
@@ -459,7 +460,7 @@ fn suboptimal_completion_with_a_blocked_recipient_keeps_the_claim_spent() {
         fixture
             .broker
             .registry
-            .select_present_input(other, event_id, WINDOW, 0)
+            .select_present_input(NS, other, event_id, WINDOW, 0)
             .unwrap();
         assert!(
             !complete(

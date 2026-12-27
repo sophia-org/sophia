@@ -163,6 +163,7 @@ fn wire_present_reservations_follow_acceptance_destroy_and_disconnect() {
         .registry
         .queue_present(
             cancelled,
+            NS,
             created.client,
             XResourceId::new(u64::from(window), 1),
             XResourceId::new(u64::from(pixmap), 1),
@@ -198,6 +199,7 @@ fn wire_present_reservations_follow_acceptance_destroy_and_disconnect() {
                 .registry
                 .queue_present(
                     *transaction,
+                    NS,
                     created.client,
                     window_id,
                     pixmap_id,
@@ -230,6 +232,7 @@ fn wire_present_reservations_follow_acceptance_destroy_and_disconnect() {
         broker
             .registry
             .select_present_input(
+                NS,
                 created.client,
                 XResourceId::new(u64::from(base | 3), 1),
                 window_id,
@@ -238,7 +241,7 @@ fn wire_present_reservations_follow_acceptance_destroy_and_disconnect() {
             .unwrap();
         broker
             .registry
-            .prepare_present_msc_notify(window_id, 3, 99)
+            .prepare_present_msc_notify(NS, window_id, 3, 99)
             .unwrap();
         let mut destroy = vec![4, 0, 2, 0];
         destroy.extend(window.to_le_bytes());

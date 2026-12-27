@@ -30,7 +30,7 @@ fn x11_surface_geometry_records(
         .map_err(|_| X11SetupSocketError::new("X11 control geometry height is invalid"))?;
     let present_events = protocol_routing
         .filter(|_| present_configure)
-        .map(|routing| route_x11_present_configure_with_control(routing, client, event_sequence, window, geometry, execution))
+        .map(|routing| route_x11_present_configure_with_control(routing, namespace, client, event_sequence, window, geometry, execution))
         .transpose()?
         .unwrap_or_default();
     let mut records = Vec::with_capacity(

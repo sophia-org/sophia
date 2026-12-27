@@ -99,15 +99,15 @@ mod stalled_recipients {
         // healthy one behind it would be skipped as well.
         broker
             .registry
-            .select_present_input(stalled_id, stalled_event, window, 7)
+            .select_present_input(NamespaceId::from_raw(1), stalled_id, stalled_event, window, 7)
             .unwrap();
         broker
             .registry
-            .select_present_input(healthy_id, healthy_event, window, 7)
+            .select_present_input(NamespaceId::from_raw(1), healthy_id, healthy_event, window, 7)
             .unwrap();
         broker
             .registry
-            .queue_present(transaction, presenter, window, pixmap, 1, None, false)
+            .queue_present(transaction, NamespaceId::from_raw(1), presenter, window, pixmap, 1, None, false)
             .unwrap();
         broker.registry.route_protocol(stalled_id, filler()).unwrap();
 
@@ -192,12 +192,12 @@ mod stalled_recipients {
         let mut stalled = peer(&broker, stalled_id);
         let mut healthy = peer(&broker, healthy_id);
         for (client, event) in [(stalled_id, XResourceId::new(0x400001, 1)), (healthy_id, healthy_event)] {
-            broker.registry.select_present_input(client, event, window, 1).unwrap();
+            broker.registry.select_present_input(NamespaceId::from_raw(1), client, event, window, 1).unwrap();
         }
         broker.registry.route_protocol(stalled_id, filler()).unwrap();
 
         let geometry = Rect { x: 0, y: 0, width: 64, height: 32 };
-        route_x11_present_configure(&broker.registry, resizer, 1, window, geometry)
+        route_x11_present_configure(&broker.registry, NamespaceId::from_raw(1), resizer, 1, window, geometry)
             .expect("a stalled watcher is not the resizer's failure");
         let event = healthy
             .channels

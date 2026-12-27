@@ -59,7 +59,7 @@ impl core::fmt::Debug for X11CoreSocketServerState {
 struct X11CoreClientLeaseState {
     ranges: XClientRanges,
     next_client_id: u64,
-    client_leases: BTreeMap<AuthorityClientId, XServerFrontendClientLease>,
+    client_leases: BTreeMap<AuthorityClientId, (NamespaceId, XServerFrontendClientLease)>,
     /// Windows a client asked to have saved when it departs (ChangeSaveSet):
     /// reparented to the nearest surviving ancestor and re-mapped if they were
     /// mapped, rather than destroyed with the client's own subtree.
@@ -379,7 +379,7 @@ impl X11CoreSocketServerState {
                 "Sophia X Server Frontend assigned a duplicate client identity",
             ));
         }
-        clients.client_leases.insert(lease.client, lease);
+        clients.client_leases.insert(lease.client, (namespace, lease));
         // Held by the connection, then by its retained range if it leaves
         // one, and given back when its resources are destroyed.
         *clients.namespace_lifetimes.entry(namespace).or_default() += 1;
@@ -395,6 +395,7 @@ impl X11CoreSocketServerState {
             .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?
             .client_leases
             .remove(&client)
+            .map(|(_, lease)| lease)
             .ok_or_else(|| {
                 X11SetupSocketError::new("Sophia X Server Frontend lost a client connection lease")
             })
@@ -409,7 +410,7 @@ impl X11CoreSocketServerState {
             .clients
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
-        if let Some(lease) = clients.client_leases.get_mut(&client) {
+        if let Some((_, lease)) = clients.client_leases.get_mut(&client) {
             lease.close_down_mode = mode;
         }
         Ok(())
@@ -459,9 +460,11 @@ impl X11CoreSocketServerState {
         Ok(())
     }
 
-    /// The retained range holding `resource`, taken out of retention.
+    /// The namespace's retained range holding `resource`, taken out of
+    /// retention.
     fn take_retained_range_for_resource(
         &self,
+        namespace: NamespaceId,
         resource: XResourceId,
     ) -> Result<Option<XRetainedClientRange>, X11SetupSocketError> {
         let raw = u32::try_from(resource.local.raw()).ok();
@@ -473,12 +476,15 @@ impl X11CoreSocketServerState {
             clients
                 .retained_ranges
                 .iter()
-                .position(|retained| retained.range.owns_new_resource(raw))
+                .position(|retained| retained.namespace == namespace && retained.range.owns_new_resource(raw))
         });
         Ok(index.map(|index| clients.retained_ranges.remove(index)))
     }
 
-    fn take_retained_temporary_ranges(&self) -> Result<Vec<XRetainedClientRange>, X11SetupSocketError> {
+    fn take_retained_temporary_ranges(
+        &self,
+        namespace: NamespaceId,
+    ) -> Result<Vec<XRetainedClientRange>, X11SetupSocketError> {
         let mut clients = self
             .clients
             .lock()
@@ -486,7 +492,7 @@ impl X11CoreSocketServerState {
         let (temporary, kept): (Vec<_>, Vec<_>) = clients
             .retained_ranges
             .drain(..)
-            .partition(|retained| retained.temporary);
+            .partition(|retained| retained.temporary && retained.namespace == namespace);
         clients.retained_ranges = kept;
         Ok(temporary)
     }
@@ -505,8 +511,11 @@ impl X11CoreSocketServerState {
             .unwrap_or(0)
     }
 
+    /// The namespace's live client whose range `resource` is in. One of
+    /// another namespace is answered like a resource nobody holds.
     fn client_for_resource(
         &self,
+        namespace: NamespaceId,
         resource: XResourceId,
     ) -> Result<Option<AuthorityClientId>, X11SetupSocketError> {
         let raw = u32::try_from(resource.local.raw()).ok();
@@ -515,10 +524,8 @@ impl X11CoreSocketServerState {
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
         Ok(raw.and_then(|raw| {
-            clients.client_leases.iter().find_map(|(client, lease)| {
-                lease
-                    .resource_id_range
-                    .owns_new_resource(raw)
+            clients.client_leases.iter().find_map(|(client, (owner, lease))| {
+                (*owner == namespace && lease.resource_id_range.owns_new_resource(raw))
                     .then_some(*client)
             })
         }))

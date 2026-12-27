@@ -763,12 +763,12 @@ fn a_successor_admitted_after_the_release_has_only_its_own_state() {
         .select_xfixes_selection_input(client, namespace, window, selection, 0xf)
         .expect("its own selection interest");
     registry
-        .select_present_input(client, event_id, window, 0xf)
+        .select_present_input(namespace, client, event_id, window, 0xf)
         .expect("its own presentation interest");
     registry
         .queue_present(
             TransactionId::from_raw(91110),
-            client,
+            namespace, client,
             window,
             XResourceId::new(0x9111, 2),
             1,
@@ -794,7 +794,7 @@ fn a_successor_admitted_after_the_release_has_only_its_own_state() {
     );
     assert!(
         registry
-            .present_configure_subscribers(window)
+            .present_subscribers(namespace, window, 1)
             .expect("a readable table")
             .is_empty(),
         "and its presentation interest"
@@ -846,12 +846,12 @@ fn a_successor_admitted_after_the_release_has_only_its_own_state() {
         .select_xfixes_selection_input(client, namespace, window, selection, 0xf)
         .expect("a selection interest of its own");
     registry
-        .select_present_input(client, event_id, window, 0xf)
+        .select_present_input(namespace, client, event_id, window, 0xf)
         .expect("a presentation interest of its own");
     registry
         .queue_present(
             TransactionId::from_raw(91111),
-            client,
+            namespace, client,
             window,
             XResourceId::new(0x9111, 4),
             2,
@@ -892,7 +892,7 @@ fn a_successor_admitted_after_the_release_has_only_its_own_state() {
     );
     assert_eq!(
         registry
-            .present_configure_subscribers(window)
+            .present_subscribers(namespace, window, 1)
             .expect("a readable table"),
         vec![(client, event_id)],
         "the successor's own presentation interest"

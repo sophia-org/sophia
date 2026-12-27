@@ -1,16 +1,18 @@
 // KillClient and a departing client's save-set, acted on by the socket
 // layer, which owns the leases and the sockets (t166).
 
-/// KillClient. A live owner of `resource` is disconnected: its own thread
-/// tears its resources down, honouring its own close-down mode. A resource
-/// in a retained range frees that range now. AllTemporary frees every
-/// retained temporary range. A resource nobody holds is the Value error the
-/// protocol names. Returns whether the requester ended itself.
+/// KillClient, within the requester's namespace. A live owner of `resource`
+/// is disconnected: its own thread tears its resources down, honouring its
+/// own close-down mode. A resource in a retained range frees that range now.
+/// AllTemporary frees every retained temporary range. A resource nobody holds
+/// is the Value error the protocol names, and so is one of another namespace.
+/// Returns whether the requester ended itself.
 #[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 fn apply_x11_kill_client(
     state: &X11CoreSocketServerState,
     routing: Option<&XServerFrontendRouteRegistry>,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     resource: Option<crate::XResourceId>,
     transaction: TransactionId,
@@ -21,13 +23,13 @@ fn apply_x11_kill_client(
     released_fences: &mut Vec<sophia_protocol::FenceHandle>,
 ) -> Result<bool, X11SetupSocketError> {
     let Some(resource) = resource else {
-        let temporary = state.take_retained_temporary_ranges()?;
+        let temporary = state.take_retained_temporary_ranges(namespace)?;
         free_x11_retained_ranges(state, temporary, |retained| {
             free_x11_retained_range(state, routing, retained, transaction, output, released_dma_bufs, released_fences)
         })?;
         return Ok(false);
     };
-    if let Some(owner) = state.client_for_resource(resource)? {
+    if let Some(owner) = state.client_for_resource(namespace, resource)? {
         if owner == client {
             // Ending oneself: the connection's own teardown follows this
             // request; nothing else is owed.
@@ -48,7 +50,7 @@ fn apply_x11_kill_client(
         }
         return Ok(false);
     }
-    if let Some(retained) = state.take_retained_range_for_resource(resource)? {
+    if let Some(retained) = state.take_retained_range_for_resource(namespace, resource)? {
         free_x11_retained_range(state, routing, retained, transaction, output, released_dma_bufs, released_fences)?;
         return Ok(false);
     }

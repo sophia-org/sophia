@@ -16,6 +16,7 @@ struct XQueuedMscNotify {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct XReadyMscNotify {
     pub request: TransactionId,
+    pub namespace: NamespaceId,
     pub window: crate::XResourceId,
     pub serial: u32,
     pub ust: u64,
@@ -193,10 +194,10 @@ impl XAuthorityRuntime {
                 .filter_map(|r| {
                     let notify = self.prepared_msc_notifies.get(&r.request)?;
                     let (ust, msc) = state.queue.completion_sample(r.request)?;
-                    Some(XReadyMscNotify { request: r.request, window: notify.window, serial: notify.serial, ust, msc })
+                    Some(XReadyMscNotify { request: r.request, namespace: notify.namespace, window: notify.window, serial: notify.serial, ust, msc })
                 })).chain(self.prepared_msc_notifies.iter().filter_map(|(&request, notify)| {
                     let (ust, msc) = notify.terminal?;
-                    Some(XReadyMscNotify { request, window: notify.window, serial: notify.serial, ust, msc })
+                    Some(XReadyMscNotify { request, namespace: notify.namespace, window: notify.window, serial: notify.serial, ust, msc })
                 })).collect()
     }
 
