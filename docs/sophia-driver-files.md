@@ -75,6 +75,25 @@ transition. Follow the [delivery rules](sophia-9p-authority.md#the-terminal-outc
 for ordering, transport loss and guarded replies. Never log keycodes or
 positions in the journal.
 
+## A host program's grant
+
+The owner can also admit one program of the host, which is confined to no
+namespace. Everything above applies, with these differences:
+
+- `inject` lists only the windows that the owner has shared with this grant.
+  Any other window gives `ENOENT`, whether it is unknown, unshared or a
+  successor of a shared one. The owner shares a new window anew.
+- `windows` in the root is read-only. It has one line for each shared window:
+  its name, a space, and what the owner tells about it.
+- `launch` in the root asks the owner to start an application. Open it
+  read/write, write one name of 1–256 UTF-8 bytes without control characters,
+  and read the answer with the same open. The read waits. The answer is one line:
+  `started`, `not-listed`, `busy` or `failed`. A second request before that gives
+  `EAGAIN`. `started` does not say that a window is open.
+
+At most one host program is admitted at a time. A confined driver sees
+neither `windows` nor `launch`.
+
 ## Examples
 
 The four lines are a key press, a button press, a motion outside the

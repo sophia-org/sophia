@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use sophia_9p::{ConnectionId, Errno, Limits, unix::Server};
 use sophia_protocol::{
     AuthorityRoutedInput, AuthorityRoutedInputMode, AuthorityRoutedInputOrigin,
-    ClientAdmissionContext, ClientAdmissionId, DeviceId, NamespaceId, Point, RoutedInputRequest,
-    SeatId, SurfaceId,
+    ClientAdmissionContext, ClientAdmissionId, DeviceId, NamespaceId, NamespaceProfile, Point,
+    RoutedInputRequest, SeatId, SurfaceId,
 };
 
 mod delivery;
@@ -21,6 +21,7 @@ mod record;
 #[path = "../tests/support/driver.rs"]
 mod tests;
 pub use delivery::{DesktopMailbox, HeldKey, Presented};
+pub use files::Launched;
 pub use record::{Kind, Outcome, Transition};
 
 use sophia_input_authority::{InjectionSeat, InjectionSwitch, InjectorSlot};
@@ -105,11 +106,31 @@ pub trait WindowOutput: Send {
     fn release(&mut self, kind: sophia_protocol::InputEventKind, time_msec: u64) -> bool;
 }
 
+enum Scope {
+    /// Every ordinary window of the granted namespace.
+    Namespace,
+    /// This window alone, and only under the owner's fence.
+    Window(Window),
+    /// The windows that the owner has shared, whatever namespace each is in.
+    Shared(BTreeSet<Window>),
+}
+
+impl Scope {
+    fn names(&self, window: Window) -> bool {
+        match self {
+            Self::Namespace => false,
+            Self::Window(only) => *only == window,
+            Self::Shared(windows) => windows.contains(&window),
+        }
+    }
+}
+
 struct Peer {
     transport: UnixStream,
     grant: Grant,
-    /// A window grant sees this window alone, and only under its fence.
-    only: Option<Window>,
+    scope: Scope,
+    /// Only a host program has this file.
+    launch: Option<files::Launch>,
     /// Dropped at revocation, which lets the owner end its side.
     fence: Option<Box<dyn DriverFence>>,
     attached: bool,
@@ -141,7 +162,7 @@ impl Peer {
     /// Do not call `live` or `fenced` from `action`.
     fn fenced<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
         let Some(fence) = &self.fence else {
-            return self.only.is_none().then(action);
+            return (!matches!(self.scope, Scope::Window(_))).then(action);
         };
         let (mut action, mut result) = (Some(action), None);
         fence.with_live(&mut || {
@@ -182,6 +203,8 @@ struct Files {
     injection: InjectionSeat,
     peers: BTreeMap<ConnectionId, Peer>,
     windows: BTreeMap<Window, Target>,
+    /// What the owner tells a host program about a window that it shares.
+    about: BTreeMap<Window, String>,
     pending: VecDeque<Pending>,
     capacity: usize,
     timeout: Duration,
@@ -195,9 +218,26 @@ impl Files {
     fn visible(&self, peer: &Peer, window: Window) -> bool {
         self.windows
             .get(&window)
-            .is_some_and(|w| w.application.namespace.id == peer.grant.namespace)
-            && peer.only.is_none_or(|w| w == window)
-            && (peer.only.is_some() || !self.exclusive(window))
+            .is_some_and(|target| self.covers(peer, window, target))
+            && (peer.scope.names(window) || !self.exclusive(window))
+    }
+
+    fn covers(&self, peer: &Peer, window: Window, target: &Target) -> bool {
+        let namespace = target.application.namespace.id == peer.grant.namespace;
+        match &peer.scope {
+            Scope::Namespace => namespace,
+            Scope::Window(_) => namespace && peer.scope.names(window),
+            Scope::Shared(_) => peer.scope.names(window),
+        }
+    }
+
+    /// An exclusive window has one driver at a time.
+    fn taken(&self, window: Window) -> bool {
+        self.exclusive(window)
+            && self
+                .peers
+                .values()
+                .any(|p| p.scope.names(window) && p.slot.is_some())
     }
 
     fn exclusive(&self, window: Window) -> bool {
@@ -327,7 +367,9 @@ impl Files {
             let request = self.pending.remove(index).unwrap();
             self.finish(request, Outcome::GrantEnded);
         }
-        self.peers.get_mut(&connection).unwrap().cell = None;
+        let peer = self.peers.get_mut(&connection).unwrap();
+        peer.cell = None;
+        peer.launch = None;
     }
 
     fn advance(&mut self, now: Instant) {
@@ -379,6 +421,7 @@ impl DriverService {
             injection: InjectionSeat::new(seat),
             peers: BTreeMap::new(),
             windows: BTreeMap::new(),
+            about: BTreeMap::new(),
             pending: VecDeque::with_capacity(capacity),
             capacity,
             timeout,
@@ -446,7 +489,7 @@ impl DriverService {
     pub fn register(&mut self, target: Target) -> Result<Window, Errno> {
         let f = self.0.export_mut();
         if !target.application.is_valid()
-            || target.application.namespace.profile != sophia_protocol::NamespaceProfile::Confined
+            || target.application.namespace.profile != NamespaceProfile::Confined
             || target.application.auth_provenance.session_generation != f.session
             || !target.surface.is_valid()
             || f.windows.values().any(|t| t.surface == target.surface)
@@ -500,6 +543,7 @@ impl DriverService {
         if f.windows.remove(&window).is_none() {
             return;
         }
+        f.about.remove(&window);
         f.delivery.retire(window);
         while let Some(i) = f.pending.iter().position(|p| p.window == window) {
             let request = f.pending.remove(i).unwrap();
@@ -509,14 +553,15 @@ impl DriverService {
             if peer.cell.is_some_and(|c| c.window == window) {
                 peer.cell = None;
             }
+            if let Scope::Shared(windows) = &mut peer.scope {
+                windows.remove(&window);
+            }
         }
         f.outputs.remove(&window);
         f.native.remove(&window);
-        while let Some((&id, _)) = f
-            .peers
-            .iter()
-            .find(|(_, p)| p.slot.is_some() && p.only == Some(window))
-        {
+        while let Some((&id, _)) = f.peers.iter().find(|(_, p)| {
+            p.slot.is_some() && matches!(p.scope, Scope::Window(only) if only == window)
+        }) {
             f.revoke(id);
         }
     }
@@ -530,7 +575,88 @@ impl DriverService {
         deadline: Instant,
         stream: UnixStream,
     ) -> io::Result<Grant> {
-        self.grant(driver, namespace, deadline, stream, None)
+        if driver.namespace.id == namespace {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.grant(
+            driver,
+            NamespaceProfile::Confined,
+            namespace,
+            deadline,
+            stream,
+            Scope::Namespace,
+            None,
+        )
+    }
+
+    /// For one program of the user, outside every application's namespace. It
+    /// starts with no window: the owner shares each by name, and nothing else
+    /// about the desktop is visible. The owner has switched injection on for the
+    /// program's own namespace, and ends the grant itself.
+    pub fn admit_host(
+        &mut self,
+        driver: ClientAdmissionContext,
+        deadline: Instant,
+        stream: UnixStream,
+    ) -> io::Result<Grant> {
+        let mut peers = self.0.export().peers.values();
+        if peers.any(|p| p.slot.is_some() && matches!(p.scope, Scope::Shared(_))) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        self.grant(
+            driver,
+            NamespaceProfile::ClassicShared,
+            driver.namespace.id,
+            deadline,
+            stream,
+            Scope::Shared(BTreeSet::new()),
+            None,
+        )
+    }
+
+    /// Give a host program one more window, until the window or the grant ends.
+    pub fn share(&mut self, grant: Grant, window: Window) -> Result<(), Errno> {
+        let f = self.0.export_mut();
+        if !f.windows.contains_key(&window) {
+            return Err(Errno::ENOENT);
+        }
+        if f.taken(window) {
+            return Err(Errno(16));
+        }
+        let peer = f.peers.get_mut(&grant.connection).ok_or(Errno::ESTALE)?;
+        if peer.grant != grant || !peer.live() {
+            return Err(Errno::ESTALE);
+        }
+        let Scope::Shared(windows) = &mut peer.scope else {
+            return Err(Errno::EACCES);
+        };
+        windows.insert(window);
+        Ok(())
+    }
+
+    /// What follows the window's name in `windows`, which only a host program has.
+    pub fn describe(&mut self, window: Window, about: String) {
+        let f = self.0.export_mut();
+        if f.windows.contains_key(&window) {
+            f.about.insert(window, about);
+        }
+    }
+
+    /// The application that a host program asks for. It is told nothing until
+    /// `launched`, and can ask for no other before that.
+    pub fn take_launch(&mut self) -> Option<(Grant, String)> {
+        let mut peers = self.0.export_mut().peers.values_mut();
+        peers.find_map(|p| Some((p.grant, p.launch.as_mut()?.take()?)))
+    }
+
+    pub fn launched(&mut self, grant: Grant, result: Launched) {
+        let peer = self.0.export_mut().peers.get_mut(&grant.connection);
+        if let Some(launch) = peer
+            .filter(|p| p.grant == grant)
+            .and_then(|p| p.launch.as_mut())
+        {
+            launch.finish(result);
+        }
     }
 
     /// As `admit`, for a signed permission to one window. The grant never
@@ -548,32 +674,41 @@ impl DriverService {
         fence.with_live(&mut || live = true);
         let f = self.0.export();
         let target = f.windows.get(&window);
-        if f.exclusive(window)
-            && f.peers
-                .values()
-                .any(|p| p.only == Some(window) && p.slot.is_some())
-        {
+        if f.taken(window) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        if !live || target.is_none_or(|t| t.application.namespace.id != namespace) {
+        if !live
+            || driver.namespace.id == namespace
+            || target.is_none_or(|t| t.application.namespace.id != namespace)
+        {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        self.grant(driver, namespace, deadline, stream, Some((window, fence)))
+        self.grant(
+            driver,
+            NamespaceProfile::Confined,
+            namespace,
+            deadline,
+            stream,
+            Scope::Window(window),
+            Some(fence),
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn grant(
         &mut self,
         driver: ClientAdmissionContext,
+        profile: NamespaceProfile,
         namespace: NamespaceId,
         deadline: Instant,
         stream: UnixStream,
-        only: Option<(Window, Box<dyn DriverFence>)>,
+        scope: Scope,
+        fence: Option<Box<dyn DriverFence>>,
     ) -> io::Result<Grant> {
         let f = self.0.export();
         if !driver.is_valid()
-            || driver.namespace.profile != sophia_protocol::NamespaceProfile::Confined
+            || driver.namespace.profile != profile
             || driver.auth_provenance.session_generation != f.session
-            || driver.namespace.id == namespace
             || f.peers
                 .values()
                 .any(|p| p.live() && p.grant.driver == driver.client_id)
@@ -602,13 +737,15 @@ impl DriverService {
             namespace,
             generation,
         };
+        let launch = matches!(scope, Scope::Shared(_)).then(files::Launch::default);
         self.0.export_mut().peers.insert(
             id,
             Peer {
                 transport,
                 grant,
-                only: only.as_ref().map(|(w, _)| *w),
-                fence: only.map(|(_, fence)| fence),
+                scope,
+                launch,
+                fence,
                 deadline,
                 attached: false,
                 slot: Some(slot),
@@ -636,6 +773,11 @@ impl DriverService {
             peer.transport.shutdown(std::net::Shutdown::Both)?;
         }
         Ok(())
+    }
+
+    /// Whether any grant is left.
+    pub fn admitted(&self) -> bool {
+        self.0.export().peers.values().any(|p| p.slot.is_some())
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -669,6 +811,16 @@ impl DriverService {
                     x: expected.x.into(),
                     y: expected.y.into(),
                 }
+    }
+
+    /// Whose event is next, for the owner to find its frontend.
+    pub fn pending_window(&self) -> Option<Window> {
+        self.0.export().pending.front().map(|p| p.window)
+    }
+
+    /// What a driver writes ends the owner's wait on these.
+    pub fn visit_poll_fds<'a>(&'a self, visit: impl FnMut(rustix::event::PollFd<'a>)) {
+        self.0.visit_poll_fds(visit);
     }
 
     /// Keep the owner runnable while any delivery still needs a decision.

@@ -10,8 +10,63 @@ use sophia_9p::{
 enum Path {
     Root,
     Inject,
+    Launch,
     Window(Window),
     Input(Window),
+    Windows,
+}
+
+/// The longest name of a registered application that a request can hold.
+const NAME: usize = 256;
+
+/// What became of a request for an application.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Launched {
+    Started,
+    /// Not one of those that the owner allows.
+    NotListed,
+    /// The person is using the desktop. Ask again later.
+    Busy,
+    Failed,
+}
+
+impl Launched {
+    fn text(self) -> &'static [u8] {
+        match self {
+            Self::Started => b"started\n",
+            Self::NotListed => b"not-listed\n",
+            Self::Busy => b"busy\n",
+            Self::Failed => b"failed\n",
+        }
+    }
+}
+
+/// One request at a time. Its answer belongs to the open that wrote it.
+#[derive(Default)]
+pub(super) enum Launch {
+    #[default]
+    Idle,
+    Asked(u64, String),
+    /// The owner has it. None if the asking open has gone.
+    Taken(Option<u64>),
+    Done(u64, Launched),
+}
+
+impl Launch {
+    pub(super) fn take(&mut self) -> Option<String> {
+        let Self::Asked(open, name) = self else {
+            return None;
+        };
+        let (open, name) = (*open, std::mem::take(name));
+        *self = Self::Taken(Some(open));
+        Some(name)
+    }
+
+    pub(super) fn finish(&mut self, result: Launched) {
+        if let Self::Taken(open) = self {
+            *self = open.map_or(Self::Idle, |open| Self::Done(open, result));
+        }
+    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -110,6 +165,8 @@ impl Export for Files {
         let peer = self.peers.get(&dir.connection).ok_or(Errno::ESTALE)?;
         let path = match (dir.path, name) {
             (Path::Root, WalkName::Child(b"inject")) => Path::Inject,
+            (Path::Root, WalkName::Child(b"launch")) if peer.launch.is_some() => Path::Launch,
+            (Path::Root, WalkName::Child(b"windows")) if peer.launch.is_some() => Path::Windows,
             (Path::Inject, WalkName::Child(name)) => {
                 let window = Window::parse(name).ok_or(Errno::ENOENT)?;
                 if !self.visible(peer, window) {
@@ -129,10 +186,13 @@ impl Export for Files {
         let path = match node.path {
             Path::Root => node.connection.0 * 4,
             Path::Inject => node.connection.0 * 4 + 1,
+            // No window has the number 0.
+            Path::Launch => 2,
+            Path::Windows => 3,
             Path::Window(w) => w.0 * 4 + 2,
             Path::Input(w) => w.0 * 4 + 3,
         };
-        let file = matches!(node.path, Path::Input(_));
+        let file = !matches!(node.path, Path::Root | Path::Inject | Path::Window(_));
         Entry {
             qid_path: path,
             qid_version: 0,
@@ -141,13 +201,17 @@ impl Export for Files {
             } else {
                 NodeKind::Directory
             },
-            permissions: if file { 0o600 } else { 0o500 },
+            permissions: match node.path {
+                Path::Windows => 0o400,
+                _ if file => 0o600,
+                _ => 0o500,
+            },
             size: 0,
         }
     }
 
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<u64, Errno> {
-        if matches!(node.path, Path::Input(_)) {
+        if matches!(node.path, Path::Input(_) | Path::Launch) {
             if flags.0 != 2 {
                 return Err(Errno::EACCES);
             }
@@ -161,8 +225,10 @@ impl Export for Files {
     }
 
     fn write(&mut self, node: &Node, open: &mut u64, _: u64, bytes: &[u8]) -> Result<u32, Errno> {
-        let Path::Input(window) = node.path else {
-            return Err(Errno::EISDIR);
+        let window = match node.path {
+            Path::Input(window) => window,
+            Path::Launch => return self.ask(node.connection, *open, bytes),
+            _ => return Err(Errno::EISDIR),
         };
         let transition = Transition::decode(bytes);
         let result = self.accept(node.connection, window, *open, transition);
@@ -182,9 +248,41 @@ impl Export for Files {
         &mut self,
         node: &Node,
         open: &mut u64,
-        _: u64,
+        offset: u64,
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
+        if node.path == Path::Launch {
+            let peer = self.peers.get_mut(&node.connection).ok_or(Errno::ESTALE)?;
+            let launch = peer.launch.as_mut().ok_or(Errno::ESTALE)?;
+            return Ok(match launch {
+                Launch::Done(by, result) if by == open => {
+                    let text = result.text();
+                    if (count as usize) < text.len() {
+                        return Err(Errno::EINVAL);
+                    }
+                    *launch = Launch::Idle;
+                    ReadOutcome::Ready(text.to_vec())
+                }
+                Launch::Asked(by, _) | Launch::Taken(Some(by)) if by == open => {
+                    ReadOutcome::Pending
+                }
+                _ => ReadOutcome::Ready(Vec::new()),
+            });
+        }
+        if node.path == Path::Windows {
+            let peer = self.peers.get(&node.connection).ok_or(Errno::ESTALE)?;
+            let mut text = String::new();
+            for window in self.windows.keys().filter(|w| self.visible(peer, **w)) {
+                let about = self.about.get(window).map_or("", String::as_str);
+                text += &format!("{} {about}\n", window.name());
+            }
+            let rest = usize::try_from(offset)
+                .ok()
+                .and_then(|from| text.as_bytes().get(from..))
+                .unwrap_or_default();
+            let part = &rest[..rest.len().min(count as usize)];
+            return Ok(ReadOutcome::Ready(part.to_vec()));
+        }
         if !matches!(node.path, Path::Input(_)) {
             return Err(Errno::EISDIR);
         }
@@ -203,6 +301,19 @@ impl Export for Files {
     }
 
     fn release(&mut self, node: Node, handle: Option<u64>) {
+        if node.path == Path::Launch {
+            let peer = self.peers.get_mut(&node.connection);
+            if let Some(launch) = peer.and_then(|p| p.launch.as_mut()) {
+                match launch {
+                    Launch::Asked(by, _) | Launch::Done(by, _) if Some(*by) == handle => {
+                        *launch = Launch::Idle;
+                    }
+                    Launch::Taken(by) if *by == handle => *by = None,
+                    _ => {}
+                }
+            }
+            return;
+        }
         if let Some(open) = handle
             && open != 0
             && let Some(peer) = self.peers.get_mut(&node.connection)
@@ -234,7 +345,21 @@ impl Export for Files {
             return Ok(Vec::new());
         }
         match dir.path {
-            Path::Root if cookie == 0 => Ok(vec![entry(Path::Inject, b"inject".to_vec(), 1)]),
+            Path::Root => {
+                let names = [
+                    (Path::Inject, "inject", 1),
+                    (Path::Launch, "launch", 2),
+                    (Path::Windows, "windows", 3),
+                ];
+                let count = if peer.launch.is_some() { 3 } else { 1 };
+                Ok(names
+                    .into_iter()
+                    .take(count)
+                    .filter(|(_, _, next)| *next > cookie)
+                    .take(limit)
+                    .map(|(path, name, next)| entry(path, name.into(), next))
+                    .collect())
+            }
             Path::Inject => Ok(self
                 .windows
                 .keys()
@@ -243,8 +368,26 @@ impl Export for Files {
                 .map(|&w| entry(Path::Window(w), w.name().into_bytes(), w.0))
                 .collect()),
             Path::Window(w) if cookie == 0 => Ok(vec![entry(Path::Input(w), b"input".to_vec(), 1)]),
-            Path::Input(_) => Err(Errno::ENOTDIR),
+            Path::Input(_) | Path::Windows | Path::Launch => Err(Errno::ENOTDIR),
             _ => Ok(Vec::new()),
         }
+    }
+}
+
+impl Files {
+    fn ask(&mut self, connection: ConnectionId, open: u64, name: &[u8]) -> Result<u32, Errno> {
+        let peer = self.peers.get_mut(&connection).ok_or(Errno::ESTALE)?;
+        let launch = peer.launch.as_mut().ok_or(Errno::ESTALE)?;
+        if !self.active {
+            return Err(Errno::EACCES);
+        }
+        if !matches!(launch, Launch::Idle) {
+            return Err(Errno::EAGAIN);
+        }
+        let asked = std::str::from_utf8(name)
+            .ok()
+            .filter(|name| (1..=NAME).contains(&name.len()) && !name.chars().any(char::is_control));
+        *launch = Launch::Asked(open, asked.ok_or(Errno::EINVAL)?.to_owned());
+        Ok(name.len() as u32)
     }
 }

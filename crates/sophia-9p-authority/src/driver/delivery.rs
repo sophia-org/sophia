@@ -256,14 +256,12 @@ impl Files {
             return Some(Outcome::NotTargetable);
         }
         if let Some(app) = &native
-            && (app.window != p.window || app.target != target || peer.only != Some(p.window))
+            && (app.window != p.window || app.target != target || !peer.scope.names(p.window))
         {
             return Some(Outcome::NotTargetable);
         }
         let r = &mut p.route.request;
-        if target.surface != r.target_surface
-            || target.application.namespace.id != peer.grant.namespace
-        {
+        if target.surface != r.target_surface || !self.covers(peer, p.window, &target) {
             return Some(Outcome::TargetRetired);
         }
         let source = Source::Driver(p.connection);
