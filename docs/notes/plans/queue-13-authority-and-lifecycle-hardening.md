@@ -2756,3 +2756,20 @@ its connection ends.
 The fault was found by reading. No login is known to have met it. Give the unsent
 close a limit too, and let it end in the same replacement. A test can fill the queue
 as the tests for a deferred opening do.
+
+## t508
+
+Two groups of tests can fail when the disk is busy. Each was seen once on 2026-12-27,
+and every repeat on a quiet disk passed:
+
+- the tests in `crates/sophia-cli/tests/client_resources.rs`, which give a whole session
+  4 seconds;
+- the `protected_popout_file_client` tests in
+  `crates/sophia-backend-live/tests/support/lifecycle_tests/content_peer.rs`, which
+  ended with `ContentCandidate(Stale)`.
+
+The code under test had not changed, and other programs were using the disk. That the
+load is the cause is likely and not shown. Find first which step was late in each. Then
+wait for the state that the test needs, or give the wait more room, without
+weakening what the test proves. If a stale candidate can also come from a slow disk
+in a login, that is a fault of its own.
