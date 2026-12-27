@@ -206,6 +206,7 @@ fn m4_changed_test_or_activation_binary_is_rejected() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires the M4 contained runner's attested activation probe"]
 fn m4_kernel_activation_excludes_an_outside_socket_and_keeps_a_delegated_pipe() {
@@ -291,6 +292,7 @@ fn m4_uncontained_and_forged_activation_cannot_start_a_host() {
     std::fs::remove_file(log).unwrap();
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires the M4 contained runner's attested activation probe"]
 fn m4_real_activation_pipe_cannot_disguise_unchanged_or_fake_namespaces() {
