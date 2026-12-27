@@ -707,3 +707,20 @@ fn a_release_that_comes_to_nothing_and_a_lost_focus_leave_no_key_down() {
     assert_eq!(login.sent(), [key(SECRET, false)]);
     assert!(login.access.is_on());
 }
+
+/// As an application that closes on Escape: its key is still down then.
+#[test]
+fn a_window_that_closes_with_a_key_down_does_not_hold_the_next_press_back() {
+    let (mut login, _kept) = login("closes", LONG);
+    let (mut agent, _) = login.holding();
+    let target = login.desktop.target;
+    login.windows = NativeWindows::default();
+    assert!(login.windows(&mut agent).is_empty());
+    let (windows, _again) = opened(&[("demo", target.application, target.surface)]);
+    login.windows = windows;
+    let window = login.windows(&mut agent).remove(0);
+    let file = login.input_of(&mut agent, &window).unwrap();
+    login.write(&mut agent, file, SECRET, true);
+    assert_eq!(login.result(&mut agent, file), 0);
+    assert_eq!(login.sent(), [key(SECRET, true)]);
+}

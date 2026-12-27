@@ -162,8 +162,8 @@ struct On {
     /// How much of the service's journal is in the log.
     logged: u64,
     paced: Option<Instant>,
-    /// An agent has something down in a window.
-    holding: bool,
+    /// The window in which the agent has something down.
+    holding: Option<SurfaceId>,
     /// The window with the focus, as of the last turn that knew it.
     focused: Option<SurfaceId>,
     /// When the last agent left.
@@ -311,7 +311,7 @@ impl AgentAccess {
             windows: BTreeMap::new(),
             logged: 0,
             paced: None,
-            holding: false,
+            holding: None,
             focused: None,
             left: None,
         });
@@ -504,6 +504,7 @@ impl AgentAccess {
             let same = open.get(surface).is_some_and(|(now, _)| now == target);
             if !same {
                 on.service.retire(shared.window);
+                on.holding.take_if(|held| held == surface);
                 lines.push(format!(
                     "closed window={} app={}",
                     shared.window.name(),
@@ -705,7 +706,7 @@ impl Shared {
 
 impl On {
     fn dismiss(&mut self) {
-        self.holding = false;
+        self.holding = None;
         if let Some(agent) = &self.agent {
             let _ = self.service.close_grant(agent.grant);
         }
@@ -725,13 +726,13 @@ impl On {
             && let Some((_, old)) = before.and_then(|old| self.windows.get(&old))
         {
             self.service.focus_lost(old.window);
-            self.holding = false;
+            self.holding = None;
         }
     }
 
     /// What the agent holds in any window, and what it still waits to do.
     fn let_go(&mut self) {
-        self.holding = false;
+        self.holding = None;
         for (_, shared) in self.windows.values() {
             self.service.focus_lost(shared.window);
         }
@@ -800,7 +801,7 @@ impl On {
         };
         // Even a motion would end a drag of the person's in another window. While
         // the agent holds something they do not, since their input ends that.
-        let accepts = self.holding || input.accepts(target.surface);
+        let accepts = self.holding.is_some() || input.accepts(target.surface);
         let mut held = self.holding;
         let decided = self.service.commit_native(&scene, window, target, |event| {
             let button_or_key = match event.kind {
@@ -809,11 +810,13 @@ impl On {
                 _ => None,
             };
             // A second press waits as well. A release never does.
-            let second = held && button_or_key == Some(true);
+            let second = held.is_some() && button_or_key == Some(true);
             if button_or_key != Some(false) && (!accepts || second) {
                 return Err(std::io::ErrorKind::WouldBlock.into());
             }
-            held = button_or_key.unwrap_or(held);
+            if let Some(pressed) = button_or_key {
+                held = pressed.then_some(target.surface);
+            }
             Self::send(seat, target, started, input, event);
             Ok(())
         });

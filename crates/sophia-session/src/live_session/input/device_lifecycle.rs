@@ -245,7 +245,7 @@ pub(super) fn announce_device_lifecycle(
             arrival.keyboard,
             arrival.pointer,
             arrival.touch,
-            arrival.origin == sophia_protocol::DeviceOrigin::Virtual,
+            arrival.origin != sophia_protocol::DeviceOrigin::Hardware,
         );
     }
     for removal in &report.devices_removed {
