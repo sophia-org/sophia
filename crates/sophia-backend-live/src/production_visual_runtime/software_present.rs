@@ -94,7 +94,10 @@ impl LiveProductionVisualRuntime {
         // submission can be in flight while a CPU frame queues; it has no
         // native handle here, so only the *displayed* direct frames resolve.
         // The in-flight one keeps its prior behaviour on this path.
-        let source_set = self.retained_composition_source_set(scene, None)?;
+        let source_set = self.software_present_sources(
+            scene,
+            submissions.iter().map(|submission| submission.surface),
+        )?;
         self.software_present_frames_waiting
             .push_back(LiveProductionSoftwarePresentFrame {
                 source_set,

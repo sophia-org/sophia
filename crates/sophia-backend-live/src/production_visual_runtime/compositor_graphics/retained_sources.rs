@@ -8,7 +8,36 @@ impl LiveProductionVisualRuntime {
         scene: &LiveProductionCpuScene,
         direct: Option<Option<TransactionId>>,
     ) -> Result<LiveProductionRetainedCompositionSourceSet, Box<dyn std::error::Error>> {
-        Ok(self.retained_sources_and_lists(scene, direct, None)?.0)
+        let committed = self.displayed_surface_view().to_vec();
+        Ok(self
+            .retained_sources_and_lists(scene, direct, None, committed)?
+            .0)
+    }
+
+    /// The sources of a software Present's frame. It is shown after a GPU
+    /// Present in flight, whose candidate is older than what `surfaces` have
+    /// committed since.
+    pub(in crate::production_visual_runtime) fn software_present_sources(
+        &self,
+        scene: &LiveProductionCpuScene,
+        surfaces: impl Iterator<Item = SurfaceId>,
+    ) -> Result<LiveProductionRetainedCompositionSourceSet, Box<dyn std::error::Error>> {
+        let mut view = self.displayed_surface_view().to_vec();
+        let in_flight = self.present_scheduler.in_flight_surface();
+        for surface in surfaces.filter(|surface| Some(*surface) != in_flight) {
+            let committed = self.production.committed_surfaces().iter();
+            if let Some(state) = committed.clone().find(|state| state.surface == surface) {
+                match view.iter_mut().find(|state| state.surface == surface) {
+                    Some(older) => *older = state.clone(),
+                    None => view.push(state.clone()),
+                }
+            }
+        }
+        let mut set = self
+            .retained_sources_and_lists(scene, Some(None), None, view)?
+            .0;
+        set._image_reads = self.image_reads_for_sources(&set.sources);
+        Ok(set)
     }
 
     fn retained_sources_and_lists(
@@ -16,6 +45,7 @@ impl LiveProductionVisualRuntime {
         scene: &LiveProductionCpuScene,
         direct: Option<Option<TransactionId>>,
         only: Option<OutputId>,
+        committed: Vec<CommittedSurfaceState>,
     ) -> Result<
         (
             LiveProductionRetainedCompositionSourceSet,
@@ -23,7 +53,6 @@ impl LiveProductionVisualRuntime {
         ),
         Box<dyn std::error::Error>,
     > {
-        let committed = self.displayed_surface_view().to_vec();
         let retained_order =
             live_production_retained_surface_order(&self.presentation_order, &committed);
         let display_lists = self
@@ -106,6 +135,7 @@ impl LiveProductionVisualRuntime {
             scene,
             Some(self.in_flight_direct(native)),
             Some(output),
+            self.displayed_surface_view().to_vec(),
         )?;
         sources._image_reads = self.image_reads_for_sources(&sources.sources);
         let list = lists
