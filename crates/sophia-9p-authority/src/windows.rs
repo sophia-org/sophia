@@ -35,6 +35,8 @@ use crate::ApplicationExport;
 
 #[cfg(unix)]
 mod connection;
+#[cfg(unix)]
+mod inputs;
 mod login;
 #[cfg(unix)]
 mod port;
@@ -42,6 +44,8 @@ mod queue;
 mod seat;
 #[cfg(unix)]
 pub use connection::WindowConnection;
+#[cfg(unix)]
+pub use inputs::{ApplicationId, WindowInputs};
 #[cfg(unix)]
 pub use port::{LinkEnded, WindowLink, WindowNotice};
 use queue::EventQueue;
