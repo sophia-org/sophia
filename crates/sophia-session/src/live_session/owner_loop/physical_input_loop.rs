@@ -729,6 +729,9 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             Instant::now(),
         )?;
         *failure_phase = crate::diagnostics::SessionFailurePhase::Authority;
+        if session_quiescence.is_some() {
+            application_launches.close_windows();
+        }
         // After every phase that decides about windows or ends a frame, and
         // before the wait, which this may give work.
         application_launches.service_windows(

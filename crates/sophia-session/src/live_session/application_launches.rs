@@ -167,6 +167,11 @@ impl LiveApplicationLaunches {
         });
     }
 
+    /// Session is ending, and so are the connections of the native applications.
+    pub(super) fn close_windows(&mut self) {
+        self.windows.windows.close();
+    }
+
     /// One turn of the native applications: new connections, what their
     /// windows did, what the layout asks of them, and their images.
     /// `preferred` is where a new window asks to be.

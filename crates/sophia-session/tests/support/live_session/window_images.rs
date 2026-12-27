@@ -624,3 +624,29 @@ impl FileAuthentication for NoLogin {
         Duration::from_secs(1)
     }
 }
+
+#[test]
+fn a_closing_session_waits_for_no_native_window_to_take_a_new_size() {
+    let mut desk = Desk::shown();
+    // The window beside it has gone. Nobody hears of a new size any more.
+    desk.place(SMALLER);
+    desk.run();
+    assert!(
+        desk.layout.pending.is_some(),
+        "the layout waits for a frame"
+    );
+    desk.native.close();
+    desk.turn();
+    assert!(desk.run().is_empty());
+    assert!(desk.layout.pending.is_none());
+    assert!(!desk.layout.layers.contains_key(&WINDOW));
+    assert!(!desk.flow.has_windows());
+    // The application has lost its connection, as an X client has.
+    assert!(
+        desk.events
+            .send((admission(), ImageEvent::Closed(desk.name, WINDOW)))
+            .is_err()
+    );
+    desk.turn();
+    assert!(desk.batches.is_empty(), "it is removed once");
+}

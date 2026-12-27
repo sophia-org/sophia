@@ -69,6 +69,7 @@ pub struct NativeWindows {
     pub inputs: Rc<RefCell<WindowInputs>>,
     connected: u64,
     transactions: u64,
+    closed: bool,
 }
 
 impl NativeWindows {
@@ -79,7 +80,17 @@ impl NativeWindows {
         client.raw() >= FIRST_CLIENT
     }
 
+    /// Session is ending. As the X frontend does with its clients, the next turn
+    /// disconnects every application and removes its windows, so that the layout
+    /// waits for none of them. None connects again.
+    pub fn close(&mut self) {
+        self.closed = true;
+    }
+
     pub fn connect(&mut self, link: ApplicationLink) {
+        if self.closed {
+            return;
+        }
         let input = self.inputs.borrow_mut().connect(link.input);
         // Without images it can open no window.
         let Some(images) = link.images else {
@@ -103,6 +114,10 @@ impl NativeWindows {
         let _ = self.inputs.borrow_mut().poll();
         let mut ended = Vec::new();
         for (&id, client) in &mut self.clients {
+            if self.closed {
+                ended.push(id);
+                continue;
+            }
             loop {
                 match client.images.events.try_recv() {
                     Ok((admission, ImageEvent::Opened(name, surface))) => {
