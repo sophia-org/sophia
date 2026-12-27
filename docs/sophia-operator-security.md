@@ -1997,8 +1997,9 @@ The driver writes the approved records itself, one at a time. Deliver a record
 only if it is the next one, the window has the focus and its approved size, and
 the click is clear of the notice. A press waits while a key, a button or a
 modifier other than Caps Lock and Num Lock is down. Anything else ends the grant,
-as do physical input and a lock. What the driver holds then comes up in the same
-turn, before that input is routed.
+as do physical input and a lock. The grant also ends one second after the last
+step, which leaves the driver time to read its result. What the driver holds then
+comes up in the same turn, before that input is routed.
 
 #### Clipboard approval
 

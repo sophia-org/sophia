@@ -213,7 +213,6 @@ fn the_window_hears_the_approved_steps_once_and_nothing_after_them() {
     };
     let heard = run.window.take();
     assert!(heard.ends_with(&[(WINDOW, click(true)), (WINDOW, click(false))]));
-    assert!(run.turn(), "it may still read its last result");
     let first = run.steps.records()[0];
     run.write(first);
     run.ends();
@@ -309,4 +308,20 @@ fn a_click_under_the_notice_or_against_a_grab_is_refused() {
         run.ends();
         assert_eq!(run.heard(), []);
     }
+}
+
+#[test]
+fn the_grant_ends_one_second_after_the_last_step() {
+    let mut run = Run::after(5);
+    let lease = run.demo.deadline(&run.service).unwrap();
+    run.write(run.steps.records()[5]);
+    let before = Instant::now();
+    assert!(run.turn());
+    let ends = run.demo.deadline(&run.service).unwrap();
+    let second = Duration::from_secs(1);
+    assert!(ends < lease && ends >= before + second && ends <= Instant::now() + second);
+    assert_eq!(run.result(), [1, 0], "the last result can be read");
+    assert!(run.turn());
+    std::thread::sleep(ends.saturating_duration_since(Instant::now()));
+    run.ends();
 }

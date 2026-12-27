@@ -7,6 +7,8 @@ use sophia_9p_authority::driver::{
 use sophia_protocol::{ClientAdmissionId, InputEventKind, Point, Rect, RoutedInputRequest, SeatId};
 
 pub const MAX_DEMO_LEASE: Duration = Duration::from_secs(60);
+/// For the driver to read the result of its last step.
+const LAST_RESULT: Duration = Duration::from_secs(1);
 
 /// What the owner approves besides the window itself.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,6 +61,7 @@ pub struct DemoInput {
     seat: SeatId,
     steps: DemoSteps,
     next: usize,
+    ends: Option<Instant>,
 }
 
 impl DemoInput {
@@ -76,7 +79,13 @@ impl DemoInput {
             seat,
             steps,
             next: 0,
+            ends: None,
         }
+    }
+
+    /// When the owner has to turn this again, even if nothing happens.
+    pub fn deadline(&self, service: &DriverService) -> Option<Instant> {
+        self.ends.into_iter().chain(service.deadline()).min()
     }
 
     /// At most one step. False is final, and whatever the driver still held was
@@ -114,6 +123,7 @@ impl DemoInput {
         // The turn also ends a grant whose time, lease or driver has gone.
         if service.turn().is_err()
             || service.deadline().is_none()
+            || self.ends.is_some_and(|ends| Instant::now() >= ends)
             || view.keyboard(self.seat) != Some(self.target)
         {
             return false;
@@ -138,7 +148,10 @@ impl DemoInput {
             send(event);
             Ok(())
         });
-        self.next += usize::from(outcome == Some(Outcome::Applied));
+        if outcome == Some(Outcome::Applied) {
+            self.next += 1;
+            self.ends = (self.next == records.len()).then(|| Instant::now() + LAST_RESULT);
+        }
         matches!(outcome, None | Some(Outcome::Applied))
     }
 }
