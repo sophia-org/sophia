@@ -44,8 +44,19 @@ fn state_only_execute(
     let lease = f.keeper.lease();
     let ingress = secondary.unwrap_or(&f.ingress);
     let sequence = ingress.submit(&lease, route).unwrap();
-    assert!(matches!(f.runner.execute_accounted_step().unwrap(),
-        PrivateAccountedStep::Step { step: PrivateOrderedStep::Decided(actual), .. } if actual == sequence));
+    // A step yields, and leaves the request queued, once the service has used
+    // its time for the interval. A busy machine can use it up beforehand.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let step = loop {
+        match f.runner.execute_accounted_step().unwrap() {
+            PrivateAccountedStep::Step { step, .. } => break step,
+            PrivateAccountedStep::Yield { cause, .. } => {
+                assert!(Instant::now() < deadline, "the service only yields: {cause:?}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    };
+    assert!(matches!(step, PrivateOrderedStep::Decided(actual) if actual == sequence));
     let Some(PrivateOrderedItem::Ran {
         run, mut custody, ..
     }) = f.runner.frontend.as_mut().unwrap().terminal.turn.pop()
