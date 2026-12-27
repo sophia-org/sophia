@@ -54,6 +54,8 @@ struct App {
     name: WindowName,
     ring: RingRef,
     configure: u64,
+    /// Added to the fids of its files, for a second window.
+    shift: u32,
 }
 
 impl App {
@@ -79,6 +81,7 @@ impl App {
                 generation: 1,
             },
             configure: 0,
+            shift: 0,
         };
         app.configure(SIZE);
         app
@@ -86,10 +89,10 @@ impl App {
 
     fn configure(&mut self, size: (u32, u32)) {
         assert!(self.export.configure(ID, self.name, size, 120));
-        let event = self.peer.event(&mut self.export, EVENTS_FID);
+        let event = self.peer.event(&mut self.export, self.shift + EVENTS_FID);
         self.configure = width(event).0;
         self.peer
-            .ack(&mut self.export, EVENTS_FID, self.configure)
+            .ack(&mut self.export, self.shift + EVENTS_FID, self.configure)
             .unwrap();
     }
 
@@ -139,11 +142,15 @@ impl App {
     }
 
     fn control(&mut self, data: Vec<u8>) -> Result<(), u32> {
-        self.peer.write(&mut self.export, RING_FID, &data)
+        self.peer
+            .write(&mut self.export, self.shift + RING_FID, &data)
     }
 
     fn ring_event(&mut self) -> Record {
-        let data = self.peer.read(&mut self.export, RING_FID).unwrap();
+        let data = self
+            .peer
+            .read(&mut self.export, self.shift + RING_FID)
+            .unwrap();
         Record::decode(Role::Application, Family::Event, &data).unwrap()
     }
 
@@ -176,11 +183,14 @@ impl App {
 
     fn offer(&mut self, offer: FrameOffer) -> Result<(), u32> {
         self.peer
-            .write(&mut self.export, FRAMES_FID, &bytes!(offer))
+            .write(&mut self.export, self.shift + FRAMES_FID, &bytes!(offer))
     }
 
     fn told(&mut self) -> Record {
-        let data = self.peer.read(&mut self.export, FRAMES_FID).unwrap();
+        let data = self
+            .peer
+            .read(&mut self.export, self.shift + FRAMES_FID)
+            .unwrap();
         Record::decode(Role::Application, Family::Frames, &data).unwrap()
     }
 
@@ -199,7 +209,7 @@ impl App {
     }
 
     fn copy(&mut self) -> Option<FrameCopy> {
-        self.export.next_copy(ID, self.name)
+        self.export.next_copy(ID, self.name, |_| true)
     }
 
     fn copied(&mut self, frame: u64, result: Result<(), OutcomeCause>) -> bool {
@@ -428,7 +438,6 @@ fn a_ring_that_does_not_become_ready_in_time_is_refused_and_its_source_dropped()
     app.export.expire();
     assert_eq!(app.export.pixel_work(ID), Some(PixelWork::End(first)));
     assert!(!app.export.ring_created(ID, &first, Ok(())), "too late");
-    assert_eq!(app.control(app.request(2)), Err(EAGAIN), "read it first");
     assert_eq!(app.refused(), RingRefusedReason::Deadline);
 
     // Late work counts as late also where nobody looked at the time between.
@@ -451,6 +460,7 @@ fn a_refusal_of_the_host_or_the_client_ends_the_request() {
     let work = app.create();
     let limit = Err(RingRefusedReason::LimitReached);
     assert!(!app.export.ring_created(ID, &work, limit));
+    assert_eq!(app.export.pixel_work(ID), Some(PixelWork::End(work)));
     assert_eq!(app.refused(), RingRefusedReason::LimitReached);
 
     app.control(app.request(2)).unwrap();
@@ -765,3 +775,6 @@ fn version_two_tells_exactly_what_the_host_has_proved() {
         ));
     }
 }
+
+#[path = "window_rings.rs"]
+mod rings;

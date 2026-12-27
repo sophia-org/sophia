@@ -2,12 +2,12 @@
 use sophia_9p::{ConnectionId, Errno};
 use sophia_protocol::application_files::WindowName;
 use sophia_protocol::pixel_ring::{
-    ChannelClosedReason, OutcomeCause, PresentedResult, RingRefusedReason,
+    ChannelClosedReason, OutcomeCause, PresentedResult, RingRef, RingRefusedReason,
 };
 
 use super::pixel_channel::ChannelState;
-use super::pixels::{FrameCopy, PixelWork, RingWork, WindowPixels};
-use super::{Node, PixelGrant, Window, WindowExport};
+use super::pixels::{FrameCopy, PixelWork, RingWork, Shared, WindowPixels};
+use super::{Client, Node, Window, WindowExport};
 
 impl WindowExport {
     /// The next thing to do for this connection. Take all of it in each turn.
@@ -29,7 +29,7 @@ impl WindowExport {
     }
 
     /// The image channel or the grant has ended, for as long as the connection
-    /// lives. Every ring ends. Accepted frames stay.
+    /// lives. Every ring and all returned memory end. Accepted frames stay.
     pub fn end_images(&mut self, connection: ConnectionId, reason: ChannelClosedReason) {
         let Some(client) = self.clients.get_mut(&connection) else {
             return;
@@ -41,11 +41,9 @@ impl WindowExport {
             return;
         }
         channel.state = ChannelState::Closed(reason);
-        for window in client.windows.values_mut() {
-            let pixels = window.pixels.as_mut();
-            let ended = pixels.and_then(|pixels| pixels.end_grant(&channel.grant));
-            client.work.extend(ended);
-        }
+        client.for_pixels(self.now, |shared, pixels| pixels.end_grant(shared));
+        let revoked = client.rings.revoke();
+        client.work.extend(revoked.map(PixelWork::End));
     }
 
     /// Session created the source and sent it, or refuses the request. False if
@@ -56,9 +54,11 @@ impl WindowExport {
         work: &RingWork,
         created: Result<(), RingRefusedReason>,
     ) -> bool {
-        let now = self.now;
         self.pixels(connection, work.window)
-            .is_some_and(|(grant, pixels)| pixels.created(&grant, work.ring, now, created))
+            .is_some_and(|(mut shared, window)| {
+                let pixels = window.pixels.as_mut();
+                pixels.is_some_and(|pixels| pixels.created(&mut shared, work.ring, created))
+            })
     }
 
     /// Session protected the source and mapped it, or refuses the ring. False
@@ -69,16 +69,33 @@ impl WindowExport {
         work: &RingWork,
         secured: Result<(), RingRefusedReason>,
     ) -> bool {
-        let now = self.now;
         self.pixels(connection, work.window)
-            .is_some_and(|(grant, pixels)| pixels.secured(&grant, work.ring, now, secured))
+            .is_some_and(|(mut shared, window)| {
+                let pixels = window.pixels.as_mut();
+                pixels.is_some_and(|pixels| pixels.secured(&mut shared, work.ring, secured))
+            })
     }
 
-    /// The window's next frame to copy. Ask with a private image at hand, and
-    /// answer each with `frame_copied`.
-    pub fn next_copy(&mut self, connection: ConnectionId, name: WindowName) -> Option<FrameCopy> {
-        let window = self.window(connection, name)?;
-        window.pixels.as_mut()?.take_copy(&window.queue.configures)
+    /// The window's next frame to copy. `has_image` says whether a private image
+    /// of a ring is at hand. Answer each frame with `frame_copied`.
+    pub fn next_copy(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+        has_image: impl Fn(RingRef) -> bool,
+    ) -> Option<FrameCopy> {
+        let (mut shared, window) = self.pixels(connection, name)?;
+        let pixels = window.pixels.as_mut()?;
+        pixels.take_copy(&mut shared, &window.queue.configures, has_image)
+    }
+
+    /// Whether a free private image of this ring may still be needed. If not,
+    /// credit it.
+    pub fn ring_draws(&self, connection: ConnectionId, name: WindowName, ring: RingRef) -> bool {
+        let client = self.clients.get(&connection);
+        client
+            .and_then(|client| client.windows.get(&name)?.pixels.as_ref())
+            .is_some_and(|pixels| pixels.draws(ring))
     }
 
     /// True: the frame is accepted, so hand its image to Engine. False: drop it.
@@ -89,12 +106,12 @@ impl WindowExport {
         frame: u64,
         result: Result<(), OutcomeCause>,
     ) -> bool {
-        let Some(Window { pixels, queue, .. }) = self.window(connection, name) else {
+        let Some((mut shared, Window { pixels, queue, .. })) = self.pixels(connection, name) else {
             return false;
         };
         pixels
             .as_mut()
-            .is_some_and(|pixels| pixels.copied(&mut queue.configures, frame, result))
+            .is_some_and(|pixels| pixels.copied(&mut shared, &mut queue.configures, frame, result))
     }
 
     /// Whether Engine showed an accepted frame. False if that was told before.
@@ -105,18 +122,19 @@ impl WindowExport {
         frame: u64,
         result: PresentedResult,
     ) -> bool {
-        self.pixels(connection, name)
-            .is_some_and(|(_, pixels)| pixels.presented(frame, result))
+        let window = self.window(connection, name);
+        window
+            .and_then(|window| window.pixels.as_mut())
+            .is_some_and(|pixels| pixels.presented(frame, result))
     }
 
     fn pixels(
         &mut self,
         connection: ConnectionId,
         name: WindowName,
-    ) -> Option<(PixelGrant, &mut WindowPixels)> {
-        let client = self.clients.get_mut(&connection)?;
-        let grant = client.channel.as_ref()?.grant;
-        Some((grant, client.windows.get_mut(&name)?.pixels.as_mut()?))
+    ) -> Option<(Shared<'_>, &mut Window)> {
+        let now = self.now;
+        self.clients.get_mut(&connection)?.pixels(now, name)
     }
 
     pub(super) fn write_ring(
@@ -127,14 +145,14 @@ impl WindowExport {
     ) -> Result<(), Errno> {
         let now = self.now;
         let client = self.client(node)?;
-        let window = client.windows.get_mut(&name).ok_or(Errno::ESTALE)?;
-        let (Some(channel), Some(pixels)) = (&client.channel, &mut window.pixels) else {
-            return Err(Errno::ESTALE);
-        };
-        let granted = (&channel.grant, channel.state);
-        let work = pixels.control(granted, name, &mut client.next_ring, now, data)?;
-        client.work.extend(work);
-        Ok(())
+        let windows = client.windows.values();
+        let live: Vec<_> = windows
+            .filter_map(|window| window.pixels.as_ref())
+            .flat_map(WindowPixels::named)
+            .collect();
+        let (mut shared, window) = client.pixels(now, name).ok_or(Errno::ESTALE)?;
+        let pixels = window.pixels.as_mut().ok_or(Errno::ESTALE)?;
+        pixels.control(&mut shared, &live, name, data)
     }
 
     pub(super) fn write_frames(
@@ -150,5 +168,35 @@ impl WindowExport {
         };
         let sent = window.queue.last_serial();
         pixels.offer(&channel.grant, &window.queue.configures, sent, data)
+    }
+}
+
+impl Client {
+    /// None without an image grant or without the window.
+    fn pixels(&mut self, now: u64, name: WindowName) -> Option<(Shared<'_>, &mut Window)> {
+        let channel = self.channel.as_ref()?;
+        let shared = Shared {
+            grant: &channel.grant,
+            channel: channel.state,
+            rings: &mut self.rings,
+            work: &mut self.work,
+            now,
+        };
+        Some((shared, self.windows.get_mut(&name)?))
+    }
+
+    pub(super) fn for_pixels(
+        &mut self,
+        now: u64,
+        mut each: impl FnMut(&mut Shared<'_>, &mut WindowPixels),
+    ) {
+        let names: Vec<_> = self.windows.keys().copied().collect();
+        for name in names {
+            if let Some((mut shared, window)) = self.pixels(now, name)
+                && let Some(pixels) = &mut window.pixels
+            {
+                each(&mut shared, pixels);
+            }
+        }
     }
 }

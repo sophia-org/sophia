@@ -20,15 +20,20 @@ pub struct PixelSource {
 
 /// Secured. The mapping is read-only, and another process writes behind it.
 pub struct PixelView {
+    mapping: Mapping,
+    source: PixelSource,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+struct Mapping {
     address: NonNull<libc::c_void>,
     length: usize,
-    _file: OwnedFd,
 }
 
 // SAFETY: the mapping lives as long as the value and has a fixed size. It is
 // only ever read, and only with atomic loads.
-unsafe impl Send for PixelView {}
-unsafe impl Sync for PixelView {}
+unsafe impl Send for Mapping {}
+unsafe impl Sync for Mapping {}
 
 impl PixelSource {
     /// No other host has a source for this yet.
@@ -72,20 +77,18 @@ impl PixelSource {
     }
 
     /// Call it once the client has made its mapping: no handle gives a writable
-    /// one afterwards. The time it takes grows with the length. On an error the
+    /// one afterwards. A source that came from a view is protected already. The time it takes grows with the length. On an error the
     /// memory was not mapped here and must not be used.
     #[cfg(target_os = "linux")]
     pub fn secure(self) -> io::Result<PixelView> {
-        self.seal(libc::F_SEAL_FUTURE_WRITE | libc::F_SEAL_SEAL)?;
         let all =
             libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_FUTURE_WRITE | libc::F_SEAL_SEAL;
-        // SAFETY: this only inspects a live descriptor.
-        let seals = unsafe { libc::fcntl(self.file.as_raw_fd(), libc::F_GET_SEALS) };
-        if seals < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if seals & all != all {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        // F_SEAL_SEAL refuses every later seal, also one that is there.
+        if self.seals()? & all != all {
+            self.seal(libc::F_SEAL_FUTURE_WRITE | libc::F_SEAL_SEAL)?;
+            if self.seals()? & all != all {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
         }
         self.allocate()?;
         self.require_backing()?;
@@ -105,18 +108,30 @@ impl PixelSource {
             return Err(io::Error::last_os_error());
         }
         let address = NonNull::new(address).ok_or(io::ErrorKind::OutOfMemory)?;
-        let view = PixelView {
+        let mapping = Mapping {
             address,
             length: self.length,
-            _file: self.file,
         };
         for advice in [libc::MADV_DONTFORK, libc::MADV_POPULATE_READ] {
-            // SAFETY: the range is exactly the mapping that `view` owns.
-            if unsafe { libc::madvise(view.address.as_ptr(), view.length, advice) } != 0 {
+            // SAFETY: the range is exactly the mapping that `mapping` owns.
+            if unsafe { libc::madvise(address.as_ptr(), self.length, advice) } != 0 {
                 return Err(io::Error::last_os_error());
             }
         }
-        Ok(view)
+        Ok(PixelView {
+            mapping,
+            source: self,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn seals(&self) -> io::Result<libc::c_int> {
+        // SAFETY: this only inspects a live descriptor.
+        let seals = unsafe { libc::fcntl(self.file.as_raw_fd(), libc::F_GET_SEALS) };
+        if seals < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(seals)
     }
 
     #[cfg(target_os = "linux")]
@@ -157,7 +172,13 @@ impl PixelSource {
 
 impl PixelView {
     pub fn length(&self) -> usize {
-        self.length
+        self.mapping.length
+    }
+
+    /// Ends this mapping. The client keeps its own, and `secure` maps the same
+    /// memory here again.
+    pub fn into_source(self) -> PixelSource {
+        self.source
     }
 
     /// The word at a slot's start, stored little-endian. Pixels that are read
@@ -198,13 +219,20 @@ impl PixelView {
         let inside = offset.is_multiple_of(8)
             && offset
                 .checked_add(length)
-                .is_some_and(|end| end <= self.length);
+                .is_some_and(|end| end <= self.mapping.length);
         // SAFETY: the offset lies inside the mapping or at its end.
-        inside.then(|| unsafe { self.address.as_ptr().cast::<u8>().add(offset).cast_const() })
+        inside.then(|| unsafe {
+            self.mapping
+                .address
+                .as_ptr()
+                .cast::<u8>()
+                .add(offset)
+                .cast_const()
+        })
     }
 }
 
-impl Drop for PixelView {
+impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: this exact mapping is owned by self and no pointer leaves it.
         unsafe {

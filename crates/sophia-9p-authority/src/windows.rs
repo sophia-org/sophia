@@ -46,6 +46,7 @@ mod pixels;
 #[cfg(unix)]
 mod port;
 mod queue;
+mod returned;
 mod seat;
 #[cfg(unix)]
 pub use connection::WindowConnection;
@@ -186,7 +187,7 @@ struct Client {
     /// still unread. An entry lives as long as that open file.
     ended: BTreeMap<WindowName, Option<ApplicationRecordBytes>>,
     channel: Option<ChannelFile>,
-    next_ring: u32,
+    rings: returned::Rings,
     work: VecDeque<PixelWork>,
 }
 
@@ -209,7 +210,7 @@ impl Client {
                 ImagePath::Granted(grant) => Some(ChannelFile::new(grant)),
                 _ => None,
             },
-            next_ring: 1,
+            rings: returned::Rings::default(),
             work: VecDeque::new(),
         }
     }
@@ -237,7 +238,8 @@ impl Client {
             };
             self.ended.insert(name, end.encode().ok());
         }
-        if window.pixels.is_some() {
+        if let Some(pixels) = window.pixels {
+            pixels.close(&mut self.rings, &mut self.work);
             self.work.push_back(PixelWork::Closed(name));
         }
         let serial = self.next_serial();
@@ -477,14 +479,7 @@ impl WindowExport {
             window.queue.expire(self.now);
         }
         for client in self.clients.values_mut() {
-            let Some(channel) = &client.channel else {
-                continue;
-            };
-            for window in client.windows.values_mut() {
-                let pixels = window.pixels.as_mut();
-                let ended = pixels.and_then(|pixels| pixels.expire(&channel.grant, self.now));
-                client.work.extend(ended);
-            }
+            client.for_pixels(self.now, |shared, pixels| pixels.expire(shared));
         }
     }
 

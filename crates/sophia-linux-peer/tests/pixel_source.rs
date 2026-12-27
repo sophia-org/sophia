@@ -123,6 +123,20 @@ mod linux {
     }
 
     #[test]
+    fn a_view_gives_its_source_back_to_be_secured_again() {
+        let source = PixelSource::create(LENGTH).unwrap();
+        let kept = source.handle().try_clone_to_owned().unwrap();
+        let writer = client(&source);
+        let source = source.secure().unwrap().into_source();
+        writer.write(8192, &7_u64.to_le_bytes());
+        let view = source.secure().unwrap();
+        assert_eq!(view.generation(8192), Some(7), "the client's old mapping");
+        writer.write(8192, &8_u64.to_le_bytes());
+        assert_eq!(view.generation(8192), Some(8));
+        assert!(Writer::map(kept).is_err());
+    }
+
+    #[test]
     fn a_source_that_cannot_be_protected_is_not_mapped() {
         let source = PixelSource::create(LENGTH).unwrap();
         // SAFETY: a live descriptor and a valid seal bit.

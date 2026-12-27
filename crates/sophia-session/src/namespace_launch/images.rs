@@ -10,7 +10,7 @@ use sophia_9p::ConnectionId;
 use sophia_9p_authority::windows::{FrameCopy, PixelGrant, PixelWork, RingWork, WindowExport};
 use sophia_linux_peer::{PixelSource, PixelView};
 use sophia_protocol::application_files::WindowName;
-use sophia_protocol::pixel_ring::{ChannelClosedReason, OutcomeCause, RingRefusedReason};
+use sophia_protocol::pixel_ring::{ChannelClosedReason, OutcomeCause, RingRef, RingRefusedReason};
 use sophia_protocol::{Rect, Size, SurfaceId};
 use sophia_runtime::image_channel::receive_image_datagram;
 use sophia_runtime::{
@@ -45,14 +45,21 @@ enum Source {
     Ready(Arc<PixelView>),
 }
 
+struct Ring {
+    work: RingWork,
+    source: Source,
+    /// Its private images that nobody holds.
+    free: Vec<WindowImageStorage>,
+}
+
 struct Window {
     surface: SurfaceId,
     images: WindowImages,
     changes: WindowImageChanges,
-    ring: Option<(RingWork, Source)>,
-    free: Vec<WindowImageStorage>,
-    /// Oldest first. The newest stays here, for the next Engine.
-    accepted: VecDeque<WindowImageCustody>,
+    rings: Vec<Ring>,
+    /// Oldest first, each with its ring. The newest stays here, for the next
+    /// Engine.
+    accepted: VecDeque<(RingRef, WindowImageCustody)>,
 }
 
 pub struct ApplicationImages {
@@ -65,6 +72,8 @@ pub struct ApplicationImages {
     released: Arc<dyn Fn() + Send + Sync>,
     channel: Option<OwnedFd>,
     windows: BTreeMap<WindowName, Window>,
+    /// Memory that the application gave back, by the ring that it was.
+    returned: BTreeMap<u64, PixelSource>,
     worked: bool,
 }
 
@@ -85,6 +94,7 @@ impl ApplicationImages {
             released,
             channel: None,
             windows: BTreeMap::new(),
+            returned: BTreeMap::new(),
             worked: false,
         }
     }
@@ -115,6 +125,18 @@ impl ApplicationImages {
     pub fn turn(&mut self, files: &mut WindowExport, id: ConnectionId) -> Vec<ImageEvent> {
         let mut events = Vec::new();
         self.look_at_channel(files, id);
+        for (&name, window) in &mut self.windows {
+            window.reclaim(files, id, name);
+        }
+        self.work(files, id, &mut events);
+        self.send_sources(files, id);
+        self.copy_frames(files, id, &mut events);
+        // Sending and copying can end a ring.
+        self.work(files, id, &mut events);
+        events
+    }
+
+    fn work(&mut self, files: &mut WindowExport, id: ConnectionId, events: &mut Vec<ImageEvent>) {
         while let Some(work) = files.pixel_work(id) {
             self.worked = true;
             match work {
@@ -125,8 +147,7 @@ impl ApplicationImages {
                         surface,
                         images: WindowImages::new(surface, move || released()),
                         changes: WindowImageChanges::default(),
-                        ring: None,
-                        free: Vec::new(),
+                        rings: Vec::new(),
                         accepted: VecDeque::new(),
                     };
                     self.windows.insert(name, window);
@@ -138,13 +159,19 @@ impl ApplicationImages {
                     }
                 }
                 PixelWork::Create(work) => self.create(files, id, work),
+                PixelWork::Reuse { work, returned } => self.reuse(files, id, work, returned),
                 PixelWork::Secure(work) => self.secure(files, id, work),
-                PixelWork::End(work) => self.end(&work),
+                PixelWork::Keep { work, returned } => {
+                    if let Some(source) = self.take(&work).and_then(Source::kept) {
+                        self.returned.insert(returned.id, source);
+                    }
+                }
+                PixelWork::End(work) => {
+                    self.take(&work);
+                    self.returned.remove(&work.ring.id);
+                }
             }
         }
-        self.send_sources(files, id);
-        self.copy_frames(files, id, &mut events);
-        events
     }
 
     /// The application sends nothing after its Hello.
@@ -183,11 +210,8 @@ impl ApplicationImages {
 
     fn create(&mut self, files: &mut WindowExport, id: ConnectionId, work: RingWork) {
         match self.reserve(&work) {
-            Ok((source, charge, images)) => {
-                if let Some(window) = self.windows.get_mut(&work.window) {
-                    window.free = images;
-                    window.ring = Some((work, Source::Created(source, charge)));
-                }
+            Ok((source, charge, free)) => {
+                self.put(work, Source::Created(source, charge), free);
             }
             Err(reason) => {
                 files.ring_created(id, &work, Err(reason));
@@ -195,32 +219,73 @@ impl ApplicationImages {
         }
     }
 
+    /// The memory is charged already, and the application has it.
+    fn reuse(
+        &mut self,
+        files: &mut WindowExport,
+        id: ConnectionId,
+        work: RingWork,
+        returned: RingRef,
+    ) {
+        let Some(source) = self.returned.remove(&returned.id) else {
+            files.ring_created(id, &work, Err(RingRefusedReason::Storage));
+            return;
+        };
+        let images = self.reserve_images(&work);
+        let (free, created) = match images {
+            Ok(free) => (free, Ok(())),
+            Err(reason) => (Vec::new(), Err(reason)),
+        };
+        // Also if it is refused: the work that follows says what becomes of it.
+        self.put(work, Source::Sent(source), free);
+        files.ring_created(id, &work, created);
+    }
+
+    fn put(&mut self, work: RingWork, source: Source, free: Vec<WindowImageStorage>) {
+        if let Some(window) = self.windows.get_mut(&work.window) {
+            window.rings.push(Ring { work, source, free });
+        }
+    }
+
+    /// The ring and its free images end here.
+    fn take(&mut self, work: &RingWork) -> Option<Source> {
+        let rings = &mut self.windows.get_mut(&work.window)?.rings;
+        let at = rings.iter().position(|ring| ring.work == *work)?;
+        Some(rings.swap_remove(at).source)
+    }
+
     /// Everything that the ring needs, or nothing.
     fn reserve(
         &mut self,
         work: &RingWork,
     ) -> Result<(PixelSource, ImageCharge, Vec<WindowImageStorage>), RingRefusedReason> {
-        let storage = |_| RingRefusedReason::Storage;
+        let source_bytes = work.layout().source_bytes();
+        let charge = self.budget.reserve_source(source_bytes)?;
+        let images = self.reserve_images(work)?;
+        let source_bytes = usize::try_from(source_bytes).map_err(|_| RingRefusedReason::Storage)?;
+        let source = PixelSource::create(source_bytes).map_err(|_| RingRefusedReason::Storage)?;
+        Ok((source, charge, images))
+    }
+
+    fn reserve_images(
+        &mut self,
+        work: &RingWork,
+    ) -> Result<Vec<WindowImageStorage>, RingRefusedReason> {
         let window = self
             .windows
             .get_mut(&work.window)
             .ok_or(RingRefusedReason::Cancelled)?;
-        let source_bytes = work.layout().source_bytes();
-        let charge = self.budget.reserve_source(source_bytes)?;
         let capacity = work.geometry.capacity;
         let image_bytes = capacity.next_multiple_of(IMAGE_PAGE) + IMAGE_PAGE;
         let charges = (0..RING_IMAGES)
             .map(|_| self.budget.reserve(image_bytes))
             .collect::<Result<Vec<_>, _>>()?;
         let capacity = usize::try_from(capacity).map_err(|_| RingRefusedReason::Storage)?;
-        let images = charges
+        charges
             .into_iter()
             .map(|charge| window.images.reserve(capacity, Box::new(charge)))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| RingRefusedReason::LimitReached)?;
-        let source_bytes = usize::try_from(source_bytes).map_err(|_| RingRefusedReason::Storage)?;
-        let source = PixelSource::create(source_bytes).map_err(storage)?;
-        Ok((source, charge, images))
+            .map_err(|_| RingRefusedReason::LimitReached)
     }
 
     /// Sends what is not sent. A full socket is tried again until the ring's
@@ -231,11 +296,13 @@ impl ApplicationImages {
             let Some(channel) = self.channel.as_ref().filter(|_| !broken) else {
                 break;
             };
-            let Some((work, Source::Created(..))) = &window.ring else {
+            // At most one ring of a window is not ready.
+            let created = |ring: &Ring| matches!(ring.source, Source::Created(..));
+            let Some(at) = window.rings.iter().position(created) else {
                 continue;
             };
-            let work = *work;
-            let Some((_, Source::Created(source, charge))) = window.ring.take() else {
+            let Ring { work, source, free } = window.rings.swap_remove(at);
+            let Source::Created(source, charge) = source else {
                 continue;
             };
             let packet = work.source(&self.grant);
@@ -247,7 +314,8 @@ impl ApplicationImages {
             let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
             let sent = sendmsg(channel, &[IoSlice::new(&packet)], &mut control, flags);
             if sent == Err(rustix::io::Errno::AGAIN) {
-                window.ring = Some((work, Source::Created(source, charge)));
+                let source = Source::Created(source, charge);
+                window.rings.push(Ring { work, source, free });
                 continue;
             }
             self.worked = true;
@@ -255,10 +323,10 @@ impl ApplicationImages {
             charge.sent();
             if sent != Ok(packet.len()) {
                 broken = true;
-            } else if files.ring_created(id, &work, Ok(())) {
-                window.ring = Some((work, Source::Sent(source)));
             } else {
-                window.free.clear();
+                let source = Source::Sent(source);
+                window.rings.push(Ring { work, source, free });
+                files.ring_created(id, &work, Ok(()));
             }
         }
         if broken {
@@ -270,36 +338,24 @@ impl ApplicationImages {
         let Some(window) = self.windows.get_mut(&work.window) else {
             return;
         };
-        let source = match window.ring.take() {
-            Some((current, Source::Sent(source))) if current == work => source,
-            other => {
-                window.ring = other;
-                return;
-            }
+        let sent = |ring: &Ring| ring.work == work && matches!(ring.source, Source::Sent(_));
+        let Some(at) = window.rings.iter().position(sent) else {
+            return;
         };
-        let view = source.secure().map_err(|_| RingRefusedReason::Storage);
-        let (view, secured) = match view {
-            Ok(view) => (Some(view), Ok(())),
-            Err(reason) => (None, Err(reason)),
+        let Ring { source, free, .. } = window.rings.swap_remove(at);
+        let Source::Sent(source) = source else {
+            return;
+        };
+        let secured = match source.secure() {
+            Ok(view) => {
+                let source = Source::Ready(Arc::new(view));
+                window.rings.push(Ring { work, source, free });
+                Ok(())
+            }
+            Err(_) => Err(RingRefusedReason::Storage),
         };
         files.set_time(monotonic_usec());
-        match view {
-            Some(view) if files.ring_secured(id, &work, secured) => {
-                window.ring = Some((work, Source::Ready(Arc::new(view))));
-            }
-            _ => {
-                files.ring_secured(id, &work, secured);
-                window.free.clear();
-            }
-        }
-    }
-
-    fn end(&mut self, work: &RingWork) {
-        if let Some(window) = self.windows.get_mut(&work.window)
-            && window.ring.take_if(|(ring, _)| ring == work).is_some()
-        {
-            window.free.clear();
-        }
+        files.ring_secured(id, &work, secured);
     }
 
     fn copy_frames(
@@ -310,17 +366,13 @@ impl ApplicationImages {
     ) {
         let time = Duration::from_millis(self.grant.channel().validation_timeout_ms.into());
         for (&name, window) in &mut self.windows {
-            window.reclaim();
-            let Some((_, Source::Ready(view))) = &window.ring else {
-                continue;
-            };
-            let view = view.clone();
-            while !window.free.is_empty() {
-                let Some(copy) = files.next_copy(id, name) else {
+            loop {
+                let next = files.next_copy(id, name, |ring| window.has_image(ring));
+                let Some(copy) = next else {
                     break;
                 };
                 self.worked = true;
-                let Some(storage) = window.free.pop() else {
+                let Some((view, storage)) = window.take_image(copy.ring) else {
                     break;
                 };
                 let deadline = Instant::now() + time;
@@ -331,7 +383,7 @@ impl ApplicationImages {
                 let (custody, cause) = match run(&view, &copy, layout, changed, storage, deadline) {
                     Ok(custody) => (Some(custody), Ok(())),
                     Err((storage, cause)) => {
-                        window.free.push(storage);
+                        window.give_image(copy.ring, storage);
                         (None, Err(cause))
                     }
                 };
@@ -344,28 +396,64 @@ impl ApplicationImages {
                 let image = custody
                     .reference(self.engine, damage)
                     .expect("nobody else holds a new image");
-                window.accepted.push_back(custody);
+                window.accepted.push_back((copy.ring, custody));
                 events.push(ImageEvent::Accepted(name, image));
             }
+            window.reclaim(files, id, name);
+        }
+    }
+}
+
+impl Source {
+    /// The handle of memory that the application has.
+    fn kept(self) -> Option<PixelSource> {
+        match self {
+            Self::Created(..) => None,
+            Self::Sent(source) => Some(source),
+            // No copy runs outside `copy_frames`, so nobody else has the view.
+            Self::Ready(view) => Arc::into_inner(view).map(PixelView::into_source),
         }
     }
 }
 
 impl Window {
-    /// Takes back the storage that Engine has finished with.
-    fn reclaim(&mut self) {
-        let Some(newest) = self.accepted.pop_back() else {
-            return;
+    fn has_image(&self, ring: RingRef) -> bool {
+        let has = |one: &Ring| one.work.ring == ring && !one.free.is_empty();
+        self.rings.iter().any(has)
+    }
+
+    fn take_image(&mut self, ring: RingRef) -> Option<(Arc<PixelView>, WindowImageStorage)> {
+        let ring = self.rings.iter_mut().find(|one| one.work.ring == ring)?;
+        let Source::Ready(view) = &ring.source else {
+            return None;
         };
-        for custody in std::mem::take(&mut self.accepted) {
-            match custody.reclaim() {
-                // The images of a ring that has ended go with it.
-                Ok(storage) if self.ring.is_some() => self.free.push(storage),
-                Ok(_) => {}
-                Err(custody) => self.accepted.push_back(custody),
+        Some((view.clone(), ring.free.pop()?))
+    }
+
+    /// The images of a ring that has ended go with it.
+    fn give_image(&mut self, ring: RingRef, storage: WindowImageStorage) {
+        if let Some(ring) = self.rings.iter_mut().find(|one| one.work.ring == ring) {
+            ring.free.push(storage);
+        }
+    }
+
+    /// Takes back the storage that Engine has finished with, and credits that of
+    /// a ring which draws no more.
+    fn reclaim(&mut self, files: &WindowExport, id: ConnectionId, name: WindowName) {
+        if let Some(newest) = self.accepted.pop_back() {
+            for (ring, custody) in std::mem::take(&mut self.accepted) {
+                match custody.reclaim() {
+                    Ok(storage) => self.give_image(ring, storage),
+                    Err(custody) => self.accepted.push_back((ring, custody)),
+                }
+            }
+            self.accepted.push_back(newest);
+        }
+        for ring in &mut self.rings {
+            if !files.ring_draws(id, name, ring.work.ring) {
+                ring.free.clear();
             }
         }
-        self.accepted.push_back(newest);
     }
 }
 

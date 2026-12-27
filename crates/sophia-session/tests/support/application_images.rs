@@ -14,7 +14,8 @@ use sophia_protocol::application_files::{
 };
 use sophia_protocol::pixel_ring::{
     Channel, Checked, Damage, Epochs, Family, FrameOffer, OutcomeResult, PixelFormat,
-    PresentedResult, Record, RingGeometry, RingMapped, RingRequest, Role, SlotUse, window_target,
+    PresentedResult, Record, RingClosedReason, RingGeometry, RingGranted, RingLayout, RingMapped,
+    RingRequest, RingReturn, Role, SlotUse, window_target,
 };
 use sophia_protocol::{
     ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
@@ -221,9 +222,32 @@ fn socket() -> OwnedFd {
 struct Application {
     pipe: Pipeline,
     root: Fid,
-    /// `app-v1`, `events`, `pixel-ring-v1` and `frames`.
-    files: Vec<Fid>,
+    requests: Fid,
+    events: Fid,
+    ring: Fid,
+    frames: Fid,
     channel: OwnedFd,
+    epochs: Epochs,
+    window: WindowName,
+    /// The last size it was given, with its serial.
+    configured: (u64, (u32, u32)),
+}
+
+/// A ring that was granted, and its memory if a handle came with it.
+struct Granted {
+    record: RingGranted,
+    layout: RingLayout,
+}
+
+impl Granted {
+    fn fill(&self, memory: &std::fs::File, slot: u32, pixels: &[u8], generation: u64) {
+        let pixel_offset = self.layout.pixel_offset(slot).unwrap();
+        memory.write_all_at(pixels, pixel_offset).unwrap();
+        let slot = self.layout.slot_offset(slot).unwrap();
+        memory
+            .write_all_at(&generation.to_le_bytes(), slot)
+            .unwrap();
+    }
 }
 
 impl Application {
@@ -262,8 +286,8 @@ impl Application {
     }
 
     /// Waits for the next size and takes it.
-    fn configured(&mut self, events: Fid) -> (u64, (u32, u32)) {
-        let event = WindowEvent::decode(&self.read(events, 48)).unwrap();
+    fn configure(&mut self) {
+        let event = WindowEvent::decode(&self.read(self.events, 48)).unwrap();
         let WindowEvent::Configure {
             serial,
             width,
@@ -273,8 +297,147 @@ impl Application {
         else {
             panic!("a size");
         };
-        self.write(events, &WindowAck { serial }.encode().unwrap());
-        (serial, (width, height))
+        self.write(self.events, &WindowAck { serial }.encode().unwrap());
+        self.configured = (serial, (width, height));
+    }
+
+    /// Creates its window and takes its first size.
+    fn new(pipe: Pipeline, root: Fid) -> Self {
+        let mut app = Self {
+            pipe,
+            root,
+            requests: root,
+            events: root,
+            ring: root,
+            frames: root,
+            channel: socket(),
+            epochs: EPOCHS,
+            window: WindowName::from_raw(1).unwrap(),
+            configured: (0, (0, 0)),
+        };
+        app.requests = app.open(&[b"app-v1"], 2);
+        let create = AppRequest::Create {
+            request: 1,
+            width: 0,
+            height: 0,
+        };
+        app.write(app.requests, &create.encode().unwrap());
+        let created = app.read(app.requests, 48);
+        let AppReply::Created { window, .. } = AppReply::decode(&created).unwrap() else {
+            panic!("a window");
+        };
+        app.window = window;
+        app.events = app.open(&[b"windows", window.as_bytes(), b"events"], 2);
+        app.configure();
+        app
+    }
+
+    /// The same, and joins the image channel.
+    fn begin(pipe: Pipeline, root: Fid, directory: &Path) -> Self {
+        let mut app = Self::new(pipe, root);
+        let window = app.window;
+        app.ring = app.open(&[b"windows", window.as_bytes(), b"pixel-ring-v1"], 2);
+        app.frames = app.open(&[b"windows", window.as_bytes(), b"frames"], 2);
+        let settings = app.open(&[b"pixel-channel-v1"], 0);
+        let Record::Channel(channel) = app.record(settings, Family::Channel, 160) else {
+            panic!("Channel comes first");
+        };
+        app.epochs = channel.epochs;
+        let name = &channel.endpoint[..channel.endpoint_length as usize];
+        let path = directory.join(std::str::from_utf8(name).unwrap());
+        let address = rustix::net::SocketAddrUnix::new(path).unwrap();
+        rustix::net::connect(&app.channel, &address).unwrap();
+        let hello = application_hello(1, &channel.epochs);
+        let flags = rustix::net::SendFlags::empty();
+        assert_eq!(rustix::net::send(&app.channel, &hello, flags), Ok(40));
+        let ready = app.record(settings, Family::Channel, 160);
+        assert!(matches!(ready, Record::ChannelReady(_)));
+        app
+    }
+
+    fn request(&mut self, request: u64, capacity: usize, returned: Option<RingRef>) -> Granted {
+        let request = RingRequest {
+            epochs: self.epochs,
+            request,
+            target: window_target(self.window.as_bytes()).unwrap(),
+            geometry: RingGeometry {
+                slots: 3,
+                capacity: capacity as u64,
+            },
+            format: PixelFormat::Bgra,
+            returned,
+        };
+        self.write(self.ring, &bytes!(request));
+        match self.record(self.ring, Family::Event, 120) {
+            Record::RingGranted(record) => Granted {
+                layout: record.geometry.layout(Role::Application).unwrap(),
+                record: *record,
+            },
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The one handle to the memory of a new ring.
+    fn memory(&mut self, granted: &Granted) -> std::fs::File {
+        let mut packet = receive_image_datagram(self.channel.as_fd())
+            .unwrap()
+            .unwrap();
+        let source = Record::decode(Role::Application, Family::Source, packet.bytes()).unwrap();
+        let ring = granted.record.ring;
+        assert!(matches!(source, Record::RingSource(source) if source.ring == ring));
+        assert_eq!(packet.descriptor_count(), 1);
+        let memory = std::fs::File::from(packet.take_descriptor(0).unwrap());
+        let length = memory.metadata().unwrap().len();
+        assert_eq!(length, granted.layout.source_bytes());
+        memory
+    }
+
+    fn mapped(&mut self, ring: RingRef) {
+        let epochs = self.epochs;
+        self.write(self.ring, &bytes!(RingMapped { epochs, ring }));
+        self.ready();
+    }
+
+    fn ready(&mut self) {
+        let ready = self.record(self.ring, Family::Event, 120);
+        assert!(matches!(ready, Record::RingReady(_)), "{ready:?}");
+    }
+
+    /// Offers one image, and reads all that is told about it.
+    fn offer(&mut self, frame: u64, ring: RingRef, slot: u32, damage: Damage) -> Record {
+        let (configure, (width, height)) = self.configured;
+        let offer = FrameOffer {
+            frame,
+            configure,
+            width,
+            height,
+            damage,
+            source: SlotUse {
+                ring: ring.id as u32,
+                slot,
+                generation: 2,
+            },
+        };
+        self.write(self.frames, &bytes!(offer));
+        let outcome = self.record(self.frames, Family::Frames, 80);
+        let released = self.record(self.frames, Family::Frames, 80);
+        assert!(matches!(released, Record::Released(released) if released.source == offer.source));
+        if matches!(outcome, Record::Outcome(outcome) if outcome.result == OutcomeResult::Accepted)
+        {
+            let presented = self.record(self.frames, Family::Frames, 80);
+            assert!(matches!(presented, Record::Presented(told) if told.frame == frame));
+        }
+        outcome
+    }
+
+    fn retire(&mut self) {
+        let window = self.window;
+        self.write(
+            self.requests,
+            &AppRequest::Retire { window }.encode().unwrap(),
+        );
+        let retired = AppReply::decode(&self.read(self.requests, 48)).unwrap();
+        assert!(matches!(retired, AppReply::Retired { .. }));
     }
 }
 
@@ -309,6 +472,11 @@ fn application(
     drawings: &[Drawing],
     generation: u64,
 ) -> Record {
+    let (pipe, root) = attached(stream);
+    draw(pipe, root, directory, drawings, generation)
+}
+
+fn attached(stream: UnixStream) -> (Pipeline, Fid) {
     let limits = PipelineLimits {
         msize: 8192,
         max_outstanding: 2,
@@ -322,7 +490,7 @@ fn application(
         pipe.wait(tag, Instant::now() + LIMIT),
         Ok(Reply::Attach(_))
     ));
-    draw(pipe, root, directory, drawings, generation)
+    (pipe, root)
 }
 
 /// The same, on a stream that has logged in. Frames count from 13. Each waits
@@ -337,121 +505,27 @@ pub(in crate::namespace_launch) fn draw(
     drawings: &[Drawing],
     generation: u64,
 ) -> Record {
-    let mut app = Application {
-        pipe,
-        root,
-        files: Vec::new(),
-        channel: socket(),
-    };
-    let requests = app.open(&[b"app-v1"], 2);
-    let create = AppRequest::Create {
-        request: 1,
-        width: 0,
-        height: 0,
-    };
-    app.write(requests, &create.encode().unwrap());
-    let created = app.read(requests, 48);
-    let AppReply::Created { window, .. } = AppReply::decode(&created).unwrap() else {
-        panic!("a window");
-    };
-    let events = app.open(&[b"windows", window.as_bytes(), b"events"], 2);
-    let ring = app.open(&[b"windows", window.as_bytes(), b"pixel-ring-v1"], 2);
-    let frames = app.open(&[b"windows", window.as_bytes(), b"frames"], 2);
-    app.files = vec![requests, events, ring, frames];
-    let (mut serial, mut size) = app.configured(events);
-
-    let settings = app.open(&[b"pixel-channel-v1"], 0);
-    let Record::Channel(channel) = app.record(settings, Family::Channel, 160) else {
-        panic!("Channel comes first");
-    };
-    let name = &channel.endpoint[..channel.endpoint_length as usize];
-    let path = directory.join(std::str::from_utf8(name).unwrap());
-    let address = rustix::net::SocketAddrUnix::new(path).unwrap();
-    rustix::net::connect(&app.channel, &address).unwrap();
-    let hello = application_hello(1, &channel.epochs);
-    let flags = rustix::net::SendFlags::empty();
-    assert_eq!(rustix::net::send(&app.channel, &hello, flags), Ok(40));
-    let ready = app.record(settings, Family::Channel, 160);
-    assert!(matches!(ready, Record::ChannelReady(_)));
-
-    let request = RingRequest {
-        epochs: channel.epochs,
-        request: 7,
-        target: window_target(window.as_bytes()).unwrap(),
-        geometry: RingGeometry {
-            slots: 3,
-            capacity: CAPACITY as u64,
-        },
-        format: PixelFormat::Bgra,
-        returned: None,
-    };
-    app.write(ring, &bytes!(request));
-    let Record::RingGranted(granted) = app.record(ring, Family::Event, 120) else {
-        panic!("a ring");
-    };
-    let mut packet = receive_image_datagram(app.channel.as_fd())
-        .unwrap()
-        .unwrap();
-    let source = Record::decode(Role::Application, Family::Source, packet.bytes()).unwrap();
-    assert!(matches!(source, Record::RingSource(source) if source.ring == granted.ring));
-    assert_eq!(packet.descriptor_count(), 1);
-    let memory = std::fs::File::from(packet.take_descriptor(0).unwrap());
-    let layout = granted.geometry.layout(Role::Application).unwrap();
-    assert_eq!(memory.metadata().unwrap().len(), layout.source_bytes());
+    let mut app = Application::begin(pipe, root, directory);
+    let granted = app.request(7, CAPACITY, None);
+    let memory = app.memory(&granted);
     // The first image is in slot 1, so that a wrong offset would show.
     let slots = [1, 2, 0];
     assert!(drawings.len() <= slots.len());
     for (drawing, slot) in drawings.iter().zip(slots) {
-        memory
-            .write_all_at(&drawing.pixels, layout.pixel_offset(slot).unwrap())
-            .unwrap();
-        memory
-            .write_all_at(&generation.to_le_bytes(), layout.slot_offset(slot).unwrap())
-            .unwrap();
+        granted.fill(&memory, slot, &drawing.pixels, generation);
     }
-    app.write(
-        ring,
-        &bytes!(RingMapped {
-            epochs: channel.epochs,
-            ring: granted.ring,
-        }),
-    );
-    let ready = app.record(ring, Family::Event, 120);
-    assert!(matches!(ready, Record::RingReady(_)));
-    let late = memory.write_all_at(&[1], layout.pixel_offset(1).unwrap());
+    app.mapped(granted.record.ring);
+    let late = memory.write_all_at(&[1], granted.layout.pixel_offset(1).unwrap());
     assert!(late.is_err(), "the handle writes no more");
 
     let mut last = None;
     for ((drawing, slot), frame) in drawings.iter().zip(slots).zip(13..) {
-        while size != drawing.size {
-            (serial, size) = app.configured(events);
+        while app.configured.1 != drawing.size {
+            app.configure();
         }
-        let offer = FrameOffer {
-            frame,
-            configure: serial,
-            width: size.0,
-            height: size.1,
-            damage: drawing.damage,
-            source: SlotUse {
-                ring: granted.ring.id as u32,
-                slot,
-                generation: 2,
-            },
-        };
-        app.write(frames, &bytes!(offer));
-        let outcome = app.record(frames, Family::Frames, 80);
-        let released = app.record(frames, Family::Frames, 80);
-        assert!(matches!(released, Record::Released(released) if released.source == offer.source));
-        if matches!(outcome, Record::Outcome(outcome) if outcome.result == OutcomeResult::Accepted)
-        {
-            let presented = app.record(frames, Family::Frames, 80);
-            assert!(matches!(presented, Record::Presented(told) if told.frame == frame));
-        }
-        last = Some(outcome);
+        last = Some(app.offer(frame, granted.record.ring, slot, drawing.damage));
     }
-    app.write(requests, &AppRequest::Retire { window }.encode().unwrap());
-    let retired = AppReply::decode(&app.read(requests, 48)).unwrap();
-    assert!(matches!(retired, AppReply::Retired { .. }));
+    app.retire();
     last.expect("something to draw")
 }
 
@@ -461,12 +535,7 @@ pub(in crate::namespace_launch) fn listen(
     pipe: Pipeline,
     root: Fid,
 ) -> (Vec<u8>, Vec<WindowEvent>) {
-    let mut app = Application {
-        pipe,
-        root,
-        files: Vec::new(),
-        channel: socket(),
-    };
+    let mut app = Application::new(pipe, root);
     let keymap = app.open(&[b"keymap"], 0);
     let header = app.read(keymap, 16);
     let generation = u32::from_le_bytes(header[..4].try_into().unwrap());
@@ -477,25 +546,12 @@ pub(in crate::namespace_launch) fn listen(
     let Ok(Reply::Read(text)) = app.pipe.wait(tag, Instant::now() + LIMIT) else {
         panic!("the keymap");
     };
-    let requests = app.open(&[b"app-v1"], 2);
-    let create = AppRequest::Create {
-        request: 1,
-        width: 0,
-        height: 0,
-    };
-    app.write(requests, &create.encode().unwrap());
-    let AppReply::Created { window, .. } = AppReply::decode(&app.read(requests, 48)).unwrap()
-    else {
-        panic!("a window");
-    };
-    let events = app.open(&[b"windows", window.as_bytes(), b"events"], 2);
-    app.configured(events);
     let mut heard = Vec::new();
     loop {
-        let bytes = app.read(events, 48);
+        let bytes = app.read(app.events, 48);
         let event = WindowEvent::decode(&bytes).unwrap();
         let serial = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
-        app.write(events, &WindowAck { serial }.encode().unwrap());
+        app.write(app.events, &WindowAck { serial }.encode().unwrap());
         heard.push(event);
         let left = heard.iter().filter(|event| {
             let input = WindowInput::Leave;
@@ -605,6 +661,73 @@ fn a_third_frame_is_copied_by_damage_alone_over_the_first() {
     for ((frame, bytes), drawn) in served.shown.iter().zip(&drawn) {
         assert!(bytes == drawn, "frame {frame}");
     }
+}
+
+/// A larger ring is made beside a ready one and takes over. The first one's
+/// memory is given back and used again, without a new handle or a new charge.
+/// Its images were all written before it was ready, as in `draw`.
+#[test]
+fn a_larger_ring_takes_over_and_the_first_memory_is_used_again() {
+    let [first, second, _] = drawings();
+    let whole = first.damage;
+    let mut fourth = picture();
+    fourth[..4].fill(33);
+    let mut third = second.pixels.clone();
+    third[4..8].fill(44);
+    let drawn = [first.pixels, second.pixels, third, fourth];
+    let images = drawn.clone();
+    let directory = Directory::new("larger");
+    let (host, peer) = UnixStream::pair().unwrap();
+    let path = directory.0.clone();
+    let client = std::thread::spawn(move || {
+        let (pipe, root) = attached(peer);
+        let mut app = Application::begin(pipe, root, &path);
+        let accepted = |told: Record| {
+            assert!(
+                matches!(&told, Record::Outcome(o) if o.result == OutcomeResult::Accepted),
+                "{told:?}"
+            );
+        };
+        let old = app.request(7, CAPACITY, None);
+        let memory = app.memory(&old);
+        for (slot, pixels) in [(1, &images[0]), (2, &images[1]), (0, &images[3])] {
+            old.fill(&memory, slot, pixels, 2);
+        }
+        let ring = old.record.ring;
+        app.mapped(ring);
+        accepted(app.offer(13, ring, 1, whole));
+
+        let larger = app.request(8, 2 * CAPACITY, None);
+        let memory = app.memory(&larger);
+        larger.fill(&memory, 1, &images[2], 2);
+        accepted(app.offer(14, ring, 2, whole));
+        app.mapped(larger.record.ring);
+        accepted(app.offer(15, larger.record.ring, 1, whole));
+
+        let epochs = app.epochs;
+        app.write(app.ring, &bytes!(RingReturn { epochs, ring }));
+        let closed = app.record(app.ring, Family::Event, 120);
+        assert!(
+            matches!(&closed, Record::RingClosed(closed)
+                if closed.ring == ring && closed.reason == RingClosedReason::Returned),
+            "{closed:?}"
+        );
+        let again = app.request(9, CAPACITY, Some(ring));
+        assert!(again.record.reused && again.record.ring != ring);
+        app.ready();
+        let packet = receive_image_datagram(app.channel.as_fd()).unwrap();
+        assert!(packet.is_none(), "no second handle");
+        accepted(app.offer(16, again.record.ring, 0, whole));
+        app.retire();
+    });
+    let served = serve(host, &directory.0, grant());
+    client.join().unwrap();
+    assert_eq!(served.shown.len(), 4);
+    for ((frame, bytes), drawn) in served.shown.iter().zip(&drawn) {
+        assert!(bytes == drawn, "frame {frame}");
+    }
+    // Two sources of 6 and 10 MiB. The images are all credited.
+    assert_eq!(served.left, 16 * 1024 * 1024);
 }
 
 #[test]
