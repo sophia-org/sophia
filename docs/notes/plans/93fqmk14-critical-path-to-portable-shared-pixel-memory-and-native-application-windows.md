@@ -194,6 +194,19 @@ was proved, so Linux stays unqualified: Session offers no pixel ring to
 applications there. Whoever wants to change that needs a new task with the exit
 below. [t379](#t379) no longer waits for it.
 
+The [contract's list](../../sophia-shared-pixel-memory.md#moved-to-other-tasks)
+names this task beside items 6, 16 and 17. Both SDKs carry that text byte for
+byte, so it stays as they have it. It means only that the items are open. The
+task remains cancelled, and publishing the SDKs or moving Sophia's pin proves no
+guarantee on any host.
+
+**Images on Linux, decided by niltempus on 2026-12-26.** Only installed
+applications that niltempus names get them, at first the colour client and the
+demo of [t469](#t469). Every other application is refused as before. This
+accepts, for those programs only, the risk that one which misbehaves holds up
+the desktop. Linux is not qualified by it. The totals are 512 MiB for a launch
+account and 1 GiB for all applications.
+
 It was split from [t444](#t444) the same day.
 
 Qualify Linux against a client that does not cooperate. By the numbers in the
