@@ -12,6 +12,9 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+#[path = "agent_reach.rs"]
+mod reach;
+
 const SUPER: u32 = 125;
 const F12: u32 = 88;
 const SECRET: u32 = 57;

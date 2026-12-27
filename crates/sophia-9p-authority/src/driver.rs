@@ -677,6 +677,12 @@ impl DriverService {
         self.take(|p| p.act.as_mut())
     }
 
+    /// Something waits for `take_act`.
+    pub fn act_asked(&self) -> bool {
+        let mut peers = self.0.export().peers.values();
+        peers.any(|p| matches!(p.act, Some(files::Launch::Asked(..))))
+    }
+
     /// The answer to what `take_act` gave.
     pub fn acted(&mut self, grant: Grant, result: Launched) {
         let peer = self.0.export_mut().peers.get_mut(&grant.connection);

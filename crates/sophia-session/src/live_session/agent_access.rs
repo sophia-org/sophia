@@ -1,4 +1,5 @@
-//! An agent's access to the applications that the desktop's config lists. The
+//! An agent's access to the applications that the desktop's config lists, or to
+//! the whole desktop if it says so. The
 //! person's key chord switches it on and off. Session draws nothing for it: the
 //! `agent` and `agent-log` files tell what goes on.
 //!
@@ -18,6 +19,9 @@ use sophia_protocol::{
 };
 use sophia_runtime::{AgentArrival, AgentRecord, ControlService, utc};
 use std::time::SystemTime;
+
+mod act;
+pub(super) use act::{Act, Handed};
 
 const DEVICE: DeviceId = DeviceId::from_raw(SESSION_DEMO_DEVICE_RAW);
 /// How long an event may wait, such as while the person holds a key.
@@ -40,9 +44,14 @@ pub(super) struct AgentSettings {
     modifiers: u8,
     keycode: u32,
     pub(super) lasts: Duration,
-    /// The recipe of each listed application, which starts nothing else.
+    /// Every native window, every registered application, and `act`.
+    desktop: bool,
+    /// With the whole desktop, the recipes that are kept from an agent.
+    never: std::collections::BTreeSet<String>,
+    /// The recipe of each listed application, which starts nothing else. With
+    /// the whole desktop, of each that has a native one.
     recipes: BTreeMap<String, String>,
-    /// The program of each, as it was at login.
+    /// The program of each that an agent may start, as it was at login.
     programs: BTreeMap<String, SessionApplicationSpec>,
 }
 
@@ -114,6 +123,11 @@ impl AgentSettings {
                     "no-native-recipe (application {name:?} has no native recipe)"
                 ));
             };
+            if policy.agent_never.contains(recipe) {
+                return Err(format!(
+                    "recipe-never (recipe {recipe:?} is kept from an agent)"
+                ));
+            }
             // Windows are known by the recipe of their launch. It has to name
             // the listed applications and nothing beside them.
             let mut sharing = policy.applications.iter().filter(|(_, r)| *r == recipe);
@@ -128,7 +142,28 @@ impl AgentSettings {
             }
             recipes.insert(name.clone(), recipe.clone());
         }
+        let never = if entry.desktop {
+            for (name, program) in applications {
+                let recipe = policy.applications.get(&format!("registered:{name}"));
+                if recipe.is_some_and(|recipe| policy.agent_never.contains(recipe)) {
+                    continue;
+                }
+                programs.insert(name.clone(), program.clone());
+                let native = |recipe: &&String| {
+                    let recipe = policy.recipes.get(*recipe);
+                    recipe.is_some_and(|of| of.profile == NamespaceRecipeProfile::Native)
+                };
+                if let Some(recipe) = recipe.filter(native) {
+                    recipes.insert(name.clone(), recipe.clone());
+                }
+            }
+            policy.agent_never.clone()
+        } else {
+            Default::default()
+        };
         Ok(Self {
+            desktop: entry.desktop,
+            never,
             modifiers: entry.chord.modifiers.bits(),
             keycode: keycode(&entry.chord.trigger).ok_or("unknown-key")?,
             lasts: Duration::from_secs(u64::from(entry.minutes) * 60),
@@ -137,16 +172,17 @@ impl AgentSettings {
         })
     }
 
-    /// The first listed application that no longer starts what it did at login.
-    fn changed(&self, applications: &BTreeMap<String, SessionApplicationSpec>) -> Option<&str> {
-        let mut programs = self.programs.iter();
-        programs
-            .find(|(name, program)| {
-                applications.get(*name).is_none_or(|now| {
-                    (&now.executable, &now.arguments) != (&program.executable, &program.arguments)
-                })
+    /// The applications that no longer start what they did at login.
+    pub(super) fn changed(
+        &self,
+        applications: &BTreeMap<String, SessionApplicationSpec>,
+    ) -> impl Iterator<Item = &str> {
+        let changed = self.programs.iter().filter(|(name, program)| {
+            applications.get(*name).is_none_or(|now| {
+                (&now.executable, &now.arguments) != (&program.executable, &program.arguments)
             })
-            .map(|(name, _)| name.as_str())
+        });
+        changed.map(|(name, _)| name.as_str())
     }
 }
 
@@ -160,6 +196,8 @@ struct Shared {
     window: Window,
     name: String,
     size: Option<(i32, i32)>,
+    /// Shown only with the whole desktop, where an agent can move the focus.
+    focused: bool,
 }
 
 /// From one chord to the end of access.
@@ -179,6 +217,9 @@ struct On {
     focused: Option<SurfaceId>,
     /// When the last agent left.
     left: Option<Instant>,
+    acting: Option<act::Acting>,
+    /// A window that is kept from agents has the focus.
+    kept: bool,
 }
 
 /// What the log has room for only as a number.
@@ -272,14 +313,19 @@ impl AgentAccess {
 
     /// The `agent` file, whenever it changes.
     fn tell(&mut self) {
-        let names: Vec<_> = self.settings.recipes.keys().map(String::as_str).collect();
+        let names: Vec<_> = self.settings.programs.keys().map(String::as_str).collect();
+        let reach = if self.settings.desktop {
+            " reach desktop"
+        } else {
+            ""
+        };
         let mut text = match &self.on {
             None => match &self.ended {
                 None => "state off\n".to_owned(),
                 Some(ended) => format!("state off\nended {ended}\n"),
             },
             Some(on) => format!(
-                "state on\nsince {}\nuntil {}\n",
+                "state on{reach}\nsince {}\nuntil {}\n",
                 utc(on.since),
                 utc(on.ends)
             ),
@@ -328,6 +374,8 @@ impl AgentAccess {
             holding: None,
             focused: None,
             left: None,
+            acting: None,
+            kept: false,
         });
         self.log(&format!(
             "on minutes={}",
@@ -379,6 +427,9 @@ impl AgentAccess {
         if theirs {
             self.touched = Some(Instant::now());
             if let Some(on) = &mut self.on {
+                if let Some(acting) = &on.acting {
+                    acting.cancel();
+                }
                 on.let_go();
                 on.release(self.started, input);
             }
@@ -417,10 +468,14 @@ impl AgentAccess {
         desktop: Option<&DemoDesktop<'_>>,
         input: &impl RoutedInputIngress,
     ) {
+        let changed = self.settings.changed(applications).next();
+        let changed = changed.map(str::to_owned);
         // Before any window is shared: the changed program has the same recipe,
         // whoever starts it. This holds even if another reload takes it back.
+        // The whole desktop has no list to keep to, and only does not start it.
         if self.barred.is_none()
-            && let Some(name) = self.settings.changed(applications).map(str::to_owned)
+            && !self.settings.desktop
+            && let Some(name) = changed
         {
             self.log(&format!("barred until=next-login app={name}"));
             self.barred = Some(name);
@@ -482,6 +537,10 @@ impl AgentAccess {
         let grant = on.map(|on| {
             stream.set_nonblocking(true)?;
             let grant = on.service.admit_host(self.driver, on.until, stream)?;
+            if self.settings.desktop {
+                let given = on.service.allow_acts(grant);
+                given.map_err(|_| std::io::Error::other("no acts"))?;
+            }
             for (_, shared) in on.windows.values() {
                 let _ = on.service.share(grant, shared.window);
             }
@@ -505,12 +564,22 @@ impl AgentAccess {
 
     /// Windows that opened or closed, and where the open ones are.
     fn share(&mut self, on: &mut On, windows: &NativeWindows, desktop: Option<&DemoDesktop<'_>>) {
-        let recipes = &self.settings.recipes;
+        let AgentSettings {
+            recipes,
+            never,
+            desktop: whole,
+            ..
+        } = &self.settings;
         let open: BTreeMap<_, _> = windows
             .targets()
             .filter_map(|(recipe, target)| {
+                if never.contains(recipe) {
+                    return None;
+                }
                 let mut names = recipes.iter().filter(|(_, listed)| *listed == recipe);
-                let mut name = names.next()?.0.clone();
+                let first = names.next().map(|(name, _)| name.clone());
+                // Such as one of a developer launch, which has no name but this.
+                let mut name = first.or_else(|| whole.then(|| recipe.to_owned()))?;
                 for (other, _) in names {
                     name = format!("{name},{other}");
                 }
@@ -542,8 +611,12 @@ impl AgentAccess {
                 let _ = on.service.share(agent.grant, window);
             }
             lines.push(format!("opened window={} app={name}", window.name()));
-            let size = None;
-            let shared = Shared { window, name, size };
+            let shared = Shared {
+                window,
+                name,
+                size: None,
+                focused: false,
+            };
             let _ = on.service.describe(window, shared.about());
             on.windows.insert(surface, (target, shared));
         }
@@ -552,8 +625,14 @@ impl AgentAccess {
                 .and_then(|desktop| desktop.driver(on.service.seat(), *surface))
                 .and_then(|scene| scene.place(*target));
             let size = place.map(|place| (place.width, place.height));
-            if size != shared.size {
-                shared.size = size;
+            let focused = match desktop.filter(|_| *whole) {
+                Some(desktop) => {
+                    desktop.focused.focused_surface(on.service.seat()) == Some(*surface)
+                }
+                None => shared.focused,
+            };
+            if (size, focused) != (shared.size, shared.focused) {
+                (shared.size, shared.focused) = (size, focused);
                 let _ = on.service.describe(shared.window, shared.about());
             }
         }
@@ -615,8 +694,10 @@ impl AgentAccess {
         let Some((grant, name)) = self.on.as_mut().and_then(|on| on.service.take_launch()) else {
             return;
         };
-        let quiet = self.touched.is_none_or(|at| at.elapsed() >= QUIET);
-        let (result, line) = if !self.settings.recipes.contains_key(&name) {
+        // What starts takes the focus, also from a window that is kept from agents.
+        let kept = self.on.as_ref().is_some_and(|on| on.kept);
+        let quiet = !kept && self.touched.is_none_or(|at| at.elapsed() >= QUIET);
+        let (result, line) = if !self.settings.programs.contains_key(&name) {
             // The name is the agent's own text. It stays out of the log.
             (
                 Launched::NotListed,
@@ -663,15 +744,16 @@ impl AgentAccess {
         applications: &mut ApplicationLaunchTurn<'_>,
         children: &mut Vec<ManagedSessionChild>,
     ) {
+        let changed = self.settings.changed(&config.applications.applications);
+        let changed: Vec<_> = changed.map(str::to_owned).collect();
         // The next turn ends access for it.
-        if self
-            .settings
-            .changed(&config.applications.applications)
-            .is_some()
-        {
+        if !self.settings.desktop && !changed.is_empty() {
             return;
         }
         self.launch(|name| {
+            if changed.iter().any(|changed| changed == name) {
+                return Err("it has changed since the login".into());
+            }
             if children.iter().filter(|child| child.by_agent).count() >= RUNNING {
                 return Err(format!("{RUNNING} of an agent's run already"));
             }
@@ -702,7 +784,7 @@ impl AgentAccess {
     /// Until something has to happen without anyone's writing.
     pub(super) fn wait(&self, now: Instant) -> Option<Duration> {
         let on = self.on.as_ref()?;
-        let next = if on.service.pending() {
+        let next = if on.service.pending() || on.acting.is_some() || on.service.act_asked() {
             on.paced.map_or(now, |at| at + PACE).max(now + PACE / 4)
         } else if let Some(left) = on.left.filter(|_| on.rests()) {
             left + NEXT
@@ -715,16 +797,23 @@ impl AgentAccess {
 
 impl Shared {
     fn about(&self) -> String {
-        match self.size {
+        let mut about = match self.size {
             Some((width, height)) => format!("{} {width} {height}", self.name),
             None => self.name.clone(),
+        };
+        if self.focused {
+            about += " focused";
         }
+        about
     }
 }
 
 impl On {
     fn dismiss(&mut self) {
         self.holding = None;
+        if let Some(acting) = self.acting.take() {
+            acting.cancel();
+        }
         if let Some(agent) = &self.agent {
             let _ = self.service.close_grant(agent.grant);
         }

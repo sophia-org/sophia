@@ -107,6 +107,10 @@ fn agent_records_keep_what_happened_and_no_name_or_error() {
         "refused client=417 reason=off-or-taken",
         "refused client=unknown reason=not-allowed",
         "launch refused reason=not-listed",
+        "action done",
+        "action refused reason=busy",
+        "close window=000000000000000f",
+        "unavailable reason=recipe-never",
         "refused more=7 unrecorded=0",
         "opened window=000000000000000f",
         "input window=000000000000000f kind=key applied",
@@ -127,6 +131,7 @@ fn agent_records_keep_what_happened_and_no_name_or_error() {
             "connected client=417",
         ),
         ("launch started app=secret", "launch started"),
+        ("action name=done", "action"),
         ("launch failed app=secret error=off", "launch failed"),
         (
             "unavailable reason=wrong-entry (secret on)",

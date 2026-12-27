@@ -1,7 +1,7 @@
 // An agent that the person let in by their key chord. After the lock and logout
 // decisions of this pass, which end it.
 {
-    let LiveControlState { agent, service, .. } = &mut *scripting;
+    let LiveControlState { agent, service, catalog, signature, .. } = &mut *scripting;
     if let Some(agent) = agent {
         let ends = if logout_requested || session_quiescence.is_some() {
             Some("logout")
@@ -27,5 +27,41 @@
         });
         let windows = application_launches.native_windows();
         agent.turn(service.as_ref(), ends, &config.applications.applications, windows, desktop.as_ref(), input_sender);
+        // Whatever ends access has done so in the line above.
+        let ready = signature.is_some_and(|(.., ready)| ready);
+        agent.act(focus.focused_surface(seat), windows, |act| {
+            let public = wm_session.as_mut().and_then(|wm| wm.public.as_mut());
+            let public = public.filter(|_| ready).ok_or("no window manager")?;
+            match act {
+                agent_access::Act::Policy(name) => {
+                    if public.named_action(name).is_none() {
+                        return Ok(agent_access::Handed::Unknown);
+                    }
+                    let command = sophia_protocol::ControlCommand {
+                        owner: sophia_protocol::ControlOwner::Policy,
+                        name: name.to_owned(),
+                    };
+                    let ticket = sophia_runtime::ControlTicket::by_session(catalog.generation, command)
+                        .map_err(|error| error.to_string())?;
+                    public.queue_action(ticket.clone());
+                    Ok(agent_access::Handed::Waits(ticket))
+                }
+                // As the person's own shortcut, but for this window and not the focused one.
+                agent_access::Act::Close(surface) => {
+                    let client = layout.client_routes.client_for_surface(surface);
+                    let transaction = public.mint_transaction().map_err(|error| error.to_string())?;
+                    session_controls
+                        .enqueue(
+                            AuthorityClientControlCommand {
+                                client: client.ok_or("no route")?,
+                                command: AuthorityControlCommand::CloseSurface { transaction, surface },
+                            },
+                            Instant::now(),
+                        )
+                        .map_err(|error| format!("{error:?}"))?;
+                    Ok(agent_access::Handed::Done)
+                }
+            }
+        });
     }
 }

@@ -51,6 +51,9 @@ fn allowed(field: &str) -> bool {
                 | "opened"
                 | "closed"
                 | "input"
+                | "action"
+                | "close"
+                | "done"
                 | "applied"
                 | "nottargetable"
                 | "protected"
@@ -76,7 +79,7 @@ fn allowed(field: &str) -> bool {
                 | "not-allowed" | "not-listed" | "off-or-taken" | "busy" | "ended"
                 // Why this login has no access at all.
                 | "no-host-control" | "modifier-bound" | "chord-bound" | "not-registered"
-                | "no-native-recipe" | "recipe-not-listed" | "unknown-key" | "wrong-entry"
+                | "no-native-recipe" | "recipe-not-listed" | "recipe-never" | "unknown-key" | "wrong-entry"
         ),
         Some(_) => false,
     }
