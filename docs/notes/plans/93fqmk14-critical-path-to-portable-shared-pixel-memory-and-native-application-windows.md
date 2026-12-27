@@ -397,8 +397,8 @@ for this plan and for its place on the critical path. Codex owns the plan, a not
 of its own that is linked from here when it lands.
 
 Compare two paths by measurement: one where Session owns the pixel memory and
-draws from it directly, as Redox's Orbital can, and the snapshot that the
-[contract](../../sophia-shared-pixel-memory.md) requires today. Measure also
+Engine composites from it directly, as Redox's Orbital can, and the snapshot that
+the [contract](../../sophia-shared-pixel-memory.md) requires today. Measure also
 what coalesced wakeups save, an idea from iceoryx2. No dependency is added.
 
 It decides nothing by itself. The snapshot stays required, no host is admitted,

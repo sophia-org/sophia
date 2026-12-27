@@ -181,7 +181,8 @@ When the 17th input transition would wait, or the application misses the
 deadline while it has input to lose, its input **stalls**. Session drops all input
 that waits. For each lease that the application has seen begin and not end it
 sends the end once: Cancel (keys) and Unfocus, and Cancel (pointer), with cause
-3. Input starts again, with new leases and nothing replayed, when the
+3. If the Cancel of a keyboard lease was already sent, only its Unfocus follows,
+with the cause of that Cancel. Input starts again, with new leases and nothing replayed, when the
 application has acknowledged everything it was sent, or at its next read if
 nothing was owed. A lease whose start was never read is dropped whole.
 Configure and CloseRequested are not counted and not dropped.
