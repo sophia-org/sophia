@@ -143,6 +143,7 @@ pub struct RecipeLaunchTarget {
         ApprovedEndpoint,
         sophia_runtime::inspection::InspectionAcceptor,
     )>,
+    pub application: Option<(ApprovedEndpoint, ApplicationWindows)>,
     pub portal: (ApprovedEndpoint, Arc<PortalObjectRecipient>),
     pub bubblewrap: PathBuf,
     pub host_control: Option<PathBuf>,
@@ -183,6 +184,14 @@ impl ResolvedApplicationLaunch {
 }
 
 impl RecipeLaunchTarget {
+    fn contained(&self) -> Result<ProtectionDomainSpec, String> {
+        Ok(
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                .map_err(|e| e.to_string())?
+                .bubblewrap_path(&self.bubblewrap),
+        )
+    }
+
     pub fn resolve(
         &self,
         recipe: Arc<LoadedNamespaceRecipe>,
@@ -223,6 +232,7 @@ impl RecipeLaunchTarget {
         let mut approved = BTreeMap::from([("portal".into(), portal.clone())]);
         let mut services = NamespaceApplicationServices {
             inspection: None,
+            application: None,
             portal: Some((portal.service.clone(), objects.clone())),
         };
         let mut x11 = Vec::new();
@@ -240,6 +250,7 @@ impl RecipeLaunchTarget {
                 if target.context != self.context
                     || target.group != group
                     || self.inspection.is_some()
+                    || self.application.is_some()
                 {
                     return Err("recipe X group mismatch".into());
                 }
@@ -283,6 +294,7 @@ impl RecipeLaunchTarget {
                     .as_ref()
                     .ok_or("observer inspection owner absent")?;
                 if self.x11.is_some()
+                    || self.application.is_some()
                     || self.context.profile != NamespaceProfile::Confined
                     || self.context.capabilities.publish_bits() != 0
                     || self.context.capabilities.request_bits()
@@ -299,13 +311,28 @@ impl RecipeLaunchTarget {
                 {
                     return Err("observer service owner mismatch".into());
                 }
-                launch = launch.protection_domain(
-                    ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
-                        .map_err(|e| e.to_string())?
-                        .bubblewrap_path(&self.bubblewrap),
-                );
+                launch = launch.protection_domain(self.contained()?);
                 approved.insert("inspection".into(), endpoint.clone());
                 services.inspection = Some((endpoint.service.clone(), owner.clone()));
+            }
+            NamespaceRecipeProfile::Native => {
+                let (endpoint, windows) = self
+                    .application
+                    .as_ref()
+                    .ok_or("native window owner absent")?;
+                if self.x11.is_some()
+                    || self.inspection.is_some()
+                    || self.context.profile != NamespaceProfile::Confined
+                    || !endpoint.service.is_valid()
+                    || endpoint.service.protocol != EndpointProtocol::NineP2000L
+                    || endpoint.service.interface != "application"
+                    || endpoint.service.version != 1
+                {
+                    return Err("native window owner mismatch".into());
+                }
+                launch = launch.protection_domain(self.contained()?);
+                approved.insert("application".into(), endpoint.clone());
+                services.application = Some((endpoint.service.clone(), windows.clone()));
             }
         }
         launch = launch

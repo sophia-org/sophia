@@ -115,12 +115,13 @@ fn recipe(node: &KdlNode) -> Result<NamespaceRecipeConfig, ConfigParseError> {
     let profile = match required_string_property(node, "profile", 1, 32)? {
         "shared-x" if group.is_none() => NamespaceRecipeProfile::SharedX,
         "observer" if group.is_none() => NamespaceRecipeProfile::Observer,
+        "native" if group.is_none() => NamespaceRecipeProfile::Native,
         "confined-x" if group.is_some() => NamespaceRecipeProfile::ConfinedX {
             group: group.unwrap() as u32,
         },
         _ => {
             return schema_error(
-                "namespace profile requires shared-x, observer, or confined-x with a nonzero group",
+                "namespace profile requires shared-x, observer, native, or confined-x with a nonzero group",
             );
         }
     };

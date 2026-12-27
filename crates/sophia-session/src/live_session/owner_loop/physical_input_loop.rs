@@ -179,6 +179,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         application_launches.refresh_inspection(wm_session.as_ref());
+        application_launches.service_windows();
         developer_launches.service(config, &mut ApplicationLaunchTurn {
             applications: application_launches, authentication: authenticated_launches,
             wake: owner_wake.notifier(),

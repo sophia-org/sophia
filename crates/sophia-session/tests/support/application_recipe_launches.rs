@@ -9,7 +9,12 @@ use std::os::unix::net::UnixListener;
 
 #[test]
 fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
-    for group in [None, Some(7)] {
+    use NamespaceRecipeProfile::{ConfinedX, Native, SharedX};
+    for recipe_profile in [SharedX, ConfinedX { group: 7 }, Native] {
+        let group = match recipe_profile {
+            ConfinedX { group } => Some(group),
+            _ => None,
+        };
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(28000);
         let display = NEXT.fetch_add(1, Ordering::Relaxed);
         let profile = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -27,9 +32,7 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
         .unwrap();
         let recipe = NamespaceRecipeConfig {
             name: "app".into(),
-            profile: group.map_or(NamespaceRecipeProfile::SharedX, |group| {
-                NamespaceRecipeProfile::ConfinedX { group }
-            }),
+            profile: recipe_profile,
             source: None,
             request: vec![],
             publish: vec![],
@@ -95,6 +98,15 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
             None,
         )
         .unwrap();
+        let native = recipe_profile == Native;
+        let target = &applications.prepared.as_ref().unwrap().targets["app"];
+        assert_eq!(target.application.is_some(), native);
+        assert_eq!(target.x11.is_none(), native);
+        assert_eq!(target.context.id != namespace, native, "one of its own");
+        if let Some((endpoint, windows)) = &target.application {
+            assert_eq!(windows.images, ImagePath::Unproved);
+            assert_ne!(endpoint.service.identity, target.portal.0.service.identity);
+        }
         let command = ApplicationLaunchCommand {
             executable: "/usr/bin/sleep".into(),
             arguments: vec!["30".into()],
@@ -173,6 +185,7 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
                     .poll(&mut auth.coordinator, wake.notifier(), Instant::now())
                     .is_none()
             );
+            applications.service_windows();
             managed.shell_launch = Some((TransactionId::from_raw(72), activation));
             assert_eq!(
                 managed

@@ -4,10 +4,11 @@ use crate::application_catalog::{ApplicationLaunchCommand, CatalogProcessEnviron
 use crate::diagnostics::application::LaunchContext;
 use crate::namespace_launch::issuer::PortalProvider;
 use crate::namespace_launch::{
-    ApplicationProcess, ApplicationRecipeSet, NamespaceLaunchService, RecipeLaunchTarget,
-    RecipeXTarget,
+    ApplicationProcess, ApplicationRecipeSet, ApplicationWindows, NamespaceLaunchService,
+    RecipeLaunchTarget, RecipeXTarget,
 };
 use crate::namespace_views::ApprovedEndpoint;
+use sophia_9p_authority::windows::{ImagePath, WindowInputs, WindowLink};
 use sophia_config::namespace_policy::{NamespacePolicyConfig, NamespaceRecipeProfile};
 use sophia_protocol::namespace_view::{EndpointProtocol, ServiceAvailability, ServiceReference};
 use std::{io, path::Path};
@@ -16,6 +17,14 @@ use std::{io, path::Path};
 pub(super) struct LiveApplicationLaunches {
     prepared: Option<Prepared>,
     captures: Option<capture::SessionCaptures>,
+    windows: NativeWindows,
+}
+
+/// The native applications of this Session, one link for each connection.
+#[derive(Default)]
+struct NativeWindows {
+    links: Option<Receiver<WindowLink>>,
+    inputs: WindowInputs,
 }
 mod capture;
 struct Prepared {
@@ -131,6 +140,16 @@ impl LiveApplicationLaunches {
             }
         }
     }
+    /// Takes new connections of native applications and drops ended ones.
+    pub(super) fn service_windows(&mut self) {
+        let NativeWindows { links, inputs } = &mut self.windows;
+        for link in links.iter().flat_map(Receiver::try_iter) {
+            inputs.connect(link);
+        }
+        // No surface is a native window yet: none has an image (t469).
+        let _ = inputs.poll();
+    }
+
     /// Startup only: capture already-bound X listeners and real service owners.
     /// The owner loop never loads recipes or resolves a new X socket path.
     pub(super) fn prepare(
@@ -160,6 +179,7 @@ impl LiveApplicationLaunches {
         let mut targets = BTreeMap::new();
         let mut portals = BTreeMap::new();
         let mut x_targets = BTreeMap::new();
+        let (window_links, links) = std::sync::mpsc::channel();
         for (index, (name, recipe)) in policy.recipes.iter().enumerate() {
             let (context, x11, inspection) = match recipe.profile {
                 NamespaceRecipeProfile::SharedX | NamespaceRecipeProfile::ConfinedX { .. } => {
@@ -209,18 +229,9 @@ impl LiveApplicationLaunches {
                     };
                     (context, Some(x11), None)
                 }
+                NamespaceRecipeProfile::Native => (confined(&registry, recipe)?, None, None),
                 NamespaceRecipeProfile::Observer => {
-                    let capabilities =
-                        recipe
-                            .request
-                            .iter()
-                            .fold(NamespaceCapabilities::NONE, |caps, cap| {
-                                caps.with_request(crate::namespace_launch::recipe_capability(*cap))
-                            });
-                    let context = registry
-                        .lock()
-                        .map_err(|_| "namespace registry poisoned")?
-                        .create_namespace(NamespaceProfile::Confined, capabilities);
+                    let context = confined(&registry, recipe)?;
                     let inspection = wm
                         .and_then(|wm| wm.public.as_ref())
                         .and_then(|public| public.inspection.as_ref())
@@ -250,6 +261,26 @@ impl LiveApplicationLaunches {
                     )
                 }
             };
+            let application = if recipe.profile == NamespaceRecipeProfile::Native {
+                let endpoint = ApprovedEndpoint {
+                    service: reference(
+                        context.id,
+                        session_generation,
+                        "application",
+                        EndpointProtocol::NineP2000L,
+                    )?,
+                    audience: 8,
+                    availability: ServiceAvailability::Available,
+                };
+                let windows = ApplicationWindows {
+                    // No host has a proved path to an application's pixels.
+                    images: ImagePath::Unproved,
+                    links: window_links.clone(),
+                };
+                Some((endpoint, windows))
+            } else {
+                None
+            };
             let objects = portals
                 .entry(context.id)
                 .or_insert_with(|| {
@@ -271,6 +302,7 @@ impl LiveApplicationLaunches {
                     },
                     x11,
                     inspection,
+                    application,
                     portal: (
                         ApprovedEndpoint {
                             service: reference(
@@ -292,6 +324,10 @@ impl LiveApplicationLaunches {
         }
         Ok(Self {
             captures: None,
+            windows: NativeWindows {
+                links: Some(links),
+                inputs: WindowInputs::default(),
+            },
             prepared: Some(Prepared {
                 provider: None,
                 policy: policy.clone(),
@@ -307,6 +343,27 @@ impl LiveApplicationLaunches {
 #[path = "../../tests/support/application_recipe_launches.rs"]
 mod tests;
 
+/// A namespace of its own, with what the recipe takes part in.
+fn confined(
+    registry: &Mutex<NamespaceRegistry>,
+    recipe: &sophia_config::namespace_policy::NamespaceRecipeConfig,
+) -> Result<sophia_protocol::NamespaceContext, String> {
+    use crate::namespace_launch::recipe_capability;
+    let requests = recipe
+        .request
+        .iter()
+        .fold(NamespaceCapabilities::NONE, |caps, cap| {
+            caps.with_request(recipe_capability(*cap))
+        });
+    let capabilities = recipe.publish.iter().fold(requests, |caps, cap| {
+        caps.with_publish(recipe_capability(*cap))
+    });
+    Ok(registry
+        .lock()
+        .map_err(|_| "namespace registry poisoned")?
+        .create_namespace(NamespaceProfile::Confined, capabilities))
+}
+
 fn reference(
     namespace: NamespaceId,
     generation: u64,
@@ -314,16 +371,11 @@ fn reference(
     protocol: EndpointProtocol,
 ) -> Result<ServiceReference, String> {
     // One identity per actual namespace owner, shared by every recipe naming it.
+    // A native namespace has no X display, and its windows take that place.
     let identity = namespace
         .raw()
         .checked_mul(2)
-        .and_then(|id| {
-            id.checked_add(if protocol == EndpointProtocol::X11 {
-                2
-            } else {
-                3
-            })
-        })
+        .and_then(|id| id.checked_add(if interface != "portal-client" { 2 } else { 3 }))
         .ok_or("application service identity exhausted")?;
     Ok(ServiceReference {
         identity,

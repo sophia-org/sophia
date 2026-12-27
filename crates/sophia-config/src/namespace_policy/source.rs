@@ -7,6 +7,8 @@ use std::path::Path;
 
 const X_RECIPE: &str = "namespace-recipe 1\ncd /roles\nmount x-group x11\nmount portal portal\n";
 const OBSERVER_RECIPE: &str = "namespace-recipe 1\ncd /roles\nmount inspection inspection\nmount portal portal\nbind inspection status\n";
+const NATIVE_RECIPE: &str =
+    "namespace-recipe 1\ncd /roles\nmount application application\nmount portal portal\n";
 
 enum Source {
     Builtin {
@@ -33,6 +35,7 @@ impl LoadedNamespaceRecipe {
                         X_RECIPE
                     }
                     NamespaceRecipeProfile::Observer => OBSERVER_RECIPE,
+                    NamespaceRecipeProfile::Native => NATIVE_RECIPE,
                 },
                 fragments: BTreeMap::new(),
             },

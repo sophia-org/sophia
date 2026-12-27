@@ -283,8 +283,13 @@ session {
 }
 ```
 
-Profiles are `shared-x`, `confined-x` with a nonzero group, or `observer`.
-The first two have no added portal participation by default. `request` and
+Profiles are `shared-x`, `confined-x` with a nonzero group, `observer`, or
+`native`. A native application gets its own
+[window files](native-application-files.md) at `roles/application`, in a
+namespace of its own, with no X display and no inspection. No host can show it a
+window yet: its Create is refused until a pixel path is approved.
+
+All but `observer` have no added portal participation by default. `request` and
 `publish` select distinct participation in clipboard, drag-and-drop, file-handoff,
 screen-capture, screen-recording, URI-open or notification transfers. These
 capabilities do not approve individual transfers. Observer permits only

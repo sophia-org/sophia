@@ -33,8 +33,11 @@ pub(super) fn await_primary_startup_frame(
     if !(config.secondary_terminal || config.applications.startup.len() > 1) {
         return Ok(None);
     }
-    if primary_profile == Some(NamespaceRecipeProfile::Observer)
-        && !config.startup_proof_requested()
+    // Neither has an X window to wait for.
+    if matches!(
+        primary_profile,
+        Some(NamespaceRecipeProfile::Observer | NamespaceRecipeProfile::Native)
+    ) && !config.startup_proof_requested()
     {
         return Ok(None);
     }

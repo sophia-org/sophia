@@ -240,3 +240,21 @@ session {
         assert!(read(&source.replace(from, to)).is_err(), "{from} -> {to}");
     }
 }
+
+#[test]
+fn a_native_recipe_has_no_group_and_approves_no_capture() {
+    let config = parse(r#"recipe "draw" profile="native" { request "clipboard"; }"#).unwrap();
+    let recipe = &config.session.namespace_policy.recipes["draw"];
+    assert_eq!(recipe.profile, NamespaceRecipeProfile::Native);
+    assert_eq!(recipe.request, [RecipePortalCapability::Clipboard]);
+    let loaded = LoadedNamespaceRecipe::load(recipe, std::path::Path::new("/")).unwrap();
+    assert!(loaded.source().contains("mount application application"));
+    assert!(!loaded.source().contains("x11") && !loaded.source().contains("inspection"));
+    for refused in [
+        r#"recipe "draw" profile="native" group=7"#,
+        r#"recipe "draw" profile="native" { capture-output "DP-1"; }"#,
+        r#"recipe "draw" profile="native" independent=#true"#,
+    ] {
+        assert!(parse(refused).is_err(), "{refused}");
+    }
+}

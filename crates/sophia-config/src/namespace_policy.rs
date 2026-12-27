@@ -20,8 +20,12 @@ pub fn valid_recipe_name(name: &str) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NamespaceRecipeProfile {
     SharedX,
-    ConfinedX { group: u32 },
+    ConfinedX {
+        group: u32,
+    },
     Observer,
+    /// Its own window files, no X display and no inspection.
+    Native,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]

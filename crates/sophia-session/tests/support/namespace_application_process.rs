@@ -32,6 +32,7 @@ fn application_request(
         .generation = service.generation().unwrap();
     let reference = request.approved["inspection"].service.clone();
     let services = NamespaceApplicationServices {
+        application: None,
         inspection: dispatch.then(|| {
             (
                 reference.clone(),

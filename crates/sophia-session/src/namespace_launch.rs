@@ -34,7 +34,9 @@ mod application;
 mod dispatch;
 pub(crate) mod issuer;
 mod selection;
-pub use application::{ApplicationProcess, ApplicationProcessEvent, NamespaceApplicationServices};
+pub use application::{
+    ApplicationProcess, ApplicationProcessEvent, ApplicationWindows, NamespaceApplicationServices,
+};
 pub use selection::*;
 pub const NAMESPACE_CLIENT_UNAME: &[u8] = b"namespace-client";
 
@@ -110,8 +112,10 @@ impl NamespaceLaunchService {
             return Err("recipe and namespace profiles differ".into());
         }
         if let Some(target) = &request.x11_target
-            && (request.recipe.policy().profile == NamespaceRecipeProfile::Observer
-                || !target.matches_context(context))
+            && (matches!(
+                request.recipe.policy().profile,
+                NamespaceRecipeProfile::Observer | NamespaceRecipeProfile::Native
+            ) || !target.matches_context(context))
         {
             return Err("X application target differs from launch namespace".into());
         }

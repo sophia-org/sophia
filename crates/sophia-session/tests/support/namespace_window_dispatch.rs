@@ -51,6 +51,11 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
         .unwrap();
     let report = reports.join("progress");
     let mut request = f.request();
+    let mut policy = request.recipe.policy().clone();
+    policy.profile = NamespaceRecipeProfile::Native;
+    request.recipe = LoadedNamespaceRecipe::load(&policy, &f.root)
+        .unwrap()
+        .into();
     let mut endpoint = request.approved.remove("inspection").unwrap();
     endpoint.service.interface = "application".into();
     endpoint.audience = 8;
@@ -89,20 +94,19 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
         }
     };
     let (links, linked) = std::sync::mpsc::channel();
+    let windows = ApplicationWindows {
+        images: ImagePath::Unproved,
+        links,
+    };
     let mut other = reference.clone();
     other.interface = "portal-client".into();
     assert!(
         running
-            .serve_application(
-                &other,
-                ImagePath::Unproved,
-                links.clone(),
-                f.wake.notifier()
-            )
+            .serve_application(&other, windows.clone(), f.wake.notifier())
             .is_err()
     );
     running
-        .serve_application(&reference, ImagePath::Unproved, links, f.wake.notifier())
+        .serve_application(&reference, windows, f.wake.notifier())
         .unwrap();
     while std::fs::read_to_string(&report).ok().as_deref() != Some("waiting\n") {
         assert!(

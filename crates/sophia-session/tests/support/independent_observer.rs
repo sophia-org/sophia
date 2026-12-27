@@ -778,6 +778,7 @@ fn observer_named(f: &Fixture, name: &str) -> (InspectionService, issuer::Assign
                 .authenticated_acceptor(service.generation().unwrap())
                 .unwrap(),
         )),
+        application: None,
         portal: (
             portal,
             Arc::new(sophia_portal::recipient_object::PortalObjectRecipient::new(

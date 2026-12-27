@@ -99,13 +99,13 @@ stopped or disconnected neighbour. Preserve failures and missing results.
 ## First real workflow, a passphrase prompt as a demo
 
 Approved on 2026-12-26 by niltempus, as the Mini's Codex passed it on. After the
-small colour window in C and Rust, a demo built from pinentry-egui is the first
-real workflow. It checks native launch, focus, keyboard layouts, masked redraw,
+small colour window in C and Rust, `sophia-focus-demo` is the first real
+workflow, a passphrase prompt modelled on pinentry-egui. It is the only binary
+of a separate private Rust project, `pinentry-sophia`. It checks native launch, focus, keyboard layouts, masked redraw,
 resize, cancel, the return of focus and a clean reopening.
 
-It takes a fixed dummy input and shows at all times that it is a demo. It is a
-program of its own with its own name, not a mode of the real prompt. It takes no
-credentials, talks to no GPG agent and changes no agent configuration, installed
+It accepts only synthetic marks and shows DEMO on its surface at all times. It
+takes no credentials, is installed under no pinentry name, talks to no GPG agent and changes no agent configuration, installed
 prompt or policy on trusted prompts. Passing it says nothing about whether a
 native window may ask for a real passphrase.
 

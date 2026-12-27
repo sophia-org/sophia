@@ -100,6 +100,7 @@ fn target(f: &Fixture, group: Option<u32>) -> (RecipeLaunchTarget, UnixListener)
             principal: 19,
             x11: Some(Arc::new(x)),
             inspection: None,
+            application: None,
             portal: (
                 endpoint(4, "portal-client", EndpointProtocol::NineP2000L),
                 Arc::new(PortalObjectRecipient::new(context.id)),
@@ -363,5 +364,45 @@ fn observer_resolution_has_no_x_or_host_admin_reach() {
             )
             .is_err(),
         "observer cannot inherit clipboard participation"
+    );
+}
+
+#[test]
+fn native_resolution_has_its_windows_and_no_x_or_inspection() {
+    let f = Fixture::with_profile(NamespaceProfile::Confined);
+    let (mut target, _listener) = target(&f, Some(7));
+    let set = ApplicationRecipeSet::load(&policy(NamespaceRecipeProfile::Native), &f.root).unwrap();
+    let recipe = set.application("registered:browser", &command());
+    let recipe = recipe.unwrap().unwrap();
+    let resolve = |target: &RecipeLaunchTarget| target.resolve(recipe.clone(), &command());
+    let display = target.x11.take();
+    assert!(resolve(&target).is_err(), "without a window owner");
+    let (links, _linked) = std::sync::mpsc::channel();
+    let mut windows = endpoint(8, "application", EndpointProtocol::NineP2000L);
+    windows.service.generation = 1;
+    target.application = Some((
+        windows,
+        ApplicationWindows {
+            images: sophia_9p_authority::windows::ImagePath::Unproved,
+            links,
+        },
+    ));
+    let resolved = resolve(&target).unwrap();
+    let names: Vec<_> = resolved.request.approved.keys().collect();
+    assert_eq!(names, ["application", "portal"]);
+    assert!(resolved.services.application.is_some());
+    assert!(resolved.services.inspection.is_none());
+    assert!(resolved.request.launch.environment.is_empty());
+    assert!(resolved.request.launch.protection_domain.is_some());
+    target.x11 = display;
+    assert!(resolve(&target).is_err(), "with an X display");
+    // Nor does a recipe for X take the windows of a native one.
+    let set = policy(NamespaceRecipeProfile::ConfinedX { group: 7 });
+    let set = ApplicationRecipeSet::load(&set, &f.root).unwrap();
+    let recipe = set.application("registered:browser", &command());
+    assert!(
+        target
+            .resolve(recipe.unwrap().unwrap(), &command())
+            .is_err()
     );
 }

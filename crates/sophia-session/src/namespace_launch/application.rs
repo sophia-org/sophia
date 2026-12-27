@@ -10,6 +10,14 @@ use std::process::{Child, ExitStatus};
 pub struct NamespaceApplicationServices {
     pub inspection: Option<(ServiceReference, InspectionAcceptor)>,
     pub portal: Option<(ServiceReference, Arc<PortalObjectRecipient>)>,
+    pub application: Option<(ServiceReference, ApplicationWindows)>,
+}
+
+/// How the windows of native applications reach Session.
+#[derive(Clone)]
+pub struct ApplicationWindows {
+    pub images: sophia_9p_authority::windows::ImagePath,
+    pub links: std::sync::mpsc::Sender<sophia_9p_authority::windows::WindowLink>,
 }
 
 pub enum ApplicationProcessEvent {
@@ -148,6 +156,9 @@ impl ApplicationProcess {
                 }
                 if let Some((reference, owner)) = self.services.inspection.take() {
                     running.serve_inspection(&reference, owner, wake.clone())?;
+                }
+                if let Some((reference, windows)) = self.services.application.take() {
+                    running.serve_application(&reference, windows, wake.clone())?;
                 }
                 if let Some((reference, owner)) = self.services.portal.take() {
                     running.serve_portal(&reference, owner, wake)?;

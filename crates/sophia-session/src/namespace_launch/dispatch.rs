@@ -1,7 +1,7 @@
 //! Bounded dispatch from published names to their selected role owners.
 use super::*;
 use sophia_9p::{ConnectionId, Errno};
-use sophia_9p_authority::windows::{ImagePath, WindowConnection, WindowLink};
+use sophia_9p_authority::windows::WindowConnection;
 use sophia_portal::{
     client_files::PortalClientConnection, recipient_object::PortalObjectRecipient,
 };
@@ -34,8 +34,7 @@ enum Owner {
         epoch: u64,
     },
     Application {
-        images: ImagePath,
-        links: std::sync::mpsc::Sender<WindowLink>,
+        windows: ApplicationWindows,
         wake: sophia_wake::Notifier,
     },
 }
@@ -100,16 +99,14 @@ impl Owner {
                 factory,
             )
             .map(Connection::Portal),
-            Self::Application {
-                images,
-                links,
-                wake,
-            } => {
+            Self::Application { windows, wake } => {
                 let notify = wake.clone();
                 let notify = Box::new(move || notify.notify());
-                let (serving, link) = WindowConnection::adopt(stream, *images, factory, notify)?;
+                let (serving, link) =
+                    WindowConnection::adopt(stream, windows.images, factory, notify)?;
                 // Without a taker the application gets no input, and ends.
-                links
+                windows
+                    .links
                     .send(link)
                     .map_err(|_| std::io::Error::other("no taker for application input"))?;
                 wake.notify();
@@ -242,14 +239,12 @@ impl RunningNamespaceClient {
         )
     }
 
-    /// The application's own windows. Nothing publishes this endpoint yet, and
-    /// `images` decides whether a window can open at all. Each connection
-    /// brings a link in `links`, through which Session sends its input.
+    /// The application's own windows. `images` decides whether one can open at
+    /// all. Each connection brings a link, through which Session sends input.
     pub fn serve_application(
         &mut self,
         service: &ServiceReference,
-        images: ImagePath,
-        links: std::sync::mpsc::Sender<WindowLink>,
+        windows: ApplicationWindows,
         wake: sophia_wake::Notifier,
     ) -> Result<(), String> {
         if !service.is_valid()
@@ -260,8 +255,7 @@ impl RunningNamespaceClient {
             return Err("application dispatch service mismatch".into());
         }
         let owner = Owner::Application {
-            images,
-            links,
+            windows,
             wake: wake.clone(),
         };
         self.serve_role(service, owner, wake)
