@@ -2368,3 +2368,43 @@ Known limits: a client that selected no crossing on the root is not told when
 the pointer goes on from another client's window to the bare root, so its next
 Enter says Nonlinear where Ancestor is right. A move to no X window that meets a
 grab in the registry is lost. Session's route leases should prevent that.
+
+## t488
+
+A held button does not carry an X client's input over another namespace, the
+bar, a native window or the empty desktop: Session ends the lease there. The
+client was not told and kept the button down, because the real release never
+came to it.
+
+The X side now ends such a drag for a client that holds the pointer only by its
+press, as with a text selection, a slider or a button. The client hears that the
+pointer left, then a release for each button that is down. Both carry a point
+just outside the window, by its nearest edge. At the last point inside, the
+release would click what is there, and without the Leave before it some toolkits
+would click all the same. The real release that follows goes to nobody.
+
+Nothing changes for a client with a grab of its own, by GrabPointer, GrabButton
+or XIGrabDevice. It may be the source of a drag, and would drop on the last
+window that accepted while the button is still down. That is t490.
+
+Known limits: a second client that heard the press on the same window through
+XI2 gets no release. If the end of a lease overtakes its own press in the
+queues, the grab stays, as it did before.
+
+## t489
+
+An X client that had selected no keys got each key only after a wait of five
+seconds, meant for a client that is still starting. Its other events stood
+behind the key. The second key passed the limit of six seconds for a delivery,
+and Session disconnected the client.
+
+The wait is now 500 ms and happens once in a connection. It ends early when the
+client selects keys. After it, a key that nobody selected is settled and not
+written. A client whose first window never selects keys, a splash for example,
+has then spent the wait. A second window that is still starting may lose its
+first keys.
+
+A client's input queue holds 64 events, and a full queue disconnects the client.
+A moving pointer fills it in less than the wait. The writer therefore takes the
+events off the queue while it waits, at most 1024, and writes them afterwards in
+their order.
