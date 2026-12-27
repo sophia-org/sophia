@@ -12,6 +12,8 @@ use sophia_protocol::{
 mod input;
 #[path = "window_login.rs"]
 mod login;
+#[path = "window_seat.rs"]
+mod seat;
 
 const ENOENT: u32 = 2;
 const EAGAIN: u32 = 11;

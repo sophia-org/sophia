@@ -14,6 +14,7 @@ struct Sent {
     serial: u64,
     record: ApplicationRecordBytes,
     deadline: u64,
+    ends_focus: bool,
 }
 
 struct Lease {
@@ -73,6 +74,17 @@ impl EventQueue {
 
     pub(super) fn overdue(&self, now: u64) -> bool {
         self.sent.is_some_and(|sent| now >= sent.deadline)
+    }
+
+    pub(super) fn takes_input(&self) -> bool {
+        !self.stalled
+    }
+
+    /// Without a keyboard lease, and with the end of the last acknowledged.
+    pub(super) fn unfocused(&self) -> bool {
+        self.keyboard.is_none()
+            && self.seen_keyboard.is_none()
+            && !self.sent.is_some_and(|sent| sent.ends_focus)
     }
 
     /// A size that was not sent is replaced where it stands.
@@ -314,6 +326,7 @@ impl EventQueue {
                 serial: next,
                 record,
                 deadline: now.saturating_add(ACK_DEADLINE_MICROS),
+                ends_focus: matches!(event, WindowEvent::Unfocus { .. }),
             });
         }
         Some(record)

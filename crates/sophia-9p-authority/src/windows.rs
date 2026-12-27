@@ -37,9 +37,11 @@ use crate::ApplicationExport;
 mod connection;
 mod login;
 mod queue;
+mod seat;
 #[cfg(unix)]
 pub use connection::WindowConnection;
 use queue::EventQueue;
+pub use seat::{WindowCommand, WindowSeat};
 
 /// Windows of one connection, those whose Retired is unread included.
 pub const MAX_WINDOWS: usize = 32;
@@ -341,6 +343,37 @@ impl WindowExport {
     ) -> Result<(), InputRefusal> {
         let (now, queue) = self.queue(connection, name)?;
         queue.unfocus(now, LeaseLoss::Ended)
+    }
+
+    /// Carries out what a [`WindowSeat`] gave for this window.
+    pub fn command(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+        command: WindowCommand,
+    ) -> Result<(), InputRefusal> {
+        match command {
+            WindowCommand::Focus { modifiers, group } => {
+                self.focus(connection, name, modifiers, group)
+            }
+            WindowCommand::Unfocus => self.unfocus(connection, name),
+            WindowCommand::Layout { group } => self.layout(connection, name, group),
+            WindowCommand::Input(input) => self.input(connection, name, input),
+            WindowCommand::CancelPointer => self.cancel_pointer(connection, name),
+        }
+    }
+
+    /// Whether the window has acknowledged the end of its focus, so that the
+    /// next window may have it. One that does not keep up answers `Stalled`.
+    pub fn unfocused(&mut self, connection: ConnectionId, name: WindowName) -> bool {
+        self.queue(connection, name)
+            .is_ok_and(|(_, queue)| queue.unfocused())
+    }
+
+    /// Whether a window that answered `Stalled` takes input again.
+    pub fn takes_input(&mut self, connection: ConnectionId, name: WindowName) -> bool {
+        self.queue(connection, name)
+            .is_ok_and(|(_, queue)| queue.takes_input())
     }
 
     pub fn layout(

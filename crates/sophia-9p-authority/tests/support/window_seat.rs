@@ -1,0 +1,288 @@
+//! The order between windows, from routed events to what applications read.
+use super::*;
+use WindowCommand::{CancelPointer, Focus, Input, Layout, Unfocus};
+use sophia_protocol::{
+    AuthorityRoutedInputMode as Mode, DeviceId, InputEventKind as Kind, Point, RoutedInputRequest,
+    SeatId, SurfaceId,
+};
+
+const A: u8 = 1;
+const B: u8 = 2;
+const C: u8 = 3;
+const NONE: WindowModifiers = WindowModifiers::NONE;
+const START: WindowCommand = Focus {
+    modifiers: NONE,
+    group: 0,
+};
+
+fn event(kind: Kind, x: f64) -> RoutedInputRequest {
+    RoutedInputRequest {
+        serial: 1,
+        seat: SeatId::from_raw(1),
+        device: DeviceId::from_raw(1),
+        time_msec: 0,
+        target_surface: SurfaceId::new(1, 1),
+        global_position: Point { x: 900.0, y: 900.0 },
+        local_position: Point { x, y: 2.0 },
+        kind,
+    }
+}
+
+fn typed(code: u32, pressed: bool, repeat: bool) -> WindowCommand {
+    Input(WindowInput::Key {
+        code,
+        pressed,
+        repeat,
+        modifiers: NONE,
+    })
+}
+
+const fn click(pressed: bool, x: i32) -> WindowCommand {
+    Input(WindowInput::Button {
+        code: 272,
+        pressed,
+        modifiers: NONE,
+        x,
+        y: 2,
+    })
+}
+
+const fn enter(x: i32) -> WindowCommand {
+    Input(WindowInput::Enter { x, y: 2 })
+}
+
+const LEAVE: WindowCommand = Input(WindowInput::Leave);
+
+impl WindowSeat<u8> {
+    fn stroke(&mut self, window: u8, keycode: u32, pressed: bool, mode: Mode) {
+        self.route(window, &event(Kind::Key { keycode, pressed }, 0.0), mode);
+    }
+
+    fn down(&mut self, window: u8, code: u32) {
+        self.stroke(window, code, true, Mode::Deliver);
+    }
+
+    fn up(&mut self, window: u8, code: u32) {
+        self.stroke(window, code, false, Mode::Deliver);
+    }
+
+    fn motion(&mut self, window: u8, x: f64) {
+        self.route(window, &event(Kind::PointerMotion, x), Mode::Deliver);
+    }
+
+    fn button(&mut self, window: u8, pressed: bool, x: f64) {
+        let kind = Kind::PointerButton {
+            button: 272,
+            pressed,
+        };
+        self.route(window, &event(kind, x), Mode::Deliver);
+    }
+}
+
+#[test]
+fn keys_typed_during_a_focus_change_wait_for_the_old_window() {
+    let mut seat = WindowSeat::default();
+    seat.focus(Some(A));
+    seat.down(A, 30);
+    assert_eq!(seat.take(), [(A, START), (A, typed(30, true, false))]);
+
+    seat.focus(Some(B));
+    assert_eq!(seat.take(), [(A, Unfocus)]);
+    // The release belongs to a press that B never had.
+    seat.up(B, 30);
+    seat.down(B, 31);
+    seat.up(B, 31);
+    seat.settled(C);
+    assert_eq!(seat.take(), [], "A has not finished");
+    seat.settled(A);
+    let due = [START, typed(31, true, false), typed(31, false, false)];
+    assert_eq!(seat.take(), due.map(|command| (B, command)));
+}
+
+#[test]
+fn a_window_that_was_passed_over_hears_nothing() {
+    let mut seat = WindowSeat::default();
+    seat.focus(Some(A));
+    seat.take();
+    seat.focus(Some(B));
+    seat.down(B, 30);
+    seat.focus(Some(C));
+    seat.down(C, 31);
+    assert_eq!(seat.take(), [(A, Unfocus)]);
+    seat.settled(A);
+    assert_eq!(seat.take(), [(C, START), (C, typed(31, true, false))]);
+
+    // Back to the window that is still finishing: a new lease, after it.
+    seat.focus(None);
+    seat.focus(Some(C));
+    assert_eq!(seat.take(), [(C, Unfocus)]);
+    seat.settled(C);
+    assert_eq!(seat.take(), [(C, START)]);
+}
+
+#[test]
+fn what_waits_for_the_old_window_is_bounded_and_never_half_a_key() {
+    let mut seat = WindowSeat::default();
+    seat.focus(Some(A));
+    seat.focus(Some(B));
+    seat.take();
+    for code in 1..=15 {
+        seat.down(B, code);
+    }
+    seat.keyboard(WindowModifiers::new(1), 0);
+    seat.down(B, 16);
+    seat.up(B, 15);
+    seat.settled(A);
+    let anew = Focus {
+        modifiers: WindowModifiers::new(1),
+        group: 0,
+    };
+    assert_eq!(seat.take(), [(B, anew)]);
+}
+
+#[test]
+fn only_a_key_that_went_down_here_repeats_and_comes_up() {
+    let mut seat = WindowSeat::default();
+    seat.down(A, 30);
+    seat.focus(Some(A));
+    seat.stroke(A, 30, true, Mode::Repeat);
+    seat.up(A, 30);
+    assert_eq!(seat.take(), [(A, START)]);
+    seat.down(A, 30);
+    seat.down(A, 30);
+    seat.stroke(A, 30, true, Mode::Repeat);
+    seat.stroke(A, 31, true, Mode::StateOnly);
+    seat.stroke(B, 31, true, Mode::Deliver);
+    seat.up(A, 30);
+    let due = [
+        typed(30, true, false),
+        typed(30, true, true),
+        typed(30, false, false),
+    ];
+    assert_eq!(seat.take(), due.map(|command| (A, command)));
+}
+
+#[test]
+fn a_layout_reaches_the_focused_window_once_and_the_next_by_its_focus() {
+    let mut seat = WindowSeat::default();
+    seat.keyboard(NONE, 1);
+    assert_eq!(seat.take(), []);
+    seat.focus(Some(A));
+    seat.keyboard(NONE, 2);
+    seat.keyboard(NONE, 2);
+    let focus = Focus {
+        modifiers: NONE,
+        group: 1,
+    };
+    assert_eq!(seat.take(), [(A, focus), (A, Layout { group: 2 })]);
+}
+
+#[test]
+fn the_pointer_leaves_one_window_before_it_enters_the_next() {
+    let mut seat = WindowSeat::default();
+    seat.motion(A, 1.9);
+    seat.motion(A, -0.5);
+    seat.motion(B, 7.0);
+    let moved = Input(WindowInput::Motion { x: -1, y: 2 });
+    let due = [(A, enter(1)), (A, moved), (A, LEAVE), (B, enter(7))];
+    assert_eq!(seat.take(), due);
+
+    // A drag that ends in another window was cancelled in the first.
+    seat.button(B, true, 7.0);
+    seat.motion(A, 3.0);
+    seat.button(A, false, 3.0);
+    let due = [(B, click(true, 7)), (B, CancelPointer), (A, enter(3))];
+    assert_eq!(seat.take(), due);
+    seat.leave();
+    seat.leave();
+    assert_eq!(seat.take(), [(A, LEAVE)]);
+    seat.motion(A, f64::NAN);
+    assert_eq!(seat.take(), []);
+}
+
+#[test]
+fn a_stalled_window_gets_nothing_until_it_is_ready_and_holds_up_no_other() {
+    let mut seat = WindowSeat::default();
+    seat.focus(Some(A));
+    seat.motion(A, 1.0);
+    seat.take();
+    seat.stalled(A);
+    seat.down(A, 30);
+    seat.motion(A, 2.0);
+    seat.keyboard(NONE, 1);
+    assert_eq!(seat.take(), []);
+    // The pointer comes from another window, which hears that it left.
+    seat.motion(B, 1.0);
+    seat.motion(A, 2.0);
+    assert_eq!(seat.take(), [(B, enter(1)), (B, LEAVE)]);
+    seat.ready(A);
+    seat.motion(A, 3.0);
+    let focus = Focus {
+        modifiers: NONE,
+        group: 1,
+    };
+    assert_eq!(seat.take(), [(A, focus), (A, enter(3))]);
+
+    // Given the focus while it is stalled, it hears of it when it is ready.
+    let mut seat = WindowSeat::default();
+    seat.stalled(A);
+    seat.focus(Some(A));
+    assert_eq!(seat.take(), []);
+    seat.ready(A);
+    assert_eq!(seat.take(), [(A, START)]);
+
+    // One that stalls or ends while it finishes makes way as well.
+    for end in [WindowSeat::stalled, WindowSeat::gone] {
+        let mut seat = WindowSeat::default();
+        seat.focus(Some(A));
+        seat.focus(Some(B));
+        seat.take();
+        end(&mut seat, A);
+        assert_eq!(seat.take(), [(B, START)]);
+    }
+    seat.gone(A);
+    seat.down(A, 30);
+    assert_eq!(seat.take(), []);
+}
+
+#[test]
+fn the_next_window_has_the_focus_only_after_the_last_acknowledgement() {
+    let (mut export, mut peer) = producer();
+    let names = [1, 2].map(|request| peer.window(&mut export, request));
+    for (fid, name) in (2..).zip(names) {
+        peer.events(&mut export, fid, name).unwrap();
+    }
+    assert!(export.publish_keymap(peer.id, Arc::from(&b"map"[..])));
+    let mut seat = WindowSeat::<WindowName>::default();
+    let apply = |seat: &mut WindowSeat<WindowName>, export: &mut WindowExport| {
+        for (name, command) in seat.take() {
+            export.command(ConnectionId(1), name, command).unwrap();
+        }
+    };
+    assert_eq!(peer.id, ConnectionId(1));
+    seat.focus(Some(names[0]));
+    apply(&mut seat, &mut export);
+    let WindowEvent::Focus { serial, .. } = peer.event(&mut export, 2) else {
+        panic!("the first window has the focus");
+    };
+    peer.ack(&mut export, 2, serial).unwrap();
+    seat.focus(Some(names[1]));
+    apply(&mut seat, &mut export);
+    for _ in 0..2 {
+        assert!(!export.unfocused(peer.id, names[0]));
+        let serial = match peer.event(&mut export, 2) {
+            WindowEvent::Cancel { serial, .. } | WindowEvent::Unfocus { serial, .. } => serial,
+            other => panic!("{other:?}"),
+        };
+        assert!(!export.unfocused(peer.id, names[0]), "read is not enough");
+        peer.ack(&mut export, 2, serial).unwrap();
+    }
+    assert!(export.unfocused(peer.id, names[0]));
+    assert!(peer.waits(&mut export, 3));
+    seat.settled(names[0]);
+    apply(&mut seat, &mut export);
+    assert!(matches!(
+        peer.event(&mut export, 3),
+        WindowEvent::Focus { .. }
+    ));
+}

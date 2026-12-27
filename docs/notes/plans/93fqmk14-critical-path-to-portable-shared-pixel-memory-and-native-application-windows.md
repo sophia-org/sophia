@@ -323,7 +323,10 @@ niltempus's words.
 pointer, layout changes, stalls and the `keymap` file, with their records.
 Session also serves these files to a launched program. In a test on Linux one
 finds its endpoint, logs in, is refused a window and loses access when its grant
-is revoked. Left: routing real input, publishing the endpoint to applications,
+is revoked. `WindowSeat` turns routed input into what each window hears, in
+order: a new window waits until the old one has acknowledged the end of its
+focus, and at most 16 records wait for it meanwhile. Left: joining that to
+Session's input, publishing the endpoint to applications,
 both client libraries, and the runs on the other three hosts.
 
 Moved here from t443 on 2026-12-26:
