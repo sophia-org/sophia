@@ -6,6 +6,7 @@
 //!
 //! Contract: `docs/native-application-files.md`. What the owner must do:
 //!
+//! - Serve it inside `AuthenticatedFiles`, and `expect` the connection.
 //! - Wait outside the server, then set the time, then serve without waiting. A
 //!   `turn` that waits would date what it sends before the wait.
 //! - Set the time before `end_window` too.
@@ -31,6 +32,7 @@ use sophia_protocol::application_files::{
 
 use crate::{AdmissionRefusal, ApplicationExport};
 
+mod login;
 mod queue;
 use queue::EventQueue;
 
@@ -153,6 +155,23 @@ struct Client {
 }
 
 impl Client {
+    fn new(epoch: Epoch, images: ImagePath) -> Self {
+        Self {
+            epoch,
+            images,
+            app_open: false,
+            keymap_open: false,
+            keymap: None,
+            keymap_pin: None,
+            app_serial: 0,
+            last_request: 0,
+            creating: false,
+            replies: VecDeque::new(),
+            windows: BTreeMap::new(),
+            ended: BTreeMap::new(),
+        }
+    }
+
     /// Places in use: live windows, and ended ones whose Retired is unread.
     #[cfg(test)] // Nothing else can open a window yet.
     fn places(&self) -> usize {
@@ -192,6 +211,9 @@ impl Client {
 pub struct WindowExport {
     application: ApplicationExport,
     clients: BTreeMap<ConnectionId, Client>,
+    /// Connections that a verified login may attach.
+    expected: BTreeMap<ConnectionId, ImagePath>,
+    logins: u64,
     now: u64,
     #[cfg(test)]
     names: u64,
@@ -218,30 +240,15 @@ impl WindowExport {
             .application
             .live_epoch(connection)
             .ok_or(AdmissionRefusal::Invalid)?;
-        self.clients.insert(
-            connection,
-            Client {
-                epoch,
-                images,
-                app_open: false,
-                keymap_open: false,
-                keymap: None,
-                keymap_pin: None,
-                app_serial: 0,
-                last_request: 0,
-                creating: false,
-                replies: VecDeque::new(),
-                windows: BTreeMap::new(),
-                ended: BTreeMap::new(),
-            },
-        );
+        self.clients.insert(connection, Client::new(epoch, images));
         Ok(())
     }
 
     /// Ends every window without a record. All fids are stale at once.
     pub fn revoke(&mut self, connection: ConnectionId) -> bool {
-        self.clients.remove(&connection);
-        self.application.revoke(connection)
+        self.expected.remove(&connection);
+        self.application.revoke(connection);
+        self.clients.remove(&connection).is_some()
     }
 
     /// States the size the window must draw at. False if it is not live or a
@@ -578,6 +585,7 @@ impl Export for WindowExport {
     }
 
     fn connection_closed(&mut self, connection: ConnectionId) {
+        self.expected.remove(&connection);
         self.clients.remove(&connection);
         self.application.connection_closed(connection);
     }

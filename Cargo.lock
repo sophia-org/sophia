@@ -1697,6 +1697,7 @@ name = "sophia-9p-authority"
 version = "0.1.0"
 dependencies = [
  "sophia-9p",
+ "sophia-file-authentication",
  "sophia-input-authority",
  "sophia-linux-peer",
  "sophia-protocol",

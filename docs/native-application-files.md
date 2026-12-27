@@ -30,8 +30,10 @@ conversation and attaches with the verified afid, under
 [launch authentication](factotum-launch-authentication.md). An attach
 without a verified afid is refused. A socket pair handed over by
 Session is a test fixture only: its holder is the whole credential.
-`ApplicationExport` reuses the attach and custody model that t317
-delivered. No Session owner wires the native frontend yet.
+The window export sits behind the same login wrapper as the shell's and
+the portal's files. The wrapper checks the login before every operation.
+A protocol reset ends every window, and the application must log in again.
+No Session owner wires the native frontend yet.
 
 Version 1 covers applications that Session launches directly.
 [Child launches](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#t384)

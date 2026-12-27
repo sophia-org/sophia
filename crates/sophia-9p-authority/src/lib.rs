@@ -87,13 +87,7 @@ impl ApplicationExport {
                 return Err(AdmissionRefusal::DifferentAdmission);
             }
         }
-        // Epochs are never reused, so a fid from a revoked admission cannot
-        // match a later one on the same connection.
-        self.epochs = self
-            .epochs
-            .checked_add(1)
-            .ok_or(AdmissionRefusal::EpochExhausted)?;
-        let epoch = Epoch(self.epochs);
+        let epoch = self.next_epoch().ok_or(AdmissionRefusal::EpochExhausted)?;
         self.admitted.insert(
             connection,
             Admitted {
@@ -102,6 +96,13 @@ impl ApplicationExport {
             },
         );
         Ok(())
+    }
+
+    /// Epochs are never reused, so a fid from a revoked admission cannot
+    /// match a later one on the same connection.
+    fn next_epoch(&mut self) -> Option<Epoch> {
+        self.epochs = self.epochs.checked_add(1)?;
+        Some(Epoch(self.epochs))
     }
 
     /// Ends the connection's admission. Fids already attached are refused

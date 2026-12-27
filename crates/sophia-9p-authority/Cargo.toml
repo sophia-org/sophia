@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 sophia-9p = { path = "../sophia-9p" }
+sophia-file-authentication = { path = "../sophia-file-authentication" }
 sophia-input-authority = { path = "../sophia-input-authority" }
 sophia-linux-peer = { path = "../sophia-linux-peer" }
 sophia-protocol = { path = "../sophia-protocol" }

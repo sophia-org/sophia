@@ -10,6 +10,8 @@ use sophia_protocol::{
 
 #[path = "window_input.rs"]
 mod input;
+#[path = "window_login.rs"]
+mod login;
 
 const ENOENT: u32 = 2;
 const EAGAIN: u32 = 11;
