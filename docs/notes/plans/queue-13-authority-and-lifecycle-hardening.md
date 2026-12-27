@@ -3149,3 +3149,22 @@ SIGTERM do not reach it. No document promises more today.
 
 To decide: whether logout sends CloseRequested first and waits a short, fixed time, and what happens to an application
 that asks a question then. X applications need the same answer.
+
+## t523
+
+Decide when the vendored SDK copies follow the published SDKs.
+
+Since 2026-12-27 the SDK masters are ahead of the copies in `vendor/`:
+
+| SDK | Published | Vendored |
+| --- | --- | --- |
+| C | `40a6ece00` | `e3ddf91a7` |
+| Rust | `2ec815638` | `b80b26580` |
+
+The difference is t481: clients ask for window memory by size, report damage, and handle a refused size and an early
+close. No record of the wire contract changed. The approved client programs are built from the published SDKs, not from
+these copies.
+
+Moving a pin is one change with both SDKs, their manifests and a full check. It can wait for the SDK work of
+[t461](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-files.md#t461), so that there is
+one move and not two.
