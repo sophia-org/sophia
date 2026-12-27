@@ -368,13 +368,18 @@ On the same four hosts each client also dropped its connection with a window
 open, came back, found nothing of the old one, and was refused two windows for
 want of a pixel path.
 
-Left: the verified login on the other three hosts. Its challenge and verdict
-code passes its tests on FreeBSD and macOS. Session's login owner is now a crate
-of its own, `sophia-launch-authentication`, which also builds for macOS. No test
-has run a whole login there yet. macOS cannot start the program until its exec
-hook is written, and PureDarwin has no wake pair for the relay. FreeBSD can start
-one, without a protected launcher: grants for further recipients are refused off
-Linux. Calling `WindowInputs` from
+The verified login, 2026-12-26. A real program started through
+`start_host_namespace_client` logs in through its launch channel, opens `app-v1`,
+is refused with the grant of another, and loses its access when it exits. The
+same test passed on Linux 6.18, in a FreeBSD 15.2 guest, 11 of 11 runs, and on
+macOS 27.2.1, 25 of 25. On FreeBSD both controls failed as they must; on macOS
+the program could not start before its exec hook was written. This is the host
+launch, without a protected launcher: grants for further recipients are refused
+off Linux.
+
+Left: the login on PureDarwin. Its exec hook passes there, and the 9P server
+cannot start for want of a wake pair, which is with [t447](#t447).
+Calling `WindowInputs` from
 Session's owner loop moved to [t469](#t469): Session routes input only to a
 surface with committed content, and a native window has none without an image.
 
