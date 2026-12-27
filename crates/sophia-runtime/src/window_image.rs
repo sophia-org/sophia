@@ -79,6 +79,7 @@ impl WindowImages {
             bytes,
             _charge: charge,
             place,
+            holds: None,
         })
     }
 
@@ -108,6 +109,8 @@ pub struct WindowImageStorage {
     pixels: std::ops::Range<usize>,
     _charge: Box<dyn Send + Sync>,
     place: Place,
+    /// The accepted image that the bytes still are.
+    holds: Option<WindowImageLayout>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -136,7 +139,13 @@ impl WindowImageStorage {
         self.pixels.len()
     }
 
+    /// The accepted image in it, whole. None after any write.
+    pub fn holds(&self) -> Option<WindowImageLayout> {
+        self.holds
+    }
+
     pub fn bytes_mut(&mut self) -> &mut [u8] {
+        self.holds = None;
         &mut self.bytes[self.pixels.clone()]
     }
 
@@ -203,7 +212,10 @@ impl WindowImageCustody {
     /// The storage again, once no reference is left. It does not wait.
     pub fn reclaim(self) -> Result<WindowImageStorage, Self> {
         Arc::try_unwrap(self.0)
-            .map(|image| image.storage)
+            .map(|image| WindowImageStorage {
+                holds: Some(image.layout),
+                ..image.storage
+            })
             .map_err(Self)
     }
 }

@@ -2,9 +2,11 @@
 //! what changed between accepted images. The contract is
 //! `docs/sophia-shared-pixel-memory.md`, "Session, on the copy worker" and
 //! "Damage".
-use crate::{WindowImageDamage, WindowImageLayout, WindowImageStorage};
+use crate::{MAX_WINDOW_IMAGES, WindowImageDamage, WindowImageLayout, WindowImageStorage};
 use sophia_linux_peer::PixelView;
 use sophia_protocol::{Rect, Size};
+use std::collections::VecDeque;
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering, fence};
 use std::time::Instant;
@@ -25,6 +27,9 @@ pub struct WindowImageCopy {
     pub deadline: Instant,
     pub cancelled: Arc<AtomicBool>,
     pub storage: WindowImageStorage,
+    /// All that differs from the image that `storage` holds, as
+    /// [`WindowImageChanges::since`] gives it. None: the whole image is copied.
+    pub changed: Option<Rect>,
 }
 
 /// The storage comes back with every failure.
@@ -57,13 +62,18 @@ impl WindowImageCopy {
             deadline,
             cancelled,
             mut storage,
+            changed,
         } = self;
+        let changed = changed.filter(|rect| {
+            storage.holds().is_some_and(|held| alike(held, layout)) && inside(*rect, layout.size)
+        });
         let job = Job {
             slot,
             generation,
             layout,
             deadline,
             cancelled: &cancelled,
+            changed,
         };
         match job.copy(&*source, storage.bytes_mut()) {
             Ok(()) => Ok(storage),
@@ -97,6 +107,8 @@ struct Job<'a> {
     layout: WindowImageLayout,
     deadline: Instant,
     cancelled: &'a AtomicBool,
+    /// Inside the image. None: all of it.
+    changed: Option<Rect>,
 }
 
 impl Job<'_> {
@@ -115,17 +127,22 @@ impl Job<'_> {
             .and_then(|len| to.get_mut(..len))
             .ok_or(Outside)?;
         self.same_generation(source)?;
-        let mut offset = pixels;
         let mut valid = true;
-        for unit in to.chunks_mut(COPY_UNIT) {
-            if offset != pixels {
-                self.may_go_on()?;
+        let mut unchecked = 0;
+        for run in self.runs(to.len()) {
+            let mut offset = pixels + run.start;
+            for unit in to.get_mut(run).ok_or(Outside)?.chunks_mut(COPY_UNIT) {
+                if unchecked + unit.len() > COPY_UNIT {
+                    self.may_go_on()?;
+                    unchecked = 0;
+                }
+                if !source.copy(offset, unit) {
+                    return Err(Outside);
+                }
+                unchecked += unit.len();
+                offset += unit.len();
+                valid &= self.finish(unit);
             }
-            if !source.copy(offset, unit) {
-                return Err(Outside);
-            }
-            offset += unit.len();
-            valid &= self.finish(unit);
         }
         fence(Ordering::Acquire);
         self.same_generation(source)?;
@@ -134,6 +151,29 @@ impl Job<'_> {
             return Err(Format);
         }
         self.may_go_on()
+    }
+
+    /// The bytes to copy of an image of `length`: all, or a run for each
+    /// changed row. The source is read from multiples of eight, so a run may
+    /// start one pixel early.
+    fn runs(&self, length: usize) -> impl Iterator<Item = Range<usize>> + use<> {
+        let stride = self.layout.stride as usize;
+        let (first, run, rows) = match self.changed {
+            None => (0, length, 1),
+            Some(rect) if rect.is_empty() => (0, 0, 0),
+            Some(rect) => {
+                let first = rect.y as usize * stride + rect.x as usize * 4;
+                if rect.width == self.layout.size.width {
+                    (first, rect.height as usize * stride, 1)
+                } else {
+                    (first, rect.width as usize * 4, rect.height as usize)
+                }
+            }
+        };
+        (0..rows).map(move |row| {
+            let start = first + row * stride;
+            start & !7..start + run
+        })
     }
 
     fn may_go_on(&self) -> Result<(), WindowImageCopyCause> {
@@ -176,6 +216,16 @@ impl Job<'_> {
 pub struct WindowImageChanges {
     accepted: Option<u64>,
     missed: Option<Missed>,
+    /// The last accepted images, oldest first.
+    history: VecDeque<Accepted>,
+}
+
+#[derive(Debug)]
+struct Accepted {
+    layout: WindowImageLayout,
+    /// What it changed. None: more than the client's next image lay between it
+    /// and the one before.
+    changed: Option<Rect>,
 }
 
 #[derive(Debug)]
@@ -196,10 +246,53 @@ impl WindowImageChanges {
         self.missed = Some(Missed { size, rect });
     }
 
+    /// What to copy of the next image into storage that still holds `held`:
+    /// its own damage and that of every image accepted since. None: all of it,
+    /// because an offer was `skipped`, superseded or refused in between, an
+    /// image was never shown, or the two are not alike.
+    pub fn since(
+        &self,
+        held: Option<WindowImageLayout>,
+        next: WindowImageLayout,
+        damage: Rect,
+        skipped: bool,
+    ) -> Option<Rect> {
+        let held = held.filter(|held| alike(*held, next))?;
+        let at = self.history.iter().position(|one| one.layout == held)?;
+        let follows = !skipped && self.missed.is_none();
+        let mut later = self.history.range(at + 1..);
+        follows
+            .then(|| later.try_fold(damage, |sum, one| Some(union(sum, one.changed?))))
+            .flatten()
+    }
+
+    /// Engine will not show an accepted image. Every storage gets a whole
+    /// image next.
+    pub fn never_shown(&mut self) {
+        self.history.clear();
+    }
+
     /// An accepted one: its damage with all that was missed, relative to the
     /// accepted frame before it.
-    pub fn accepted(&mut self, frame: u64, size: Size, damage: Rect) -> WindowImageDamage {
-        let since = self.accepted.replace(frame);
+    pub fn accepted(
+        &mut self,
+        layout: WindowImageLayout,
+        damage: Rect,
+        skipped: bool,
+    ) -> WindowImageDamage {
+        let size = layout.size;
+        let before = self.history.back();
+        let follows = !skipped
+            && self.missed.is_none()
+            && before.is_some_and(|before| alike(before.layout, layout));
+        self.history.push_back(Accepted {
+            layout,
+            changed: follows.then_some(damage),
+        });
+        if self.history.len() > MAX_WINDOW_IMAGES {
+            self.history.pop_front();
+        }
+        let since = self.accepted.replace(layout.frame);
         let rect = match self.missed.take() {
             None => Some(damage),
             Some(missed) if missed.size == size => missed.rect.map(|rect| union(rect, damage)),
@@ -216,6 +309,18 @@ impl WindowImageChanges {
             since,
         }
     }
+}
+
+/// Whether a pixel has the same place and meaning in both.
+fn alike(a: WindowImageLayout, b: WindowImageLayout) -> bool {
+    (a.size, a.stride, a.format) == (b.size, b.stride, b.format)
+}
+
+fn inside(rect: Rect, size: Size) -> bool {
+    let within = |from: i32, length: i32, room: i32| {
+        from >= 0 && length >= 0 && from.checked_add(length).is_some_and(|end| end <= room)
+    };
+    within(rect.x, rect.width, size.width) && within(rect.y, rect.height, size.height)
 }
 
 /// The smallest rectangle around both. An empty one adds nothing. Both lie

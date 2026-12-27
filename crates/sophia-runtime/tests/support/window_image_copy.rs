@@ -91,6 +91,7 @@ fn run(
         layout,
         deadline: far(),
         cancelled: &cancelled,
+        changed: None,
     }
     .copy(source, to)
 }
@@ -233,6 +234,7 @@ fn cancellation_and_the_deadline_end_a_copy_at_its_next_check() {
             layout: layout(WIDE.0, WIDE.1, 1),
             deadline: far(),
             cancelled: &cancelled,
+            changed: None,
         };
         assert_eq!(
             job.copy(&source, &mut vec![0; WIDE_BYTES]),
@@ -260,6 +262,7 @@ fn cancellation_and_the_deadline_end_a_copy_at_its_next_check() {
             layout: layout(WIDE.0, WIDE.1, 1),
             deadline,
             cancelled: &cancelled,
+            changed: None,
         };
         assert_eq!(
             job.copy(&source, &mut vec![0; WIDE_BYTES]),
@@ -280,6 +283,7 @@ fn a_job_outside_its_source_or_storage_reads_nothing() {
         layout,
         deadline: far(),
         cancelled: &cancelled,
+        changed: None,
     };
     for (job, room) in [
         (job(SLOT + 8, layout(2, 2, 1)), 16),
@@ -314,6 +318,13 @@ const NONE: Rect = Rect {
     height: 0,
 };
 
+fn frame(frame: u64) -> WindowImageLayout {
+    WindowImageLayout {
+        frame,
+        ..layout(SIZE.width, SIZE.height, 1)
+    }
+}
+
 fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
     Rect {
         x,
@@ -326,15 +337,15 @@ fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
 #[test]
 fn damage_goes_from_one_accepted_image_to_the_next() {
     let mut changes = WindowImageChanges::default();
-    let first = changes.accepted(3, SIZE, rect(1, 1, 2, 2));
+    let first = changes.accepted(frame(3), rect(1, 1, 2, 2), false);
     assert_eq!(
         (first.rect, first.since),
         (WHOLE, None),
         "nothing to be relative to"
     );
-    let next = changes.accepted(5, SIZE, rect(1, 1, 2, 2));
+    let next = changes.accepted(frame(5), rect(1, 1, 2, 2), false);
     assert_eq!((next.rect, next.since), (rect(1, 1, 2, 2), Some(3)));
-    let same = changes.accepted(6, SIZE, NONE);
+    let same = changes.accepted(frame(6), NONE, false);
     assert_eq!(
         (same.rect.is_empty(), same.since),
         (true, Some(5)),
@@ -345,22 +356,22 @@ fn damage_goes_from_one_accepted_image_to_the_next() {
 #[test]
 fn what_was_missed_is_added_once() {
     let mut changes = WindowImageChanges::default();
-    changes.accepted(1, SIZE, WHOLE);
+    changes.accepted(frame(1), WHOLE, false);
     changes.missed(SIZE, rect(10, 20, 5, 5));
     changes.missed(SIZE, NONE);
     changes.missed(SIZE, rect(60, 10, 10, 10));
     assert_eq!(
-        changes.accepted(5, SIZE, rect(30, 70, 1, 10)).rect,
+        changes.accepted(frame(5), rect(30, 70, 1, 10), false).rect,
         rect(10, 10, 60, 70)
     );
     assert_eq!(
-        changes.accepted(6, SIZE, rect(2, 2, 1, 1)).rect,
+        changes.accepted(frame(6), rect(2, 2, 1, 1), false).rect,
         rect(2, 2, 1, 1),
         "and not again"
     );
     changes.missed(SIZE, rect(10, 20, 5, 5));
     assert_eq!(
-        changes.accepted(8, SIZE, NONE).rect,
+        changes.accepted(frame(8), NONE, false).rect,
         rect(10, 20, 5, 5),
         "an empty one takes nothing away"
     );
@@ -374,11 +385,11 @@ fn a_missed_image_of_another_size_makes_the_whole_image_new() {
     };
     for order in [vec![other], vec![other, SIZE], vec![SIZE, other]] {
         let mut changes = WindowImageChanges::default();
-        changes.accepted(1, SIZE, WHOLE);
+        changes.accepted(frame(1), WHOLE, false);
         for size in &order {
             changes.missed(*size, rect(0, 0, 1, 1));
         }
-        let damage = changes.accepted(9, SIZE, rect(5, 5, 1, 1));
+        let damage = changes.accepted(frame(9), rect(5, 5, 1, 1), false);
         assert_eq!((damage.rect, damage.since), (WHOLE, Some(1)), "{order:?}");
     }
 }
@@ -406,6 +417,7 @@ fn a_frame_goes_from_a_clients_memory_to_an_accepted_image() {
         deadline: far(),
         cancelled: Arc::default(),
         storage: images.reserve(16, Box::new(())).ok().unwrap(),
+        changed: None,
     };
     let failed = job(GENERATION + 2).run().err().unwrap();
     assert_eq!(
@@ -435,3 +447,69 @@ fn a_frame_goes_from_a_clients_memory_to_an_accepted_image() {
         "it starts on a page"
     );
 }
+
+#[test]
+fn a_partial_copy_reads_the_changed_rows_and_leaves_the_rest() {
+    // Rows of 20 bytes, so that every second one starts between two multiples
+    // of eight. Such a run starts one pixel early.
+    let start = SLOT + SLOT_HEADER;
+    for (changed, runs) in [
+        (rect(1, 1, 2, 3), vec![(24, 8), (40, 12), (64, 8)]),
+        (rect(4, 3, 1, 1), vec![(72, 8)]),
+        (rect(0, 1, 5, 2), vec![(16, 44)]),
+        (NONE, vec![]),
+    ] {
+        let source = Script::new(vec![9; 80]);
+        let mut to = [7; 80];
+        let cancelled = AtomicBool::new(false);
+        let job = Job {
+            slot: SLOT,
+            generation: GENERATION,
+            layout: layout(5, 4, 1),
+            deadline: far(),
+            cancelled: &cancelled,
+            changed: Some(changed),
+        };
+        assert_eq!(job.copy(&source, &mut to), Ok(()));
+        let mut expected = [7; 80];
+        let mut steps = vec![Step::Generation];
+        for (at, length) in runs {
+            expected[at..at + length].fill(9);
+            steps.push(Step::Copy {
+                offset: start + at,
+                length,
+            });
+        }
+        steps.push(Step::Generation);
+        assert_eq!(*source.steps.borrow(), steps, "{changed:?}");
+        assert_eq!(to, expected, "{changed:?}");
+    }
+}
+
+/// Rows count together: 1 MiB is the most between two looks, also when no row
+/// is that long.
+#[test]
+fn many_short_rows_stop_at_the_same_checks_as_a_whole_image() {
+    let cancelled = AtomicBool::new(false);
+    let mut source = Script::new(vec![0; WIDE_BYTES]);
+    source.after = Box::new(|step| {
+        if step == 2 {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    });
+    let job = Job {
+        slot: SLOT,
+        generation: GENERATION,
+        layout: layout(WIDE.0, WIDE.1, 1),
+        deadline: far(),
+        cancelled: &cancelled,
+        changed: Some(rect(0, 0, 1022, 641)),
+    };
+    let stopped = job.copy(&source, &mut vec![0; WIDE_BYTES]);
+    assert_eq!(stopped, Err(WindowImageCopyCause::Cancelled));
+    assert_eq!(source.steps.borrow().len(), 1 + MIB / (1022 * 4));
+}
+
+#[cfg(target_os = "linux")]
+#[path = "window_image_partial_copy.rs"]
+mod partial;

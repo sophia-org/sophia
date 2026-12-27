@@ -81,6 +81,8 @@ pub struct FrameCopy {
     pub format: PixelFormat,
     /// What changed since the offer that was taken before this one.
     pub damage: Damage,
+    /// An unread offer was superseded in between. `damage` has its change too.
+    pub skipped: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -525,12 +527,14 @@ impl WindowPixels {
                 height: offer.height,
                 format: ring.format,
                 damage: offer.damage,
+                skipped: false,
             },
         };
         self.last_frame = offer.frame;
         data.clone_into(&mut self.last_offer);
         if let Some(older) = self.superseded(offer.configure, answered) {
             admitted.copy.damage = union(older.copy.damage, admitted.copy.damage);
+            admitted.copy.skipped = true;
             self.settle(&older, OutcomeResult::Superseded);
         }
         self.offers.push_back(admitted);

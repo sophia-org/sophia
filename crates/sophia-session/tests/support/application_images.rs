@@ -73,7 +73,7 @@ pub(in crate::namespace_launch) fn grant() -> PixelGrant {
         max_grant_bytes: 268_435_456,
         max_width: 3840,
         max_height: 2160,
-        max_slots: 2,
+        max_slots: 3,
         hello_timeout_ms: 5000,
         validation_timeout_ms: 5000,
         endpoint_length: 10,
@@ -564,7 +564,47 @@ fn a_frame_travels_from_the_application_to_engine() {
     assert_eq!(served.closed, 1);
     assert_eq!(served.wakes, 1, "Engine gave the image back");
     // Only the source stays, because its handle was sent.
-    assert_eq!(served.left, 4 * 1024 * 1024);
+    assert_eq!(served.left, 6 * 1024 * 1024);
+}
+
+/// Two private images take turns, so the third frame goes over the first. It
+/// needs the changes of the second too, and brings along nothing else: the
+/// application drew one pixel more than it said.
+#[test]
+fn a_third_frame_is_copied_by_damage_alone_over_the_first() {
+    let [first, second, _] = drawings();
+    let at = |x: u32, y: u32| ((y * SIZE.0 + x) * 4) as usize;
+    let damage = Damage {
+        x: 1,
+        y: 1,
+        width: 1,
+        height: 1,
+    };
+    let mut third = second.pixels.clone();
+    third[at(1, 1)..][..4].fill(77);
+    let expected = third.clone();
+    third[at(0, 40)..][..4].fill(99);
+    let drawn = [first.pixels.clone(), second.pixels.clone(), expected];
+    let drawings = [
+        first,
+        second,
+        Drawing {
+            pixels: third,
+            size: SIZE,
+            damage,
+        },
+    ];
+    let directory = Directory::new("partial");
+    let (host, peer) = UnixStream::pair().unwrap();
+    let path = directory.0.clone();
+    let client = std::thread::spawn(move || application(peer, &path, &drawings, 2));
+    let served = serve(host, &directory.0);
+    let last = client.join().unwrap();
+    assert!(matches!(last, Record::Outcome(o) if o.result == OutcomeResult::Accepted));
+    assert_eq!(served.shown.len(), 3);
+    for ((frame, bytes), drawn) in served.shown.iter().zip(&drawn) {
+        assert!(bytes == drawn, "frame {frame}");
+    }
 }
 
 #[test]

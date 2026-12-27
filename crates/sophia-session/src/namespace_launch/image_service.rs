@@ -207,7 +207,12 @@ impl ImageService {
                     window,
                     frame,
                     result,
-                } => files.frame_presented(id, window, frame, result),
+                } => {
+                    if matches!(result, PresentedResult::NeverShown(_)) {
+                        self.images.never_shown(window);
+                    }
+                    files.frame_presented(id, window, frame, result)
+                }
                 ImageCommand::Close { window } => files.request_close(id, window),
             };
         }

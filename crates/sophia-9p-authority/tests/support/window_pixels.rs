@@ -557,7 +557,8 @@ fn damage_of_replaced_frames_is_joined() {
     let mut third = app.frame(3, 1, 2);
     third.damage = part(12, 10, 30, 2);
     app.offer(third).unwrap();
-    assert_eq!(app.copy().unwrap().damage, part(10, 10, 32, 15));
+    let copy = app.copy().unwrap();
+    assert_eq!((copy.damage, copy.skipped), (part(10, 10, 32, 15), true));
 }
 
 #[test]

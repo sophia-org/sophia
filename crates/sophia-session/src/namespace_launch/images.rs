@@ -174,6 +174,13 @@ impl ApplicationImages {
         files.end_images(id, reason);
     }
 
+    /// Engine will not show an image of this window that was accepted.
+    pub fn never_shown(&mut self, name: WindowName) {
+        if let Some(window) = self.windows.get_mut(&name) {
+            window.changes.never_shown();
+        }
+    }
+
     fn create(&mut self, files: &mut WindowExport, id: ConnectionId, work: RingWork) {
         match self.reserve(&work) {
             Ok((source, charge, images)) => {
@@ -317,7 +324,11 @@ impl ApplicationImages {
                     break;
                 };
                 let deadline = Instant::now() + time;
-                let (custody, cause) = match run(&view, &copy, storage, deadline) {
+                let (layout, damage) = (layout(&copy), damage(&copy));
+                let changed = window
+                    .changes
+                    .since(storage.holds(), layout, damage, copy.skipped);
+                let (custody, cause) = match run(&view, &copy, layout, changed, storage, deadline) {
                     Ok(custody) => (Some(custody), Ok(())),
                     Err((storage, cause)) => {
                         window.free.push(storage);
@@ -325,12 +336,11 @@ impl ApplicationImages {
                     }
                 };
                 let accepted = files.frame_copied(id, name, copy.frame, cause);
-                let (size, damage) = (size(&copy), damage(&copy));
                 let Some(mut custody) = custody.filter(|_| accepted) else {
-                    window.changes.missed(size, damage);
+                    window.changes.missed(layout.size, damage);
                     continue;
                 };
-                let damage = window.changes.accepted(copy.frame, size, damage);
+                let damage = window.changes.accepted(layout, damage, copy.skipped);
                 let image = custody
                     .reference(self.engine, damage)
                     .expect("nobody else holds a new image");
@@ -362,15 +372,11 @@ impl Window {
 fn run(
     view: &Arc<PixelView>,
     copy: &FrameCopy,
+    layout: WindowImageLayout,
+    changed: Option<Rect>,
     storage: WindowImageStorage,
     deadline: Instant,
 ) -> Result<WindowImageCustody, (WindowImageStorage, OutcomeCause)> {
-    let layout = WindowImageLayout {
-        frame: copy.frame,
-        size: size(copy),
-        stride: copy.width * 4,
-        format: copy.format as u32,
-    };
     let job = WindowImageCopy {
         source: view.clone(),
         slot: copy.slot as usize,
@@ -379,6 +385,7 @@ fn run(
         deadline,
         cancelled: Arc::new(AtomicBool::new(false)),
         storage,
+        changed,
     };
     match job.run() {
         Ok(storage) => storage
@@ -398,10 +405,15 @@ fn run(
     }
 }
 
-fn size(copy: &FrameCopy) -> Size {
-    Size {
-        width: copy.width as i32,
-        height: copy.height as i32,
+fn layout(copy: &FrameCopy) -> WindowImageLayout {
+    WindowImageLayout {
+        frame: copy.frame,
+        size: Size {
+            width: copy.width as i32,
+            height: copy.height as i32,
+        },
+        stride: copy.width * 4,
+        format: copy.format as u32,
     }
 }
 

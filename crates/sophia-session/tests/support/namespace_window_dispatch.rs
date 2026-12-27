@@ -411,14 +411,7 @@ fn window_child(name: &str, test: &str) -> (Bootstrap, ProcessLaunchSpec) {
 fn image_host(engine: sophia_runtime::EngineInstance) -> super::image_service::ImageHost {
     use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
     super::image_service::ImageHost {
-        // A slot for each image.
-        grant: sophia_9p_authority::windows::PixelGrant::new(
-            sophia_protocol::pixel_ring::Channel {
-                max_slots: 3,
-                ..*super::images::tests::grant().channel()
-            },
-        )
-        .unwrap(),
+        grant: super::images::tests::grant(),
         account: ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
         engine,
         surface: Arc::new(|| sophia_protocol::SurfaceId::new(1, 1)),
