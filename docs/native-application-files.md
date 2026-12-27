@@ -169,10 +169,10 @@ Records are of two classes.
   over and nothing more is owed: no Ack is written.
 
 A pending motion or scroll is delivered before a later transition, so a
-button press never overtakes the motion that led to it. **To be confirmed by
-niltempus:** the text accepted on 2026-12-24 kept one motion and one scroll for
-the whole pointer lease. That would move a later motion before a press or lose
-it, so the bound is now one of each for each interval. An Ack when no
+button press never overtakes the motion that led to it. niltempus confirmed
+this bound on 2026-12-26. The text accepted on 2026-12-24 kept one motion and one
+scroll for the whole pointer lease, which would move a later motion before a
+press or lose it. An Ack when no
 transition is outstanding, or with another serial, answers `EINVAL`.
 End needs no Ack. Every read waits when nothing is ready. An idle
 window causes no 9P traffic.
