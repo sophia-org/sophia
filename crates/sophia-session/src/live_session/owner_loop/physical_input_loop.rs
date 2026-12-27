@@ -179,10 +179,6 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         application_launches.refresh_inspection(wm_session.as_ref());
-        application_launches.service_windows(
-            Rect { x: 0, y: 0, width: output.size.width, height: output.size.height },
-            &mut pending_authority_batches,
-        );
         developer_launches.service(config, &mut ApplicationLaunchTurn {
             applications: application_launches, authentication: authenticated_launches,
             wake: owner_wake.notifier(),
@@ -733,6 +729,24 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             Instant::now(),
         )?;
         *failure_phase = crate::diagnostics::SessionFailurePhase::Authority;
+        // After every phase that decides about windows or ends a frame, and
+        // before the wait, which this may give work.
+        application_launches.service_windows(
+            Rect { x: 0, y: 0, width: output.size.width, height: output.size.height },
+            runtime.as_mut(),
+            &mut layout,
+            |layout, surface| {
+                !session_lock.holds_input()
+                    && native_scanout.as_ref()
+                        .is_some_and(|native| native.output_topology_allows_frame_service())
+                    // Admission itself waits for the first image.
+                    && (!layout.layers.contains_key(&surface)
+                        || wm_session.as_ref().is_none_or(|wm| {
+                            wm.surface_visible_on_any_output(surface, &outputs).unwrap_or(false)
+                        }))
+            },
+            &mut pending_authority_batches,
+        );
         include!("authority.rs");
         *failure_phase = crate::diagnostics::SessionFailurePhase::InputProof;
         include!("input_proof.rs");

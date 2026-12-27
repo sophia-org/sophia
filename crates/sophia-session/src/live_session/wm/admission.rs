@@ -456,6 +456,11 @@ impl PersistentLiveLayout {
         Ok(())
     }
 
+    fn holds_group(&self, transaction: TransactionId) -> bool {
+        let mut groups = (self.pre_admission_groups.iter()).chain(&self.released_admission_groups);
+        groups.any(|group| group.transaction == transaction)
+    }
+
     fn release_admission_groups(
         &mut self,
         selected_transactions: &BTreeMap<SurfaceId, TransactionId>,

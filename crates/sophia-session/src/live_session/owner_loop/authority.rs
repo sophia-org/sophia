@@ -743,8 +743,9 @@
                 let mut committed_transactions = 0usize;
                 for batch in &authority_run {
                     let (batch, released_admission_groups) = layout.projected_batch(batch);
-                    let part =
+                    let mut part =
                         production_authority_batch(&batch, &released_admission_groups, &layout)?;
+                    application_launches.join_window_images(&mut part.groups);
                     committed_transactions = committed_transactions
                         .saturating_add(authority_transaction_count(&batch.transactions));
                     production_batch.groups.extend(part.groups);

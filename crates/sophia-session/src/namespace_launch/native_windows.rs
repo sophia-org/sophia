@@ -11,7 +11,7 @@ use sophia_protocol::{
     AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityClientId,
     AuthorityControlAck, AuthorityControlCommand, AuthorityControlOutcome,
     AuthorityObservedTransactionBatch, AuthoritySurfacePresentationObservation,
-    AuthoritySurfaceRouteObservation, ClientAdmissionContext, LayoutNodeKind, Rect,
+    AuthoritySurfaceRouteObservation, ClientAdmissionContext, LayoutNodeKind, NamespaceId, Rect,
     SurfaceConstraints, SurfaceId, SurfacePlacementPreference, SurfacePresentationIntent,
     SurfacePresentationIntentKind, SurfacePresentationRole, TransactionId,
 };
@@ -39,7 +39,14 @@ pub struct NativeTurn {
 struct Client {
     input: ApplicationId,
     images: ImageLink,
-    windows: BTreeMap<SurfaceId, (WindowName, ClientAdmissionContext)>,
+    windows: BTreeMap<SurfaceId, Window>,
+}
+
+struct Window {
+    name: WindowName,
+    admission: ClientAdmissionContext,
+    /// Where the layout put it last. None until it did.
+    place: Option<Rect>,
 }
 
 /// The layout's commands and the way back for what became of each.
@@ -95,14 +102,21 @@ impl NativeWindows {
                     Ok((admission, ImageEvent::Opened(name, surface))) => {
                         // One that has gone already is told by Closed.
                         self.inputs.place(surface, client.input, name);
-                        client.windows.insert(surface, (name, admission));
+                        let place = None;
+                        let window = Window {
+                            name,
+                            admission,
+                            place,
+                        };
+                        client.windows.insert(surface, window);
                         let mut batch = batch(&mut self.transactions, id, admission);
                         open(&mut batch, surface, preferred);
                         turn.batches.push(batch);
                     }
                     Ok((_, ImageEvent::Accepted(name, image))) => {
                         let mut windows = client.windows.iter();
-                        if let Some((&surface, _)) = windows.find(|(_, window)| window.0 == name) {
+                        if let Some((&surface, _)) = windows.find(|(_, window)| window.name == name)
+                        {
                             turn.accepted.push((surface, image));
                         }
                     }
@@ -123,8 +137,8 @@ impl NativeWindows {
         }
         for id in ended {
             let windows = self.clients.remove(&id).into_iter();
-            for (surface, (_, admission)) in windows.flat_map(|client| client.windows) {
-                let mut batch = batch(&mut self.transactions, id, admission);
+            for (surface, window) in windows.flat_map(|client| client.windows) {
+                let mut batch = batch(&mut self.transactions, id, window.admission);
                 batch.removed_surfaces.push(surface);
                 turn.batches.push(batch);
             }
@@ -174,13 +188,14 @@ impl NativeWindows {
         command: AuthorityControlCommand,
     ) -> AuthorityControlOutcome {
         use AuthorityControlCommand::*;
-        let Some(client) = self.clients.get(&client) else {
+        let Some(client) = self.clients.get_mut(&client) else {
             return AuthorityControlOutcome::ClientGone;
         };
         let surface = command.surface();
-        let Some(&(window, _)) = client.windows.get(&surface) else {
+        let Some(placed) = client.windows.get_mut(&surface) else {
             return AuthorityControlOutcome::UnknownSurface;
         };
+        let window = placed.name;
         let sent = match command {
             AdmitSurface { geometry, .. } | ConfigureSurface { geometry, .. } => {
                 let sides = (
@@ -190,6 +205,7 @@ impl NativeWindows {
                 let (Ok(width @ 1..), Ok(height @ 1..)) = sides else {
                     return AuthorityControlOutcome::InvalidSize;
                 };
+                placed.place = Some(geometry);
                 client.images.send(ImageCommand::Configure {
                     window,
                     size: (width, height),
@@ -218,12 +234,31 @@ impl NativeWindows {
         }
     }
 
+    /// Where the layout put a window, and whose it is.
+    pub fn placement(&self, surface: SurfaceId) -> Option<(Rect, NamespaceId)> {
+        let mut clients = self.clients.values();
+        let window = clients.find_map(|client| client.windows.get(&surface))?;
+        Some((window.place?, window.admission.namespace.id))
+    }
+
+    /// An empty batch of a window's client for a transaction from elsewhere.
+    pub fn batch(
+        &self,
+        surface: SurfaceId,
+        transaction: TransactionId,
+    ) -> Option<AuthorityObservedTransactionBatch> {
+        self.clients.iter().find_map(|(&id, client)| {
+            let window = client.windows.get(&surface)?;
+            Some(empty_batch(transaction, id, window.admission))
+        })
+    }
+
     /// What became of an accepted frame. Nothing for a window that has gone.
     pub fn presented(&self, surface: SurfaceId, frame: u64, result: PresentedResult) {
         for client in self.clients.values() {
-            if let Some(&(window, _)) = client.windows.get(&surface) {
+            if let Some(window) = client.windows.get(&surface) {
                 client.images.send(ImageCommand::Presented {
-                    window,
+                    window: window.name,
                     frame,
                     result,
                 });
@@ -281,6 +316,14 @@ fn batch(
 ) -> AuthorityObservedTransactionBatch {
     let transaction = TransactionId::from_raw(FIRST_TRANSACTION + *transactions);
     *transactions += 1;
+    empty_batch(transaction, client, admission)
+}
+
+fn empty_batch(
+    transaction: TransactionId,
+    client: AuthorityClientId,
+    admission: ClientAdmissionContext,
+) -> AuthorityObservedTransactionBatch {
     AuthorityObservedTransactionBatch {
         client: Some(client),
         admission: Some(admission),

@@ -186,7 +186,13 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
                     .is_none()
             );
             let mut batches = VecDeque::new();
-            applications.service_windows(Rect::default(), &mut batches);
+            applications.service_windows(
+                Rect::default(),
+                None,
+                &mut PersistentLiveLayout::default(),
+                |_, _| true,
+                &mut batches,
+            );
             assert!(batches.is_empty(), "it opened no window");
             managed.shell_launch = Some((TransactionId::from_raw(72), activation));
             assert_eq!(

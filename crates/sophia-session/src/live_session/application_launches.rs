@@ -27,6 +27,7 @@ struct NativeApplications {
     links: Option<Receiver<ApplicationLink>>,
     controls: Option<NativeControls>,
     windows: NativeWindows,
+    images: Option<window_images::WindowImageFlow>,
 }
 mod capture;
 struct Prepared {
@@ -163,28 +164,44 @@ impl LiveApplicationLaunches {
     }
 
     /// One turn of the native applications: new connections, what their
-    /// windows did, and what the layout asks of them. `preferred` is where a
-    /// new window asks to be.
+    /// windows did, what the layout asks of them, and their images.
+    /// `preferred` is where a new window asks to be.
     pub(super) fn service_windows(
         &mut self,
         preferred: Rect,
+        runtime: Option<&mut LiveProductionVisualRuntime>,
+        layout: &mut PersistentLiveLayout,
+        may_be_shown: impl FnMut(&PersistentLiveLayout, SurfaceId) -> bool,
         batches: &mut VecDeque<AuthorityObservedTransactionBatch>,
     ) {
         let NativeApplications {
             links,
             controls,
             windows,
+            images,
         } = &mut self.windows;
         for link in links.iter().flat_map(Receiver::try_iter) {
             windows.connect(link);
         }
-        let turn = windows.turn(preferred);
-        batches.extend(turn.batches);
-        // No recipe grants images, so none can come. The renderer's part of
-        // t469 takes them from here.
-        debug_assert!(turn.accepted.is_empty());
+        let mut turn = windows.turn(preferred);
         if let Some(controls) = controls {
             windows.service(controls);
+        }
+        if let Some(images) = images {
+            images.take(&mut turn, windows);
+            batches.extend(turn.batches);
+            images.settle(runtime, windows);
+            images.submit(windows, layout, batches, may_be_shown);
+        }
+    }
+
+    /// Before Engine takes the groups: the pixels that belong to them.
+    pub(super) fn join_window_images(
+        &mut self,
+        groups: &mut [sophia_backend_live::LiveProductionAuthorityGroup],
+    ) {
+        if let Some(images) = &mut self.windows.images {
+            images.join(groups);
         }
     }
 
@@ -366,6 +383,8 @@ impl LiveApplicationLaunches {
             captures: None,
             windows: NativeApplications {
                 links: Some(links),
+                images: sophia_runtime::EngineInstance::next()
+                    .map(window_images::WindowImageFlow::new),
                 ..Default::default()
             },
             prepared: Some(Prepared {

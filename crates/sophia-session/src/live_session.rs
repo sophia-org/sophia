@@ -193,6 +193,7 @@ include!("live_session/input_capacity.rs");
 include!("live_session/client_keys.rs");
 include!("live_session/policy.rs");
 mod window_allocation;
+mod window_images;
 include!("live_session/presentation.rs");
 include!("live_session/startup.rs");
 include!("live_session/wm.rs");
