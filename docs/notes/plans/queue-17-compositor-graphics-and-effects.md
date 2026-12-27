@@ -238,3 +238,23 @@ a missing frame broke the head-table test. Bean passed the workspace
 check at `bd838302d`. The signed record is `bean-mirrors.EsaPTMAr`,
 manifest prefix `7b98c0bbfc61`. These tests supply retired frames.
 They establish no physical display behaviour.
+
+## t476
+
+Direct scanout shows a client's own buffer on the primary plane. It is off
+unless a session sets `SOPHIA_ENABLE_DIRECT_SCANOUT=1`, and stays off until all
+of this holds, each shown by a test on real buffers:
+
+- The renderer and the screen each own the handles they close. Retiring a
+  directly shown image leaves every handle of the renderer valid.
+- One client buffer can be composed, shown directly and composed again, in any
+  order and on every output, with the pixels compared after each change.
+- The client ends, or its buffer is replaced, while the image is on the screen:
+  the image stays whole until the next one has replaced it, and then nothing of
+  the buffer is left open.
+- A refused direct image is composed instead and leaves no handle behind.
+- The hardware smoke test passes the renderer's images to the screen in the same
+  way as a session, by `shares_kms_drm_file`.
+
+The handle tests need only a render node. Showing the image needs a run on a real
+screen, on each graphics driver the switch is offered for.
