@@ -1,4 +1,6 @@
 //! `sophia agent` against the real driver files, with a test in Session's place.
+//! A picture goes as sealed memory, which only Linux has here.
+#![cfg(target_os = "linux")]
 use sophia_9p_authority::driver::{DriverService, Launched, Presented, Target};
 use sophia_protocol::*;
 use std::io::{BufRead, BufReader, IoSlice, Write};
