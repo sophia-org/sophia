@@ -52,11 +52,15 @@ fn an_inherited_pipe_cannot_outlive_the_deadline() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "checking the orphan's exit requires a subreaper and Linux /proc"
+)]
 fn successful_leader_cannot_leave_a_silent_group_member() {
     use rustix::process::{Pid, WaitOptions, waitpid};
     // Reap the orphan here instead of depending on the sandbox's PID 1. Poll
     // exactly this child; other tests own their own process groups.
-    rustix::process::set_child_subreaper(Some(rustix::process::getpid())).unwrap();
+    sophia_conformance::private_instance::arm_subreaper().unwrap();
     let output = bounded_peer::run(
         Command::new("sh").args(["-c", "sleep 30 >/dev/null 2>&1 & printf '%s\\n' \"$!\""]),
         Duration::from_secs(5),
@@ -87,4 +91,27 @@ fn successful_leader_cannot_leave_a_silent_group_member() {
             .kind(),
         std::io::ErrorKind::NotFound
     );
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn private_launch_refuses_before_creating_a_directory_without_descendant_tracking() {
+    use sophia_conformance::private_instance::Launch;
+
+    let directory = std::env::temp_dir().join(format!("sophia-private-{}", std::process::id()));
+    let launch = Launch {
+        source: ".".into(),
+        directory: directory.clone(),
+        command: vec!["/usr/bin/true".into()],
+        mounts: Vec::new(),
+        timeout: Duration::from_secs(1),
+    };
+    let Err(reason) = launch.spawn(&[]) else {
+        panic!("started a child without descendant tracking");
+    };
+    assert!(
+        reason.contains("subreaper") && reason.contains("/proc/self/task"),
+        "{reason}"
+    );
+    assert!(!directory.try_exists().unwrap());
 }

@@ -14,6 +14,21 @@ use std::time::{Duration, Instant};
 // concurrent unrelated process owners are deliberately not supported here.
 static LAUNCH_OWNER: Mutex<()> = Mutex::new(());
 
+/// Take responsibility for orphaned descendants before starting a private run.
+/// Both runners enumerate children through Linux /proc/self/task. FreeBSD's
+/// procctl reaper alone cannot supply that inventory.
+pub fn arm_subreaper() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        rustix::process::set_child_subreaper(Some(rustix::process::getpid()))
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("orphan collection requires a subreaper and Linux /proc/self/task child lists".into())
+    }
+}
+
 pub struct Mount {
     pub source: PathBuf,
     pub destination: PathBuf,
@@ -35,11 +50,11 @@ impl Launch {
         let owner = LAUNCH_OWNER
             .try_lock()
             .map_err(|_| "private launch already owned")?;
+        #[cfg(target_os = "linux")]
         if !children()?.is_empty() {
             return Err("private launch requires an empty child inventory".into());
         }
-        rustix::process::set_child_subreaper(Some(rustix::process::getpid()))
-            .map_err(|e| e.to_string())?;
+        arm_subreaper()?;
         if self.timeout.is_zero()
             || self.timeout > Duration::from_secs(1800)
             || self

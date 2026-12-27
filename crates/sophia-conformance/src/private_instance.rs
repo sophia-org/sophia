@@ -10,7 +10,7 @@ use std::io::Read;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
 mod launch;
-pub use launch::{Child, Launch, Mount};
+pub use launch::{Child, Launch, Mount, arm_subreaper};
 
 pub const NAMESPACES: [&str; 6] = ["mnt", "net", "pid", "user", "ipc", "uts"];
 pub const ENVIRONMENT: [(&str, &str); 5] = [
