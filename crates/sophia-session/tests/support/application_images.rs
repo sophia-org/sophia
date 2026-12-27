@@ -14,8 +14,8 @@ use sophia_protocol::application_files::{
 };
 use sophia_protocol::pixel_ring::{
     Channel, Checked, Damage, Epochs, Family, FrameOffer, OutcomeResult, PixelFormat,
-    PresentedResult, Record, RingClosedReason, RingGeometry, RingGranted, RingLayout, RingMapped,
-    RingRequest, RingReturn, Role, SlotUse, window_target,
+    PresentedResult, Record, RingClosedReason, RingDiscard, RingGeometry, RingGranted, RingLayout,
+    RingMapped, RingRequest, RingReturn, Role, SlotUse, window_target,
 };
 use sophia_protocol::{
     ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
@@ -356,6 +356,16 @@ impl Application {
     }
 
     fn request(&mut self, request: u64, capacity: usize, returned: Option<RingRef>) -> Granted {
+        match self.answer(request, capacity, returned) {
+            Record::RingGranted(record) => Granted {
+                layout: record.geometry.layout(Role::Application).unwrap(),
+                record: *record,
+            },
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn answer(&mut self, request: u64, capacity: usize, returned: Option<RingRef>) -> Record {
         let request = RingRequest {
             epochs: self.epochs,
             request,
@@ -368,13 +378,16 @@ impl Application {
             returned,
         };
         self.write(self.ring, &bytes!(request));
-        match self.record(self.ring, Family::Event, 120) {
-            Record::RingGranted(record) => Granted {
-                layout: record.geometry.layout(Role::Application).unwrap(),
-                record: *record,
-            },
-            other => panic!("{other:?}"),
-        }
+        self.record(self.ring, Family::Event, 120)
+    }
+
+    fn closed(&mut self, ring: RingRef, reason: RingClosedReason) {
+        let closed = self.record(self.ring, Family::Event, 120);
+        assert!(
+            matches!(&closed, Record::RingClosed(closed)
+                if closed.ring == ring && closed.reason == reason),
+            "{closed:?}"
+        );
     }
 
     /// The one handle to the memory of a new ring.
@@ -706,12 +719,7 @@ fn a_larger_ring_takes_over_and_the_first_memory_is_used_again() {
 
         let epochs = app.epochs;
         app.write(app.ring, &bytes!(RingReturn { epochs, ring }));
-        let closed = app.record(app.ring, Family::Event, 120);
-        assert!(
-            matches!(&closed, Record::RingClosed(closed)
-                if closed.ring == ring && closed.reason == RingClosedReason::Returned),
-            "{closed:?}"
-        );
+        app.closed(ring, RingClosedReason::Returned);
         let again = app.request(9, CAPACITY, Some(ring));
         assert!(again.record.reused && again.record.ring != ring);
         app.ready();
@@ -728,6 +736,64 @@ fn a_larger_ring_takes_over_and_the_first_memory_is_used_again() {
     }
     // Two sources of 6 and 10 MiB. The images are all credited.
     assert_eq!(served.left, 16 * 1024 * 1024);
+}
+
+/// The grant has room for two sources and the images of one ring. Returned
+/// memory that gets no images stays, and is used once there is room.
+#[test]
+fn memory_whose_reuse_got_no_images_is_used_later() {
+    let mut channel = *grant().channel();
+    channel.max_grant_bytes = 17 * 1024 * 1024;
+    let grant = PixelGrant::new(channel).unwrap();
+    let directory = Directory::new("refused");
+    let (host, peer) = UnixStream::pair().unwrap();
+    let path = directory.0.clone();
+    let client = std::thread::spawn(move || {
+        let (pipe, root) = attached(peer);
+        let mut app = Application::begin(pipe, root, &path);
+        let epochs = app.epochs;
+        let first = app.request(7, CAPACITY, None);
+        let memory = app.memory(&first);
+        first.fill(&memory, 1, &picture(), 2);
+        let ring = first.record.ring;
+        app.mapped(ring);
+        app.write(app.ring, &bytes!(RingReturn { epochs, ring }));
+        app.closed(ring, RingClosedReason::Returned);
+
+        let other = app.request(8, CAPACITY, None);
+        app.memory(&other);
+        app.mapped(other.record.ring);
+        let refused = app.answer(9, CAPACITY, Some(ring));
+        assert!(
+            matches!(&refused, Record::RingRefused(refused)
+                if refused.reason == RingRefusedReason::LimitReached),
+            "{refused:?}"
+        );
+
+        let other = other.record.ring;
+        app.write(
+            app.ring,
+            &bytes!(RingDiscard {
+                epochs,
+                ring: other
+            }),
+        );
+        app.closed(other, RingClosedReason::Discarded);
+        let again = app.request(10, CAPACITY, Some(ring));
+        assert!(again.record.reused);
+        app.ready();
+        let whole = Drawing::whole(Vec::new(), SIZE).damage;
+        let told = app.offer(13, again.record.ring, 1, whole);
+        assert!(
+            matches!(&told, Record::Outcome(o) if o.result == OutcomeResult::Accepted),
+            "{told:?}"
+        );
+        app.retire();
+    });
+    let served = serve(host, &directory.0, grant);
+    client.join().unwrap();
+    assert_eq!(served.shown.len(), 1);
+    assert!(served.shown[0].1 == picture(), "every pixel");
 }
 
 #[test]
