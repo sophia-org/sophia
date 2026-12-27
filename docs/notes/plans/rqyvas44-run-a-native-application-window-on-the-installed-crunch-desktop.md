@@ -116,12 +116,63 @@ Two private images are enough for a new frame at each refresh: an application
 that draws at each Presented did so for 120 refreshes on a simulated device.
 No real display has shown it yet.
 
-<a id="t481"></a>
-A window keeps the ring that it first got, so an application asks for the
-largest size that it will need. t481 adds the replacement that the [pixel
-contract](../../sophia-shared-pixel-memory.md#resize) describes: a second ring
-beside the first, the end of the first once the second is ready, and memory
-that was returned and is used again.
+## t481
+
+Let a window grow beyond its first pixel ring. Keep the existing
+[resize](../../sophia-shared-pixel-memory.md#resize) and
+[return](../../sophia-shared-pixel-memory.md#returned-and-revoked)
+rules in both SDKs and Session. Keep the channel and window files open.
+No new record or capability is needed.
+
+### Choosing a size
+
+Start from the first Configure in pixels. Try rounding the size of the
+image plus its 4,096-byte header up to 1, 2, 4, 8, 16 or 32 MiB. Subtract
+the header for the requested capacity and cap it at the grant's slot
+limit. Check both dimensions and the complete image against the grant.
+Keep a fitting ring even when the window shrinks. Jump straight to the
+size needed when it grows.
+
+Compare two and three slots for the colour clients and demo before
+choosing a default. At 540 × 352 and scale 120, two 1 MiB slots would
+charge 2 MiB for the source. Three slots at the current 4K ceiling
+charge 96 MiB. These figures exclude private images. Count all earlier
+sources still charged, even after discard. Growing through every size
+can cost more than reserving the maximum at launch.
+
+### Changing rings
+
+1. Request B while A can still serve sizes that fit. Keep taking input
+   and reading both files. A refusal leaves A and the last good picture
+   intact. On a fresh grant match the source and grant in either order.
+2. Session stops new offers on A when it queues B's RingReady. The client
+   may still be reading it. On a stale A write check the ring change
+   before throwing away the Configure. Never switch at RingGranted or
+   restart A after B was ready. Draw a complete first frame on B.
+3. Keep frame numbers and event order across the switch. Match a late
+   Released to its ring, slot and generation. Settle A's offers and stop
+   all its writers. Return A before Retire if its memory is to be kept.
+   A pending Presented need not delay the return.
+4. Keep the mapping. Only RingClosed reason 1 confirms a return. One
+   window at a time may claim the memory within the same connection,
+   grant and channel. Require a fresh identity and the original geometry.
+   Reuse sends no handle and no RingMapped. Wait for RingReady and
+   continue each physical slot's generation, even after an abandoned draw.
+   On disconnect forget every returned source.
+
+### Exit
+
+Run the same cases with the C and Rust clients. Check pixels in a
+disposable Session. Record the peak charge, CPU per frame and latency
+for each slot count. A control must fail for each row.
+
+| Case | Expected | Control |
+| --- | --- | --- |
+| Fit, refusal, growth and shrink | A survives refusal. B takes over at Ready and stays on shrink. | Switch at Granted |
+| Crossed receipts | A late release on A leaves the same slot on B busy. Its presentation still resolves. | Free by slot number alone |
+| Return and reuse in a second window | One mapping and source charge. A smaller request keeps the old stride. | Reset a generation or require a second handle |
+| Competing claims and loss | Only one writer. A revoked source or new login cannot reuse the mapping. | Keep a claim across disconnect |
+| Limits | Record and image limits leave input and close responsive. No source credit without proof. | Wait for presentation on the input loop or credit a discard |
 
 ## First real workflow, a passphrase prompt as a demo
 
