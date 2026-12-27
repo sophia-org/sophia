@@ -10,6 +10,8 @@
 
 typedef _Atomic uint64_t generation_word;
 _Static_assert(sizeof(generation_word) == 8, "eight byte generation");
+/* A runtime question needs libatomic with GCC. */
+_Static_assert(sizeof(long long) == 8 && ATOMIC_LLONG_LOCK_FREE == 2, "lock-free generation");
 
 struct loan {
     struct t466_offer offer;
@@ -62,8 +64,7 @@ static bool fits(const struct t466_layout *l, const void *base, size_t length) {
            (uintptr_t)base % _Alignof(generation_word) == 0 &&
            t466_layout_init(&wanted, l->width, l->height) == T466_OK &&
            l->image_bytes == wanted.image_bytes && l->slot_stride == wanted.slot_stride &&
-           l->source_bytes == wanted.source_bytes && length >= wanted.source_bytes &&
-           atomic_is_lock_free((const generation_word *)base);
+           l->source_bytes == wanted.source_bytes && length >= wanted.source_bytes;
 }
 
 static bool same(const struct t466_offer *a, const struct t466_offer *b) {
