@@ -218,6 +218,11 @@ pub struct WindowImageChanges {
     missed: Option<Missed>,
     /// The last accepted images, oldest first.
     history: VecDeque<Accepted>,
+    /// The newest frame that Engine gave back. Every copy is whole until a later
+    /// one was shown with full damage.
+    withdrawn: Option<u64>,
+    /// The newest frame that was shown with full damage. Zero before the first.
+    shown_full: u64,
 }
 
 #[derive(Debug)]
@@ -249,7 +254,8 @@ impl WindowImageChanges {
     /// What to copy of the next image into storage that still holds `held`:
     /// its own damage and that of every image accepted since. None: all of it,
     /// because an offer was `skipped`, superseded or refused in between, an
-    /// image was never shown, or the two are not alike.
+    /// image was never shown, one that was withdrawn is not made up for yet, or
+    /// the two are not alike.
     pub fn since(
         &self,
         held: Option<WindowImageLayout>,
@@ -259,7 +265,7 @@ impl WindowImageChanges {
     ) -> Option<Rect> {
         let held = held.filter(|held| alike(*held, next))?;
         let at = self.history.iter().position(|one| one.layout == held)?;
-        let follows = !skipped && self.missed.is_none();
+        let follows = !skipped && self.missed.is_none() && self.withdrawn.is_none();
         let mut later = self.history.range(at + 1..);
         follows
             .then(|| later.try_fold(damage, |sum, one| Some(union(sum, one.changed?))))
@@ -270,6 +276,20 @@ impl WindowImageChanges {
     /// image next.
     pub fn never_shown(&mut self) {
         self.history.clear();
+    }
+
+    /// Engine gave this accepted frame back. A later one may have made up for it
+    /// before this was heard.
+    pub fn withdrawn(&mut self, frame: u64) {
+        if frame > self.shown_full {
+            self.withdrawn = self.withdrawn.max(Some(frame));
+        }
+    }
+
+    /// This frame is on screen, and all of the window was drawn for it.
+    pub fn shown_full(&mut self, frame: u64) {
+        self.shown_full = self.shown_full.max(frame);
+        self.withdrawn = self.withdrawn.filter(|withdrawn| *withdrawn >= frame);
     }
 
     /// An accepted one: its damage with all that was missed, relative to the

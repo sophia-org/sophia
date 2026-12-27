@@ -2,11 +2,12 @@
 //! sees an ordinary software Present. The pixels wait here until it lets the
 //! transaction go, and what became of them is told to the application.
 use super::*;
+use crate::namespace_launch::images::UnwantedImage;
 use crate::namespace_launch::native_windows::{NativeTurn, NativeWindows};
 use sophia_backend_live::{
     LiveProductionAuthorityGroup, WindowImageGroups, WindowImageOutcome, WindowImagePlacement,
 };
-use sophia_engine::WindowImageQueue;
+use sophia_engine::{WindowImageQueue, WindowImageWithdrawal};
 use sophia_protocol::AuthoritySoftwarePresentSubmission;
 use sophia_protocol::pixel_ring::{NeverShownCause, PresentedResult};
 use sophia_runtime::{WindowImageId, WindowImageRef};
@@ -17,6 +18,8 @@ const DENSITY_MILLIS: u32 = 1_000;
 /// The contract has no word for an image that the renderer does not take.
 const NOT_SHOWN: PresentedResult = PresentedResult::NeverShown(NeverShownCause::NotShowable);
 
+const WITHDRAWN: PresentedResult = PresentedResult::NeverShown(NeverShownCause::Withdrawn);
+
 pub(super) struct WindowImageFlow {
     queue: WindowImageQueue,
     groups: WindowImageGroups,
@@ -26,8 +29,12 @@ pub(super) struct WindowImageFlow {
     outcomes: Vec<WindowImageOutcome>,
     /// Windows whose used image has to be submitted once more.
     again: BTreeSet<SurfaceId>,
-    /// The last submission of each window.
+    /// The last submission of each window, until it is shown.
     submitted: BTreeMap<SurfaceId, Submitted>,
+    /// Windows whose last submission ended in no frame that drew them.
+    undrawn: BTreeSet<SurfaceId>,
+    /// Images that Engine is asked for, once it cannot draw their windows.
+    unwanted: Vec<UnwantedImage>,
 }
 
 /// How long a discarded image waits on a still screen, where no frame leaves
@@ -70,6 +77,8 @@ impl WindowImageFlow {
             outcomes: Vec::new(),
             again: BTreeSet::new(),
             submitted: BTreeMap::new(),
+            undrawn: BTreeSet::new(),
+            unwanted: Vec::new(),
         }
     }
 
@@ -87,9 +96,10 @@ impl WindowImageFlow {
         }
         for (surface, image) in turn.accepted.drain(..) {
             if let Err(image) = self.queue.accept(image) {
-                native.presented(surface, image.id().frame, NOT_SHOWN);
+                native.presented(surface, image.id().frame, NOT_SHOWN, false);
             }
         }
+        self.unwanted.append(&mut turn.unwanted);
         for surface in turn
             .batches
             .iter()
@@ -101,6 +111,7 @@ impl WindowImageFlow {
             self.windows.remove(surface);
             self.again.remove(surface);
             self.submitted.remove(surface);
+            self.undrawn.remove(surface);
             // What is held stays until the layout lets go of it: its batch may
             // still wait before this one, and must not go on without pixels.
         }
@@ -127,8 +138,10 @@ impl WindowImageFlow {
                         time_usec,
                         refresh_count,
                     };
-                    if self.queue.shown(image).is_some() {
-                        native.presented(image.window, image.frame, shown);
+                    if let Some(told) = self.queue.shown(image) {
+                        self.submitted.remove(&image.window);
+                        self.undrawn.remove(&image.window);
+                        native.presented(image.window, image.frame, shown, told.full_damage);
                     }
                 }
                 WindowImageOutcome::Discarded(image) => {
@@ -137,6 +150,7 @@ impl WindowImageFlow {
                             layout.reject_window_image(submitted.candidate);
                         }
                         self.again.insert(image.window);
+                        self.undrawn.insert(image.window);
                     }
                 }
             }
@@ -175,16 +189,9 @@ impl WindowImageFlow {
             }
         }
         for window in self.windows.clone() {
-            let Some(at) = native.placement(window) else {
-                continue; // The layout has not placed it.
-            };
-            let layer = layout.layers.get(&window);
-            // Admission itself waits for the first image.
-            if layer.is_some_and(|layer| !screens.meet(layer.geometry))
-                || !may_be_shown(layout, window)
-            {
+            let Some(at) = placed(native, layout, screens, window, &mut may_be_shown) else {
                 continue;
-            }
+            };
             let retirements = screens.retirements;
             if self.again.contains(&window)
                 && let Some(submitted) = self.submitted.get(&window)
@@ -226,6 +233,38 @@ impl WindowImageFlow {
                 }
                 // The renderer never takes it. The next one may be better.
                 Err(image) => refuse(&mut self.queue, native, &image),
+            }
+        }
+        self.withdraw(native, now, |window| {
+            placed(native, layout, screens, window, &mut may_be_shown).is_some()
+        });
+    }
+
+    /// Asks Engine for the unwanted images. It comes after the use of what can
+    /// be used, and an image that Engine will use by itself is not asked for:
+    /// otherwise an application that draws faster than the display would have
+    /// each one taken away before its refresh.
+    fn withdraw(
+        &mut self,
+        native: &NativeWindows,
+        now: Instant,
+        mut may_be_drawn: impl FnMut(SurfaceId) -> bool,
+    ) {
+        for unwanted in std::mem::take(&mut self.unwanted) {
+            let image = unwanted.image;
+            let current = self.queue.current(image.window);
+            if !self.windows.contains(&image.window)
+                || current.is_some_and(|current| current.id().frame >= image.frame)
+            {
+                continue; // It was used, or its window has gone.
+            }
+            let last = self.submitted.get(&image.window);
+            let is_drawn = !self.undrawn.contains(&image.window)
+                && last.is_none_or(|last| now.duration_since(last.at) < STILL_SCREEN);
+            if !unwanted.outdated && is_drawn && may_be_drawn(image.window) {
+                self.unwanted.push(unwanted);
+            } else if self.queue.withdraw(image) == WindowImageWithdrawal::Withdrawn {
+                native.presented(image.window, image.frame, WITHDRAWN, false);
             }
         }
     }
@@ -288,6 +327,22 @@ impl WindowImageFlow {
     }
 }
 
+/// Where Engine may draw the window now. None: it is not placed, or not on a
+/// screen, or may not be shown.
+fn placed(
+    native: &NativeWindows,
+    layout: &PersistentLiveLayout,
+    screens: &Screens,
+    window: SurfaceId,
+    may_be_shown: &mut impl FnMut(&PersistentLiveLayout, SurfaceId) -> bool,
+) -> Option<(Rect, NamespaceId)> {
+    let at = native.placement(window)?;
+    // Admission itself waits for the first image.
+    let layer = layout.layers.get(&window);
+    let on_screen = layer.is_none_or(|layer| screens.meet(layer.geometry));
+    (on_screen && may_be_shown(layout, window)).then_some(at)
+}
+
 fn submits(group: &LiveProductionAuthorityGroup) -> Option<SurfaceId> {
     let submission = group.software_present_submissions.first()?;
     Some(submission.surface)
@@ -296,7 +351,7 @@ fn submits(group: &LiveProductionAuthorityGroup) -> Option<SurfaceId> {
 fn refuse(queue: &mut WindowImageQueue, native: &NativeWindows, image: &WindowImageRef) {
     let id = image.id();
     queue.shown(id);
-    native.presented(id.window, id.frame, NOT_SHOWN);
+    native.presented(id.window, id.frame, NOT_SHOWN, false);
 }
 
 #[path = "../../tests/support/live_session/window_images.rs"]

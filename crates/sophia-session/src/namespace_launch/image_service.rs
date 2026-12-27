@@ -116,6 +116,8 @@ pub enum ImageCommand {
         window: WindowName,
         frame: u64,
         result: PresentedResult,
+        /// All of the window was drawn for it. Not told to the application.
+        full_damage: bool,
     },
     /// Asks it to end the window itself.
     Close { window: WindowName },
@@ -274,10 +276,9 @@ impl ImageService {
                     window,
                     frame,
                     result,
+                    full_damage,
                 } => {
-                    if matches!(result, PresentedResult::NeverShown(_)) {
-                        self.images.never_shown(window);
-                    }
+                    self.images.presented(window, frame, result, full_damage);
                     files.frame_presented(id, window, frame, result)
                 }
                 ImageCommand::Close { window } => files.request_close(id, window),

@@ -100,6 +100,11 @@ impl App {
         (self.name, self.ring, self.configure, self.shift) = window;
     }
 
+    /// Reads every record of frames that is there.
+    fn told_all(&mut self) {
+        while !self.peer.waits(&mut self.export, self.shift + FRAMES_FID) {}
+    }
+
     fn whole(&self, frame: u64, slot: u32, generation: u64, size: (u32, u32)) -> FrameOffer {
         FrameOffer {
             width: size.0,
@@ -504,4 +509,51 @@ fn thirty_two_returned_rings_are_kept() {
     assert_eq!(app.discard(first), Err(ESTALE));
     app.follow(1, 4096, true);
     app.returned(app.ring);
+}
+
+/// Engine is asked for the first answer to an old size once a newer one was
+/// answered, and for any other frame only while an offer waits for its image.
+#[test]
+fn a_frame_is_unwanted_once_and_a_first_answer_only_when_it_is_outdated() {
+    let unwanted = |app: &mut App, full: bool| {
+        let next = app.export.next_unwanted(ID, app.name, |_| !full);
+        next.map(|unwanted| (unwanted.frame, unwanted.outdated))
+    };
+    let accept = |app: &mut App, offer: FrameOffer| {
+        app.offer(offer).unwrap();
+        assert_eq!(app.copy().unwrap().frame, offer.frame);
+        assert!(app.copied(offer.frame, Ok(())));
+        for _ in 0..2 {
+            app.told();
+        }
+    };
+    let mut app = App::ready();
+    let first = app.frame(1, 0, 2);
+    accept(&mut app, first);
+    let offer = app.frame(2, 1, 2);
+    app.offer(offer).unwrap();
+    assert_eq!(unwanted(&mut app, true), None, "the first answer");
+    app.copy().unwrap();
+    assert!(app.copied(2, Ok(())));
+    assert_eq!(unwanted(&mut app, true), None, "no offer waits");
+    let offer = app.frame(3, 0, 4);
+    app.offer(offer).unwrap();
+    assert_eq!(unwanted(&mut app, false), None, "it has an image");
+    assert_eq!(unwanted(&mut app, true), Some((2, false)));
+    assert_eq!(unwanted(&mut app, true), None, "asked once");
+    app.copy().unwrap();
+    assert!(app.copied(3, Ok(())));
+
+    // The same in a newer ring, for a newer size. Only the first is outdated.
+    app.configure(SMALL);
+    app.told_all();
+    app.follow(8, LARGER_BYTES, true);
+    let offer = app.whole(4, 0, 2, SMALL);
+    app.offer(offer).unwrap();
+    assert_eq!(unwanted(&mut app, true), None, "nothing of its own ring");
+    assert_eq!(app.copy().unwrap().frame, 4);
+    assert_eq!(unwanted(&mut app, true), None, "not accepted yet");
+    assert!(app.copied(4, Ok(())));
+    assert_eq!(unwanted(&mut app, false), Some((1, true)));
+    assert_eq!(unwanted(&mut app, false), None);
 }

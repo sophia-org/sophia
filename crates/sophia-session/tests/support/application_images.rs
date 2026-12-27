@@ -8,20 +8,21 @@ use sophia_9p::{Connection, Limits};
 use sophia_9p_authority::windows::ImagePath;
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_9p_client::records::Fid;
-use sophia_engine::WindowImageQueue;
+use sophia_engine::{WindowImageQueue, WindowImageWithdrawal};
 use sophia_protocol::application_files::{
     AppReply, AppRequest, WindowAck, WindowEvent, WindowInput,
 };
 use sophia_protocol::pixel_ring::{
-    Channel, Checked, Damage, Epochs, Family, FrameOffer, OutcomeResult, PixelFormat,
-    PresentedResult, Record, RingClosedReason, RingDiscard, RingGeometry, RingGranted, RingLayout,
-    RingMapped, RingRequest, RingReturn, Role, SlotUse, window_target,
+    Channel, Checked, Damage, Epochs, Family, FrameOffer, NeverShownCause, OutcomeResult,
+    PixelFormat, PresentedResult, Record, RingClosedReason, RingDiscard, RingGeometry, RingGranted,
+    RingLayout, RingMapped, RingRequest, RingReturn, Role, SlotUse, window_target,
 };
 use sophia_protocol::{
     ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
     NamespaceCapabilities, NamespaceContext, NamespaceId, NamespaceProfile,
 };
 use sophia_runtime::image_channel::application_hello;
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, FileExt};
 use std::os::unix::net::UnixStream;
@@ -100,6 +101,7 @@ fn admission() -> ClientAdmissionContext {
 /// What Engine would have shown, in order, and what the account still pays.
 struct Served {
     shown: Vec<(u64, Vec<u8>)>,
+    withdrawn: Vec<u64>,
     closed: usize,
     left: u64,
     wakes: usize,
@@ -107,7 +109,35 @@ struct Served {
 
 /// Serves one application until it hangs up. Every accepted frame counts as
 /// shown at once.
-fn serve(mut stream: UnixStream, directory: &Path, grant: PixelGrant) -> Served {
+fn serve(stream: UnixStream, directory: &Path, grant: PixelGrant) -> Served {
+    serve_as(stream, directory, grant, VISIBLE)
+}
+
+/// What happens to the window from outside.
+#[derive(Clone, Copy)]
+struct Course<'a> {
+    /// Its first size, with the scale in 120ths.
+    first: ((u32, u32), u32),
+    /// It is hidden until this frame is accepted and nothing is asked of Engine.
+    until: u64,
+    /// While it is hidden, the size that follows each of these frames.
+    sizes: &'a [(u64, (u32, u32))],
+}
+
+const VISIBLE: Course = Course {
+    first: (SIZE, 120),
+    until: 0,
+    sizes: &[],
+};
+
+fn serve_as(mut stream: UnixStream, directory: &Path, grant: PixelGrant, course: Course) -> Served {
+    let Course {
+        first,
+        until,
+        sizes,
+    } = course;
+    let (mut hidden, mut last) = (until > 0, 0);
+    let mut unwanted: VecDeque<(u32, UnwantedImage)> = VecDeque::new();
     let end = Instant::now() + LIMIT;
     let endpoint = socket();
     let address = rustix::net::SocketAddrUnix::new(directory.join("image.sock")).unwrap();
@@ -134,6 +164,7 @@ fn serve(mut stream: UnixStream, directory: &Path, grant: PixelGrant) -> Served 
     });
     let mut images = ApplicationImages::new(grant, &account, engine, surface, released);
     let (mut shown, mut surfaces, mut closed) = (Vec::new(), BTreeMap::new(), 0);
+    let mut withdrawn = Vec::new();
     stream
         .set_read_timeout(Some(Duration::from_millis(2)))
         .unwrap();
@@ -168,7 +199,19 @@ fn serve(mut stream: UnixStream, directory: &Path, grant: PixelGrant) -> Served 
                 ImageEvent::Opened(name, surface) => {
                     queue.open(surface);
                     surfaces.insert(name, surface);
-                    assert!(files.configure(ID, name, SIZE, 120));
+                    assert!(files.configure(ID, name, first.0, first.1));
+                }
+                ImageEvent::Unwanted(image) => unwanted.push_back((0, image)),
+                ImageEvent::Accepted(name, image) if hidden => {
+                    last = image.layout().frame;
+                    queue.accept(image).unwrap();
+                    assert!(
+                        unwanted.iter().all(|(_, image)| image.outdated),
+                        "the image was not given back yet"
+                    );
+                    if let Some((_, size)) = sizes.iter().find(|(at, _)| *at == last) {
+                        assert!(files.configure(ID, name, *size, 120));
+                    }
                 }
                 ImageEvent::Accepted(name, image) => {
                     let frame = image.layout().frame;
@@ -188,6 +231,36 @@ fn serve(mut stream: UnixStream, directory: &Path, grant: PixelGrant) -> Served 
                 }
             }
         }
+        // Engine's answer takes some turns.
+        for (turns, _) in &mut unwanted {
+            *turns += 1;
+        }
+        while let Some((_, image)) = unwanted.pop_front_if(|(turns, _)| *turns > 3) {
+            let UnwantedImage { image, .. } = image;
+            let name = surfaces.iter().find(|(_, at)| **at == image.window);
+            let name = *name.unwrap().0;
+            assert_eq!(queue.withdraw(image), WindowImageWithdrawal::Withdrawn);
+            let result = PresentedResult::NeverShown(NeverShownCause::Withdrawn);
+            images.presented(name, image.frame, result, false);
+            assert!(files.frame_presented(ID, name, image.frame, result));
+            withdrawn.push(image.frame);
+        }
+        if hidden && last == until && unwanted.is_empty() {
+            hidden = false;
+            for (&name, &surface) in &surfaces {
+                while let Some(used) = queue.use_next(surface, true) {
+                    let id = used.image.id();
+                    shown.push((id.frame, used.image.bytes().to_vec()));
+                    let full = queue.shown(id).unwrap().full_damage;
+                    let result = PresentedResult::Shown {
+                        time_usec: monotonic_usec(),
+                        refresh_count: id.frame,
+                    };
+                    images.presented(name, id.frame, result, full);
+                    assert!(files.frame_presented(ID, name, id.frame, result));
+                }
+            }
+        }
         wire.retry_waiting(&mut files).unwrap();
         let output = wire.output();
         let sent = output.len();
@@ -201,6 +274,7 @@ fn serve(mut stream: UnixStream, directory: &Path, grant: PixelGrant) -> Served 
     Served {
         shown,
         closed,
+        withdrawn,
         left: account.used(),
         wakes: wakes.load(Ordering::Relaxed),
     }
@@ -418,6 +492,24 @@ impl Application {
 
     /// Offers one image, and reads all that is told about it.
     fn offer(&mut self, frame: u64, ring: RingRef, slot: u32, damage: Damage) -> Record {
+        let outcome = self.settle(frame, ring, slot, damage);
+        if matches!(outcome, Record::Outcome(outcome) if outcome.result == OutcomeResult::Accepted)
+        {
+            let (told, _) = self.presented();
+            assert_eq!(told, frame);
+        }
+        outcome
+    }
+
+    fn presented(&mut self) -> (u64, PresentedResult) {
+        match self.record(self.frames, Family::Frames, 80) {
+            Record::Presented(told) => (told.frame, told.result),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The same up to its Released.
+    fn settle(&mut self, frame: u64, ring: RingRef, slot: u32, damage: Damage) -> Record {
         let (configure, (width, height)) = self.configured;
         let offer = FrameOffer {
             frame,
@@ -435,11 +527,6 @@ impl Application {
         let outcome = self.record(self.frames, Family::Frames, 80);
         let released = self.record(self.frames, Family::Frames, 80);
         assert!(matches!(released, Record::Released(released) if released.source == offer.source));
-        if matches!(outcome, Record::Outcome(outcome) if outcome.result == OutcomeResult::Accepted)
-        {
-            let presented = self.record(self.frames, Family::Frames, 80);
-            assert!(matches!(presented, Record::Presented(told) if told.frame == frame));
-        }
         outcome
     }
 
@@ -676,126 +763,6 @@ fn a_third_frame_is_copied_by_damage_alone_over_the_first() {
     }
 }
 
-/// A larger ring is made beside a ready one and takes over. The first one's
-/// memory is given back and used again, without a new handle or a new charge.
-/// Its images were all written before it was ready, as in `draw`.
-#[test]
-fn a_larger_ring_takes_over_and_the_first_memory_is_used_again() {
-    let [first, second, _] = drawings();
-    let whole = first.damage;
-    let mut fourth = picture();
-    fourth[..4].fill(33);
-    let mut third = second.pixels.clone();
-    third[4..8].fill(44);
-    let drawn = [first.pixels, second.pixels, third, fourth];
-    let images = drawn.clone();
-    let directory = Directory::new("larger");
-    let (host, peer) = UnixStream::pair().unwrap();
-    let path = directory.0.clone();
-    let client = std::thread::spawn(move || {
-        let (pipe, root) = attached(peer);
-        let mut app = Application::begin(pipe, root, &path);
-        let accepted = |told: Record| {
-            assert!(
-                matches!(&told, Record::Outcome(o) if o.result == OutcomeResult::Accepted),
-                "{told:?}"
-            );
-        };
-        let old = app.request(7, CAPACITY, None);
-        let memory = app.memory(&old);
-        for (slot, pixels) in [(1, &images[0]), (2, &images[1]), (0, &images[3])] {
-            old.fill(&memory, slot, pixels, 2);
-        }
-        let ring = old.record.ring;
-        app.mapped(ring);
-        accepted(app.offer(13, ring, 1, whole));
-
-        let larger = app.request(8, 2 * CAPACITY, None);
-        let memory = app.memory(&larger);
-        larger.fill(&memory, 1, &images[2], 2);
-        accepted(app.offer(14, ring, 2, whole));
-        app.mapped(larger.record.ring);
-        accepted(app.offer(15, larger.record.ring, 1, whole));
-
-        let epochs = app.epochs;
-        app.write(app.ring, &bytes!(RingReturn { epochs, ring }));
-        app.closed(ring, RingClosedReason::Returned);
-        let again = app.request(9, CAPACITY, Some(ring));
-        assert!(again.record.reused && again.record.ring != ring);
-        app.ready();
-        let packet = receive_image_datagram(app.channel.as_fd()).unwrap();
-        assert!(packet.is_none(), "no second handle");
-        accepted(app.offer(16, again.record.ring, 0, whole));
-        app.retire();
-    });
-    let served = serve(host, &directory.0, grant());
-    client.join().unwrap();
-    assert_eq!(served.shown.len(), 4);
-    for ((frame, bytes), drawn) in served.shown.iter().zip(&drawn) {
-        assert!(bytes == drawn, "frame {frame}");
-    }
-    // Two sources of 6 and 10 MiB. The images are all credited.
-    assert_eq!(served.left, 16 * 1024 * 1024);
-}
-
-/// The grant has room for two sources and the images of one ring. Returned
-/// memory that gets no images stays, and is used once there is room.
-#[test]
-fn memory_whose_reuse_got_no_images_is_used_later() {
-    let mut channel = *grant().channel();
-    channel.max_grant_bytes = 17 * 1024 * 1024;
-    let grant = PixelGrant::new(channel).unwrap();
-    let directory = Directory::new("refused");
-    let (host, peer) = UnixStream::pair().unwrap();
-    let path = directory.0.clone();
-    let client = std::thread::spawn(move || {
-        let (pipe, root) = attached(peer);
-        let mut app = Application::begin(pipe, root, &path);
-        let epochs = app.epochs;
-        let first = app.request(7, CAPACITY, None);
-        let memory = app.memory(&first);
-        first.fill(&memory, 1, &picture(), 2);
-        let ring = first.record.ring;
-        app.mapped(ring);
-        app.write(app.ring, &bytes!(RingReturn { epochs, ring }));
-        app.closed(ring, RingClosedReason::Returned);
-
-        let other = app.request(8, CAPACITY, None);
-        app.memory(&other);
-        app.mapped(other.record.ring);
-        let refused = app.answer(9, CAPACITY, Some(ring));
-        assert!(
-            matches!(&refused, Record::RingRefused(refused)
-                if refused.reason == RingRefusedReason::LimitReached),
-            "{refused:?}"
-        );
-
-        let other = other.record.ring;
-        app.write(
-            app.ring,
-            &bytes!(RingDiscard {
-                epochs,
-                ring: other
-            }),
-        );
-        app.closed(other, RingClosedReason::Discarded);
-        let again = app.request(10, CAPACITY, Some(ring));
-        assert!(again.record.reused);
-        app.ready();
-        let whole = Drawing::whole(Vec::new(), SIZE).damage;
-        let told = app.offer(13, again.record.ring, 1, whole);
-        assert!(
-            matches!(&told, Record::Outcome(o) if o.result == OutcomeResult::Accepted),
-            "{told:?}"
-        );
-        app.retire();
-    });
-    let served = serve(host, &directory.0, grant);
-    client.join().unwrap();
-    assert_eq!(served.shown.len(), 1);
-    assert!(served.shown[0].1 == picture(), "every pixel");
-}
-
 #[test]
 fn a_frame_of_another_generation_or_broken_pixels_reaches_no_engine() {
     use sophia_protocol::pixel_ring::OutcomeCause::{GenerationChanged, PixelFormat};
@@ -820,7 +787,7 @@ fn a_frame_of_another_generation_or_broken_pixels_reaches_no_engine() {
 #[test]
 #[ignore = "set SOPHIA_FRAME_PEER to a program that takes --joined-frame DIR"]
 fn a_frame_of_a_separate_program_travels_to_engine() {
-    let (served, output) = run_peer("--joined-frame", grant());
+    let (served, output) = run_peer("--joined-frame", grant(), VISIBLE);
     one_picture(&served, &output);
 }
 
@@ -829,7 +796,7 @@ fn a_frame_of_a_separate_program_travels_to_engine() {
 #[ignore = "set SOPHIA_FRAME_PEER to a program that takes --joined-frame-v2 DIR"]
 fn a_version_two_frame_of_a_separate_program_travels_to_engine() {
     let grant = PixelGrant::v2(*grant().channel(), 0).unwrap();
-    let (served, output) = run_peer("--joined-frame-v2", grant);
+    let (served, output) = run_peer("--joined-frame-v2", grant, VISIBLE);
     one_picture(&served, &output);
     for (option, message) in [
         (
@@ -841,7 +808,7 @@ fn a_version_two_frame_of_a_separate_program_travels_to_engine() {
             "DEMO Create NotPermitted before Hello",
         ),
     ] {
-        let (served, output) = run_peer(option, grant);
+        let (served, output) = run_peer(option, grant, VISIBLE);
         assert_eq!(output.status.code(), Some(1), "{option}");
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains(message), "{option}: {error}");
@@ -850,7 +817,7 @@ fn a_version_two_frame_of_a_separate_program_travels_to_engine() {
     }
 }
 
-fn run_peer(option: &str, grant: PixelGrant) -> (Served, std::process::Output) {
+fn run_peer(option: &str, grant: PixelGrant, course: Course) -> (Served, std::process::Output) {
     let program = std::env::var_os("SOPHIA_FRAME_PEER").expect("the peer's path");
     let directory = Directory::new(option);
     let (host, peer) = UnixStream::pair().unwrap();
@@ -863,7 +830,7 @@ fn run_peer(option: &str, grant: PixelGrant) -> (Served, std::process::Output) {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let served = serve(host, &directory.0, grant);
+    let served = serve_as(host, &directory.0, grant, course);
     (served, child.wait_with_output().unwrap())
 }
 
@@ -875,3 +842,6 @@ fn one_picture(served: &Served, output: &std::process::Output) {
     assert!(bytes.iter().any(|byte| *byte != bytes[0]), "a picture");
     assert_eq!(served.closed, 1);
 }
+
+#[path = "application_rings.rs"]
+mod rings;

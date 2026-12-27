@@ -138,7 +138,7 @@ impl Desk {
     }
 
     /// The application has an image accepted.
-    fn draw(&mut self, frame: u64, place: Rect) {
+    fn draw(&mut self, frame: u64, place: Rect) -> WindowImageId {
         let bytes = usize::try_from(place.width * place.height * 4).unwrap();
         let mut storage = self.images.reserve(bytes, Box::new(())).ok().unwrap();
         storage.bytes_mut().fill(frame as u8);
@@ -155,7 +155,9 @@ impl Desk {
         };
         let image = custody.reference(self.engine, damage).unwrap();
         self.kept.push(custody);
+        let id = image.id();
         self.tell(ImageEvent::Accepted(self.name, image));
+        id
     }
 
     /// The native applications' turn in the owner loop. Gives the images that
@@ -375,6 +377,166 @@ fn the_first_image_waits_for_the_layout_and_ends_the_admission_when_it_is_shown(
     desk.draw(2, PLACE);
     assert_eq!(desk.turn(), 1);
     assert_eq!(frame(&desk.one()), 2);
+}
+
+/// The serving thread ends its whole copies by this, and by nothing earlier.
+#[test]
+fn a_shown_image_tells_whether_all_of_the_window_was_drawn() {
+    let mut desk = Desk::shown();
+    let mut whole = Vec::new();
+    for (frame, place) in [(2, PLACE), (3, SMALLER), (4, SMALLER)] {
+        desk.place(place);
+        desk.draw(frame, place);
+        desk.turn();
+        let group = desk.one();
+        assert!(
+            desk.told
+                .try_iter()
+                .all(|told| !matches!(told, ImageCommand::Presented { .. }))
+        );
+        desk.show(&group);
+        whole.extend(desk.told.try_iter().filter_map(|told| match told {
+            ImageCommand::Presented {
+                frame, full_damage, ..
+            } => Some((frame, full_damage)),
+            _ => None,
+        }));
+    }
+    assert_eq!(whole, [(2, false), (3, true), (4, false)]);
+}
+
+impl Desk {
+    fn unwanted(&self, image: WindowImageId, outdated: bool) {
+        self.tell(ImageEvent::Unwanted(UnwantedImage { image, outdated }));
+    }
+
+    /// The storage of images that nobody holds is free again.
+    fn reclaim(&mut self) {
+        let kept = std::mem::take(&mut self.kept);
+        let held = kept.into_iter().filter_map(|image| image.reclaim().err());
+        self.kept = held.collect();
+    }
+}
+
+/// Three newer images for each refresh, and the refresh is pending all the time
+/// between. Each asks for the one that waits. Its replacement is copied only
+/// after the answer, so it comes a turn later.
+#[test]
+fn an_application_faster_than_the_display_shows_a_picture_at_every_refresh() {
+    let mut desk = Desk::shown();
+    desk.draw(2, PLACE);
+    desk.turn();
+    let mut group = desk.one();
+    let mut next = 3;
+    let mut waits = Some(desk.draw(next, PLACE));
+    let mut shown = Vec::new();
+    for refresh in 0..20 {
+        for _ in 0..3 {
+            let image = waits.unwrap_or_else(|| {
+                next += 1;
+                desk.draw(next, PLACE)
+            });
+            desk.unwanted(image, false);
+            assert_eq!(desk.turn(), 0, "the refresh is pending");
+            let told = desk.told();
+            assert!(told.iter().all(|told| *told == (image.frame, WITHDRAWN)));
+            waits = told.is_empty().then_some(image);
+            desk.reclaim();
+        }
+        shown.push(frame(&group));
+        desk.show(&group);
+        group = desk.run().pop().unwrap_or_else(|| {
+            panic!("refresh {refresh} has no picture");
+        });
+        assert_eq!(desk.told().len(), 1);
+        desk.reclaim();
+        next += 1;
+        waits = Some(desk.draw(next, PLACE));
+    }
+    assert_eq!(shown, (2..22).collect::<Vec<_>>());
+    // Only the questions about one image are still open.
+    assert!(desk.flow.unwanted.len() <= 3);
+}
+
+/// Nothing new comes from the application. The question that was held back is
+/// asked when Engine cannot draw the window any more, whatever the reason.
+#[test]
+fn an_unwanted_image_goes_back_once_the_window_cannot_be_drawn() {
+    type Stop = fn(&mut Desk, &LiveProductionAuthorityGroup);
+    let ways: [(&str, Stop); 4] = [
+        ("hidden, locked or paused", |desk, _| {
+            desk.may_be_shown = false
+        }),
+        ("off the screens", |desk, _| desk.screens.viewports.clear()),
+        ("in no frame", |desk, group| desk.discard(group)),
+        ("no refresh comes", |desk, _| desk.now += STILL_SCREEN),
+    ];
+    for (name, stop) in ways {
+        let mut desk = Desk::shown();
+        desk.draw(2, PLACE);
+        desk.turn();
+        let group = desk.one();
+        let image = desk.draw(3, PLACE);
+        desk.unwanted(image, false);
+        for _ in 0..3 {
+            desk.turn();
+            assert_eq!(desk.told(), [], "{name}: Engine will use it");
+        }
+        stop(&mut desk, &group);
+        desk.turn();
+        assert_eq!(desk.told(), [(3, WITHDRAWN)], "{name}");
+        desk.turn();
+        assert_eq!(desk.told(), [], "{name}: once");
+        assert!(desk.flow.unwanted.is_empty());
+    }
+}
+
+#[test]
+fn an_image_that_was_used_first_is_shown_and_not_asked_for_again() {
+    for outdated in [false, true] {
+        let mut desk = Desk::shown();
+        let image = desk.draw(2, PLACE);
+        desk.unwanted(image, outdated);
+        assert_eq!(desk.turn(), 1, "the use comes first");
+        let group = desk.one();
+        desk.may_be_shown = false;
+        desk.turn();
+        assert_eq!(desk.told(), []);
+        assert!(desk.flow.unwanted.is_empty());
+        desk.show(&group);
+        assert_eq!(desk.told(), [(2, SHOWN)]);
+    }
+}
+
+/// The newer answer waits already, so the next refresh has a picture. Engine
+/// draws it whole, because the one before it was never shown.
+#[test]
+fn an_outdated_answer_goes_back_at_once_from_a_visible_window() {
+    let mut desk = Desk::shown();
+    desk.draw(2, PLACE);
+    desk.turn();
+    let group = desk.one();
+    let outdated = desk.draw(3, PLACE);
+    desk.draw(4, PLACE);
+    desk.unwanted(outdated, true);
+    assert_eq!(desk.turn(), 0);
+    assert_eq!(desk.told(), [(3, WITHDRAWN)]);
+    desk.show(&group);
+    let group = desk.one();
+    assert_eq!(frame(&group), 4);
+    desk.told();
+    desk.show(&group);
+    let told = desk.told.try_iter().any(|told| {
+        matches!(
+            told,
+            ImageCommand::Presented {
+                frame: 4,
+                full_damage: true,
+                ..
+            }
+        )
+    });
+    assert!(told);
 }
 
 #[test]

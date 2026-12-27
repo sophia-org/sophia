@@ -813,7 +813,7 @@ fn a_launched_application_draws_again_and_follows_a_new_size() {
                 time_usec: 1,
                 refresh_count: 1,
             };
-            native.presented(surface, frame, result);
+            native.presented(surface, frame, result, true);
         }
         let supervisor = running.supervisor.as_mut().unwrap();
         supervisor.poll().unwrap();

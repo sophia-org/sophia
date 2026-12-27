@@ -259,6 +259,28 @@ fn only_an_unbroken_line_of_like_images_allows_a_partial_copy() {
     assert_eq!(ask(&changes, held), None);
     assert_eq!(ask(&changes, Some(frame(4))), Some(small));
 
+    // Withdrawn. Frames that are accepted, and the report of an older one, do
+    // not end the whole copies. A later one that was shown full does.
+    let mut changes = three();
+    changes.withdrawn(2);
+    for accepted in 4..6 {
+        assert_eq!(ask(&changes, held), None);
+        changes.accepted(frame(accepted), small, false);
+        assert_eq!(ask(&changes, Some(frame(accepted))), None, "{accepted}");
+    }
+    changes.shown_full(1);
+    assert_eq!(ask(&changes, Some(frame(5))), None, "an older one");
+    changes.withdrawn(4);
+    changes.withdrawn(2);
+    changes.shown_full(4);
+    assert_eq!(ask(&changes, Some(frame(5))), None, "not later than itself");
+    changes.shown_full(5);
+    assert_eq!(ask(&changes, Some(frame(5))), Some(small));
+    changes.withdrawn(4);
+    assert_eq!(ask(&changes, Some(frame(5))), Some(small), "a late word");
+    changes.withdrawn(6);
+    assert_eq!(ask(&changes, Some(frame(5))), None);
+
     // Another size in between, and back.
     let mut changes = three();
     changes.accepted(WindowImageLayout { frame: 4, ..other }, small, false);

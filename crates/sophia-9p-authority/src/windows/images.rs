@@ -5,6 +5,7 @@ use sophia_protocol::pixel_ring::{
     ChannelClosedReason, OutcomeCause, PresentedResult, RingRef, RingRefusedReason,
 };
 
+use super::accepted::Unwanted;
 use super::pixel_channel::ChannelState;
 use super::pixels::{FrameCopy, PixelWork, RingWork, Shared, WindowPixels};
 use super::{Client, Node, Window, WindowExport};
@@ -87,6 +88,20 @@ impl WindowExport {
         let (mut shared, window) = self.pixels(connection, name)?;
         let pixels = window.pixels.as_mut()?;
         pixels.take_copy(&mut shared, &window.queue.configures, has_image)
+    }
+
+    /// The next accepted frame of the window that Session asks Engine for, after
+    /// `next_copy` had nothing more. `frame_presented` ends it once Engine has
+    /// given it back.
+    pub fn next_unwanted(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+        has_image: impl Fn(RingRef) -> bool,
+    ) -> Option<Unwanted> {
+        let window = self.window(connection, name)?;
+        let pixels = window.pixels.as_mut()?;
+        pixels.unwanted(&window.queue.configures, has_image)
     }
 
     /// Whether a free private image of this ring may still be needed. If not,

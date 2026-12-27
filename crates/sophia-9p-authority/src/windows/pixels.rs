@@ -9,7 +9,7 @@
 //!
 //! shortcut: a request that does not fit now is refused at once. The contract
 //! would let it wait until its deadline.
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
 use sophia_9p::Errno;
 use sophia_protocol::application_files::WindowName;
@@ -20,6 +20,7 @@ use sophia_protocol::pixel_ring::{
     RingSource, Role, SlotUse, v2, window_target,
 };
 
+use super::accepted::{Accepted, Unwanted};
 use super::configures::{Configures, Sized};
 use super::pixel_channel::{ChannelState, PixelGrant};
 use super::returned::Rings;
@@ -241,8 +242,7 @@ pub(super) struct WindowPixels {
     /// An offer of another size was refused unread, so the next copy counts as
     /// changed everywhere.
     whole_next: bool,
-    /// Accepted frames whose Presented is owed, each with its ring.
-    accepted: BTreeMap<u64, u64>,
+    accepted: Accepted,
 }
 
 impl WindowPixels {
@@ -471,7 +471,7 @@ impl WindowPixels {
         rings
             .chain(told)
             .chain(frames)
-            .chain(self.accepted.values().copied())
+            .chain(self.accepted.rings())
             .collect()
     }
 
@@ -888,6 +888,19 @@ impl WindowPixels {
         None
     }
 
+    /// The next accepted frame that Engine should give back unused.
+    pub(super) fn unwanted(
+        &mut self,
+        sizes: &Configures,
+        has_image: impl Fn(RingRef) -> bool,
+    ) -> Option<Unwanted> {
+        let waits = self.offers.front().filter(|_| self.copying.is_none());
+        let blocked = waits.map(|offer| offer.copy.ring);
+        let blocked = blocked.filter(|ring| !has_image(*ring));
+        let blocked = blocked.map(|ring| ring.id);
+        self.accepted.unwanted(sizes.answered_serial(), blocked)
+    }
+
     /// How the copy went. True: the frame is accepted, and the image goes to
     /// Engine now. False: it is no frame of this window any more.
     pub(super) fn copied(
@@ -902,8 +915,10 @@ impl WindowPixels {
         };
         let accepted = match result {
             Ok(()) => {
+                let (ring, answers) = (offer.copy.ring.id, offer.size.serial);
+                let answered = sizes.answered_serial();
+                self.accepted.insert(frame, ring, answers, answered);
                 sizes.accepted(offer.size);
-                self.accepted.insert(frame, offer.copy.ring.id);
                 self.settle(&offer, OutcomeResult::Accepted);
                 true
             }
@@ -918,7 +933,7 @@ impl WindowPixels {
 
     /// The end of an accepted frame. False if it was told before.
     pub(super) fn presented(&mut self, frame: u64, result: PresentedResult) -> bool {
-        let Some(ring) = self.accepted.remove(&frame) else {
+        let Some(ring) = self.accepted.remove(frame) else {
             return false;
         };
         let told = Told::Presented(frame, result);

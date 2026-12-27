@@ -10,15 +10,17 @@ use sophia_9p::ConnectionId;
 use sophia_9p_authority::windows::{FrameCopy, PixelGrant, PixelWork, RingWork, WindowExport};
 use sophia_linux_peer::{PixelSource, PixelView};
 use sophia_protocol::application_files::WindowName;
-use sophia_protocol::pixel_ring::{ChannelClosedReason, OutcomeCause, RingRef, RingRefusedReason};
+use sophia_protocol::pixel_ring::{
+    ChannelClosedReason, NeverShownCause, OutcomeCause, PresentedResult, RingRef, RingRefusedReason,
+};
 use sophia_protocol::{Rect, Size, SurfaceId};
 use sophia_runtime::image_channel::receive_image_datagram;
 use sophia_runtime::{
     EngineInstance, WindowImageChanges, WindowImageCopy, WindowImageCopyCause,
-    WindowImageCopyFailed, WindowImageCustody, WindowImageLayout, WindowImageRef,
+    WindowImageCopyFailed, WindowImageCustody, WindowImageId, WindowImageLayout, WindowImageRef,
     WindowImageStorage, WindowImages,
 };
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::io::IoSlice;
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
@@ -35,7 +37,25 @@ pub enum ImageEvent {
     /// It waits for a size and a place.
     Opened(WindowName, SurfaceId),
     Accepted(WindowName, WindowImageRef),
+    /// Engine should give this accepted image back, if it has not used it.
+    Unwanted(UnwantedImage),
     Closed(WindowName, SurfaceId),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct UnwantedImage {
+    pub image: WindowImageId,
+    /// Ask at once. If not, only while Engine cannot draw the window: otherwise
+    /// it will use the image by itself.
+    pub outdated: bool,
+}
+
+struct Accepted {
+    ring: RingRef,
+    image: WindowImageId,
+    custody: WindowImageCustody,
+    /// Engine gave it back unused. It is for no other Engine either.
+    withdrawn: bool,
 }
 
 enum Source {
@@ -57,9 +77,8 @@ struct Window {
     images: WindowImages,
     changes: WindowImageChanges,
     rings: Vec<Ring>,
-    /// Oldest first, each with its ring. The newest stays here, for the next
-    /// Engine.
-    accepted: VecDeque<(RingRef, WindowImageCustody)>,
+    /// Oldest first. The newest stays here, for the next Engine.
+    accepted: Vec<Accepted>,
 }
 
 pub struct ApplicationImages {
@@ -148,7 +167,7 @@ impl ApplicationImages {
                         images: WindowImages::new(surface, move || released()),
                         changes: WindowImageChanges::default(),
                         rings: Vec::new(),
-                        accepted: VecDeque::new(),
+                        accepted: Vec::new(),
                     };
                     self.windows.insert(name, window);
                     events.push(ImageEvent::Opened(name, surface));
@@ -201,10 +220,29 @@ impl ApplicationImages {
         files.end_images(id, reason);
     }
 
-    /// Engine will not show an image of this window that was accepted.
-    pub fn never_shown(&mut self, name: WindowName) {
-        if let Some(window) = self.windows.get_mut(&name) {
-            window.changes.never_shown();
+    /// What became of an accepted frame decides how much later copies take.
+    /// `full_damage`: all of the window was drawn for it.
+    pub fn presented(
+        &mut self,
+        name: WindowName,
+        frame: u64,
+        result: PresentedResult,
+        full_damage: bool,
+    ) {
+        let Some(window) = self.windows.get_mut(&name) else {
+            return;
+        };
+        match result {
+            PresentedResult::Shown { .. } if full_damage => window.changes.shown_full(frame),
+            PresentedResult::Shown { .. } => {}
+            PresentedResult::NeverShown(NeverShownCause::Withdrawn) => {
+                window.changes.withdrawn(frame);
+                let mut accepted = window.accepted.iter_mut();
+                if let Some(image) = accepted.find(|one| one.image.frame == frame) {
+                    image.withdrawn = true;
+                }
+            }
+            PresentedResult::NeverShown(_) => window.changes.never_shown(),
         }
     }
 
@@ -396,8 +434,23 @@ impl ApplicationImages {
                 let image = custody
                     .reference(self.engine, damage)
                     .expect("nobody else holds a new image");
-                window.accepted.push_back((copy.ring, custody));
+                window.accepted.push(Accepted {
+                    ring: copy.ring,
+                    image: image.id(),
+                    custody,
+                    withdrawn: false,
+                });
                 events.push(ImageEvent::Accepted(name, image));
+            }
+            while let Some(unwanted) = files.next_unwanted(id, name, |ring| window.has_image(ring))
+            {
+                let of_frame = |one: &&Accepted| one.image.frame == unwanted.frame;
+                if let Some(one) = window.accepted.iter().find(of_frame) {
+                    events.push(ImageEvent::Unwanted(UnwantedImage {
+                        image: one.image,
+                        outdated: unwanted.outdated,
+                    }));
+                }
             }
             window.reclaim(files, id, name);
         }
@@ -440,14 +493,16 @@ impl Window {
     /// Takes back the storage that Engine has finished with, and credits that of
     /// a ring which draws no more.
     fn reclaim(&mut self, files: &WindowExport, id: ConnectionId, name: WindowName) {
-        if let Some(newest) = self.accepted.pop_back() {
-            for (ring, custody) in std::mem::take(&mut self.accepted) {
-                match custody.reclaim() {
-                    Ok(storage) => self.give_image(ring, storage),
-                    Err(custody) => self.accepted.push_back((ring, custody)),
-                }
+        let newest = self.accepted.iter().rposition(|image| !image.withdrawn);
+        for (at, image) in std::mem::take(&mut self.accepted).into_iter().enumerate() {
+            if Some(at) == newest {
+                self.accepted.push(image);
+                continue;
             }
-            self.accepted.push_back(newest);
+            match image.custody.reclaim() {
+                Ok(storage) => self.give_image(image.ring, storage),
+                Err(custody) => self.accepted.push(Accepted { custody, ..image }),
+            }
         }
         for ring in &mut self.rings {
             if !files.ring_draws(id, name, ring.work.ring) {

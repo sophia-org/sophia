@@ -34,6 +34,7 @@ use sophia_protocol::application_files::{
 use crate::AdmissionRefusal;
 use crate::ApplicationExport;
 
+mod accepted;
 mod configures;
 #[cfg(unix)]
 mod connection;
@@ -49,6 +50,7 @@ mod queue;
 mod returned;
 mod seat;
 #[cfg(unix)]
+pub use accepted::Unwanted;
 pub use connection::WindowConnection;
 #[cfg(unix)]
 pub use inputs::{ApplicationId, WindowInputs};

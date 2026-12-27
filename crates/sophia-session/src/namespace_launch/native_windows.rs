@@ -3,7 +3,7 @@
 //! reaches the application as its size, its focus or a request to close.
 use super::ApplicationLink;
 use super::image_service::{ImageCommand, ImageLink};
-use super::images::ImageEvent;
+use super::images::{ImageEvent, UnwantedImage};
 use sophia_9p_authority::driver::Target;
 use sophia_9p_authority::windows::{ApplicationId, WindowInputs};
 use sophia_protocol::application_files::WindowName;
@@ -38,6 +38,8 @@ pub struct NativeTurn {
     pub batches: Vec<AuthorityObservedTransactionBatch>,
     /// For Engine's queues, after the batches.
     pub accepted: Vec<(SurfaceId, WindowImageRef)>,
+    /// Behind those.
+    pub unwanted: Vec<UnwantedImage>,
 }
 
 struct Client {
@@ -188,6 +190,7 @@ impl NativeWindows {
                             turn.accepted.push((surface, image));
                         }
                     }
+                    Ok((_, ImageEvent::Unwanted(image))) => turn.unwanted.push(image),
                     Ok((admission, ImageEvent::Closed(_, surface))) => {
                         if client.windows.remove(&surface).is_some() {
                             let mut batch = batch(&mut self.transactions, id, admission);
@@ -323,14 +326,22 @@ impl NativeWindows {
         })
     }
 
-    /// What became of an accepted frame. Nothing for a window that has gone.
-    pub fn presented(&self, surface: SurfaceId, frame: u64, result: PresentedResult) {
+    /// What became of an accepted frame, and whether all of the window was drawn
+    /// for it. Nothing for a window that has gone.
+    pub fn presented(
+        &self,
+        surface: SurfaceId,
+        frame: u64,
+        result: PresentedResult,
+        full_damage: bool,
+    ) {
         for client in self.clients.values() {
             if let Some(window) = client.windows.get(&surface) {
                 client.images.send(ImageCommand::Presented {
                     window: window.name,
                     frame,
                     result,
+                    full_damage,
                 });
             }
         }
