@@ -449,9 +449,19 @@ fn only_a_reviewed_program_gets_images(
         resolved.services.application.unwrap().1.host
     };
     assert!(host(Path::new("/usr/bin/sleep")).is_none(), "not reviewed");
+    // Two that run at once share the account, and it is whole again after them,
+    // because nothing was sent.
+    let ring = image_budget::LAUNCH_ACCOUNT_BYTES / 4;
+    {
+        let (one, two) = (host(&reviewed).unwrap(), host(&reviewed).unwrap());
+        let _one = one.account.reserve_source(3 * ring).unwrap();
+        let refused = two.account.reserve_source(2 * ring);
+        assert!(matches!(refused, Err(RingRefusedReason::LimitReached)));
+        let _two = two.account.reserve_source(ring).unwrap();
+        assert!(one.account.reserve(1).is_err());
+    }
     // A program that is started again pays from the same account. What it was
     // sent counts after its exit, so in the end no start gets any more.
-    let ring = image_budget::LAUNCH_ACCOUNT_BYTES / 4;
     for _ in 0..4 {
         let started = host(&reviewed).unwrap();
         started.account.reserve_source(ring).unwrap().sent();
