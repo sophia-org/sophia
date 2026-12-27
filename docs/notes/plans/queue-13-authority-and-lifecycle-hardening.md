@@ -2158,6 +2158,20 @@ Done when a full store refuses the event before it is taken, the sender can
 send the same event again and it arrives once, and the test above passes under
 load without a rejected event.
 
+**Done on 2026-12-26.** A full store refuses the event before it is taken, the
+sender is told when to try again, and the event then arrives once. The test
+passed 48 of 48 runs under load, where 22 of 48 had failed before.
+
+## t474
+
+Done on 2026-12-26, for the same store as t470. Every final answer to a motion
+or scroll event frees its place, whatever the answer is.
+
+## t475
+
+Done on 2026-12-26, for the same store. One client holds at most a third of the
+places. The limit counts the client that receives the event.
+
 ## t471
 
 A window that had the focus and was destroyed left the focus at None when its
