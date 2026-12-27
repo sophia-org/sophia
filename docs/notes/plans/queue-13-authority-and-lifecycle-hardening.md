@@ -3102,3 +3102,30 @@ lease for the first client while X's grab belongs to the second. X's notices car
 Session refuses them, and that lease can stay behind with no button down.
 Simply letting the press follow the click is wrong: while another button keeps X's grab, the lease would name one client
 and the grab the other (control PointerClickLeaseOtherClient).
+
+## t521
+
+A native frame of the old size completes a pending resize.
+
+Seen in a guest on 2026-12-27. Session asked a window for 883 pixels in width and refused it the larger pixel ring. The
+application drew on at 755, as the contract allows. Session took that frame as the answer and committed the layout, so
+the window stayed 883 wide with a picture of 755 and a black strip beside it.
+
+`live_transaction_observed_size` compares the picture with `presentation_extent` to notice an old one. For a native
+window both values came from the picture, so it never noticed. The extent has to be the size of the window's place. The
+same happened when a discarded picture was submitted again while a new size was pending.
+
+An application that never draws the new size then holds the layout until the four-second limit, as the check intends.
+The check compares pixels with the logical place, so a density other than 1 needs work there.
+
+## t522
+
+A native application gets no word before a logout ends it.
+
+From the log of a guest run and by reading, 2026-12-27. At logout Session waits up to 2 s for its own work to drain and
+sends SIGTERM to the process group of each application. The sandbox's outer process ends at once, and the application
+is killed with it. It gets no CloseRequested, so it cannot save anything or ask. The 2 s that Session allows after
+SIGTERM do not reach it. No document promises more today.
+
+To decide: whether logout sends CloseRequested first and waits a short, fixed time, and what happens to an application
+that asks a question then. X applications need the same answer.
