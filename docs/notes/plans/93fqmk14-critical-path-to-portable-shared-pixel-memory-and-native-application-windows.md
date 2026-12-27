@@ -203,6 +203,12 @@ accepts, for those programs only, the risk that one which misbehaves holds up
 the desktop. Linux is not qualified by it. The totals are 512 MiB for a launch
 account and 1 GiB for all applications.
 
+niltempus widened this the same day: for the colour client and the demo, and
+for no other application, it also accepts that one which misbehaves ends the
+desktop session. Session still states only the guarantees that are proved,
+which today are none, and the client must ask for images under those terms.
+The contract revision that says so is published only with a further approval.
+
 It was split from [t444](#t444) the same day.
 
 Qualify Linux against a client that does not cooperate. By the numbers in the
