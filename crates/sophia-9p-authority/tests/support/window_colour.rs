@@ -15,6 +15,11 @@
 //! Expect four BGRA images in order. The first three are 32 by 24, on
 //! Configure, key press and button press. The last is 40 by 30 after resize.
 //! Only the control records travel over 9P.
+//!
+//! With the same executable, replace the test filter with
+//! `reconnect_without_a_pixel_path`. Both streams have test admission.
+//! The first permits a test window. The second has no proved pixel path
+//! and must refuse both Creates. Neither check tests the login.
 use super::*;
 use std::{
     io::{Read, Write},
@@ -79,16 +84,16 @@ fn sequence(files: &mut WindowExport, id: ConnectionId, w: WindowName) {
     }
 }
 
-fn serve(mut socket: UnixStream) {
-    let id = ConnectionId(1);
-    let mut files = WindowExport::new();
-    files
-        .admit(id, admission(1), ImagePath::TestProducer)
-        .unwrap();
+fn drive<T>(
+    mut socket: UnixStream,
+    files: &mut WindowExport,
+    id: ConnectionId,
+    images: ImagePath,
+    mut turn: impl FnMut(&mut WindowExport),
+    finish: impl FnOnce(&Client) -> T,
+) -> T {
+    files.admit(id, admission(id.0), images).unwrap();
     let mut wire = Connection::new(id, None, Limits::default());
-    let mut label = None;
-    let mut resized = false;
-    let mut window = None;
     let start = Instant::now();
     let limit = Duration::from_secs(15);
     socket.set_read_timeout(Some(limit)).unwrap();
@@ -102,42 +107,67 @@ fn serve(mut socket: UnixStream) {
         assert!(start.elapsed() < limit);
         files.set_time(start.elapsed().as_micros() as u64);
         files.expire();
-        assert_eq!(wire.receive(&mut files, &buf[..n]).unwrap(), n);
-        let client = &files.clients[&id];
-        if window.is_none()
-            && let Some(&w) = client.windows.keys().next()
-        {
-            sequence(&mut files, id, w);
-            window = Some(w);
-        }
-        if let Some(w) = window {
-            if label.is_none() {
-                label = files.take_label(id, w)
-            }
-            // Focus has been delivered when the peer pins its map.
-            // An earlier resize would replace the still-unread Configure.
-            if !resized && files.clients[&id].keymap_pin.is_some() {
-                assert!(files.configure(id, w, (40, 30), 120));
-                assert!(files.request_close(id, w));
-                resized = true;
-            }
-        }
-        wire.retry_waiting(&mut files).unwrap();
+        assert_eq!(wire.receive(files, &buf[..n]).unwrap(), n);
+        turn(files);
+        wire.retry_waiting(files).unwrap();
         let bytes = wire.output();
         socket.write_all(bytes).unwrap();
         wire.sent(bytes.len());
     }
+    let result = finish(&files.clients[&id]);
+    wire.close(files);
+    assert!(files.clients.is_empty());
+    assert!(files.application.live_epoch(id).is_none());
+    result
+}
+
+fn serve(socket: UnixStream) {
+    let id = ConnectionId(1);
+    let mut label = None;
+    let mut resized = false;
+    let mut window = None;
+    let ended = drive(
+        socket,
+        &mut WindowExport::new(),
+        id,
+        ImagePath::TestProducer,
+        |files| {
+            let client = &files.clients[&id];
+            if window.is_none()
+                && let Some(&w) = client.windows.keys().next()
+            {
+                sequence(files, id, w);
+                window = Some(w);
+            }
+            if let Some(w) = window {
+                if label.is_none() {
+                    label = files.take_label(id, w)
+                }
+                // Focus has been delivered when the peer pins its map.
+                // An earlier resize would replace the still-unread Configure.
+                if !resized && files.clients[&id].keymap_pin.is_some() {
+                    assert!(files.configure(id, w, (40, 30), 120));
+                    assert!(files.request_close(id, w));
+                    resized = true;
+                }
+            }
+        },
+        |client| {
+            assert_eq!(client.places(), 0);
+            assert_eq!(client.app_serial, 2);
+            assert_eq!(client.ended.len(), 1);
+            let (name, end) = client.ended.first_key_value().unwrap();
+            assert!(end.is_none());
+            *name
+        },
+    );
     let label = label.expect("application label");
     assert_eq!(
         (label.class.as_str(), label.title.as_str()),
         ("colour", "DEMO")
     );
     assert!(resized);
-    let client = &files.clients[&id];
-    assert_eq!(client.places(), 0);
-    assert_eq!(client.app_serial, 2);
-    assert!(client.ended[&window.unwrap()].is_none());
-    wire.close(&mut files);
+    assert_eq!(window, Some(ended));
 }
 
 #[test]
@@ -170,4 +200,55 @@ fn one_window_through_the_sdk() {
         assert!(!correct(&bytes));
         bytes[start] ^= 1;
     }
+}
+
+#[test]
+#[ignore = "set SOPHIA_COLOUR_PEER to either SDK's application_colour_peer"]
+fn reconnect_without_a_pixel_path() {
+    let path = std::env::var_os("SOPHIA_COLOUR_PEER").expect("SDK peer path");
+    let (first, peer) = UnixStream::pair().unwrap();
+    let (second, fresh) = UnixStream::pair().unwrap();
+    // A single peer starts over on a new connection. In this test stdout
+    // is the second full-duplex socket. No pixels travel on either stream.
+    let mut child = Command::new(path)
+        .arg("--reconnect")
+        .env_clear()
+        .stdin(Stdio::from(OwnedFd::from(peer)))
+        .stdout(Stdio::from(OwnedFd::from(fresh)))
+        .spawn()
+        .unwrap();
+    let mut files = WindowExport::new();
+    drive(
+        first,
+        &mut files,
+        ConnectionId(1),
+        ImagePath::TestProducer,
+        |_| {},
+        |client| {
+            assert_eq!(client.places(), 1);
+            assert_eq!(client.app_serial, 1);
+            assert!(client.windows.values().next().unwrap().open);
+            assert!(client.replies.is_empty());
+        },
+    );
+    // The peer walks the old name on this admission, then starts again
+    // at request 1 and checks the reason and serial of both refusals.
+    drive(
+        second,
+        &mut files,
+        ConnectionId(2),
+        ImagePath::Unproved,
+        |files| {
+            assert!(files.clients[&ConnectionId(2)].windows.is_empty());
+        },
+        |client| {
+            assert_eq!(client.places(), 0);
+            assert_eq!(client.app_serial, 2);
+            assert_eq!(client.last_request, 2);
+            assert!(!client.creating);
+            assert!(client.replies.is_empty());
+            assert!(client.ended.is_empty());
+        },
+    );
+    assert!(child.wait().unwrap().success());
 }
