@@ -691,9 +691,10 @@ ignored child fixture. The nine selected cases also passed with
 
 ## t406
 
-**The contract text landed, its code did not, 2026-12-27.** Master still measures from the last acknowledgement. After
-2 s of quiet, one burst that fills the queue can close a healthy shell. The code with tests is on the branch
-`t406-shell-stall-clock` (`7557fa129`).
+**Closed on 2026-12-27.** One clock starts when a record or an owed object first finds the journal full. An advancing
+acknowledgement restarts it, another try does not, and only a visit that served input judges it. A bar whose ordinary
+indicator set finds no room is no longer closed at once. Tests cover each point of the exit below with supplied time.
+No such stall was ever seen on a real desktop.
 
 The [t405](#t405) deadline tests started with 192 unacknowledged
 records. With an empty queue a visit at 120 seconds still succeeded.
