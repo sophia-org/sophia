@@ -2353,6 +2353,18 @@ inspection. They start it for every agent now, as Session does. Found on
 
 ## t487
 
-When the pointer goes from a window of one X client to a window of another, the
-first client gets no LeaveNotify. A test shows it. Found on 2026-12-27 beside
-[t485](#t485).
+When the pointer went from a window of one X client to a window of another, to a
+native window, the bar or the empty desktop, the first client got no
+LeaveNotify. A client's writer makes the crossings of its own client from the
+events that it is sent, and it was sent nothing.
+
+The registry now tells the clients that selected Leave, through core or XI2. The
+detail is Nonlinear for another client's window of the same namespace. For
+everything else it is Ancestor, as for the bare root, with the last position and
+time that the namespace knew, so a client does not learn where the pointer went.
+Under a grab the Leave waits until the grab is over.
+
+Known limits: a client that selected no crossing on the root is not told when
+the pointer goes on from another client's window to the bare root, so its next
+Enter says Nonlinear where Ancestor is right. A move to no X window that meets a
+grab in the registry is lost. Session's route leases should prevent that.
