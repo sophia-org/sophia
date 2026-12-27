@@ -41,6 +41,9 @@ def install(kit, keyboard):
     if spec.get("focus") and (not desktop or "agent" in spec or len(spec["commands"]) != 1
                               or spec.get("inspection") is not True):
         raise SystemExit("Invalid focus agent scope")
+    if "demo" in spec and (not desktop or "agent" in spec or spec.get("focus") or spec["commands"]
+                           or spec.get("inspection") or spec["standing"]):
+        raise SystemExit("Invalid demo scope")
     if spec.get("attended") and not (spec.get("focus") and spec.get("standing")):
         raise SystemExit("Invalid attended check")
     if "hold_for_pause" in spec and (spec["hold_for_pause"] is not True or spec.get("attended") is not True):
@@ -100,9 +103,12 @@ def install(kit, keyboard):
     selection = dict(common, key=public, expires_unix=int(time.time()) + 86400,
                      namespace=2, commands=spec["commands"], inspection=spec.get("inspection", False),
                      consent="AlwaysAllowWhileUnlocked" if desktop and spec["standing"] else "AskEveryTime")
+    if "demo" in spec:
+        selection["demo"] = spec["demo"]
     program = Path(spec["agent"]) if desktop and "agent" in spec else base / "sophia-assistant-action"
-    if spec.get("focus"):
-        program = base / ("sophia-assistant-takeover" if spec.get("hold_for_pause") else "sophia-assistant-focus")
+    if spec.get("focus") or "demo" in spec:
+        program = base / ("sophia-assistant-demo" if "demo" in spec else
+                          "sophia-assistant-takeover" if spec.get("hold_for_pause") else "sophia-assistant-focus")
         write(program, kit.read(program.name), 0o755)
     env = dict(HOME=pw.pw_dir, PATH="/usr/bin:/bin", LANG="C.UTF-8",
                XDG_RUNTIME_DIR=f"/run/user/{pw.pw_uid}", SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE="1")

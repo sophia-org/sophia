@@ -24,6 +24,8 @@ def main():
     client = parser.add_mutually_exclusive_group()
     client.add_argument("--focus-agent", action="store_true", help="bundle the focus agent for one command plus inspection")
     client.add_argument("--agent", type=Path, help="protected executable implementing the private Assistant protocol")
+    client.add_argument("--demo", nargs=5, metavar=("RECIPE", "WIDTH", "HEIGHT", "X", "Y"),
+                        help="bundle the demo agent for the six fixed steps in the one window of this recipe")
     parser.add_argument("--while-unlocked", action="store_true", help="request standing consent during local enrollment")
     parser.add_argument("--attended-check", action="store_true",
                         help="use plain F9 for the five-minute focus trial and record private approval stages")
@@ -37,15 +39,21 @@ def main():
     if args.desktop_entry:
         if not args.greetd or not args.core or not args.desktop_entry.is_absolute():
             parser.error("desktop integration requires a patched greetd, a core configuration and an absolute entry")
-    elif args.core or args.agent or args.focus_agent or args.while_unlocked:
+    elif args.core or args.agent or args.focus_agent or args.demo or args.while_unlocked:
         parser.error("agent registration requires the desktop entry")
     if args.focus_agent and not args.inspection:
         parser.error("the focus agent requires explicit inspection approval")
     if args.inspection and not (args.agent or args.focus_agent):
         parser.error("inspection requires a registered agent")
-    if not args.command and not args.inspection:
+    if args.demo:
+        if args.command or args.inspection or args.while_unlocked:
+            parser.error("the demo takes no commands, no inspection and no standing consent")
+        width, height, x, y = map(int, args.demo[1:])
+        if not (0 <= x < width and 0 <= y < height):
+            parser.error("the demo's click must be inside its window")
+    elif not args.command and not args.inspection:
         parser.error("select commands or inspection")
-    if len(args.command) != 1 and not args.agent:
+    if len(args.command) != 1 and not args.agent and not args.demo:
         parser.error("the built-in requester supports one command")
     if not os.getuid() or os.getuid() != os.geteuid():
         parser.error("prepare the kit as the intended login account")
@@ -75,6 +83,8 @@ def main():
                 spec["attended"] = True
             if args.hold_for_pause:
                 spec["hold_for_pause"] = True
+        if args.demo:
+            spec["demo"] = dict(recipe=args.demo[0], size=[width, height], click=[x, y])
         if args.agent:
             agent = args.agent.resolve(strict=True)
             if not os.access(agent, os.X_OK) or not agent.is_file() or agent.stat().st_mode & 0o6000:
@@ -100,8 +110,9 @@ def main():
                      "sophia-assistant-action", "sophia-assistant-signer"):
             subprocess.run(["strip", "-o", obj, debug / name], check=True)
             out.write(obj, name)
-        if args.focus_agent:
-            program = "sophia-assistant-takeover" if args.hold_for_pause else "sophia-assistant-focus"
+        if args.focus_agent or args.demo:
+            program = ("sophia-assistant-demo" if args.demo else
+                       "sophia-assistant-takeover" if args.hold_for_pause else "sophia-assistant-focus")
             subprocess.run(["strip", "-o", obj, debug / "examples" / program], check=True)
             out.write(obj, program)
         if args.desktop_entry:

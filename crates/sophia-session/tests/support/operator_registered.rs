@@ -27,7 +27,8 @@ fn run_launcher(launcher: &str) {
         launcher,
         "manager::focus_manager" | "manager::withdrawal_manager" | "manager::takeover_manager"
     );
-    let limit = if focus { "125s" } else { "55s" };
+    // Three reviews of the focus agent run out, at 30 seconds each.
+    let limit = if focus { "180s" } else { "55s" };
     sandbox.args([limit, "/usr/bin/bwrap"]);
     if launcher.starts_with("manager::") {
         sandbox.args(["--cap-add", "CAP_SYS_ADMIN"]);

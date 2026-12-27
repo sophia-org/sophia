@@ -51,6 +51,16 @@ def check():
                 except SystemExit as error:
                     assert "Takeover needs an attended check" in str(error)
             assert not root.exists()
+    if "demo" in spec:
+        from unittest.mock import patch
+        for bad in (dict(commands=["focus-next"]), dict(inspection=True), dict(standing=True), dict(focus=True)):
+            with patch.object(kit, "read", return_value=json.dumps(dict(spec, **bad))):
+                try:
+                    install(kit, selection_key)
+                    raise AssertionError("accepted a wider demo registration")
+                except SystemExit as error:
+                    assert str(error) in ("Invalid demo scope", "Invalid focus agent scope")
+            assert not root.exists()
     with contextlib.redirect_stdout(io.StringIO()) as output:
         install(kit, selection_key)
     print(output.getvalue(), end="")
@@ -92,7 +102,12 @@ def check():
     assert selection["commands"] == spec["commands"]
     assert selection["inspection"] == spec.get("inspection", False)
     assert selection["consent"] == ("AlwaysAllowWhileUnlocked" if spec.get("standing") else "AskEveryTime")
+    assert selection.get("demo") == spec.get("demo")
     profile = json.loads((state / "profile").read_bytes())
+    if "demo" in spec:
+        assert profile["program"] == str(root / "sophia-assistant-demo")
+        assert bytes(profile["sha256"]) == hashlib.sha256(kit.read("sophia-assistant-demo")).digest()
+        assert profile["button_lease_ms"] == 10000
     assert profile["sha256"] == list(hashlib.sha256(Path(profile["program"]).read_bytes()).digest())
     if "agent" in spec:
         assert profile["program"] == spec["agent"]

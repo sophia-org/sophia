@@ -2033,6 +2033,11 @@ approved records and stops at the first that was not applied. The personal login
 exists only on Linux. FreeBSD, OpenBSD, NetBSD, DragonFly, macOS and Redox have
 none, so nothing there can grant this permission.
 
+To [package a login](#existing-desktop-entry-on-void-linux) with this permission, build
+the example `sophia-assistant-demo` and pass `--demo RECIPE WIDTH HEIGHT X Y` in
+place of `--command`. The kit takes no commands, inspection or standing consent
+beside it.
+
 #### Clipboard approval
 
 A disposable Isolated operator can ask to transfer one UTF-8 value
