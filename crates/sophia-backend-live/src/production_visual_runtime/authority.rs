@@ -238,18 +238,9 @@ impl LiveProductionVisualRuntime {
         }
         for submission in &submissions {
             self.reclaim_background_presentation_capacity(1);
-            self.presentation_feedback.resources_mut().begin_software(
-                submission.transaction,
-                submission.acquire_fence,
-                submission.idle_fence,
-            )?;
-            if !self
-                .presentation_feedback
+            self.presentation_feedback
                 .resources_mut()
-                .poll_acquire_fence(submission.transaction)?
-            {
-                return Err("software Present acquire fence is not ready".into());
-            }
+                .begin_software(submission.transaction, submission.idle_fence)?;
         }
         self.software_presents_unframed.push_back(submissions);
         Ok(())
@@ -317,11 +308,9 @@ impl LiveProductionVisualRuntime {
         }
         for submission in &group.software_present_submissions {
             self.reclaim_background_presentation_capacity(1);
-            self.presentation_feedback.resources_mut().begin_software(
-                submission.transaction,
-                submission.acquire_fence,
-                submission.idle_fence,
-            )?;
+            self.presentation_feedback
+                .resources_mut()
+                .begin_software(submission.transaction, submission.idle_fence)?;
             let outcome = self
                 .presentation_feedback
                 .reject_skip_at_last_display(submission.transaction)?;

@@ -448,13 +448,14 @@ impl LiveDmaBufPresentationRegistry {
         )
     }
 
+    /// A software Present starts ready: X waited for its fence and copied its
+    /// pixels before it handed the Present on, so nothing is left to wait for.
     pub fn begin_software_present(
         &mut self,
         transaction: TransactionId,
-        acquire_fence: Option<FenceHandle>,
         idle_fence: Option<FenceHandle>,
     ) -> Result<(), LiveBufferRegistryError> {
-        self.begin_present_with_optional_source(transaction, None, acquire_fence, idle_fence)
+        self.begin_present_with_optional_source(transaction, None, None, idle_fence)
     }
 
     fn begin_present_with_optional_source(

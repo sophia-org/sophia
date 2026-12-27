@@ -25,7 +25,7 @@ fn native_software_retirement_uses_primary_clock_and_exact_candidate() {
         };
         runtime.surface_content_stream.begin(candidate).unwrap();
         let resources = runtime.presentation_feedback.resources_mut();
-        resources.begin_software(transaction, None, None).unwrap();
+        resources.begin_software(transaction, None).unwrap();
         assert!(resources.poll_acquire_fence(transaction).unwrap());
         runtime
             .queue_software_present_frame(

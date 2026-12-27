@@ -74,7 +74,7 @@ impl Fixture {
             .begin(candidate)
             .unwrap();
         let resources = self.runtime.presentation_feedback.resources_mut();
-        resources.begin_software(transaction, None, None).unwrap();
+        resources.begin_software(transaction, None).unwrap();
         assert!(resources.poll_acquire_fence(transaction).unwrap());
         self.runtime
             .queue_software_present_frame(

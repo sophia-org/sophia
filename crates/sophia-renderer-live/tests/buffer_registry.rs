@@ -195,7 +195,7 @@ fn software_present_tracks_feedback_without_a_dmabuf_source() {
         .unwrap();
 
     registry
-        .begin_software_present(transaction, None, Some(idle_fence_id))
+        .begin_software_present(transaction, Some(idle_fence_id))
         .unwrap();
     assert_eq!(registry.state(transaction), Some(LiveBufferState::Ready));
     assert_eq!(registry.source_for_presentation(transaction), None);

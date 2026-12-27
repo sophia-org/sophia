@@ -18,7 +18,7 @@ fn full_registry(now: Instant) -> PresentScene {
             .runtime
             .presentation_feedback
             .resources_mut()
-            .begin_software(TransactionId::from_raw(id), None, None)
+            .begin_software(TransactionId::from_raw(id), None)
             .unwrap();
     }
     assert_eq!(
