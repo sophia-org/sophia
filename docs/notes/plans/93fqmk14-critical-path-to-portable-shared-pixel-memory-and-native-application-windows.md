@@ -421,19 +421,10 @@ the security property of each path stated, and the result is put to niltempus.
 
 Added on 2026-12-26. niltempus, as the Mini's Codex passed it on: "we are not
 doing all this work for fun, lol. of course i want to get into my live session".
-[t379](#t379) ends without images and [t466](#t466) only measures, so neither
-gets there.
-
-One ordinary native application runs in an installed Sophia on Crunch. It
-creates a window, redraws, is resized, takes real input, and closes or loses its
-connection and comes back.
-
-Not decided: which pixel path production uses. That is niltempus's decision once
-t466 has numbers. Installing a build, moving the SDK pin and an attended login
-each need their own approval.
-
-Exit: the above on an isolated installed candidate, driven by agents with its
-output kept, and then in one attended login with a way back.
+[t379](#t379) ends without images and [t466](#t466) only measures, so an
+ordinary native window on the installed desktop is a task of its own. The work,
+the open pixel path decision and the acceptance are in
+[its plan](rqyvas44-run-a-native-application-window-on-the-installed-crunch-desktop.md#t469).
 
 ### t446
 
