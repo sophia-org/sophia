@@ -742,6 +742,7 @@ fn validate_setting(
             "startup",
             "control",
             "inspection",
+            "agent-access",
             "window-manager",
             "shell-client",
             "shell-config",

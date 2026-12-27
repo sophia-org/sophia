@@ -1,0 +1,88 @@
+use sophia_config::*;
+use std::os::unix::fs::PermissionsExt;
+
+/// The entry as a login reads it, through the whole profile.
+fn read(name: &str, entry: &str) -> Option<Result<AgentAccessConfig, String>> {
+    let root = std::env::temp_dir().join(format!("sc-agent-{name}-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = root.join("desktop.kdl");
+    std::fs::write(&path, format!("schema 1\nsession {{ {entry} }}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let loaded = load_prepared_desktop_profile(Some(&path), ConfigGeneration::from_raw(1));
+    std::fs::remove_dir_all(root).unwrap();
+    // Whatever the entry says, the person can log in.
+    loaded.unwrap().candidates.session.agent_access
+}
+
+#[test]
+fn without_the_entry_there_is_no_access() {
+    assert_eq!(read("none", "control \"host-admin\";"), None);
+}
+
+#[test]
+fn an_entry_names_the_chord_the_time_and_the_applications() {
+    let entry = "agent-access chord=\"Super+F12\" minutes=20 { application \"focus-demo\"; application \"other\"; };";
+    let access = read("full", entry).unwrap().unwrap();
+    assert_eq!(access.chord.modifiers, DesktopShortcutModifiers::SUPER);
+    assert_eq!(
+        desktop_shortcut_evdev_keycode(&access.chord.trigger),
+        Some(88)
+    );
+    assert_eq!(access.minutes, 20);
+    assert_eq!(access.applications, ["focus-demo", "other"]);
+    let short = "agent-access chord=\"Super+F12\" { application \"focus-demo\"; };";
+    assert_eq!(read("short", short).unwrap().unwrap().minutes, 15);
+}
+
+#[test]
+fn a_wrong_entry_is_kept_as_its_reason() {
+    let wrong = [
+        ("{ application \"a\"; }", "chord"),
+        ("chord=\"F12\" { application \"a\"; }", "needs"),
+        ("chord=\"Shift+F12\" { application \"a\"; }", "needs"),
+        ("chord=\"Super\" { application \"a\"; }", "needs"),
+        (
+            "chord=\"Super+nokey\" { application \"a\"; }",
+            "unknown key",
+        ),
+        ("chord=\"Ctrl+Alt+F2\" { application \"a\"; }", "reserved"),
+        (
+            "chord=\"Ctrl+Alt+Backspace\" { application \"a\"; }",
+            "reserved",
+        ),
+        (
+            "chord=\"Super+F12\" minutes=0 { application \"a\"; }",
+            "1 to 60",
+        ),
+        (
+            "chord=\"Super+F12\" minutes=61 { application \"a\"; }",
+            "1 to 60",
+        ),
+        (
+            "chord=\"Super+F12\" minutes=\"5\" { application \"a\"; }",
+            "1 to 60",
+        ),
+        (
+            "chord=\"Super+F12\" hours=1 { application \"a\"; }",
+            "hours",
+        ),
+        ("chord=\"Super+F12\"", "1 to 16"),
+        ("chord=\"Super+F12\" { }", "1 to 16"),
+        (
+            "chord=\"Super+F12\" { application \"a\"; application \"a\"; }",
+            "twice",
+        ),
+        (
+            "chord=\"Super+F12\" { application \"a b\"; }",
+            "unsupported",
+        ),
+        ("chord=\"Super+F12\" { window \"a\"; }", "unknown entry"),
+        ("\"Super+F12\" { application \"a\"; }", "properties"),
+    ];
+    for (index, (entry, reason)) in wrong.into_iter().enumerate() {
+        let read = read(&format!("w{index}"), &format!("agent-access {entry};"));
+        let told = read.unwrap().unwrap_err();
+        assert!(told.contains(reason), "{entry}: {told}");
+    }
+}

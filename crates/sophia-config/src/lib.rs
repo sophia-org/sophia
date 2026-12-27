@@ -1,3 +1,4 @@
+mod agent_access;
 mod application_command;
 mod defaults;
 mod desktop_profile;
@@ -19,6 +20,7 @@ mod shortcut_candidate;
 mod types;
 mod watch;
 
+pub use agent_access::AgentAccessConfig;
 pub use application_command::*;
 pub use defaults::*;
 pub use desktop_profile::*;

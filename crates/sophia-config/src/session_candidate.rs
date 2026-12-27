@@ -32,6 +32,8 @@ pub struct DesktopSessionCandidate {
     pub logout_enabled: Option<bool>,
     pub control: DesktopControlAccess,
     pub inspection: DesktopInspectionAccess,
+    /// None without the entry. A wrong one is kept as its reason.
+    pub agent_access: Option<Result<crate::AgentAccessConfig, String>>,
     pub components: crate::DesktopComponents,
     pub applications: Vec<crate::DesktopApplication>,
     /// Exact udev ID_PATH values; output exclusions do not imply GPU admission.
@@ -128,7 +130,10 @@ fn application_names(
     Ok(names)
 }
 
-fn application_name(node: &KdlNode, setting: &str) -> Result<String, DesktopProfileError> {
+pub(crate) fn application_name(
+    node: &KdlNode,
+    setting: &str,
+) -> Result<String, DesktopProfileError> {
     Ok(application_names(node, setting, 1)?.remove(0))
 }
 
@@ -195,6 +200,7 @@ pub fn prepare_desktop_session_candidate(
         logout_enabled: None,
         control: DesktopControlAccess::Disabled,
         inspection: DesktopInspectionAccess::Disabled,
+        agent_access: None,
         components: crate::DesktopComponents::default(),
         applications: Vec::new(),
         excluded_gpus: std::collections::BTreeSet::new(),
@@ -282,6 +288,7 @@ pub fn prepare_desktop_session_candidate(
                     _ => return Err(schema_error("control must be disabled or host-admin")),
                 };
             }
+            "agent-access" => prepared.agent_access = Some(crate::agent_access::parse(&node)),
             "inspection" => {
                 if node.entries().len() != 1
                     || node.children().is_some()

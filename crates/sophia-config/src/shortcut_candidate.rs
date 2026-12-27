@@ -298,6 +298,10 @@ fn exact_profile(node: &KdlNode) -> Result<String, DesktopProfileError> {
     Ok(profile.to_owned())
 }
 
+pub(crate) fn parse_key_chord(source: &str) -> Result<DesktopShortcutChord, DesktopProfileError> {
+    parse_chord(DesktopShortcutBindingKind::Key, source)
+}
+
 fn parse_chord(
     kind: DesktopShortcutBindingKind,
     source: &str,
