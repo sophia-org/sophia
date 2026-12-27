@@ -86,6 +86,37 @@ impl WindowGrant {
     }
 }
 
+impl WindowGrant {
+    /// The steps that the owner approved, for the application that they named.
+    /// `service` belongs to this grant alone.
+    pub fn open_demo(
+        self,
+        service: &mut DriverService,
+        driver: ClientAdmissionContext,
+    ) -> io::Result<(DemoInput, UnixStream)> {
+        let scope = self.scope;
+        let steps = scope
+            .demo
+            .filter(|_| self.matches(service, driver))
+            .ok_or_else(denied)?;
+        let (target, _) = service
+            .active_target(scope.window)
+            .filter(|(target, _)| target.application.client_id == steps.application)
+            .ok_or_else(denied)?;
+        let (server, client) = UnixStream::pair()?;
+        let grant = service.admit_window(
+            driver,
+            scope.namespace,
+            scope.window,
+            self.deadline,
+            server,
+            Box::new(self.fence),
+        )?;
+        let input = DemoInput::new(grant, scope.window, target, scope.seat, steps);
+        Ok((input, client))
+    }
+}
+
 impl DriverFence for Fence {
     fn with_live(&self, action: &mut dyn FnMut()) {
         if let Some(lease) = self.0.upgrade() {

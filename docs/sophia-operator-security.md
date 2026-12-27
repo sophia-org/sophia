@@ -1976,8 +1976,7 @@ This variant is the only window permission that a personal desktop admits. It
 covers one fixed sequence in one native window: Space, Backspace and one left
 click, each down and up. It requires a confined agent from a local launch, the
 Isolated profile, ask-every-time consent, an empty action list and no
-inspection. The lease is at most 60 seconds. No login offers it yet, and nothing
-delivers its steps.
+inspection. The lease is at most 60 seconds. No login offers it yet.
 
 Use the statement of [window input](#window-input-approval) with the ASCII
 domain `sophia-operator-demo-v1` and one zero byte. At admission insert the
@@ -1993,6 +1992,13 @@ The review lists the steps, the click position, the application, the window and
 its size. The activity notice repeats the window and the time limit. Profile tag
 14 encodes the enrollment in a checkpoint. The [ordinary driver](#window-input-approval)
 takes any key, so a grant of this kind never opens it.
+
+The driver writes the approved records itself, one at a time. Deliver a record
+only if it is the next one, the window has the focus and its approved size, and
+the click is clear of the notice. A press waits while a key, a button or a
+modifier other than Caps Lock and Num Lock is down. Anything else ends the grant,
+as do physical input and a lock. What the driver holds then comes up in the same
+turn, before that input is routed.
 
 #### Clipboard approval
 

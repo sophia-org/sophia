@@ -1,7 +1,10 @@
 //! One fixed sequence for one native demo window, the only window permission
 //! that a personal desktop admits.
 use super::*;
-use sophia_protocol::ClientAdmissionId;
+use sophia_9p_authority::driver::{
+    DriverService, Grant, Outcome, Presented, Target, Transition, Window,
+};
+use sophia_protocol::{ClientAdmissionId, InputEventKind, Point, Rect, RoutedInputRequest, SeatId};
 
 pub const MAX_DEMO_LEASE: Duration = Duration::from_secs(60);
 
@@ -45,5 +48,136 @@ impl DemoSteps {
             record[12..].copy_from_slice(&y.to_le_bytes());
             record
         })
+    }
+}
+
+/// The approved steps on their way to the window.
+pub struct DemoInput {
+    grant: Grant,
+    window: Window,
+    target: Target,
+    seat: SeatId,
+    steps: DemoSteps,
+    next: usize,
+}
+
+impl DemoInput {
+    pub(crate) fn new(
+        grant: Grant,
+        window: Window,
+        target: Target,
+        seat: SeatId,
+        steps: DemoSteps,
+    ) -> Self {
+        Self {
+            grant,
+            window,
+            target,
+            seat,
+            steps,
+            next: 0,
+        }
+    }
+
+    /// At most one step. False is final, and whatever the driver still held was
+    /// sent up before. Without a scene, as on physical input or a lock, it ends.
+    /// The scene comes with the part of its screen that no notice covers.
+    /// `accepts` is the window's answer in this turn. It holds back a press only:
+    /// the driver's own key makes it false until the release.
+    pub fn turn(
+        &mut self,
+        service: &mut DriverService,
+        scene: Option<(&DriverScene<'_>, Rect)>,
+        accepts: bool,
+        send: &mut dyn FnMut(Transition),
+    ) -> bool {
+        let live = scene.is_some_and(|(scene, clear)| {
+            let size = self.steps.size;
+            self.step(service, &View { scene, clear, size }, accepts, send)
+        });
+        if !live {
+            service.revoke(self.grant);
+        }
+        while let Some(owed) = service.next_event(self.window) {
+            send(owed);
+        }
+        live
+    }
+
+    fn step(
+        &mut self,
+        service: &mut DriverService,
+        view: &View<'_>,
+        accepts: bool,
+        send: &mut dyn FnMut(Transition),
+    ) -> bool {
+        // The turn also ends a grant whose time, lease or driver has gone.
+        if service.turn().is_err()
+            || service.deadline().is_none()
+            || view.keyboard(self.seat) != Some(self.target)
+        {
+            return false;
+        }
+        if !service.pending() {
+            return true;
+        }
+        let records = self.steps.records();
+        let expected = records.get(self.next);
+        if !expected.is_some_and(|r| service.pending_matches(self.grant, self.window, r)) {
+            return false;
+        }
+        let outcome = service.commit_native(view, self.window, self.target, |event| {
+            let press = matches!(
+                event.kind,
+                InputEventKind::Key { pressed: true, .. }
+                    | InputEventKind::PointerButton { pressed: true, .. }
+            );
+            if press && !accepts {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            send(event);
+            Ok(())
+        });
+        self.next += usize::from(outcome == Some(Outcome::Applied));
+        matches!(outcome, None | Some(Outcome::Applied))
+    }
+}
+
+/// The scene as these steps may use it: the window has its approved size, and
+/// a click is not under a notice, which no projection lists.
+struct View<'a> {
+    scene: &'a DriverScene<'a>,
+    clear: Rect,
+    size: (i32, i32),
+}
+
+impl Presented for View<'_> {
+    fn keyboard(&self, seat: SeatId) -> Option<Target> {
+        let target = self.scene.keyboard(seat)?;
+        let place = self.scene.place(target)?;
+        ((place.width, place.height) == self.size).then_some(target)
+    }
+
+    fn protected(&self, target: Target, kind: InputEventKind) -> bool {
+        self.scene.protected(target, kind)
+    }
+
+    fn pointer(
+        &self,
+        target: Target,
+        request: &RoutedInputRequest,
+        captured: bool,
+    ) -> Option<Point> {
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = self.clear;
+        self.keyboard(request.seat).filter(|t| *t == target)?;
+        self.scene
+            .pointer(target, request, captured)
+            .filter(|at| (f64::from(x)..f64::from(x) + f64::from(width)).contains(&at.x))
+            .filter(|at| (f64::from(y)..f64::from(y) + f64::from(height)).contains(&at.y))
     }
 }

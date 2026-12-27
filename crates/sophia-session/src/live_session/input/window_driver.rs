@@ -102,6 +102,11 @@ impl DriverScene<'_> {
         Some(target)
     }
 
+    /// Where a target that takes input now is on its screen.
+    pub(crate) fn place(&self, target: Target) -> Option<Rect> {
+        self.layer(target).map(|layer| layer.geometry)
+    }
+
     fn layer(&self, target: Target) -> Option<&LayerSnapshot> {
         let head = self.head;
         if !head.frame_completed

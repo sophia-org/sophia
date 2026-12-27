@@ -387,7 +387,7 @@ impl DriverService {
     /// The owner resolves the current client and surface before each call.
     /// Enqueue must never block or retain a refused event. WouldBlock retries
     /// the whole decision. Drain owed releases separately with next_event.
-    pub(crate) fn commit_native(
+    pub fn commit_native(
         &mut self,
         scene: &impl Presented,
         window: Window,

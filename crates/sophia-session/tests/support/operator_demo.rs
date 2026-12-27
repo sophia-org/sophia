@@ -244,8 +244,20 @@ fn a_launched_agent_gets_these_steps_on_a_personal_desktop() {
     };
     let enroll = || Request::Enroll(policy(&who, &catalog));
     assert!(seat.begin(enroll(), who.peer(), &lock, &catalog).is_err());
-    let mut streams = None;
-    for request in [enroll(), drive(60_000, Some(steps()))] {
+    let mut grants = Vec::new();
+    let approved = || drive(60_000, Some(steps()));
+    let another = DemoSteps {
+        application: ClientAdmissionId::from_raw(8),
+        ..steps()
+    };
+    let requests = [
+        enroll(),
+        approved(),
+        drive(60_000, Some(another)),
+        approved(),
+        approved(),
+    ];
+    for request in requests {
         if matches!(request, Request::Drive { .. }) {
             for (lease_ms, demo) in [(60_001, Some(steps())), (60_000, None)] {
                 let peer = seat.protected_peer(worker.clone()).unwrap();
@@ -266,23 +278,26 @@ fn a_launched_agent_gets_these_steps_on_a_personal_desktop() {
             Purpose::Admit => Decision::ApproveOnce,
         };
         seat.pending_notice().unwrap();
-        streams = seat
-            .settle(&s, decision, &lock, &catalog)
-            .unwrap()
-            .map(|shown| {
-                seat.pending_notice().unwrap();
-                (
-                    seat.presented(&shown, None, &lock, &catalog).unwrap(),
-                    shown,
-                )
-            });
+        let shown = seat.settle(&s, decision, &lock, &catalog).unwrap();
+        let Some(shown) = shown else { continue };
+        seat.pending_notice().unwrap();
+        let streams = seat.presented(&shown, None, &lock, &catalog).unwrap();
+        assert!(streams.commands.is_none() && streams.inspection.is_none());
+        assert!(streams.desktop.is_none());
+        let grant = streams.input.unwrap();
+        // One permission at a time, so each is tried before the next.
+        let mut driver = client(window().driver, 2);
+        if grants.len() == 2 {
+            driver.client_id = ClientAdmissionId::from_raw(9);
+        }
+        grants.push(match grants.len() {
+            // The driver of ordinary window input takes any key.
+            0 => grant.open(&mut service, driver).is_ok(),
+            _ => grant.open_demo(&mut service, driver).is_ok(),
+        });
+        assert!(seat.stop_current());
     }
-    let (streams, _shown) = streams.unwrap();
-    assert!(streams.commands.is_none() && streams.inspection.is_none());
-    assert!(streams.desktop.is_none());
-    // The driver of ordinary window input takes any key, so it is not for this.
-    let driver = client(window().driver, 2);
-    assert!(streams.input.unwrap().open(&mut service, driver).is_err());
+    assert_eq!(grants, [false, false, false, true]);
     child.request_termination().unwrap();
     while child.poll().unwrap().is_none() {
         std::thread::sleep(Duration::from_millis(1));

@@ -478,7 +478,7 @@ impl DriverService {
     }
 
     /// The application frontend must participate in every commit.
-    pub(crate) fn register_native(&mut self, target: Target) -> Result<Window, Errno> {
+    pub fn register_native(&mut self, target: Target) -> Result<Window, Errno> {
         let window = self.register(target)?;
         self.0.export_mut().native.insert(window);
         Ok(window)

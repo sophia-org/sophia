@@ -62,6 +62,10 @@ impl NativeInput {
         }
     }
 
+    pub(super) fn accepts(&self, surface: sophia_protocol::SurfaceId) -> bool {
+        self.windows.borrow().accepts(surface)
+    }
+
     pub(super) fn leave(&self) {
         self.windows.borrow_mut().leave();
     }

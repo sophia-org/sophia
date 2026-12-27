@@ -20,6 +20,8 @@ const DEVICE: DeviceId = DeviceId::from_raw(99);
 
 #[path = "operator_clipboard.rs"]
 mod clipboard;
+#[path = "window_driver_demo.rs"]
+mod demo;
 #[path = "desktop_control.rs"]
 mod desktop_control;
 #[path = "window_driver_screens.rs"]

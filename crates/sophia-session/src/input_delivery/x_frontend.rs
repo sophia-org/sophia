@@ -73,6 +73,12 @@ impl FrontendInput {
         self.sender.clone()
     }
 
+    /// Whether a native window takes an event now that nobody at the seat made.
+    #[cfg(all(target_os = "linux", feature = "native-session"))]
+    pub fn accepts(&self, surface: sophia_protocol::SurfaceId) -> bool {
+        self.native.as_ref().is_some_and(|n| n.accepts(surface))
+    }
+
     pub fn try_send(
         &self,
         route: AuthorityRoutedInput,
