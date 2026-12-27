@@ -26,7 +26,8 @@ pub enum WindowNotice {
 struct Sent {
     name: WindowName,
     stalls: u64,
-    command: WindowCommand,
+    /// None only makes the window known, so that its end is told.
+    command: Option<WindowCommand>,
 }
 
 /// The serving thread has ended or stopped. All windows of the link are gone.
@@ -43,6 +44,15 @@ pub struct WindowLink {
 
 impl WindowLink {
     pub fn send(&self, name: WindowName, command: WindowCommand) -> Result<(), LinkEnded> {
+        self.push(name, Some(command))
+    }
+
+    /// From now on the end of the window is told, even if it has ended already.
+    pub fn watch(&self, name: WindowName) -> Result<(), LinkEnded> {
+        self.push(name, None)
+    }
+
+    fn push(&self, name: WindowName, command: Option<WindowCommand>) -> Result<(), LinkEnded> {
         let stalls = self.stalls.get(&name).copied().unwrap_or(0);
         let sent = Sent {
             name,
@@ -79,7 +89,7 @@ struct Known {
     settling: bool,
 }
 
-/// The serving thread's end. A window is known from its first command on.
+/// The serving thread's end. A window is known once it is watched or commanded.
 pub(super) struct WindowPort {
     commands: Receiver<Sent>,
     /// Without a bound of its own: each notice answers a command.
@@ -117,11 +127,14 @@ impl WindowPort {
         let mut told = self.look(export, connection);
         while let Ok(sent) = self.commands.try_recv() {
             let known = self.windows.entry(sent.name).or_default();
+            let Some(command) = sent.command else {
+                continue;
+            };
             if known.stalled || sent.stalls != known.stalls {
                 continue;
             }
-            match export.command(connection, sent.name, sent.command) {
-                Ok(()) => known.settling |= sent.command == WindowCommand::Unfocus,
+            match export.command(connection, sent.name, command) {
+                Ok(()) => known.settling |= command == WindowCommand::Unfocus,
                 Err(InputRefusal::Stalled) => {
                     known.stall();
                     told |= self
@@ -132,7 +145,7 @@ impl WindowPort {
                 // `look` tells of the window's end. An Invalid one lost a race
                 // with a new keymap, which has ended the lease.
                 Err(InputRefusal::NoWindow | InputRefusal::Invalid) => {
-                    known.settling |= sent.command == WindowCommand::Unfocus;
+                    known.settling |= command == WindowCommand::Unfocus;
                 }
             }
         }
@@ -173,6 +186,15 @@ impl WindowPort {
         }
         self.windows.retain(|name, _| !gone.contains(name));
         told
+    }
+}
+
+impl Drop for WindowPort {
+    /// Session may be asleep. It must find the link ended when it wakes, so the
+    /// sender goes first.
+    fn drop(&mut self) {
+        self.notices = channel().0;
+        (self.notify)();
     }
 }
 

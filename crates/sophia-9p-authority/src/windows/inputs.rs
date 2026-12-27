@@ -35,13 +35,17 @@ impl WindowInputs {
     /// gone or one of the two is placed already.
     pub fn place(&mut self, surface: SurfaceId, id: ApplicationId, name: WindowName) -> bool {
         let window = (id, name);
-        let free = self.links.contains_key(&id)
-            && !self.surfaces.contains_key(&surface)
-            && !self.surfaces.values().any(|placed| *placed == window);
-        if free {
+        let taken = self.surfaces.contains_key(&surface)
+            || self.surfaces.values().any(|placed| *placed == window);
+        let watched = !taken
+            && self
+                .links
+                .get(&id)
+                .is_some_and(|link| link.watch(name).is_ok());
+        if watched {
             self.surfaces.insert(surface, window);
         }
-        free
+        watched
     }
 
     /// The seat's state after each key, also of one that no window hears.

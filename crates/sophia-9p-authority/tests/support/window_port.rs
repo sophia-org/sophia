@@ -217,8 +217,30 @@ fn a_window_that_ended_is_told_and_a_stopped_thread_ends_the_link() {
     let leave = WindowCommand::CancelPointer;
     let taken = (0..2000).take_while(|_| both.link.send(b, leave).is_ok());
     assert_eq!(taken.count(), 1024);
-    let Both { port, mut link, .. } = both;
+    let Both {
+        port,
+        mut link,
+        notified,
+        ..
+    } = both;
+    let before = notified.load(Ordering::Relaxed);
     drop(port);
+    assert_eq!(notified.load(Ordering::Relaxed), before + 1);
     assert_eq!(link.send(b, leave), Err(LinkEnded));
     assert_eq!(link.notice(), Err(LinkEnded));
+}
+
+#[test]
+fn a_session_woken_by_the_end_of_the_thread_finds_the_link_ended() {
+    let shared = Arc::new(std::sync::Mutex::new(None::<WindowLink>));
+    let found = Arc::new(std::sync::Mutex::new(None));
+    let (at_wake, seen) = (shared.clone(), found.clone());
+    let notify = move || {
+        let mut link = at_wake.lock().unwrap();
+        *seen.lock().unwrap() = link.as_mut().map(WindowLink::notice);
+    };
+    let (link, port) = link(Box::new(|| {}), Box::new(notify));
+    *shared.lock().unwrap() = Some(link);
+    drop(port);
+    assert_eq!(*found.lock().unwrap(), Some(Err(LinkEnded)));
 }

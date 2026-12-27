@@ -181,3 +181,32 @@ fn the_state_of_the_keyboard_is_kept_while_no_native_window_listens() {
     };
     assert_eq!((modifiers, group, next), (control, 1, 2));
 }
+
+#[test]
+fn the_end_of_a_window_that_was_sent_nothing_is_told_once() {
+    // It ends after the serving thread knew it, or before.
+    for known in [true, false] {
+        let (mut inputs, [mut a, _b]) = two();
+        if known {
+            assert!(a.heard().is_empty());
+        }
+        a.export.end_window(a.peer.id, a.name, WindowEnd::Requested);
+        a.port.before(&mut a.export, a.peer.id);
+        a.port.after(&mut a.export, a.peer.id);
+        assert_eq!(inputs.poll(), [surface(1)], "known {known}");
+        a.port.after(&mut a.export, a.peer.id);
+        assert!(inputs.poll().is_empty());
+        assert!(!inputs.route(&to(1, PRESS), Mode::Deliver));
+    }
+}
+
+#[test]
+fn a_window_is_not_placed_on_a_link_that_has_ended() {
+    let mut inputs = WindowInputs::default();
+    let (app, link) = App::new();
+    let id = inputs.connect(link);
+    let name = app.name;
+    drop(app);
+    assert!(!inputs.place(surface(1), id, name));
+    assert!(!inputs.route(&to(1, PRESS), Mode::Deliver));
+}
