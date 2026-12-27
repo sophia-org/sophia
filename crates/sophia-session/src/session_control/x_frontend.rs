@@ -6,7 +6,7 @@ use sophia_protocol::{AuthorityClientControlCommand, AuthorityControlCommand};
 use sophia_x_authority::{XServerFrontendControlRouter, XServerFrontendRouteError};
 
 use super::SessionControlSender;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "native-session"))]
 use crate::namespace_launch::native_windows::NativeWindows;
 
 pub struct FrontendControl {
@@ -59,7 +59,7 @@ impl SessionControlSender for FrontendControl {
         {
             return sender.try_send(command);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "native-session"))]
         if let Some((commands, wake)) = &self.native_windows
             && NativeWindows::is_native(command.client)
         {

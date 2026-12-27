@@ -10,7 +10,7 @@ use sophia_protocol::{
 use sophia_protocol::{Rect, SurfaceId, TransactionId};
 use sophia_session::session_control::{
     FrontendControl, SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT, SessionControlFailure,
-    SessionControlQueue, SessionControlSender,
+    SessionControlQueue,
 };
 use sophia_x_authority::XServerFrontendRouteBroker;
 
@@ -252,8 +252,10 @@ fn immediate_departed_client_ack_requires_another_owner_turn_before_shutdown() {
     );
 }
 
+#[cfg(all(target_os = "linux", feature = "native-session"))]
 #[test]
 fn native_windows_get_their_own_commands_and_hear_when_an_x_window_takes_the_focus() {
+    use sophia_session::session_control::SessionControlSender as _;
     let (acks, receiver) = sync_channel(4);
     let broker =
         XServerFrontendRouteBroker::with_control_ack_sender(NonZeroUsize::new(4).unwrap(), acks);
