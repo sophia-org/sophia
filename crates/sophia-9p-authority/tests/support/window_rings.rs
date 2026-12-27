@@ -511,22 +511,24 @@ fn thirty_two_returned_rings_are_kept() {
     app.returned(app.ring);
 }
 
+fn unwanted(app: &mut App, full: bool) -> Option<(u64, bool)> {
+    let next = app.export.next_unwanted(ID, app.name, |_| !full);
+    next.map(|unwanted| (unwanted.frame, unwanted.outdated))
+}
+
+fn accept(app: &mut App, offer: FrameOffer) {
+    app.offer(offer).unwrap();
+    assert_eq!(app.copy().unwrap().frame, offer.frame);
+    assert!(app.copied(offer.frame, Ok(())));
+    for _ in 0..2 {
+        app.told();
+    }
+}
+
 /// Engine is asked for the first answer to an old size once a newer one was
 /// answered, and for any other frame only while an offer waits for its image.
 #[test]
 fn a_frame_is_unwanted_once_and_a_first_answer_only_when_it_is_outdated() {
-    let unwanted = |app: &mut App, full: bool| {
-        let next = app.export.next_unwanted(ID, app.name, |_| !full);
-        next.map(|unwanted| (unwanted.frame, unwanted.outdated))
-    };
-    let accept = |app: &mut App, offer: FrameOffer| {
-        app.offer(offer).unwrap();
-        assert_eq!(app.copy().unwrap().frame, offer.frame);
-        assert!(app.copied(offer.frame, Ok(())));
-        for _ in 0..2 {
-            app.told();
-        }
-    };
     let mut app = App::ready();
     let first = app.frame(1, 0, 2);
     accept(&mut app, first);
@@ -556,4 +558,26 @@ fn a_frame_is_unwanted_once_and_a_first_answer_only_when_it_is_outdated() {
     assert!(app.copied(4, Ok(())));
     assert_eq!(unwanted(&mut app, false), Some((1, true)));
     assert_eq!(unwanted(&mut app, false), None);
+}
+
+/// A ring can hold a second frame of the old size and, after it, the first
+/// answer to the new one. An offer that waits there gets the older one's image.
+#[test]
+fn a_first_answer_does_not_hide_an_older_frame_that_may_go() {
+    let mut app = App::ready();
+    let offer = app.frame(1, 0, 2);
+    accept(&mut app, offer);
+    app.follow(8, LARGER_BYTES, true);
+    let offer = app.frame(2, 0, 2);
+    accept(&mut app, offer);
+    app.configure(SMALL);
+    app.told_all();
+    let offer = app.whole(3, 1, 2, SMALL);
+    accept(&mut app, offer);
+    assert_eq!(unwanted(&mut app, true), Some((1, true)));
+    assert_eq!(unwanted(&mut app, true), None, "no offer waits");
+    let offer = app.whole(4, 0, 4, SMALL);
+    app.offer(offer).unwrap();
+    assert_eq!(unwanted(&mut app, true), Some((2, false)));
+    assert_eq!(unwanted(&mut app, true), None, "never the first answer");
 }

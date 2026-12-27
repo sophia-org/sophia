@@ -491,6 +491,34 @@ fn an_unwanted_image_goes_back_once_the_window_cannot_be_drawn() {
     }
 }
 
+/// A frame that missed the window counts only until the window is shown.
+#[test]
+fn an_idle_window_that_draws_again_keeps_the_image_for_its_next_refresh() {
+    for missed in [false, true] {
+        let mut desk = Desk::shown();
+        desk.draw(2, PLACE);
+        desk.turn();
+        let mut group = desk.one();
+        if missed {
+            desk.discard(&group);
+            desk.turn();
+            desk.screens.retirements += 1;
+            assert_eq!(desk.turn(), 1);
+            group = desk.one();
+        }
+        desk.show(&group);
+        desk.told();
+        desk.now += 10 * STILL_SCREEN;
+        assert_eq!(desk.turn(), 0);
+        desk.draw(3, PLACE);
+        assert_eq!(desk.turn(), 1);
+        let image = desk.draw(4, PLACE);
+        desk.unwanted(image, false);
+        desk.turn();
+        assert_eq!(desk.told(), [], "missed before: {missed}");
+    }
+}
+
 #[test]
 fn an_image_that_was_used_first_is_shown_and_not_asked_for_again() {
     for outdated in [false, true] {

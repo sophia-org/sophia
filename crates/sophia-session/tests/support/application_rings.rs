@@ -122,6 +122,13 @@ fn memory_whose_reuse_got_no_images_is_used_later() {
     assert!(served.shown[0].1 == picture(), "every pixel");
 }
 
+fn accepted(told: &Record) {
+    assert!(
+        matches!(told, Record::Outcome(o) if o.result == OutcomeResult::Accepted),
+        "{told:?}"
+    );
+}
+
 const HIDDEN_SIZES: [(u32, u32); 5] = [SIZE, (300, 200), (640, 480), SMALLER, (700, 500)];
 const WITHDRAWN: PresentedResult = PresentedResult::NeverShown(NeverShownCause::Withdrawn);
 
@@ -211,24 +218,9 @@ fn a_hidden_window_changes_its_size_inside_one_ring() {
             app.settle(13 + u64::from(slot), ring, slot, drawing.damage);
         }
         app.configure();
-        let (configure, (width, height)) = app.configured;
-        let offer = FrameOffer {
-            frame: 15,
-            configure,
-            width,
-            height,
-            damage: drawings[2].damage,
-            source: SlotUse {
-                ring: ring.id as u32,
-                slot: 2,
-                generation: 2,
-            },
-        };
-        app.write(app.frames, &bytes!(offer));
+        app.submit(15, ring, 2, drawings[2].damage);
         assert_eq!(app.presented(), (14, WITHDRAWN), "before the copy");
-        for _ in 0..2 {
-            app.record(app.frames, Family::Frames, 80);
-        }
+        accepted(&app.outcome());
         assert_eq!(app.presented(), (13, WITHDRAWN));
         assert_eq!(app.presented().0, 15);
         app.retire();
@@ -237,6 +229,106 @@ fn a_hidden_window_changes_its_size_inside_one_ring() {
     client.join().unwrap();
     assert_eq!(served.withdrawn, [14, 13]);
     assert_eq!(served.shown, [(15, last)]);
+}
+
+/// The first frame has a ring of its own. The second, of the same size, is in a
+/// larger ring with the first answer to the new size, and the last offer waits
+/// there. It gets the second one's image. The first one's is too small for it
+/// and never goes to that ring.
+#[test]
+fn a_hidden_window_changes_its_ring_and_then_its_size() {
+    const LARGER: (u32, u32) = (900, 600);
+    let drawings = [plain(1, SIZE), plain(2, SIZE)]
+        .into_iter()
+        .chain([plain(3, LARGER), plain(4, LARGER)]);
+    let drawings: Vec<_> = drawings.collect();
+    let expected = [drawings[2].pixels.clone(), drawings[3].pixels.clone()];
+    let directory = Directory::new("hidden-larger");
+    let (host, peer) = UnixStream::pair().unwrap();
+    let path = directory.0.clone();
+    let client = std::thread::spawn(move || {
+        let (pipe, root) = attached(peer);
+        let mut app = Application::begin(pipe, root, &path);
+        let first = app.request(7, CAPACITY, None);
+        let memory = app.memory(&first);
+        first.fill(&memory, 0, &drawings[0].pixels, 2);
+        app.mapped(first.record.ring);
+        accepted(&app.settle(13, first.record.ring, 0, drawings[0].damage));
+
+        let larger = app.request(8, drawings[2].pixels.len(), None);
+        let memory = app.memory(&larger);
+        for (slot, drawing) in (0..).zip(&drawings[1..]) {
+            larger.fill(&memory, slot, &drawing.pixels, 2);
+        }
+        let ring = larger.record.ring;
+        app.mapped(ring);
+        accepted(&app.settle(14, ring, 0, drawings[1].damage));
+        app.configure();
+        accepted(&app.settle(15, ring, 1, drawings[2].damage));
+        assert_eq!(app.presented(), (13, WITHDRAWN));
+        app.submit(16, ring, 2, drawings[3].damage);
+        assert_eq!(app.presented(), (14, WITHDRAWN), "before the copy");
+        accepted(&app.outcome());
+        assert_eq!((app.presented().0, app.presented().0), (15, 16));
+        app.retire();
+    });
+    let served = serve_as(host, &directory.0, grant(), hidden(16, &[(14, LARGER)]));
+    client.join().unwrap();
+    assert_eq!(served.withdrawn, [13, 14]);
+    let [third, fourth] = expected;
+    assert!(served.shown == [(15, third), (16, fourth)], "every pixel");
+}
+
+/// The client changes every pixel and states only one of them, so that a whole
+/// copy can be told from a partial one. After the withdrawal of 14 every copy is
+/// whole, until Engine says that it drew the whole window for a later frame.
+#[test]
+fn copies_are_whole_from_a_withdrawal_until_a_whole_frame_was_shown() {
+    for whole in [true, false] {
+        let mut channel = *grant().channel();
+        channel.max_slots = 4;
+        let grant = PixelGrant::new(channel).unwrap();
+        let directory = Directory::new(&format!("duty-{whole}"));
+        let (host, peer) = UnixStream::pair().unwrap();
+        let path = directory.0.clone();
+        let client = std::thread::spawn(move || {
+            let (pipe, root) = attached(peer);
+            let mut app = Application::begin(pipe, root, &path);
+            app.slots = 4;
+            let granted = app.request(7, CAPACITY, None);
+            let memory = app.memory(&granted);
+            for slot in 0..4 {
+                granted.fill(&memory, slot, &plain(slot as usize, SIZE).pixels, 2);
+            }
+            let ring = granted.record.ring;
+            app.mapped(ring);
+            let all = plain(0, SIZE).damage;
+            let little = Damage {
+                width: 1,
+                height: 1,
+                ..all
+            };
+            accepted(&app.settle(13, ring, 0, all));
+            accepted(&app.settle(14, ring, 1, little));
+            app.submit(15, ring, 2, little);
+            assert_eq!(app.presented(), (14, WITHDRAWN));
+            accepted(&app.outcome());
+            assert_eq!((app.presented().0, app.presented().0), (13, 15));
+            accepted(&app.offer(16, ring, 3, little));
+        });
+        let course = Course {
+            whole,
+            ..hidden(15, &[])
+        };
+        let served = serve_as(host, &directory.0, grant, course);
+        client.join().unwrap();
+        let frames: Vec<_> = served.shown.iter().map(|(frame, _)| *frame).collect();
+        assert_eq!(frames, [13, 15, 16]);
+        assert!(served.shown[1].1 == plain(2, SIZE).pixels, "a whole copy");
+        let last = served.shown[2].1 == plain(3, SIZE).pixels;
+        assert_eq!(last, !whole, "the last copy is whole");
+        assert_eq!(served.newest, [16], "for the next Engine");
+    }
 }
 
 /// A client library's own program, built elsewhere. It keeps its mapping, so it
@@ -275,4 +367,81 @@ fn pattern(frame: u32) -> Vec<u8> {
     (0..SIZE.1)
         .flat_map(|y| (0..SIZE.0).flat_map(move |x| pixel(x, y)))
         .collect()
+}
+
+/// Returned memory outlives its window, and a discard ends Session's handle.
+#[test]
+fn returned_memory_is_used_by_a_later_window_and_ends_with_a_discard() {
+    let directory = Directory::new("later");
+    let (host, peer) = UnixStream::pair().unwrap();
+    let path = directory.0.clone();
+    let client = std::thread::spawn(move || {
+        let (pipe, root) = attached(peer);
+        let mut app = Application::begin(pipe, root, &path);
+        let epochs = app.epochs;
+        let first = app.request(7, CAPACITY, None);
+        let memory = app.memory(&first);
+        first.fill(&memory, 1, &picture(), 2);
+        let ring = first.record.ring;
+        app.mapped(ring);
+        app.write(app.ring, &bytes!(RingReturn { epochs, ring }));
+        app.closed(ring, RingClosedReason::Returned);
+        app.retire();
+
+        app.another(2);
+        let again = app.request(1, CAPACITY, Some(ring)).record.ring;
+        app.ready();
+        let whole = Drawing::whole(Vec::new(), SIZE).damage;
+        let told = app.offer(13, again, 1, whole);
+        assert!(
+            matches!(&told, Record::Outcome(o) if o.result == OutcomeResult::Accepted),
+            "{told:?}"
+        );
+        app.write(
+            app.ring,
+            &bytes!(RingReturn {
+                epochs,
+                ring: again
+            }),
+        );
+        app.closed(again, RingClosedReason::Returned);
+        app.write(
+            app.ring,
+            &bytes!(RingDiscard {
+                epochs,
+                ring: again
+            }),
+        );
+        app.retire();
+    });
+    let served = serve(host, &directory.0, grant());
+    client.join().unwrap();
+    assert!(served.shown[0].1 == picture(), "every pixel");
+    assert_eq!((served.closed, served.kept), (2, 0));
+    assert_eq!(served.left, 6 * 1024 * 1024, "one source");
+}
+
+/// The grant has room for three sources and the images of two rings. A ring
+/// that a newer one replaced keeps no unused image, though it was not returned.
+#[test]
+fn unused_images_of_a_replaced_ring_make_room() {
+    let mut channel = *grant().channel();
+    channel.max_grant_bytes = 26 * 1024 * 1024;
+    let grant = PixelGrant::new(channel).unwrap();
+    let directory = Directory::new("replaced");
+    let (host, peer) = UnixStream::pair().unwrap();
+    let path = directory.0.clone();
+    let client = std::thread::spawn(move || {
+        let (pipe, root) = attached(peer);
+        let mut app = Application::begin(pipe, root, &path);
+        for request in [7, 8] {
+            let ring = app.request(request, CAPACITY, None);
+            app.memory(&ring);
+            app.mapped(ring.record.ring);
+        }
+        app.another(2);
+        app.request(1, CAPACITY, None);
+    });
+    serve(host, &directory.0, grant);
+    client.join().unwrap();
 }

@@ -58,10 +58,11 @@ impl Accepted {
                 outdated: true,
             });
         }
-        // Engine uses the oldest first, so only the newest can still wait.
-        let of_ring = |(_, frame): &(&u64, &mut Frame)| Some(frame.ring) == blocked;
-        let (&at, frame) = self.0.iter_mut().rev().find(of_ring)?;
-        if frame.first || frame.asked {
+        // Engine uses the oldest first, so the newest that may go is the likeliest
+        // to wait still. While it is asked for, no other one is.
+        let may_go = |(_, frame): &(&u64, &mut Frame)| Some(frame.ring) == blocked && !frame.first;
+        let (&at, frame) = self.0.iter_mut().rev().find(may_go)?;
+        if frame.asked {
             return None;
         }
         frame.asked = true;

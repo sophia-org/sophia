@@ -104,6 +104,10 @@ struct Served {
     withdrawn: Vec<u64>,
     closed: usize,
     left: u64,
+    /// Handles of returned memory that were still open.
+    kept: usize,
+    /// The images that stay for the next Engine when this one has gone.
+    newest: Vec<u64>,
     wakes: usize,
 }
 
@@ -122,12 +126,15 @@ struct Course<'a> {
     until: u64,
     /// While it is hidden, the size that follows each of these frames.
     sizes: &'a [(u64, (u32, u32))],
+    /// Whether Engine may say that it drew all of the window for a frame.
+    whole: bool,
 }
 
 const VISIBLE: Course = Course {
     first: (SIZE, 120),
     until: 0,
     sizes: &[],
+    whole: true,
 };
 
 fn serve_as(mut stream: UnixStream, directory: &Path, grant: PixelGrant, course: Course) -> Served {
@@ -135,6 +142,7 @@ fn serve_as(mut stream: UnixStream, directory: &Path, grant: PixelGrant, course:
         first,
         until,
         sizes,
+        whole,
     } = course;
     let (mut hidden, mut last) = (until > 0, 0);
     let mut unwanted: VecDeque<(u32, UnwantedImage)> = VecDeque::new();
@@ -256,7 +264,7 @@ fn serve_as(mut stream: UnixStream, directory: &Path, grant: PixelGrant, course:
                         time_usec: monotonic_usec(),
                         refresh_count: id.frame,
                     };
-                    images.presented(name, id.frame, result, full);
+                    images.presented(name, id.frame, result, full && whole);
                     assert!(files.frame_presented(ID, name, id.frame, result));
                 }
             }
@@ -270,12 +278,20 @@ fn serve_as(mut stream: UnixStream, directory: &Path, grant: PixelGrant, course:
         }
         wire.sent(sent);
     }
-    drop((queue, images));
+    let kept = images.returned.len();
+    drop(queue);
+    images.turn(&mut files, ID);
+    let windows = images.windows.values();
+    let newest = windows.flat_map(|window| window.accepted.iter().map(|one| one.image.frame));
+    let newest = newest.collect();
+    drop(images);
     Served {
         shown,
         closed,
         withdrawn,
         left: account.used(),
+        kept,
+        newest,
         wakes: wakes.load(Ordering::Relaxed),
     }
 }
@@ -302,9 +318,13 @@ struct Application {
     frames: Fid,
     channel: OwnedFd,
     epochs: Epochs,
+    /// How many a new ring gets.
+    slots: u32,
     window: WindowName,
     /// The last size it was given, with its serial.
     configured: (u64, (u32, u32)),
+    /// The slot of its last offer.
+    offered: SlotUse,
 }
 
 /// A ring that was granted, and its memory if a handle came with it.
@@ -386,24 +406,42 @@ impl Application {
             frames: root,
             channel: socket(),
             epochs: EPOCHS,
+            slots: 3,
             window: WindowName::from_raw(1).unwrap(),
             configured: (0, (0, 0)),
+            offered: SlotUse {
+                ring: 1,
+                slot: 0,
+                generation: 2,
+            },
         };
         app.requests = app.open(&[b"app-v1"], 2);
+        app.create(1);
+        app
+    }
+
+    fn create(&mut self, request: u64) {
         let create = AppRequest::Create {
-            request: 1,
+            request,
             width: 0,
             height: 0,
         };
-        app.write(app.requests, &create.encode().unwrap());
-        let created = app.read(app.requests, 48);
+        self.write(self.requests, &create.encode().unwrap());
+        let created = self.read(self.requests, 48);
         let AppReply::Created { window, .. } = AppReply::decode(&created).unwrap() else {
             panic!("a window");
         };
-        app.window = window;
-        app.events = app.open(&[b"windows", window.as_bytes(), b"events"], 2);
-        app.configure();
-        app
+        self.window = window;
+        self.events = self.open(&[b"windows", window.as_bytes(), b"events"], 2);
+        self.configure();
+    }
+
+    /// Another window beside this one, whose files stay open.
+    fn another(&mut self, request: u64) {
+        self.create(request);
+        let window = self.window;
+        self.ring = self.open(&[b"windows", window.as_bytes(), b"pixel-ring-v1"], 2);
+        self.frames = self.open(&[b"windows", window.as_bytes(), b"frames"], 2);
     }
 
     /// The same, and joins the image channel.
@@ -445,7 +483,7 @@ impl Application {
             request,
             target: window_target(self.window.as_bytes()).unwrap(),
             geometry: RingGeometry {
-                slots: 3,
+                slots: self.slots,
                 capacity: capacity as u64,
             },
             format: PixelFormat::Bgra,
@@ -510,6 +548,11 @@ impl Application {
 
     /// The same up to its Released.
     fn settle(&mut self, frame: u64, ring: RingRef, slot: u32, damage: Damage) -> Record {
+        self.submit(frame, ring, slot, damage);
+        self.outcome()
+    }
+
+    fn submit(&mut self, frame: u64, ring: RingRef, slot: u32, damage: Damage) {
         let (configure, (width, height)) = self.configured;
         let offer = FrameOffer {
             frame,
@@ -524,9 +567,14 @@ impl Application {
             },
         };
         self.write(self.frames, &bytes!(offer));
+        self.offered = offer.source;
+    }
+
+    /// What is told of the last offer, up to its Released.
+    fn outcome(&mut self) -> Record {
         let outcome = self.record(self.frames, Family::Frames, 80);
         let released = self.record(self.frames, Family::Frames, 80);
-        assert!(matches!(released, Record::Released(released) if released.source == offer.source));
+        assert!(matches!(released, Record::Released(released) if released.source == self.offered));
         outcome
     }
 
