@@ -6,6 +6,8 @@ use sophia_9p_authority::windows::{ImagePath, LinkEnded};
 use sophia_9p_client::pipeline::{Pipeline, PipelineError, Reply};
 use sophia_9p_client::records::{Fid, Tag};
 use sophia_protocol::application_files::{AppReply, AppRequest, CreateRefusal};
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsFd, AsRawFd};
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -111,6 +113,8 @@ fn a_separate_client_library_logs_in_and_is_refused_a_window() {
     let windows = ApplicationWindows {
         images: ImagePath::Unproved,
         links,
+        #[cfg(target_os = "linux")]
+        host: None,
     };
     running
         .serve_application(&reference, windows, f.wake.notifier())
@@ -127,7 +131,7 @@ fn a_separate_client_library_logs_in_and_is_refused_a_window() {
     }
     let mut link = linked.try_recv().expect("the client logged in");
     drop(running);
-    assert_eq!(link.notice(), Err(LinkEnded));
+    assert_eq!(link.input.notice(), Err(LinkEnded));
     f.reclaimed();
 }
 
@@ -163,6 +167,8 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
     let windows = ApplicationWindows {
         images: ImagePath::Unproved,
         links,
+        #[cfg(target_os = "linux")]
+        host: None,
     };
     let mut other = reference.clone();
     other.interface = "portal-client".into();
@@ -183,7 +189,7 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
         assert!(running.poll(&f.auth.coordinator).unwrap().is_none());
     }
     let mut link = linked.try_recv().expect("one link for the connection");
-    assert_eq!(link.notice(), Ok(None));
+    assert_eq!(link.input.notice(), Ok(None));
     running.names.as_mut().unwrap().revoke_grants();
     loop {
         assert!(Instant::now() < deadline, "the application ends");
@@ -197,7 +203,7 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
     }
     assert_eq!(std::fs::read_to_string(&report).unwrap(), "revoked\n");
     drop(running);
-    assert_eq!(link.notice(), Err(LinkEnded));
+    assert_eq!(link.input.notice(), Err(LinkEnded));
     assert!(linked.try_recv().is_err(), "and no other");
     f.reclaimed();
 }
@@ -211,10 +217,7 @@ fn walk(pipe: &mut Pipeline, root: Fid, name: &[u8]) -> (Reply, Fid) {
     (reply(pipe, tag), fid)
 }
 
-#[test]
-#[ignore = "parent launches this application through the recipe scheduler"]
-fn recipe_window_child() {
-    let report = std::env::var_os("SOPHIA_TEST_LOCK_REPORT").unwrap();
+fn log_in() -> sophia_launch_client::Authenticated {
     let directory = std::env::var_os(NAMESPACE_DIRECTORY_ENV).unwrap();
     let stdin = std::io::stdin();
     rustix::io::fcntl_setfd(&stdin, rustix::io::FdFlags::CLOEXEC).unwrap();
@@ -234,7 +237,14 @@ fn recipe_window_child() {
         client.poll().unwrap();
         client.wait_for_io(Duration::from_millis(20)).unwrap();
     }
-    let mut admitted = client.into_authenticated().unwrap();
+    client.into_authenticated().unwrap()
+}
+
+#[test]
+#[ignore = "parent launches this application through the recipe scheduler"]
+fn recipe_window_child() {
+    let report = std::env::var_os("SOPHIA_TEST_LOCK_REPORT").unwrap();
+    let mut admitted = log_in();
     let pipe = &mut admitted.role;
 
     let absent = walk(pipe, admitted.root, b"pixel-channel-v1").0;
@@ -277,4 +287,134 @@ fn recipe_window_child() {
         other => panic!("a revoked read returned {other:?}"),
     }
     std::fs::write(report, "revoked\n").unwrap();
+}
+
+/// The whole chain but a screen: the recipe launch, the real login, the image
+/// socket joined to it, and the frame in Engine's queue.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_launched_application_gets_a_frame_to_engine() {
+    use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
+    use super::image_service::{ImageCommand, ImageHost};
+    use super::images::ImageEvent;
+    use super::images::tests::{SIZE, grant, picture};
+    use sophia_protocol::pixel_ring::PresentedResult;
+
+    let mut f = Fixture::new();
+    let executable = std::env::current_exe().unwrap();
+    let bootstrap = Bootstrap::build(
+        "recipe-frame",
+        "-DSOPHIA_TEST_CHILD=\"namespace_launch::tests::window_dispatch::recipe_frame_child\"",
+    );
+    let launch = ProcessLaunchSpec::new(&bootstrap.0)
+        .arg(&executable)
+        .arg("unused")
+        .arg("unused")
+        .protection_domain(
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                .unwrap()
+                .path(ProtectionPath::read_only(&executable))
+                .unwrap(),
+        );
+    let deadline = Instant::now() + LIMIT;
+    let (mut running, reference) = start(&mut f, launch, deadline);
+    let (links, linked) = std::sync::mpsc::channel();
+    let engine = sophia_runtime::EngineInstance::next().unwrap();
+    let windows = ApplicationWindows {
+        images: ImagePath::Unproved,
+        links,
+        host: Some(ImageHost {
+            grant: grant(),
+            account: ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
+            engine,
+            surface: Arc::new(|| sophia_protocol::SurfaceId::new(1, 1)),
+        }),
+    };
+    running
+        .serve_application(&reference, windows, f.wake.notifier())
+        .unwrap();
+    let mut queue = sophia_engine::WindowImageQueue::new(engine);
+    let (mut link, mut shown, mut closed) = (None, 0, 0);
+    let mut stranger = None;
+    loop {
+        assert!(Instant::now() < deadline, "shown {shown}, closed {closed}");
+        f.auth.tick();
+        if let Ok(new) = linked.try_recv() {
+            link = Some(new.images.expect("images"));
+            // Before the application has a size, and so before it connects.
+            let view = running.names.as_ref().unwrap().current().unwrap();
+            let roles = std::fs::File::open(view.directory().join("roles")).unwrap();
+            let path = format!("/proc/self/fd/{}/image.sock", roles.as_raw_fd());
+            let socket = rustix::net::socket(
+                rustix::net::AddressFamily::UNIX,
+                rustix::net::SocketType::SEQPACKET,
+                None,
+            )
+            .unwrap();
+            let address = rustix::net::SocketAddrUnix::new(path).unwrap();
+            rustix::net::connect(&socket, &address).unwrap();
+            stranger = Some(socket);
+        }
+        for event in link.iter().flat_map(|link| link.events.try_iter()) {
+            let send = |command| link.as_ref().unwrap().send(command);
+            match event {
+                ImageEvent::Opened(window, surface) => {
+                    queue.open(surface);
+                    assert!(send(ImageCommand::Configure {
+                        window,
+                        size: SIZE,
+                        scale: 120,
+                    }));
+                }
+                ImageEvent::Accepted(window, image) => {
+                    let frame = image.layout().frame;
+                    queue.accept(image).unwrap();
+                    let used = queue
+                        .use_next(sophia_protocol::SurfaceId::new(1, 1), true)
+                        .unwrap();
+                    assert!(used.image.bytes() == picture(), "every pixel");
+                    assert!(queue.shown(used.image.id()).is_some());
+                    shown += 1;
+                    send(ImageCommand::Presented {
+                        window,
+                        frame,
+                        result: PresentedResult::Shown {
+                            time_usec: 1,
+                            refresh_count: 1,
+                        },
+                    });
+                }
+                ImageEvent::Closed(_, surface) => {
+                    queue.close(surface);
+                    closed += 1;
+                }
+            }
+        }
+        let supervisor = running.supervisor.as_mut().unwrap();
+        supervisor.poll().unwrap();
+        if let Some(status) = supervisor.take_exit_status() {
+            assert!(status.success(), "{status:?}");
+            break;
+        }
+    }
+    assert_eq!((shown, closed), (1, 1));
+    let hung_up = sophia_runtime::image_channel::receive_image_datagram(stranger.unwrap().as_fd());
+    assert!(hung_up.is_err(), "another process gets no channel");
+    drop((running, queue));
+    f.reclaimed();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "parent launches this application through the recipe scheduler"]
+fn recipe_frame_child() {
+    use super::images::tests::{draw, picture};
+    use sophia_protocol::pixel_ring::{OutcomeResult, Record};
+    // Its path may be too long for a socket address.
+    let view = PathBuf::from(std::env::var_os(NAMESPACE_DIRECTORY_ENV).unwrap());
+    let admitted = log_in();
+    std::env::set_current_dir(view.join("roles")).unwrap();
+    let here = std::path::Path::new(".");
+    let outcome = draw(admitted.role, admitted.root, here, &picture(), 2);
+    assert!(matches!(outcome, Record::Outcome(o) if o.result == OutcomeResult::Accepted));
 }

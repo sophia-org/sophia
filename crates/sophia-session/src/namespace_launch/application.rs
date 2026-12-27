@@ -17,7 +17,17 @@ pub struct NamespaceApplicationServices {
 #[derive(Clone)]
 pub struct ApplicationWindows {
     pub images: sophia_9p_authority::windows::ImagePath,
-    pub links: std::sync::mpsc::Sender<sophia_9p_authority::windows::WindowLink>,
+    pub links: std::sync::mpsc::Sender<ApplicationLink>,
+    /// Gives images, whatever `images` says. No recipe sets it.
+    #[cfg(target_os = "linux")]
+    pub host: Option<super::image_service::ImageHost>,
+}
+
+/// Session's end of one connection of a native application.
+pub struct ApplicationLink {
+    pub input: sophia_9p_authority::windows::WindowLink,
+    #[cfg(target_os = "linux")]
+    pub images: Option<super::image_service::ImageLink>,
 }
 
 pub enum ApplicationProcessEvent {

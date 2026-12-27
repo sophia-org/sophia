@@ -1,7 +1,10 @@
 //! One launched application's stream, behind the shared login owner.
 use super::port::{self, WindowLink, WindowPort};
 use super::{ImagePath, MAX_WINDOWS, WindowExport};
-use sophia_9p::{ConnectionId, Limits, refusal_error, unix::Server};
+use sophia_9p::{
+    ConnectionId, Limits, refusal_error,
+    unix::{Server, Wake},
+};
 use sophia_file_authentication::{AuthenticatedFiles, FileAuthenticationFactory};
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -47,6 +50,16 @@ impl WindowConnection {
             closed: false,
         };
         Ok((serving, link))
+    }
+
+    /// For the image work of this connection, between two calls of `poll`.
+    pub fn files(&mut self) -> (&mut AuthenticatedFiles<WindowExport>, ConnectionId) {
+        (self.server.export_mut(), self.connection)
+    }
+
+    /// Ends the wait on `poll_fds`, and has the next `poll` retry waiting reads.
+    pub fn wake(&self) -> Wake {
+        self.server.wake()
     }
 
     pub fn poll_fds(&self) -> Vec<rustix::event::PollFd<'_>> {

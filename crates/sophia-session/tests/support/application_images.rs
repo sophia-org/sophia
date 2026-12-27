@@ -27,7 +27,7 @@ use std::sync::atomic::Ordering;
 
 const ID: ConnectionId = ConnectionId(1);
 const LIMIT: Duration = Duration::from_secs(10);
-const SIZE: (u32, u32) = (810, 528);
+pub(in crate::namespace_launch) const SIZE: (u32, u32) = (810, 528);
 const CAPACITY: usize = 810 * 528 * 4;
 const EPOCHS: Epochs = Epochs {
     connection_epoch: 201,
@@ -60,7 +60,7 @@ impl Drop for Directory {
     }
 }
 
-fn grant() -> PixelGrant {
+pub(in crate::namespace_launch) fn grant() -> PixelGrant {
     let mut endpoint = [0; 64];
     endpoint[..10].copy_from_slice(b"image.sock");
     PixelGrant::new(Channel {
@@ -275,6 +275,17 @@ fn application(stream: UnixStream, directory: &Path, pixels: &[u8], generation: 
         pipe.wait(tag, Instant::now() + LIMIT),
         Ok(Reply::Attach(_))
     ));
+    draw(pipe, root, directory, pixels, generation)
+}
+
+/// The same, on a stream that has logged in.
+pub(in crate::namespace_launch) fn draw(
+    pipe: Pipeline,
+    root: Fid,
+    directory: &Path,
+    pixels: &[u8],
+    generation: u64,
+) -> Record {
     let mut app = Application {
         pipe,
         root,
@@ -390,7 +401,7 @@ fn application(stream: UnixStream, directory: &Path, pixels: &[u8], generation: 
 }
 
 /// Premultiplied, and different at every place that a wrong offset would read.
-fn picture() -> Vec<u8> {
+pub(in crate::namespace_launch) fn picture() -> Vec<u8> {
     (0..CAPACITY / 4)
         .flat_map(|pixel| [pixel as u8, (pixel >> 8) as u8, (pixel >> 16) as u8, 255])
         .collect()

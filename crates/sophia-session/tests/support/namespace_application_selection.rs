@@ -385,6 +385,8 @@ fn native_resolution_has_its_windows_and_no_x_or_inspection() {
         ApplicationWindows {
             images: sophia_9p_authority::windows::ImagePath::Unproved,
             links,
+            #[cfg(target_os = "linux")]
+            host: None,
         },
     ));
     let resolved = resolve(&target).unwrap();

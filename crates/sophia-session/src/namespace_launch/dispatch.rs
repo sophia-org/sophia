@@ -1,6 +1,8 @@
 //! Bounded dispatch from published names to their selected role owners.
 use super::*;
 use sophia_9p::{ConnectionId, Errno};
+#[cfg(target_os = "linux")]
+use sophia_9p_authority::windows::ImagePath;
 use sophia_9p_authority::windows::WindowConnection;
 use sophia_portal::{
     client_files::PortalClientConnection, recipient_object::PortalObjectRecipient,
@@ -34,14 +36,49 @@ enum Owner {
         epoch: u64,
     },
     Application {
-        windows: ApplicationWindows,
+        windows: Box<ApplicationWindows>,
         wake: sophia_wake::Notifier,
+        /// The process that the images are for.
+        #[cfg(target_os = "linux")]
+        peer: Option<u32>,
     },
+}
+/// One connection of a native application, with its images if it has any.
+struct NativeConnection {
+    windows: WindowConnection,
+    #[cfg(target_os = "linux")]
+    images: Option<(image_service::ImageService, sophia_wake::Notifier)>,
+}
+impl NativeConnection {
+    fn poll_fds(&self) -> Vec<rustix::event::PollFd<'_>> {
+        #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
+        let mut fds = self.windows.poll_fds();
+        #[cfg(target_os = "linux")]
+        if let Some((images, _)) = &self.images {
+            fds.extend(images.poll_fds());
+        }
+        fds
+    }
+    fn poll(&mut self) -> std::io::Result<bool> {
+        #[cfg(target_os = "linux")]
+        if let Some((images, _)) = &mut self.images {
+            images.before(&mut self.windows);
+        }
+        let live = self.windows.poll()?;
+        #[cfg(target_os = "linux")]
+        if live
+            && let Some((images, owner)) = &mut self.images
+            && images.after(&mut self.windows)
+        {
+            owner.notify();
+        }
+        Ok(live)
+    }
 }
 enum Connection {
     Inspection(InspectionConnection),
     Portal(PortalClientConnection),
-    Application(WindowConnection),
+    Application(Box<NativeConnection>),
 }
 impl Owner {
     fn is_live(&self) -> bool {
@@ -64,10 +101,11 @@ impl Owner {
     }
     fn adopt(
         &self,
-        _service: &ServiceReference,
+        from: &Listener,
         stream: std::os::unix::net::UnixStream,
-        factory: Box<dyn FileAuthenticationFactory>,
     ) -> std::io::Result<Connection> {
+        let _service = &from.grant.endpoint().service;
+        let factory = Box::new(from.factory.clone());
         match self {
             Self::Inspection(owner) => owner.adopt(stream, factory).map(Connection::Inspection),
             #[cfg(all(
@@ -99,18 +137,55 @@ impl Owner {
                 factory,
             )
             .map(Connection::Portal),
-            Self::Application { windows, wake } => {
+            Self::Application {
+                windows,
+                wake,
+                #[cfg(target_os = "linux")]
+                peer,
+            } => {
                 let notify = wake.clone();
                 let notify = Box::new(move || notify.notify());
-                let (serving, link) =
-                    WindowConnection::adopt(stream, windows.images, factory, notify)?;
+                #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
+                let mut path = windows.images;
+                #[cfg(target_os = "linux")]
+                let images = match windows.host.as_ref().zip(*peer) {
+                    Some((host, pid)) => {
+                        let endpoint = &from.endpoint.endpoint.path;
+                        let socket = image_service::ImageSocket::bind(host, &from._view, endpoint)?;
+                        path = match &socket {
+                            Some(socket) => ImagePath::Granted(socket.grant),
+                            None => ImagePath::NotGranted,
+                        };
+                        socket.map(|socket| (host, pid, socket))
+                    }
+                    None => None,
+                };
+                let (serving, input) = WindowConnection::adopt(stream, path, factory, notify)?;
+                #[cfg(target_os = "linux")]
+                let (images, image_link) = images
+                    .map(|(host, pid, socket)| {
+                        let uid = rustix::process::geteuid().as_raw();
+                        let expected = sophia_runtime::PolicyPeerIdentity { uid, pid };
+                        let (images, link) = socket.serve(host, expected, &serving);
+                        ((images, wake.clone()), link)
+                    })
+                    .unzip();
+                let link = ApplicationLink {
+                    input,
+                    #[cfg(target_os = "linux")]
+                    images: image_link,
+                };
                 // Without a taker the application gets no input, and ends.
                 windows
                     .links
                     .send(link)
                     .map_err(|_| std::io::Error::other("no taker for application input"))?;
                 wake.notify();
-                Ok(Connection::Application(serving))
+                Ok(Connection::Application(Box::new(NativeConnection {
+                    windows: serving,
+                    #[cfg(target_os = "linux")]
+                    images,
+                })))
             }
         }
     }
@@ -255,8 +330,10 @@ impl RunningNamespaceClient {
             return Err("application dispatch service mismatch".into());
         }
         let owner = Owner::Application {
-            windows,
+            windows: Box::new(windows),
             wake: wake.clone(),
+            #[cfg(target_os = "linux")]
+            peer: self.peer_id(),
         };
         self.serve_role(service, owner, wake)
     }
@@ -472,11 +549,12 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
             for listener in &listeners {
                 match listener.endpoint.listener.accept() {
                     Ok((stream, _)) => {
-                        if let Ok(connection) = owner.adopt(
-                            &listener.grant.endpoint().service,
-                            stream,
-                            Box::new(listener.factory.clone()),
-                        ) {
+                        // An application that comes back at once must find that
+                        // the images of its last connection are free.
+                        if matches!(owner, Owner::Application { .. }) {
+                            connections.retain_mut(|connection| connection.poll().unwrap_or(false));
+                        }
+                        if let Ok(connection) = owner.adopt(listener, stream) {
                             connections.push(connection);
                         }
                     }

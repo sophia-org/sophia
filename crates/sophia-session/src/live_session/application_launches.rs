@@ -4,11 +4,11 @@ use crate::application_catalog::{ApplicationLaunchCommand, CatalogProcessEnviron
 use crate::diagnostics::application::LaunchContext;
 use crate::namespace_launch::issuer::PortalProvider;
 use crate::namespace_launch::{
-    ApplicationProcess, ApplicationRecipeSet, ApplicationWindows, NamespaceLaunchService,
-    RecipeLaunchTarget, RecipeXTarget,
+    ApplicationLink, ApplicationProcess, ApplicationRecipeSet, ApplicationWindows,
+    NamespaceLaunchService, RecipeLaunchTarget, RecipeXTarget,
 };
 use crate::namespace_views::ApprovedEndpoint;
-use sophia_9p_authority::windows::{ImagePath, WindowInputs, WindowLink};
+use sophia_9p_authority::windows::{ImagePath, WindowInputs};
 use sophia_config::namespace_policy::{NamespacePolicyConfig, NamespaceRecipeProfile};
 use sophia_protocol::namespace_view::{EndpointProtocol, ServiceAvailability, ServiceReference};
 use std::{io, path::Path};
@@ -23,7 +23,7 @@ pub(super) struct LiveApplicationLaunches {
 /// The native applications of this Session, one link for each connection.
 #[derive(Default)]
 struct NativeWindows {
-    links: Option<Receiver<WindowLink>>,
+    links: Option<Receiver<ApplicationLink>>,
     inputs: WindowInputs,
 }
 mod capture;
@@ -144,7 +144,7 @@ impl LiveApplicationLaunches {
     pub(super) fn service_windows(&mut self) {
         let NativeWindows { links, inputs } = &mut self.windows;
         for link in links.iter().flat_map(Receiver::try_iter) {
-            inputs.connect(link);
+            inputs.connect(link.input);
         }
         // No surface is a native window yet: none has an image (t469).
         let _ = inputs.poll();
@@ -276,6 +276,8 @@ impl LiveApplicationLaunches {
                     // No host has a proved path to an application's pixels.
                     images: ImagePath::Unproved,
                     links: window_links.clone(),
+                    #[cfg(target_os = "linux")]
+                    host: None,
                 };
                 Some((endpoint, windows))
             } else {

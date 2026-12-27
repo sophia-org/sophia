@@ -1,0 +1,303 @@
+//! The image socket beside one application's 9P socket, joined to its login,
+//! and the two queues between the serving thread and Session's owner.
+use super::NamespaceViewLease;
+use super::image_budget::ImageBudget;
+use super::images::{ApplicationImages, ImageEvent};
+use rustix::event::{PollFd, PollFlags};
+use sophia_9p::ConnectionId;
+use sophia_9p_authority::windows::{PixelGrant, WindowConnection, WindowExport};
+use sophia_protocol::SurfaceId;
+use sophia_protocol::application_files::WindowName;
+use sophia_protocol::pixel_ring::{Channel, ChannelClosedReason, Epochs, PresentedResult};
+use sophia_runtime::authenticated_files::AuthenticatedFiles;
+use sophia_runtime::image_channel::{
+    ImageChannelListener, ImageChannelPeer, ImageChannelRole, ImageHelloPending,
+};
+use sophia_runtime::{EngineInstance, PolicyPeerIdentity};
+use std::fs::File;
+use std::io::{self, ErrorKind};
+use std::os::fd::AsRawFd;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+/// Never used twice, so no connection can resume the channel of another.
+static CONNECTIONS: AtomicU64 = AtomicU64::new(1);
+/// After a failed accept, which can leave the socket readable.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(10);
+
+/// What the images of one launch need from Session's owner.
+#[derive(Clone)]
+pub struct ImageHost {
+    /// Its limits. Each connection gets epochs of its own.
+    pub grant: PixelGrant,
+    pub account: ImageBudget,
+    pub engine: EngineInstance,
+    /// A name for each new window that no other surface has.
+    pub surface: Arc<dyn Fn() -> SurfaceId + Send + Sync>,
+}
+
+/// What Session's owner tells a window with images.
+#[derive(Clone, Copy, Debug)]
+pub enum ImageCommand {
+    Configure {
+        window: WindowName,
+        size: (u32, u32),
+        scale: u32,
+    },
+    Presented {
+        window: WindowName,
+        frame: u64,
+        result: PresentedResult,
+    },
+}
+
+/// Session's end, for one connection. Both directions end with the connection.
+pub struct ImageLink {
+    pub events: Receiver<ImageEvent>,
+    commands: Sender<ImageCommand>,
+    wake: sophia_9p::unix::Wake,
+}
+
+impl ImageLink {
+    /// False once the connection has ended.
+    pub fn send(&self, command: ImageCommand) -> bool {
+        let sent = self.commands.send(command).is_ok();
+        self.wake.wake();
+        sent
+    }
+}
+
+enum State {
+    Waiting,
+    Hello(ImageHelloPending),
+    Ready(ImageChannelPeer),
+    Closed,
+}
+
+pub(super) struct ImageService {
+    // Goes before the directory that its path is resolved through.
+    listener: ImageChannelListener,
+    _directory: File,
+    expected: PolicyPeerIdentity,
+    grant: PixelGrant,
+    accept_not_before: Option<Instant>,
+    state: State,
+    images: ApplicationImages,
+    events: Sender<ImageEvent>,
+    commands: Receiver<ImageCommand>,
+}
+
+/// The socket of a connection that is not served yet, with its grant.
+pub(super) struct ImageSocket {
+    listener: ImageChannelListener,
+    directory: File,
+    pub(super) grant: PixelGrant,
+}
+
+impl ImageSocket {
+    /// None if another connection of this endpoint has images already.
+    pub(super) fn bind(
+        host: &ImageHost,
+        view: &NamespaceViewLease,
+        endpoint: &str,
+    ) -> io::Result<Option<Self>> {
+        let path = view.directory().join(endpoint);
+        let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
+        let directory = File::open(parent)?;
+        // The view's own path may be too long for a socket address.
+        let short = format!("/proc/self/fd/{}/.", directory.as_raw_fd());
+        let listener = match ImageChannelListener::bind(Path::new(&short)) {
+            Ok(listener) => listener,
+            Err(error) if error.kind() == ErrorKind::AddrInUse => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let number = CONNECTIONS.fetch_add(1, Ordering::Relaxed);
+        let limits = *host.grant.channel();
+        let grant = PixelGrant::new(Channel {
+            epochs: Epochs {
+                connection_epoch: number,
+                channel_generation: number,
+                ..limits.epochs
+            },
+            ..limits
+        })
+        .map_err(|_| ErrorKind::InvalidInput)?;
+        Ok(Some(Self {
+            listener,
+            directory,
+            grant,
+        }))
+    }
+
+    pub(super) fn serve(
+        self,
+        host: &ImageHost,
+        expected: PolicyPeerIdentity,
+        connection: &WindowConnection,
+    ) -> (ImageService, ImageLink) {
+        let (events, heard) = channel();
+        let (commands, taken) = channel();
+        let (surface, wake) = (host.surface.clone(), connection.wake());
+        let released = wake.clone();
+        let images = ApplicationImages::new(
+            self.grant,
+            &host.account,
+            host.engine,
+            Box::new(move || surface()),
+            Arc::new(move || released.wake()),
+        );
+        let service = ImageService {
+            listener: self.listener,
+            _directory: self.directory,
+            expected,
+            grant: self.grant,
+            accept_not_before: None,
+            state: State::Waiting,
+            images,
+            events,
+            commands: taken,
+        };
+        let link = ImageLink {
+            events: heard,
+            commands,
+            wake,
+        };
+        (service, link)
+    }
+}
+
+impl ImageService {
+    pub(super) fn poll_fds(&self) -> Vec<PollFd<'_>> {
+        let mut fds = Vec::new();
+        if self.accept_not_before.is_none() {
+            fds.push(PollFd::from_borrowed_fd(
+                self.listener.readiness(),
+                PollFlags::IN,
+            ));
+        }
+        match &self.state {
+            State::Hello(hello) => {
+                fds.push(PollFd::from_borrowed_fd(hello.socket(), PollFlags::IN))
+            }
+            State::Ready(peer) => fds.push(PollFd::from_borrowed_fd(peer.socket(), PollFlags::IN)),
+            State::Waiting | State::Closed => {}
+        }
+        fds
+    }
+
+    /// Before the application's requests are served.
+    pub(super) fn before(&mut self, connection: &mut WindowConnection) {
+        let (files, id) = connection.files();
+        let files = files.files_mut();
+        while let Ok(command) = self.commands.try_recv() {
+            // A window that has ended meanwhile hears nothing more.
+            match command {
+                ImageCommand::Configure {
+                    window,
+                    size,
+                    scale,
+                } => files.configure(id, window, size, scale),
+                ImageCommand::Presented {
+                    window,
+                    frame,
+                    result,
+                } => files.frame_presented(id, window, frame, result),
+            };
+        }
+    }
+
+    /// After the application's requests were served. True if Session's owner
+    /// has something to take.
+    pub(super) fn after(&mut self, connection: &mut WindowConnection) -> bool {
+        let (files, id) = connection.files();
+        let changed = self.join(files, id, Instant::now());
+        let mut told = false;
+        for event in self.images.turn(files.files_mut(), id) {
+            told |= self.events.send(event).is_ok();
+        }
+        // What the work changed may answer a read that waits.
+        if self.images.worked() || changed {
+            connection.wake().wake();
+        }
+        told
+    }
+
+    /// Accepts one connector and looks at the Hello. True if the channel's
+    /// state has changed.
+    fn join(
+        &mut self,
+        files: &mut AuthenticatedFiles<WindowExport>,
+        id: ConnectionId,
+        now: Instant,
+    ) -> bool {
+        // Later connectors are taken too, and dropped.
+        if self.accept_not_before.is_none_or(|at| now >= at) {
+            self.accept_not_before = None;
+            match self
+                .listener
+                .accept_authenticated(self.expected, id, files, now)
+            {
+                Ok(Some(peer)) if matches!(self.state, State::Waiting) => {
+                    let epochs = self.grant.channel().epochs;
+                    let time = self.grant.channel().hello_timeout_ms;
+                    self.state = ImageHelloPending::new(
+                        peer,
+                        ImageChannelRole::Application,
+                        epochs.connection_epoch,
+                        epochs.channel_generation,
+                        now + Duration::from_millis(time.into()),
+                    )
+                    .map_or(State::Closed, State::Hello);
+                }
+                Ok(_) => {}
+                Err(_) => self.accept_not_before = Some(now + ACCEPT_PAUSE),
+            }
+        }
+        let ended = match std::mem::replace(&mut self.state, State::Closed) {
+            State::Hello(mut hello) => match hello.poll(files, now) {
+                Ok(false) => {
+                    self.state = State::Hello(hello);
+                    return false;
+                }
+                Ok(true) => match hello.into_peer() {
+                    Ok(peer) => match peer.socket().try_clone_to_owned() {
+                        Ok(channel) => {
+                            self.images.opened(files.files_mut(), id, channel);
+                            self.state = State::Ready(peer);
+                            return true;
+                        }
+                        Err(_) => ChannelClosedReason::ProtocolFault,
+                    },
+                    Err(_) => ChannelClosedReason::ProtocolFault,
+                },
+                Err(error) => match error.kind() {
+                    ErrorKind::TimedOut => ChannelClosedReason::HelloTimeout,
+                    ErrorKind::BrokenPipe | ErrorKind::ConnectionReset => {
+                        ChannelClosedReason::PeerDisconnect
+                    }
+                    ErrorKind::PermissionDenied => ChannelClosedReason::GrantRevoked,
+                    _ => ChannelClosedReason::ProtocolFault,
+                },
+            },
+            State::Ready(peer) => {
+                if !self.images.is_open() {
+                    return false;
+                }
+                if peer.check(files, now).is_ok() {
+                    self.state = State::Ready(peer);
+                    return false;
+                }
+                ChannelClosedReason::GrantRevoked
+            }
+            other => {
+                self.state = other;
+                return false;
+            }
+        };
+        self.images.close(files.files_mut(), id, ended);
+        true
+    }
+}

@@ -35,11 +35,14 @@ mod dispatch;
 #[cfg(target_os = "linux")]
 pub mod image_budget;
 #[cfg(target_os = "linux")]
+pub mod image_service;
+#[cfg(target_os = "linux")]
 pub mod images;
 pub(crate) mod issuer;
 mod selection;
 pub use application::{
-    ApplicationProcess, ApplicationProcessEvent, ApplicationWindows, NamespaceApplicationServices,
+    ApplicationLink, ApplicationProcess, ApplicationProcessEvent, ApplicationWindows,
+    NamespaceApplicationServices,
 };
 pub use selection::*;
 pub const NAMESPACE_CLIENT_UNAME: &[u8] = b"namespace-client";

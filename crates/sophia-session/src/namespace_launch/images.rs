@@ -65,6 +65,7 @@ pub struct ApplicationImages {
     released: Arc<dyn Fn() + Send + Sync>,
     channel: Option<OwnedFd>,
     windows: BTreeMap<WindowName, Window>,
+    worked: bool,
 }
 
 impl ApplicationImages {
@@ -84,7 +85,18 @@ impl ApplicationImages {
             released,
             channel: None,
             windows: BTreeMap::new(),
+            worked: false,
         }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.channel.is_some()
+    }
+
+    /// Whether the files have changed since the last call, so that reads which
+    /// wait must be tried again.
+    pub fn worked(&mut self) -> bool {
+        std::mem::take(&mut self.worked)
     }
 
     /// The channel whose Hello was accepted, joined to this connection.
@@ -104,6 +116,7 @@ impl ApplicationImages {
         let mut events = Vec::new();
         self.look_at_channel(files, id);
         while let Some(work) = files.pixel_work(id) {
+            self.worked = true;
             match work {
                 PixelWork::Opened(name) => {
                     let surface = (self.surface)();
@@ -157,6 +170,7 @@ impl ApplicationImages {
         reason: ChannelClosedReason,
     ) {
         self.channel = None;
+        self.worked = true;
         files.end_images(id, reason);
     }
 
@@ -229,6 +243,7 @@ impl ApplicationImages {
                 window.ring = Some((work, Source::Created(source, charge)));
                 continue;
             }
+            self.worked = true;
             // Also after an error: nothing shows that the handle did not go.
             charge.sent();
             if sent != Ok(packet.len()) {
@@ -297,6 +312,7 @@ impl ApplicationImages {
                 let Some(copy) = files.next_copy(id, name) else {
                     break;
                 };
+                self.worked = true;
                 let Some(storage) = window.free.pop() else {
                     break;
                 };
@@ -404,4 +420,4 @@ fn monotonic_usec() -> u64 {
 }
 
 #[path = "../../tests/support/application_images.rs"]
-mod tests;
+pub(super) mod tests;
