@@ -3022,6 +3022,10 @@ Tests that would prove it, without any timing:
 4. Control: button 1 down, button 2 down, button 1 up, button 1 down. The X side keeps the first grab all the time, so
    the lease must stay A.
 
+Proved by tests on 2026-12-27 at ed8129b8b: test 1 fails as described. A second fault was proved beside it: X reports the
+end of the grab only when the button that started it is released last, so with two buttons a lease can stay behind.
+Control 4 is no longer wanted as written: the second press gets a lease of its own and X's running grab takes it over.
+
 Direction, not a design: press 2 needs a lease of its own once A is settled. Control 4 is the difficulty: a settled A may
 still be alive because another button is down, and Session does not count the buttons that are down (see the shortcut
 comment in device_lifecycle.rs).
@@ -3082,3 +3086,18 @@ settled error must keep the original's code, with a test through `settle_session
 To decide: whether one monitor that does not answer may end the login at all. Other ways are to wait longer, or to stop
 using that monitor and keep the session, its programs and the other monitor. [t517](#t517) is the same question for the
 first picture of a login. Both need one rule.
+
+## t519
+
+A quick press on another client of the same namespace can go to the first client or lose its lease.
+
+By reading; not seen in a run. Until Session has read `Released` of a finished click, the click's lease still holds the
+seat. A press on another client's window in that time
+- has its target chosen under that lease, so it can go to the first client's target;
+- gets no lease of its own. If X's grab for the click is over, X opens a grab for the second client, Session refuses the
+  notice and then drops the click's lease: the button is down and no lease holds it.
+To check with it: such a button stays down and a further button is pressed on the first client. Session then begins a
+lease for the first client while X's grab belongs to the second. X's notices carry the second client's admission,
+Session refuses them, and that lease can stay behind with no button down.
+Simply letting the press follow the click is wrong: while another button keeps X's grab, the lease would name one client
+and the grab the other (control PointerClickLeaseOtherClient).
