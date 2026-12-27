@@ -2480,6 +2480,12 @@ lease with Session at once. If the pointer then goes to the bar, no end of a lea
 follows, and the button stays down in QueryPointer until its next click. A source
 that drags without any grab counts as implicit in t488 and gets the release.
 
+Also seen in a guest: a press in a native window, dragged to an X window and
+released there. The native window hears the press and then the cancel, which is
+right. The X window hears a ButtonRelease with state 0 and no press before it. A
+release whose press went to no X client belongs to nobody. Test that drag, and
+that the click after it arrives whole.
+
 ## t491
 
 A native application closes its window, drops its connection and is still
@@ -2591,3 +2597,34 @@ whole image. An application that understates its change harms only its own windo
 
 Needs [t493](#t493) to be worth its cost. Both come before the scored t466 run,
 or its `small` series would have to be repeated.
+
+## t495
+
+Retiring a used Assistant login refuses when the login was cut off and left its
+X socket in `/tmp/.X11-unix`. Recognise a socket that this installation made and
+that nobody listens on, name it, and go on. Any other socket still refuses.
+
+If the Assistant login is deleted after [t472](rqyvas44-run-a-native-application-window-on-the-installed-crunch-desktop.md#test-the-demo-with-sophia-agent-on-crunch),
+close this as dropped.
+
+## t496
+
+The Assistant login's input guard gives up after 3 seconds. On a busy host,
+opening the devices took up to 5.7 seconds on 2026-12-27, and one login ended
+without a word. Give it a total deadline of at least 10 seconds, and print the
+reason when it gives up. Test with a guard that is held for longer than the old
+limit, and with one that never answers.
+
+Dropped with t495 if the Assistant login goes.
+
+## t497
+
+The owner wants one key to open the whole ordinary desktop to an agent, for
+development, and not only the applications that t472 lists. It is an explicit
+value in the desktop config, never the default. The lock, the greeter and other
+logins stay out of reach.
+
+Design first. X windows need a scope of their own, since a grant for a host
+program shares native windows only. State what a program of the same user can do
+while the access is on, and what cannot be kept out, such as a password typed in a
+terminal. Name each public rule that this changes.
