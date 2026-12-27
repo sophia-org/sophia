@@ -599,6 +599,11 @@ fn an_offer_answers_a_live_size_and_an_older_one_loses_to_a_newer() {
     let cancelled = OutcomeResult::Refused(OutcomeCause::Cancelled);
     assert_eq!(app.outcome(), (3, cancelled));
     assert_eq!(app.released(), (1, 2));
+    // What frame 3 had changed is not known in this size.
+    let mut next = sized(&app, 4, 0, 6, second, 400, 300);
+    next.damage = part(0, 0, 0, 0);
+    app.offer(next).unwrap();
+    assert_eq!(app.copy().unwrap().damage, part(0, 0, 400, 300));
 }
 
 #[test]
@@ -644,5 +649,13 @@ fn a_closed_window_takes_its_ring_along() {
         AppReply::Retired { .. }
     ));
     let next = app.peer.window(&mut app.export, 2);
+    // Login numbers end in 7.
+    for file in [EVENTS, LABEL, RING, FRAMES] {
+        let path = [WINDOWS, next.as_bytes(), file];
+        let reply = app.peer.walk(&mut app.export, 20, &path).unwrap();
+        let qid = &reply[2 + 2 * 13 + 5..][..8];
+        assert_ne!(qid[0] & 7, 7);
+        app.peer.clunk(&mut app.export, 20);
+    }
     assert_ne!(next, app.name);
 }

@@ -32,6 +32,10 @@ use std::{
 const MAX_CLIENTS: usize = 64;
 mod application;
 mod dispatch;
+#[cfg(target_os = "linux")]
+pub mod image_budget;
+#[cfg(target_os = "linux")]
+pub mod images;
 pub(crate) mod issuer;
 mod selection;
 pub use application::{

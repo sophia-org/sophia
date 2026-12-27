@@ -68,10 +68,24 @@ fn process_alive(process: &OwnedFd) -> Result<bool, Errno> {
     Ok(ready[0].revents().is_empty())
 }
 
+/// The one Hello that opens an application's image channel, whose role is 3.
+pub fn application_hello(epochs: &sophia_protocol::pixel_ring::Epochs) -> [u8; 40] {
+    let mut hello = [0; 40];
+    hello[..4].copy_from_slice(&40_u32.to_le_bytes());
+    // The channel's version, the kind and the role. No handle, and no offer.
+    for (field, value) in [(4, 1_u16), (6, 1), (8, 3)] {
+        hello[field..field + 2].copy_from_slice(&value.to_le_bytes());
+    }
+    hello[16..24].copy_from_slice(&epochs.connection_epoch.to_le_bytes());
+    hello[24..32].copy_from_slice(&epochs.channel_generation.to_le_bytes());
+    hello
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ImageChannelRole {
     Shell,
     Lock,
+    Application,
 }
 
 /// A fixed Hello deadline and expected identity for a single accepted socket.
@@ -160,6 +174,15 @@ impl ImageHelloPending {
                 sophia_protocol::lock_files::LockImagePacket::decode(packet.bytes()),
                 Ok(sophia_protocol::lock_files::LockImagePacket::Hello { connection_epoch, channel_generation })
                     if connection_epoch == self.epoch && channel_generation == self.generation),
+            ImageChannelRole::Application => {
+                let epochs = sophia_protocol::pixel_ring::Epochs {
+                    connection_epoch: self.epoch,
+                    // Hello does not carry it.
+                    content_grant_epoch: 0,
+                    channel_generation: self.generation,
+                };
+                packet.bytes() == application_hello(&epochs)
+            }
         };
         if !matches {
             return Err(std::io::Error::from(Errno::PROTO));

@@ -97,6 +97,7 @@ x11rb = { version = "0.13.1", features = ["xtest"] }
 zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
+sophia-9p-authority = { path = "../sophia-9p-authority", features = ["test-support"] }
 zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
 ssh-key = { version = "0.7.1", default-features = false, features = ["ed25519", "std"] }
 sophia-portal-client.workspace = true

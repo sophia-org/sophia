@@ -140,6 +140,9 @@ pub(super) struct WindowPixels {
     /// Admitted and not taken, oldest first.
     offers: VecDeque<Offer>,
     copying: Option<Offer>,
+    /// An offer of another size was refused unread, so the next copy counts as
+    /// changed everywhere.
+    whole_next: bool,
     /// Accepted frames whose Presented is owed.
     accepted: BTreeSet<u64>,
 }
@@ -561,10 +564,20 @@ impl WindowPixels {
         while let Some(offer) = self.offers.pop_front() {
             if offer.size.serial < sizes.answered_serial() {
                 self.settle(&offer, OutcomeResult::Refused(OutcomeCause::Cancelled));
+                self.whole_next = true;
                 continue;
             }
             self.copying = Some(offer);
-            return Some(offer.copy);
+            let mut copy = offer.copy;
+            if std::mem::take(&mut self.whole_next) {
+                copy.damage = Damage {
+                    x: 0,
+                    y: 0,
+                    width: copy.width,
+                    height: copy.height,
+                };
+            }
+            return Some(copy);
         }
         None
     }

@@ -478,6 +478,19 @@ on: "make the production pixel path a priority". The chain from Create to the
 first frame shown is built next, ahead of optional work. It runs behind test
 admission until niltempus decides on Linux. The priority itself admits no host.
 
+**First frame, 2026-12-26.** On Crunch a separate client program asked for
+memory, drew one frame and read Accepted, Released, Shown and Retired. It used
+the real 9P core, image socket, memory, copy and Engine queue. The test supplied
+the login and the report that the frame was shown. Nothing was on a screen.
+
+**No recipe grants images under version 1 of the contract on Linux.** Its
+RingGranted always states four guarantees that Linux is not proved to hold. The
+applications that niltempus names need a further revision that states what
+holds, and that a client must ask for.
+
+Left: Session's owner loop, a place from the window manager, a real flip, input
+to the window, that revision, and the installed acceptance.
+
 ### t446
 
 Stage 4. Enable the pixel path on Darwin behind the contract. The Mini's

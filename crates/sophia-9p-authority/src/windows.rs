@@ -30,7 +30,7 @@ use sophia_protocol::application_files::{
     LeaseLoss, WindowAck, WindowEnd, WindowEvent, WindowInput, WindowModifiers, WindowName,
 };
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use crate::AdmissionRefusal;
 use crate::ApplicationExport;
 
@@ -275,8 +275,8 @@ impl WindowExport {
     }
 
     /// Admits without a login. The real way in is `expect`.
-    #[cfg(test)]
-    fn admit(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn admit(
         &mut self,
         connection: ConnectionId,
         admission: sophia_protocol::ClientAdmissionContext,

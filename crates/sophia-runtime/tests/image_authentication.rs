@@ -180,7 +180,11 @@ fn side_channel_requires_live_authenticated_custody_and_context() {
         assert!(peer.check(&mut files, now).is_err());
         live.store(true, Ordering::SeqCst);
         use sophia_runtime::image_channel::{ImageChannelRole, ImageHelloPending};
-        for role in [ImageChannelRole::Shell, ImageChannelRole::Lock] {
+        for role in [
+            ImageChannelRole::Shell,
+            ImageChannelRole::Lock,
+            ImageChannelRole::Application,
+        ] {
             for bad in [false, true] {
                 let sender = connect_peer();
                 let peer = listener
@@ -205,6 +209,13 @@ fn side_channel_requires_live_authenticated_custody_and_context() {
                     }
                     .encode()
                     .unwrap(),
+                    // The bytes that both SDKs send, with these numbers.
+                    ImageChannelRole::Application => {
+                        let mut hello = [0; 40];
+                        hello[..10].copy_from_slice(&[40, 0, 0, 0, 1, 0, 1, 0, 3, 0]);
+                        (hello[16], hello[24]) = (9, generation as u8);
+                        hello.to_vec()
+                    }
                 };
                 assert_eq!(
                     send(&sender, &hello, SendFlags::NOSIGNAL).unwrap(),

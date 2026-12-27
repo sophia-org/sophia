@@ -151,7 +151,7 @@ fn only_a_verified_login_attaches_an_application_and_only_once() {
     assert_eq!(app.attach(0, u32::MAX), Err(EACCES), "no login");
     let qid = app.auth(9).unwrap();
     let path = u64::from_le_bytes(qid[5..13].try_into().unwrap());
-    assert!(path & 3 == 3 && path > 3, "no window file has this number");
+    assert!(path & 7 == 7, "no file has this number");
 
     app.verified.store(false, Relaxed);
     assert_eq!(app.attach(0, 9), Err(EACCES));
@@ -201,7 +201,7 @@ fn an_ended_login_or_a_revoked_connection_reaches_no_file() {
 #[test]
 fn login_numbers_run_out_before_they_repeat() {
     let mut files = WindowExport::new();
-    files.logins = (u64::MAX >> 2) - 1;
+    files.logins = (u64::MAX >> 3) - 1;
     assert_eq!(files.allocate_auth_qid(), Ok(u64::MAX));
     for _ in 0..2 {
         assert_eq!(files.allocate_auth_qid(), Err(Errno::ENOSPC));

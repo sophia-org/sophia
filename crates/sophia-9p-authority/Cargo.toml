@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# For the tests of other crates only: windows without a login.
+test-support = []
+
 [dependencies]
 rustix = { workspace = true, features = ["event", "time"] }
 sophia-9p = { path = "../sophia-9p" }
