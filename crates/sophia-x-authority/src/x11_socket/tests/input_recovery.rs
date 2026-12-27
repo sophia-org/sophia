@@ -2,7 +2,7 @@
 use super::*;
 use sophia_protocol::{DeviceId, Point, RoutedInputRequest};
 
-fn route(id: u64, surface: SurfaceId) -> AuthorityRoutedInput {
+pub(super) fn route(id: u64, surface: SurfaceId) -> AuthorityRoutedInput {
     AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: id,

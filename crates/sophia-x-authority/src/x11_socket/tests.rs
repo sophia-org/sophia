@@ -30,6 +30,7 @@ include!("tests/socket_present.rs");
 include!("tests/protocol_watermark.rs");
 include!("tests/review_private_deadline.rs");
 include!("tests/private_lifecycle_integration.rs");
+include!("tests/keyboard_worker.rs");
 include!("tests/setup_reply.rs");
 include!("tests/stalled_recipients.rs");
 include!("tests/shared_root_registry.rs");

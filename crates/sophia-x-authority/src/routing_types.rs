@@ -264,12 +264,7 @@ pub enum XServerFrontendRouteError {
     ClientNumberExcluded {
         client: AuthorityClientId,
     },
-    /// The XKB worker's command queue is full. Distinct from a poisoned lock:
-    /// the worker is alive and behind, not broken.
-    XkbWorkerSaturated,
-    /// The XKB worker did not answer within its deadline, or has stopped.
-    /// A keyboard translation that never returns would stall the whole routing
-    /// thread, so the wait is bounded and this is what a timeout becomes.
+    /// The XKB worker has stopped. One that is only slow is waited for.
     XkbWorkerUnavailable,
     /// A control could not claim execution, so none of its effects happened.
     ///
@@ -465,11 +460,7 @@ impl core::fmt::Display for XServerFrontendRouteError {
                 surface.index(),
                 surface.generation()
             ),
-            Self::XkbWorkerSaturated => write!(formatter, "X11 keyboard translation queue is full"),
-            Self::XkbWorkerUnavailable => write!(
-                formatter,
-                "X11 keyboard translation did not answer within its deadline"
-            ),
+            Self::XkbWorkerUnavailable => write!(formatter, "X11 keyboard translation has stopped"),
             Self::RegistryPoisoned => formatter.write_str("X11 route registry lock poisoned"),
         }
     }

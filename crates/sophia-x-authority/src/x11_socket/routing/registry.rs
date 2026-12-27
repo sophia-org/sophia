@@ -326,27 +326,17 @@ enum XkbWorkerCommand {
 #[cfg(unix)]
 type XkbKeyboardReply = Option<(u8, u16, u16)>;
 
-#[cfg(unix)]
-type SharedXkbKeyboardReplies = Arc<Mutex<Receiver<XkbKeyboardReply>>>;
-
+/// A thread, because the state of xkbcommon may not move between threads. It
+/// is used like a lock around that state.
 #[cfg(unix)]
 #[derive(Clone)]
-struct XkbKeyboardWorker {
-    commands: SyncSender<XkbWorkerCommand>,
-    replies: SharedXkbKeyboardReplies,
-}
+struct XkbKeyboardWorker(Arc<Mutex<(SyncSender<XkbWorkerCommand>, Receiver<XkbKeyboardReply>)>>);
 
 #[cfg(unix)]
-/// How long the routing thread waits for one keyboard translation.
-///
-/// Generous relative to the work, which is a table lookup, and short relative
-/// to a human noticing: the point is only that the wait ends.
-const XKB_WORKER_REPLY_DEADLINE: std::time::Duration = std::time::Duration::from_millis(250);
-
 impl XkbKeyboardWorker {
     fn spawn(config: crate::XkbRmlvoConfig) -> Self {
-        let (commands, command_receiver) = sync_channel(64);
-        let (reply_sender, replies) = sync_channel(64);
+        let (commands, command_receiver) = sync_channel(1);
+        let (reply_sender, replies) = sync_channel(1);
         std::thread::Builder::new()
             .name("sophia-xkb-authority".to_owned())
             .spawn(move || {
@@ -397,31 +387,29 @@ impl XkbKeyboardWorker {
                 }
             })
             .expect("Sophia XKB authority worker must start");
-        Self {
-            commands,
-            replies: Arc::new(Mutex::new(replies)),
-        }
+        Self(Arc::new(Mutex::new((commands, replies))))
     }
 
+    /// One question and its answer, under one lock, so that no caller gets
+    /// the answer of another.
+    ///
+    /// It waits for as long as the worker runs, which does a table lookup and
+    /// takes no lock. A deadline here once ended the service, and every client
+    /// with it, when a busy machine did not run the worker in time.
     fn request(
         &self,
         command: XkbWorkerCommand,
     ) -> Result<Option<(u8, u16, u16)>, XServerFrontendRouteError> {
-        self.commands.try_send(command).map_err(|error| match error {
-            std::sync::mpsc::TrySendError::Full(_) => {
-                XServerFrontendRouteError::XkbWorkerSaturated
-            }
-            std::sync::mpsc::TrySendError::Disconnected(_) => {
-                XServerFrontendRouteError::XkbWorkerUnavailable
-            }
-        })?;
-        // Bounded, because this runs on the routing thread: a worker that never
-        // answers would otherwise stall every client's input, and a stalled
-        // keyboard is worse than an unmapped key.
-        self.replies
+        let worker = self
+            .0
             .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .recv_timeout(XKB_WORKER_REPLY_DEADLINE)
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+        let (commands, replies) = &*worker;
+        commands
+            .send(command)
+            .map_err(|_| XServerFrontendRouteError::XkbWorkerUnavailable)?;
+        replies
+            .recv()
             .map_err(|_| XServerFrontendRouteError::XkbWorkerUnavailable)
     }
 }
