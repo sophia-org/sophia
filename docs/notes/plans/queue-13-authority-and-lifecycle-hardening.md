@@ -2282,3 +2282,17 @@ or select. Session logs each such refusal as `reason=device`.
 Decide whether devices of one seat may share a drag, and if so, what still ends
 it. An agent's device must never continue a drag that a person began. Found on
 2026-12-27 in a guest with two mice, where 19 of 20 drags ended early.
+
+## t483
+
+The last step of a login takes the namespace registry, and so do a launch and
+the publication of its grants. Each was refused when another thread held the
+registry at that moment, for example for an X client that connected. The
+application then ended at its start.
+
+They wait for the registry instead. So a holder may only read and change
+memory: whatever can block, such as the wait for a grant's deadline, happens
+before or after. The registry is always the last lock that a thread takes, and
+the time spent waiting counts against the login's own limit.
+
+Seen once in a guest on 2026-12-27, with two others running beside it.
