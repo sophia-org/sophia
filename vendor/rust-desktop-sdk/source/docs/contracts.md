@@ -19,6 +19,17 @@ unlock.
 `spec/SHA256SUMS` holds every digest; Sophia's gate refuses a vendored SDK
 whose copies differ from its own.
 
+## Native applications
+
+The [application files](../spec/native-application-files.md),
+[record schema](../spec/sophia-application-files-v1.kdl) and
+[examples](../spec/golden/sophia-application-files-v1.tsv) cover window
+lifetime and input. [Application pixels v2](../spec/sophia-application-pixels-v2.md)
+adds an explicit choice for a single connection. Its
+[schema](../spec/sophia-application-pixels-v2.kdl) and
+[vectors](../spec/golden/sophia-application-pixels-v2.tsv) use the
+same layouts and image size checks as version 1.
+
 ## Shared pixel records
 
 The [contract](../spec/sophia-shared-pixel-memory.md) and

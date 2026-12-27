@@ -1,4 +1,4 @@
-//! Read the same version 1 tables as the C SDK, directly from `spec/golden`.
+//! Read the same pixel tables as the C SDK, directly from `spec/golden`.
 //! Their digests are in `spec/SHA256SUMS`.
 //!
 //! A refused layout or admission row says `reject`. The result is compared as
@@ -21,21 +21,75 @@ fn count(text: &str) -> Option<u64> {
     })
 }
 
+fn table_family(family: &str) -> Family {
+    match family {
+        "control" => Control,
+        "source" => Source,
+        "event" => Event,
+        "frames" => Frames,
+        "app" => App,
+        "channel" => Family::Channel,
+        other => panic!("family {other}"),
+    }
+}
+
+#[test]
+fn application_v2_matches_the_shared_corpus() {
+    const RECORDS_V2: &str =
+        include_str!("../../../../spec/golden/sophia-application-pixels-v2.tsv");
+    let (mut accepted, mut refused) = (0, 0);
+    for [name, who, family, verdict, hex, values] in rows(RECORDS_V2) {
+        if family == "hello" {
+            // The application client produces the Hello packet and checks these rows.
+            continue;
+        }
+        let role = role(who);
+        let family = table_family(family);
+        let bytes = unhex(hex);
+        let decoded = v2::Record::decode(role, family, &bytes);
+        if verdict == "reject" {
+            assert_eq!(values, "-", "{name}");
+            assert!(decoded.is_err(), "{name}");
+            refused += 1;
+            continue;
+        }
+        assert_eq!(verdict, "ok", "{name}");
+        assert_eq!(role, Application, "{name}");
+        let decoded = decoded.unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        let mut fields: Vec<_> = values.split(',').map(number).collect();
+        // Use v1's decimal field builder for the common fields. Only the
+        // grant has a different body type. Restore its exact raw word.
+        let grant = family == Event && fields[0] == 1;
+        let mask = grant.then(|| std::mem::replace(&mut fields[11], 15));
+        let common = build(role, family, &fields).unwrap();
+        let expected = if let Record::RingGranted(g) = common {
+            let g = v2::RingGranted {
+                guarantees: mask.unwrap(),
+                ..(*g).into()
+            };
+            v2::Checked::new(role, g).unwrap().encode()
+        } else {
+            let mut encoded = common.encode();
+            if matches!(family, Control | Source | Event) {
+                assert_eq!(encoded[7], b'1');
+                encoded[7] = b'2';
+            }
+            encoded
+        };
+        assert_eq!(expected, bytes, "{name}");
+        assert_eq!(decoded.encode(), bytes, "{name}");
+        accepted += 1;
+    }
+    assert_eq!((accepted, refused), (49, 180));
+}
+
 #[test]
 fn records_match_the_shared_corpus() {
     let (mut accepted, mut refused) = (0, 0);
     let mut mismatches = Vec::new();
     for [name, role_name, family, verdict, hex, values] in rows(RECORDS) {
         let role = role(role_name);
-        let family = match family {
-            "control" => Control,
-            "source" => Source,
-            "event" => Event,
-            "frames" => Frames,
-            "app" => App,
-            "channel" => Family::Channel,
-            other => panic!("family {other}"),
-        };
+        let family = table_family(family);
         let bytes = unhex(hex);
         let decoded = Record::decode(role, family, &bytes);
         match verdict {

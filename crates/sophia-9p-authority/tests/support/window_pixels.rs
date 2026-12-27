@@ -1,12 +1,14 @@
-//! `pixel-channel-v1`, `pixel-ring-v1` and `frames` behind the real 9P core.
+//! The pixel channel, the pixel ring and `frames` behind the real 9P core.
 //! Nothing here maps memory: the tests say what Session would have done.
 use super::*;
 use sophia_protocol::pixel_ring::{
     Channel, ChannelClosedReason, Checked, Damage, Epochs, Family, FrameOffer, OutcomeCause,
     OutcomeResult, PixelFormat, PresentedResult, Record, RingDiscard, RingGeometry, RingMapped,
-    RingRef, RingRefusedReason, RingRequest, RingReturn, Role, SlotUse, window_target,
+    RingRef, RingRefusedReason, RingRequest, RingReturn, Role, SlotUse, v2, window_target,
 };
 
+const CHANNEL: &[u8] = b"pixel-channel-v1";
+const RING: &[u8] = b"pixel-ring-v1";
 const EALREADY: u32 = 114;
 const EVENTS_FID: u32 = 2;
 const RING_FID: u32 = 3;
@@ -659,4 +661,107 @@ fn a_closed_window_takes_its_ring_along() {
         app.peer.clunk(&mut app.export, 20);
     }
     assert_ne!(next, app.name);
+}
+
+const CHANNEL_2: &[u8] = b"pixel-channel-v2";
+const RING_2: &[u8] = b"pixel-ring-v2";
+
+fn grant_v2(guarantees: u64) -> PixelGrant {
+    PixelGrant::v2(*grant().channel(), guarantees).unwrap()
+}
+
+/// A connection sees the files of its own version, and no trace of the other.
+#[test]
+fn each_version_has_its_own_files() {
+    for (grant, own, other) in [
+        (grant(), [CHANNEL, RING], [CHANNEL_2, RING_2]),
+        (grant_v2(0), [CHANNEL_2, RING_2], [CHANNEL, RING]),
+    ] {
+        let mut export = WindowExport::new();
+        let mut peer = Peer::new(&mut export, ID.0, ImagePath::Granted(grant));
+        assert!(export.channel_opened(ID));
+        let name = peer.window(&mut export, 1);
+        peer.walk(&mut export, 20, &[own[0]]).unwrap();
+        peer.walk(&mut export, 21, &[WINDOWS, name.as_bytes(), own[1]])
+            .unwrap();
+        assert_eq!(peer.walk(&mut export, 22, &[other[0]]), Err(ENOENT));
+        let ring = [WINDOWS, name.as_bytes(), other[1]];
+        assert_eq!(peer.walk(&mut export, 22, &ring), Err(ENOENT));
+    }
+}
+
+/// Before the Hello a Create of version 2 is refused, and reserves nothing.
+#[test]
+fn version_two_creates_a_window_only_after_the_hello() {
+    let mut export = WindowExport::new();
+    let mut peer = Peer::new(&mut export, ID.0, ImagePath::Granted(grant_v2(0)));
+    // More often than there are places.
+    for request in 1..=MAX_WINDOWS as u64 + 1 {
+        peer.create(&mut export, request).unwrap();
+        assert!(matches!(
+            peer.reply(&mut export),
+            AppReply::Refused {
+                cause: CreateRefusal::NotPermitted,
+                ..
+            }
+        ));
+        assert_eq!(export.pixel_work(ID), None);
+    }
+    assert!(export.channel_opened(ID));
+    let name = peer.window(&mut export, MAX_WINDOWS as u64 + 2);
+    assert_eq!(export.pixel_work(ID), Some(PixelWork::Opened(name)));
+}
+
+#[test]
+fn version_two_tells_exactly_what_the_host_has_proved() {
+    for guarantees in [0, 7, 31] {
+        let grant = grant_v2(guarantees);
+        let mut export = WindowExport::new();
+        let mut peer = Peer::new(&mut export, ID.0, ImagePath::Granted(grant));
+        assert!(export.channel_opened(ID));
+        let name = peer.window(&mut export, 1);
+        assert_eq!(export.pixel_work(ID), Some(PixelWork::Opened(name)));
+        peer.open(&mut export, RING_FID, &[WINDOWS, name.as_bytes(), RING_2])
+            .unwrap();
+        let request = RingRequest {
+            epochs: EPOCHS,
+            request: 7,
+            target: window_target(name.as_bytes()).unwrap(),
+            geometry: RingGeometry {
+                slots: 2,
+                capacity: CAPACITY,
+            },
+            format: PixelFormat::Bgra,
+            returned: None,
+        };
+        // The same request in version 1 is refused and spends nothing.
+        let old = bytes!(request);
+        assert_eq!(peer.write(&mut export, RING_FID, &old), Err(EINVAL));
+        let new = v2::Checked::new(Role::Application, request).unwrap();
+        peer.write(&mut export, RING_FID, &new.encode()).unwrap();
+        let Some(PixelWork::Create(work)) = export.pixel_work(ID) else {
+            panic!("the request asks for a ring");
+        };
+        let source = work.source(&grant);
+        assert!(v2::Record::decode(Role::Application, Family::Source, &source).is_ok());
+        assert!(export.ring_created(ID, &work, Ok(())));
+        let data = peer.read(&mut export, RING_FID).unwrap();
+        match v2::Record::decode(Role::Application, Family::Event, &data) {
+            Ok(v2::Record::RingGranted(granted)) => assert_eq!(granted.guarantees, guarantees),
+            other => panic!("{other:?}"),
+        }
+        let mapped = RingMapped {
+            epochs: EPOCHS,
+            ring: work.ring,
+        };
+        let mapped = v2::Checked::new(Role::Application, mapped).unwrap();
+        peer.write(&mut export, RING_FID, &mapped.encode()).unwrap();
+        assert_eq!(export.pixel_work(ID), Some(PixelWork::Secure(work)));
+        assert!(export.ring_secured(ID, &work, Ok(())));
+        let data = peer.read(&mut export, RING_FID).unwrap();
+        assert!(matches!(
+            v2::Record::decode(Role::Application, Family::Event, &data),
+            Ok(v2::Record::RingReady(ready)) if ready.ring == work.ring
+        ));
+    }
 }

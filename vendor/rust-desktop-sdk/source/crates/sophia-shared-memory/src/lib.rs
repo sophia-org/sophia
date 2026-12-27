@@ -17,6 +17,11 @@ mod platform;
 #[cfg(target_os = "macos")]
 pub use platform::MachRingEntry;
 
+#[cfg(all(unix, target_has_atomic = "64"))]
+mod application;
+#[cfg(all(unix, target_has_atomic = "64"))]
+pub use application::{ApplicationWriter, SessionSource};
+
 mod source;
 pub use source::{MAX_READ_BYTES, SourceError, SourceLayout, SourceReader, SourceRole};
 

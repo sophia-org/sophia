@@ -1,0 +1,195 @@
+// DRAFT. Native application file records, version 1 (t379): app-v1 and
+// windows/<name>/events. Nothing serves or
+// negotiates them, and every size, offset and code can still change.
+// Meaning and lifecycle: docs/native-application-files.md.
+// Golden bytes: protocol/golden/sophia-application-files-v1.tsv.
+//
+// A record is selected by file, writer and kind together. The Refused record
+// is the CreateRefused of sophia-shared-pixel-memory-v1.kdl, which owns it.
+// The records of kind 4 are selected by the kind of their input body too, and
+// keys by press or release. A flags field in a record replaces the header's.
+// Kind 9 of events is not in version 1 and is refused.
+// Parsing proves shape only, never that a window, serial or request is live.
+protocol "sophia_application_files_v1" status="draft" version=1 byte-order="little" {
+    header size=16 {
+        field "magic" type="ascii" offset=0 size=4 value="SAW1"
+        field "kind" type="u16" offset=4
+        field "flags" type="u16" offset=6 value=0
+        field "serial" type="u64" offset=8
+    }
+
+    // window-name: 16 lowercase hexadecimal digits, never all zero.
+    record "Create" file="app-v1" writer="client" kind=1 size=48 {
+        field "request" type="u64" offset=8 nonzero=#true
+        field "preferred_width" type="u32" offset=16
+        field "preferred_height" type="u32" offset=20
+        field "reserved" type="bytes" offset=24 size=24 value=0
+    }
+    record "Created" file="app-v1" writer="session" kind=2 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "request" type="u64" offset=16 nonzero=#true
+        field "window" type="window-name" offset=24 size=16
+        field "reserved" type="bytes" offset=40 size=8 value=0
+    }
+    record "Refused" file="app-v1" writer="session" kind=3 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "request" type="u64" offset=16 nonzero=#true
+        field "cause" type="u32" offset=24 min=1 max=5
+        field "reserved" type="bytes" offset=28 size=20 value=0
+    }
+    record "Retire" file="app-v1" writer="client" kind=4 size=48 {
+        field "serial" type="u64" offset=8 value=0
+        field "window" type="window-name" offset=16 size=16
+        field "reserved" type="bytes" offset=32 size=16 value=0
+    }
+    record "Retired" file="app-v1" writer="session" kind=5 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "window" type="window-name" offset=16 size=16
+        field "cause" type="u32" offset=32 min=1 max=4
+        field "reserved" type="bytes" offset=36 size=12 value=0
+    }
+
+    // time is in microseconds on the monotonic clock. scale is in 120ths.
+    record "Configure" file="events" writer="session" kind=1 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 value=0
+        field "time" type="u64" offset=24
+        field "width" type="u32" offset=32 nonzero=#true
+        field "height" type="u32" offset=36 nonzero=#true
+        field "scale" type="u32" offset=40 nonzero=#true
+        field "reserved" type="bytes" offset=44 size=4 value=0
+    }
+    record "CloseRequested" file="events" writer="session" kind=6 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 value=0
+        field "time" type="u64" offset=24
+        field "reserved" type="bytes" offset=32 size=16 value=0
+    }
+    record "End" file="events" writer="session" kind=7 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 value=0
+        field "time" type="u64" offset=24
+        field "cause" type="u32" offset=32 min=1 max=4
+        field "reserved" type="bytes" offset=36 size=12 value=0
+    }
+    record "Ack" file="events" writer="client" kind=8 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 value=0
+        field "time" type="u64" offset=24 value=0
+        field "reserved" type="bytes" offset=32 size=16 value=0
+    }
+
+    // Focus, input and their end. The lease is one of the keyboard or the pointer.
+    record "Focus" file="events" writer="session" kind=2 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "keymap_generation" type="u32" offset=32 nonzero=#true
+        field "modifiers" type="u32" offset=36 mask=0xff
+        field "group" type="u32" offset=40
+        field "reserved" type="bytes" offset=44 size=4 value=0
+    }
+    record "Unfocus" file="events" writer="session" kind=3 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "cause" type="u32" offset=32 min=1 max=3
+        field "reserved" type="bytes" offset=36 size=12 value=0
+    }
+    record "Cancel" file="events" writer="session" kind=5 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "scope" type="u32" offset=32 min=1 max=2
+        field "cause" type="u32" offset=36 min=1 max=3
+        field "reserved" type="bytes" offset=40 size=8 value=0
+    }
+    record "Layout" file="events" writer="session" kind=10 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "group" type="u32" offset=32
+        field "reserved" type="bytes" offset=36 size=12 value=0
+    }
+
+    // Bits 8 to 15 of the flags are the modifiers after a key or a button, and
+    // bit 0 marks a key repeat. x and y are in window-local logical pixels, and
+    // in 120ths of a step for a scroll.
+    record "KeyPress" file="events" writer="session" kind=4 body=1 state=1 size=48 {
+        field "flags" type="u16" offset=6 mask=0xff01
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "length" type="u16" offset=32 value=16
+        field "body_kind" type="u8" offset=34
+        field "state" type="u8" offset=35
+        field "code" type="u32" offset=36 min=1 max=767
+        field "reserved" type="bytes" offset=40 size=8 value=0
+    }
+    record "KeyRelease" file="events" writer="session" kind=4 body=1 state=0 size=48 {
+        field "flags" type="u16" offset=6 mask=0xff00
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "length" type="u16" offset=32 value=16
+        field "body_kind" type="u8" offset=34
+        field "state" type="u8" offset=35
+        field "code" type="u32" offset=36 min=1 max=767
+        field "reserved" type="bytes" offset=40 size=8 value=0
+    }
+    record "Button" file="events" writer="session" kind=4 body=2 size=48 {
+        field "flags" type="u16" offset=6 mask=0xff00
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "length" type="u16" offset=32 value=16
+        field "body_kind" type="u8" offset=34
+        field "state" type="u8" offset=35 max=1
+        field "code" type="u32" offset=36 min=272 max=276
+        field "x" type="i32" offset=40
+        field "y" type="i32" offset=44
+    }
+    record "Motion" file="events" writer="session" kind=4 body=3 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "length" type="u16" offset=32 value=16
+        field "body_kind" type="u8" offset=34
+        field "state" type="u8" offset=35 value=0
+        field "code" type="u32" offset=36 value=0
+        field "x" type="i32" offset=40
+        field "y" type="i32" offset=44
+    }
+    record "Scroll" file="events" writer="session" kind=4 body=4 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "length" type="u16" offset=32 value=16
+        field "body_kind" type="u8" offset=34
+        field "state" type="u8" offset=35 value=0
+        field "code" type="u32" offset=36 value=0
+        field "x" type="i32" offset=40
+        field "y" type="i32" offset=44
+    }
+    record "Enter" file="events" writer="session" kind=4 body=5 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "length" type="u16" offset=32 value=16
+        field "body_kind" type="u8" offset=34
+        field "state" type="u8" offset=35 value=0
+        field "code" type="u32" offset=36 value=0
+        field "x" type="i32" offset=40
+        field "y" type="i32" offset=44
+    }
+    record "Leave" file="events" writer="session" kind=4 body=6 size=48 {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "lease" type="u64" offset=16 nonzero=#true
+        field "time" type="u64" offset=24
+        field "length" type="u16" offset=32 value=16
+        field "body_kind" type="u8" offset=34
+        field "state" type="u8" offset=35 value=0
+        field "code" type="u32" offset=36 value=0
+        field "reserved" type="bytes" offset=40 size=8 value=0
+    }
+}

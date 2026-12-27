@@ -36,6 +36,22 @@ static int map_storage(struct sm_storage *s, int prot)
     return SOPHIA_SM_OK;
 }
 
+/* Borrow the single handle from an authenticated Session. Its backing
+ * type, seals and physical charge are the issuer's responsibility. */
+int sophia_sm_storage_session_writer(int fd, size_t bytes, unsigned char **base)
+{
+    struct stat info;
+    if (fstat(fd, &info))
+        return SOPHIA_SM_SYSTEM;
+    if (info.st_size < 0 || (uint64_t)info.st_size != bytes)
+        return SOPHIA_SM_WRONG_LENGTH;
+    struct sm_storage map = {NULL, bytes, bytes, fd};
+    int rc = map_storage(&map, PROT_READ | PROT_WRITE);
+    if (!rc)
+        *base = map.addr;
+    return rc;
+}
+
 int sophia_sm_storage_new(struct sm_storage *s, size_t len, int ring)
 {
     int fd = memfd_create("sophia-memory", MFD_ALLOW_SEALING | MFD_CLOEXEC);

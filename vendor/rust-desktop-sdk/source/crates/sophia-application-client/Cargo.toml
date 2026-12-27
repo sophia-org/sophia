@@ -1,0 +1,23 @@
+[package]
+name = "sophia-application-client"
+description = "Native application windows over an admitted Sophia 9P connection."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+sophia-shared-memory = { path = "../sophia-shared-memory", version = "0.4.0" }
+sophia-launch-client = { path = "../sophia-launch-client", version = "0.4.0" }
+sophia-namespace-client = { path = "../sophia-namespace-client", version = "0.4.0" }
+sophia-application-protocol.workspace = true
+sophia-shell-protocol.workspace = true
+sophia-9p-client.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["std"] }

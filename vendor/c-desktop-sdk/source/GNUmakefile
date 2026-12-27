@@ -13,7 +13,7 @@ NINE_P = $(sort $(wildcard src/nine_p/*.c))
 ADMIN_FILES = $(sort $(wildcard src/admin_files/*.c))
 BROKER_FILES = $(sort $(wildcard src/broker_files/*.c))
 PORTAL_FILES = $(sort $(wildcard src/portal_files/*.c))
-FILES = $(sort $(wildcard src/shell_files/*.c src/shell_session/*.c src/native_session/*.c src/wm_files/*.c src/wm_session/*.c src/output_files/*.c src/output_session/*.c src/lock_files/*.c src/launch_auth/*.c src/namespace/*.c src/image_channel/*.c src/image_producer/*.c src/text_files/*.c)) src/desktop_connection.c
+FILES = $(sort $(wildcard src/shell_files/*.c src/shell_session/*.c src/native_session/*.c src/wm_files/*.c src/wm_session/*.c src/output_files/*.c src/output_session/*.c src/lock_files/*.c src/launch_auth/*.c src/namespace/*.c src/image_channel/*.c src/image_producer/*.c src/text_files/*.c src/application_files/*.c)) src/desktop_connection.c src/shared_memory/pixel.c
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
 PACKAGES = sophia-9p sophia-desktop
@@ -50,7 +50,7 @@ FILE_TESTS += image_producer_test
 FILE_TESTS += isb_mapped_test
 FILE_TESTS += shell_image_test shell_edge_profile_test
 FILE_TESTS += shell_byte_refusal_test
-FILE_TESTS += text_files_test
+FILE_TESTS += text_files_test application_files_test application_client_test
 FILE_TESTS += portal_policy_test
 FILE_TESTS += portal_handoff_test
 FILE_TESTS += portal_notification_test
@@ -115,6 +115,12 @@ check-files: $(addprefix $(BUILD)/,$(FILE_TESTS))
 
 # Explicit conformance peer: run only under Sophia's protected launch fixture.
 $(BUILD)/shell_startup_peer: src/tests/shell_startup_peer.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+# A test owner supplies an admitted socket. Software readback only.
+$(BUILD)/application_colour_peer: src/tests/application_colour_peer.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+# Run only inside the native application launch fixture.
+$(BUILD)/application_peer: src/tests/application_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 # Independent native text peer (t111) for a joined host run: stdin is the
 # connected 9P stream, argv[1] is editor or method.
@@ -206,13 +212,17 @@ endif
 $(BUILD)/source_reader_test: src/tests/source_reader_test.c $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(WRAPS) $(LDFLAGS) $(LDLIBS) -o $@
 
+$(BUILD)/pixel_producer_test: src/tests/pixel_producer_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
+
 .PHONY: check-shared-memory
-check-shared-memory: $(BUILD)/shared_memory_test $(BUILD)/source_reader_test
+check-shared-memory: $(BUILD)/shared_memory_test $(BUILD)/source_reader_test $(BUILD)/pixel_producer_test
 	$< src/tests/shared_memory_layout.tsv
 	$(BUILD)/source_reader_test
+	$(BUILD)/pixel_producer_test src/tests/pixel/first-frame.tsv
 check: check-shared-memory
 
-# Independent and shared version 1 vectors. The installed libraries and headers do not use them.
+# The desktop client uses the version 1 byte codec. Storage stays in the experimental archive.
 $(BUILD)/pixel_codec_test: src/tests/pixel_codec_test.c $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
 
@@ -222,4 +232,18 @@ check-pixel-codec: $(BUILD)/pixel_codec_test
 	$< spec/golden/sophia-shared-pixel-memory-v1.tsv \
 	   spec/golden/sophia-shared-pixel-memory-layout-v1.tsv \
 	   spec/golden/sophia-shared-pixel-memory-admission-v1.tsv shared
+	$< spec/golden/sophia-application-pixels-v2.tsv v2
 check-shared-memory: check-pixel-codec
+
+# Explicit launch only. This executable is never installed by the SDK.
+COLOUR_SRC = examples/colour/main.c examples/colour/colour.c examples/colour/window.c
+$(BUILD)/sophia-colour-c: $(COLOUR_SRC) examples/colour/colour.h $(LIBRARIES) $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(COLOUR_SRC) -L$(BUILD) -lsophia-desktop -lsophia-9p -lsophia-shared-memory $(LDFLAGS) $(LDLIBS) -o $@
+
+$(BUILD)/colour_controls_test: src/tests/colour_controls_test.c examples/colour/colour.c examples/colour/colour.h
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(LDLIBS) -o $@
+.PHONY: check-colour
+check-colour: $(BUILD)/colour_controls_test $(BUILD)/sophia-colour-c
+	$(BUILD)/colour_controls_test
+check: check-colour

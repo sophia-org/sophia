@@ -15,6 +15,7 @@ wins when prose disagrees.
   read-only 9P inspection and shows how to test a change on a disposable desktop.
 
 - [Shared pixel memory contract](sophia-shared-pixel-memory.md): accepted, version 1, not enabled on any host; storage guarantees a host must prove, the pixel ring's grant, publication, copy, release and limits.
+- [Application pixels, version 2](sophia-application-pixels-v2.md) defines the explicit choice for two reviewed applications on one Linux desktop and the guarantees Session reports.
 - [Choosing CPU pixels or GPU buffers](native-rendering-choice.md): app/user choice, hybrid renderers, current APIs and measurement.
 
 - [Native desktop capabilities](native-desktop-capabilities.md) maps current

@@ -1,22 +1,27 @@
-tree a083c61b86f480a0fb67c6bac79254a20cff10fa
-parent 449d0c646ec4f8a56f86ea1a64b8c5640f68288e
-author Mason Austin Green <mason@greenm01.net> 1798327349 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798327349 -0500
+tree bb63f753a77f32104e1abe3703aae971ee6cfd08
+parent 49c8c1a632ef0cebfbd9729de792df672d651571
+author Mason Austin Green <mason@greenm01.net> 1798351528 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798353270 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazBMNhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGI9YAD/W1sd8li7HBgBep7DketC
- ULCBLEJTjk/s+o4+/rcZxIABAKjuW+kwhD88PjEPQOo/p8LH7qUYfmTlpLM/pEVX
- augE
- =vGKB
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazCxdxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJOOQEA9QWKh5R9JOgIZzCQNEJ2
+ 1P45hiXdVeKsPcBcJsC/jI0BAIku6TnTDjgIcnn58rTNQUO80DS505M52tHAcuoi
+ F8QL
+ =EouX
  -----END PGP SIGNATURE-----
 
-Read revision 10 ring sources into caller storage in bounded units (t444)
+Add native application files, opt-in pixels v2 and a colour window (t379, t469)
 
-Check the exact source length after the grow and shrink seals. Let a
-worker read headers or pixels at a checked offset in one call of up to
-1 MiB. Distinguish setup errors, short reads and system failures so the
-owner can stop between units and discard an incomplete copy.
+Add the protocol and client crates and a separate colour executable.
+An explicit Linux test can check either SDK against the same scripted
+launch and read back every pixel of the offered source.
 
-Keep the existing four-seal reader and 4 MiB pools. Check version 1
-layouts against the role and grant without importing a client handle.
+Keep v2 off on each new connection. Require a choice covering a
+desktop stall and the end of the desktop session. Preserve the raw
+guarantee word and keep admission separate. Version 1 stays strict.
+
+Use the launch relay and pinned namespace, send Hello before Create,
+and draw through one full-capacity ring. Close on an oversized resize.
+Keep the admitted-stream and reconnect fixtures separate. No installed
+build is authorized here.

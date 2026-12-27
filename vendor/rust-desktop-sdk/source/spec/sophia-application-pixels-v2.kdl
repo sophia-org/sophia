@@ -1,0 +1,291 @@
+// Application pixels v2. See docs/sophia-application-pixels-v2.md.
+// The file or socket determines the family. Sizes and offsets are exact.
+// A role or when constraint adds to the enclosing field's rules.
+// A missing optional Ring has two zero words. Check values before narrowing.
+// The guarantee mask describes record shape only. A zero required mask gives
+// no permission. Apply the minimum and check the launch separately.
+// Use golden/sophia-application-pixels-v2.tsv for packets and records.
+// The v1 layout and admission tables still apply to applications.
+protocol "sophia_application_pixels_v2" status="frozen" version=2 byte-order="little" {
+    // The first packet has its own header. No descriptors accompany it.
+    packet "Hello" family="hello" channel="image" writer="client" roles="application" rights=0 size=40 {
+        field "total_bytes" type="u32" offset=0 value=40
+        field "version" type="u16" offset=4 value=2
+        field "kind" type="u16" offset=6 value=1
+        field "role" type="u16" offset=8 value=3
+        field "handles" type="u16" offset=10 value=0
+        field "reserved" type="u32" offset=12 value=0
+        field "connection_epoch" type="u64" offset=16 nonzero=#true
+        field "channel_generation" type="u64" offset=24 nonzero=#true
+        field "offer_id" type="u64" offset=32 value=0
+    }
+    family "control" framing="ring" magic="PXC2" roles="application" {
+        carrier "application" file="windows/<name>/pixel-ring-v2" access="read-write"
+    }
+    family "source" framing="ring" magic="PXF2" roles="application" {
+        carrier "application" channel="image" rights=1
+    }
+    family "event" framing="ring" magic="PXE2" roles="application" {
+        carrier "application" file="windows/<name>/pixel-ring-v2" access="read-write" sequence="file"
+    }
+    family "frames" framing="window" magic="SAW1" roles="application" {
+        carrier "application" file="windows/<name>/frames" access="read-write"
+    }
+    family "app" framing="window" magic="SAW1" roles="application" {
+        carrier "application" file="app-v1" access="read-write"
+    }
+    family "channel" framing="window" magic="SAW1" roles="application" {
+        carrier "application" file="pixel-channel-v2" access="read" sequence="file"
+    }
+
+    framing "ring" size=8 {
+        field "total_bytes" type="u32" offset=0
+        field "magic" type="ascii" offset=4 size=4
+    }
+    framing "window" size=8 {
+        field "magic" type="ascii" offset=0 size=4
+        field "kind" type="u16" offset=4
+        field "flags" type="u16" offset=6 value=0
+    }
+
+    row "Epochs" size=24 {
+        field "connection_epoch" type="u64" offset=0 nonzero=#true
+        field "content_grant_epoch" type="u64" offset=8 nonzero=#true
+        field "channel_generation" type="u64" offset=16 nonzero=#true
+    }
+    row "Ring" size=16 {
+        field "ring_id" type="u64" offset=0 nonzero=#true {
+            role "application" max=4294967295
+        }
+        field "ring_generation" type="u64" offset=8 nonzero=#true
+    }
+    row "Geometry" size=16 {
+        field "slots" type="u64" offset=0 min=2 max=4
+        field "capacity" type="u64" offset=8 min=4 multiple-of=4 {
+            role "application" max=33177600
+        }
+    }
+    row "SlotUse" size=16 {
+        field "ring_id" type="u32" offset=0 nonzero=#true
+        field "slot" type="u32" offset=4 max=3
+        field "slot_generation" type="u64" offset=8 nonzero=#true even=#true
+    }
+
+    record "RingRequest" family="control" writer="client" kind=1 size=96 roles="application" {
+        field "kind" type="u64" offset=8 value=1
+        field "epochs" type="Epochs" offset=16
+        field "request" type="u64" offset=40 nonzero=#true
+        field "target" type="u64" offset=48 {
+            role "application" nonzero=#true
+        }
+        field "geometry" type="Geometry" offset=56
+        field "format" type="u64" offset=72 min=1 max=2
+        field "returned" type="Ring" offset=80 optional=#true
+    }
+    record "RingMapped" family="control" writer="client" kind=3 size=56 roles="application" {
+        field "kind" type="u64" offset=8 value=3
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+    }
+    record "RingReturn" family="control" writer="client" kind=4 size=56 roles="application" {
+        field "kind" type="u64" offset=8 value=4
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+    }
+    record "RingDiscard" family="control" writer="client" kind=5 size=56 roles="application" {
+        field "kind" type="u64" offset=8 value=5
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+    }
+
+    record "RingSource" family="source" writer="session" kind=1 size=72 roles="application" {
+        field "kind" type="u64" offset=8 value=1
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "geometry" type="Geometry" offset=56
+    }
+
+    record "RingGranted" family="event" writer="session" kind=1 size=120 roles="application" {
+        field "kind" type="u64" offset=8 value=1
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "request" type="u64" offset=64 nonzero=#true
+        field "geometry" type="Geometry" offset=72
+        field "format" type="u64" offset=88 min=1 max=2
+        field "guarantees" type="u64" offset=96 required-mask=0 mask=31
+        field "reserved" type="u64" offset=104 value=0
+        field "reused" type="u64" offset=112 max=1
+    }
+    record "RingReady" family="event" writer="session" kind=2 size=120 roles="application" {
+        field "kind" type="u64" offset=8 value=2
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "request" type="u64" offset=64 nonzero=#true
+        field "reserved" type="bytes" offset=72 size=48 value=0
+    }
+    record "RingRefused" family="event" writer="session" kind=3 size=120 roles="application" {
+        field "kind" type="u64" offset=8 value=3
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40 optional=#true
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "request" type="u64" offset=64 nonzero=#true
+        field "reserved" type="bytes" offset=72 size=32 value=0
+        field "reason" type="u64" offset=104 min=1 max=5
+        field "reserved_flag" type="u64" offset=112 value=0
+    }
+    record "RingClosed" family="event" writer="session" kind=5 size=120 roles="application" {
+        field "kind" type="u64" offset=8 value=5
+        field "epochs" type="Epochs" offset=16
+        field "ring" type="Ring" offset=40
+        field "sequence" type="u64" offset=56 nonzero=#true
+        field "reserved" type="bytes" offset=64 size=40 value=0
+        field "reason" type="u64" offset=104 min=1 max=5
+        field "reserved_flag" type="u64" offset=112 value=0
+    }
+
+    record "FrameOffer" family="frames" writer="client" kind=1 size=80 roles="application" {
+        field "frame" type="u64" offset=8 nonzero=#true
+        field "configure" type="u64" offset=16 nonzero=#true
+        field "width" type="u32" offset=24 nonzero=#true
+        field "height" type="u32" offset=28 nonzero=#true
+        field "damage_x" type="u32" offset=32
+        field "damage_y" type="u32" offset=36
+        field "damage_width" type="u32" offset=40
+        field "damage_height" type="u32" offset=44
+        field "source" type="SlotUse" offset=48
+        field "reserved" type="bytes" offset=64 size=16 value=0
+    }
+    record "Outcome" family="frames" writer="session" kind=2 size=80 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "frame" type="u64" offset=16 nonzero=#true
+        field "result" type="u32" offset=24 min=2 max=4
+        field "cause" type="u32" offset=28 {
+            when "result" 2 value=0
+            when "result" 3 min=1 max=5
+            when "result" 4 value=0
+        }
+        field "time_usec" type="u64" offset=32 value=0
+        field "refresh_count" type="u64" offset=40 value=0
+        field "reserved" type="bytes" offset=48 size=32 value=0
+    }
+    record "Released" family="frames" writer="session" kind=3 size=80 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "source" type="SlotUse" offset=16
+        field "reserved" type="bytes" offset=32 size=48 value=0
+    }
+    record "Presented" family="frames" writer="session" kind=4 size=80 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "frame" type="u64" offset=16 nonzero=#true
+        field "result" type="u32" offset=24 min=1 max=2
+        field "cause" type="u32" offset=28 {
+            when "result" 1 value=0
+            when "result" 2 min=1 max=3
+        }
+        field "time_usec" type="u64" offset=32 {
+            when "result" 2 value=0
+        }
+        field "refresh_count" type="u64" offset=40 {
+            when "result" 2 value=0
+        }
+        field "reserved" type="bytes" offset=48 size=32 value=0
+    }
+
+    record "CreateRefused" family="app" writer="session" kind=3 size=48 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "request" type="u64" offset=16 nonzero=#true
+        field "cause" type="u32" offset=24 min=1 max=5
+        field "reserved" type="bytes" offset=28 size=20 value=0
+    }
+
+    record "Channel" family="channel" writer="session" kind=1 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "epochs" type="Epochs" offset=16
+        field "max_slot_bytes" type="u64" offset=40 min=4 max=33177600 multiple-of=4
+        field "max_grant_bytes" type="u64" offset=48 nonzero=#true
+        field "max_width" type="u32" offset=56 nonzero=#true
+        field "max_height" type="u32" offset=60 nonzero=#true
+        field "max_slots" type="u32" offset=64 min=2 max=4
+        field "hello_timeout_ms" type="u32" offset=68 nonzero=#true
+        field "validation_timeout_ms" type="u32" offset=72 nonzero=#true
+        field "endpoint_length" type="u32" offset=76 min=1 max=64
+        field "endpoint" type="name" offset=80 size=64 length="endpoint_length" chars="A-Z a-z 0-9 _ - ."
+        field "reserved" type="bytes" offset=144 size=16 value=0
+    }
+    record "Ready" family="channel" writer="session" kind=2 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "channel_generation" type="u64" offset=16 nonzero=#true
+        field "reserved" type="bytes" offset=24 size=136 value=0
+    }
+    record "Closed" family="channel" writer="session" kind=3 size=160 roles="application" {
+        field "serial" type="u64" offset=8 nonzero=#true
+        field "channel_generation" type="u64" offset=16 nonzero=#true
+        field "reason" type="u32" offset=24 min=1 max=4
+        field "reserved" type="bytes" offset=28 size=132 value=0
+    }
+
+    format "premultiplied_bgra8" value=1
+    format "opaque_bgrx8" value=2
+
+    guarantee "SIZE_FIXED" bit=0 required=#false
+    guarantee "PAGES_FIXED" bit=1 required=#false
+    guarantee "READ_CANNOT_FAULT" bit=2 required=#false
+    guarantee "PEER_CANNOT_BLOCK" bit=3 required=#false
+    guarantee "READER_CANNOT_WRITE" bit=4 required=#false
+
+    refused-reason "limit_reached" value=1
+    refused-reason "limit_until_session_ends" value=2
+    refused-reason "deadline" value=3
+    refused-reason "storage" value=4
+    refused-reason "cancelled" value=5
+
+    closed-reason "returned" value=1 roles="application"
+    closed-reason "grant_or_channel_ended" value=2
+    closed-reason "guarantee_broken" value=3
+    closed-reason "discarded" value=4
+    closed-reason "session" value=5
+
+    outcome-result "superseded" value=2
+    outcome-result "refused" value=3
+    outcome-result "accepted" value=4
+
+    outcome-cause "generation_changed" value=1
+    outcome-cause "pixel_format" value=2
+    outcome-cause "deadline" value=3
+    outcome-cause "cancelled" value=4
+    outcome-cause "guarantee_broken" value=5
+
+    presented-result "shown" value=1
+    presented-result "never_shown" value=2
+
+    never-shown-cause "withdrawn" value=1
+    never-shown-cause "engine_ended" value=2
+    never-shown-cause "not_showable" value=3
+
+    create-refused-cause "window_limit" value=1
+    create-refused-cause "budget" value=2
+    create-refused-cause "not_permitted" value=3
+    create-refused-cause "no_pixel_path" value=4
+    create-refused-cause "budget_until_session_ends" value=5
+
+    channel-closed-reason "peer_disconnect" value=1
+    channel-closed-reason "protocol_fault" value=2
+    channel-closed-reason "hello_timeout" value=3
+    channel-closed-reason "grant_revoked" value=4
+
+    layout header-bytes=4096 {
+        field "slot_generation" type="u64" offset=0
+        field "reserved" type="bytes" offset=8 size=4088
+        field "pixels" type="bytes" offset=4096
+    }
+
+    admission bytes-per-pixel=4 {
+        check "width_and_height_nonzero"
+        check "image_bytes_within_capacity"
+        check "damage_inside_image" empty="allowed"
+        check "damage_covers_image" when="first_after_configure"
+        check "generation_nonzero_and_even"
+        check "generation_above_previous"
+    }
+}

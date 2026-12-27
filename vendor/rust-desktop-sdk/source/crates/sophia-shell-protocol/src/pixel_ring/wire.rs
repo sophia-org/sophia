@@ -18,7 +18,9 @@ pub trait Facts {
 /// The body and rules of one record kind. This module is private, so no
 /// other crate can name or implement these traits.
 pub trait Body: Facts + Copy {
-    /// Reads every byte after the kind (`PX*1`) or the flags (`SAW1`) and
+    /// Only RingGranted has different bodies in the two versions.
+    const V2_ONLY: Option<bool> = None;
+    /// Reads every byte after the kind (`PX*`) or the flags (`SAW1`) and
     /// refuses values that do not fit their field.
     fn read(cursor: &mut Cursor<'_>) -> Result<Self>;
     /// Writes the bytes that `read` reads.
@@ -30,9 +32,12 @@ pub trait Body: Facts + Copy {
 /// A record that passed every shape rule for its role. The fields are
 /// readable through dereferencing and cannot be changed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Checked<T>(T);
+pub struct CheckedVersion<T, const V2: bool>(T);
 
-impl<T> Deref for Checked<T> {
+/// A checked version 1 record.
+pub type Checked<T> = CheckedVersion<T, false>;
+
+impl<T, const V2: bool> Deref for CheckedVersion<T, V2> {
     type Target = T;
 
     fn deref(&self) -> &T {
@@ -40,7 +45,7 @@ impl<T> Deref for Checked<T> {
     }
 }
 
-impl<T: Body> Checked<T> {
+impl<T: Body, const V2: bool> CheckedVersion<T, V2> {
     /// Checks a record against the rules that decoding applies for `role`.
     pub fn new(role: Role, record: T) -> Result<Self> {
         require(
@@ -48,6 +53,8 @@ impl<T: Body> Checked<T> {
                 || !matches!(T::FAMILY, Family::Frames | Family::App | Family::Channel),
             "role",
         )?;
+        require(!V2 || role == Role::Application, "role")?;
+        require(T::V2_ONLY.is_none_or(|only| only == V2), "version")?;
         record.check(role)?;
         Ok(Self(record))
     }
@@ -55,7 +62,7 @@ impl<T: Body> Checked<T> {
     /// The exact bytes of the record.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(T::BYTES);
-        match px_magic(T::FAMILY) {
+        match px_magic(T::FAMILY, V2) {
             Some(magic) => {
                 out.extend_from_slice(&(T::BYTES as u32).to_le_bytes());
                 out.extend_from_slice(magic);
@@ -82,19 +89,19 @@ impl<T: Body> Checked<T> {
 
 const SAW_MAGIC: &[u8; 4] = b"SAW1";
 
-fn px_magic(family: Family) -> Option<&'static [u8; 4]> {
+fn px_magic(family: Family, v2: bool) -> Option<&'static [u8; 4]> {
     match family {
-        Family::Control => Some(b"PXC1"),
-        Family::Source => Some(b"PXF1"),
-        Family::Event => Some(b"PXE1"),
+        Family::Control => Some(if v2 { b"PXC2" } else { b"PXC1" }),
+        Family::Source => Some(if v2 { b"PXF2" } else { b"PXF1" }),
+        Family::Event => Some(if v2 { b"PXE2" } else { b"PXE1" }),
         Family::Frames | Family::App | Family::Channel => None,
     }
 }
 
 /// Checks the framing and returns the kind, with the cursor after it.
-fn header(family: Family, bytes: &[u8]) -> Result<(u64, Cursor<'_>)> {
+fn header(family: Family, v2: bool, bytes: &[u8]) -> Result<(u64, Cursor<'_>)> {
     let mut cursor = Cursor::new(bytes);
-    let kind = if let Some(magic) = px_magic(family) {
+    let kind = if let Some(magic) = px_magic(family, v2) {
         let total = cursor.u32()?;
         require(usize::try_from(total) == Ok(bytes.len()), "total_bytes")?;
         require(cursor.slice(4)? == magic, "magic")?;
@@ -108,8 +115,8 @@ fn header(family: Family, bytes: &[u8]) -> Result<(u64, Cursor<'_>)> {
     Ok((kind, cursor))
 }
 
-macro_rules! records {
-    ($($family:ident $kind:literal $bytes:literal $name:ident),+ $(,)?) => {
+macro_rules! record_enum {
+    ($v2:literal, $($family:ident $kind:literal $name:ident),+ $(,)?) => {
         /// One whole record of any kind in the contract.
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub enum Record {
@@ -119,7 +126,7 @@ macro_rules! records {
         impl Record {
             /// Decodes exactly one whole record of `family` for `role`.
             pub fn decode(role: Role, family: Family, bytes: &[u8]) -> Result<Self> {
-                let (kind, body) = header(family, bytes)?;
+                let (kind, body) = header(family, $v2, bytes)?;
                 match (family, kind) {
                     $((Family::$family, $kind) => {
                         Checked::decode(role, bytes, body).map(Self::$name)
@@ -142,13 +149,38 @@ macro_rules! records {
             }
         }
 
-        // The table above is the only statement of each kind and size.
+        )+
+    };
+}
+
+macro_rules! records {
+    ($($family:ident $kind:literal $bytes:literal $name:ident),+ $(,)?) => {
+        record_enum!(false, $($family $kind $name),+);
+
+        /// Draft application-only pixel records. The caller selects the
+        /// version from the connection. SAW1 retains its existing framing.
+        pub mod v2 {
+            use super::*;
+            pub use super::super::records::RingGrantedV2 as RingGranted;
+            /// An application record checked for version 2.
+            pub type Checked<T> = CheckedVersion<T, true>;
+            record_enum!(true, $($family $kind $name),+);
+        }
+
+        // The kind and size of each body come from one table.
+        $(
         impl Facts for $name {
             const FAMILY: Family = Family::$family;
             const KIND: u16 = $kind;
             const BYTES: usize = $bytes;
         })+
     };
+}
+
+impl Facts for super::records::RingGrantedV2 {
+    const FAMILY: Family = RingGranted::FAMILY;
+    const KIND: u16 = RingGranted::KIND;
+    const BYTES: usize = RingGranted::BYTES;
 }
 
 records! {

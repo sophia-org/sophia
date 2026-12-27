@@ -48,6 +48,14 @@ int sm_px_decode(enum sm_px_role, enum sm_px_family, const void *, size_t,
 size_t sm_px_encode(enum sm_px_role, enum sm_px_family, const struct sm_px_record *,
                     void *, size_t);
 
+/* Select the carrier from the connection. V2 is application-only and
+ * preserves every assigned guarantee bit. Neither decoder grants admission. */
+enum sm_px_version { PX_V1 = 1, PX_V2 = 2 };
+int sm_px_decode_version(enum sm_px_version, enum sm_px_role, enum sm_px_family,
+                         const void *, size_t, struct sm_px_record *);
+size_t sm_px_encode_version(enum sm_px_version, enum sm_px_role, enum sm_px_family,
+                            const struct sm_px_record *, void *, size_t);
+
 /* Return the source size or zero. The optional extent is set on success. */
 size_t sm_px_layout(enum sm_px_role, uint64_t slots, uint64_t capacity, size_t *extent);
 

@@ -7,6 +7,21 @@ Cloning a `FrameLease` shares its private allocation. A live lease keeps the
 allocation alive after pool destruction. An outstanding reference prevents
 reuse. The capture path allocates no new buffer.
 
+## Application writer
+
+The experimental Linux writer consumes a fresh source after the application
+client matches RingGranted and RingSource. Only the authenticated issuer can
+establish that the source is fixed in size and has one writer. The host
+adapter asserts that contract at `SessionSource::from_session`. Its safety
+conditions apply until the mapping is dropped. It cannot accept an arbitrary
+file from a caller. Source layout and accounting stay separate.
+
+The client queries only the length, makes one shared writable mapping and
+closes the descriptor before reporting RingMapped. After RingReady, lend
+the aligned generation and exact pixel range only for a free slot. Reuse
+requires the matching release. The grant, file operations, deadlines and
+admission policy belong to the owner. No other host maps this source.
+
 ## Positioned reads for the revision 10 shell
 
 The receiving owner selects the role and the grant limit. The source
@@ -21,7 +36,7 @@ Check granted slot count, total bytes, identity and authority separately.
 
 The source includes a 4096-byte header per slot and its rounded pixel
 extent. A four-slot application source can be 132,726,784 bytes. Host
-accounting rounds separately. Version 1 has geometry only here.
+accounting rounds separately. Version 1 readers stay out of this API.
 Session creates that backing. The revision 10 entry point rejects
 both version 1 roles. Existing pools, producers and immutable regions
 retain their previous limits.

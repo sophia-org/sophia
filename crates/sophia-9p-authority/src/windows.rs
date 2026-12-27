@@ -51,8 +51,8 @@ mod seat;
 pub use connection::WindowConnection;
 #[cfg(unix)]
 pub use inputs::{ApplicationId, WindowInputs};
+use pixel_channel::ChannelFile;
 pub use pixel_channel::PixelGrant;
-use pixel_channel::{ChannelFile, ChannelState};
 use pixels::{FRAME_RECORD_BYTES, RING_RECORD_BYTES, WindowPixels};
 pub use pixels::{FrameCopy, PixelWork, RingWork};
 #[cfg(unix)]
@@ -81,9 +81,7 @@ const XKB_TEXT: u32 = 1;
 const WINDOWS: &[u8] = b"windows";
 const EVENTS: &[u8] = b"events";
 const LABEL: &[u8] = b"label";
-const CHANNEL: &[u8] = b"pixel-channel-v1";
 const CHANNEL_RECORD_BYTES: usize = 160;
-const RING: &[u8] = b"pixel-ring-v1";
 const FRAMES: &[u8] = b"frames";
 
 /// Whether this connection gets images, and so windows.
@@ -566,14 +564,11 @@ impl WindowExport {
                 }
                 client.last_request = request;
                 client.creating = true;
-                let closed = client
-                    .channel
-                    .as_ref()
-                    .is_some_and(|channel| matches!(channel.state, ChannelState::Closed(_)));
+                let may_create = client.channel.as_ref().is_none_or(ChannelFile::may_create);
                 let refused = match client.images {
                     ImagePath::Unproved => Some(CreateRefusal::NoPixelPath),
                     ImagePath::NotGranted => Some(CreateRefusal::NotPermitted),
-                    ImagePath::Granted(_) if closed => Some(CreateRefusal::NotPermitted),
+                    ImagePath::Granted(_) if !may_create => Some(CreateRefusal::NotPermitted),
                     _ => (client.places() >= MAX_WINDOWS).then_some(CreateRefusal::WindowLimit),
                 };
                 let serial = client.next_serial();
@@ -731,6 +726,10 @@ impl Export for WindowExport {
 
     fn lookup(&mut self, directory: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
         let client = self.client(directory)?;
+        let grant = client.channel.as_ref().map(|channel| channel.grant);
+        let is = |child: &[u8], file: fn(&PixelGrant) -> &'static [u8]| {
+            grant.as_ref().is_some_and(|grant| child == file(grant))
+        };
         let file = match (directory.file, name) {
             (File::Root, WalkName::Child(APP)) => File::App,
             (File::Root, WalkName::Child(KEYMAP)) => File::Keymap,
@@ -741,8 +740,10 @@ impl Export for WindowExport {
                 .ok_or(Errno::ENOENT)?,
             (File::Window(name), WalkName::Child(EVENTS)) => File::Events(name),
             (File::Window(name), WalkName::Child(LABEL)) => File::Label(name),
-            (File::Root, WalkName::Child(CHANNEL)) if client.channel.is_some() => File::Channel,
-            (File::Window(name), WalkName::Child(RING)) if client.channel.is_some() => {
+            (File::Root, WalkName::Child(child)) if is(child, PixelGrant::channel_file) => {
+                File::Channel
+            }
+            (File::Window(name), WalkName::Child(child)) if is(child, PixelGrant::ring_file) => {
                 File::Ring(name)
             }
             (File::Window(name), WalkName::Child(FRAMES)) if client.channel.is_some() => {
@@ -907,8 +908,9 @@ impl Export for WindowExport {
                     (WINDOWS.to_vec(), 2, File::Windows),
                     (KEYMAP.to_vec(), 3, File::Keymap),
                 ];
-                if client.channel.is_some() {
-                    files.push((CHANNEL.to_vec(), 4, File::Channel));
+                if let Some(channel) = &client.channel {
+                    let name = channel.grant.channel_file();
+                    files.push((name.to_vec(), 4, File::Channel));
                 }
                 files
             }
@@ -922,8 +924,9 @@ impl Export for WindowExport {
                     (EVENTS.to_vec(), 1, File::Events(name)),
                     (LABEL.to_vec(), 2, File::Label(name)),
                 ];
-                if client.channel.is_some() {
-                    files.push((RING.to_vec(), 3, File::Ring(name)));
+                if let Some(channel) = &client.channel {
+                    let ring = channel.grant.ring_file();
+                    files.push((ring.to_vec(), 3, File::Ring(name)));
                     files.push((FRAMES.to_vec(), 4, File::Frames(name)));
                 }
                 files

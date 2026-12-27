@@ -106,7 +106,7 @@ struct Served {
 
 /// Serves one application until it hangs up. Every accepted frame counts as
 /// shown at once.
-fn serve(mut stream: UnixStream, directory: &Path) -> Served {
+fn serve(mut stream: UnixStream, directory: &Path, grant: PixelGrant) -> Served {
     let end = Instant::now() + LIMIT;
     let endpoint = socket();
     let address = rustix::net::SocketAddrUnix::new(directory.join("image.sock")).unwrap();
@@ -115,7 +115,7 @@ fn serve(mut stream: UnixStream, directory: &Path) -> Served {
 
     let mut files = WindowExport::new();
     files
-        .admit(ID, admission(), ImagePath::Granted(grant()))
+        .admit(ID, admission(), ImagePath::Granted(grant))
         .unwrap();
     let mut wire = Connection::new(ID, None, Limits::default());
     let account = ImageBudget::new(LAUNCH_ACCOUNT_BYTES);
@@ -131,7 +131,7 @@ fn serve(mut stream: UnixStream, directory: &Path) -> Served {
     let released = Arc::new(move || {
         counted.fetch_add(1, Ordering::Relaxed);
     });
-    let mut images = ApplicationImages::new(grant(), &account, engine, surface, released);
+    let mut images = ApplicationImages::new(grant, &account, engine, surface, released);
     let (mut shown, mut surfaces, mut closed) = (Vec::new(), BTreeMap::new(), 0);
     stream
         .set_read_timeout(Some(Duration::from_millis(2)))
@@ -158,7 +158,7 @@ fn serve(mut stream: UnixStream, directory: &Path) -> Served {
                     break packet;
                 }
             };
-            assert_eq!(hello.bytes(), application_hello(&EPOCHS));
+            assert_eq!(hello.bytes(), application_hello(grant.version(), &EPOCHS));
             assert_eq!(hello.descriptor_count(), 0);
             images.opened(&mut files, ID, channel);
         }
@@ -368,7 +368,7 @@ pub(in crate::namespace_launch) fn draw(
     let path = directory.join(std::str::from_utf8(name).unwrap());
     let address = rustix::net::SocketAddrUnix::new(path).unwrap();
     rustix::net::connect(&app.channel, &address).unwrap();
-    let hello = application_hello(&channel.epochs);
+    let hello = application_hello(1, &channel.epochs);
     let flags = rustix::net::SendFlags::empty();
     assert_eq!(rustix::net::send(&app.channel, &hello, flags), Ok(40));
     let ready = app.record(settings, Family::Channel, 160);
@@ -549,7 +549,7 @@ fn run_application(name: &str, pixels: Vec<u8>, generation: u64) -> (Served, Rec
         let drawings = [Drawing::whole(pixels, SIZE)];
         application(peer, &path, &drawings, generation)
     });
-    let served = serve(host, &directory.0);
+    let served = serve(host, &directory.0, grant());
     (served, client.join().unwrap())
 }
 
@@ -598,7 +598,7 @@ fn a_third_frame_is_copied_by_damage_alone_over_the_first() {
     let (host, peer) = UnixStream::pair().unwrap();
     let path = directory.0.clone();
     let client = std::thread::spawn(move || application(peer, &path, &drawings, 2));
-    let served = serve(host, &directory.0);
+    let served = serve(host, &directory.0, grant());
     let last = client.join().unwrap();
     assert!(matches!(last, Record::Outcome(o) if o.result == OutcomeResult::Accepted));
     assert_eq!(served.shown.len(), 3);
@@ -631,18 +631,55 @@ fn a_frame_of_another_generation_or_broken_pixels_reaches_no_engine() {
 #[test]
 #[ignore = "set SOPHIA_FRAME_PEER to a program that takes --joined-frame DIR"]
 fn a_frame_of_a_separate_program_travels_to_engine() {
+    let (served, output) = run_peer("--joined-frame", grant());
+    one_picture(&served, &output);
+}
+
+/// The same frame in version 2, where this host promises nothing.
+#[test]
+#[ignore = "set SOPHIA_FRAME_PEER to a program that takes --joined-frame-v2 DIR"]
+fn a_version_two_frame_of_a_separate_program_travels_to_engine() {
+    let grant = PixelGrant::v2(*grant().channel(), 0).unwrap();
+    let (served, output) = run_peer("--joined-frame-v2", grant);
+    one_picture(&served, &output);
+    for (option, message) in [
+        (
+            "--joined-frame-v2-no-opt-in",
+            "DEMO Create NotPermitted without opt-in",
+        ),
+        (
+            "--joined-frame-v2-early-create",
+            "DEMO Create NotPermitted before Hello",
+        ),
+    ] {
+        let (served, output) = run_peer(option, grant);
+        assert_eq!(output.status.code(), Some(1), "{option}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(message), "{option}: {error}");
+        assert!(served.shown.is_empty());
+        assert_eq!((served.closed, served.left), (0, 0), "nothing was reserved");
+    }
+}
+
+fn run_peer(option: &str, grant: PixelGrant) -> (Served, std::process::Output) {
     let program = std::env::var_os("SOPHIA_FRAME_PEER").expect("the peer's path");
-    let directory = Directory::new("peer");
+    let directory = Directory::new(option);
     let (host, peer) = UnixStream::pair().unwrap();
-    let mut child = std::process::Command::new(program)
-        .arg("--joined-frame")
+    let child = std::process::Command::new(program)
+        .arg(option)
         .arg(&directory.0)
         .env_clear()
         .stdin(std::process::Stdio::from(OwnedFd::from(peer)))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let served = serve(host, &directory.0);
-    assert!(child.wait().unwrap().success());
+    let served = serve(host, &directory.0, grant);
+    (served, child.wait_with_output().unwrap())
+}
+
+fn one_picture(served: &Served, output: &std::process::Output) {
+    assert!(output.status.success(), "{output:?}");
     assert_eq!(served.shown.len(), 1);
     let (frame, bytes) = &served.shown[0];
     assert_eq!((*frame, bytes.len()), (13, CAPACITY));

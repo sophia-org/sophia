@@ -1,5 +1,27 @@
 # Provenance
 
+## Application pixels v2, 2026-12-27
+
+The signed Sophia tree `cf7f6583a7d42b82c7577210e2c83d47f9c3cf8d`
+supplies `docs/sophia-application-pixels-v2.md`,
+`protocol/sophia-application-pixels-v2.kdl` and
+`protocol/golden/sophia-application-pixels-v2.tsv`. The copies under
+`spec/` and `spec/golden/` are byte for byte the same. Their SHA-256
+digests are in `spec/SHA256SUMS`. The version 1 files remain unchanged.
+
+The SDKs check 229 records and compare the Hello packet for one setup
+with 16 examples. These checks cover the client side. Session must
+verify the launch separately and decide whether to grant access.
+
+## Draft application files v1, 2026-12-26
+
+Sophia revision `6293924a21494076a989c6c6886cbbbbcb0b52b8` supplies
+`docs/native-application-files.md`, `protocol/sophia-application-files-v1.kdl`
+and `protocol/golden/sophia-application-files-v1.tsv`. All three are unchanged
+at public revision `c97803b0fe3588f154782d295650bc4348750913`. The copies
+under `spec/` keep the upstream draft headers and are checked by SHA-256.
+The input table includes Level 5 in the eighth modifier bit.
+
 ## Shared pixel records and image discovery, 2026-12-26
 
 Signed Sophia revision `07cddc781467ecdcccecdec3d2cbbe5738a78417` supplies

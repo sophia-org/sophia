@@ -1,22 +1,26 @@
-tree 2bffc26cc06a0982606dc8432488ca9d3f02d31d
-parent 730d3cf01a747d215d6367ab0f078889da27c927
-author Mason Austin Green <mason@greenm01.net> 1798327347 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798327347 -0500
+tree 8ee9b2b4e98c3472f5dfc82fb47ab6043ef3cfc5
+parent 95266c7f01531276fd006a0fdfb7988c7721ac11
+author Mason Austin Green <mason@greenm01.net> 1798351526 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798353268 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazBMNBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLCfAEA0+uKkpj6udK1epHbdfJ5
- qq8bL9ETHZqjQZO1qV7+rJMBAN1Xe2WVfmblZCMUyq+YFX9VFM4VaVJWVrVOybcE
- 2g8M
- =VTWH
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazCxdRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJ0ZQEAuQkx+sG1XPSLPkxVr7BN
+ /UP9RUwWkNEtbnp0N3brs4kA/joajnw/EBW0AfTVXgwhW4kOKrv6BSzLah1/E39s
+ czEA
+ =Ji1a
  -----END PGP SIGNATURE-----
 
-Read revision 10 ring sources into caller storage in bounded units (t444)
+Add native application files, opt-in pixels v2 and a colour window (t379, t469)
 
-Check the exact source length after the grow and shrink seals. Let a
-worker read headers or pixels at a checked offset in one call of up to
-1 MiB. Distinguish setup errors, short reads and system failures so the
-owner can stop between units and discard an incomplete copy.
+Keep the experimental producer in a separate archive. Build the C
+colour window on request and leave it out of make install.
 
-Keep the existing four-seal reader and 4 MiB pools. Check version 1
-layouts against the role and grant without importing a client handle.
+Keep v2 off on each new connection. Require a choice covering a
+desktop stall and the end of the desktop session. Preserve the raw
+guarantee word and keep admission separate. Version 1 stays strict.
+
+Use the launch relay and pinned namespace, send Hello before Create,
+and draw through one full-capacity ring. Close on an oversized resize.
+Keep the admitted-stream and reconnect fixtures separate. No installed
+build is authorized here.

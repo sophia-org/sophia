@@ -100,3 +100,18 @@ fn shared_layout_vectors_set_the_role_ceilings() {
     }
     assert_eq!(count, 35);
 }
+
+#[cfg(all(unix, target_has_atomic = "64", not(target_os = "linux")))]
+#[test]
+#[allow(unsafe_code)]
+fn application_writer_refuses_and_consumes_the_handle() {
+    use std::io::Read;
+    use std::os::unix::net::UnixStream;
+    let (fd, mut peer) = UnixStream::pair().unwrap();
+    peer.set_nonblocking(true).unwrap();
+    let layout = SourceLayout::new(Application, 2, 4, 4).unwrap();
+    // SAFETY: no mapping is available on this host. The test owns both ends.
+    let handle = unsafe { sophia_shared_memory::SessionSource::from_session(fd.into()) };
+    assert!(matches!(handle.map(layout), Err(SourceError::Unsupported)));
+    assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+}

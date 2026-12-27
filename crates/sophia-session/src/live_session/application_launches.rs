@@ -2,8 +2,12 @@
 use super::*;
 use crate::application_catalog::{ApplicationLaunchCommand, CatalogProcessEnvironment};
 use crate::diagnostics::application::LaunchContext;
+#[cfg(target_os = "linux")]
+use crate::namespace_launch::image_service::ImageHost;
 use crate::namespace_launch::issuer::PortalProvider;
 use crate::namespace_launch::native_windows::{NativeControls, NativeWindows};
+#[cfg(target_os = "linux")]
+use crate::namespace_launch::reviewed_programs::{REVIEWED, ReviewedPrograms};
 use crate::namespace_launch::{
     ApplicationLink, ApplicationProcess, ApplicationRecipeSet, ApplicationWindows,
     NamespaceLaunchService, RecipeLaunchTarget, RecipeXTarget,
@@ -274,6 +278,12 @@ impl LiveApplicationLaunches {
         .keymap_text()
         .into_bytes()
         .into();
+        let engine = sophia_runtime::EngineInstance::next();
+        #[cfg(target_os = "linux")]
+        let image_host = engine.and_then(|engine| {
+            let programs = ReviewedPrograms::new(REVIEWED);
+            ImageHost::for_session(engine, programs)
+        });
         for (index, (name, recipe)) in policy.recipes.iter().enumerate() {
             let (context, x11, inspection) = match recipe.profile {
                 NamespaceRecipeProfile::SharedX | NamespaceRecipeProfile::ConfinedX { .. } => {
@@ -368,12 +378,11 @@ impl LiveApplicationLaunches {
                 };
                 let windows = ApplicationWindows {
                     recipe: name.as_str().into(),
-                    // No host has a proved path to an application's pixels.
                     images: ImagePath::Unproved,
                     links: window_links.clone(),
                     keymap: keymap.clone(),
                     #[cfg(target_os = "linux")]
-                    host: None,
+                    host: image_host.clone(),
                 };
                 Some((endpoint, windows))
             } else {
@@ -424,8 +433,7 @@ impl LiveApplicationLaunches {
             captures: None,
             windows: NativeApplications {
                 links: Some(links),
-                images: sophia_runtime::EngineInstance::next()
-                    .map(window_images::WindowImageFlow::new),
+                images: engine.map(window_images::WindowImageFlow::new),
                 ..Default::default()
             },
             prepared: Some(Prepared {

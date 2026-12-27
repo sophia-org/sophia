@@ -1,6 +1,7 @@
 /* The expected values below are the decimal columns of the independent
  * corpus. Never derive an encoder input by decoding the expected bytes. */
 #include "shared_memory/pixel.h"
+#include "shared_memory/producer.h"
 #include "sophia_shared_memory.h"
 #include <errno.h>
 #include <inttypes.h>
@@ -191,6 +192,11 @@ static void equal(const struct sm_px_record *actual, const struct sm_px_record *
 static size_t positives;
 static int shared;
 
+static enum sm_px_version version = PX_V1;
+static unsigned char greeting[40];
+static int prepared;
+static size_t packets;
+
 static void record(char **col, size_t count)
 {
     enum sm_px_role who;
@@ -200,33 +206,52 @@ static void record(char **col, size_t count)
     size_t i, n;
     CHECK(count == 6);
     who = role(col[1]);
-    file = family(col[2]);
     n = strlen(col[4]) / 2;
     CHECK(n < sizeof(bytes) && 2 * n == strlen(col[4]));
     for (i = 0; i < n; ++i)
         bytes[i+1] = (unsigned char)(16 * digit(col[4][2*i]) + digit(col[4][2*i+1]));
+    if (version == PX_V2 && !strcmp(col[2], "hello")) {
+        /* The client sends Hello. Compare the actual packet for setup
+         * against the literal and all of its negative controls. */
+        CHECK(prepared);
+        if (who == PX_APP && n == sizeof(greeting) && !memcmp(greeting, bytes + 1, n)) {
+            CHECK(!strcmp(col[3], "ok") && !strcmp(col[5], "40,2,1,3,0,0,101,103,0"));
+            ++positives;
+        } else {
+            CHECK(!strcmp(col[3], "reject") && !strcmp(col[5], "-"));
+        }
+        ++packets;
+        return;
+    }
+    file = family(col[2]);
     memset(&initial, 0x5a, sizeof(initial));
     r = initial;
     if (!strcmp(col[3], "reject")) {
         CHECK(!strcmp(col[5], "-"));
-        CHECK(!sm_px_decode(who, file, bytes + 1, n, &r));
+        CHECK(!sm_px_decode_version(version, who, file, bytes + 1, n, &r));
         equal(&r, &initial);
         return;
     }
     CHECK(!strcmp(col[3], "ok") && n <= PX_MAX_BYTES);
     want = expected(file, col[5]);
-    CHECK(sm_px_decode(who, file, bytes + 1, n, &r));
+    CHECK(sm_px_decode_version(version, who, file, bytes + 1, n, &r));
     equal(&r, &want);
+    if (version == PX_V2 && !strcmp(row, "setup")) {
+        struct sm_px_producer producer = {0};
+        CHECK(!prepared);
+        CHECK(!sm_px_accept_stall_and_session_loss_v2(&producer, bytes + 1, n, greeting));
+        prepared = 1;
+    }
     for (i = 0; i < n; ++i) {
         r = initial;
-        CHECK(!sm_px_decode(who, file, bytes + 1, i, &r));
+        CHECK(!sm_px_decode_version(version, who, file, bytes + 1, i, &r));
         equal(&r, &initial);
     }
     memset(untouched, 0xa5, sizeof(untouched));
     memcpy(output, untouched, sizeof(output));
-    CHECK(!sm_px_encode(who, file, &want, output + 1, n - 1));
+    CHECK(!sm_px_encode_version(version, who, file, &want, output + 1, n - 1));
     CHECK(!memcmp(output, untouched, sizeof(output)));
-    CHECK(sm_px_encode(who, file, &want, output + 1, n) == n);
+    CHECK(sm_px_encode_version(version, who, file, &want, output + 1, n) == n);
     CHECK(!memcmp(output + 1, bytes + 1, n));
     CHECK(output[0] == 0xa5 && output[n+1] == 0xa5);
 
@@ -240,9 +265,9 @@ static void record(char **col, size_t count)
         else
             change.value[i] = UINT64_MAX;
         memcpy(output, untouched, sizeof(output));
-        written = sm_px_encode(who, file, &change, output, sizeof(output));
+        written = sm_px_encode_version(version, who, file, &change, output, sizeof(output));
         if (written) {
-            CHECK(written == n && sm_px_decode(who, file, output, written, &r));
+            CHECK(written == n && sm_px_decode_version(version, who, file, output, written, &r));
             equal(&r, &change);
         } else {
             CHECK(!memcmp(output, untouched, sizeof(output)));
@@ -254,7 +279,7 @@ static void record(char **col, size_t count)
         struct sm_px_record change = want;
         change.endpoint[i] = '/';
         memcpy(output, untouched, sizeof(output));
-        CHECK(!sm_px_encode(who, file, &change, output, sizeof(output)));
+        CHECK(!sm_px_encode_version(version, who, file, &change, output, sizeof(output)));
         CHECK(!memcmp(output, untouched, sizeof(output)));
     }
     ++positives;
@@ -387,6 +412,15 @@ static void channel_controls(void)
 int main(int argc, char **argv)
 {
     size_t records, layouts, admissions;
+    if (argc == 3 && !strcmp(argv[2], "v2")) {
+        version = PX_V2;
+        records = run(argv[1], record);
+        row = "application pixels v2 corpus counts";
+        CHECK(records == 245 && positives == 50 && packets == 16);
+        printf("application pixels v2: %zu accepted, %zu refused, including %zu Hello checks\n",
+               positives, records - positives, packets);
+        return 0;
+    }
     row = "usage: pixel_codec_test records.tsv layout.tsv admission.tsv [external|shared]";
     shared = argc == 5 && !strcmp(argv[4], "shared");
     CHECK(argc == 4 || (argc == 5 && (shared || !strcmp(argv[4], "external"))));

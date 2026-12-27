@@ -25,7 +25,7 @@ pub use records::{
     RingMapped, RingReady, RingRef, RingRefused, RingRefusedReason, RingRequest, RingReturn,
     RingSource, ShellOffer, SlotReleased, SlotUse, window_target,
 };
-pub use wire::{Checked, Record};
+pub use wire::{Checked, Record, v2};
 
 use crate::byte_cursor::CursorError;
 

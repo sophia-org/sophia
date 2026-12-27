@@ -22,7 +22,7 @@ pub struct ApplicationWindows {
     pub links: std::sync::mpsc::Sender<ApplicationLink>,
     /// The seat's, as XKB text.
     pub keymap: Arc<[u8]>,
-    /// Gives images, whatever `images` says. No recipe sets it.
+    /// Gives images, whatever `images` says, to a reviewed program only.
     #[cfg(target_os = "linux")]
     pub host: Option<super::image_service::ImageHost>,
 }

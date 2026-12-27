@@ -67,13 +67,13 @@ static void discovery(int dir, const char *endpoint, unsigned service) {
     fd = openat(dir, "discovery", O_CREAT | O_WRONLY | O_EXCL, 0400);
     assert(fd >= 0 && write(fd, bytes, (size_t)n) == n); close(fd);
 }
-static int listener(int dir, const char *target) {
+static int listener(int dir, const char *target, int kind) {
     int fd, n;
     struct sockaddr_un a;
     memset(&a, 0, sizeof a); a.sun_family = AF_UNIX;
     n = snprintf(a.sun_path, sizeof a.sun_path, "/proc/self/fd/%d/temporary", dir);
     assert(n > 0 && (size_t)n < sizeof a.sun_path);
-    fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    fd = socket(AF_UNIX, kind | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     assert(fd >= 0 && !bind(fd, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + (size_t)n + 1)));
     assert(!listen(fd, 8) && !renameat(dir, "temporary", dir, target));
     return fd;
@@ -89,13 +89,13 @@ static void directories(void) {
     old = openat(parent, "view", O_RDONLY | O_DIRECTORY | O_CLOEXEC); assert(old >= 0);
     memset(first, 'x', 200); first[200] = 0; memset(second, 'y', 200); second[200] = 0;
     assert(snprintf(name, sizeof name, "%s/%s", first, second) == 401);
-    assert(!mkdirat(old, first, 0700)); a = listener(old, name); discovery(old, name, 31);
+    assert(!mkdirat(old, first, 0700)); a = listener(old, name, SOCK_STREAM); discovery(old, name, 31);
     assert(snprintf(path, sizeof path, "%s/view", root) > 0);
     pinned = sophia_ns_open(path, v); assert(pinned >= 0 && v->endpoints[0].service == 31);
     assert(getcwd(cwd, sizeof cwd));
     assert(!renameat(parent, "view", parent, "retained") && !mkdirat(parent, "view", 0700));
     fresh = openat(parent, "view", O_RDONLY | O_DIRECTORY | O_CLOEXEC); assert(fresh >= 0);
-    assert(!mkdirat(fresh, first, 0700)); b = listener(fresh, name); discovery(fresh, name, 32);
+    assert(!mkdirat(fresh, first, 0700)); b = listener(fresh, name, SOCK_STREAM); discovery(fresh, name, 32);
     stream = sophia_ns_connect(pinned, v, name); assert(stream >= 0);
     assert(sophia_ns_inspection_channel(pinned, stream) < 0 && errno == ENOENT);
     assert(!symlinkat(name, old, "transport"));
@@ -106,6 +106,20 @@ static void directories(void) {
     assert(accept(b, NULL, NULL) < 0 && errno == EAGAIN);
     assert(getcwd(after, sizeof after) && !strcmp(cwd, after));
     assert(sophia_ns_connect(pinned, v, "undeclared") < 0); close(stream);
+    char image[256], alias[256];
+    assert(snprintf(image, sizeof image, "%s/other.sock", first) > 0);
+    assert(snprintf(alias, sizeof alias, "%s/alias", first) > 0);
+    int side = listener(old, image, SOCK_SEQPACKET);
+    assert(!symlinkat("other.sock", old, alias));
+    const char *bad[] = {"", ".", "..", "../other.sock", "other/sock", "alias"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i)
+        assert(sophia_ns_image_channel(pinned, v, name, bad[i]) < 0);
+    assert(sophia_ns_image_channel(pinned, v, "undeclared", "other.sock") < 0);
+    stream = sophia_ns_image_channel(pinned, v, name, "other.sock");
+    assert(stream >= 0 && (fcntl(stream, F_GETFD) & FD_CLOEXEC) && (fcntl(stream, F_GETFL) & O_NONBLOCK));
+    peer = accept(side, NULL, NULL); assert(peer >= 0);
+    close(peer); close(stream); close(side);
+    assert(!unlinkat(old, alias, 0) && !unlinkat(old, image, 0));
     assert(!unlinkat(old, name, 0) && !symlinkat("/tmp", old, name));
     assert(sophia_ns_connect(pinned, v, name) < 0);
     assert(!unlinkat(old, name, 0) && !unlinkat(old, first, AT_REMOVEDIR));

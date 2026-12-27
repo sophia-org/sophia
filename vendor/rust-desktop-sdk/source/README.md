@@ -22,8 +22,10 @@ connection.
 | --- | --- |
 | `sophia-9p-records` | 9P2000.L value records: tags, fids, qids, wire error numbers, requests and replies. Sophia's server shares them. |
 | `sophia-9p-client` | Bounded 9P2000.L clients: a blocking read-only client and the nonblocking pipeline that the role clients drive. |
+| `sophia-application-protocol` | Draft native window, input and keymap records. |
+| `sophia-application-client` | Native application login, window files and [opt-in application pixels](spec/sophia-application-pixels-v2.md). |
 | `sophia-ring-transport` | Experimental shared-memory ring transport for Linux. |
-| `sophia-shared-memory` | Experimental frozen regions, reusable slots and private snapshots for supervised processes on Linux and macOS. No role client uses it. |
+| `sophia-shared-memory` | Experimental frozen regions, reusable slots and private snapshots for supervised processes on Linux and macOS. The application client can write a Session source on Linux. |
 | `sophia-desktop-ids` | Identifiers shared by every role contract. |
 | `sophia-launch-client` | Launch-channel authentication, which ends with an admitted role root. |
 | `sophia-namespace-client` | Discovery of the endpoints in a namespace directory. Seeing an endpoint grants nothing. |
@@ -36,7 +38,7 @@ connection.
 | `sophia-text-protocol`, `sophia-text-client` | Native text and input-method trial. |
 | `sophia-lock-protocol`, `sophia-lock-client` | Lock provider codec and session. Experimental, against a draft contract. |
 | `sophia-image-producer` | Image upload for the shell and lock roles: sealed buffers, owned rings and optional DMA-BUF capture. |
-| `sophia-isb` | Builder for a mapped Immutable Shared Buffer. It permits `unsafe` in one private module; the only other crate that does is `sophia-shared-memory`. |
+| `sophia-isb` | Builder for a mapped Immutable Shared Buffer. It permits `unsafe` in one private module; the other library that does is `sophia-shared-memory`. |
 
 A session owns its connection. The caller supplies the clock, drives
 `dispatch` from its own event loop and reads the socket interests and the
@@ -59,6 +61,10 @@ cargo test --workspace
 
 The tests use scripted peers over Unix sockets. They never look for a running
 desktop or connect to one.
+
+The [native colour example](docs/release-qualification.md#native-colour-window)
+builds as `sophia-colour-rs`. It uses a Session launch and explicitly accepts
+the risks of application pixels v2. It cannot grant itself a window.
 
 ## Contracts
 

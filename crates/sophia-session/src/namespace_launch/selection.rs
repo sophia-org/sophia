@@ -332,7 +332,15 @@ impl RecipeLaunchTarget {
                 }
                 launch = launch.protection_domain(self.contained()?);
                 approved.insert("application".into(), endpoint.clone());
-                services.application = Some((endpoint.service.clone(), windows.clone()));
+                let windows = ApplicationWindows {
+                    #[cfg(target_os = "linux")]
+                    host: windows
+                        .host
+                        .as_ref()
+                        .and_then(|host| host.for_launch(&command.executable)),
+                    ..windows.clone()
+                };
+                services.application = Some((endpoint.service.clone(), windows));
             }
         }
         launch = launch

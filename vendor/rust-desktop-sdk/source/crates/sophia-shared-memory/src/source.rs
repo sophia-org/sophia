@@ -60,6 +60,13 @@ impl SourceLayout {
         Ok(Self { role, layout })
     }
 
+    pub(crate) fn role(self) -> SourceRole {
+        self.role
+    }
+    #[cfg(all(target_os = "linux", target_has_atomic = "64"))]
+    pub(crate) fn capacity(self) -> usize {
+        self.layout.capacity()
+    }
     pub fn source_bytes(self) -> usize {
         self.layout.source_bytes()
     }
@@ -90,7 +97,7 @@ impl SourceReader {
     /// Never import a client descriptor for a version 1 ring.
     #[cfg(unix)]
     pub fn import_r10(fd: std::os::fd::OwnedFd, layout: SourceLayout) -> Result<Self, SourceError> {
-        if layout.role != SourceRole::ShellR10 {
+        if layout.role() != SourceRole::ShellR10 {
             return Err(SourceError::Invalid);
         }
         #[cfg(target_os = "linux")]

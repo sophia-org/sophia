@@ -1,8 +1,9 @@
 //! The image socket beside one application's 9P socket, joined to its login,
 //! and the two queues between the serving thread and Session's owner.
 use super::NamespaceViewLease;
-use super::image_budget::ImageBudget;
+use super::image_budget::{ALL_APPLICATIONS_BYTES, ImageBudget, LAUNCH_ACCOUNT_BYTES};
 use super::images::{ApplicationImages, ImageEvent};
+use super::reviewed_programs::ReviewedPrograms;
 use rustix::event::{PollFd, PollFlags};
 use sophia_9p::ConnectionId;
 use sophia_9p_authority::windows::{PixelGrant, WindowConnection, WindowExport};
@@ -11,7 +12,8 @@ use sophia_protocol::pixel_ring::{Channel, ChannelClosedReason, Epochs, Presente
 use sophia_protocol::{ClientAdmissionContext, SurfaceId};
 use sophia_runtime::authenticated_files::AuthenticatedFiles;
 use sophia_runtime::image_channel::{
-    ImageChannelListener, ImageChannelPeer, ImageChannelRole, ImageHelloPending,
+    IMAGE_ENDPOINT_BASENAME, ImageChannelListener, ImageChannelPeer, ImageChannelRole,
+    ImageHelloPending,
 };
 use sophia_runtime::{EngineInstance, PolicyPeerIdentity};
 use std::fs::File;
@@ -19,7 +21,7 @@ use std::io::{self, ErrorKind};
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -33,10 +35,67 @@ const ACCEPT_PAUSE: Duration = Duration::from_millis(10);
 pub struct ImageHost {
     /// Its limits. Each connection gets epochs of its own.
     pub grant: PixelGrant,
+    /// Only these programs get images.
+    pub programs: ReviewedPrograms,
     pub account: ImageBudget,
     pub engine: EngineInstance,
     /// A name for each new window that no other surface has.
     pub surface: Arc<dyn Fn() -> SurfaceId + Send + Sync>,
+}
+
+/// The largest image of a window.
+const LARGEST: (u32, u32) = (3840, 2160);
+/// Window names begin here. Those of X are its window numbers, below 1 << 29.
+const FIRST_SURFACE: u32 = 1 << 31;
+
+impl ImageHost {
+    /// None while no build is reviewed.
+    pub fn for_session(engine: EngineInstance, programs: ReviewedPrograms) -> Option<Self> {
+        if programs.is_empty() {
+            return None;
+        }
+        let name = IMAGE_ENDPOINT_BASENAME.as_bytes();
+        let mut endpoint = [0; 64];
+        endpoint[..name.len()].copy_from_slice(name);
+        let (max_width, max_height) = LARGEST;
+        let limits = Channel {
+            serial: 0,
+            // Each connection gets its own.
+            epochs: Epochs {
+                connection_epoch: 1,
+                content_grant_epoch: 1,
+                channel_generation: 1,
+            },
+            max_slot_bytes: u64::from(max_width) * u64::from(max_height) * 4,
+            max_grant_bytes: 256 * 1024 * 1024,
+            max_width,
+            max_height,
+            // One for each private image, and one to draw in.
+            max_slots: 3,
+            hello_timeout_ms: 500,
+            validation_timeout_ms: 2000,
+            endpoint_length: name.len() as u32,
+            endpoint,
+        };
+        // No guarantee of the contract is proved on this host.
+        let grant = PixelGrant::v2(limits, 0).expect("fixed limits");
+        let next = AtomicU32::new(FIRST_SURFACE);
+        Some(Self {
+            grant,
+            programs,
+            account: ImageBudget::new(ALL_APPLICATIONS_BYTES),
+            engine,
+            surface: Arc::new(move || SurfaceId::new(next.fetch_add(1, Ordering::Relaxed), 1)),
+        })
+    }
+
+    /// For one launch of this program, which pays from an account of its own.
+    pub(super) fn for_launch(&self, program: &Path) -> Option<Self> {
+        self.programs.allows(program).then(|| Self {
+            account: self.account.within(LAUNCH_ACCOUNT_BYTES),
+            ..self.clone()
+        })
+    }
 }
 
 /// What Session's owner tells a window with images.
@@ -119,15 +178,17 @@ impl ImageSocket {
         };
         let number = CONNECTIONS.fetch_add(1, Ordering::Relaxed);
         let limits = *host.grant.channel();
-        let grant = PixelGrant::new(Channel {
-            epochs: Epochs {
-                connection_epoch: number,
-                channel_generation: number,
-                ..limits.epochs
-            },
-            ..limits
-        })
-        .map_err(|_| ErrorKind::InvalidInput)?;
+        let grant = host
+            .grant
+            .for_channel(Channel {
+                epochs: Epochs {
+                    connection_epoch: number,
+                    channel_generation: number,
+                    ..limits.epochs
+                },
+                ..limits
+            })
+            .map_err(|_| ErrorKind::InvalidInput)?;
         Ok(Some(Self {
             listener,
             directory,
@@ -260,7 +321,7 @@ impl ImageService {
                     let time = self.grant.channel().hello_timeout_ms;
                     self.state = ImageHelloPending::new(
                         peer,
-                        ImageChannelRole::Application,
+                        ImageChannelRole::Application(self.grant.version()),
                         epochs.connection_epoch,
                         epochs.channel_generation,
                         now + Duration::from_millis(time.into()),

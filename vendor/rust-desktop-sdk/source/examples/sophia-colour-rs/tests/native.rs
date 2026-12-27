@@ -1,0 +1,784 @@
+//! A synthetic launch with a real executable and a private namespace.
+//! Supply both 9P conversations. No credentials, display or Session.
+#![cfg(all(target_os = "linux", target_has_atomic = "64"))]
+use sophia_application_client::protocol::{Body, Event, Record};
+use std::{
+    io::{Read, Write},
+    os::unix::net::UnixStream,
+    thread,
+    time::Duration,
+};
+const WAIT: Duration = Duration::from_secs(6);
+const WINDOW: u64 = 0xa1;
+
+use rustix::{
+    fs::{self, FallocateFlags, MemfdFlags, SealFlags},
+    net::{
+        self, AddressFamily, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketAddrUnix,
+        SocketFlags, SocketType,
+        sockopt::{Timeout, set_socket_timeout},
+    },
+};
+use sophia_application_client::protocol::Input;
+
+use std::{
+    collections::HashMap,
+    fs::{DirBuilder, File as Handle},
+    io::IoSlice,
+    mem::MaybeUninit,
+    os::{
+        fd::{AsFd, AsRawFd},
+        unix::{
+            fs::{DirBuilderExt, FileExt},
+            net::UnixListener,
+            process::CommandExt,
+        },
+    },
+    process::{Command, Stdio},
+};
+
+fn bytes(name: &str) -> Vec<u8> {
+    let (_, s) = include_str!("../../../crates/sophia-application-client/tests/first-frame.tsv")
+        .lines()
+        .filter_map(|s| s.split_once('\t'))
+        .find(|(label, _)| *label == name)
+        .unwrap();
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn event(serial: u64, lease: u64, event: Event) -> Record {
+    Record {
+        serial,
+        body: Body::Event {
+            lease,
+            time_us: serial * 10,
+            event,
+        },
+    }
+}
+
+fn exchange(s: &mut UnixStream, ty: u8, reply: impl FnOnce(&[u8]) -> Vec<u8>) {
+    let mut h = [0; 7];
+    s.read_exact(&mut h).unwrap();
+    assert_eq!(h[4], ty);
+    let n = u32::from_le_bytes(h[..4].try_into().unwrap()) as usize;
+    assert!((7..=65536).contains(&n));
+    let mut b = vec![0; n - 7];
+    s.read_exact(&mut b).unwrap();
+    let out = reply(&b);
+    h[..4].copy_from_slice(&((out.len() + 7) as u32).to_le_bytes());
+    h[4] += 1;
+    s.write_all(&[&h[..], &out].concat()).unwrap();
+}
+// Check path, fid, mode, offset, size and bytes of each operation.
+struct Script(UnixStream);
+type Fid = [u8; 4];
+
+impl Script {
+    fn open(&mut self, path: &str, mode: u32) -> Fid {
+        let mut fid = [0; 4];
+        exchange(&mut self.0, 110, |b| {
+            fid.copy_from_slice(&b[4..8]);
+            let count = path.split('/').count();
+            let mut names = (count as u16).to_le_bytes().to_vec();
+            let mut qids = names.clone();
+            for (i, name) in path.split('/').enumerate() {
+                names.extend((name.len() as u16).to_le_bytes());
+                names.extend(name.as_bytes());
+                qids.push(if i + 1 < count { 128 } else { 0 });
+                qids.extend([0; 12]);
+            }
+            assert_eq!(b[8..], names);
+            qids
+        });
+        exchange(&mut self.0, 12, |b| {
+            assert_eq!(b[..4], fid);
+            assert_eq!(b[4..], mode.to_le_bytes());
+            vec![0; 17]
+        });
+        fid
+    }
+
+    fn read(&mut self, fid: Fid, record: &[u8]) {
+        exchange(&mut self.0, 116, |b| {
+            let count = (record.len() as u32).to_le_bytes();
+            assert_eq!(b, [&fid[..], &[0; 8], &count].concat());
+            [&count[..], record].concat()
+        });
+    }
+
+    fn write(&mut self, fid: Fid, record: &[u8]) {
+        exchange(&mut self.0, 118, |b| {
+            let count = (record.len() as u32).to_le_bytes();
+            assert_eq!(b, [&fid[..], &[0; 8], &count, record].concat());
+            count.to_vec()
+        });
+    }
+
+    fn attach(&mut self) {
+        exchange(&mut self.0, 100, |b| b.to_vec());
+        exchange(&mut self.0, 104, |_| {
+            let mut qid = vec![0; 13];
+            qid[0] = 128;
+            qid
+        });
+    }
+
+    fn create(&mut self) -> Fid {
+        let app = self.open("app-v1", 2);
+        let record = |serial, body| Record { serial, body }.encode().unwrap();
+        self.write(
+            app,
+            &record(
+                1,
+                Body::Create {
+                    width: 540,
+                    height: 352,
+                },
+            ),
+        );
+        app
+    }
+}
+
+fn qid(kind: u8) -> Vec<u8> {
+    let mut qid = vec![0; 13];
+    qid[0] = kind;
+    qid[5] = 1;
+    qid
+}
+
+fn challenge() -> Vec<u8> {
+    let mut b = vec![1, 0, 0, 0, 1, 0, 0, 0];
+    b.extend(0..32);
+    b
+}
+
+fn stream(s: UnixStream) -> Script {
+    s.set_read_timeout(Some(WAIT)).unwrap();
+    s.set_write_timeout(Some(WAIT)).unwrap();
+    Script(s)
+}
+
+fn relay(mut s: Script) -> Script {
+    s.attach();
+    let rpc = s.open("rpc", 2);
+    s.write(rpc, &challenge());
+    s.read(rpc, &[1, 0, 0, 0, 0, 0, 0, 0]);
+    for _ in 0..2 {
+        exchange(&mut s.0, 120, |_| vec![]);
+    }
+    s
+}
+
+fn admit(s: &mut Script) {
+    exchange(&mut s.0, 100, |b| b.to_vec());
+    let mut auth = [0; 4];
+    exchange(&mut s.0, 102, |b| {
+        auth.copy_from_slice(&b[..4]);
+        assert!(b.windows(11).any(|w| w == b"application"));
+        qid(8)
+    });
+    s.read(auth, &challenge());
+    exchange(&mut s.0, 116, |b| {
+        assert_eq!(b[..4], auth);
+        assert_eq!(b[4], 40);
+        vec![8, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+    });
+    exchange(&mut s.0, 104, |b| {
+        assert_eq!(b[4..8], auth);
+        qid(128)
+    });
+    exchange(&mut s.0, 120, |b| {
+        assert_eq!(b, auth);
+        vec![]
+    });
+}
+
+const CAP: usize = 33_177_600;
+const EXTENT: usize = CAP + 4096;
+const LENGTH: usize = EXTENT * 3;
+
+fn le(record: &mut [u8], at: usize, n: u64) {
+    record[at..at + 8].copy_from_slice(&n.to_le_bytes());
+}
+
+fn source(channel: &Handle) -> Handle {
+    let file = Handle::from(
+        fs::memfd_create(
+            "native-fixture",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )
+        .unwrap(),
+    );
+    fs::fallocate(&file, FallocateFlags::empty(), 0, LENGTH as u64).unwrap();
+    fs::fcntl_add_seals(&file, SealFlags::GROW | SealFlags::SHRINK).unwrap();
+    let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut storage);
+    let fds = [file.as_fd()];
+    assert!(control.push(SendAncillaryMessage::ScmRights(&fds)));
+    let mut src = bytes("source");
+    src[7] = b'2';
+    src[56] = 3;
+    le(&mut src, 64, CAP as u64);
+    assert_eq!(
+        net::sendmsg(
+            channel,
+            &[IoSlice::new(&src)],
+            &mut control,
+            SendFlags::NOSIGNAL
+        )
+        .unwrap(),
+        72
+    );
+    file
+}
+
+// File reads may wait concurrently. Delay the selected reply until the test
+// requests it, without forcing any order between these journals.
+struct Owner {
+    role: Script,
+    app: Fid,
+    events: Fid,
+    frames: Fid,
+    pending: HashMap<Fid, [u8; 2]>,
+    file: Handle,
+    serial: u64,
+    colour: [u8; 4],
+    size: (usize, usize),
+}
+
+impl Owner {
+    fn respond(&mut self, tag: [u8; 2], kind: u8, body: &[u8]) {
+        let size = ((body.len() + 7) as u32).to_le_bytes();
+        self.role
+            .0
+            .write_all(&[&size[..], &[kind], &tag, body].concat())
+            .unwrap();
+    }
+    fn receive(&mut self, read: bool) -> Option<(Fid, [u8; 2], Vec<u8>)> {
+        let mut h = [0; 7];
+        self.role.0.read_exact(&mut h).unwrap();
+        let n = u32::from_le_bytes(h[..4].try_into().unwrap()) as usize;
+        assert!((23..=128).contains(&n));
+        let mut b = vec![0; n - 7];
+        self.role.0.read_exact(&mut b).unwrap();
+        let fid = b[..4].try_into().unwrap();
+        let tag = h[5..].try_into().unwrap();
+        assert_eq!(b[4..12], [0; 8]);
+        if h[4] == 116 {
+            assert!(self.pending.insert(fid, tag).is_none());
+            return None;
+        }
+        assert_eq!(h[4], 118);
+        assert!(!read, "unexpected write before read {fid:?}");
+        Some((fid, tag, b.split_off(16)))
+    }
+    fn reply(&mut self, fid: Fid, data: &[u8]) {
+        while !self.pending.contains_key(&fid) {
+            self.receive(true);
+        }
+        let tag = self.pending.remove(&fid).unwrap();
+        self.respond(
+            tag,
+            117,
+            &[&(data.len() as u32).to_le_bytes()[..], data].concat(),
+        );
+    }
+    fn request(&mut self, fid: Fid, data: &[u8]) -> [u8; 2] {
+        loop {
+            if let Some((f, tag, b)) = self.receive(false) {
+                assert_eq!(f, fid);
+                assert_eq!(b, data);
+                return tag;
+            }
+        }
+    }
+    fn write(&mut self, fid: Fid, data: &[u8], errno: Option<u32>) {
+        let tag = self.request(fid, data);
+        self.complete(tag, data, errno)
+    }
+    fn complete(&mut self, tag: [u8; 2], data: &[u8], errno: Option<u32>) {
+        if let Some(e) = errno {
+            self.respond(tag, 7, &e.to_le_bytes());
+        } else {
+            self.respond(tag, 119, &(data.len() as u32).to_le_bytes());
+        }
+    }
+    fn event(&mut self, serial: u64, lease: u64, e: Event) {
+        let r = event(serial, lease, e);
+
+        self.reply(self.events, &r.encode().unwrap());
+        if e.needs_ack() {
+            self.write(
+                self.events,
+                &Record {
+                    serial,
+                    body: Body::Ack,
+                }
+                .encode()
+                .unwrap(),
+                None,
+            );
+        }
+    }
+    fn offer_bytes(&self, frame: u64, configure: u64, size: (usize, usize)) -> Vec<u8> {
+        let (width, height) = size;
+        let generation = 2 * (frame - 12);
+        let mut offer = bytes("offer");
+        le(&mut offer, 8, frame);
+        le(&mut offer, 16, configure);
+        for i in [24, 40] {
+            le(&mut offer, i, width as u64 | (height as u64) << 32);
+        }
+        le(&mut offer, 56, generation);
+        offer
+    }
+    fn offer(&mut self, frame: u64, configure: u64) {
+        self.check_offer(frame, configure, self.size, None);
+    }
+
+    fn check_offer(
+        &mut self,
+        frame: u64,
+        configure: u64,
+        size: (usize, usize),
+        errno: Option<u32>,
+    ) {
+        let (width, height) = size;
+        let generation = 2 * (frame - 12);
+        let offer = self.offer_bytes(frame, configure, size);
+        if frame == 13 {
+            self.write(self.frames, &offer, Some(11));
+        }
+        let tag = self.request(self.frames, &offer);
+        let mut word = [0; 8];
+        self.file.read_exact_at(&mut word, EXTENT as u64).unwrap();
+        assert_eq!(u64::from_le_bytes(word), generation);
+        let mut actual = vec![0; width * height * 4];
+        self.file
+            .read_exact_at(&mut actual, (EXTENT + 4096) as u64)
+            .unwrap();
+        for (at, pixel) in actual.chunks_exact(4).enumerate() {
+            assert_eq!(pixel, self.colour, "frame {frame}, pixel {at}");
+        }
+        eprintln!(
+            "checked frame {frame} {width}x{height} BGRA={:02x?}",
+            self.colour
+        );
+        self.complete(tag, &offer, errno);
+    }
+    fn settle(&mut self, frame: u64) {
+        for key in ["accepted", "released"] {
+            let mut r = bytes(key);
+            le(&mut r, 8, self.serial);
+            self.serial += 1;
+            if key == "accepted" {
+                le(&mut r, 16, frame);
+            } else {
+                le(&mut r, 24, 2 * (frame - 12));
+            }
+            self.reply(self.frames, &r);
+        }
+    }
+    fn show(&mut self, frame: u64) {
+        let mut r = bytes("presented");
+        le(&mut r, 8, self.serial);
+        self.serial += 1;
+        le(&mut r, 16, frame);
+        self.reply(self.frames, &r);
+    }
+    fn frame(&mut self, frame: u64, configure: u64) {
+        self.offer(frame, configure);
+        self.settle(frame);
+        self.show(frame);
+    }
+    fn close(&mut self) {
+        self.write(
+            self.app,
+            &Record {
+                serial: 0,
+                body: Body::Retire { window: WINDOW },
+            }
+            .encode()
+            .unwrap(),
+            None,
+        );
+        self.reply(
+            self.app,
+            &Record {
+                serial: 2,
+                body: Body::Retired {
+                    window: WINDOW,
+                    cause: 1,
+                },
+            }
+            .encode()
+            .unwrap(),
+        );
+    }
+}
+
+const RED: [u8; 4] = [0x21, 0x48, 0xa5, 255];
+const BLUE: [u8; 4] = [0xce, 0x85, 0x17, 255];
+const GREEN: [u8; 4] = [0x91, 0xbf, 0x38, 255];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Case {
+    Draw,
+    Escape,
+    TooLarge,
+    Logout,
+}
+
+fn launched(case: Case) {
+    let other = std::env::var_os("SOPHIA_COLOUR_PEER");
+    let label = if other.is_some() {
+        b"colour\nColour C".as_slice()
+    } else {
+        b"colour\nColour Rust".as_slice()
+    };
+    let exe = other.unwrap_or_else(|| env!("CARGO_BIN_EXE_sophia-colour-rs").into());
+    let root = std::env::temp_dir().join(format!("colour-live-{}-{case:?}", std::process::id()));
+    DirBuilder::new().mode(0o700).create(&root).unwrap();
+    let roles = root.join("roles");
+    std::fs::create_dir(&roles).unwrap();
+    std::fs::write(root.join("discovery"),"sophia-namespace\t1\t1\t1\nendpoint\troles/application\t9p2000.L\tapplication\t1\t2\t3\tavailable\n").unwrap();
+    let listener = UnixListener::bind(roles.join("application")).unwrap();
+    set_socket_timeout(&listener, Timeout::Recv, Some(WAIT)).unwrap();
+    let side = net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    net::bind(&side, &SocketAddrUnix::new(roles.join("alt.sock")).unwrap()).unwrap();
+    net::listen(&side, 1).unwrap();
+    set_socket_timeout(&side, Timeout::Recv, Some(WAIT)).unwrap();
+    let (a, b) = UnixStream::pair().unwrap();
+    let fd = a.as_raw_fd();
+    assert!(fd > 2);
+    let mut cmd = Command::new(exe);
+    cmd.env_clear()
+        .arg("--native")
+        .env("SOPHIA_LAUNCH_AUTH_FD", fd.to_string())
+        .env("SOPHIA_NAMESPACE_DIR", &root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // SAFETY: only fcntl on the child's own copy of this test socket.
+    #[allow(unsafe_code)]
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let messages = thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        let mut log = String::new();
+        for line in BufReader::new(stderr).lines() {
+            let line = line.unwrap();
+            eprintln!("{line}");
+            log.push_str(&line);
+            log.push('\n');
+        }
+        log
+    });
+    drop(a);
+    let relay = thread::spawn(move || relay(stream(b)));
+    let mut s = stream(listener.accept().unwrap().0);
+    admit(&mut s);
+    let _relay = relay.join().unwrap();
+    let file = s.open("pixel-channel-v2", 0);
+    let mut settings = bytes("settings");
+    settings[64] = 3;
+    settings[72..76].copy_from_slice(&2000u32.to_le_bytes());
+    settings[76] = 8;
+    settings[80..88].copy_from_slice(b"alt.sock");
+    s.read(file, &settings);
+    let mut channel = Handle::from(net::accept_with(&side, SocketFlags::CLOEXEC).unwrap());
+    set_socket_timeout(&channel, Timeout::Recv, Some(WAIT)).unwrap();
+    let mut hello = [0; 40];
+    channel.read_exact(&mut hello).unwrap();
+    let mut expected = bytes("hello");
+    expected[4] = 2;
+    assert_eq!(hello[..], expected);
+    s.read(file, &bytes("ready"));
+    let app = s.create();
+    s.read(
+        app,
+        &Record {
+            serial: 1,
+            body: Body::Created {
+                request: 1,
+                window: WINDOW,
+            },
+        }
+        .encode()
+        .unwrap(),
+    );
+    let label_fid = s.open("windows/00000000000000a1/label", 1);
+    s.write(label_fid, label);
+    let events = s.open("windows/00000000000000a1/events", 2);
+    let first = event(
+        11,
+        0,
+        Event::Configure {
+            width: 540,
+            height: 352,
+            scale: 120,
+        },
+    );
+    s.read(events, &first.encode().unwrap());
+    s.write(
+        events,
+        &Record {
+            serial: 11,
+            body: Body::Ack,
+        }
+        .encode()
+        .unwrap(),
+    );
+    let ring = s.open("windows/00000000000000a1/pixel-ring-v2", 2);
+    let frames = s.open("windows/00000000000000a1/frames", 2);
+    let mut req = bytes("request");
+    req[7] = b'2';
+    le(&mut req, 64, CAP as u64);
+    s.write(ring, &req);
+    let file = source(&channel);
+    let mut g = bytes("granted");
+    g[7] = b'2';
+    g[72] = 3;
+    le(&mut g, 80, CAP as u64);
+    le(&mut g, 96, 0);
+    s.read(ring, &g);
+    let mut m = bytes("mapped");
+    m[7] = b'2';
+    s.write(ring, &m);
+    fs::fcntl_add_seals(&file, SealFlags::FUTURE_WRITE | SealFlags::SEAL).unwrap();
+    let mut ready = bytes("ringready");
+    ready[7] = b'2';
+    s.read(ring, &ready);
+
+    let mut owner = Owner {
+        file,
+        colour: RED,
+        role: s,
+        app,
+        events,
+        frames,
+        pending: HashMap::new(),
+        serial: 40,
+        size: (540, 352),
+    };
+    let key = |code, down| {
+        Event::Input(Input::Key {
+            code,
+            down,
+            repeat: false,
+            modifiers: 0,
+        })
+    };
+    owner.offer(13, 11);
+    owner.settle(13);
+    owner.event(
+        12,
+        7,
+        Event::Focus {
+            keymap: 1,
+            modifiers: 0,
+            group: 0,
+        },
+    );
+    owner.event(13, 7, key(57, true));
+    owner.colour = BLUE;
+    owner.offer(14, 11);
+    owner.show(13); // Reuse after Released, with the older Shown still pending.
+    match case {
+        Case::Escape => owner.event(14, 7, key(1, true)), // frame 14 is still outstanding
+        Case::TooLarge => owner.event(
+            14,
+            0,
+            Event::Configure {
+                width: 3841,
+                height: 2160,
+                scale: 120,
+            },
+        ),
+        Case::Logout => {}
+        Case::Draw => {
+            owner.settle(14);
+            owner.show(14);
+            owner.event(14, 7, key(57, false));
+            owner.event(15, 7, key(14, true));
+            owner.colour = RED;
+            owner.frame(15, 11);
+            owner.event(16, 7, key(14, false));
+            owner.event(17, 9, Event::Input(Input::Enter { x: 410, y: 260 }));
+            let button = |down| {
+                Event::Input(Input::Button {
+                    code: 272,
+                    down,
+                    modifiers: 0,
+                    x: 410,
+                    y: 260,
+                })
+            };
+            owner.event(18, 9, button(true));
+            owner.colour = BLUE;
+            owner.frame(16, 11);
+            owner.event(19, 9, button(false));
+            owner.event(20, 9, Event::Input(Input::Leave));
+            owner.event(21, 7, key(57, true));
+            owner.colour = GREEN;
+            owner.frame(17, 11);
+            for (serial, width, height, scale, expected) in [
+                (22, 1, 1, 120, (1, 1)),
+                (23, 541, 351, 180, (812, 527)),
+                (24, 1920, 1080, 120, (1920, 1080)),
+            ] {
+                owner.event(
+                    serial,
+                    0,
+                    Event::Configure {
+                        width,
+                        height,
+                        scale,
+                    },
+                );
+                owner.size = expected;
+                owner.frame(serial - 4, serial);
+            }
+            owner.event(
+                25,
+                0,
+                Event::Configure {
+                    width: 540,
+                    height: 352,
+                    scale: 120,
+                },
+            );
+            owner.size = (540, 352);
+            owner.offer(21, 25);
+            // Three sizes are acknowledged while one generation stays busy.
+            for (serial, width) in [(26, 650), (27, 780), (28, 860)] {
+                owner.event(
+                    serial,
+                    0,
+                    Event::Configure {
+                        width,
+                        height: 500,
+                        scale: 120,
+                    },
+                );
+            }
+            owner.settle(21);
+            owner.show(21);
+            owner.size = (650, 500);
+            owner.frame(22, 26);
+            owner.check_offer(23, 27, (780, 500), Some(116));
+            owner.size = (860, 500);
+            owner.frame(24, 28);
+            owner.event(29, 0, Event::CloseRequested);
+        }
+    }
+    if case != Case::Logout {
+        owner.close();
+    } else {
+        // Wait for the next read. Closing immediately after sending Shown
+        // can disconnect the application before it has consumed that reply.
+        while !owner.pending.contains_key(&owner.frames) {
+            owner.receive(true);
+        }
+        drop(owner);
+        drop(channel);
+    }
+    let deadline = std::time::Instant::now() + WAIT;
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("window did not exit after {case:?}");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let out = child.wait_with_output().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let log = messages.join().unwrap();
+    assert!(out.status.success() && out.stdout.is_empty(), "{log}");
+    for needle in [
+        "risks=desktop_stall,loss_of_desktop_session",
+        "retry frame=13",
+        "Shown frame=13",
+    ] {
+        assert!(log.contains(needle), "{log}");
+    }
+    if case != Case::Logout {
+        assert!(log.contains("retired window=161 cause=1"), "{log}");
+    }
+    if case == Case::Draw {
+        assert!(
+            log.contains("stale frame=23") && log.contains("Shown frame=24"),
+            "{log}"
+        );
+    }
+    if case == Case::Logout {
+        assert!(log.contains("COLOUR disconnected"), "{log}");
+    }
+    if case == Case::TooLarge {
+        assert!(log.contains("reason=outside_grant"), "{log}");
+    }
+}
+
+#[test]
+#[ignore = "explicit launch fixture with a fully backed three-slot Linux source"]
+fn native_colour() {
+    check_launch(std::env::var_os("SOPHIA_COLOUR_PEER"));
+    for case in [Case::Draw, Case::Escape, Case::TooLarge, Case::Logout] {
+        eprintln!("case {case:?}");
+        launched(case);
+    }
+}
+
+#[test]
+fn requires_an_inherited_socket_above_stdio() {
+    check_launch(None);
+}
+
+fn check_launch(other: Option<std::ffi::OsString>) {
+    let exe = other
+        .clone()
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_sophia-colour-rs").into());
+    for value in [
+        None,
+        Some("0"),
+        Some("1"),
+        Some("2"),
+        Some("-1"),
+        Some("no-fd"),
+    ] {
+        let mut command = Command::new(&exe);
+        command.env_clear().arg("--native");
+        if let Some(s) = value {
+            command.env("SOPHIA_LAUNCH_AUTH_FD", s);
+        }
+        let out = command.output().unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(if other.is_some() {
+                "COLOUR failed launch"
+            } else {
+                "expected a Sophia native launch channel"
+            })
+        );
+    }
+}

@@ -398,6 +398,8 @@ fn native_resolution_has_its_windows_and_no_x_or_inspection() {
     assert!(resolved.services.inspection.is_none());
     assert!(resolved.request.launch.environment.is_empty());
     assert!(resolved.request.launch.protection_domain.is_some());
+    #[cfg(target_os = "linux")]
+    only_a_reviewed_program_gets_images(&mut target, &recipe);
     target.x11 = display;
     assert!(resolve(&target).is_err(), "with an X display");
     // Nor does a recipe for X take the windows of a native one.
@@ -409,4 +411,45 @@ fn native_resolution_has_its_windows_and_no_x_or_inspection() {
             .resolve(recipe.unwrap().unwrap(), &command())
             .is_err()
     );
+}
+
+#[cfg(target_os = "linux")]
+fn only_a_reviewed_program_gets_images(
+    target: &mut RecipeLaunchTarget,
+    recipe: &Arc<LoadedNamespaceRecipe>,
+) {
+    use crate::namespace_launch::{image_budget, image_service, reviewed_programs};
+    use sha2::{Digest, Sha256};
+    // A program of the host, which only root can change.
+    let reviewed = Path::new("/usr/bin/env").canonicalize().unwrap();
+    let digest = Sha256::digest(std::fs::read(&reviewed).unwrap()).into();
+    let list = [digest];
+    let engine = sophia_runtime::EngineInstance::next().unwrap();
+    let session = |list| {
+        let programs = reviewed_programs::ReviewedPrograms::new(list);
+        image_service::ImageHost::for_session(engine, programs)
+    };
+    assert!(session(reviewed_programs::REVIEWED).is_none());
+    let whole = session(&list).unwrap();
+    assert_eq!(whole.grant.guarantees(), Some(0), "nothing is proved");
+    let (name, next) = ((whole.surface)(), (whole.surface)());
+    assert!(name != next && name.is_valid());
+    target.application.as_mut().unwrap().1.host = Some(whole);
+    let host = |executable: &Path| {
+        let command = ApplicationLaunchCommand {
+            executable: executable.into(),
+            ..command()
+        };
+        let resolved = target.resolve(recipe.clone(), &command).unwrap();
+        resolved.services.application.unwrap().1.host
+    };
+    assert!(host(Path::new("/usr/bin/sleep")).is_none(), "not reviewed");
+    let (first, second) = (host(&reviewed).unwrap(), host(&reviewed).unwrap());
+    // Each launch pays for itself, and all of them share one total.
+    let bytes = image_budget::LAUNCH_ACCOUNT_BYTES;
+    let _first = first.account.reserve(bytes).unwrap();
+    assert!(first.account.reserve(1).is_err());
+    let _second = second.account.reserve(bytes).unwrap();
+    assert!(host(&reviewed).unwrap().account.reserve(1).is_err());
+    target.application.as_mut().unwrap().1.host = None;
 }

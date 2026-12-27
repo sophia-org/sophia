@@ -475,7 +475,75 @@ pub struct RingGranted {
     pub reused: bool,
 }
 
+/// The v2 application grant carries all five bits independently.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RingGrantedV2 {
+    pub epochs: Epochs,
+    pub ring: RingRef,
+    pub sequence: u64,
+    pub request: u64,
+    pub geometry: RingGeometry,
+    pub format: PixelFormat,
+    /// Assigned bits exactly as sent. Admission is a separate check.
+    pub guarantees: u64,
+    /// The ring uses the returned memory that the request named. Never set
+    /// for the shell.
+    pub reused: bool,
+}
+
+impl From<RingGranted> for RingGrantedV2 {
+    fn from(g: RingGranted) -> Self {
+        Self {
+            epochs: g.epochs,
+            ring: g.ring,
+            sequence: g.sequence,
+            request: g.request,
+            geometry: g.geometry,
+            format: g.format,
+            guarantees: REQUIRED_GUARANTEES
+                | if g.reader_cannot_write {
+                    READER_CANNOT_WRITE
+                } else {
+                    0
+                },
+            reused: g.reused,
+        }
+    }
+}
+
 impl Body for RingGranted {
+    const V2_ONLY: Option<bool> = Some(false);
+
+    fn read(cursor: &mut Cursor<'_>) -> Result<Self> {
+        let g = RingGrantedV2::read(cursor)?;
+        require(
+            g.guarantees & !READER_CANNOT_WRITE == REQUIRED_GUARANTEES,
+            "guarantees",
+        )?;
+        Ok(Self {
+            epochs: g.epochs,
+            ring: g.ring,
+            sequence: g.sequence,
+            request: g.request,
+            geometry: g.geometry,
+            format: g.format,
+            reader_cannot_write: g.guarantees & READER_CANNOT_WRITE != 0,
+            reused: g.reused,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        RingGrantedV2::from(*self).write(out);
+    }
+
+    fn check(&self, role: Role) -> Result<()> {
+        RingGrantedV2::from(*self).check(role)
+    }
+}
+
+impl Body for RingGrantedV2 {
+    const V2_ONLY: Option<bool> = Some(true);
+
     fn read(cursor: &mut Cursor<'_>) -> Result<Self> {
         let epochs = Epochs::read(cursor)?;
         let ring = RingRef::read(cursor)?;
@@ -484,10 +552,6 @@ impl Body for RingGranted {
         let geometry = RingGeometry::read(cursor)?;
         let format = PixelFormat::from_wire(cursor.u64()?)?;
         let guarantees = cursor.u64()?;
-        require(
-            guarantees & !READER_CANNOT_WRITE == REQUIRED_GUARANTEES,
-            "guarantees",
-        )?;
         zeros(cursor, 8)?;
         Ok(Self {
             epochs,
@@ -496,7 +560,7 @@ impl Body for RingGranted {
             request,
             geometry,
             format,
-            reader_cannot_write: guarantees & READER_CANNOT_WRITE != 0,
+            guarantees,
             reused: flag(cursor, "reused")?,
         })
     }
@@ -508,17 +572,16 @@ impl Body for RingGranted {
         put64(out, self.request);
         self.geometry.write(out);
         put64(out, self.format as u64);
-        let optional = if self.reader_cannot_write {
-            READER_CANNOT_WRITE
-        } else {
-            0
-        };
-        put64(out, REQUIRED_GUARANTEES | optional);
+        put64(out, self.guarantees);
         put_zeros(out, 8);
         put64(out, u64::from(self.reused));
     }
 
     fn check(&self, role: Role) -> Result<()> {
+        require(
+            self.guarantees & !(REQUIRED_GUARANTEES | READER_CANNOT_WRITE) == 0,
+            "guarantees",
+        )?;
         self.epochs.check()?;
         self.ring.check(role)?;
         nonzero(self.sequence, "sequence")?;

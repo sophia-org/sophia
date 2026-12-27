@@ -1,5 +1,6 @@
 use super::*;
 use rustix::fs::{Mode, OFlags};
+use rustix::net::SocketType;
 use sophia_9p_client::{
     pipeline::{Pipeline, PipelineError, Reply},
     records::Fid,
@@ -85,7 +86,8 @@ impl Namespace {
     }
 
     pub(super) fn connect_path(&self, path: &str) -> io::Result<UnixStream> {
-        self.connect_socket(path, None).map(UnixStream::from)
+        self.connect_socket(path, SocketType::STREAM, None)
+            .map(UnixStream::from)
     }
 
     /// Open a read-only snapshot on a freshly attached, provisioned inspection
@@ -186,14 +188,43 @@ impl Namespace {
     /// operation. After that round trip pass the channel to local discovery.
     /// A view without the listener stays on its original socket.
     pub fn inspection_channel(&self, stream: BorrowedFd<'_>) -> io::Result<Option<OwnedFd>> {
-        match self.connect_socket("transport", Some(stream)) {
+        match self.connect_socket("transport", SocketType::SEQPACKET, Some(stream)) {
             Ok(side) => Ok(Some(side)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
     }
 
-    fn connect_socket(&self, path: &str, role: Option<BorrowedFd<'_>>) -> io::Result<OwnedFd> {
+    /// Connect a Channel endpoint beside its advertised role in this
+    /// pinned view. The caller authenticates the role and supplies the
+    /// checked leaf from Channel. No inspection pairing is performed.
+    pub fn image_channel(&self, role: &str, endpoint: &str) -> io::Result<OwnedFd> {
+        let role = self
+            .discovery
+            .endpoint(role)
+            .ok_or_else(|| invalid("missing role"))?;
+        if !(1..=64).contains(&endpoint.len())
+            || matches!(endpoint, "." | "..")
+            || !endpoint
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        {
+            return Err(invalid("invalid image endpoint"));
+        }
+        let path = Path::new(&role.path).with_file_name(endpoint);
+        self.connect_socket(
+            path.to_str().ok_or_else(|| invalid("invalid path"))?,
+            SocketType::SEQPACKET,
+            None,
+        )
+    }
+
+    fn connect_socket(
+        &self,
+        path: &str,
+        kind: SocketType,
+        role: Option<BorrowedFd<'_>>,
+    ) -> io::Result<OwnedFd> {
         let mut directory = self.directory.try_clone()?;
         let mut parts = path.split('/').peekable();
         while let Some(part) = parts.next() {
@@ -219,11 +250,7 @@ impl Namespace {
                 rustix::net::SocketAddrUnix::new(format!("/proc/self/fd/{}", node.as_raw_fd()))?;
             let socket = rustix::net::socket_with(
                 rustix::net::AddressFamily::UNIX,
-                if role.is_some() {
-                    rustix::net::SocketType::SEQPACKET
-                } else {
-                    rustix::net::SocketType::STREAM
-                },
+                kind,
                 rustix::net::SocketFlags::CLOEXEC | rustix::net::SocketFlags::NONBLOCK,
                 None,
             )?;

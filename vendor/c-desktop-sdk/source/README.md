@@ -22,6 +22,12 @@ shell, output, administration, metadata broker, portal and lock provider. It
 also holds launch authentication, namespace discovery and the image adapters
 that pass CPU pixels to Sophia in sealed shared buffers.
 
+The draft native application client uses `sophia_application_client.h`
+and `sophia_application_files.h` for window files and input. The Linux
+pixel producer remains in the experimental archive. Its private header
+is available in the source tree. [Application pixels v2](spec/sophia-application-pixels-v2.md)
+requires a separate choice on each connection.
+
 A session borrows a descriptor and storage that the caller owns. The caller
 runs the event loop, polls the descriptor and enforces its own deadlines. No
 session reconnects or replays work by itself.
@@ -48,6 +54,10 @@ Headers install under `include/sophia-desktop`, except the experimental
 `sophia_shared_memory.h`. The pkg-config packages are `sophia-9p` and
 `sophia-desktop`. To use the role clients, link `-lsophia-desktop -lsophia-9p`.
 For the transport alone, link `-lsophia-9p`.
+
+The [native colour example](docs/coverage.md#native-colour-window)
+builds as `sophia-colour-c`. It uses a Session launch and explicitly accepts
+the risks of application pixels v2. It cannot grant itself a window.
 
 ## Contracts
 

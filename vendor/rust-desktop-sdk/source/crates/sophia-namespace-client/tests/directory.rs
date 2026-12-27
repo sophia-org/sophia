@@ -105,3 +105,44 @@ fn discovery_and_endpoint_symlinks_never_escape_the_pinned_root() {
     symlink(f.0.join("foreign-discovery"), root.join("discovery")).unwrap();
     assert!(Namespace::open(&root).is_err());
 }
+
+#[test]
+fn image_socket_beside_the_role_in_the_pinned_view() {
+    use rustix::net::*;
+    let f = Fixture::new();
+    let role = format!("{}/application", "x".repeat(200));
+    let (old, _listener) = f.view("pinned", 31, &role);
+    let socket = socket_with(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )
+    .unwrap();
+    bind(&socket, &SocketAddrUnix::new(old.join("temp")).unwrap()).unwrap();
+    listen(&socket, 1).unwrap();
+    let dir = old.join(&role).parent().unwrap().to_owned();
+    fs::rename(old.join("temp"), dir.join("other.sock")).unwrap();
+    symlink("other.sock", dir.join("alias")).unwrap();
+    let names = Namespace::open(&old).unwrap();
+    fs::rename(old, f.0.join("retained")).unwrap();
+    for bad in [
+        "",
+        ".",
+        "..",
+        "../other.sock",
+        "other/sock",
+        "alias",
+        &"x".repeat(65),
+    ] {
+        assert!(names.image_channel(&role, bad).is_err());
+    }
+    assert!(
+        names
+            .image_channel("other/application", "other.sock")
+            .is_err()
+    );
+    let side = names.image_channel(&role, "other.sock").unwrap();
+    assert_eq!(sockopt::socket_type(&side).unwrap(), SocketType::SEQPACKET);
+    accept(&socket).unwrap();
+}

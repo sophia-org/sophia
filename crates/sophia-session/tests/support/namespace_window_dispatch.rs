@@ -412,6 +412,7 @@ fn image_host(engine: sophia_runtime::EngineInstance) -> super::image_service::I
     use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
     super::image_service::ImageHost {
         grant: super::images::tests::grant(),
+        programs: super::reviewed_programs::ReviewedPrograms::new(&[]),
         account: ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
         engine,
         surface: Arc::new(|| sophia_protocol::SurfaceId::new(1, 1)),

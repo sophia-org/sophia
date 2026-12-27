@@ -186,6 +186,23 @@ name = "sophia-admin-protocol"
 version = "0.4.0"
 
 [[package]]
+name = "sophia-application-client"
+version = "0.4.0"
+dependencies = [
+ "rustix",
+ "sophia-9p-client",
+ "sophia-application-protocol",
+ "sophia-launch-client",
+ "sophia-namespace-client",
+ "sophia-shared-memory",
+ "sophia-shell-protocol",
+]
+
+[[package]]
+name = "sophia-application-protocol"
+version = "0.4.0"
+
+[[package]]
 name = "sophia-broker-client"
 version = "0.4.0"
 dependencies = [
@@ -197,6 +214,18 @@ dependencies = [
 [[package]]
 name = "sophia-broker-protocol"
 version = "0.4.0"
+
+[[package]]
+name = "sophia-colour-rs"
+version = "0.4.0"
+dependencies = [
+ "libc",
+ "rustix",
+ "sophia-9p-client",
+ "sophia-application-client",
+ "sophia-namespace-client",
+ "sophia-shell-protocol",
+]
 
 [[package]]
 name = "sophia-desktop-ids"

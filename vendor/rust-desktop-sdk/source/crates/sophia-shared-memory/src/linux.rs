@@ -212,3 +212,49 @@ impl Reader {
         Ok(())
     }
 }
+
+#[cfg(target_has_atomic = "64")]
+/// Only the issuer establishes fixed backing and producer exclusivity.
+/// A length check cannot establish either property.
+pub(super) struct ApplicationMap(Map);
+
+#[cfg(target_has_atomic = "64")]
+impl ApplicationMap {
+    pub(super) fn new(fd: OwnedFd, len: usize) -> std::result::Result<Self, SourceError> {
+        let file = File::from(fd);
+        if file.metadata().map_err(SourceError::System)?.len() != len as u64 {
+            return Err(SourceError::WrongLength);
+        }
+        let map =
+            Map::new(file.as_fd(), len, libc::PROT_READ | libc::PROT_WRITE).map_err(
+                |e| match e {
+                    Error::System(e) => SourceError::System(e),
+                    _ => SourceError::Invalid,
+                },
+            )?;
+        drop(file);
+        Ok(Self(map))
+    }
+
+    pub(super) fn slot(
+        &mut self,
+        offset: usize,
+        capacity: usize,
+    ) -> (&std::sync::atomic::AtomicU64, &mut [u8]) {
+        use std::sync::atomic::AtomicU64;
+        let pixels = offset + 4096;
+        assert!(pixels + capacity <= self.0.len && offset.is_multiple_of(4096));
+        // SAFETY: the header is page aligned and disjoint from the bounded
+        // image. The authenticated source has a fixed extent and one writer.
+        // The mutable borrow keeps the mapping alive and excludes a second
+        // borrow. Neither padding nor reserved words are made accessible.
+        unsafe {
+            let base = self.0.addr.as_ptr();
+            let word = AtomicU64::from_ptr(base.add(offset).cast());
+            (
+                word,
+                std::slice::from_raw_parts_mut(base.add(pixels), capacity),
+            )
+        }
+    }
+}

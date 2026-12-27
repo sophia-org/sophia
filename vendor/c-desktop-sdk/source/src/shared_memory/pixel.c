@@ -1,4 +1,4 @@
-/* Version 1 (t444), see src/tests/pixel/README.md. The table describes only
+/* Version 1 (t444) and private application v2 (t469), see src/tests/pixel/README.md. The table describes only
  * bytes. Nothing here opens the image channel, creates a ring or maps it. */
 #include "pixel.h"
 #include <string.h>
@@ -160,7 +160,8 @@ static int endpoint_valid(const unsigned char *name, uint64_t length)
     return 1;
 }
 
-static int valid(enum sm_px_role role, const struct shape *s, const struct sm_px_record *r)
+static int valid(enum sm_px_version version, enum sm_px_role role,
+                 const struct shape *s, const struct sm_px_record *r)
 {
     const uint64_t *v = r->value;
     int format = v[PX_FORMAT] == 1 || v[PX_FORMAT] == 2;
@@ -211,7 +212,8 @@ static int valid(enum sm_px_role role, const struct shape *s, const struct sm_px
     switch (s->kind) {
     case PX_GRANTED:
         return v[PX_REQUEST_NUMBER] && sm_px_layout(role, v[PX_SLOTS], v[PX_CAPACITY], NULL) &&
-               format && (v[PX_GUARANTEES] == 15 || v[PX_GUARANTEES] == 31) &&
+               format && v[PX_GUARANTEES] <= 31 &&
+               (version == PX_V2 || (v[PX_GUARANTEES] & 15) == 15) &&
                v[PX_REUSED] <= 1 && (role == PX_APP || !v[PX_REUSED]);
     case PX_READY:
         return v[PX_REQUEST_NUMBER] != 0;
@@ -229,12 +231,17 @@ static int saw(enum sm_px_family family)
     return family == PX_FRAMES || family == PX_APP_FILE || family == PX_CHANNEL_FILE;
 }
 
-static const char *magic(enum sm_px_family family)
+static int carrier(enum sm_px_version version, enum sm_px_role role)
+{
+    return version == PX_V1 || (version == PX_V2 && role == PX_APP);
+}
+
+static const char *magic(enum sm_px_version version, enum sm_px_family family)
 {
     switch (family) {
-    case PX_CONTROL: return "PXC1";
-    case PX_SOURCE: return "PXF1";
-    case PX_EVENT: return "PXE1";
+    case PX_CONTROL: return version == PX_V2 ? "PXC2" : "PXC1";
+    case PX_SOURCE: return version == PX_V2 ? "PXF2" : "PXF1";
+    case PX_EVENT: return version == PX_V2 ? "PXE2" : "PXE1";
     default: return "SAW1";
     }
 }
@@ -270,14 +277,15 @@ static void put(unsigned char *p, unsigned n, uint64_t x)
         p[i] = (unsigned char)(x >> (8 * i));
 }
 
-int sm_px_decode(enum sm_px_role role, enum sm_px_family family, const void *data,
-                 size_t len, struct sm_px_record *out)
+int sm_px_decode_version(enum sm_px_version version, enum sm_px_role role,
+                         enum sm_px_family family, const void *data, size_t len,
+                         struct sm_px_record *out)
 {
     const unsigned char *p = data;
     struct sm_px_record record = {0};
     const struct shape *s;
     size_t i, at = 16;
-    if (!p || !out || len < 16 || len > PX_MAX_BYTES)
+    if (!carrier(version, role) || !p || !out || len < 16 || len > PX_MAX_BYTES)
         return 0;
     if (saw(family)) {
         if (memcmp(p, "SAW1", 4) || get(p + 6, 2))
@@ -285,7 +293,7 @@ int sm_px_decode(enum sm_px_role role, enum sm_px_family family, const void *dat
         record.kind = get(p + 4, 2);
         record.value[PX_SERIAL] = get(p + 8, 8);
     } else {
-        if (get(p, 4) != len || memcmp(p + 4, magic(family), 4))
+        if (get(p, 4) != len || memcmp(p + 4, magic(version, family), 4))
             return 0;
         record.kind = get(p + 8, 8);
     }
@@ -313,23 +321,24 @@ int sm_px_decode(enum sm_px_role role, enum sm_px_family family, const void *dat
     for (; at < len; ++at)
         if (p[at])
             return 0;
-    if (!valid(role, s, &record))
+    if (!valid(version, role, s, &record))
         return 0;
     *out = record;
     return 1;
 }
 
-size_t sm_px_encode(enum sm_px_role role, enum sm_px_family family,
-                    const struct sm_px_record *record, void *out, size_t room)
+size_t sm_px_encode_version(enum sm_px_version version, enum sm_px_role role,
+                            enum sm_px_family family, const struct sm_px_record *record,
+                            void *out, size_t room)
 {
     unsigned char p[PX_MAX_BYTES] = {0};
     unsigned char used[PX_FIELD_COUNT] = {0};
     const struct shape *s;
     size_t i, at = 16;
-    if (!record || !out)
+    if (!carrier(version, role) || !record || !out)
         return 0;
     s = lookup(role, family, record->kind);
-    if (!s || s->size > room || !valid(role, s, record))
+    if (!s || s->size > room || !valid(version, role, s, record))
         return 0;
     if (saw(family)) {
         memcpy(p, "SAW1", 4);
@@ -338,7 +347,7 @@ size_t sm_px_encode(enum sm_px_role role, enum sm_px_family family,
         used[PX_SERIAL] = 1;
     } else {
         put(p, 4, s->size);
-        memcpy(p + 4, magic(family), 4);
+        memcpy(p + 4, magic(version, family), 4);
         put(p + 8, 8, record->kind);
     }
     for (i = 0; i < s->count; ++i) {
@@ -363,4 +372,16 @@ size_t sm_px_encode(enum sm_px_role role, enum sm_px_family family,
     }
     memcpy(out, p, s->size);
     return s->size;
+}
+
+int sm_px_decode(enum sm_px_role role, enum sm_px_family family, const void *data,
+                 size_t len, struct sm_px_record *out)
+{
+    return sm_px_decode_version(PX_V1, role, family, data, len, out);
+}
+
+size_t sm_px_encode(enum sm_px_role role, enum sm_px_family family,
+                    const struct sm_px_record *record, void *out, size_t room)
+{
+    return sm_px_encode_version(PX_V1, role, family, record, out, room);
 }

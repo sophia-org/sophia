@@ -948,3 +948,6 @@ fn admission_table_follows_from_the_contract() {
     let zeros = ADMISSION.replace("\treject", "\t0");
     assert_eq!(admission_mismatches(root, &zeros).len(), 67);
 }
+
+#[path = "support/application_pixels_v2.rs"]
+mod application_pixels_v2;

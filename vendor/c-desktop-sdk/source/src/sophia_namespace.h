@@ -39,6 +39,11 @@ int sophia_ns_open(const char *directory, struct sophia_ns_discovery *);
  * its authentication. Neither availability nor a successful connect grants
  * permission. Other platforms refuse ENOTSUP. */
 int sophia_ns_connect(int directory_fd, const struct sophia_ns_discovery *, const char *path);
+/* Owned nonblocking CLOEXEC seqpacket socket beside the advertised role.
+ * Supply the checked endpoint leaf from the authenticated role's Channel.
+ * The pinned namespace descriptor and discovery are borrowed. */
+int sophia_ns_image_channel(int directory_fd, const struct sophia_ns_discovery *,
+                            const char *role, const char *leaf);
 /* Once after inspection attach, before the first file operation. Returns
  * an owned side fd for sophia_9p_local_begin after that round trip.
  * ENOENT keeps the admitted socket. Both arguments are borrowed. */

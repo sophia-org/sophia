@@ -43,6 +43,8 @@ pub mod images;
 pub(crate) mod issuer;
 #[cfg(target_os = "linux")]
 pub mod native_windows;
+#[cfg(target_os = "linux")]
+pub mod reviewed_programs;
 mod selection;
 pub use application::{
     ApplicationLink, ApplicationProcess, ApplicationProcessEvent, ApplicationWindows,

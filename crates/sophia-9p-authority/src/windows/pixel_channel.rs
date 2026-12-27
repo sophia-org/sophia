@@ -1,5 +1,5 @@
-//! An application's image grant, and the file `pixel-channel-v1` that tells it
-//! how to open its image channel. Contract: `docs/sophia-shared-pixel-memory.md`.
+//! An application's image grant, and the file `pixel-channel-v1` or `-v2` that
+//! tells it how to open its image channel. Contract: `docs/sophia-shared-pixel-memory.md`.
 use sophia_9p::{Errno, ReadOutcome};
 use sophia_protocol::pixel_ring::{
     Channel, ChannelClosed, ChannelClosedReason, ChannelReady, Checked, PixelRingError, Role,
@@ -9,7 +9,11 @@ use super::configures::pixels;
 
 /// What Session grants one connection, as the application will read it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PixelGrant(Checked<Channel>);
+pub struct PixelGrant {
+    channel: Checked<Channel>,
+    /// The version 2 guarantee word. None: version 1, which promises them all.
+    guarantees: Option<u64>,
+}
 
 impl PixelGrant {
     /// The serial of `channel` is not used.
@@ -18,23 +22,68 @@ impl PixelGrant {
             serial: 1,
             ..channel
         };
-        Checked::new(Role::Application, channel).map(Self)
+        let channel = Checked::new(Role::Application, channel)?;
+        Ok(Self {
+            channel,
+            guarantees: None,
+        })
+    }
+
+    /// Version 2, for a named program that agreed to its risks. `guarantees`
+    /// says what this host has proved, and nothing that it has not.
+    pub fn v2(channel: Channel, guarantees: u64) -> Result<Self, PixelRingError> {
+        assert!(guarantees < 1 << 5, "an unassigned guarantee");
+        Ok(Self {
+            guarantees: Some(guarantees),
+            ..Self::new(channel)?
+        })
+    }
+
+    /// The same version and guarantees for a connection of its own.
+    pub fn for_channel(&self, channel: Channel) -> Result<Self, PixelRingError> {
+        Ok(Self {
+            guarantees: self.guarantees,
+            ..Self::new(channel)?
+        })
+    }
+
+    pub fn version(&self) -> u16 {
+        if self.guarantees.is_none() { 1 } else { 2 }
+    }
+
+    pub fn guarantees(&self) -> Option<u64> {
+        self.guarantees
+    }
+
+    pub(super) fn channel_file(&self) -> &'static [u8] {
+        match self.guarantees {
+            None => b"pixel-channel-v1",
+            Some(_) => b"pixel-channel-v2",
+        }
+    }
+
+    pub(super) fn ring_file(&self) -> &'static [u8] {
+        match self.guarantees {
+            None => b"pixel-ring-v1",
+            Some(_) => b"pixel-ring-v2",
+        }
     }
 
     pub fn channel(&self) -> &Channel {
-        &self.0
+        &self.channel
     }
 
     /// Whether a window of this size can have the smallest ring, of two slots
     /// with two private images.
     pub(super) fn fits(&self, (width, height): (u32, u32), scale: u32) -> bool {
         let (width, height) = (pixels(width, scale), pixels(height, scale));
-        if width > u64::from(self.0.max_width) || height > u64::from(self.0.max_height) {
+        if width > u64::from(self.channel.max_width) || height > u64::from(self.channel.max_height)
+        {
             return false;
         }
         let bytes = width * height * 4;
         let smallest = 2 * (4096 + bytes.next_multiple_of(4096)) + 2 * bytes;
-        bytes <= self.0.max_slot_bytes && smallest <= self.0.max_grant_bytes
+        bytes <= self.channel.max_slot_bytes && smallest <= self.channel.max_grant_bytes
     }
 }
 
@@ -75,19 +124,29 @@ impl ChannelFile {
         }
     }
 
+    /// Whether a window may be created now. In version 2 only an accepted Hello
+    /// is the application's consent. Version 1 may create first.
+    pub(super) fn may_create(&self) -> bool {
+        match self.state {
+            ChannelState::Waiting => self.grant.guarantees.is_none(),
+            ChannelState::Open => true,
+            ChannelState::Closed(_) => false,
+        }
+    }
+
     pub(super) fn release(&mut self) {
         (self.open, self.told) = (false, Told::Nothing);
     }
 
     pub(super) fn read(&mut self) -> Result<ReadOutcome, Errno> {
         let serial = self.serial + 1;
-        let channel_generation = self.grant.0.epochs.channel_generation;
+        let channel_generation = self.grant.channel.epochs.channel_generation;
         let role = Role::Application;
         let (record, told) = match (self.told, self.state) {
             (Told::Nothing, _) => {
                 let channel = Channel {
                     serial,
-                    ..*self.grant.0
+                    ..*self.grant.channel
                 };
                 (
                     Checked::new(role, channel).map(|record| record.encode()),

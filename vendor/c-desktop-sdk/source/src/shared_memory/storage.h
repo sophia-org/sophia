@@ -13,6 +13,7 @@ int sophia_sm_storage_view(struct sm_storage *s, struct sm_storage *out, int fro
 int sophia_sm_storage_copy(const struct sm_storage *s, size_t at, void *dst, size_t n);
 void sophia_sm_storage_close(struct sm_storage *s);
 #ifdef __linux__
+int sophia_sm_storage_session_writer(int fd, size_t bytes, unsigned char **base);
 int sophia_sm_storage_check_r10(int fd, size_t len);
 int sophia_sm_storage_import(int fd, size_t len, int frozen, struct sm_storage *out);
 #endif

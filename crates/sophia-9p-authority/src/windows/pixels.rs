@@ -1,4 +1,4 @@
-//! One window's pixel ring and frames: the records of `pixel-ring-v1` and
+//! One window's pixel ring and frames: the records of its ring file and
 //! `frames`, their order and their checks. It touches no memory. Session does
 //! that as [`PixelWork`] asks, and says here how it went.
 //! Contract: `docs/sophia-shared-pixel-memory.md`.
@@ -11,14 +11,54 @@ use std::collections::{BTreeSet, VecDeque};
 use sophia_9p::Errno;
 use sophia_protocol::application_files::WindowName;
 use sophia_protocol::pixel_ring::{
-    Checked, Damage, Family, FrameOffer, Outcome, OutcomeCause, OutcomeResult, PixelFormat,
+    Checked, Damage, Epochs, Family, FrameOffer, Outcome, OutcomeCause, OutcomeResult, PixelFormat,
     Presented, PresentedResult, Record, Released, RingClosed, RingClosedReason, RingGeometry,
     RingGranted, RingLayout, RingReady, RingRef, RingRefused, RingRefusedReason, RingRequest,
-    RingSource, Role, SlotUse, window_target,
+    RingSource, Role, SlotUse, v2, window_target,
 };
 
 use super::configures::{Configures, Sized};
 use super::pixel_channel::{ChannelState, PixelGrant};
+
+/// The bytes of a ring record in the version of the grant.
+macro_rules! encode {
+    ($grant:expr, $record:expr) => {
+        match $grant.guarantees() {
+            None => Checked::new(Role::Application, $record).map(|record| record.encode()),
+            Some(_) => v2::Checked::new(Role::Application, $record).map(|record| record.encode()),
+        }
+    };
+}
+
+/// A control record, which has the same fields in both versions.
+enum Control {
+    Request(RingRequest),
+    Mapped(Epochs, RingRef),
+    Discard(Epochs, RingRef),
+    Return(Epochs, RingRef),
+}
+
+impl Control {
+    /// Never tries the other version.
+    fn decode(grant: &PixelGrant, data: &[u8]) -> Option<Self> {
+        macro_rules! decode {
+            ($record:path) => {{
+                use $record as Record;
+                match Record::decode(Role::Application, Family::Control, data).ok()? {
+                    Record::RingRequest(request) => Some(Self::Request(*request)),
+                    Record::RingMapped(record) => Some(Self::Mapped(record.epochs, record.ring)),
+                    Record::RingDiscard(record) => Some(Self::Discard(record.epochs, record.ring)),
+                    Record::RingReturn(record) => Some(Self::Return(record.epochs, record.ring)),
+                    _ => None,
+                }
+            }};
+        }
+        match grant.guarantees() {
+            None => decode!(sophia_protocol::pixel_ring::Record),
+            Some(_) => decode!(sophia_protocol::pixel_ring::v2::Record),
+        }
+    }
+}
 
 pub(super) const EALREADY: Errno = Errno(114);
 pub(super) const RING_RECORD_BYTES: usize = 120;
@@ -62,9 +102,7 @@ impl RingWork {
             ring: self.ring,
             geometry: self.geometry,
         };
-        Checked::new(Role::Application, source)
-            .expect("checked when it was granted")
-            .encode()
+        encode!(grant, source).expect("checked when it was granted")
     }
 }
 
@@ -208,19 +246,17 @@ impl WindowPixels {
         now: u64,
         data: &[u8],
     ) -> Result<Option<PixelWork>, Errno> {
-        let record =
-            Record::decode(Role::Application, Family::Control, data).map_err(|_| Errno::EINVAL)?;
+        let record = Control::decode(grant, data).ok_or(Errno::EINVAL)?;
         let (epochs, named) = match &record {
-            Record::RingRequest(request) => {
+            Control::Request(request) => {
                 if window_target(window.as_bytes()) != Ok(request.target) {
                     return Err(Errno::EINVAL);
                 }
                 (request.epochs, None)
             }
-            Record::RingMapped(record) => (record.epochs, Some(record.ring)),
-            Record::RingReturn(record) => (record.epochs, Some(record.ring)),
-            Record::RingDiscard(record) => (record.epochs, Some(record.ring)),
-            _ => return Err(Errno::EINVAL),
+            Control::Mapped(epochs, ring)
+            | Control::Return(epochs, ring)
+            | Control::Discard(epochs, ring) => (*epochs, Some(*ring)),
         };
         let current = self.ring.as_ref().map(|ring| ring.work.ring);
         if epochs != grant.channel().epochs
@@ -233,10 +269,10 @@ impl WindowPixels {
             return Ok(None);
         }
         let work = match (&record, self.ring.as_mut()) {
-            (Record::RingRequest(request), _) => {
+            (Control::Request(request), _) => {
                 Some(self.request((grant, channel), window, next_ring, now, request)?)
             }
-            (Record::RingMapped(_), Some(ring)) => match ring.stage {
+            (Control::Mapped(..), Some(ring)) => match ring.stage {
                 Stage::Creating => return Err(Errno::EAGAIN),
                 Stage::Granted => {
                     ring.stage = Stage::Securing;
@@ -244,7 +280,7 @@ impl WindowPixels {
                 }
                 Stage::Securing | Stage::Ready => return Err(EALREADY),
             },
-            (Record::RingDiscard(_), Some(ring)) if ring.stage != Stage::Ready => {
+            (Control::Discard(..), Some(ring)) if ring.stage != Stage::Ready => {
                 self.refuse(grant, RingRefusedReason::Cancelled)
             }
             _ => return Err(Errno::EAGAIN),
@@ -314,9 +350,9 @@ impl WindowPixels {
         self.sequence
     }
 
-    fn tell_ring(&mut self, record: Result<Record, sophia_protocol::pixel_ring::PixelRingError>) {
+    fn tell_ring(&mut self, record: Result<Vec<u8>, sophia_protocol::pixel_ring::PixelRingError>) {
         let record = record.expect("made from a checked request");
-        self.ring_events.push_back(record.encode());
+        self.ring_events.push_back(record);
     }
 
     /// Ends a ring that is not ready.
@@ -324,19 +360,16 @@ impl WindowPixels {
         let ring = self.ring.take()?;
         let sequence = self.next_sequence();
         let granted = ring.stage != Stage::Creating;
-        self.tell_ring(
-            Checked::new(
-                Role::Application,
-                RingRefused {
-                    epochs: grant.channel().epochs,
-                    ring: granted.then_some(ring.work.ring),
-                    sequence,
-                    request: ring.request,
-                    reason,
-                },
-            )
-            .map(Record::from),
-        );
+        self.tell_ring(encode!(
+            grant,
+            RingRefused {
+                epochs: grant.channel().epochs,
+                ring: granted.then_some(ring.work.ring),
+                sequence,
+                request: ring.request,
+                reason,
+            }
+        ));
         Some(PixelWork::End(ring.work))
     }
 
@@ -360,22 +393,39 @@ impl WindowPixels {
         current.stage = Stage::Granted;
         let (work, request, format) = (current.work, current.request, current.format);
         let sequence = self.next_sequence();
-        self.tell_ring(
-            Checked::new(
-                Role::Application,
+        let geometry = work.geometry;
+        let epochs = grant.channel().epochs;
+        let role = Role::Application;
+        self.tell_ring(match grant.guarantees() {
+            None => Checked::new(
+                role,
                 RingGranted {
-                    epochs: grant.channel().epochs,
+                    epochs,
                     ring,
                     sequence,
                     request,
-                    geometry: work.geometry,
+                    geometry,
                     format,
                     reader_cannot_write: false,
                     reused: false,
                 },
             )
-            .map(Record::from),
-        );
+            .map(|record| record.encode()),
+            Some(guarantees) => v2::Checked::new(
+                role,
+                v2::RingGranted {
+                    epochs,
+                    ring,
+                    sequence,
+                    request,
+                    geometry,
+                    format,
+                    guarantees,
+                    reused: false,
+                },
+            )
+            .map(|record| record.encode()),
+        });
         true
     }
 
@@ -399,18 +449,15 @@ impl WindowPixels {
         current.stage = Stage::Ready;
         let request = current.request;
         let sequence = self.next_sequence();
-        self.tell_ring(
-            Checked::new(
-                Role::Application,
-                RingReady {
-                    epochs: grant.channel().epochs,
-                    ring,
-                    sequence,
-                    request,
-                },
-            )
-            .map(Record::from),
-        );
+        self.tell_ring(encode!(
+            grant,
+            RingReady {
+                epochs: grant.channel().epochs,
+                ring,
+                sequence,
+                request,
+            }
+        ));
         true
     }
 
@@ -434,18 +481,15 @@ impl WindowPixels {
         }
         let ring = self.ring.take()?;
         let sequence = self.next_sequence();
-        self.tell_ring(
-            Checked::new(
-                Role::Application,
-                RingClosed {
-                    epochs: grant.channel().epochs,
-                    ring: ring.work.ring,
-                    sequence,
-                    reason: RingClosedReason::GrantEnded,
-                },
-            )
-            .map(Record::from),
-        );
+        self.tell_ring(encode!(
+            grant,
+            RingClosed {
+                epochs: grant.channel().epochs,
+                ring: ring.work.ring,
+                sequence,
+                reason: RingClosedReason::GrantEnded,
+            }
+        ));
         Some(PixelWork::End(ring.work))
     }
 

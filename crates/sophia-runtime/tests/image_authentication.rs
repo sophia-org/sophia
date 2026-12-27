@@ -183,7 +183,8 @@ fn side_channel_requires_live_authenticated_custody_and_context() {
         for role in [
             ImageChannelRole::Shell,
             ImageChannelRole::Lock,
-            ImageChannelRole::Application,
+            ImageChannelRole::Application(1),
+            ImageChannelRole::Application(2),
         ] {
             for bad in [false, true] {
                 let sender = connect_peer();
@@ -210,9 +211,9 @@ fn side_channel_requires_live_authenticated_custody_and_context() {
                     .encode()
                     .unwrap(),
                     // The bytes that both SDKs send, with these numbers.
-                    ImageChannelRole::Application => {
+                    ImageChannelRole::Application(version) => {
                         let mut hello = [0; 40];
-                        hello[..10].copy_from_slice(&[40, 0, 0, 0, 1, 0, 1, 0, 3, 0]);
+                        hello[..10].copy_from_slice(&[40, 0, 0, 0, version as u8, 0, 1, 0, 3, 0]);
                         (hello[16], hello[24]) = (9, generation as u8);
                         hello.to_vec()
                     }
@@ -240,6 +241,23 @@ fn side_channel_requires_live_authenticated_custody_and_context() {
                 assert!(pending.poll(&mut files, now).is_err());
                 assert!(pending.into_peer().is_err());
             }
+        }
+        // A Hello of the other version is no Hello, whatever else it says.
+        for (expected, sent) in [(1_u16, 2_u8), (2, 1)] {
+            let sender = connect_peer();
+            let peer = listener
+                .accept_authenticated(identity, ConnectionId(7), &mut files, now)
+                .unwrap()
+                .unwrap();
+            let role = ImageChannelRole::Application(expected);
+            let deadline = now + Duration::from_millis(250);
+            let mut pending = ImageHelloPending::new(peer, role, 9, 11, deadline).unwrap();
+            let mut hello = [0; 40];
+            hello[..10].copy_from_slice(&[40, 0, 0, 0, sent, 0, 1, 0, 3, 0]);
+            (hello[16], hello[24]) = (9, 11);
+            send(&sender, &hello, SendFlags::NOSIGNAL).unwrap();
+            assert!(pending.poll(&mut files, now).is_err());
+            assert!(pending.into_peer().is_err());
         }
     }
     std::fs::remove_dir(directory).unwrap();

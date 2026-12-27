@@ -1,0 +1,25 @@
+[package]
+name = "sophia-colour-rs"
+description = "One native Sophia colour window"
+publish = false
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sophia-application-client = { path = "../../crates/sophia-application-client" }
+sophia-9p-client.workspace = true
+sophia-shell-protocol.workspace = true
+sophia-namespace-client = { path = "../../crates/sophia-namespace-client" }
+
+[target.'cfg(all(target_os = "linux", target_has_atomic = "64"))'.dependencies]
+rustix = { workspace = true, features = ["std", "event", "net"] }
+libc = "0.2"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[target.'cfg(all(target_os = "linux", target_has_atomic = "64"))'.dev-dependencies]
+rustix = { workspace = true, features = ["fs"] }
