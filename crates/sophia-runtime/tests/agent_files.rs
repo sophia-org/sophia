@@ -90,10 +90,17 @@ fn one_program_comes_through_for_each_time_that_the_owner_asks() {
     assert_eq!(refused(tree.arrival()), (Some(me), "off-or-taken"));
     record.set_open(true);
     let _agent = tree.call();
-    let AgentArrival::Admitted { pid, program, .. } = tree.arrival() else {
+    let AgentArrival::Admitted {
+        pid,
+        process,
+        program,
+        ..
+    } = tree.arrival()
+    else {
         panic!("refused")
     };
     assert_eq!(pid, me);
+    assert!(process.lives());
     let own = std::env::current_exe().unwrap();
     assert_eq!(program, own.to_str().unwrap());
     let _second = tree.call();
@@ -104,6 +111,33 @@ fn one_program_comes_through_for_each_time_that_the_owner_asks() {
     std::thread::sleep(Duration::from_millis(50));
     let _own = tree.call();
     assert_eq!(refused(tree.arrival()), (Some(me), "not-allowed"));
+}
+
+/// Any other process finds nothing there, and leaves it for the right one.
+#[test]
+fn only_the_named_process_comes_for_a_picture_and_only_once() {
+    let tree = Tree::new("picture");
+    let record = tree.0.agent_record().unwrap();
+    let me = std::process::id();
+    let socket = tree.0.agent_socket().unwrap();
+    let socket = socket.with_file_name("agent-picture");
+    let mode = std::fs::metadata(&socket).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let refused = || {
+        let _taker = UnixStream::connect(&socket).unwrap();
+        let AgentArrival::Refused { pid, reason } = tree.arrival() else {
+            panic!("admitted")
+        };
+        assert_eq!((pid, reason), (Some(me), "no-picture"));
+        assert!(tree.0.try_picture_taker().is_none());
+    };
+    refused();
+    record.set_picture_for(Some(1));
+    refused();
+    record.set_picture_for(Some(me));
+    let _taker = UnixStream::connect(&socket).unwrap();
+    until(|| tree.0.try_picture_taker().is_some());
+    refused();
 }
 
 #[test]

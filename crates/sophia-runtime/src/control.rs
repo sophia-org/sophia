@@ -10,7 +10,7 @@ pub use operator::{
 };
 
 pub use admin_client::AdminClient;
-pub use agent::{AgentArrival, AgentRecord, utc};
+pub use agent::{AgentArrival, AgentProcess, AgentRecord, utc};
 
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOutcome};
 use std::io::{self, Write};
@@ -231,8 +231,10 @@ pub struct ControlService {
 
 struct AgentSide {
     socket: PathBuf,
+    pictures: PathBuf,
     record: AgentRecord,
     arrivals: Receiver<AgentArrival>,
+    takers: Receiver<UnixStream>,
 }
 
 impl ControlService {
@@ -278,6 +280,7 @@ impl ControlService {
         std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
         let socket = directory.join("admin.9p");
         let agent_socket = directory.join("agent.9p");
+        let picture_socket = directory.join("agent-picture");
         let setup = (|| {
             let listener = UnixListener::bind(&socket)?;
             std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
@@ -297,20 +300,28 @@ impl ControlService {
             let (tx, requests) = sync_channel(CONTROL_MAX_PENDING);
             let owner_wake = sophia_wake::WakeSlot::default();
             let (agent, door) = if agent {
-                let listener = UnixListener::bind(&agent_socket)?;
-                std::fs::set_permissions(&agent_socket, std::fs::Permissions::from_mode(0o600))?;
-                listener.set_nonblocking(true)?;
+                let bind = |socket: &Path| {
+                    let listener = UnixListener::bind(socket)?;
+                    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+                    listener.set_nonblocking(true)?;
+                    Ok::<_, io::Error>(listener)
+                };
                 let (tx, arrivals) = sync_channel(agent::ARRIVALS);
+                let (picture_tx, takers) = sync_channel(1);
                 let record = AgentRecord::default();
                 let door = agent::AgentDoor {
-                    listener,
+                    listener: bind(&agent_socket)?,
+                    pictures: bind(&picture_socket)?,
+                    takers: sophia_wake::SignalSender::new(picture_tx, owner_wake.clone()),
                     record: record.clone(),
                     arrivals: sophia_wake::SignalSender::new(tx, owner_wake.clone()),
                 };
                 let side = AgentSide {
                     socket: agent_socket.clone(),
+                    pictures: picture_socket.clone(),
                     record,
                     arrivals,
+                    takers,
                 };
                 (Some(side), Some(door))
             } else {
@@ -354,6 +365,7 @@ impl ControlService {
         if setup.is_err() {
             let _ = std::fs::remove_file(&socket);
             let _ = std::fs::remove_file(&agent_socket);
+            let _ = std::fs::remove_file(&picture_socket);
             let _ = std::fs::remove_dir(&directory);
         }
         setup
@@ -386,6 +398,11 @@ impl ControlService {
     pub fn try_agent(&self) -> Option<AgentArrival> {
         self.agent.as_ref()?.arrivals.try_recv().ok()
     }
+    /// The process of `AgentRecord::set_picture_for`, at the socket
+    /// `agent-picture` beside the agent's.
+    pub fn try_picture_taker(&self) -> Option<UnixStream> {
+        self.agent.as_ref()?.takers.try_recv().ok()
+    }
     pub fn try_request(&self) -> Option<ControlTicket> {
         self.requests.try_recv().ok()
     }
@@ -411,6 +428,7 @@ impl Drop for ControlService {
         let _ = std::fs::remove_file(&self.socket);
         if let Some(agent) = &self.agent {
             let _ = std::fs::remove_file(&agent.socket);
+            let _ = std::fs::remove_file(&agent.pictures);
         }
         let _ = std::fs::remove_dir(&self.directory);
     }

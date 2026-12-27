@@ -7,6 +7,7 @@ use super::admission::HostDomain;
 use super::*;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::os::fd::OwnedFd;
 use std::time::SystemTime;
 
 const LOG_LINES: usize = 256;
@@ -17,6 +18,8 @@ pub(super) const ARRIVALS: usize = 8;
 struct Record {
     /// The owner waits for one agent.
     open: bool,
+    /// The process for which the owner has a picture.
+    picture_for: Option<u32>,
     status: String,
     log: VecDeque<String>,
     gone: u64,
@@ -62,6 +65,22 @@ impl AgentRecord {
         })
     }
 
+    /// Let this process come for one picture, or nobody.
+    pub fn set_picture_for(&self, pid: Option<u32>) {
+        self.with(|record| record.picture_for = pid);
+    }
+
+    /// As `hand_over`. Any other process leaves the picture where it is.
+    fn hand_picture(&self, pid: u32, send: impl FnOnce() -> bool) -> bool {
+        self.with(|record| {
+            let wanted = record.picture_for == Some(pid);
+            if wanted && send() {
+                record.picture_for = None;
+            }
+            wanted
+        })
+    }
+
     pub fn status_text(&self) -> String {
         self.with(|record| record.status.clone())
     }
@@ -82,6 +101,7 @@ pub enum AgentArrival {
     Admitted {
         stream: UnixStream,
         pid: u32,
+        process: AgentProcess,
         /// From the kernel. Another program of the user can run under any name.
         program: String,
     },
@@ -91,21 +111,61 @@ pub enum AgentArrival {
     },
 }
 
+/// The process that connected, whatever later has its number.
+pub struct AgentProcess(OwnedFd);
+
+impl AgentProcess {
+    /// While it lives, no other process has its number.
+    pub fn lives(&self) -> bool {
+        super::admission::alive(&self.0).is_ok()
+    }
+}
+
 pub(super) struct AgentDoor {
     pub listener: UnixListener,
+    /// Where the agent comes for a picture.
+    pub pictures: UnixListener,
+    pub takers: sophia_wake::SignalSender<UnixStream>,
     pub record: AgentRecord,
     pub arrivals: sophia_wake::SignalSender<AgentArrival>,
 }
 
+fn peer_pid(stream: &UnixStream) -> Option<u32> {
+    let peer = rustix::net::sockopt::socket_peercred(stream).ok()?;
+    Some(peer.pid.as_raw_nonzero().get() as u32)
+}
+
 impl AgentDoor {
     pub fn turn(&self, domain: &HostDomain, excluded: &[u32]) {
+        self.agents(domain, excluded);
+        self.takers(domain, excluded);
+    }
+
+    fn takers(&self, domain: &HostDomain, excluded: &[u32]) {
+        for _ in 0..4 {
+            let Ok((stream, _)) = self.pictures.accept() else {
+                return;
+            };
+            let pid = peer_pid(&stream);
+            let taken = domain.admit(&stream, excluded).is_ok_and(|peer| {
+                let send = || self.takers.try_send(stream).is_ok();
+                self.record.hand_picture(peer.pid, send)
+            });
+            if !taken {
+                let _ = self.arrivals.try_send(AgentArrival::Refused {
+                    pid,
+                    reason: "no-picture",
+                });
+            }
+        }
+    }
+
+    fn agents(&self, domain: &HostDomain, excluded: &[u32]) {
         for _ in 0..4 {
             let Ok((stream, _)) = self.listener.accept() else {
                 return;
             };
-            let pid = rustix::net::sockopt::socket_peercred(&stream)
-                .ok()
-                .map(|peer| peer.pid.as_raw_nonzero().get() as u32);
+            let pid = peer_pid(&stream);
             // A full queue drops the connection and leaves the door as it was.
             let refuse = |reason| {
                 let _ = self
@@ -119,6 +179,7 @@ impl AgentDoor {
             let arrival = AgentArrival::Admitted {
                 program: peer.program(),
                 pid: peer.pid,
+                process: AgentProcess(peer.pidfd),
                 stream,
             };
             let send = || self.arrivals.try_send(arrival).is_ok();

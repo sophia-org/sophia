@@ -125,6 +125,10 @@ pub(super) fn run(
                 &door.listener,
                 rustix::event::PollFlags::IN,
             ));
+            fds.push(rustix::event::PollFd::new(
+                &door.pictures,
+                rustix::event::PollFlags::IN,
+            ));
         }
         for peer in &peers {
             fds.extend(peer.server.poll_fds());

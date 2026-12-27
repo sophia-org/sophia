@@ -13,7 +13,7 @@ pub(crate) struct HostDomain {
 
 pub(crate) struct Peer {
     pub pid: u32,
-    pidfd: OwnedFd,
+    pub pidfd: OwnedFd,
     proc: File,
 }
 
@@ -112,7 +112,7 @@ impl HostDomain {
     }
 }
 
-fn alive(pidfd: &OwnedFd) -> io::Result<()> {
+pub(crate) fn alive(pidfd: &OwnedFd) -> io::Result<()> {
     let mut fds = [rustix::event::PollFd::new(
         pidfd,
         rustix::event::PollFlags::IN,
