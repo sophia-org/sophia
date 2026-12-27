@@ -2789,6 +2789,26 @@ wait for the state that the test needs, or give the wait more room, without
 weakening what the test proves. If a stale candidate can also come from a slow disk
 in a login, that is a fault of its own.
 
+## t509
+
+An observation, found by reading on 2026-12-27. No fault in a login is known from it.
+
+A native window that grows out of its pixel ring asks for a larger one. Session can
+refuse, for instance because the memory account of its recipe is used up. The client
+knows this at once and goes on drawing at the size that it last answered. The layout
+does not know. It waits for pixels of the new size until its four-second limit
+(`SESSION_POLICY_RESPONSE_TIMEOUT_MSEC`), gives the change up and sends the old size
+again as a new Configure.
+
+Until then the screen keeps the old layout, also for other windows that the same
+change would move or resize. No picture is stretched and input goes on.
+
+**Open:** does a client need a way to say that it was refused a size? Session sends
+the refusal itself, so it could also end the wait without a new record. But a client
+may ask once more for a smaller ring, and may still draw the size in a ring that it
+has. Measure the wait in a guest first. Any new record is a change to the
+[file contract](../../native-application-files.md) and needs the SDKs.
+
 ## t510
 
 An observer's capture copies the whole picture on Session's owner loop: `presented` in
