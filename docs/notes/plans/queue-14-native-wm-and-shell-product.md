@@ -234,8 +234,11 @@ Exit requires both contributor gates and separate installed two-output acceptanc
 **Real monitors, 2026-12-27.** Release `niltempus-9a6b40e6` (Sophia 316cc778c), two monitors, injected input,
 so this shows the software path only. The dialog passed on both: centred on its
 parent, on top, focused, moved, closed, focus back. The control, the same dialog as a window of its own, was refused.
-Still open: the child window. Its session ended during the start
-([t517](queue-13-authority-and-lifecycle-hardening.md#t517)).
+In that run the session for the child window ended during its start
+([t517](queue-13-authority-and-lifecycle-hardening.md#t517)). A second run, on a quiet machine, passed. A delayed Kitty child
+opened on its parent's monitor after the focus had moved to the other monitor. With another workspace shown, it stayed out of
+view and stood beside its parent afterwards. The control, the child expected on the wrong monitor, was refused. Still open, and enough in a guest: the
+dialog while its parent scrolls, is maximized or is fullscreen, a dialog resized by hand, and sibling and nested dialogs.
 
 ## t042
 
