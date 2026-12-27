@@ -69,8 +69,9 @@ fn number(node: &KdlNode, key: &str) -> Option<i128> {
 
 fn size(field: &KdlNode) -> usize {
     match text(field, "type").unwrap() {
+        "u8" => 1,
         "u16" => 2,
-        "u32" => 4,
+        "u32" | "i32" => 4,
         "u64" => 8,
         _ => number(field, "size").unwrap() as usize,
     }
@@ -91,9 +92,14 @@ fn keeps(field: &KdlNode, bytes: &[u8]) -> bool {
             number(field, "value").is_none_or(|fixed| value == fixed)
                 && number(field, "min").is_none_or(|min| value >= min)
                 && number(field, "max").is_none_or(|max| value <= max)
+                && number(field, "mask").is_none_or(|mask| value & !mask == 0)
                 && !(field.get("nonzero").is_some() && value == 0)
         }
     }
+}
+
+fn is_flags(field: &KdlNode) -> bool {
+    field.entries()[0].value().as_string() == Some("flags")
 }
 
 struct Schema {
@@ -129,6 +135,11 @@ impl Schema {
             text(record, "file") == Some(row.file)
                 && text(record, "writer") == Some(row.writer)
                 && number(record, "kind") == Some(kind)
+                && [("body", 34), ("state", 35)].iter().all(|(key, at)| {
+                    number(record, key).is_none_or(|fixed| {
+                        row.bytes.get(*at).copied().map(i128::from) == Some(fixed)
+                    })
+                })
         })?;
         if number(record, "size") != Some(row.bytes.len() as i128) {
             return None;
@@ -138,8 +149,11 @@ impl Schema {
             let field_name = field.entries()[0].value().as_string().unwrap();
             (format!("{owner}.{field_name}"), field.clone())
         };
+        let own_flags = fields(record).iter().any(is_flags);
         Some(
-            (self.header.iter().map(|field| named("header", field)))
+            (self.header.iter())
+                .filter(|field| !(own_flags && is_flags(field)))
+                .map(|field| named("header", field))
                 .chain(fields(record).iter().map(|field| named(name, field)))
                 .collect(),
         )
@@ -175,7 +189,7 @@ fn every_stated_rule_has_a_row_that_breaks_only_it() {
     for record in &schema.records {
         let owner = record.entries()[0].value().as_string().unwrap();
         for field in fields(record).iter().chain(&schema.header) {
-            let free = ["value", "min", "max", "nonzero"]
+            let free = ["value", "min", "max", "mask", "nonzero"]
                 .iter()
                 .all(|rule| field.get(*rule).is_none())
                 && text(field, "type") != Some("window-name");
@@ -203,7 +217,7 @@ fn records_fill_their_size_without_gap_or_overlap() {
     let schema = schema();
     for record in &schema.records {
         let mut at = 8;
-        for field in fields(record) {
+        for field in fields(record).into_iter().filter(|field| !is_flags(field)) {
             assert_eq!(number(&field, "offset"), Some(at), "{field}");
             at += size(&field) as i128;
         }
@@ -292,4 +306,20 @@ fn encoders_refuse_zero_identities_and_names_come_from_nonzero_numbers() {
         scale: 120,
     };
     assert!(flat.encode().is_err());
+    let key = |lease, code, pressed, repeat| WindowEvent::Input {
+        serial: 1,
+        lease,
+        time: 0,
+        input: WindowInput::Key {
+            code,
+            pressed,
+            repeat,
+            modifiers: WindowModifiers::default(),
+        },
+    };
+    assert!(key(1, 767, true, true).encode().is_ok());
+    assert!(key(0, 767, true, true).encode().is_err());
+    assert!(key(1, 768, true, true).encode().is_err());
+    assert!(key(1, 767, false, true).encode().is_err());
+    assert_eq!(WindowModifiers::new(0x80), None);
 }

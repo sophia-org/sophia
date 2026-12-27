@@ -89,8 +89,8 @@ Every record starts with the same 16 bytes.
 
 The [draft schema](../protocol/sophia-application-files-v1.kdl) and its
 [literal rows](../protocol/golden/sophia-application-files-v1.tsv) state the
-records of `app-v1` and those of `events` for Configure, CloseRequested, End
-and Ack. In them a Configure never has a zero width, height or scale.
+records of `app-v1` and `events`. In them a Configure never has a zero width,
+height or scale, and only the press of a key carries the repeat flag.
 
 Session issues nonzero serials that increase within one file and never
 wrap. A record the application writes carries the serial this document
@@ -210,7 +210,10 @@ the window manager's snapshot. The preferred size in Create has a path:
 
 Focus starts a keyboard lease and names the keymap generation that
 interprets every key under it. A lease is never reused. Unfocus ends
-it. A new keymap means Cancel for held keys, Unfocus, then a new Focus
+it. The causes of Unfocus and Cancel are one list: 1 the lease ended, 2 the
+keymap changed, 3 the application did not acknowledge in time or its queue was
+full. No record names a session lock: it is cause 1, as every ordinary loss of
+focus is. A new keymap means Cancel for held keys, Unfocus, then a new Focus
 with a new lease. A key never arrives outside a lease.
 
 The modifier mask uses the bits of the

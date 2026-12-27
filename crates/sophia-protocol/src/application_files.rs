@@ -2,7 +2,7 @@
 //! `protocol/sophia-application-files-v1.kdl`. These values prove shape only.
 //! The export owns names, custody, serials, deadlines and queues.
 use crate::BinaryCodecError;
-use crate::byte_cursor::{Cursor, push_u16, push_u32, push_u64};
+use crate::byte_cursor::{Cursor, push_i32, push_u8, push_u16, push_u32, push_u64};
 
 /// Every record of `app-v1` and `events` has this length.
 pub const APPLICATION_RECORD_BYTES: usize = 48;
@@ -79,6 +79,163 @@ impl WindowEnd {
     }
 }
 
+/// Why a lease ended, or what was held under it was cancelled. No record names
+/// a session lock: it is `Ended`, as every ordinary loss is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum LeaseLoss {
+    Ended = 1,
+    KeymapChanged = 2,
+    /// The application did not acknowledge in time, or its queue was full.
+    Stalled = 3,
+}
+
+impl LeaseLoss {
+    fn decode(value: u32) -> Result<Self, BinaryCodecError> {
+        Ok(match value {
+            1 => Self::Ended,
+            2 => Self::KeymapChanged,
+            3 => Self::Stalled,
+            _ => return Err(cause(value)),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum CancelScope {
+    Keys = 1,
+    Pointer = 2,
+}
+
+/// The modifiers in effect: 0 Shift, 1 Control, 2 Alt, 3 Logo, 4 Caps Lock,
+/// 5 Num Lock, 6 Level 3. Bit 7 is reserved and never set.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WindowModifiers(u8);
+
+impl WindowModifiers {
+    pub fn new(bits: u8) -> Option<Self> {
+        (bits & 0x80 == 0).then_some(Self(bits))
+    }
+
+    pub fn bits(self) -> u8 {
+        self.0
+    }
+}
+
+/// The body of an Input. Positions are in window-local logical pixels and may
+/// lie outside the window. Codes are those of evdev.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowInput {
+    /// Only a press repeats.
+    Key {
+        code: u32,
+        pressed: bool,
+        repeat: bool,
+        modifiers: WindowModifiers,
+    },
+    Button {
+        code: u32,
+        pressed: bool,
+        modifiers: WindowModifiers,
+        x: i32,
+        y: i32,
+    },
+    Motion {
+        x: i32,
+        y: i32,
+    },
+    /// In 120ths of a step.
+    Scroll {
+        x: i32,
+        y: i32,
+    },
+    Enter {
+        x: i32,
+        y: i32,
+    },
+    Leave,
+}
+
+impl WindowInput {
+    /// The header's flags, then the kind, the state, the code and the position.
+    fn parts(self) -> (u16, u8, u8, u32, i32, i32) {
+        let held = |modifiers: WindowModifiers| u16::from(modifiers.0) << 8;
+        match self {
+            Self::Key {
+                code,
+                pressed,
+                repeat,
+                modifiers,
+            } => {
+                let flags = held(modifiers) | u16::from(repeat);
+                (flags, 1, u8::from(pressed), code, 0, 0)
+            }
+            Self::Button {
+                code,
+                pressed,
+                modifiers,
+                x,
+                y,
+            } => (held(modifiers), 2, u8::from(pressed), code, x, y),
+            Self::Motion { x, y } => (0, 3, 0, 0, x, y),
+            Self::Scroll { x, y } => (0, 4, 0, 0, x, y),
+            Self::Enter { x, y } => (0, 5, 0, 0, x, y),
+            Self::Leave => (0, 6, 0, 0, 0, 0),
+        }
+    }
+
+    /// Whether the values fit the record.
+    pub fn is_valid(self) -> bool {
+        match self {
+            Self::Key {
+                code,
+                pressed,
+                repeat,
+                ..
+            } => (1..=767).contains(&code) && (pressed || !repeat),
+            Self::Button { code, .. } => (272..=276).contains(&code),
+            _ => true,
+        }
+    }
+
+    fn decode(flags: u16, body: &mut Cursor<'_>) -> Result<Self, BinaryCodecError> {
+        if body.u16()? != 16 {
+            return Err(BinaryCodecError::InvalidRecord("length"));
+        }
+        let (kind, state, code) = (body.u8()?, body.u8()?, body.u32()?);
+        let (x, y) = (body.i32()?, body.i32()?);
+        let modifiers = WindowModifiers((flags >> 8) as u8);
+        let input = match kind {
+            1 => Self::Key {
+                code,
+                pressed: state == 1,
+                repeat: flags & 1 == 1,
+                modifiers,
+            },
+            2 => Self::Button {
+                code,
+                pressed: state == 1,
+                modifiers,
+                x,
+                y,
+            },
+            3 => Self::Motion { x, y },
+            4 => Self::Scroll { x, y },
+            5 => Self::Enter { x, y },
+            6 => Self::Leave,
+            _ => return Err(BinaryCodecError::InvalidRecord("input kind")),
+        };
+        // Whatever this kind does not carry must be zero, bit 7 of the
+        // modifiers included.
+        let whole = input.parts() == (flags, kind, state, code, x, y);
+        if !whole || modifiers.0 & 0x80 != 0 || !input.is_valid() {
+            return Err(BinaryCodecError::InvalidRecord("input"));
+        }
+        Ok(input)
+    }
+}
+
 /// What the application writes to `app-v1`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AppRequest {
@@ -113,7 +270,7 @@ pub enum AppReply {
     },
 }
 
-/// What the application reads from `windows/<name>/events`, without input.
+/// What the application reads from `windows/<name>/events`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WindowEvent {
     /// `scale` is in 120ths.
@@ -123,6 +280,40 @@ pub enum WindowEvent {
         width: u32,
         height: u32,
         scale: u32,
+    },
+    /// Starts a keyboard lease.
+    Focus {
+        serial: u64,
+        lease: u64,
+        time: u64,
+        keymap: u32,
+        modifiers: WindowModifiers,
+        group: u32,
+    },
+    Unfocus {
+        serial: u64,
+        lease: u64,
+        time: u64,
+        cause: LeaseLoss,
+    },
+    Input {
+        serial: u64,
+        lease: u64,
+        time: u64,
+        input: WindowInput,
+    },
+    Cancel {
+        serial: u64,
+        lease: u64,
+        time: u64,
+        scope: CancelScope,
+        cause: LeaseLoss,
+    },
+    Layout {
+        serial: u64,
+        lease: u64,
+        time: u64,
+        group: u32,
     },
     CloseRequested {
         serial: u64,
@@ -251,13 +442,51 @@ impl AppReply {
 
 impl WindowEvent {
     pub fn encode(self) -> Result<ApplicationRecordBytes, BinaryCodecError> {
-        let (kind, serial, time) = match self {
-            Self::Configure { serial, time, .. } => (1, serial, time),
-            Self::CloseRequested { serial, time } => (6, serial, time),
-            Self::End { serial, time, .. } => (7, serial, time),
+        // A window's own records name no lease. Every other must.
+        let (kind, serial, lease, time) = match self {
+            Self::Configure { serial, time, .. } => (1, serial, None, time),
+            Self::Focus {
+                serial,
+                lease,
+                time,
+                ..
+            } => (2, serial, Some(lease), time),
+            Self::Unfocus {
+                serial,
+                lease,
+                time,
+                ..
+            } => (3, serial, Some(lease), time),
+            Self::Input {
+                serial,
+                lease,
+                time,
+                ..
+            } => (4, serial, Some(lease), time),
+            Self::Cancel {
+                serial,
+                lease,
+                time,
+                ..
+            } => (5, serial, Some(lease), time),
+            Self::CloseRequested { serial, time } => (6, serial, None, time),
+            Self::End { serial, time, .. } => (7, serial, None, time),
+            Self::Layout {
+                serial,
+                lease,
+                time,
+                ..
+            } => (10, serial, Some(lease), time),
         };
-        let mut out = header(kind, nonzero("serial", serial)?);
-        push_u64(&mut out, 0);
+        let flags = match self {
+            Self::Input { input, .. } => input.parts().0,
+            _ => 0,
+        };
+        let mut out = flagged(kind, flags, nonzero("serial", serial)?);
+        push_u64(
+            &mut out,
+            lease.map_or(Ok(0), |lease| nonzero("lease", lease))?,
+        );
         push_u64(&mut out, time);
         match self {
             Self::Configure {
@@ -270,6 +499,34 @@ impl WindowEvent {
                 push_u32(&mut out, nonzero("height", height)?);
                 push_u32(&mut out, nonzero("scale", scale)?);
             }
+            Self::Focus {
+                keymap,
+                modifiers,
+                group,
+                ..
+            } => {
+                push_u32(&mut out, nonzero("keymap", keymap)?);
+                push_u32(&mut out, u32::from(modifiers.0));
+                push_u32(&mut out, group);
+            }
+            Self::Unfocus { cause, .. } => push_u32(&mut out, cause as u32),
+            Self::Input { input, .. } => {
+                if !input.is_valid() {
+                    return Err(BinaryCodecError::InvalidRecord("input"));
+                }
+                let (_, kind, state, code, x, y) = input.parts();
+                push_u16(&mut out, 16);
+                push_u8(&mut out, kind);
+                push_u8(&mut out, state);
+                push_u32(&mut out, code);
+                push_i32(&mut out, x);
+                push_i32(&mut out, y);
+            }
+            Self::Cancel { scope, cause, .. } => {
+                push_u32(&mut out, scope as u32);
+                push_u32(&mut out, cause as u32);
+            }
+            Self::Layout { group, .. } => push_u32(&mut out, group),
             Self::CloseRequested { .. } => {}
             Self::End { cause, .. } => push_u32(&mut out, cause as u32),
         }
@@ -277,12 +534,20 @@ impl WindowEvent {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, BinaryCodecError> {
-        let (kind, serial, mut body) = open(bytes)?;
-        if !matches!(kind, 1 | 6 | 7) {
+        let (kind, flags, serial, mut body) = open_flagged(bytes)?;
+        if !matches!(kind, 1..=7 | 10) {
             return Err(BinaryCodecError::UnknownMessageKind(kind));
         }
+        if kind != 4 {
+            zero(u64::from(flags))?;
+        }
         let serial = nonzero("serial", serial)?;
-        zero(body.u64()?)?;
+        let lease = body.u64()?;
+        let lease = if matches!(kind, 1 | 6 | 7) {
+            zero(lease).map(|()| 0)?
+        } else {
+            nonzero("lease", lease)?
+        };
         let time = body.u64()?;
         let record = match kind {
             1 => Self::Configure {
@@ -292,11 +557,56 @@ impl WindowEvent {
                 height: nonzero("height", body.u32()?)?,
                 scale: nonzero("scale", body.u32()?)?,
             },
+            2 => Self::Focus {
+                serial,
+                lease,
+                time,
+                keymap: nonzero("keymap", body.u32()?)?,
+                modifiers: u8::try_from(body.u32()?)
+                    .ok()
+                    .and_then(WindowModifiers::new)
+                    .ok_or(BinaryCodecError::InvalidRecord("modifiers"))?,
+                group: body.u32()?,
+            },
+            3 => Self::Unfocus {
+                serial,
+                lease,
+                time,
+                cause: LeaseLoss::decode(body.u32()?)?,
+            },
+            4 => Self::Input {
+                serial,
+                lease,
+                time,
+                input: WindowInput::decode(flags, &mut body)?,
+            },
+            5 => Self::Cancel {
+                serial,
+                lease,
+                time,
+                scope: match body.u32()? {
+                    1 => CancelScope::Keys,
+                    2 => CancelScope::Pointer,
+                    value => {
+                        return Err(BinaryCodecError::InvalidEnum {
+                            field: "scope",
+                            value,
+                        });
+                    }
+                },
+                cause: LeaseLoss::decode(body.u32()?)?,
+            },
             6 => Self::CloseRequested { serial, time },
-            _ => Self::End {
+            7 => Self::End {
                 serial,
                 time,
                 cause: WindowEnd::decode(body.u32()?)?,
+            },
+            _ => Self::Layout {
+                serial,
+                lease,
+                time,
+                group: body.u32()?,
             },
         };
         close(body)?;
@@ -321,10 +631,14 @@ impl WindowAck {
 }
 
 fn header(kind: u16, serial: u64) -> Vec<u8> {
+    flagged(kind, 0, serial)
+}
+
+fn flagged(kind: u16, flags: u16, serial: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(APPLICATION_RECORD_BYTES);
     out.extend_from_slice(b"SAW1");
     push_u16(&mut out, kind);
-    push_u16(&mut out, 0);
+    push_u16(&mut out, flags);
     push_u64(&mut out, serial);
     out
 }
@@ -336,8 +650,14 @@ fn pad(record: Vec<u8>) -> ApplicationRecordBytes {
     out
 }
 
-/// The kind, the serial and the rest of one whole record.
+/// The kind, the serial and the rest of one whole record without flags.
 fn open(bytes: &[u8]) -> Result<(u16, u64, Cursor<'_>), BinaryCodecError> {
+    let (kind, flags, serial, cursor) = open_flagged(bytes)?;
+    zero(u64::from(flags))?;
+    Ok((kind, serial, cursor))
+}
+
+fn open_flagged(bytes: &[u8]) -> Result<(u16, u16, u64, Cursor<'_>), BinaryCodecError> {
     if bytes.len() > APPLICATION_RECORD_BYTES {
         return Err(BinaryCodecError::TrailingBytes(
             bytes.len() - APPLICATION_RECORD_BYTES,
@@ -351,9 +671,9 @@ fn open(bytes: &[u8]) -> Result<(u16, u64, Cursor<'_>), BinaryCodecError> {
         return Err(BinaryCodecError::BadMagic);
     }
     let kind = cursor.u16()?;
-    zero(u64::from(cursor.u16()?))?;
+    let flags = cursor.u16()?;
     let serial = cursor.u64()?;
-    Ok((kind, serial, cursor))
+    Ok((kind, flags, serial, cursor))
 }
 
 /// Refuses a reserved tail that is not zero.
