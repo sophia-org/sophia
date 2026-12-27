@@ -50,9 +50,11 @@ impl AgentSettings {
     /// None without the entry. A reason leaves access off for this login.
     pub(super) fn read(config: &PersistentXtermSessionConfig) -> Option<Result<Self, String>> {
         let entry = config.session_profile.candidate().agent_access.as_ref()?;
-        Some(entry.clone().and_then(|entry| {
+        let entry = entry.clone();
+        let entry = entry.map_err(|error| format!("wrong-entry ({error})"));
+        Some(entry.and_then(|entry| {
             if config.control_access != sophia_config::DesktopControlAccess::HostAdmin {
-                return Err("needs control \"host-admin\"".into());
+                return Err("no-host-control (needs control \"host-admin\")".into());
             }
             Self::resolve(
                 &entry,
@@ -85,16 +87,21 @@ impl AgentSettings {
             .filter_map(|bind| bind.modifier_tap())
             .any(|tap| tap.bits() & entry.chord.modifiers.bits() != 0);
         if tapped {
-            return Err("a modifier of the chord is bound alone".into());
+            return Err("modifier-bound (a modifier of the chord is bound alone)".into());
         }
         if bound.any(same) || leaders.any(same) {
-            return Err(format!("{} is bound already", entry.chord.display()));
+            return Err(format!(
+                "chord-bound ({} is bound already)",
+                entry.chord.display()
+            ));
         }
         let mut recipes = BTreeMap::new();
         let mut programs = BTreeMap::new();
         for name in &entry.applications {
             let Some(program) = applications.get(name) else {
-                return Err(format!("application {name:?} is not registered"));
+                return Err(format!(
+                    "not-registered (application {name:?} is not registered)"
+                ));
             };
             programs.insert(name.clone(), program.clone());
             let recipe = policy
@@ -103,7 +110,9 @@ impl AgentSettings {
                 .and_then(|recipe| Some((recipe, policy.recipes.get(recipe)?)))
                 .filter(|(_, recipe)| recipe.profile == NamespaceRecipeProfile::Native);
             let Some((recipe, of)) = recipe else {
-                return Err(format!("application {name:?} has no native recipe"));
+                return Err(format!(
+                    "no-native-recipe (application {name:?} has no native recipe)"
+                ));
             };
             // Windows are known by the recipe of their launch. It has to name
             // the listed applications and nothing beside them.
@@ -113,13 +122,15 @@ impl AgentSettings {
                 name.is_some_and(|name| entry.applications.iter().any(|listed| listed == name))
             };
             if of.developer_launch || sharing.any(|(identity, _)| !listed(identity)) {
-                return Err(format!("recipe {recipe:?} also starts what is not listed"));
+                return Err(format!(
+                    "recipe-not-listed (recipe {recipe:?} also starts what is not listed)"
+                ));
             }
             recipes.insert(name.clone(), recipe.clone());
         }
         Ok(Self {
             modifiers: entry.chord.modifiers.bits(),
-            keycode: keycode(&entry.chord.trigger).ok_or("unknown key")?,
+            keycode: keycode(&entry.chord.trigger).ok_or("unknown-key")?,
             lasts: Duration::from_secs(u64::from(entry.minutes) * 60),
             recipes,
             programs,

@@ -316,4 +316,5 @@ lines, so ignore unknown ones.
 those that are gone. It records switching on and off, connections, refusals, launches,
 windows, and the kind and outcome of each input event. Refusals get one line a second,
 and `refused more=N unrecorded=M` counts the others. It never records which key or where
-a click was. Open a file again to read it anew.
+a click was. Open a file again to read it anew. The file ends with the login. The
+session log keeps the same lines, without the names of programs and applications.

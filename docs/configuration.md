@@ -598,7 +598,7 @@ session {
   is not listed here.
 
 Access is off without the entry, and off after each login. A wrong entry leaves it off, and the
-session log gives the reason after `sophia_agent schema=1 unavailable`. Session reads
+session log gives the reason in one word after `sophia_agent schema=1 unavailable`. Session reads
 the entry at login only. A reload that changes the program or arguments of a listed
 application ends access until the next login.
 

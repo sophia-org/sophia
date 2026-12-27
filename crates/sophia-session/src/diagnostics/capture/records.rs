@@ -11,6 +11,9 @@ pub fn reduced_record(line: &str) -> Option<String> {
     if name == "sophia_native_stall" {
         return super::native_stall::reduce(fields);
     }
+    if super::agent_access::record(name) {
+        return Some(super::agent_access::reduce(name, fields));
+    }
     if super::renderer_worker::record(name) {
         return super::renderer_worker::reduce(name, fields);
     }

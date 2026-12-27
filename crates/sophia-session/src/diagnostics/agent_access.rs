@@ -1,0 +1,67 @@
+//! What an agent did while the person let it in, reduced before any other rule.
+//!
+//! These lines outlive the login, unlike its `agent-log` file. Words from a fixed
+//! list and numbers are kept, up to the first field that is neither: the names of
+//! programs and applications, and errors, are never copied.
+
+pub(super) fn record(name: &str) -> bool {
+    name == "sophia_agent"
+}
+
+pub(super) fn reduce<'a>(name: &str, fields: impl Iterator<Item = &'a str>) -> String {
+    let mut result = name.to_owned();
+    for field in fields.take_while(|field| allowed(field)) {
+        result.push(' ');
+        result.push_str(field);
+    }
+    result
+}
+
+fn allowed(field: &str) -> bool {
+    let number = |value: &str| value.parse::<u64>().is_ok();
+    match field.split_once('=') {
+        None => matches!(
+            field,
+            "on" | "off"
+                | "unavailable"
+                | "barred"
+                | "config"
+                | "changed"
+                | "connected"
+                | "disconnected"
+                | "refused"
+                | "launch"
+                | "started"
+                | "failed"
+                | "opened"
+                | "closed"
+                | "input"
+                | "applied"
+                | "nottargetable"
+                | "protected"
+                | "epochchanged"
+                | "grantended"
+                | "targetretired"
+                | "expired"
+        ),
+        Some(("schema" | "minutes" | "client" | "more" | "unrecorded" | "errno", value)) => {
+            number(value)
+        }
+        Some(("window", value)) => {
+            value.len() == 16 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        }
+        Some(("kind", value)) => matches!(value, "key" | "button" | "motion" | "unknown"),
+        Some(("effective" | "until", value)) => value == "next-login",
+        Some(("reason", value)) => matches!(
+            value,
+            // Why access ended or did not begin.
+            "chord" | "pause" | "time" | "lock" | "logout" | "seat" | "changed" | "failed"
+                // Why a program or a launch was refused.
+                | "not-allowed" | "off-or-taken" | "busy" | "ended"
+                // Why this login has no access at all.
+                | "no-host-control" | "modifier-bound" | "chord-bound" | "not-registered"
+                | "no-native-recipe" | "recipe-not-listed" | "unknown-key" | "wrong-entry"
+        ),
+        Some(_) => false,
+    }
+}

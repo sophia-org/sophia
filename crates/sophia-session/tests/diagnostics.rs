@@ -99,6 +99,46 @@ fn launch_and_reload_diagnostics_keep_only_bounded_refusal_vocabulary() {
 }
 
 #[test]
+fn agent_records_keep_what_happened_and_no_name_or_error() {
+    for record in [
+        "on minutes=15",
+        "off reason=logout",
+        "off reason=chord",
+        "refused client=417 reason=off-or-taken",
+        "refused more=7 unrecorded=0",
+        "opened window=000000000000000f",
+        "input window=000000000000000f kind=key applied",
+        "input window=000000000000000f kind=button refused errno=116",
+        "config changed effective=next-login",
+        "unavailable reason=chord-bound",
+    ] {
+        let record = format!("sophia_agent schema=1 {record}");
+        assert_eq!(reduced_record(&record), Some(record));
+    }
+    for (record, kept) in [
+        ("off reason=changed app=secret", "off reason=changed"),
+        ("barred until=next-login app=on", "barred until=next-login"),
+        (
+            "connected client=417 program=secret",
+            "connected client=417",
+        ),
+        ("launch started app=secret", "launch started"),
+        ("launch failed app=secret error=off", "launch failed"),
+        (
+            "unavailable reason=wrong-entry (secret on)",
+            "unavailable reason=wrong-entry",
+        ),
+        ("closed window=secret", "closed"),
+    ] {
+        let kept = format!("sophia_agent schema=1 {kept}");
+        assert_eq!(
+            reduced_record(&format!("sophia_agent schema=1 {record}")),
+            Some(kept)
+        );
+    }
+}
+
+#[test]
 fn catalog_exit_evidence_keeps_outcome_and_exact_origin_without_payload() {
     for success in ["true", "false"] {
         let record = reduced_record(&format!("sophia_catalog_launch schema=1 status=process_exited transaction=3 connection_epoch=4 content_grant_epoch=5 success={success} payload=secret")).unwrap();
