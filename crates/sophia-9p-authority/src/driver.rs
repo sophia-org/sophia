@@ -131,6 +131,8 @@ struct Peer {
     scope: Scope,
     /// Only a host program has this file.
     launch: Option<files::Launch>,
+    /// Only one with the whole desktop has this file.
+    act: Option<files::Launch>,
     /// Dropped at revocation, which lets the owner end its side.
     fence: Option<Box<dyn DriverFence>>,
     attached: bool,
@@ -370,6 +372,7 @@ impl Files {
         let peer = self.peers.get_mut(&connection).unwrap();
         peer.cell = None;
         peer.launch = None;
+        peer.act = None;
     }
 
     fn advance(&mut self, now: Instant) {
@@ -450,8 +453,9 @@ impl DriverService {
         while let Some(request) = f.pending.pop_front() {
             f.finish(request, Outcome::EpochChanged);
         }
-        for launch in f.peers.values_mut().filter_map(|p| p.launch.as_mut()) {
-            launch.drop_asked();
+        let requests = f.peers.values_mut();
+        for asked in requests.flat_map(|p| [&mut p.launch, &mut p.act]).flatten() {
+            asked.drop_asked();
         }
     }
 
@@ -659,23 +663,53 @@ impl DriverService {
         Ok(())
     }
 
+    /// Give a host program the file `act` as well. Call it before the first turn
+    /// after its admission, so that the program sees one root.
+    pub fn allow_acts(&mut self, grant: Grant) -> Result<(), Errno> {
+        let peer = self.0.export_mut().peers.get_mut(&grant.connection);
+        let peer = peer.filter(|p| p.grant == grant && p.launch.is_some());
+        peer.ok_or(Errno::ESTALE)?.act = Some(files::Launch::default());
+        Ok(())
+    }
+
+    /// As `take_launch`, for what a host program writes to `act`.
+    pub fn take_act(&mut self) -> Option<(Grant, String)> {
+        self.take(|p| p.act.as_mut())
+    }
+
+    /// The answer to what `take_act` gave.
+    pub fn acted(&mut self, grant: Grant, result: Launched) {
+        let peer = self.0.export_mut().peers.get_mut(&grant.connection);
+        let peer = peer.filter(|p| p.grant == grant);
+        if let Some(act) = peer.and_then(|p| p.act.as_mut()) {
+            act.finish(result);
+        }
+    }
+
     /// The application that a host program asks for, while its input would be
     /// served too. It is told nothing until `launched`, and can ask for no other
     /// before that.
     pub fn take_launch(&mut self) -> Option<(Grant, String)> {
+        self.take(|p| p.launch.as_mut())
+    }
+
+    fn take(
+        &mut self,
+        file: impl Fn(&mut Peer) -> Option<&mut files::Launch>,
+    ) -> Option<(Grant, String)> {
         let f = self.0.export_mut();
         let active = f.active;
         let mut peers = f.peers.values_mut();
         peers.find_map(|p| {
-            if !active || p.launch.is_none() || !p.live() || !p.connected() {
+            if !active || file(p).is_none() || !p.live() || !p.connected() {
                 return None;
             }
-            Some((p.grant, p.launch.as_mut()?.take()?))
+            Some((p.grant, file(p)?.take()?))
         })
     }
 
-    /// Ask right before starting what `take_launch` gave: the grant can have
-    /// ended since.
+    /// Ask right before doing what `take_launch` or `take_act` gave: the grant
+    /// can have ended since.
     pub fn may_launch(&self, grant: Grant) -> bool {
         let f = self.0.export();
         let peer = f.peers.get(&grant.connection);
@@ -781,6 +815,7 @@ impl DriverService {
                 grant,
                 scope,
                 launch,
+                act: None,
                 fence,
                 deadline,
                 attached: false,

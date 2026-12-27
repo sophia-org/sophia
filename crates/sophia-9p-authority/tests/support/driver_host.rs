@@ -327,6 +327,50 @@ fn a_launch_asked_before_an_end_starts_nothing() {
     }
 }
 
+/// Only the whole desktop comes with this file, so that a program with listed
+/// applications sees the root that it always did.
+#[test]
+fn acts_are_there_only_when_given_and_have_their_own_answers() {
+    let names = |p: &mut Peer| {
+        p.ok(&walk(0, 1, &[]));
+        p.ok(&tlopen(1, 0));
+        let list = p.ok(&treaddir(1));
+        [&b"launch"[..], b"windows", b"act"].map(|name| list.windows(name.len()).any(|w| w == name))
+    };
+    let (mut p, _) = attached();
+    assert_eq!(names(&mut p), [true, true, false]);
+    p.err(&walk(0, 2, &["act"]), Errno::ENOENT);
+
+    let (mut p, grant) = attached();
+    p.s.allow_acts(grant).unwrap();
+    assert_eq!(names(&mut p), [true, true, true]);
+    for (fid, name) in [(2, "act"), (3, "launch")] {
+        p.ok(&walk(0, fid, &[name]));
+        p.err(&tlopen(fid, 0), Errno::EACCES);
+        p.ok(&tlopen(fid, 2));
+    }
+    // Both can wait at once, and neither gets the answer of the other.
+    p.ok(&io_request(118, 2, 11, b"policy next"));
+    p.ok(&io_request(118, 3, 4, b"demo"));
+    assert_eq!(p.s.take_act(), Some((grant, "policy next".into())));
+    assert_eq!(p.s.take_act(), None);
+    assert_eq!(p.s.take_launch(), Some((grant, "demo".into())));
+    p.s.launched(grant, Launched::Started);
+    p.s.acted(grant, Launched::Done);
+    assert_eq!(&p.ok(&io_request(116, 2, 64, &[]))[4..], b"done\n");
+    assert_eq!(&p.ok(&io_request(116, 3, 64, &[]))[4..], b"started\n");
+    // Nothing that was asked before an end is there after it.
+    p.ok(&io_request(118, 2, 11, b"policy next"));
+    p.s.set_active(false);
+    p.s.set_active(true);
+    assert_eq!(p.s.take_act(), None);
+    assert_eq!(&p.ok(&io_request(116, 2, 64, &[]))[4..], b"failed\n");
+    p.ok(&io_request(118, 2, 11, b"policy next"));
+    p.s.revoke(grant);
+    assert_eq!(p.s.take_act(), None);
+    assert_eq!(p.s.allow_acts(grant), Err(Errno::ESTALE));
+}
+
 /// What a confined driver was told at 588822eee, before a host program could
 /// have a grant. `W` stands for the window, whose number differs in each run.
 const BEFORE: &[&str] = &[
