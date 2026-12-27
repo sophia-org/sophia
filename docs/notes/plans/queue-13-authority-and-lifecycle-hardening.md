@@ -2479,3 +2479,23 @@ Also open, from the review of t488: a client that ungrabs during the press ends 
 lease with Session at once. If the pointer then goes to the bar, no end of a lease
 follows, and the button stays down in QueryPointer until its next click. A source
 that drags without any grab counts as implicit in t488 and gets the release.
+
+## t491
+
+A native application closes its window, drops its connection and is still
+exiting. If Session looks at that moment, it finds the connection's authority
+gone and the process alive, calls the launch failed and sends the process a
+termination signal. The desktop goes on and the window is gone, but the
+application may lose what it was still saving, and a normal exit is recorded as
+a failure.
+
+Seen on Crunch on 2026-12-27, about 30 ms after a close, and before in guests.
+Two other programs in the same login exited normally.
+
+An application that ran and then disconnected gets a bounded time to exit. Its
+grants and files stay closed during it. After the time, or at logout, Session
+ends it as now. A launch that never became ready still fails at once.
+
+Tests: a program that takes a moment after its disconnect exits with its own
+status; one that never exits is ended when the time is over; neither can use a
+grant or connect again in between.
