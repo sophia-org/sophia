@@ -40,10 +40,9 @@ fn reviewed(bytes: &[u8]) -> ReviewedPrograms {
 }
 
 #[test]
-fn no_program_is_approved_yet() {
-    assert!(REVIEWED.is_empty(), "each entry needs the owner's approval");
+fn only_a_listed_build_is_allowed() {
     let place = Place::new("none");
-    let path = place.program(b"reviewed");
+    let path = place.program(b"another build");
     let owner = rustix::process::geteuid().as_raw();
     assert!(!ReviewedPrograms::owned_by(owner, REVIEWED).allows(&path));
 }

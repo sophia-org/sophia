@@ -429,7 +429,7 @@ fn only_a_reviewed_program_gets_images(
         let programs = reviewed_programs::ReviewedPrograms::new(list);
         image_service::ImageHost::for_session(engine, programs)
     };
-    assert!(session(reviewed_programs::REVIEWED).is_none());
+    assert!(session(&[]).is_none(), "nothing is reviewed");
     let whole = session(&list).unwrap();
     assert_eq!(whole.grant.guarantees(), Some(0), "nothing is proved");
     let (name, next) = ((whole.surface)(), (whole.surface)());

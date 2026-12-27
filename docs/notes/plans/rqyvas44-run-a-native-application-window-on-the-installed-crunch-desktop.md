@@ -2,7 +2,7 @@
 id: rqyvas44
 date: 2026-12-26
 kind: plan
-status: proposed
+status: active
 tags: [plan, session, rendering, t469]
 ---
 # Run a native application window on the installed Crunch desktop
@@ -274,3 +274,30 @@ selects the release for the next login.
 Record a result for every row and each SDK. Keep the task open on a
 missing physical run, a failed control or a regression. A release that
 only starts the existing shell does not establish ordinary-window support.
+
+### Result, 2026-12-27
+
+Accepted on Crunch in three logins of niltempus, with two real outputs, the panel and
+the launcher. The first two ran release `niltempus-e7a5e5b1d2f65e964eaa`, the third
+`niltempus-d89a20ae40aac63321b8`. That one is Sophia `385ee6457` with the change that
+this entry lands beside. Both use the C SDK `e3ddf91a7` and the Rust SDK `b80b26580`.
+
+| Exercise | Result |
+| --- | --- |
+| Launch each client | The demo and the C and Rust colour clients opened one managed window each. An unlisted program got none. |
+| Draw and redraw | 65 of 65 images accepted, shown and released in the first login. Pixels were read back, with a wrong one as control, in guests only. |
+| Type and click | Real keyboard and pointer. A key held in the terminal was released when focus moved to the demo. Layout changes were tested in guests only. |
+| Resize and close | Widths from 628 to 1266 were drawn anew and shown. Escape and a close request ended the windows with exit 0. |
+| Disconnect and reconnect | The demo started again as a new window without marks. Access to another client's files is covered by tests only. |
+| The demo with sophia-agent | Two runs passed. Space, Backspace and a click gave one, no and one tile. The old window name was dead. niltempus ended one run with the chord and one with Pause. |
+| Idle | The demo made no image for 73 seconds without input. |
+
+Limits: version 2 gives no memory guarantee on this host. An image source stays charged
+until Session ends, so about ten starts of these three clients fit in one login, by
+calculation. Under heavy load the clients can miss their own limit of two seconds for
+the first ring and open no window. [t481](#t481) reduces both. Before this release was
+installed, one guest login ended for an unknown reason
+([t503](queue-13-authority-and-lifecycle-hardening.md#t503)).
+
+An agent's access ended by lock, a VT switch, the time limit (one minute) and logout in a
+guest, not on Crunch.
