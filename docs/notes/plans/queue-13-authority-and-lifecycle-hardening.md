@@ -2639,3 +2639,26 @@ Design first. X windows need a scope of their own, since a grant for a host
 program shares native windows only. State what a program of the same user can do
 while the access is on, and what cannot be kept out, such as a password typed in a
 terminal. Name each public rule that this changes.
+
+## t498
+
+The [contract](../../sophia-shared-pixel-memory.md) lets Session ask Engine to give an
+accepted image back when a newer offer waits for its storage, or when a first answer is
+outdated. `WindowImageQueue::withdraw` exists, and nothing in Session calls it. So a
+hidden window that changes size is refused its third ring until it is shown. Its
+picture stays and input goes on.
+
+Call it in both cases. A withdrawal is also the first case in which the end of whole
+copies after it matters, see [t494](#t494). Test a hidden window through five sizes, and
+that it shows the last one when it comes back.
+
+## t499
+
+An agent account of its own on Crunch, with a graphical session that an agent drives,
+apart from the owner's files, keys and desktop. The owner approved a written plan on
+2026-12-27, and no account, root step or build. The plan is kept outside this
+repository, since it is about one machine.
+
+What Sophia would need: access that is on from login by a file which only root can
+write, and which Session refuses for a process with supplementary groups. It comes
+after t472 and before [t497](#t497).

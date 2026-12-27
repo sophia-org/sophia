@@ -160,19 +160,22 @@ can cost more than reserving the maximum at launch.
    continue each physical slot's generation, even after an abandoned draw.
    On disconnect forget every returned source.
 
-### Before one ring can follow another in Session
+### What Session needs so that one ring can follow another
 
-Neither can happen today, since a ring that was ready ends only with its channel.
+Today a ring that was ready ends only with its channel. Read from the source, not run:
 
-1. Each private image remembers its ring, and `Window::reclaim` drops those of
-   another one. Otherwise a smaller image of the old ring is used for the new
-   one, and frames are refused again and again.
-2. When the end of a grant refuses an offer, the next accepted image counts as
-   whole. Session does not hear of that offer, so its change would be lost, both
-   for the partial copy and for the upload.
+1. Each ring keeps its own private images until its last offer is settled. If the
+   new ring takes them, a smaller image refuses its frames again and again. If they
+   are dropped at once, an offer still waiting on the old ring blocks the new one.
+2. A copy that is refused on the old ring shows its change in the first image of the
+   new one.
+3. An offer supersedes only offers that it may, whichever ring they are on.
+4. Memory that is used again is sealed already. Securing it must check the seals and
+   not add them a second time.
 
-Test that a larger second ring takes frames without a refusal, and that an offer
-refused by the end of the first shows its change in the first image of the second.
+A window that is hidden and changes its size stops at its third ring until it is
+shown, since Session never asks Engine to give an image back. That is
+[t498](queue-13-authority-and-lifecycle-hardening.md#t498).
 
 ### Exit
 
