@@ -2249,6 +2249,14 @@ had no failed test. Which test started it and why it stayed are not known. The
 same suites left nothing behind in a run at 22:50. If it comes again, read its
 `/proc` status and signal masks before ending it, and name the test.
 
+## t480
+
+`unchanged_projection_is_allocation_free_and_every_content_field_is_compared`
+counts the allocations of its whole process, so one made by the test harness on
+another thread at that moment counts too. On 2026-12-26 it failed in 22 of
+24,000 runs. Count only the thread that runs the test, and keep a control that
+allocates on it and must fail.
+
 ## t479
 
 A launch, and a grant of an issuer, waits for its number instead of being

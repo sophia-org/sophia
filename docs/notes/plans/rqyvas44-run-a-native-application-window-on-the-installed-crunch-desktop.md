@@ -116,6 +116,13 @@ Two private images are enough for a new frame at each refresh: an application
 that draws at each Presented did so for 120 refreshes on a simulated device.
 No real display has shown it yet.
 
+<a id="t481"></a>
+A window keeps the ring that it first got, so an application asks for the
+largest size that it will need. t481 adds the replacement that the [pixel
+contract](../../sophia-shared-pixel-memory.md#resize) describes: a second ring
+beside the first, the end of the first once the second is ready, and memory
+that was returned and is used again.
+
 ## First real workflow, a passphrase prompt as a demo
 
 Approved on 2026-12-26 by niltempus, as the Mini's Codex passed it on. After the
