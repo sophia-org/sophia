@@ -7,8 +7,9 @@ use sophia_backend_live::LivePresentedInputProjection;
 use sophia_engine::{InputFocusState, PresentedKeyboardScope};
 use sophia_protocol::{
     AuthorityClientSurfaceRoutes, CommittedSurfaceState, InputEventKind, InputEventPacket,
-    LayerSnapshot, NamespaceProfile, Point, RoutedInputRequest, SeatId, SurfaceId, Transform,
+    LayerSnapshot, NamespaceProfile, OutputId, Point, Rect, RoutedInputRequest, SeatId, SurfaceId, Transform,
 };
+use sophia_protocol::geometry::region_algebra::intersect;
 use sophia_x_authority::{XWindowIngress, XWindowInput, XWindowRefusal, XWindowTicket};
 
 /// The owner withholds the scene during lock, trusted review, an output
@@ -28,6 +29,36 @@ impl DriverScene<'_> {
     ) -> Option<&LivePresentedInputProjection> {
         let [head] = heads else { return None };
         Some(head)
+    }
+
+    /// The one screen of an ordinary desktop that shows all of `surface`. None if
+    /// any part of it is on another one or on none, or if a panel or launcher on
+    /// any screen holds the keyboard. A projection can list windows that its
+    /// screen does not show, so their place decides.
+    pub fn showing<'a>(
+        heads: &'a [LivePresentedInputProjection],
+        viewports: &[(OutputId, Rect)],
+        surface: SurfaceId,
+    ) -> Option<&'a LivePresentedInputProjection> {
+        let mut shown = None;
+        for head in heads {
+            if head.presented_keyboard != PresentedKeyboardScope::None {
+                return None;
+            }
+            let (_, screen) = viewports.iter().find(|(id, _)| *id == head.output)?;
+            let Some(layer) = head.layers.iter().find(|l| l.surface == surface) else {
+                continue;
+            };
+            let seen = intersect(&[layer.geometry], &[*screen]);
+            if seen.is_empty() {
+                continue;
+            }
+            if shown.is_some() || seen != [layer.geometry] {
+                return None;
+            }
+            shown = Some(head);
+        }
+        shown
     }
 
     #[cfg(feature = "operator-trial")]
@@ -59,7 +90,7 @@ impl DriverScene<'_> {
             if other.surface != target.surface
                 && (other.transform != Transform::IDENTITY
                     || other.translation.is_some()
-                    || !sophia_protocol::geometry::region_algebra::intersect(
+                    || !intersect(
                         &[layer.geometry],
                         &[other.geometry],
                     )
@@ -123,8 +154,7 @@ impl Presented for DriverScene<'_> {
         captured: bool,
     ) -> Option<Point> {
         let head = self.head;
-        // shortcut: refuse shell content until its exact interaction masks are joined.
-        if !head.content.is_empty() || self.pointer_grab.is_some_and(|s| s != target.surface) {
+        if self.pointer_grab.is_some_and(|s| s != target.surface) {
             return None;
         }
         let layer = self.layer(target)?;
@@ -133,6 +163,10 @@ impl Presented for DriverScene<'_> {
             x: f64::from(layer.geometry.x) + local.x,
             y: f64::from(layer.geometry.y) + local.y,
         };
+        // As for a physical pointer, stale shell pixels cover their whole screen.
+        if sophia_engine::content_binding_at_point(&head.content, Some(global)).is_some() {
+            return None;
+        }
         let event = InputEventPacket {
             serial: request.serial,
             seat: request.seat,

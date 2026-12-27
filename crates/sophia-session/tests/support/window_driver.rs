@@ -22,6 +22,8 @@ const DEVICE: DeviceId = DeviceId::from_raw(99);
 mod clipboard;
 #[path = "desktop_control.rs"]
 mod desktop_control;
+#[path = "window_driver_screens.rs"]
+mod screens;
 #[path = "x_fixture.rs"]
 mod x_fixture;
 
