@@ -41,6 +41,7 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
         };
         let policy = NamespacePolicyConfig {
             grants: Default::default(),
+            agent_never: Default::default(),
             recipes: BTreeMap::from([("app".into(), recipe)]),
             applications: BTreeMap::from([
                 ("registered:sample".into(), "app".into()),

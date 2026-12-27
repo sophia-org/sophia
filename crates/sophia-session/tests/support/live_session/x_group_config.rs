@@ -16,6 +16,7 @@ fn recipes_prepare_their_groups_and_only_selected_portal_participation() {
     };
     let mut policy = NamespacePolicyConfig {
         grants: Default::default(),
+        agent_never: Default::default(),
         recipes: BTreeMap::from([("browser".into(), recipe)]),
         applications: BTreeMap::from([("registered:browser".into(), "browser".into())]),
     };
@@ -85,6 +86,7 @@ fn clipboard_prompt_uses_one_direction_and_an_approved_independent_recipe() {
     };
     let issuer = "registered:policy".to_owned();
     let mut policy = NamespacePolicyConfig {
+        agent_never: Default::default(),
         applications: BTreeMap::from([(issuer.clone(), group.name.clone())]),
         grants: GrantPolicy {
             independent: [observer.name.clone()].into(),

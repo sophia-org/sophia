@@ -57,6 +57,9 @@ pub struct NamespaceRecipeConfig {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct NamespacePolicyConfig {
     pub grants: GrantPolicy,
+    /// The recipes with `agent-access="never"`. An agent's access by key chord
+    /// has no part in what they start.
+    pub agent_never: std::collections::BTreeSet<String>,
     pub recipes: BTreeMap<String, NamespaceRecipeConfig>,
     /// Exact catalog identities: registered:<id> or desktop:<desktop-file-id>.
     pub applications: BTreeMap<String, String>,

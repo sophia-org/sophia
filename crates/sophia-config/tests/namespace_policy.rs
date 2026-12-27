@@ -258,3 +258,21 @@ fn a_native_recipe_has_no_group_and_approves_no_capture() {
         assert!(parse(refused).is_err(), "{refused}");
     }
 }
+
+#[test]
+fn only_a_native_recipe_can_be_kept_from_an_agent_and_a_change_needs_a_new_login() {
+    let open = parse(r#"recipe "prompt" profile="native""#).unwrap();
+    assert!(open.session.namespace_policy.agent_never.is_empty());
+    let kept = parse(r#"recipe "prompt" profile="native" agent-access="never""#).unwrap();
+    assert!(kept.session.namespace_policy.agent_never.contains("prompt"));
+    assert!(CoreConfigDelta::between(&open, &kept).restart_required);
+    for bad in [
+        r#"recipe "p" profile="native" agent-access="always""#,
+        r#"recipe "p" profile="native" agent-access=#true"#,
+        r#"recipe "p" profile="shared-x" agent-access="never""#,
+        r#"recipe "p" profile="confined-x" group=7 agent-access="never""#,
+        r#"recipe "p" profile="observer" agent-access="never""#,
+    ] {
+        assert!(parse(bad).is_err(), "accepted {bad}");
+    }
+}

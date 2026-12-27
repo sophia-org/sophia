@@ -15,6 +15,18 @@ pub(super) fn parse(node: &KdlNode) -> Result<NamespacePolicyConfig, ConfigParse
                 if optional_bool_property(child, "independent", false)? {
                     policy.grants.independent.insert(recipe.name.clone());
                 }
+                if child.entry("agent-access").is_some() {
+                    // Session knows only a native window by its recipe. The mark
+                    // must not promise more than that.
+                    if required_string_property(child, "agent-access", 1, 32)? != "never"
+                        || recipe.profile != NamespaceRecipeProfile::Native
+                    {
+                        return schema_error(
+                            "agent-access can only be \"never\", on a recipe with the native profile",
+                        );
+                    }
+                    policy.agent_never.insert(recipe.name.clone());
+                }
                 if policy.recipes.len() >= MAX_NAMESPACE_RECIPES
                     || policy.recipes.insert(recipe.name.clone(), recipe).is_some()
                 {
@@ -102,6 +114,7 @@ fn recipe(node: &KdlNode) -> Result<NamespaceRecipeConfig, ConfigParseError> {
             "source",
             "developer-launch",
             "independent",
+            "agent-access",
         ],
         true,
     )?;

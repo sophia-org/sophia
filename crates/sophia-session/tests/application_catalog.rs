@@ -398,6 +398,7 @@ fn recipient_policy(identities: &[&str]) -> sophia_config::namespace_policy::Nam
     use sophia_config::namespace_policy::*;
     NamespacePolicyConfig {
         grants: Default::default(),
+        agent_never: Default::default(),
         recipes: std::collections::BTreeMap::from([(
             "private".into(),
             NamespaceRecipeConfig {
