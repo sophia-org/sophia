@@ -286,3 +286,70 @@ fn the_next_window_has_the_focus_only_after_the_last_acknowledgement() {
         WindowEvent::Focus { .. }
     ));
 }
+
+/// An application may stop before any of the records that end its focus.
+#[test]
+fn a_window_that_never_finishes_loses_its_turn_at_the_deadline() {
+    // How many of Cancel and Unfocus it reads, and how many it acknowledges.
+    for (reads, acks) in [(0, 0), (1, 0), (1, 1), (2, 1)] {
+        let (mut export, mut peer) = producer();
+        let [a, b] = [1, 2].map(|request| peer.window(&mut export, request));
+        peer.events(&mut export, 2, a).unwrap();
+        peer.events(&mut export, 3, b).unwrap();
+        assert!(export.publish_keymap(peer.id, Arc::from(&b"map"[..])));
+        let mut seat = WindowSeat::<WindowName>::default();
+        seat.focus(Some(a));
+        for (name, command) in seat.take() {
+            export.command(peer.id, name, command).unwrap();
+        }
+        let WindowEvent::Focus { serial, .. } = peer.event(&mut export, 2) else {
+            panic!("the first window has the focus");
+        };
+        peer.ack(&mut export, 2, serial).unwrap();
+        seat.focus(Some(b));
+        for (name, command) in seat.take() {
+            export.command(peer.id, name, command).unwrap();
+        }
+        let mut last = 0;
+        for read in 0..reads {
+            last = match peer.event(&mut export, 2) {
+                WindowEvent::Cancel { serial, .. } | WindowEvent::Unfocus { serial, .. } => serial,
+                other => panic!("{other:?}"),
+            };
+            if read < acks {
+                peer.ack(&mut export, 2, last).unwrap();
+            }
+        }
+        export.set_time(ACK_DEADLINE_MICROS - 1);
+        export.expire();
+        assert!(export.takes_input(peer.id, a) && !export.unfocused(peer.id, a));
+        export.set_time(ACK_DEADLINE_MICROS);
+        export.expire();
+        assert!(
+            !export.takes_input(peer.id, a),
+            "{reads} read, {acks} acked"
+        );
+        seat.stalled(a);
+        assert!(matches!(seat.take()[..], [(name, Focus { .. })] if name == b));
+
+        // It hears the end of its focus once, however late, and is whole again.
+        if reads > acks {
+            peer.ack(&mut export, 2, last).unwrap();
+        }
+        let mut ends = usize::from(reads == 2);
+        while !export.takes_input(peer.id, a) {
+            let serial = match peer.event(&mut export, 2) {
+                WindowEvent::Cancel { serial, .. } => serial,
+                WindowEvent::Unfocus { serial, .. } => {
+                    ends += 1;
+                    serial
+                }
+                other => panic!("{other:?}"),
+            };
+            peer.ack(&mut export, 2, serial).unwrap();
+        }
+        assert!(export.unfocused(peer.id, a));
+        assert_eq!(ends, 1);
+        assert!(peer.waits(&mut export, 2));
+    }
+}

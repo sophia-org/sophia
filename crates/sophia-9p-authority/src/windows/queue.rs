@@ -264,12 +264,18 @@ impl EventQueue {
     }
 
     /// Stalls the input if the application is late and there is input to lose.
-    /// Once: what is owed then keeps its time and its place.
+    /// Once: what is owed then keeps its time and its place. The next window
+    /// waits for the end of a focus, so that is late unread as well.
     pub(super) fn expire(&mut self, now: u64) {
         let leased = self.keyboard.is_some()
             || self.pointer.is_some()
+            || self.sent.is_some_and(|sent| sent.ends_focus)
             || self.waiting.iter().any(|event| lease_of(event).is_some());
-        if self.overdue(now) && leased && !self.stalled {
+        let unread = self.waiting.iter().any(|event| {
+            matches!(event, WindowEvent::Unfocus { time, .. }
+                if now >= time.saturating_add(ACK_DEADLINE_MICROS))
+        });
+        if (self.overdue(now) && leased || unread) && !self.stalled {
             self.stall(now);
         }
     }
