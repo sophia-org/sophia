@@ -105,9 +105,37 @@ namespace. Everything above applies, with these differences:
   `failed` does not say that nothing happened. `not-listed` is the answer for every window
   outside `inject`, whether it exists or not.
 - With `act`, a line in `windows` ends in ` focused` for the window that has the focus.
+- `capture` comes with `act` and works as `launch` does. A request is the connector name of
+  a screen, or `focused`. The answer is `ready SERIAL`, `not-listed`, `busy` or `failed`.
+  The pixels never pass through these files. See [one picture](#one-picture).
 
 At most one host program is admitted at a time. A confined driver sees
-none of `windows`, `launch` and `act`.
+none of `windows`, `launch`, `act` and `capture`.
+
+### One picture
+
+After `ready`, connect to the stream socket `agent-picture` beside `agent.9p` within
+2 seconds, from the process that opened the grant's connection. Send nothing. One message
+comes, with one descriptor, and then the end of the stream. If the picture is gone, the
+stream ends without a message. Integers are little-endian:
+
+| Offset | Bytes | Meaning |
+| ---: | ---: | --- |
+| 0 | 8 | The serial from the answer |
+| 8 | 4 | Width in pixels |
+| 12 | 4 | Height in pixels |
+| 16 | 4 | Bytes in one row, four times the width |
+| 20 | 4 | ASCII `RGBA` |
+| 24 | 8 | Length of the file, rows times height |
+
+The descriptor is a file in memory with the rows from top to bottom, one byte each for red,
+green, blue and a fourth without meaning. On Linux it has the write, grow, shrink and seal
+seals. Check them before you map it. No other host has this yet: there the answer is
+`failed`.
+
+There is one picture at a time. A connection of another process gets nothing and leaves
+the picture where it is. The end of the grant drops a picture that was not taken. One that
+was taken cannot be called back.
 
 ## Examples
 

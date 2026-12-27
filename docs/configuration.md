@@ -614,8 +614,8 @@ agent-access chord="Super+F12" minutes=15 reach="desktop"
 ```
 
 With this entry the same chord lets the agent use every native window, start every
-application that was registered at login, name the window manager's actions, and close a
-native window. That includes terminals. **Who can type into a terminal can do what your
+application that was registered at login, name the window manager's actions, close a
+native window, and take a picture of a screen. That includes terminals. **Who can type into a terminal can do what your
 account can do.** An application that Session starts
 without a recipe has the rights of your account, also to capture or send input. An agent
 cannot start one whose recipe has `capture-output`, since its picture could show a window

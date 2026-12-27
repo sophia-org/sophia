@@ -146,12 +146,13 @@ printf '%s\n' '{"op":"windows"}' | sophia agent
 | `{"op":"key","window":"ID","key":"escape"}` | Presses and releases one key |
 | `{"op":"click","window":"ID","x":10,"y":20}` | Clicks the left button at a place in the window |
 
-With [`reach="desktop"`](configuration.md#the-whole-desktop) there are two more:
+With [`reach="desktop"`](configuration.md#the-whole-desktop) there are three more:
 
 | Request | What it does |
 | --- | --- |
 | `{"op":"policy","action":"NAME"}` | Names one of the window manager's actions, as `sophia msg commands` lists them |
 | `{"op":"close","window":"ID"}` | Asks one listed window to close, as the person's shortcut does |
+| `{"op":"capture","screen":"DP-1","file":"PATH"}` | Takes a picture of one screen |
 
 There, the window with the focus has `"focused":true` in `windows`. No action takes a window's
 name: name a focus action and look again until the right one has the focus. No window has the
@@ -159,6 +160,13 @@ mark while the focus is on one that the agent cannot see. `ok` says that the win
 did the action, or that the window was asked to close. `failed` does not say that nothing
 happened. `not-listed` is the answer for every name that the agent cannot use, whether there is
 such a thing or not.
+
+`capture` without `screen` takes the screen that has the focus. Without `file`, the answer
+has the picture in `png`, as PNG in base64. With `file`, `sophia agent` writes it to
+that path, which must not exist, and only you can read it. That is better for a large
+screen. Session itself writes no picture to disk. The answer has `width` and `height`. The picture
+shows what the screen shows, without the pointer. It does not wait until the person pauses.
+`busy` says that there is no picture of any screen now, and not why.
 
 An answer has `"ok":true`, or `"ok":false` with `error`. `ok` for input says that Session
 delivered it, not what the application did. A key that closes the window gives

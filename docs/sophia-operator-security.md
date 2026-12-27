@@ -1511,7 +1511,8 @@ ends access. It adds:
   `capture-output` is not among them;
 - the window manager's named actions. Logout, reload of the profile, restart of the
   window manager and starting applications are not among them;
-- closing a native window that the agent sees, by its name.
+- closing a native window that the agent sees, by its name;
+- one picture of one screen for each request.
 
 Session guarantees:
 
@@ -1522,6 +1523,13 @@ Session guarantees:
 - A window that is kept from the agent has no name for it. An answer never says that
   there is such a window. While it has the focus, actions and starts answer `busy`, as they
   do while the person types.
+- There is no picture while access is off, under the lock, or while a window that is kept
+  from the agent is on any screen, also as a preview or where another window covers it.
+  The answer is `busy`. A window that has closed counts until it has left the screen, and so
+  does a screen whose content Session does not know.
+- A picture goes only to the process that has the agent's connection, once, as memory that
+  nobody can change afterwards. Session writes none to disk. One that was not taken goes
+  after 2 seconds, or with the access.
 - The lock screen, the greeter, the shell and X windows get no input from it and
   cannot be closed by it.
 
@@ -1534,6 +1542,17 @@ Know these limits as well:
   passphrase prompt that is an X program, such as today's pinentry. The agent cannot type
   or click in it. But your next keys go to the window that has the focus. **Type a
   passphrase only after access is off.**
+- **A picture shows everything that is on that screen**: X windows, terminals, mail and web
+  pages. A picture can show a passphrase prompt that is an X program, such as today's
+  pinentry, and whatever can be read in it. This is one more reason to type a
+  passphrase only after access is off.
+- The title of a window that is kept from the agent can still be in a picture, such as in
+  a tab bar or in the panel, while the window itself is on no screen.
+- A program that you started and gave `capture-output` can show what it captured in a window
+  of its own. The agent's picture then has that too. Session knows whose window it is, and
+  not what the program drew in it.
+- A picture that was taken cannot be called back. A program without a recipe has the rights
+  of your account, and this section does not bound what it captures.
 - The mark works for native windows that Session starts with the marked recipe. Session
   does not recognize a prompt by itself.
 
