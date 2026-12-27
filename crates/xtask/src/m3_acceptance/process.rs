@@ -8,9 +8,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-pub(super) fn arm_subreaper() -> Result<(), String> {
-    rustix::process::set_child_subreaper(Some(rustix::process::getpid())).map_err(|e| e.to_string())
-}
+pub(super) use sophia_conformance::private_instance::arm_subreaper;
 
 fn children() -> Result<BTreeSet<u32>, String> {
     let mut found = BTreeSet::new();

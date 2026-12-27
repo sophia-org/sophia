@@ -297,7 +297,21 @@ fn source_targets_separate_mutants_even_with_preserved_timestamps() {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 #[test]
+fn acceptance_refuses_without_descendant_tracking() {
+    let reason = super::run(std::path::Path::new("."), &[]).unwrap_err();
+    assert!(
+        reason.contains("subreaper") && reason.contains("/proc/self/task"),
+        "{reason}"
+    );
+}
+
+#[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "collecting descendants requires a subreaper and Linux /proc"
+)]
 fn actual_timeout_kills_and_waits_for_its_child() {
     let _serial = PROCESS_TEST.lock().unwrap();
     process::arm_subreaper().unwrap();
@@ -314,6 +328,10 @@ fn actual_timeout_kills_and_waits_for_its_child() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "collecting descendants requires a subreaper and Linux /proc"
+)]
 fn actual_orphan_is_collected_but_cannot_pass() {
     let _serial = PROCESS_TEST.lock().unwrap();
     process::arm_subreaper().unwrap();
