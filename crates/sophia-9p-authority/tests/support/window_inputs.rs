@@ -78,7 +78,7 @@ fn two() -> (WindowInputs, [App; 2]) {
         assert!(!inputs.place(surface(index), id, app.name));
         app
     });
-    let (_, link) = App::new();
+    let (_third, link) = App::new();
     let id = inputs.connect(link);
     assert!(!inputs.place(surface(1), id, apps[0].name), "taken");
     // Both applications call their window the same, and are told apart.
