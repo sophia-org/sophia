@@ -62,7 +62,7 @@ additional shell source access.
 | Observe idle or inhibit idle actions | Absent public native idle/inhibit service in audited interfaces | Session/input authority; no raw input disclosure | t110 |
 | Lock the session | Implemented, attended acceptance pending (t297): a Session security transition with an Engine cover, the `sophia-factotum` unlock authority and a render-only lock provider role ([proposed ADR](notes/decisions/w0seozxx-session-owns-lock-state-and-authentication-lock-providers-only-render.md), [draft contract](sophia-lock-files.md)) | Session/Engine input epoch, complete secure coverage and authenticated unlock; providers never see characters or decide unlock | t034, t291–t297 |
 | Provide general text input/IME or accessibility | [Editor and method trial](native-text-files.md) and [opt-in toggle trial](native-semantics-files.md). No installed IME or accessibility service. | Session checks presented focus for text. The semantic fixture supplies a test owner and separate read and activation permissions. | t111/t112 |
-| Request effects that sample other content | Specified direction, not arbitrary client GPU access | Engine-only scene sampling and clock; provider availability, bounded parameters and cancellation required | t047/t048; client-only drawing needs no new primitive |
+| Request effects that sample other content | Specified direction, not arbitrary client GPU access | Engine-only scene sampling and clock; provider availability, bounded parameters and cancellation required | t047/t048, both cancelled; client-only drawing needs no new primitive |
 
 Rows naming multiple tasks divide responsibilities; they do not create duplicate
 implementations. UI-only choices—notification history styling, dock animation,

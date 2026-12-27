@@ -18,6 +18,8 @@ Historical candidate identities in the details require revalidation before use.
 
 ## t047
 
+**Cancelled by niltempus on 2026-12-27, not done.** No client asks for blur. The review below stays for a later decision.
+
 **Decision, 2026-12-24.** Implement configurable background blur, off by
 default. The Engine samples the scene and retains the pixels. Keep
 transition work under t285 and t287. Blur is the reference effect for
@@ -55,6 +57,8 @@ bounded parameters, supersession, Engine-clock cancellation, provider
 absence/failure, deterministic fallback, and atomic multi-head presentation.
 
 ## t048
+
+**Cancelled by niltempus on 2026-12-27, not done**, together with [t047](#t047), its reference effect.
 
 **Decision, 2026-12-24.** Allow independently developed effect providers
 to describe effects through a bounded, versioned 9P interface. Session

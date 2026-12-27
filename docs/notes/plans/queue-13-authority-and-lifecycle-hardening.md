@@ -2906,6 +2906,9 @@ Evidence, under `crates/sophia-backend-live/src/`:
 - `drm/native_primary_plane/request.rs:171`, `runtime/assembly.rs:62`
 - `crates/sophia-session/src/desktop_output_topology.rs:522`
 
+Done when the [check of t056](queue-21-other-deferred-work.md#t056) passes on the Dell: variable refresh is on, and the measured
+refresh intervals follow the content.
+
 ## t515
 
 Accept a grab request that arrives between the X side's release and Session's.

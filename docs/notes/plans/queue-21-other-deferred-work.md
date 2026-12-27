@@ -34,6 +34,9 @@ Retiring the duplicate reminder leaves those requirements intact.
 
 ## t056
 
+**Merged on 2026-12-27 into [t514](queue-13-authority-and-lifecycle-hardening.md#t514), not done.** `vrr 1` never switches
+variable refresh on, so the check below cannot pass before that is fixed. t514 ends with it.
+
 **Active for installed acceptance.** A read-only check on crunch on
 2026-12-23 reported `vrr_capable=1` for the Dell S3222DGM on
 `card0-DP-2` (amdgpu). Its EDID reports 48–165 Hz. This establishes
