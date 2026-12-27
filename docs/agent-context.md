@@ -105,6 +105,7 @@ them.
 | A desktop experiment without a live login | `sophia-agent` | [Disposable development](#disposable-development) |
 | X11 protocol behavior on the wire, with no session or GPU | `tools/probes/x11_conformance/check.py` and `cargo xtask check x11-profile` | [X11 conformance profiles and XTS5](validation.md#x11-conformance-profiles-and-xts5), `tools/probes/x11_conformance/README.md` |
 | One small X11 application from connect to close, with its pixels read back and no display | `tools/probes/x11_first_window.c`, driven by `cargo test -p sophia-x-authority --test first_window` | the header of each |
+| A native window from Create to Retire with software readback and either SDK | `one_window_through_the_sdk` | [Test header](../crates/sophia-9p-authority/tests/support/window_colour.rs) |
 | What an X client makes of the served keyboard, read with libX11 | `tools/probes/x11_keymap.c`, driven by `cargo test -p sophia-x-authority --test keymap_reader` | the header of each |
 | The X Test Suite (XTS5) against the X authority | `tools/probes/x11_conformance/xts.py` with a built `~/src/xts` | the same section |
 | Shell pixel ring frames: exact pixels and settlement, in one process with no display | `cargo test -p sophia-runtime --test shell_ring_workload` | the header of `crates/sophia-runtime/tests/support/ring_workload.rs` |

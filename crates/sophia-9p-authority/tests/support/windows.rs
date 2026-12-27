@@ -8,6 +8,9 @@ use sophia_protocol::{
     NamespaceCapabilities, NamespaceContext, NamespaceId, NamespaceProfile,
 };
 
+#[cfg(unix)]
+#[path = "window_colour.rs"]
+mod colour;
 #[path = "window_input.rs"]
 mod input;
 #[cfg(unix)]
