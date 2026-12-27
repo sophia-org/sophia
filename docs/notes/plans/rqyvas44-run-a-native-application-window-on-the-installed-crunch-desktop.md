@@ -1,0 +1,120 @@
+---
+id: rqyvas44
+date: 2026-12-26
+kind: plan
+status: proposed
+tags: [plan, session, rendering, t469]
+---
+# Run a native application window on the installed Crunch desktop
+
+## t469
+
+An ordinary application launched by Session opens one window on Crunch.
+A key or click changes its colour. It draws at the new size when resized,
+retires the window and starts fresh on reconnect. The operator sees this
+in an installed desktop with the usual panel and launcher running.
+
+[The critical path](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md)
+puts this after t379 and t466. The former supplies the application files
+and input. Without a proved pixel path, Create still answers
+`NoPixelPath`. The latter compares two ways to read pixels from one
+cooperating client. Neither result by itself enables a window.
+
+## One 9P core and one pixel path
+
+Follow the [one-core decision](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md).
+Use the same 9P2000.L operations, launch authentication and SDK transport
+for every role. Session grants each connection a view of the files it
+may use. A panel can reserve an edge. A window can set its own label
+and acknowledge its own input. Creating a window grants no shell rights.
+Keep pixels out of 9P. Use it for control, frame metadata and receipts.
+
+Start with the [shipping ring](../../sophia-owned-ring.md). Keep its
+persistent slots, exact identities, generation checks, bounded work,
+ordered outcomes and releases, and the separate lifetime of an accepted
+image. Reuse the measured work on wakeups and frame pacing. Record what
+the candidate keeps, changes and costs. A 1920 × 1080 BGRA image takes
+8,294,400 bytes, more than the shell's 4 MiB per slot. Check sizes
+against each grant. Never raise the shell limit to admit an application.
+
+Use one implementation of the common storage, copy and lifetime rules
+on the server. Share the common records and slot operations across roles
+in each SDK. Leave role-specific budgets, discovery, file names and
+journal order at the edge. [t461](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
+moves the shell to the same contract. Keep the old ring until the
+[migration gates](../../sophia-shared-pixel-memory.md#11-migration)
+pass, including a replacement for [revision 13 frame transactions](../../sophia-frame-transactions-wire.md)
+and evidence that no supported client still uses it.
+
+## Open decision for niltempus
+
+Which path should production use once [t466](oovhom2g-compare-orbital-style-pixel-transport-with-private-snapshots.md)
+has reported its numbers and the guarantees each path can keep?
+
+- A reusable private snapshot costs one copy. The accepted image stays
+  stable after Session releases the slot. This is the current contract.
+- A direct read may save that copy. The application keeps write access
+  in the comparison fixture. Before admitting ordinary applications,
+  show how the host excludes changes through every alias until the last
+  reader is done. Count any cost of enforcing that rule and of holding
+  the slot longer. A faster cooperative run alone cannot decide this.
+
+Keep the measured shell baseline and compare at the same workload.
+Use the [frozen method](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#measurement-method-frozen-2026-12-24)
+and its pass rules. Separate copy cost from texture upload, application
+CPU from server CPU, and offers from actual presentations. Use 1920 × 1080
+and 2560 × 1440 on the display. Use 3840 × 2160 for correctness only.
+Rerun the [shell checks](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t448)
+and the frame transaction cases before replacing anything. Record exact
+pixels, settlement, idle work, CPU per frame and progress beside a busy,
+stopped or disconnected neighbour. Preserve failures and missing results.
+
+## Implementation
+
+1. Run the same small [proof app](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#proof-app)
+   in C and Rust. Discover `roles/application` in the launch namespace,
+   authenticate for `application` and use the [application files](../../native-application-files.md).
+   Start with the image-free t379 tests. A refusal must leave no phantom
+   window. A test producer cannot stand in for a production grant.
+2. Settle the [pixel contract](../../sophia-shared-pixel-memory.md) items
+   deferred from t379. Measure source counts and budgets. Decide the launch
+   account, shared fallback budget, policy changes and deadlines. Prove
+   storage, charge and release on the chosen host. Keep a charge when
+   release is unproved. No path qualifies on a missing guarantee.
+   A change to the contract needs an explicit decision and matching
+   changes to the schema, vectors, both SDKs and Session.
+3. Session admits Create, assigns the identity and routes placement
+   through the window manager. The client reads Configure and the image
+   grant, draws into a free slot and offers the matching serial and damage.
+   Verify the first full frame, replacement, damage after a skipped frame
+   and resize. Show nothing before the first accepted image.
+4. Engine holds each image through the last read. Check the outcome,
+   release and presentation records independently. An Ack cannot free a
+   slot. A window may return a ring before Retire. Retire makes its files
+   stale immediately. Pending readers retain their storage and charges.
+5. Exercise the same control path on Linux, FreeBSD, macOS and PureDarwin.
+   Record each blocked live test. A host without a proved pixel path must
+   still refuse images. A software run proves no physical presentation.
+
+## Installed acceptance on Crunch
+
+The integration repository owns the release and rollback under
+[desktop acceptance](../../validation.md#desktop-acceptance-and-benchmarks).
+Pinning the SDKs, installing a release and an attended login each need
+niltempus's separate approval. Record the source revisions, SDK hashes,
+profile, release ID and previous working release. Check the candidate on
+a disposable desktop first. Keep an active desktop untouched. Installation
+selects the release for the next login.
+
+| Exercise | Evidence and control |
+| --- | --- |
+| Start the desktop and launch each client in turn | Record the installed identities, visible panel, launcher and one managed native window. A client without a grant gets no window. |
+| Draw and redraw | Read back the expected colour and the changed region. A deliberately wrong expected pixel must fail. Match the presented serial. |
+| Type, change layout and click | Check the keymap, active group, modifier mask and pointer coordinates. Transfer focus with a key held. The next window gets no stray release and a silent former owner cannot hold it forever. |
+| Resize and close | Check the new bounds, the first complete image at that size and one retirement. A late old frame cannot replace the new size. |
+| Disconnect and reconnect | Verify fresh admission, no old window, no replay and no access to another client's files. Check retained charges through the last reader. |
+| Leave the desktop idle | Check for unexpected frames or wakeups. Keep the panel, launcher and input responsive during the run. |
+
+Record a result for every row and each SDK. Keep the task open on a
+missing physical run, a failed control or a regression. A release that
+only starts the existing shell does not establish ordinary-window support.
