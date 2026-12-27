@@ -579,8 +579,10 @@ What the requirement needs from this contract:
 - The application knows which layout is active. That is the group.
 - A change to the configuration is a new keymap generation, which the
   application reads once.
-- Every level of a layout works. That is the Level 3 bit and, for layouts
-  such as the German Neo, the Level 5 bit.
+- The levels of a layout work. Bits 0 through 7 carry the effective XKB
+  modifiers Shift, Control, Mod1, Mod4, Lock, Mod2, Mod5 and Mod3, in that
+  order. Look up each name in the supplied keymap. German Neo uses Mod5 for
+  Level 3 and Mod3 for Level 5.
 - Dead keys and compose sequences are not in an XKB keymap. An
   application that maps keys itself needs the compose table for its
   locale, as libxkbcommon applications do.
