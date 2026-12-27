@@ -530,6 +530,26 @@ fn an_open_events_file_reads_end_once_and_then_nothing() {
 }
 
 #[test]
+fn a_window_that_ends_with_its_first_size_unread_reads_end_and_then_nothing() {
+    let (mut export, mut peer) = producer();
+    let name = peer.window(&mut export, 1);
+    peer.events(&mut export, 2, name).unwrap();
+    assert!(export.configure(peer.id, name, (10, 10), 120));
+    assert!(export.end_window(peer.id, name, WindowEnd::Policy));
+    assert!(matches!(
+        peer.event(&mut export, 2),
+        WindowEvent::End {
+            serial: 1,
+            cause: WindowEnd::Policy,
+            ..
+        }
+    ));
+    for _ in 0..2 {
+        assert_eq!(peer.read(&mut export, 2), Ok(Vec::new()));
+    }
+}
+
+#[test]
 fn a_waiting_read_completes_with_end_and_an_unread_end_goes_with_its_file() {
     let (mut export, mut peer) = producer();
     let name = peer.window(&mut export, 1);
