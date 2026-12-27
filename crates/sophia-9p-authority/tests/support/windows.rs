@@ -4,8 +4,8 @@
 use super::*;
 use sophia_9p::{Connection, Limits};
 use sophia_protocol::{
-    ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod, NamespaceCapabilities,
-    NamespaceContext, NamespaceId, NamespaceProfile,
+    ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
+    NamespaceCapabilities, NamespaceContext, NamespaceId, NamespaceProfile,
 };
 
 #[path = "window_input.rs"]

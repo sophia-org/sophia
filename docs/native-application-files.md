@@ -33,7 +33,8 @@ Session is a test fixture only: its holder is the whole credential.
 The window export sits behind the same login wrapper as the shell's and
 the portal's files. The wrapper checks the login before every operation.
 A protocol reset ends every window, and the application must log in again.
-No Session owner wires the native frontend yet.
+Session can serve these files to a program that it launched. It publishes
+the endpoint to none yet, and no input reaches it.
 
 Version 1 covers applications that Session launches directly.
 [Child launches](notes/plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#t384)

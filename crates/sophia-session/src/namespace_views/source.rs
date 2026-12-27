@@ -12,6 +12,7 @@ pub(super) fn validate_catalog(
     for (name, endpoint) in approved {
         let (protocol, interface) = match (recipe.policy().profile, name.as_str()) {
             (_, "portal") => (EndpointProtocol::NineP2000L, "portal-client"),
+            (_, "application") => (EndpointProtocol::NineP2000L, "application"),
             (NamespaceRecipeProfile::Observer, "inspection") => {
                 (EndpointProtocol::NineP2000L, "inspection")
             }

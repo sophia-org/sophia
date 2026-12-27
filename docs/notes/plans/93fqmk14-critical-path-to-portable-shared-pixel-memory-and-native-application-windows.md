@@ -320,9 +320,11 @@ niltempus's words.
 - A Sophia display on another host is not implied.
 
 **Done on 2026-12-26, behind the test-only producer:** labels, focus, keys, the
-pointer, layout changes, stalls and the `keymap` file, with their records. Left:
-Session's side, which routes real input and attaches real applications, both
-client libraries, and the runs on the other three hosts.
+pointer, layout changes, stalls and the `keymap` file, with their records.
+Session also serves these files to a launched program. In a test on Linux one
+finds its endpoint, logs in, is refused a window and loses access when its grant
+is revoked. Left: routing real input, publishing the endpoint to applications,
+both client libraries, and the runs on the other three hosts.
 
 Moved here from t443 on 2026-12-26:
 

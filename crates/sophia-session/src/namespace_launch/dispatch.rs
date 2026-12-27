@@ -1,6 +1,7 @@
 //! Bounded dispatch from published names to their selected role owners.
 use super::*;
 use sophia_9p::{ConnectionId, Errno};
+use sophia_9p_authority::windows::{ImagePath, WindowConnection};
 use sophia_portal::{
     client_files::PortalClientConnection, recipient_object::PortalObjectRecipient,
 };
@@ -32,10 +33,12 @@ enum Owner {
         objects: Arc<PortalObjectRecipient>,
         epoch: u64,
     },
+    Application(ImagePath),
 }
 enum Connection {
     Inspection(InspectionConnection),
     Portal(PortalClientConnection),
+    Application(WindowConnection),
 }
 impl Owner {
     fn is_live(&self) -> bool {
@@ -53,7 +56,7 @@ impl Owner {
                 }
                 owner.is_live()
             }
-            Self::Portal { .. } => true,
+            Self::Portal { .. } | Self::Application(_) => true,
         }
     }
     fn adopt(
@@ -93,6 +96,9 @@ impl Owner {
                 factory,
             )
             .map(Connection::Portal),
+            Self::Application(images) => {
+                WindowConnection::adopt(stream, *images, factory).map(Connection::Application)
+            }
         }
     }
 }
@@ -101,12 +107,14 @@ impl Connection {
         match self {
             Self::Inspection(connection) => connection.poll_fds(),
             Self::Portal(connection) => connection.poll_fds(),
+            Self::Application(connection) => connection.poll_fds(),
         }
     }
     fn poll(&mut self) -> std::io::Result<bool> {
         match self {
             Self::Inspection(connection) => connection.poll(),
             Self::Portal(connection) => connection.poll(),
+            Self::Application(connection) => connection.poll(),
         }
     }
 }
@@ -216,6 +224,24 @@ impl RunningNamespaceClient {
             },
             wake,
         )
+    }
+
+    /// The application's own windows. Nothing publishes this endpoint yet, and
+    /// `images` decides whether a window can open at all.
+    pub fn serve_application(
+        &mut self,
+        service: &ServiceReference,
+        images: ImagePath,
+        wake: sophia_wake::Notifier,
+    ) -> Result<(), String> {
+        if !service.is_valid()
+            || service.protocol != EndpointProtocol::NineP2000L
+            || service.interface != "application"
+            || service.version != 1
+        {
+            return Err("application dispatch service mismatch".into());
+        }
+        self.serve_role(service, Owner::Application(images), wake)
     }
 
     fn serve_role(

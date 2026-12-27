@@ -1,7 +1,7 @@
 //! Draft export of an application's windows: `app-v1`, `windows/` and each
-//! window's `events` and `label`, and the `keymap`, without images. No Session
-//! owner runs it, and on every connection a Create is refused, because no host has a
-//! proved pixel path. Tests open windows through a producer that is compiled
+//! window's `events` and `label`, and the `keymap`, without images. Session
+//! can serve it to a launched application, but publishes it to none yet. On every
+//! connection a Create is refused, because no host has a proved pixel path. Tests open windows through a producer that is compiled
 //! for them alone.
 //!
 //! Contract: `docs/native-application-files.md`. What the owner must do:
@@ -24,16 +24,21 @@ use sophia_9p::{
     Access, AttachContext, Attachment, ConnectionId, DirEntry, Entry, Epoch, Errno, Export,
     NodeKind, OpenFlags, Operation, ReadOutcome, WalkName,
 };
-use sophia_protocol::ClientAdmissionContext;
 use sophia_protocol::application_files::{
     APPLICATION_RECORD_BYTES, AppReply, AppRequest, ApplicationRecordBytes, CreateRefusal,
     LeaseLoss, WindowAck, WindowEnd, WindowEvent, WindowInput, WindowModifiers, WindowName,
 };
 
-use crate::{AdmissionRefusal, ApplicationExport};
+#[cfg(test)]
+use crate::AdmissionRefusal;
+use crate::ApplicationExport;
 
+#[cfg(unix)]
+mod connection;
 mod login;
 mod queue;
+#[cfg(unix)]
+pub use connection::WindowConnection;
 use queue::EventQueue;
 
 /// Windows of one connection, those whose Retired is unread included.
@@ -229,10 +234,12 @@ impl WindowExport {
         self.now = self.now.max(now);
     }
 
-    pub fn admit(
+    /// Admits without a login. The real way in is `expect`.
+    #[cfg(test)]
+    fn admit(
         &mut self,
         connection: ConnectionId,
-        admission: ClientAdmissionContext,
+        admission: sophia_protocol::ClientAdmissionContext,
         images: ImagePath,
     ) -> Result<(), AdmissionRefusal> {
         self.application.admit(connection, admission)?;

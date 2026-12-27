@@ -92,7 +92,7 @@ impl Listener {
                 #[cfg(feature = "portal-transport")]
                 Connection::Portal(c) => c.matches_transport(name),
                 #[cfg(not(feature = "portal-transport"))]
-                Connection::Portal(_) => false,
+                Connection::Portal(_) | Connection::Application(_) => false,
             });
             if let Some(connection) = matching.next()
                 && matching.next().is_none()
@@ -106,7 +106,7 @@ impl Listener {
                         let _ = c.bind_transport(&self.pool, &self.portal, side);
                     }
                     #[cfg(not(feature = "portal-transport"))]
-                    Connection::Portal(_) => {}
+                    Connection::Portal(_) | Connection::Application(_) => {}
                 }
             }
         }

@@ -1,0 +1,89 @@
+//! One launched application's stream, behind the shared login owner.
+use super::{ImagePath, MAX_WINDOWS, WindowExport};
+use sophia_9p::{Limits, refusal_error, unix::Server};
+use sophia_file_authentication::{AuthenticatedFiles, FileAuthenticationFactory};
+use std::io;
+use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
+
+pub struct WindowConnection {
+    server: Server<AuthenticatedFiles<WindowExport>>,
+    factory: Box<dyn FileAuthenticationFactory>,
+    closed: bool,
+}
+
+impl WindowConnection {
+    pub fn adopt(
+        stream: UnixStream,
+        images: ImagePath,
+        mut factory: Box<dyn FileAuthenticationFactory>,
+    ) -> io::Result<Self> {
+        // Each window may hold its directory, `events` and `label`, with one
+        // read waiting. The rest is for the root, its files and walks.
+        let (reads, fids) = (MAX_WINDOWS + 8, 3 * MAX_WINDOWS + 16);
+        let limits = Limits::new(8192, 1024, reads, fids, 32 * 1024, 1)
+            .map_err(|_| io::Error::other("invalid application limits"))?;
+        let files = AuthenticatedFiles::pending(WindowExport::new());
+        let mut server = Server::new(files, limits)?;
+        let connection = server.adopt(stream).map_err(|refused| refused.error)?;
+        let login = factory
+            .create(connection, Instant::now(), server.wake())
+            .map_err(refusal_error)?;
+        server.export_mut().files_mut().expect(connection, images);
+        server.export_mut().install(login).map_err(refusal_error)?;
+        Ok(Self {
+            server,
+            factory,
+            closed: false,
+        })
+    }
+
+    pub fn poll_fds(&self) -> Vec<rustix::event::PollFd<'_>> {
+        self.server.poll_fds()
+    }
+
+    /// Serves without waiting. Call it after each wait, and when none is due.
+    /// False once the connection has ended.
+    pub fn poll(&mut self) -> io::Result<bool> {
+        if self.closed {
+            return Ok(false);
+        }
+        if self.server.export_mut().poll(Instant::now()).is_err() {
+            self.close();
+            return Ok(false);
+        }
+        let files = self.server.export_mut().files_mut();
+        files.set_time(monotonic_usec());
+        files.expire();
+        self.server.wake().wake();
+        let result = self.server.turn(Some(Duration::ZERO));
+        if !matches!(result, Ok(true)) || self.server.connection_count() == 0 {
+            self.close();
+            return result.map(|_| false);
+        }
+        Ok(true)
+    }
+
+    fn close(&mut self) {
+        if self.closed {
+            return;
+        }
+        self.closed = true;
+        self.server.wake().stop();
+        let _ = self.server.turn(Some(Duration::ZERO));
+        if let Some(login) = self.server.export_mut().retire(Instant::now()) {
+            let _ = self.factory.retire(login);
+        }
+    }
+}
+
+impl Drop for WindowConnection {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn monotonic_usec() -> u64 {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    time.tv_sec as u64 * 1_000_000 + time.tv_nsec as u64 / 1_000
+}

@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rustix = { workspace = true, features = ["event", "time"] }
 sophia-9p = { path = "../sophia-9p" }
 sophia-file-authentication = { path = "../sophia-file-authentication" }
 sophia-input-authority = { path = "../sophia-input-authority" }
