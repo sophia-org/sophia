@@ -24,6 +24,26 @@ fn denied() -> io::Error {
     )
 }
 
+impl Peer {
+    /// The file that the peer runs, as the kernel tells it. No proof of what
+    /// it is. Whitespace and controls would break a line of text.
+    pub fn program(&self) -> String {
+        use std::os::fd::AsRawFd;
+        let path = std::fs::read_link(format!("/proc/self/fd/{}/exe", self.proc.as_raw_fd()));
+        path.map_or_else(
+            |_| "unknown".into(),
+            |path| {
+                let plain = |c: char| if c.is_ascii_graphic() { c } else { '?' };
+                path.to_string_lossy()
+                    .chars()
+                    .take(256)
+                    .map(plain)
+                    .collect()
+            },
+        )
+    }
+}
+
 impl HostDomain {
     pub fn new() -> io::Result<Self> {
         // Probe the kernel facility before publishing a discoverable endpoint.

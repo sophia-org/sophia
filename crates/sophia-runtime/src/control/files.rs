@@ -38,6 +38,7 @@ struct Shared {
     owner_wake: sophia_wake::WakeSlot,
     active: Vec<ControlTicket>,
     next_qid: u64,
+    agent: Option<AgentRecord>,
 }
 
 impl Shared {
@@ -96,6 +97,7 @@ pub(super) fn run(
     stop: Arc<AtomicBool>,
     requests: sophia_wake::SignalSender<ControlTicket>,
     owner_wake: sophia_wake::WakeSlot,
+    door: Option<super::agent::AgentDoor>,
 ) {
     let domain = Arc::new(domain);
     let shared = Rc::new(RefCell::new(Shared {
@@ -106,6 +108,7 @@ pub(super) fn run(
         owner_wake,
         active: Vec::with_capacity(CONTROL_MAX_PENDING),
         next_qid: 1,
+        agent: door.as_ref().map(|door| door.record.clone()),
     }));
     // The minimum accommodates the full 512-byte invocation and 9P framing.
     // Each peer has at most one catalog, sixteen fids and 128 KiB of replies.
@@ -117,6 +120,12 @@ pub(super) fn run(
             rustix::event::PollFd::new(&listener, rustix::event::PollFlags::IN),
             rustix::event::PollFd::new(&wake_rx, rustix::event::PollFlags::IN),
         ];
+        if let Some(door) = &door {
+            fds.push(rustix::event::PollFd::new(
+                &door.listener,
+                rustix::event::PollFlags::IN,
+            ));
+        }
         for peer in &peers {
             fds.extend(peer.server.poll_fds());
         }
@@ -138,6 +147,13 @@ pub(super) fn run(
             .borrow_mut()
             .active
             .retain(|ticket| !ticket.state.settled.load(Ordering::Acquire));
+        if let Some(door) = &door {
+            let shared = shared.borrow();
+            let excluded = shared.view.lock().map(|view| view.excluded.clone());
+            if let Ok(excluded) = excluded {
+                door.turn(&domain, &excluded);
+            }
+        }
         for _ in 0..4 {
             let Ok((stream, _)) = listener.accept() else {
                 break;
@@ -217,6 +233,7 @@ pub(super) fn serve_operator(
         owner_wake,
         active: Vec::with_capacity(1),
         next_qid: 1,
+        agent: None,
     }));
     let Ok(export) = AdminExport::new(
         shared.clone(),

@@ -17,6 +17,8 @@ pub(super) enum Node {
     Status,
     Ctl,
     Api,
+    Agent,
+    AgentLog,
 }
 
 const FILES: &[(&[u8], Node)] = &[
@@ -25,7 +27,11 @@ const FILES: &[(&[u8], Node)] = &[
     (b"status", Node::Status),
     (b"ctl", Node::Ctl),
     (b"api", Node::Api),
+    (b"agent", Node::Agent),
+    (b"agent-log", Node::AgentLog),
 ];
+/// The last ones exist only where the desktop's config allows an agent.
+const AGENT_FILES: usize = 2;
 
 pub(super) struct Snapshot {
     qid: u64,
@@ -108,6 +114,14 @@ impl AdminExport {
         authorized
             && now.duration_since(self.last_activity) < IDLE_TIMEOUT
             && (self.ever_attached || now.duration_since(self.last_activity) < FRAME_TIMEOUT)
+    }
+
+    fn files(&self) -> &'static [(&'static [u8], Node)] {
+        let hidden = match self.shared.borrow().agent {
+            Some(_) => 0,
+            None => AGENT_FILES,
+        };
+        &FILES[..FILES.len() - hidden]
     }
 
     fn invoke(&mut self, data: &[u8]) -> Result<u32, Errno> {
@@ -255,7 +269,8 @@ impl Export for AdminExport {
         }
         match name {
             WalkName::Parent => Ok(Node::Root),
-            WalkName::Child(name) => FILES
+            WalkName::Child(name) => self
+                .files()
                 .iter()
                 .find_map(|&(file, node)| (name == file).then_some(node))
                 .ok_or(Errno::ENOENT),
@@ -323,7 +338,16 @@ impl Export for AdminExport {
                 let view = shared.view.lock().map_err(|_| Errno::EIO)?;
                 (encode_admin_catalog(&view.catalog), view.catalog.generation)
             }
-            _ => unreachable!(),
+            Node::Agent | Node::AgentLog => {
+                let record = shared.agent.as_ref().ok_or(Errno::ENOENT)?;
+                let text = if *node == Node::Agent {
+                    record.status_text()
+                } else {
+                    record.log_text()
+                };
+                (Ok(text.into_bytes()), 0)
+            }
+            Node::Root | Node::Ctl => unreachable!(),
         };
         let snapshot = Rc::new(Snapshot {
             bytes: bytes.map_err(|_| Errno::EIO)?,
@@ -383,10 +407,11 @@ impl Export for AdminExport {
             return Err(Errno::ENOTDIR);
         }
         let start = usize::try_from(cookie).map_err(|_| Errno::EINVAL)?;
-        if start > FILES.len() {
+        let files = self.files();
+        if start > files.len() {
             return Err(Errno::EINVAL);
         }
-        Ok(FILES
+        Ok(files
             .iter()
             .enumerate()
             .skip(start)

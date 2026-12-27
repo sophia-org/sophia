@@ -1,5 +1,6 @@
 mod admin_client;
 mod admission;
+mod agent;
 mod client;
 mod files;
 pub(crate) mod operator;
@@ -9,6 +10,7 @@ pub use operator::{
 };
 
 pub use admin_client::AdminClient;
+pub use agent::{AgentArrival, AgentRecord, utc};
 
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOutcome};
 use std::io::{self, Write};
@@ -191,13 +193,29 @@ pub struct ControlService {
     /// The owner's wake. The worker rings it after queuing a ticket, after
     /// settling a claim's admission recheck, and when it stops.
     owner_wake: sophia_wake::WakeSlot,
+    agent: Option<AgentSide>,
     thread: Option<JoinHandle<()>>,
+}
+
+struct AgentSide {
+    socket: PathBuf,
+    record: AgentRecord,
+    arrivals: Receiver<AgentArrival>,
 }
 
 impl ControlService {
     /// Serve the administrative file contract through the shared 9P core,
     /// with the service's tickets and HostDomain admission.
     pub fn bind_files(runtime_directory: &Path) -> io::Result<Self> {
+        Self::bind(runtime_directory, false)
+    }
+
+    /// With the two files about an agent's access and its socket beside this one.
+    pub fn bind_files_for_agent(runtime_directory: &Path) -> io::Result<Self> {
+        Self::bind(runtime_directory, true)
+    }
+
+    fn bind(runtime_directory: &Path, agent: bool) -> io::Result<Self> {
         use std::os::unix::fs::MetadataExt;
         let metadata = std::fs::symlink_metadata(runtime_directory)?;
         if !runtime_directory.is_absolute()
@@ -227,6 +245,7 @@ impl ControlService {
         ));
         std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
         let socket = directory.join("admin.9p");
+        let agent_socket = directory.join("agent.9p");
         let setup = (|| {
             let listener = UnixListener::bind(&socket)?;
             std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
@@ -245,6 +264,26 @@ impl ControlService {
             let stop = Arc::new(AtomicBool::new(false));
             let (tx, requests) = sync_channel(CONTROL_MAX_PENDING);
             let owner_wake = sophia_wake::WakeSlot::default();
+            let (agent, door) = if agent {
+                let listener = UnixListener::bind(&agent_socket)?;
+                std::fs::set_permissions(&agent_socket, std::fs::Permissions::from_mode(0o600))?;
+                listener.set_nonblocking(true)?;
+                let (tx, arrivals) = sync_channel(agent::ARRIVALS);
+                let record = AgentRecord::default();
+                let door = agent::AgentDoor {
+                    listener,
+                    record: record.clone(),
+                    arrivals: sophia_wake::SignalSender::new(tx, owner_wake.clone()),
+                };
+                let side = AgentSide {
+                    socket: agent_socket.clone(),
+                    record,
+                    arrivals,
+                };
+                (Some(side), Some(door))
+            } else {
+                (None, None)
+            };
             let thread_owner_wake = owner_wake.clone();
             let thread_view = view.clone();
             let thread_stop = stop.clone();
@@ -265,6 +304,7 @@ impl ControlService {
                         thread_stop,
                         requests,
                         thread_owner_wake,
+                        door,
                     );
                 })?;
             Ok(Self {
@@ -275,11 +315,13 @@ impl ControlService {
                 stop,
                 wake,
                 owner_wake,
+                agent,
                 thread: Some(thread),
             })
         })();
         if setup.is_err() {
             let _ = std::fs::remove_file(&socket);
+            let _ = std::fs::remove_file(&agent_socket);
             let _ = std::fs::remove_dir(&directory);
         }
         setup
@@ -302,6 +344,15 @@ impl ControlService {
         drop(view);
         wake(&self.wake);
         true
+    }
+    pub fn agent_record(&self) -> Option<&AgentRecord> {
+        self.agent.as_ref().map(|agent| &agent.record)
+    }
+    pub fn agent_socket(&self) -> Option<&Path> {
+        self.agent.as_ref().map(|agent| agent.socket.as_path())
+    }
+    pub fn try_agent(&self) -> Option<AgentArrival> {
+        self.agent.as_ref()?.arrivals.try_recv().ok()
     }
     pub fn try_request(&self) -> Option<ControlTicket> {
         self.requests.try_recv().ok()
@@ -326,6 +377,9 @@ impl Drop for ControlService {
             let _ = thread.join();
         }
         let _ = std::fs::remove_file(&self.socket);
+        if let Some(agent) = &self.agent {
+            let _ = std::fs::remove_file(&agent.socket);
+        }
         let _ = std::fs::remove_dir(&self.directory);
     }
 }
