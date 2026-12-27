@@ -2800,3 +2800,24 @@ The frame already shares its pixels by a reference count, so a capture can keep 
 frame instead of a copy. An agent's picture does that. Keep the retention budget exact:
 what an image holds must count until its last reader is done. Measure the longest pass
 of the owner before and after.
+
+## t511
+
+Two faults in the launcher, both seen in a guest on 2026-12-27:
+
+- Return with a text that matches no entry ends the launcher's connection. Session records
+  `catalog_failed stage=input cause=wrong_activation`, stops the launcher and starts it
+  again. The person sees it close. The next key press opens the new one.
+- Matching looks at capitals: `slow` does not find `Slow`.
+
+Return without a match should leave the launcher open, or close it cleanly. Neither
+should cost the connection. Find first which side breaks the contract. Session gives
+this cause for many refusals, and which one it was is not known. In bemenu,
+`lib/renderers/sophia/files_events.c` answers an Accept that it cannot activate
+as an ordinary edit. If that is allowed, the fault is in this repository, under
+`crates/sophia-runtime/src/shell_transport/native_launcher/`. Test it with a launcher that has
+an empty result list.
+
+Matching is bemenu's own, in the repository `sophia-org/bemenu`. It already has
+`BM_FILTER_MODE_DMENU_CASE_INSENSITIVE`, which `bemenu-sophia` does not select. Make it
+the default there.
