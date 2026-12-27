@@ -3,11 +3,13 @@
 //!
 //! Linux is the reference. FreeBSD implements what its kernel can guarantee
 //! equally; every other operation returns `ErrorKind::Unsupported` there.
-//! macOS implements a single launch channel, the disconnect check and,
-//! from macOS 27, atomic wake pipes. Other operations refuse in `unsupported`.
+//! Darwin implements a single launch channel, the disconnect check and a
+//! wake channel. Other operations refuse in `unsupported`.
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
+#[cfg(target_os = "macos")]
+mod darwin_fifo;
 #[cfg(target_os = "macos")]
 mod darwin_launch;
 mod exec_gate;
@@ -91,13 +93,19 @@ pub fn random(bytes: &mut [u8]) -> io::Result<()> {
 
 /// A wake channel as (reader, writer). Both ends are nonblocking and
 /// close-on-exec from creation, so no program another thread starts can keep
-/// them. A wake is a hint and carries no authority.
+/// them. A wake is a hint and carries no authority. Keep both ends alive
+/// while waiting. On Darwin without pipe2 an unlinked FIFO wakes on bytes
+/// but poll need not report the last writer closing.
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 pub fn wake_pair() -> io::Result<(OwnedFd, OwnedFd)> {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     use libc::pipe2;
     #[cfg(target_os = "macos")]
-    let pipe2 = darwin_pipe2()?;
+    let pipe2 = match darwin_symbol(c"pipe2")? {
+        None => return darwin_fifo::open(),
+        // SAFETY: sys/unistd.h declares int pipe2(int [2], int).
+        Some(symbol) => unsafe { std::mem::transmute::<*mut libc::c_void, Pipe2>(symbol) },
+    };
     let mut ends: [libc::c_int; 2] = [-1; 2];
     // SAFETY: pipe2 fills the live two-descriptor array.
     if unsafe { pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } < 0 {
@@ -114,7 +122,7 @@ type Pipe2 = unsafe extern "C" fn(*mut libc::c_int, libc::c_int) -> libc::c_int;
 // prevent the whole binary from loading on older systems. A pipe followed
 // by fcntl would let a concurrent exec inherit the original descriptors.
 #[cfg(target_os = "macos")]
-fn darwin_pipe2() -> io::Result<Pipe2> {
+fn darwin_symbol(name: &std::ffi::CStr) -> io::Result<Option<*mut libc::c_void>> {
     // SAFETY: the path is NUL-terminated. Look only in the already loaded
     // system library, including its re-exports, never in the application.
     let library = unsafe {
@@ -129,15 +137,11 @@ fn darwin_pipe2() -> io::Result<Pipe2> {
     // SAFETY: the handle is live. Drop only this lookup's reference.
     // libSystem is a dependency of the executable for its entire lifetime.
     let symbol = unsafe {
-        let symbol = libc::dlsym(library, c"pipe2".as_ptr());
+        let symbol = libc::dlsym(library, name.as_ptr());
         libc::dlclose(library);
         symbol
     };
-    if symbol.is_null() {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
-    // SAFETY: sys/unistd.h declares int pipe2(int [2], int).
-    Ok(unsafe { std::mem::transmute::<*mut libc::c_void, Pipe2>(symbol) })
+    Ok((!symbol.is_null()).then_some(symbol))
 }
 
 /// Whether the peer has stopped sending: it closed, or shut down its writing

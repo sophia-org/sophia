@@ -166,19 +166,21 @@ fn a_descriptor_that_is_not_a_socket_has_no_portable_answer() {
     );
 }
 
-#[path = "support/wake_pipe.rs"]
-mod wake_pipe;
-
 #[test]
-fn the_wake_pipe_reports_the_last_writer_closing() {
+fn the_last_writer_closing_on_an_anonymous_pipe_and_a_darwin_fifo() {
     let _guard = no_forks();
-    let Some((reader, writer)) = wake_pipe::open() else {
-        return;
-    };
+    let (reader, writer) = sophia_linux_peer::wake_pair().unwrap();
     assert!(!gone(&reader));
     drop(writer);
-    assert!(gone(&reader));
     assert!(peek(&reader), "recv accepted a pipe");
+    #[cfg(target_os = "macos")]
+    // SAFETY: only test availability of the NUL-terminated symbol.
+    if unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"pipe2".as_ptr()) }.is_null() {
+        assert!(!gone(&reader));
+        assert_eq!(std::fs::File::from(reader).read(&mut [0]).unwrap(), 0);
+        return;
+    }
+    assert!(gone(&reader));
 }
 
 #[test]

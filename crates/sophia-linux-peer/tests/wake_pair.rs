@@ -1,15 +1,11 @@
 #![cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
-#[path = "support/wake_pipe.rs"]
-mod wake_pipe;
 use std::fs::File;
 use std::io::{ErrorKind::WouldBlock, Read, Write};
 use std::os::fd::AsRawFd;
 
 #[test]
 fn a_byte_wakes_the_reader_and_neither_end_blocks_or_survives_exec() {
-    let Some((reader, writer)) = wake_pipe::open() else {
-        return;
-    };
+    let (reader, writer) = sophia_linux_peer::wake_pair().unwrap();
     for end in [&reader, &writer] {
         // SAFETY: both calls only read the flags of a live descriptor.
         let (status, descriptor) = unsafe {
