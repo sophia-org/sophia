@@ -331,7 +331,7 @@ fn passive_release_removes_its_cross_device_freeze_without_answering_thaw() {
             },
         )
         .unwrap();
-    authority.activate_key(namespace, 38, 0).unwrap();
+    authority.activate_key(namespace, 38, 0, &[XResourceId::new(10, 1)]).unwrap();
     let witness = freeze_witness(authority.ordered_pointer_freeze(namespace));
     authority.release_key(namespace, 38);
     assert!(!authority.pointer_frozen(namespace));

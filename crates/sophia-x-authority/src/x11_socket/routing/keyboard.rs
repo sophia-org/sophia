@@ -23,6 +23,7 @@ fn resolve_x_keyboard_input(
     xkb_worker: &XkbKeyboardWorker,
     pointer_state: u16,
     time_msec: u32,
+    ancestry: impl Fn(XResourceId) -> Result<Vec<XResourceId>, XServerFrontendRouteError>,
 ) -> Result<XKeyboardRouteResolution, XServerFrontendRouteError> {
     let InputEventKind::Key { keycode, pressed } = route.request.kind else {
         return Ok(XKeyboardRouteResolution::Rejected);
@@ -82,10 +83,14 @@ fn resolve_x_keyboard_input(
     }
 
     let passive = if pressed && !repeated {
-        input_authority
+        // One hold of the authority for the focus, the pointer's window and
+        // the grab, so a focus change comes wholly before or wholly after.
+        let mut authority = input_authority
             .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .activate_key(surface_route.namespace, keycode, state & 0xff)
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+        let path =
+            authority.key_grab_path(surface_route.namespace, surface_route.window, ancestry)?;
+        authority.activate_key(surface_route.namespace, keycode, state & 0xff, &path)
     } else {
         None
     };

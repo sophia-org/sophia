@@ -61,8 +61,13 @@ fn passive_keyboard_activation_records_the_actual_trigger_and_replacement() {
     let mut state = XInputAuthorityState::default();
     state.grab_key(namespace(), passive(10)).unwrap();
     assert_eq!(state.keyboard_activation(namespace()), Ok(None));
-    assert_eq!(state.activate_key(namespace(), 39, 0), None);
-    state.activate_key(namespace(), 38, 0).unwrap();
+    assert_eq!(
+        state.activate_key(namespace(), 39, 0, &[active(10).window, active(20).window]),
+        None
+    );
+    state
+        .activate_key(namespace(), 38, 0, &[active(10).window, active(20).window])
+        .unwrap();
     let first = observed(&state);
     assert_eq!(first.trigger(), Some(38));
     assert_eq!(first.recipient(), active(10));
@@ -70,12 +75,16 @@ fn passive_keyboard_activation_records_the_actual_trigger_and_replacement() {
     assert_eq!(observed(&state), first);
     state.release_key(namespace(), 38);
     assert_eq!(state.keyboard_activation(namespace()), Ok(None));
-    state.activate_key(namespace(), 38, 0).unwrap();
+    state
+        .activate_key(namespace(), 38, 0, &[active(10).window, active(20).window])
+        .unwrap();
     let second = observed(&state);
     assert_ne!(first.stamp(), second.stamp());
     // Record what the existing ordinary producer actually does. This does
     // not bless it as private passive selection or change its routing choice.
-    state.activate_key(namespace(), 38, 0).unwrap();
+    state
+        .activate_key(namespace(), 38, 0, &[active(10).window, active(20).window])
+        .unwrap();
     assert_ne!(second.stamp(), observed(&state).stamp());
 }
 
@@ -84,7 +93,9 @@ fn removing_passive_policy_does_not_relabel_its_active_keyboard_grab() {
     let mut state = XInputAuthorityState::default();
     let policy = passive(10);
     state.grab_key(namespace(), policy).unwrap();
-    state.activate_key(namespace(), 38, 0).unwrap();
+    state
+        .activate_key(namespace(), 38, 0, &[active(10).window, active(20).window])
+        .unwrap();
     let first = observed(&state);
     state.ungrab_key(
         namespace(),
@@ -96,7 +107,10 @@ fn removing_passive_policy_does_not_relabel_its_active_keyboard_grab() {
     assert_eq!(observed(&state), first);
     state.release_key(namespace(), 38);
     assert_eq!(state.keyboard_activation(namespace()), Ok(None));
-    assert_eq!(state.activate_key(namespace(), 38, 0), None);
+    assert_eq!(
+        state.activate_key(namespace(), 38, 0, &[active(10).window, active(20).window]),
+        None
+    );
 }
 
 #[test]
@@ -128,7 +142,9 @@ fn cleanup_only_ends_the_keyboard_activation_owned_by_that_client() {
     state.cleanup_owner(10);
     // Other retained passive policy keeps this namespace present.
     assert_eq!(state.keyboard_activation(namespace()), Ok(None));
-    state.activate_key(namespace(), 38, 0).unwrap();
+    state
+        .activate_key(namespace(), 38, 0, &[active(10).window, active(20).window])
+        .unwrap();
     assert_eq!(observed(&state).recipient().owner, 20);
     assert_ne!(observed(&state).stamp(), first.stamp());
 }
@@ -172,7 +188,10 @@ fn exhausted_keyboard_names_preserve_ordinary_behavior_but_refuse_private_proven
     state.ungrab_keyboard(namespace(), 10);
     assert_eq!(state.keyboard_activation(namespace()), Ok(None));
     state.grab_key(namespace(), passive(20)).unwrap();
-    assert_eq!(state.activate_key(namespace(), 38, 0), Some(active(20)));
+    assert_eq!(
+        state.activate_key(namespace(), 38, 0, &[active(10).window, active(20).window]),
+        Some(active(20))
+    );
     assert_eq!(
         state.keyboard_activation(namespace()),
         Err(KeyboardActivationRefusal::ProvenanceUnavailable)

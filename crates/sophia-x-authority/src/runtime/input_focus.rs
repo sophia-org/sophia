@@ -205,9 +205,7 @@ impl XAuthorityRuntime {
         // this runs, so its old focus stands alone, which is the honest
         // reading of a window that no longer exists.
         let events = crate::x_focus_transition_events(old, new, &chains);
-        self.input_focus
-            .insert(namespace, (new.to_resource(), new_revert_to));
-        self.note_active_window(namespace, new.to_resource());
+        self.record_input_focus(namespace, new.to_resource(), new_revert_to);
         if !events.is_empty() {
             self.focus_reversions.push((namespace, events));
         }
@@ -228,9 +226,16 @@ impl XAuthorityRuntime {
         revert_to: u8,
     ) -> Result<(), XAuthorityRuntimeError> {
         self.validate_input_focus(namespace, focus, revert_to)?;
-        self.input_focus.insert(namespace, (focus, revert_to));
-        self.note_active_window(namespace, focus);
+        self.record_input_focus(namespace, focus, revert_to);
         Ok(())
+    }
+
+    /// The runtime's record first, then the copy that routed keys read. The
+    /// caller has the runtime to itself, so no second change comes between.
+    fn record_input_focus(&mut self, namespace: NamespaceId, focus: crate::XResourceId, revert_to: u8) {
+        self.input_focus.insert(namespace, (focus, revert_to));
+        self.input_authority_mut().observe_focus(namespace, focus);
+        self.note_active_window(namespace, focus);
     }
 
     /// What `_NET_ACTIVE_WINDOW` should now say for this focus: the window,

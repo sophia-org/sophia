@@ -116,7 +116,9 @@ fn unavailable_keyboard_cannot_retire_its_native_activation() {
             },
         )
         .unwrap();
-    authority.activate_key(namespace, 38, 0).unwrap();
+    authority
+        .activate_key(namespace, 38, 0, &[crate::XResourceId::new(10, 1)])
+        .unwrap();
     let activation = authority.keyboard_activation(namespace).unwrap().unwrap();
     let mut keyboard = XkbKeyboardState::default();
     keyboard.map_evdev_key(30, true).unwrap();

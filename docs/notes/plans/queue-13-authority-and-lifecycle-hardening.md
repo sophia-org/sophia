@@ -1949,7 +1949,23 @@ Two faults do not need a second client. With the focus PointerRoot and the
 pointer over the root window, nobody hears a key: not a client that selected on
 the root, nor one that holds the keyboard. And a passive grab on a window that
 is neither on the way to the focus nor on the way from the focus to the
-pointer still takes the key.
+pointer took the key.
+
+The second is done, and with it the nested grabs of two clients. A press now
+takes the first passive grab from the root down to the focus and, when the
+pointer is inside the focus, on down to the pointer's window. The router reads
+the focus from a copy in the input authority. The runtime writes its own
+record first and the copy second, both under its lock, so a key waits for no
+request, and a key that races a focus change finds the focus from before it or
+from after it. The private path sets its focus without the copy and routes its
+keys by itself; it is unchanged. Against Xvfb 21.1, 14 of the 20 differing
+cells of the one-client set are gone; the other 6 are the first fault. Of the
+250 with grabs by both clients, 130 are left: a held keyboard against a
+passive grab, core against XI2 on one window, and the first fault.
+
+Found with it: when the window with the focus is destroyed and its revert-to is
+Parent, the focus becomes None. Xvfb gives it to the nearest viewable ancestor.
+Unmapping the window is right. That is t471.
 
 Which clients of another namespace hear anything is not part of this decision:
 none do (t468).

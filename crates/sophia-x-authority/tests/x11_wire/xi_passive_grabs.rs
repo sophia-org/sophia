@@ -97,8 +97,8 @@ fn gtk_drag_key_grab_is_granted_and_activates_with_its_xi2_mask() {
         assert_eq!(grab.len(), 44);
         assert_eq!(failed_modifiers(order, &send_as(&mut fixture, order, 1, &grab)), []);
         let mut authority = fixture.runtime.input_authority_mut();
-        assert_eq!(authority.activate_key(RenderFixture::NS, 10, 0), None);
-        let active = authority.activate_key(RenderFixture::NS, 9, 0).expect("grab fires");
+        assert_eq!(authority.activate_key(RenderFixture::NS, 10, 0, &[XResourceId::new(u64::from(ROOT), 1)]), None);
+        let active = authority.activate_key(RenderFixture::NS, 9, 0, &[XResourceId::new(u64::from(ROOT), 1)]).expect("grab fires");
         assert_eq!(active.owner, 1);
         assert_eq!(active.event_mask, 0);
         assert!(active.selects_xi_event(2) && active.selects_xi_event(3), "{order:?}");

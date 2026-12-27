@@ -105,6 +105,21 @@ impl XServerFrontendRouteRegistry {
         Ok(ancestry)
     }
 
+    /// A window and its ancestors, whichever clients created them.
+    fn window_ancestors(
+        &self,
+        window: XResourceId,
+    ) -> Result<Vec<XResourceId>, XServerFrontendRouteError> {
+        let mut ancestry = vec![window];
+        while ancestry.len() < 64
+            && let Some(parent) = self.window_parent(ancestry[ancestry.len() - 1])?
+            && !ancestry.contains(&parent)
+        {
+            ancestry.push(parent);
+        }
+        Ok(ancestry)
+    }
+
     fn window_parent(
         &self,
         window: XResourceId,

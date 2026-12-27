@@ -10,6 +10,7 @@ include!("input_authority/ordered_keyboard.rs");
 include!("input_authority/ordered_freeze.rs");
 include!("input_authority/ordered_keyboard_retirement.rs");
 include!("input_authority/owner_cleanup.rs");
+include!("input_authority/passive_keys.rs");
 #[cfg(unix)]
 include!("input_authority/ordered_keyboard_press.rs");
 
@@ -114,6 +115,12 @@ struct XNamespaceInputAuthority {
     /// The window the pointer is in, as the surface owner's writer last
     /// resolved it: the source window of the next press.
     pointer_window: Option<XResourceId>,
+    /// The runtime's input focus as a routed key reads it (t464). The runtime
+    /// writes its own record first and this one second, both under its lock,
+    /// so a key needs no runtime lock: it meets the focus from before a
+    /// change or from after it. `None` until the first change. The private
+    /// path sets its focus without this copy and routes its keys by itself.
+    focus: Option<XResourceId>,
     /// Whether the implicit grab's press was delivered to its client. A
     /// press nobody selected activates no grab in the reference; here one
     /// holds the route lease for the Engine, and confines nothing.
@@ -658,43 +665,6 @@ impl XInputAuthorityState {
         })
     }
 
-    pub fn activate_key(
-        &mut self,
-        namespace: NamespaceId,
-        key: u8,
-        modifiers: u16,
-    ) -> Option<XActiveInputGrab> {
-        let state = self.namespaces.get_mut(&namespace)?;
-        let passive = state.keys.iter().copied().find(|grab| {
-            (grab.detail == 0 || grab.detail == key)
-                && (grab.modifiers == X_ANY_MODIFIER || grab.modifiers == modifiers)
-        })?;
-        let active = active_from_passive(passive);
-        let activation =
-            KeyboardActivationStamp::reserve(&mut self.keyboard_activation_high_water, namespace);
-        state.keyboard_activation = KeyboardActivationState::Changing;
-        state.keyboard = Some(active);
-        state.keyboard_passive_detail = Some(key);
-        state.freeze.activate_keyboard(activation, active);
-        state.keyboard_activation = activation.map_or(
-            KeyboardActivationState::Changing,
-            KeyboardActivationState::Applied,
-        );
-        Some(active)
-    }
-
-    pub fn release_key(&mut self, namespace: NamespaceId, key: u8) {
-        if let Some(state) = self.namespaces.get_mut(&namespace)
-            && state.keyboard_passive_detail == Some(key)
-        {
-            state.keyboard_activation = KeyboardActivationState::Changing;
-            state.keyboard = None;
-            state.keyboard_passive_detail = None;
-            state.freeze.keyboard = None;
-            state.keyboard_activation = KeyboardActivationState::Absent;
-        }
-    }
-
     pub fn observe_pointer_window(&mut self, namespace: NamespaceId, window: XResourceId) {
         self.namespaces.entry(namespace).or_default().pointer_window = Some(window);
     }
@@ -896,6 +866,7 @@ impl XInputAuthorityState {
                 || !state.buttons.is_empty()
                 || !state.keys.is_empty()
                 || state.server_owner.is_some()
+                || state.focus.is_some()
         });
     }
 }

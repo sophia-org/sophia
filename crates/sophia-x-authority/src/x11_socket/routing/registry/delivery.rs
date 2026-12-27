@@ -310,6 +310,7 @@ impl XServerFrontendRouteRegistry {
                     &self.xkb_worker,
                     pointer.state(),
                     time_msec,
+                    |window| self.window_ancestors(window),
                 )?
                 else {
                     tracing::warn!("sophia_x11_input_route status=rejected reason=keyboard_mapping client={} content=redacted", client.raw());

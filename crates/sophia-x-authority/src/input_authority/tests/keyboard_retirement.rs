@@ -33,7 +33,9 @@ fn fixture(
     authority.grab_key(namespace(), passive(key)).unwrap();
     // Actual native activation producer, not a constructed stamp or a common
     // admitted request. These controls cover the retirement component only.
-    authority.activate_key(namespace(), key, 0).unwrap();
+    authority
+        .activate_key(namespace(), key, 0, &[passive(38).window])
+        .unwrap();
     let activation = authority.keyboard_activation(namespace()).unwrap().unwrap();
     let mut keyboard = crate::XkbKeyboardState::default();
     keyboard.map_evdev_key(u32::from(key) - 8, true).unwrap();
@@ -111,7 +113,9 @@ fn retiring_a_released_lock_key_preserves_the_lock_modifier_and_pointer_grab() {
 fn identical_replacement_and_foreign_namespace_cannot_answer_an_older_stamp() {
     let (mut authority, mut keyboard, activation) = fixture(38);
     keyboard.map_evdev_key(30, false).unwrap();
-    authority.activate_key(namespace(), 38, 0).unwrap();
+    authority
+        .activate_key(namespace(), 38, 0, &[passive(38).window])
+        .unwrap();
     let replacement = authority.keyboard_activation(namespace()).unwrap().unwrap();
     assert_eq!(replacement.recipient(), activation.recipient());
     assert_ne!(replacement.stamp(), activation.stamp());
@@ -121,7 +125,9 @@ fn identical_replacement_and_foreign_namespace_cannot_answer_an_older_stamp() {
     );
     let foreign = NamespaceId::from_raw(20);
     authority.grab_key(foreign, passive(38)).unwrap();
-    authority.activate_key(foreign, 38, 0).unwrap();
+    authority
+        .activate_key(foreign, 38, 0, &[passive(38).window])
+        .unwrap();
     let foreign_activation = authority.keyboard_activation(foreign).unwrap();
     assert_eq!(
         authority.retire_keyboard_activation(foreign, replacement.stamp(), 38, &keyboard),
