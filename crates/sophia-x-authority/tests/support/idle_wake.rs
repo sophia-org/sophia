@@ -202,8 +202,13 @@ fn indeterminate_destruction_ends_the_routed_owner(tag: &str, namespace: u64, re
             .insert(namespace, 1);
     };
     if retained {
+        // The range is kept after the client's route has gone and before its
+        // window tree has: a kill sent on the route alone may find a client
+        // that is still ending, and does nothing.
+        let known = || !registry.window_parents.lock().unwrap().is_empty();
+        assert!(known());
         drop(departing);
-        assert!(waited_for(|| registry.clients.lock().unwrap().len() == 1));
+        assert!(waited_for(|| !known()));
         assert!(
             exists(base + 1) && exists(base + 2),
             "the range is retained"
