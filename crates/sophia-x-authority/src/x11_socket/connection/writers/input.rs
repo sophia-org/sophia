@@ -272,22 +272,11 @@ fn spawn_x11_input_event_writer(
             if let (Some(input_authority), Some(event_ancestry)) =
                 (input_authority.as_ref(), pointer_event_ancestry.as_ref())
             {
-                let mut authority = input_authority.lock().map_err(|_| {
+                // The registry has recorded the pointer window already, when
+                // it routed the event (t485).
+                let authority = input_authority.lock().map_err(|_| {
                     X11SetupSocketError::new("X11 input authority lock poisoned")
                 })?;
-                // The surface owner's view of the pointer window is the
-                // authority's: the source window of the next press, whose
-                // ancestry the passive grab search runs down. A peer's copy
-                // of the event does not know the owner's subwindows.
-                if let XAuthorityInputEvent::Pointer(routed_pointer) = event
-                    && let Some(pointer_window) = event_ancestry.first().copied()
-                    && surface_windows
-                        .lock()
-                        .map_err(|_| X11SetupSocketError::new("X11 surface/window map lock poisoned"))?
-                        .contains_key(&routed_pointer.surface)
-                {
-                    authority.observe_pointer_window(namespace, pointer_window);
-                }
                 let (selected_type, emulated_button_selected_type) = match event {
                     XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
                         kind: XAuthorityPointerEventKind::Motion,

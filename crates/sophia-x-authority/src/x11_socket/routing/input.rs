@@ -560,6 +560,53 @@ impl XServerFrontendRouteRegistry {
         }
     }
 
+    /// The client's own table of its windows. The clients lock is released
+    /// before the caller takes the table.
+    fn window_table(
+        &self,
+        client: AuthorityClientId,
+    ) -> Result<Option<Arc<Mutex<XCoreEventSelectionState>>>, XServerFrontendRouteError> {
+        Ok(self
+            .clients
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .get(&client)
+            .and_then(|senders| senders.connection_state.get())
+            .map(|state| state.selections.clone()))
+    }
+
+    /// Records the window that the pointer is in from this event on: the
+    /// innermost one of the surface owner's there, or the root outside the
+    /// surface. It is settled here, in the order of the events. A writer
+    /// handles a motion later, and the press after it must not meet the window
+    /// that the pointer has left (t485). An owner without a table has the
+    /// surface's window. Not to be called with the pointer state locked.
+    fn observe_routed_pointer(
+        &self,
+        surface: XServerFrontendSurfaceRoute,
+        event_x: i16,
+        event_y: i16,
+    ) -> Result<(), XServerFrontendRouteError> {
+        let window = match self.window_table(surface.client)? {
+            Some(selections) => {
+                let selections = selections
+                    .lock()
+                    .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+                if selections.surface_contains(surface.window, event_x, event_y) {
+                    selections.pointer_event_target(surface.window, event_x, event_y)
+                } else {
+                    XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1)
+                }
+            }
+            None => surface.window,
+        };
+        self.input_authority
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .observe_pointer_window(surface.namespace, window);
+        Ok(())
+    }
+
     /// The event with its point made relative to `window`. A recipient that
     /// does not own the surface holds no geometry for it, and its writer
     /// reads the point against the window it is told of, so the conversion
@@ -578,15 +625,7 @@ impl XServerFrontendRouteRegistry {
         if window == surface_window {
             return Ok(event);
         }
-        // The clients lock is released before the table is taken.
-        let selections = self
-            .clients
-            .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .get(&tree_owner)
-            .and_then(|senders| senders.connection_state.get())
-            .map(|state| state.selections.clone());
-        if let Some(selections) = selections {
+        if let Some(selections) = self.window_table(tree_owner)? {
             (pointer.event_x, pointer.event_y) = selections
                 .lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
@@ -722,6 +761,9 @@ impl XServerFrontendRouteRegistry {
             }
         };
         if let Some(source) = source {
+            if let XAuthorityInputEvent::Pointer(pointer) = route.event {
+                self.observe_routed_pointer(source, pointer.event_x, pointer.event_y)?;
+            }
             self.input_authority.lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
                 .observe_query_input(source.namespace, source.window, route.event);

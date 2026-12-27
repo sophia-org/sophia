@@ -253,12 +253,19 @@ impl XServerFrontendRouteRegistry {
             InputEventKind::PointerMotion
                 | InputEventKind::PointerButton { .. }
                 | InputEventKind::PointerAxis { .. }
-        ) && let Ok(mut memory) = self.last_pointer_route.lock()
-        {
-            memory.insert(
-                surface_route.namespace,
-                XPointerRouteMemory { seat: route.request.seat, device: route.request.device },
-            );
+        ) {
+            if let Ok(mut memory) = self.last_pointer_route.lock() {
+                memory.insert(
+                    surface_route.namespace,
+                    XPointerRouteMemory { seat: route.request.seat, device: route.request.device },
+                );
+            }
+            let at = route.request.local_position;
+            self.observe_routed_pointer(
+                surface_route,
+                clamp_input_coordinate(at.x),
+                clamp_input_coordinate(at.y),
+            )?;
         }
         let mut client = surface_route.client;
         let mut button_lease_update = None;
@@ -427,9 +434,8 @@ impl XServerFrontendRouteRegistry {
                 let state = mapped.state_before;
                 if pressed {
                     // The source window's ancestry, root down, for the
-                    // passive grab search: the window the surface owner's
-                    // writer last put the pointer in, else the surface
-                    // window. Read and walked before the authority is held.
+                    // passive grab search. Read and walked before the
+                    // authority is held.
                     let pointer_window = self
                         .input_authority
                         .lock()
@@ -544,8 +550,7 @@ impl XServerFrontendRouteRegistry {
                     }
                 }
                 // One propagation for every recipient of a button event: it
-                // happened where the last motion left the pointer, the
-                // window the surface owner's writer resolved for it, and
+                // happened in the pointer window recorded above, and
                 // the registry decides from there up where any client
                 // selected it (t220). A grab that took the writer's base
                 // from the surface decides delivery by its own rule; a

@@ -122,6 +122,7 @@ impl XServerFrontendRouteRegistry {
                 .lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
             authority.observe_query_input(namespace, root, event);
+            authority.observe_pointer_window(namespace, root);
             (authority.pointer_grab(namespace), authority.pointer_grab_confines(namespace))
         };
         if let Some(grab) = grab.filter(|_| confined) {
