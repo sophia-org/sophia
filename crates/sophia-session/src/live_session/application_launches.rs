@@ -382,7 +382,7 @@ impl LiveApplicationLaunches {
                     links: window_links.clone(),
                     keymap: keymap.clone(),
                     #[cfg(target_os = "linux")]
-                    host: image_host.clone(),
+                    host: image_host.as_ref().map(ImageHost::for_entry),
                 };
                 Some((endpoint, windows))
             } else {

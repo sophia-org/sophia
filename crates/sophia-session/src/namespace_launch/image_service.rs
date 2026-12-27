@@ -89,12 +89,18 @@ impl ImageHost {
         })
     }
 
-    /// For one launch of this program, which pays from an account of its own.
-    pub(super) fn for_launch(&self, program: &Path) -> Option<Self> {
-        self.programs.allows(program).then(|| Self {
+    /// For one launch entry of the policy, kept until Session ends. All its
+    /// launches pay from this account, so a restart gives no fresh allowance.
+    pub fn for_entry(&self) -> Self {
+        Self {
             account: self.account.within(LAUNCH_ACCOUNT_BYTES),
             ..self.clone()
-        })
+        }
+    }
+
+    /// For one launch of this program.
+    pub(super) fn for_launch(&self, program: &Path) -> Option<Self> {
+        self.programs.allows(program).then(|| self.clone())
     }
 }
 

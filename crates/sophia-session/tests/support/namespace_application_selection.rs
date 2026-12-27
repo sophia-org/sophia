@@ -421,6 +421,7 @@ fn only_a_reviewed_program_gets_images(
 ) {
     use crate::namespace_launch::{image_budget, image_service, reviewed_programs};
     use sha2::{Digest, Sha256};
+    use sophia_protocol::pixel_ring::RingRefusedReason;
     // A program of the host, which only root can change. The full check runs
     // in a user namespace, which shows root under another number.
     let root = std::os::unix::fs::MetadataExt::uid(&Path::new("/").metadata().unwrap());
@@ -437,7 +438,8 @@ fn only_a_reviewed_program_gets_images(
     assert_eq!(whole.grant.guarantees(), Some(0), "nothing is proved");
     let (name, next) = ((whole.surface)(), (whole.surface)());
     assert!(name != next && name.is_valid());
-    target.application.as_mut().unwrap().1.host = Some(whole);
+    let other = whole.for_entry();
+    target.application.as_mut().unwrap().1.host = Some(whole.for_entry());
     let host = |executable: &Path| {
         let command = ApplicationLaunchCommand {
             executable: executable.into(),
@@ -447,12 +449,18 @@ fn only_a_reviewed_program_gets_images(
         resolved.services.application.unwrap().1.host
     };
     assert!(host(Path::new("/usr/bin/sleep")).is_none(), "not reviewed");
-    let (first, second) = (host(&reviewed).unwrap(), host(&reviewed).unwrap());
-    // Each launch pays for itself, and all of them share one total.
-    let bytes = image_budget::LAUNCH_ACCOUNT_BYTES;
-    let _first = first.account.reserve(bytes).unwrap();
-    assert!(first.account.reserve(1).is_err());
-    let _second = second.account.reserve(bytes).unwrap();
-    assert!(host(&reviewed).unwrap().account.reserve(1).is_err());
+    // A program that is started again pays from the same account. What it was
+    // sent counts after its exit, so in the end no start gets any more.
+    let ring = image_budget::LAUNCH_ACCOUNT_BYTES / 4;
+    for _ in 0..4 {
+        let started = host(&reviewed).unwrap();
+        started.account.reserve_source(ring).unwrap().sent();
+    }
+    let refused = host(&reviewed).unwrap().account.reserve_source(ring);
+    assert!(matches!(refused, Err(RingRefusedReason::LimitPermanent)));
+    // Another entry has its own, and both together are the total.
+    let rest = image_budget::ALL_APPLICATIONS_BYTES - 4 * ring;
+    let _other = other.account.reserve(rest).unwrap();
+    assert!(whole.account.reserve(1).is_err());
     target.application.as_mut().unwrap().1.host = None;
 }
