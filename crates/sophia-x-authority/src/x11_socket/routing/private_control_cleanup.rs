@@ -406,13 +406,19 @@ fn record_private_focus_peer_resolution(
 
 #[cfg(unix)]
 impl XServerFrontendRouteRegistry {
+    /// Keep the connection a private control acts on, when the client has the
+    /// surface it names.
+    ///
+    /// `false` means it has no such surface, and nothing was done. That
+    /// includes a connection whose control source is not set yet or is gone:
+    /// no request of it has been served, or none will be again.
     fn retain_control_route_source(
         &self,
         command: AuthorityClientControlCommand,
         token: Option<ControlCompletionToken>,
-    ) -> Result<(), XServerFrontendRouteError> {
+    ) -> Result<bool, XServerFrontendRouteError> {
         let Some(token) = token else {
-            return Ok(());
+            return Ok(true);
         };
         let senders = self.client_senders(command.client)?;
         let Some(source) = senders
@@ -421,25 +427,62 @@ impl XServerFrontendRouteRegistry {
             .and_then(|state| state.control_source.get())
             .and_then(std::sync::Weak::upgrade)
         else {
-            return Ok(());
+            // Only a prepared private instance gives its connections a source.
+            return Ok(self.private_applied.get().is_none());
         };
-        let window = source
+        let Some(window) = source
             .tables
             .windows
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .get(&command.command.surface())
             .copied()
-            .ok_or(XServerFrontendRouteError::UnknownSurface {
-                surface: command.command.surface(),
-            })?;
+        else {
+            return Ok(false);
+        };
         self.control_completion()
             .ok_or(XServerFrontendRouteError::RegistryPoisoned)?
             .retain_execution_source(token, &source, window)
             .map_err(|_| XServerFrontendRouteError::ControlNotClaimable {
                 client: command.client,
             })?;
-        Ok(())
+        Ok(true)
+    }
+
+    /// Answer a claimed control whose surface its client does not have.
+    ///
+    /// An answer and not a routing error: a routing error ends the service.
+    /// A full channel leaves the answer owed on the record, as for a writer.
+    fn acknowledge_unknown_surface(
+        &self,
+        route: AuthorityClientControlCommand,
+        completion: Option<ControlCompletionToken>,
+    ) -> Result<(), XServerFrontendRouteError> {
+        let unclaimable = XServerFrontendRouteError::ControlNotClaimable {
+            client: route.client,
+        };
+        let (Some(registry), Some(token)) = (self.control_completion(), completion) else {
+            return Err(unclaimable);
+        };
+        let acknowledgement = AuthorityClientControlAck {
+            client: route.client,
+            acknowledgement: AuthorityControlAck {
+                kind: route.command.kind(),
+                transaction: route.command.transaction(),
+                surface: route.command.surface(),
+                outcome: AuthorityControlOutcome::UnknownSurface,
+            },
+        };
+        registry
+            .publish_with(token, acknowledgement, |acknowledgement| {
+                match self.acknowledgement_sender.try_send(*acknowledgement) {
+                    Ok(()) => ControlPublication::Delivered,
+                    Err(TrySendError::Full(_)) => ControlPublication::Retained,
+                    Err(TrySendError::Disconnected(_)) => ControlPublication::ReceiverGone,
+                }
+            })
+            .map(|_| ())
+            .map_err(|_| unclaimable)
     }
 
     fn retain_control_peer_debt(

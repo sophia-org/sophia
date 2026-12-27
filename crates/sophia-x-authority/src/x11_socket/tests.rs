@@ -356,6 +356,10 @@ mod private_control_peers;
 #[path = "../../tests/support/private_control_protocol.rs"]
 mod private_control_protocol;
 
+#[cfg(unix)]
+#[path = "../../tests/support/private_control_unknown_surface.rs"]
+mod private_control_unknown_surface;
+
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/support/control_target_lifecycle.rs"

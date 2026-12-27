@@ -1934,3 +1934,30 @@ First steps:
 Done when a test with two independent clients gives Xvfb's answer in every
 case above, no key waits when some client selected it, and no client hears a
 key from another namespace.
+
+## t465
+
+Found on 2026-12-26 while settling a test failure of t386. A private control
+names a client and a surface. `PrivateInputHandle::submit_action` checks that
+the client is connected, not that it has the surface. No caller outside tests
+was found, but the function is public.
+
+What happened when the client did not have the surface, measured at
+2d92e7981:
+
+- Between the client's registration and the setting of its control source, the
+  control was let in as if the check had passed. A `ClearFocus` took the focus
+  from another client.
+- Once the source was set, the check failed as a routing error, and a routing
+  error ends the private service. Every client lost its connection and no
+  acknowledgement came. A surface destroyed while its control waited to be
+  routed did the same.
+
+The router now looks for the surface in the client's own table before any
+effect. If it is not there, or the source is not set, the control is answered
+with `UnknownSurface` through its completion record. If the acknowledgement
+channel is full, the answer stays owed on the record.
+
+Done when each of these cases is answered with `UnknownSurface`, for focus and
+other controls, while another client stays connected and keeps its focus, and
+the service then still routes controls to both clients.

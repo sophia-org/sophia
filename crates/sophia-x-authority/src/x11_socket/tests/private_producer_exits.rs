@@ -24,6 +24,7 @@ struct InterruptedRouting {
 fn interrupted_routing(point: PrivateRoutingPoint) -> InterruptedRouting {
     let (mut runner, owner, registration, _channels, _acks, _deliveries) =
         prepared_runner_fixture();
+    let _source = fixture_control_source(&runner, &registration);
     let lease = owner.lease();
     let sequence = runner
         .control_producer(&lease)

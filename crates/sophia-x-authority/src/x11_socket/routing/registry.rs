@@ -90,6 +90,9 @@ struct XServerFrontendRouteRegistry {
     /// Stops this registry's next metadata sender just before its send.
     #[cfg(all(test, unix))]
     before_metadata_send: Arc<Mutex<Option<MetadataSendStop>>>,
+    /// Stops the next connection between its registration and its control source.
+    #[cfg(all(test, unix))]
+    before_control_source: Arc<Mutex<Option<MetadataSendStop>>>,
     route_lease_updates: RouteLeaseOutbox,
     /// Configured before serving clients, only by a caller that services the
     /// per-window admission clock. Standalone frontends keep immediate Present.

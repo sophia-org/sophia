@@ -55,6 +55,7 @@ fn closing_production_keeps_accepted_commands_owned_without_routing_them() {
 #[test]
 fn closing_production_preserves_accounted_cleanup_on_the_same_runner() {
     let (mut runner, owner, registration, channels, _acks, _deliveries) = prepared_runner_fixture();
+    let _source = fixture_control_source(&runner, &registration);
     let lease = owner.lease();
     route_one_control(&mut runner, &lease, &channels, 98710).unwrap();
     let budget_origin = runner.service_origin;

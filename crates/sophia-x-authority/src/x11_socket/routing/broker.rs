@@ -434,6 +434,8 @@ impl XServerFrontendRouteBroker {
                 ),
                 #[cfg(all(test, unix))]
                 before_metadata_send: Arc::new(Mutex::new(None)),
+                #[cfg(all(test, unix))]
+                before_control_source: Arc::new(Mutex::new(None)),
                 route_lease_updates: RouteLeaseOutbox::new(
                     route_lease_update_sender
                         .map(|sender| sophia_wake::SignalSender::new(sender, owner_wake.clone())),

@@ -1,7 +1,7 @@
 use super::private_maintenance_scheduler::{Exit, MaintainedService};
 use super::*;
 
-fn command(kind: AuthorityControlKind, surface: SurfaceId) -> AuthorityControlCommand {
+pub(super) fn command(kind: AuthorityControlKind, surface: SurfaceId) -> AuthorityControlCommand {
     use AuthorityControlCommand as Command;
     use AuthorityControlKind as Kind;
     let transaction = TransactionId::from_raw(99882);

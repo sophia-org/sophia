@@ -55,6 +55,14 @@ impl XServerFrontendRouteRegistry {
         let Some(owner) = self.private_applied.get() else {
             return Ok(None);
         };
+        #[cfg(all(test, unix))]
+        {
+            let stop = self.before_control_source.lock().unwrap().take();
+            if let Some((arrived, resume)) = stop {
+                let _ = arrived.send(());
+                let _ = resume.recv_timeout(Duration::from_secs(5));
+            }
+        }
         let endpoint = owner
             .controller
             .under_common(|_| {

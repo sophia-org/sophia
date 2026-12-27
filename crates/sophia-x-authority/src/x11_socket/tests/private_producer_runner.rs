@@ -102,6 +102,32 @@ fn routed_control_fixture() -> (
     prepared_runner_fixture()
 }
 
+/// What a real connection has before it serves a request: its control source,
+/// here with the surface these controls name. Held by the caller, because the
+/// registry keeps it weakly.
+fn fixture_control_source(
+    runner: &PrivatePreparedRunner,
+    registration: &XServerFrontendClientRouteRegistration,
+) -> Arc<PrivateControlClientSource> {
+    let window = XResourceId::new(9000, 1);
+    runner
+        .frontend()
+        .broker
+        .registry
+        .prepare_control_source(
+            registration,
+            &X11CoreSocketServerState::new(),
+            crate::XWireClientResourceRange { base: 0, mask: 0xffff },
+            PrivateControlClientTables {
+                windows: Arc::new(Mutex::new(BTreeMap::from([(SurfaceId::new(9000, 1), window)]))),
+                rules: Arc::default(),
+                generations: Arc::default(),
+            },
+        )
+        .unwrap()
+        .expect("a prepared instance")
+}
+
 /// Submit and route one ConfigureSurface control through the runner's turn;
 /// answers its transaction.
 fn route_one_control(
@@ -168,6 +194,7 @@ fn idle_turn(runner: &mut PrivatePreparedRunner, lease: &PrivateServiceLease<'_>
 #[test]
 fn a_routed_control_stays_charged_until_its_record_retires_and_then_exactly_one_credit_returns() {
     let (mut runner, owner, registration, channels, _acks, _deliveries) = routed_control_fixture();
+    let _source = fixture_control_source(&runner, &registration);
     let lease = owner.lease();
     let store = owner.store();
     let reserved_before = store.reserved();
@@ -237,6 +264,7 @@ fn a_routed_control_stays_charged_until_its_record_retires_and_then_exactly_one_
 #[test]
 fn the_reclamation_visit_is_refused_by_the_cleanup_allowance_and_unwatched_by_a_failed_supervisor() {
     let (mut runner, owner, registration, channels, _acks, _deliveries) = routed_control_fixture();
+    let _source = fixture_control_source(&runner, &registration);
     let lease = owner.lease();
     // Two routed controls, neither retired yet: every idle turn has a visit
     // to make, and none reclaims.
@@ -288,6 +316,7 @@ fn the_reclamation_visit_is_refused_by_the_cleanup_allowance_and_unwatched_by_a_
 #[test]
 fn an_interrupted_reclamation_visit_closes_the_budget_and_leaves_the_list_exactly() {
     let (mut runner, owner, registration, channels, _acks, _deliveries) = routed_control_fixture();
+    let _source = fixture_control_source(&runner, &registration);
     let lease = owner.lease();
     route_one_control(&mut runner, &lease, &channels, 98201).expect("accepted");
     route_one_control(&mut runner, &lease, &channels, 98202).expect("accepted");
