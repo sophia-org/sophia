@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 
-use sophia_protocol::{InputEventPacket, RoutedInputRequest, SeatId, SurfaceId};
+use sophia_protocol::{
+    DeviceId, InputEventKind, InputEventPacket, RoutedInputRequest, SeatId, SurfaceId,
+};
 
 pub const POINTER_FOCUS_HANDOFF_CAPACITY: usize = 256;
 pub const POINTER_FOCUS_HANDOFF_TIMEOUT_MSEC: u64 = 4_000;
@@ -112,6 +114,9 @@ pub struct PointerFocusHandoffState {
     target: Option<SurfaceId>,
     started_msec: u64,
     pending: VecDeque<RoutedInputRequest>,
+    /// Buttons whose held press was withdrawn and whose release is still to
+    /// come. No client saw the press, so none may see the release.
+    withdrawn: Vec<(SeatId, DeviceId, u32)>,
 }
 
 impl PointerFocusHandoffState {
@@ -152,6 +157,7 @@ impl PointerFocusHandoffState {
             // Never leave a partial button/axis sequence available for later
             // delivery. The caller may continue the session after reporting
             // the bounded handoff drop.
+            self.pending.push_back(request);
             self.clear();
             return Err("pointer focus handoff capacity exhausted");
         }
@@ -201,8 +207,30 @@ impl PointerFocusHandoffState {
         })
     }
 
-    fn clear(&mut self) {
+    /// Withdraws the held sequence. A press in it takes its release with it,
+    /// whenever that comes.
+    pub fn clear(&mut self) {
         self.target = None;
-        self.pending.clear();
+        for request in std::mem::take(&mut self.pending) {
+            if let InputEventKind::PointerButton { button, pressed } = request.kind {
+                let button = (request.seat, request.device, button);
+                self.withdrawn.retain(|withdrawn| *withdrawn != button);
+                if pressed {
+                    self.withdrawn.push(button);
+                }
+            }
+        }
+    }
+
+    /// Whether `event` is the release of a withdrawn press. A new press of the
+    /// same button is not, and ends the wait for the old release.
+    pub fn takes_release(&mut self, event: &InputEventPacket) -> bool {
+        let InputEventKind::PointerButton { button, pressed } = event.kind else {
+            return false;
+        };
+        let button = (event.seat, event.device, button);
+        let waited = self.withdrawn.len();
+        self.withdrawn.retain(|withdrawn| *withdrawn != button);
+        self.withdrawn.len() != waited && !pressed
     }
 }

@@ -54,6 +54,7 @@ fn route_with_lease_on(
         &releases,
         handoff,
         focus,
+        PhysicalInputRoutingMode::Full,
         (&layout, &scene),
     )
 }
@@ -69,6 +70,7 @@ fn route_on_scene(
     releases: &SyncSender<sophia_protocol::AuthorityRouteLeaseRelease>,
     handoff: Option<&mut PointerFocusHandoffState>,
     focus: Option<SurfaceId>,
+    mode: PhysicalInputRoutingMode,
     (layout, scene): (
         &PersistentLiveLayout,
         &sophia_backend_live::LivePresentedInputProjection,
@@ -95,7 +97,7 @@ fn route_on_scene(
         true,
         false,
         false,
-        PhysicalInputRoutingMode::Full,
+        mode,
         next_delivery,
         10,
         None,
@@ -168,6 +170,7 @@ fn a_drag_in_a_native_window_needs_no_frontend_and_ends_at_a_strangers() {
             &releases,
             None,
             Some(window),
+            PhysicalInputRoutingMode::Full,
             (&layout, &scene),
         );
         let sent = receiver.try_iter().map(|input| {
@@ -865,5 +868,71 @@ fn check_held_click(change_epoch: bool) {
         );
     } else {
         assert_eq!(kinds, vec![press, release]);
+    }
+}
+
+/// Between Engine's focus and the client's, pointer events reach no client.
+/// Those that follow a press held for that focus wait behind it, in order; if
+/// the press is withdrawn instead, its release goes with it.
+#[test]
+fn what_follows_a_held_press_shares_its_fate() {
+    let button = |pressed| InputEventKind::PointerButton {
+        button: 272,
+        pressed,
+    };
+    // An X client's window and a native one.
+    for owner in [admission(1, 4), admission(1 << 62, 4)] {
+        let target = SurfaceId::new(201, 1);
+        let mut layout = PersistentLiveLayout::default();
+        let layer = add_surface(&mut layout, target, owner, 0);
+        let role = sophia_protocol::SurfacePresentationRole::PolicyManaged;
+        layout.presentation_roles.insert(target, role);
+        let scene = projection(vec![layer]);
+        let mut pointer = SessionPointerPlacement::default();
+        pointer.center_on_primary_output(Size {
+            width: 100,
+            height: 100,
+        });
+        let mut state = ApplicationRouteLeaseState::default();
+        let mut handoff = PointerFocusHandoffState::default();
+        let (sender, receiver) = sync_channel(8);
+        let (releases, _releases) = sync_channel(8);
+        let mut next = 1;
+        let mut route = |events, focus, mode, handoff: &mut PointerFocusHandoffState| {
+            route_on_scene(
+                events,
+                &mut state,
+                &mut pointer,
+                &mut next,
+                &sender,
+                &releases,
+                Some(handoff),
+                focus,
+                mode,
+                (&layout, &scene),
+            );
+            let sent = receiver.try_iter().map(|input| input.request.serial);
+            sent.collect::<Vec<_>>()
+        };
+        let (full, waiting) = (
+            PhysicalInputRoutingMode::Full,
+            PhysicalInputRoutingMode::ControlPlaneOnly,
+        );
+        let nothing = Vec::<u64>::new();
+
+        let press = |serial| vec![event(serial, button(true), 50.0)];
+        let release = |serial| event(serial, button(false), 0.0);
+        // The focus never comes to the client.
+        assert_eq!(route(press(1), None, full, &mut handoff), nothing);
+        handoff.clear();
+        let late = vec![release(2)];
+        assert_eq!(route(late, Some(target), full, &mut handoff), nothing);
+
+        // The next click of the same button gets its focus.
+        assert_eq!(route(press(3), None, full, &mut handoff), nothing);
+        let motion = event(4, InputEventKind::PointerMotion, 5.0);
+        let rest = vec![motion, release(5)];
+        assert_eq!(route(rest, None, waiting, &mut handoff), nothing);
+        assert_eq!(route(vec![], Some(target), full, &mut handoff), [3, 4, 5]);
     }
 }

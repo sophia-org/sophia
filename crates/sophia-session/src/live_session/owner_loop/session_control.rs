@@ -372,7 +372,7 @@ macro_rules! release_surface_input_standing {
         // to a target that can no longer answer. Only a handoff naming this
         // surface is cancelled; unrelated seat and pointer state is left alone.
         if pointer_focus_handoff.target() == Some(surface) {
-            pointer_focus_handoff = PointerFocusHandoffState::default();
+            pointer_focus_handoff.clear();
         }
         focus.clear_surface(surface);
         key_repeat.cancel_surface(surface);

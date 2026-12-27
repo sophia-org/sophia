@@ -317,7 +317,7 @@ fn advance_application_input_security_epoch(
         .security_transition()
         .map_err(|error| format!("failed to advance application input epoch: {error:?}"))?;
     // A click waiting for focus has no lease yet, so revoking leases cannot retire it.
-    *pointer_handoff = PointerFocusHandoffState::default();
+    pointer_handoff.clear();
     if !input_sender.advance_control_epoch(state.control_epoch()) {
         return Err("X frontend rejected application input epoch advance".into());
     }

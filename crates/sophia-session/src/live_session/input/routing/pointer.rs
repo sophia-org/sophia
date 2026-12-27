@@ -15,6 +15,12 @@
                 {
                     continue;
                 }
+                if pointer_focus_handoff
+                    .as_deref_mut()
+                    .is_some_and(|handoff| handoff.takes_release(&event))
+                {
+                    continue;
+                }
                 // Modal capture prevents application delivery, but the owner
                 // still needs observed motion to update the visible cursor.
                 report.pointer_events = report.pointer_events.saturating_add(1);
@@ -73,11 +79,15 @@
                     }
                     discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;
                 }
-                if matches!(
-                    routing_mode,
-                    PhysicalInputRoutingMode::CursorOnly
-                        | PhysicalInputRoutingMode::ControlPlaneOnly
-                ) {
+                // What follows a press that waits for its focus waits behind it,
+                // also between Engine's focus and the client's.
+                let joins_held_press = pointer_focus_handoff
+                    .as_deref()
+                    .is_some_and(|handoff| handoff.target().is_some());
+                if routing_mode == PhysicalInputRoutingMode::CursorOnly
+                    || routing_mode == PhysicalInputRoutingMode::ControlPlaneOnly
+                        && !joins_held_press
+                {
                     if is_button {
                         report.pointer_buttons_suppressed_by_policy = report
                             .pointer_buttons_suppressed_by_policy

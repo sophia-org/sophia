@@ -899,6 +899,61 @@ fn pointer_focus_handoff_capacity_failure_discards_the_atomic_sequence() {
     assert!(handoff.take_ready(Some(target)).is_none());
 }
 
+/// However the held press goes, its own release is taken once, and only that.
+#[test]
+fn a_withdrawn_press_takes_its_release_with_it() {
+    let target = SurfaceId::new(8, 1);
+    let button = |button, pressed| InputEventKind::PointerButton { button, pressed };
+    let packet = |request: RoutedInputRequest| InputEventPacket {
+        serial: request.serial,
+        seat: request.seat,
+        device: request.device,
+        time_msec: request.time_msec,
+        kind: request.kind,
+        global_position: None,
+        target_surface: None,
+        local_position: None,
+    };
+    let release = packet(handoff_request(9, target, button(0x110, false)));
+    let withdrawals: [fn(&mut PointerFocusHandoffState); 3] = [
+        |handoff| assert!(handoff.expire(4_100)),
+        |handoff| assert!(handoff.cancel_if_target_stale(|_| false)),
+        |handoff| {
+            let more = handoff_request(3, SurfaceId::new(8, 1), InputEventKind::PointerMotion);
+            let axis = InputEventKind::PointerAxis {
+                horizontal_v120: 0,
+                vertical_v120: 120,
+            };
+            let axis = RoutedInputRequest { kind: axis, ..more };
+            while handoff.defer(axis.clone()).is_ok() {}
+        },
+    ];
+    for withdraw in withdrawals {
+        let mut handoff = PointerFocusHandoffState::default();
+        // A whole click of another button is held too: nothing of it is to come.
+        let press = handoff_request(1, target, button(0x110, true));
+        handoff.begin(target, 100, press).unwrap();
+        for (serial, pressed) in [(2, true), (3, false)] {
+            let other = handoff_request(serial, target, button(0x111, pressed));
+            handoff.defer(other).unwrap();
+        }
+        assert!(!handoff.takes_release(&release), "the press is still held");
+        withdraw(&mut handoff);
+        assert_eq!(handoff.target(), None);
+        let other = packet(handoff_request(8, target, button(0x111, false)));
+        assert!(!handoff.takes_release(&other));
+        assert!(handoff.takes_release(&release));
+        assert!(!handoff.takes_release(&release), "once");
+    }
+    // Its release never came. The next press of the button is a new one.
+    let mut handoff = PointerFocusHandoffState::default();
+    let press = handoff_request(1, target, button(0x110, true));
+    handoff.begin(target, 100, press.clone()).unwrap();
+    handoff.clear();
+    assert!(!handoff.takes_release(&packet(press)));
+    assert!(!handoff.takes_release(&release));
+}
+
 fn handoff_request(
     serial: u64,
     target_surface: SurfaceId,
