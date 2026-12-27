@@ -804,6 +804,7 @@ impl Trial {
                 }
             }
             Some(OwnerEvent::Granted(indicator, streams)) => {
+                let streams = *streams;
                 self.indicator = Some(indicator);
                 self.console.write_all(b"active\n")?;
                 seat.set_owner_wake(self.wake.as_ref().ok_or("missing wake")?.clone());

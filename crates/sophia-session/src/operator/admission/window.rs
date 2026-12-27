@@ -1,6 +1,7 @@
 //! The owner resolves both sides. A driver never chooses its namespace,
 //! its target window, or whether a previous approval should be reused.
 use super::*;
+use crate::namespace_launch::native_windows::NativeWindows;
 use sophia_9p_authority::driver::{DriverFence, DriverService, Grant, Target, Window};
 use sophia_9p_authority::semantics::{Scope, SemanticService};
 use sophia_portal::{
@@ -87,11 +88,13 @@ impl WindowGrant {
 }
 
 impl WindowGrant {
-    /// The steps that the owner approved, for the application that they named.
-    /// `service` belongs to this grant alone.
+    /// The steps that the owner approved, for the application that they named, if
+    /// Session itself launched it from the approved recipe. `service` belongs to
+    /// this grant alone.
     pub fn open_demo(
         self,
         service: &mut DriverService,
+        windows: &NativeWindows,
         driver: ClientAdmissionContext,
     ) -> io::Result<(DemoInput, UnixStream)> {
         let scope = self.scope;
@@ -102,6 +105,7 @@ impl WindowGrant {
         let (target, _) = service
             .active_target(scope.window)
             .filter(|(target, _)| target.application.client_id == steps.application)
+            .filter(|(target, _)| windows.recipe(*target) == Some(steps.recipe.as_str()))
             .ok_or_else(denied)?;
         let (server, client) = UnixStream::pair()?;
         let grant = service.admit_window(

@@ -363,6 +363,7 @@ impl LiveApplicationLaunches {
                     availability: ServiceAvailability::Available,
                 };
                 let windows = ApplicationWindows {
+                    recipe: name.as_str().into(),
                     // No host has a proved path to an application's pixels.
                     images: ImagePath::Unproved,
                     links: window_links.clone(),

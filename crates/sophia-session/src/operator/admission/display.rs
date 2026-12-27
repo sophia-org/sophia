@@ -167,6 +167,7 @@ impl AuthenticatedSeat {
                         }
                         Some(WindowAccess::Demo) => {
                             let steps = w.demo.ok_or_else(denied)?;
+                            lines.push(format!("Launched as {}", steps.recipe.as_str()));
                             lines.push(format!(
                                 "Once: Space, Backspace, left click at {},{}  |  Window {window}",
                                 steps.click.0, steps.click.1

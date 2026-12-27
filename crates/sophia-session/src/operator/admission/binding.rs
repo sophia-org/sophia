@@ -303,6 +303,7 @@ impl Statement {
                         if !steps.valid(self.lease_ms) {
                             return Err(denied());
                         }
+                        hash.update(steps.recipe.bytes());
                         hash.update(steps.application.raw().to_le_bytes());
                         hash.update(steps.size.0.to_le_bytes());
                         hash.update(steps.size.1.to_le_bytes());

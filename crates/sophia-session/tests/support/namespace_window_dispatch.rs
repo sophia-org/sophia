@@ -111,6 +111,7 @@ fn a_separate_client_library_logs_in_and_is_refused_a_window() {
     let (mut running, reference) = start(&mut f, launch, deadline);
     let (links, linked) = std::sync::mpsc::channel();
     let windows = ApplicationWindows {
+        recipe: "demo".into(),
         images: ImagePath::Unproved,
         links,
         keymap: Arc::from(&b"map"[..]),
@@ -166,6 +167,7 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
     let (mut running, reference) = start(&mut f, launch, deadline);
     let (links, linked) = std::sync::mpsc::channel();
     let windows = ApplicationWindows {
+        recipe: "demo".into(),
         images: ImagePath::Unproved,
         links,
         keymap: Arc::from(&b"map"[..]),
@@ -349,6 +351,7 @@ fn a_launched_application_hears_the_keys_and_the_pointer_of_its_window() {
     let (mut running, reference) = start(&mut f, launch, deadline);
     let (links, linked) = std::sync::mpsc::channel();
     let windows = ApplicationWindows {
+        recipe: "demo".into(),
         images: ImagePath::Unproved,
         links,
         keymap: Arc::from(&b"map"[..]),
@@ -552,6 +555,7 @@ fn a_launched_application_draws_again_and_follows_a_new_size() {
     let (links, linked) = std::sync::mpsc::channel();
     let engine = sophia_runtime::EngineInstance::next().unwrap();
     let windows = ApplicationWindows {
+        recipe: "demo".into(),
         images: ImagePath::Unproved,
         links,
         keymap: Arc::from(&b"map"[..]),

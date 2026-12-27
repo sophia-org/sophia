@@ -70,7 +70,7 @@ impl Console {
 
 pub enum OwnerEvent {
     Enrolled,
-    Granted(Box<Indicator>, OperatorStreams),
+    Granted(Box<Indicator>, Box<OperatorStreams>),
 }
 
 pub(crate) struct Reply {
@@ -214,6 +214,7 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
             }),
         };
         if let Some(steps) = s.window.and_then(|w| w.demo) {
+            review[scope]["recipe"] = json!(steps.recipe.as_str());
             review[scope]["application"] = json!(steps.application.raw());
             review[scope]["size"] = json!(steps.size);
             review[scope]["steps"] = json!(steps.records());
@@ -565,7 +566,7 @@ impl AuthenticatedSeat {
             }
             let streams = self.issue_visible(shown, &indicator, inspection, lock, catalog)?;
             self.report_assistant(AssistantStage::Granted);
-            return Ok(Some(OwnerEvent::Granted(indicator, streams)));
+            return Ok(Some(OwnerEvent::Granted(indicator, Box::new(streams))));
         }
         let decision = match answer {
             b'E' if p.statement.purpose == Purpose::Enroll => Decision::ConfirmEnrollment,

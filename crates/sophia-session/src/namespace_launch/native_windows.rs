@@ -4,6 +4,7 @@
 use super::ApplicationLink;
 use super::image_service::{ImageCommand, ImageLink};
 use super::images::ImageEvent;
+use sophia_9p_authority::driver::Target;
 use sophia_9p_authority::windows::{ApplicationId, WindowInputs};
 use sophia_protocol::application_files::WindowName;
 use sophia_protocol::pixel_ring::PresentedResult;
@@ -19,6 +20,7 @@ use sophia_runtime::WindowImageRef;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
 
 /// The X frontend counts its clients from 1 and never gets here.
@@ -39,6 +41,7 @@ pub struct NativeTurn {
 }
 
 struct Client {
+    recipe: Arc<str>,
     input: ApplicationId,
     images: ImageLink,
     windows: BTreeMap<SurfaceId, Window>,
@@ -101,11 +104,21 @@ impl NativeWindows {
         self.clients.insert(
             client,
             Client {
+                recipe: link.recipe,
                 input,
                 images,
                 windows: BTreeMap::new(),
             },
         );
+    }
+
+    /// The recipe under which this Session launched the application of a window
+    /// that is open now. None for any other, such as one of an X client.
+    pub fn recipe(&self, target: Target) -> Option<&str> {
+        self.clients.values().find_map(|client| {
+            let window = client.windows.get(&target.surface)?;
+            (window.admission == target.application).then_some(&*client.recipe)
+        })
     }
 
     /// `preferred` is where a new window asks to be. The policy decides.

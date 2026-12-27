@@ -1982,14 +1982,17 @@ Use the statement of [window input](#window-input-approval) with the ASCII
 domain `sophia-operator-demo-v1` and one zero byte. At admission insert the
 following after the window name.
 
-1. The application's admission ID as a little-endian u64.
-2. The window's width and height as little-endian i32 values. A click position
+1. The name of the application's launch recipe, padded with zero bytes to 64.
+2. The application's admission ID as a little-endian u64.
+3. The window's width and height as little-endian i32 values. A click position
    means nothing at another size, so refuse the steps after a resize.
-3. The six [driver records](sophia-driver-files.md) in order, 96 bytes. The
+4. The six [driver records](sophia-driver-files.md) in order, 96 bytes. The
    click lies inside the window.
 
-The review lists the steps, the click position, the application, the window and
-its size. The activity notice repeats the window and the time limit. Profile tag
+The grant opens only if this Session itself launched the application of the
+window, and from the recipe that was signed. A window of an X client has none.
+The review lists the recipe, the steps, the click position, the application, the
+window and its size. The activity notice repeats the window and the time limit. Profile tag
 14 encodes the enrollment in a checkpoint. The [ordinary driver](#window-input-approval)
 takes any key, so a grant of this kind never opens it.
 

@@ -300,4 +300,4 @@ fn refuse(queue: &mut WindowImageQueue, native: &NativeWindows, image: &WindowIm
 }
 
 #[path = "../../tests/support/live_session/window_images.rs"]
-mod tests;
+pub(super) mod tests;

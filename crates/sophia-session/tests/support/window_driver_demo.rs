@@ -1,6 +1,6 @@
 //! The approved steps from a driver's own connection to a native window's seat.
 use super::*;
-use crate::operator::{DemoInput, DemoSteps};
+use crate::operator::{DemoInput, DemoSteps, RecipeName};
 use sophia_9p_authority::driver::{DriverFence, Transition};
 use sophia_9p_authority::windows::{WindowCommand, WindowSeat};
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
@@ -90,6 +90,7 @@ impl Run {
             Reply::Lopen { .. }
         ));
         let steps = DemoSteps {
+            recipe: RecipeName::new("demo").unwrap(),
             application: desktop.target.application.client_id,
             size: (100, 100),
             click: (30, 60),

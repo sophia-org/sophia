@@ -1,7 +1,8 @@
 //! The demo permission is the only one for a window on a personal desktop, and
 //! it covers one signed sequence and nothing beside it.
 use super::*;
-use crate::operator::{DemoSteps, DesktopAccess, MAX_DEMO_LEASE};
+use crate::live_session::window_images::tests::opened;
+use crate::operator::{DemoSteps, DesktopAccess, MAX_DEMO_LEASE, RecipeName};
 use sophia_9p_authority::driver::{DriverService, Target, Transition, Window};
 use sophia_factotum::operator::Purpose;
 use sophia_protocol::{
@@ -14,6 +15,7 @@ const APPLICATION: ClientAdmissionId = ClientAdmissionId::from_raw(6);
 
 fn steps() -> DemoSteps {
     DemoSteps {
+        recipe: RecipeName::new("demo").unwrap(),
         application: APPLICATION,
         size: (540, 352),
         click: (410, 260),
@@ -157,7 +159,8 @@ fn every_part_of_the_target_is_signed() {
     // One expiry for all: the clock would change the binding by itself.
     let approved = admit();
     let mut seen = std::collections::HashSet::from([approved.binding().unwrap()]);
-    let changes: [fn(&mut WindowInput); 11] = [
+    let changes: [fn(&mut WindowInput); 12] = [
+        |w| w.demo.as_mut().unwrap().recipe = RecipeName::new("demo2").unwrap(),
         |w| w.application_session = NonZeroU64::new(2).unwrap(),
         |w| w.seat = SeatId::from_raw(2),
         |w| w.window = Window::parse(b"0000000000000002").unwrap(),
@@ -228,40 +231,65 @@ fn a_launched_agent_gets_these_steps_on_a_personal_desktop() {
         DriverService::new(window().seat, device, 1, 2, Duration::from_secs(2)).unwrap();
     service.set_active(true);
     service.allow(window().namespace, true).unwrap();
-    let target = Target {
-        application: client(APPLICATION, 4),
-        surface: SurfaceId::new(101, 1),
-    };
-    let bound = service.register(target).unwrap();
-    let drive = |lease_ms, demo| Request::Drive {
+    let other = ClientAdmissionId::from_raw(8);
+    let x = ClientAdmissionId::from_raw(10);
+    let [demo, second, client_of_x] =
+        [(APPLICATION, 101), (other, 102), (x, 103)].map(|(id, surface)| Target {
+            application: client(id, 4),
+            surface: SurfaceId::new(surface, 1),
+        });
+    let (windows, _kept) = opened(&[
+        ("demo", demo.application, demo.surface),
+        ("other", second.application, second.surface),
+    ]);
+    assert_eq!(windows.recipe(demo), Some("demo"));
+    assert_eq!(windows.recipe(second), Some("other"));
+    assert_eq!(windows.recipe(client_of_x), None);
+    // The same numbers from an earlier Session are neither launched here nor
+    // taken as a target.
+    let mut earlier = demo;
+    earlier.application.auth_provenance.session_generation += 1;
+    assert_eq!(windows.recipe(earlier), None);
+    assert!(service.register(earlier).is_err());
+
+    let bound = [demo, second, client_of_x].map(|target| service.register(target).unwrap());
+    let drive = |lease_ms, window, demo| Request::Drive {
         principal: who.principal(),
         lease_ms,
         window: WindowInput {
             demo,
-            window: bound,
-            ..window()
+            window,
+            ..self::window()
         },
     };
     let enroll = || Request::Enroll(policy(&who, &catalog));
-    assert!(seat.begin(enroll(), who.peer(), &lock, &catalog).is_err());
-    let mut grants = Vec::new();
-    let approved = || drive(60_000, Some(steps()));
-    let another = DemoSteps {
-        application: ClientAdmissionId::from_raw(8),
+    let named = |application| DemoSteps {
+        application,
         ..steps()
     };
-    let requests = [
-        enroll(),
-        approved(),
-        drive(60_000, Some(another)),
-        approved(),
-        approved(),
+    let driver = window().driver;
+    // The approved application, the window, the driver, and whether it opens.
+    let cases = [
+        ("another application", named(other), bound[0], driver, false),
+        ("another recipe", named(other), bound[1], driver, false),
+        ("an X client", named(x), bound[2], driver, false),
+        ("another driver", steps(), bound[0], other, false),
+        ("the approved one", steps(), bound[0], driver, true),
     ];
-    for request in requests {
+    assert!(seat.begin(enroll(), who.peer(), &lock, &catalog).is_err());
+    let mut requests = vec![
+        (enroll(), None),
+        (drive(60_000, bound[0], Some(steps())), None),
+    ];
+    for case in cases {
+        requests.push((drive(60_000, case.2, Some(case.1)), Some(case)));
+    }
+    let mut opened = 0;
+    for (request, case) in requests {
         if matches!(request, Request::Drive { .. }) {
             for (lease_ms, demo) in [(60_001, Some(steps())), (60_000, None)] {
                 let peer = seat.protected_peer(worker.clone()).unwrap();
-                let wrong = drive(lease_ms, demo);
+                let wrong = drive(lease_ms, bound[0], demo);
                 assert!(seat.begin(wrong, peer, &lock, &catalog).is_err());
             }
         }
@@ -278,28 +306,39 @@ fn a_launched_agent_gets_these_steps_on_a_personal_desktop() {
             Purpose::Admit => Decision::ApproveOnce,
         };
         seat.pending_notice().unwrap();
-        let shown = seat.settle(&s, decision, &lock, &catalog).unwrap();
-        let Some(shown) = shown else { continue };
+        let Some(shown) = seat.settle(&s, decision, &lock, &catalog).unwrap() else {
+            continue;
+        };
         seat.pending_notice().unwrap();
         let streams = seat.presented(&shown, None, &lock, &catalog).unwrap();
         assert!(streams.commands.is_none() && streams.inspection.is_none());
         assert!(streams.desktop.is_none());
         let grant = streams.input.unwrap();
-        // One permission at a time, so each is tried before the next.
-        let mut driver = client(window().driver, 2);
-        if grants.len() == 2 {
-            driver.client_id = ClientAdmissionId::from_raw(9);
-        }
-        grants.push(match grants.len() {
+        if let Some((what, _, _, driver, opens)) = case {
+            let grant = grant.open_demo(&mut service, &windows, client(driver, 2));
+            assert_eq!(grant.is_ok(), opens, "{what}");
+            opened += usize::from(opens);
+        } else {
             // The driver of ordinary window input takes any key.
-            0 => grant.open(&mut service, driver).is_ok(),
-            _ => grant.open_demo(&mut service, driver).is_ok(),
-        });
+            assert!(grant.open(&mut service, client(driver, 2)).is_err());
+        }
+        // One permission at a time, so each is tried before the next.
         assert!(seat.stop_current());
     }
-    assert_eq!(grants, [false, false, false, true]);
+    assert_eq!(opened, 1);
     child.request_termination().unwrap();
     while child.poll().unwrap().is_none() {
         std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_recipe_has_the_name_that_a_configuration_may_give_it() {
+    let longest = "r".repeat(64);
+    for name in ["demo", "a-b_1", &longest] {
+        assert_eq!(RecipeName::new(name).unwrap().as_str(), name);
+    }
+    for name in ["", "Demo", "de mo", "demo\0", &"r".repeat(65)] {
+        assert!(RecipeName::new(name).is_none(), "{name:?}");
     }
 }

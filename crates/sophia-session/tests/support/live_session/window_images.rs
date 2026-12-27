@@ -88,6 +88,7 @@ impl Desk {
         .unwrap();
         let (images, events, told) = ImageLink::pair(connection.wake());
         native.connect(ApplicationLink {
+            recipe: "demo".into(),
             input,
             images: Some(images),
         });
@@ -574,6 +575,33 @@ fn a_discarded_image_on_a_still_screen_does_not_wait_for_ever() {
 }
 
 /// No application logs in here, and nothing serves its connection.
+/// One open window for each application, as after its launch from the recipe.
+/// They stay open as long as what comes with them.
+pub(in crate::live_session) fn opened(
+    applications: &[(&str, ClientAdmissionContext, SurfaceId)],
+) -> (NativeWindows, impl Sized + use<>) {
+    let mut native = NativeWindows::default();
+    let mut kept = Vec::new();
+    for (recipe, admission, surface) in applications {
+        let (stream, application) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (path, keymap) = (ImagePath::Unproved, Arc::from(&b"map"[..]));
+        let login = Box::new(NoLogin);
+        let (connection, input) =
+            WindowConnection::adopt(stream, path, keymap, login, Box::new(|| {})).unwrap();
+        let (images, events, told) = ImageLink::pair(connection.wake());
+        native.connect(ApplicationLink {
+            recipe: (*recipe).into(),
+            input,
+            images: Some(images),
+        });
+        let opened = ImageEvent::Opened(WindowName::from_raw(1).unwrap(), *surface);
+        events.send((*admission, opened)).unwrap();
+        kept.push((application, connection, events, told));
+    }
+    native.turn(PLACE);
+    (native, kept)
+}
+
 struct NoLogin;
 
 impl FileAuthenticationFactory for NoLogin {

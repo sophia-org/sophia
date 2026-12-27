@@ -383,6 +383,7 @@ fn native_resolution_has_its_windows_and_no_x_or_inspection() {
     target.application = Some((
         windows,
         ApplicationWindows {
+            recipe: "demo".into(),
             images: sophia_9p_authority::windows::ImagePath::Unproved,
             links,
             keymap: Arc::from(&b"map"[..]),

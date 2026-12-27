@@ -10,9 +10,33 @@ pub const MAX_DEMO_LEASE: Duration = Duration::from_secs(60);
 /// For the driver to read the result of its last step.
 const LAST_RESULT: Duration = Duration::from_secs(1);
 
+/// The name of a launch recipe, padded with zeroes, which no name contains.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RecipeName([u8; 64]);
+
+impl RecipeName {
+    pub fn new(name: &str) -> Option<Self> {
+        let mut bytes = [0; 64];
+        sophia_config::namespace_policy::valid_recipe_name(name)
+            .then(|| bytes[..name.len()].copy_from_slice(name.as_bytes()))?;
+        Some(Self(bytes))
+    }
+
+    pub fn as_str(&self) -> &str {
+        let end = self.0.iter().position(|b| *b == 0).unwrap_or(64);
+        std::str::from_utf8(&self.0[..end]).expect("checked by new")
+    }
+
+    pub(super) fn bytes(&self) -> &[u8; 64] {
+        &self.0
+    }
+}
+
 /// What the owner approves besides the window itself.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DemoSteps {
+    /// Under which Session launched the application.
+    pub recipe: RecipeName,
     pub application: ClientAdmissionId,
     /// The window's size at approval. The click means nothing at another one.
     pub size: (i32, i32),

@@ -16,6 +16,8 @@ pub struct NamespaceApplicationServices {
 /// How the windows of native applications reach Session.
 #[derive(Clone)]
 pub struct ApplicationWindows {
+    /// The name of the recipe that every launch with this comes from.
+    pub recipe: Arc<str>,
     pub images: sophia_9p_authority::windows::ImagePath,
     pub links: std::sync::mpsc::Sender<ApplicationLink>,
     /// The seat's, as XKB text.
@@ -27,6 +29,7 @@ pub struct ApplicationWindows {
 
 /// Session's end of one connection of a native application.
 pub struct ApplicationLink {
+    pub recipe: Arc<str>,
     pub input: sophia_9p_authority::windows::WindowLink,
     #[cfg(target_os = "linux")]
     pub images: Option<super::image_service::ImageLink>,

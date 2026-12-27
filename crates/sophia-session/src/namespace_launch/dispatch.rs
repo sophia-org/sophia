@@ -174,6 +174,7 @@ impl Owner {
                     })
                     .unzip();
                 let link = ApplicationLink {
+                    recipe: windows.recipe.clone(),
                     input,
                     #[cfg(target_os = "linux")]
                     images: image_link,
