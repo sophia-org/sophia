@@ -1371,6 +1371,9 @@ of the implementation. Native exit-0 acceptance remains pending; t081 stays open
 
 ### t409
 
+**2026-12-27:** Sophia keeps the exact next generation. The cure is a change in Lom, which is on a branch there and
+has not landed. Left: land it in Lom, then one guest run.
+
 Identify the check that rejected Lom's image as stale in the
 [installed navigation and workload runs](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#installed-retry-and-image-rejection).
 Reproduce the rejection with a scripted peer or isolated guest first.

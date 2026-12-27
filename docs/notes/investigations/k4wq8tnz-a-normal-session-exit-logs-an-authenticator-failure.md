@@ -38,6 +38,11 @@ test yet.
 
 ## t380
 
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. Session closes its own
+unlock agent without a failure line (79e500006); tests cover the quiet close and that a queue closed while Session
+runs is still reported. The two-layout lock guests of t386, which contain the fix, lock, unlock and end cleanly
+without the line. A start that fails still prints it, which is outside this task.
+
 Stop quietly when Session itself closed the launch service. Keep reporting
 every other failure, including a `Closed` queue while Session still runs.
 

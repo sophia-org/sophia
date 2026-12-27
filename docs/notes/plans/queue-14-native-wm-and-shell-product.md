@@ -691,6 +691,10 @@ ignored child fixture. The nine selected cases also passed with
 
 ## t406
 
+**The contract text landed, its code did not, 2026-12-27.** Master still measures from the last acknowledgement. After
+2 s of quiet, one burst that fills the queue can close a healthy shell. The code with tests is on the branch
+`t406-shell-stall-clock` (`7557fa129`).
+
 The [t405](#t405) deadline tests started with 192 unacknowledged
 records. With an empty queue a visit at 120 seconds still succeeded.
 The first blocked visit at that same time returned

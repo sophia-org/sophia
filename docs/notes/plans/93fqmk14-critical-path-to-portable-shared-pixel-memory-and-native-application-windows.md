@@ -797,6 +797,10 @@ them after each step, with a control that must fail.
 
 ### t453
 
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. On master: the contract
+sentence, the C change and the Rust tests in the vendored SDKs, and the server test with its empty-file control
+(d48a1cdfe). The one rare exception named in the text was found by reading and never seen.
+
 Found by the Mini's Codex on 2026-12-26 during t256. When the server
 answers wire number 11 (`EAGAIN`) for an image discovery file
 (`image-channel`, `image-limits`, `image-formats`), the C SDK reads the

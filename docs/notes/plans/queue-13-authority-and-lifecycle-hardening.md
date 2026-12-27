@@ -329,6 +329,10 @@ cover both routes and the console filter when `RUST_LOG=debug` is set.
 
 ## t410
 
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. Losing the notice shuts
+its socket down, so a copy held by a forked child cannot hide it (8657d9e35); the test with such a copy passes. No
+late commit was ever seen in a real session, before or after.
+
 Session shows an operator notice and commits an approved command only
 while that notice is on screen. The presenter told the commit check that
 the notice was gone by dropping a Unix socket. A dropped socket closes
@@ -347,6 +351,10 @@ is signalled whatever copies exist. Keep a test in which another process
 holds a copy of the watch descriptor.
 
 ## t411
+
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. A rollback over two
+cards settles on the last card (5f2c808cc), with a test that reports card by card. The two-card guests of t031 then
+went on after the rollback. Never shown on real cards.
 
 A guest with two cards ended its session during an output rollback with
 "output rollback observation violated transaction order". Rollback
@@ -391,6 +399,10 @@ on 2026-12-26.
 
 ## t413
 
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. A window already drawn
+at its new size moves when the layout commits (0f1b977ce); the in-process test with two windows failed before the fix.
+The guest symptom itself was never repeated on purpose.
+
 A guest run that unplugged an output left one of two windows at its old
 place for the remaining 38 seconds. The composed frame held one window's
 pixels where a passing run held two, and a click at the window's new
@@ -409,6 +421,10 @@ batches, the second draw withheld. Then place the window when the layout
 commits.
 
 ## t414
+
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. The race was reproduced
+(the test's server died of SIGPIPE after an early descriptor) and fixed in the C SDK, pinned since d121dd085; the test
+passed in the full check.
 
 `tools/check_shell_c_wire.sh` failed a full check on an unloaded host at
 `portal_handoff_test.c:773` in the vendored C SDK: the forked scripted
@@ -431,6 +447,10 @@ The fix is C SDK `97b45e0`, pinned since `d121dd085` (2026-12-25).
 
 ## t415
 
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. A version reset ends
+the login verdict until a new attach commits (814d73b64), with tests for both. By reading, the old state was never
+reachable.
+
 `docs/sophia-9p-profile.md` says `Tversion` "notifies the admission owner
 to invalidate attempts and verdicts". `RoleAuthentication::reset` releases
 the current conversation and resets the authentication state, but keeps
@@ -451,6 +471,10 @@ custody survive the reset.
 
 ## t416
 
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. A rolled-back output
+change schedules a repaint (55cd18cb2). The guest at 0f1b977ce, without it, got no click after the rollback; the guest
+at 55cd18cb2 did. Virtual cards and injected input only.
+
 With [t411](#t411) a rollback across two cards completes and the session
 goes on. In the guest the next click then ended as
 `button_suppressed reason=no_target`, and no frame was presented until
@@ -470,6 +494,8 @@ the neighbouring phases are; tests can show the mechanism, and only a
 guest rerun of the t031 rollback scenario shows the cure.
 
 ## t417
+
+**Merged into t452 on 2026-12-27.** The same fault in the same test.
 
 `a_second_issuer_cannot_revoke_the_first_or_take_supervised_capacity`
 failed once in a Session suite run and passed in the reruns. From the
@@ -1157,6 +1183,11 @@ of the note. The code followed in the next commit.
 
 ## t437
 
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. All three parts are on
+master (fc0ea03f1, 8429fc753, 6afa5a449). In steady running no Present made another client wait over 16.7 ms on
+bean-void. Some cases are up to 25 % slower than before; niltempus approved landing with that. Longer waits at the
+start of a window are t462, other requests t441, freeing images t456.
+
 Found on 2026-12-26 during t434 and timed the same day. A Present of a
 shared-memory pixmap may list up to 2,048 areas, each a copy of up to
 64 MB, and the copies run while the X service holds its runtime lock.
@@ -1617,6 +1648,11 @@ each such client.
 
 ## t452
 
+**Probably cured, 2026-12-27, by reading.** Before t479 (`20c4e6e42`) two requests at once collided on the shared
+launch number, and the loser got a valid reply without a grant. All kept failures, those of t417 too, are older than
+that commit. To settle it: run the isolation test under load on master, and again with only that lock put back as the
+control. If the control alone fails, close this task.
+
 sophia-session's `independent_observer_isolation_child` sometimes fails:
 its first participant sends two `issue` requests at once on two
 connections, and one result comes back without a grant
@@ -1903,6 +1939,9 @@ Evidence: `~/.local/state/t331/t437/part3-holds-4.txt`; the test is
 
 ## t464
 
+From t471, 2026-12-27: when the focused window is destroyed, the private input path still ends with no focus, where
+the ordinary path gives it to the nearest ancestor that stays.
+
 Found on 2026-12-26 while closing the key delivery faults of t386. A real X
 server decides once who hears a key, over the selections of all clients. We
 decide for each client by itself.
@@ -2041,6 +2080,10 @@ key from another namespace.
 
 ## t465
 
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. A control for a surface
+its client lacks, or whose client has left, is answered once and the service goes on (b43f79f1e, 32abe9396); each case
+has a test. No caller outside tests exists yet.
+
 Found on 2026-12-26 while settling a test failure of t386. A private control
 names a client and a surface. `PrivateInputHandle::submit_action` checks that
 the client is connected, not that it has the surface. No caller outside tests
@@ -2078,6 +2121,10 @@ happen to, while another client stays connected and keeps its focus, and the
 service then still routes controls.
 
 ## t467
+
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. The release of a key
+taken by a passive grab reaches the grabbing client only, core and XI2, in both directions (bc4a992e2). An ungrab of
+the wrong kind still ends the grab; that is already in t464's text.
 
 Found on 2026-12-26 while measuring t464. A client takes a key with a passive
 grab, as a shortcut does. Another client of the same namespace that selected
@@ -2194,6 +2241,10 @@ Done on 2026-12-26, for the same store. One client holds at most a third of the
 places. The limit counts the client that receives the event.
 
 ## t471
+
+**Closed on 2026-12-27** at `c7fdb67e2`, by reading the code, its tests and the kept evidence. The focus of a
+destroyed window goes to the nearest ancestor that stays (bda076260); 23 of 24 cases match Xvfb and the other differs
+on purpose. The private input path still ends at None; that is in t464 now.
 
 A window that had the focus and was destroyed left the focus at None when its
 revert-to was Parent. No client hears a key then, and no passive grab fires,
@@ -3084,6 +3135,10 @@ that never answers must end the start with a failure code of its own.
 Evidence: `~/.local/state/t331/visit-9a6b40e6/out/child`, `ANALYSIS-real-run.md` beside it.
 
 ## t518
+
+[t305](../investigations/3v4qwldr-rare-qemu-native-page-flip-hard-stall-after-successful-unlock.md#t305) holds an
+older case that this does not explain: one output stood still while the other in the same guest went on. A held host
+with two outputs decides whether both are one fault.
 
 When a page flip is not back after 500 ms, Session ends the login. `docs/architecture.md` documents that. It happened once
 in a guest on 2026-12-27, most likely because the virtual screen was held up by the host's disk. The error was
