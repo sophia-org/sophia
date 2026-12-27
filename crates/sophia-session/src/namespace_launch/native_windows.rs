@@ -121,6 +121,23 @@ impl NativeWindows {
         })
     }
 
+    /// Every open window, with the recipe under which this Session launched its
+    /// application.
+    pub fn targets(&self) -> impl Iterator<Item = (&str, Target)> {
+        self.clients.values().flat_map(|client| {
+            client.windows.iter().map(|(&surface, window)| {
+                let application = window.admission;
+                (
+                    &*client.recipe,
+                    Target {
+                        application,
+                        surface,
+                    },
+                )
+            })
+        })
+    }
+
     /// The only open window of the only application from this recipe. None if
     /// there is another of either, so that nobody has to choose.
     pub fn only(&self, recipe: &str) -> Option<Target> {

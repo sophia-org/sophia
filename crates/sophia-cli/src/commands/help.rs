@@ -5,6 +5,7 @@ pub(crate) fn print(verbose: bool) {
     println!(
         "commands: run --recipe NAME -- PROGRAM ARG...\ncommands: grants [renew ID|revoke ID|reset]"
     );
+    println!("commands: agent [--socket ABSOLUTE_PATH]");
     println!("commands: launch --socket ABSOLUTE_PATH --recipe NAME -- /absolute/program ARG...");
     println!("commands: inspect wm [--socket PATH] [--json] ls|stat PATH|status|snapshot|watch");
     println!(

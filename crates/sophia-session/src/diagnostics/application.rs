@@ -32,6 +32,7 @@ pub enum LaunchSource {
     Shortcut,
     Catalog,
     Developer,
+    Agent,
 }
 
 impl LaunchSource {
@@ -41,6 +42,7 @@ impl LaunchSource {
             Self::Shortcut => "shortcut",
             Self::Catalog => "catalog",
             Self::Developer => "developer",
+            Self::Agent => "agent",
             #[cfg(feature = "operator-trial")]
             Self::Operator => "operator",
         }

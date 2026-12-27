@@ -8,6 +8,9 @@ use sophia_engine::ApplicationRouteLeaseState;
 use sophia_protocol::{AuthorityRoutedInput, AuthorityRoutedInputOrigin, OutputId};
 use std::cell::{Cell, RefCell};
 
+#[path = "agent_access.rs"]
+mod agent_access;
+
 const SCREEN: Rect = Rect {
     x: 0,
     y: 0,

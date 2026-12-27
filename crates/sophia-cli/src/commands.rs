@@ -1,3 +1,4 @@
+mod agent;
 #[cfg(feature = "native-session-base")]
 mod backend;
 mod capture;
@@ -67,6 +68,9 @@ pub(crate) fn run(args: &[String], verbose: bool) -> Result<(), Box<dyn std::err
     }
     if args.first().is_some_and(|arg| arg == "capture") {
         return capture::run(&args[1..]);
+    }
+    if args.first().is_some_and(|arg| arg == "agent") {
+        return agent::run(&args[1..]);
     }
     if args.first().is_some_and(|arg| arg == "launch") {
         return launch::run(&args[1..]);

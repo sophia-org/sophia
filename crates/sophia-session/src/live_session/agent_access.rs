@@ -1,0 +1,665 @@
+//! An agent's access to the applications that the desktop's config lists. The
+//! person's key chord switches it on and off. Session draws nothing for it: the
+//! `agent` and `agent-log` files tell what goes on.
+//!
+//! This is not an operator grant. `AuthenticatedSeat` and its rule that a grant
+//! needs a visible notice have no part in it.
+use super::demo_window::DemoDesktop;
+use super::*;
+use crate::agent_chord::{AgentChord, Pressed};
+use crate::namespace_launch::native_windows::NativeWindows;
+use sophia_9p_authority::driver::{
+    Decision, DriverService, Grant, Kind, Launched, Target, Transition, Window,
+};
+use sophia_config::namespace_policy::NamespaceRecipeProfile;
+use sophia_protocol::{
+    AuthorityRoutedInputOrigin, ClientAdmissionContext, InputEventKind, InputEventPacket,
+    RoutedInputRequest,
+};
+use sophia_runtime::{AgentArrival, AgentRecord, ControlService, utc};
+use std::time::SystemTime;
+
+const DEVICE: DeviceId = DeviceId::from_raw(SESSION_DEMO_DEVICE_RAW);
+/// How long an event may wait, such as while the person holds a key.
+const STEP_LIMIT: Duration = Duration::from_secs(2);
+/// An application comes up only after the person has done nothing for this long.
+/// It takes the focus, and their next keys would go to it.
+const QUIET: Duration = Duration::from_secs(2);
+/// Between two events. It also bounds the log.
+const PACE: Duration = Duration::from_millis(20);
+
+/// What the config says, as it was at login.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct AgentSettings {
+    modifiers: u8,
+    keycode: u32,
+    pub(super) lasts: Duration,
+    /// The recipe of each listed application, which starts nothing else.
+    recipes: BTreeMap<String, String>,
+}
+
+impl AgentSettings {
+    /// None without the entry. A reason leaves access off for this login.
+    pub(super) fn read(config: &PersistentXtermSessionConfig) -> Option<Result<Self, String>> {
+        let entry = config.session_profile.candidate().agent_access.as_ref()?;
+        Some(entry.clone().and_then(|entry| {
+            if config.control_access != sophia_config::DesktopControlAccess::HostAdmin {
+                return Err("needs control \"host-admin\"".into());
+            }
+            Self::resolve(
+                &entry,
+                &config.shortcut_profile_candidate,
+                &config.applications.applications,
+                &config.core_config_state.active().session.namespace_policy,
+            )
+        }))
+    }
+
+    pub(super) fn resolve(
+        entry: &sophia_config::AgentAccessConfig,
+        shortcuts: &sophia_config::DesktopShortcutCandidate,
+        applications: &BTreeMap<String, SessionApplicationSpec>,
+        policy: &sophia_config::namespace_policy::NamespacePolicyConfig,
+    ) -> Result<Self, String> {
+        let keycode = sophia_config::desktop_shortcut_evdev_keycode;
+        let same = |chord: &sophia_config::DesktopShortcutChord| {
+            chord.kind == entry.chord.kind
+                && chord.modifiers == entry.chord.modifiers
+                && keycode(&chord.trigger) == keycode(&entry.chord.trigger)
+        };
+        let mut bound = shortcuts.bindings.iter().flat_map(|bind| bind.path());
+        let mut leaders = shortcuts.leaders.iter().flat_map(|leader| leader.path());
+        // Its key is taken before the shortcuts see it, so that they would take
+        // the modifier for a lone tap.
+        let tapped = shortcuts
+            .bindings
+            .iter()
+            .filter_map(|bind| bind.modifier_tap())
+            .any(|tap| tap.bits() & entry.chord.modifiers.bits() != 0);
+        if tapped {
+            return Err("a modifier of the chord is bound alone".into());
+        }
+        if bound.any(same) || leaders.any(same) {
+            return Err(format!("{} is bound already", entry.chord.display()));
+        }
+        let mut recipes = BTreeMap::new();
+        for name in &entry.applications {
+            if !applications.contains_key(name) {
+                return Err(format!("application {name:?} is not registered"));
+            }
+            let recipe = policy
+                .applications
+                .get(&format!("registered:{name}"))
+                .and_then(|recipe| Some((recipe, policy.recipes.get(recipe)?)))
+                .filter(|(_, recipe)| recipe.profile == NamespaceRecipeProfile::Native);
+            let Some((recipe, of)) = recipe else {
+                return Err(format!("application {name:?} has no native recipe"));
+            };
+            // Windows are known by the recipe of their launch. It has to name
+            // the listed applications and nothing beside them.
+            let mut sharing = policy.applications.iter().filter(|(_, r)| *r == recipe);
+            let listed = |identity: &str| {
+                let name = identity.strip_prefix("registered:");
+                name.is_some_and(|name| entry.applications.iter().any(|listed| listed == name))
+            };
+            if of.developer_launch || sharing.any(|(identity, _)| !listed(identity)) {
+                return Err(format!("recipe {recipe:?} also starts what is not listed"));
+            }
+            recipes.insert(name.clone(), recipe.clone());
+        }
+        Ok(Self {
+            modifiers: entry.chord.modifiers.bits(),
+            keycode: keycode(&entry.chord.trigger).ok_or("unknown key")?,
+            lasts: Duration::from_secs(u64::from(entry.minutes) * 60),
+            recipes,
+        })
+    }
+}
+
+struct Agent {
+    grant: Grant,
+    pid: u32,
+    program: String,
+}
+
+struct Shared {
+    window: Window,
+    name: String,
+    size: Option<(i32, i32)>,
+}
+
+/// From one chord to the end of access.
+struct On {
+    service: DriverService,
+    since: SystemTime,
+    ends: SystemTime,
+    until: Instant,
+    agent: Option<Agent>,
+    windows: BTreeMap<SurfaceId, (Target, Shared)>,
+    /// How much of the service's journal is in the log.
+    logged: u64,
+    paced: Option<Instant>,
+}
+
+pub(super) struct AgentAccess {
+    settings: AgentSettings,
+    driver: ClientAdmissionContext,
+    record: AgentRecord,
+    chord: AgentChord,
+    started: Instant,
+    /// The person's last input.
+    touched: Option<Instant>,
+    on: Option<On>,
+    last: String,
+    /// When access last ended, and why.
+    ended: Option<String>,
+    /// The seat or the outputs changed, so that no scene is what it was.
+    interrupted: bool,
+    status: String,
+}
+
+impl AgentAccess {
+    /// `driver` stands for whichever program comes. Its namespace is its own: no
+    /// application and no X group is in it, so XTEST has another switch.
+    pub(super) fn new(
+        settings: AgentSettings,
+        driver: ClientAdmissionContext,
+        record: AgentRecord,
+    ) -> Self {
+        let mut this = Self {
+            chord: AgentChord::new(settings.modifiers, settings.keycode),
+            settings,
+            driver,
+            record,
+            started: Instant::now(),
+            touched: None,
+            on: None,
+            last: "none".into(),
+            ended: None,
+            interrupted: false,
+            status: String::new(),
+        };
+        this.tell();
+        this
+    }
+
+    pub(super) fn is_on(&self) -> bool {
+        self.on.is_some()
+    }
+
+    fn log(&mut self, what: &str) {
+        let now = utc(SystemTime::now());
+        crate::session_println!("sophia_agent schema=1 {what}");
+        self.record.log(format!("{now} {what}"));
+        self.last = format!("{now} {what}");
+    }
+
+    /// The `agent` file, whenever it changes.
+    fn tell(&mut self) {
+        let names: Vec<_> = self.settings.recipes.keys().map(String::as_str).collect();
+        let mut text = match &self.on {
+            None => match &self.ended {
+                None => "state off\n".to_owned(),
+                Some(ended) => format!("state off\nended {ended}\n"),
+            },
+            Some(on) => format!(
+                "state on\nsince {}\nuntil {}\n",
+                utc(on.since),
+                utc(on.ends)
+            ),
+        };
+        text += &format!("apps {}\n", names.join(" "));
+        text += &match self.on.as_ref().and_then(|on| on.agent.as_ref()) {
+            None => "client none\n".into(),
+            Some(agent) => format!("client {} {}\n", agent.pid, agent.program),
+        };
+        text += &format!("last {}\n", self.last);
+        if text != self.status {
+            self.status.clone_from(&text);
+            self.record.set_status(text);
+        }
+    }
+
+    fn begin(&mut self) {
+        let seat = SeatId::from_raw(SESSION_SEAT_RAW);
+        let session = self.driver.auth_provenance.session_generation;
+        let service = DriverService::new(seat, DEVICE, session, 1, STEP_LIMIT).and_then(|mut s| {
+            s.set_active(true);
+            s.allow(self.driver.namespace.id, true)
+                .map_err(|_| std::io::Error::other("no injector"))?;
+            Ok(s)
+        });
+        let service = match service {
+            Ok(service) => service,
+            Err(error) => return self.log(&format!("off reason=failed error={error}")),
+        };
+        let now = SystemTime::now();
+        self.on = Some(On {
+            service,
+            since: now,
+            ends: now + self.settings.lasts,
+            until: Instant::now() + self.settings.lasts,
+            agent: None,
+            windows: BTreeMap::new(),
+            logged: 0,
+            paced: None,
+        });
+        self.log(&format!(
+            "on minutes={}",
+            self.settings.lasts.as_secs() / 60
+        ));
+        self.record.set_open(true);
+        self.tell();
+    }
+
+    /// Final for this agent. What it holds comes up in its window first.
+    pub(super) fn end(&mut self, reason: &str, input: &impl RoutedInputIngress) {
+        self.record.set_open(false);
+        let Some(mut on) = self.on.take() else {
+            return;
+        };
+        on.dismiss();
+        on.release(self.started, input);
+        self.journal(&mut on);
+        drop(on);
+        self.log(&format!("off reason={reason}"));
+        self.ended = Some(format!("{} {reason}", utc(SystemTime::now())));
+        self.tell();
+    }
+
+    /// Ends access at the next turn, before anything is delivered.
+    pub(super) fn interrupt(&mut self) {
+        self.interrupted = self.is_on();
+    }
+
+    /// The person's own input, before any of it is routed. An event of the
+    /// chord or a stopping Pause goes no further.
+    pub(super) fn physical(
+        &mut self,
+        events: &mut Vec<InputEventPacket>,
+        locked: bool,
+        input: &impl RoutedInputIngress,
+    ) {
+        let theirs = events.iter().any(|event| {
+            !matches!(
+                event.kind,
+                InputEventKind::DeviceAdded { .. } | InputEventKind::DeviceRemoved
+            )
+        });
+        if theirs {
+            self.touched = Some(Instant::now());
+            if let Some(on) = &mut self.on {
+                on.let_go();
+                on.release(self.started, input);
+            }
+        }
+        let mut pressed = Vec::new();
+        let mut on = self.is_on();
+        self.chord.take(events, on, locked, |what| {
+            pressed.push(what);
+            on = what == Pressed::Chord && !on;
+            on
+        });
+        for what in pressed {
+            match (what, self.is_on()) {
+                (Pressed::Chord, false) => self.begin(),
+                (Pressed::Chord, true) => self.end("chord", input),
+                (Pressed::Pause, _) => self.end("pause", input),
+            }
+        }
+    }
+
+    /// Everything but the person's input and launches. `ends` is why the
+    /// session cannot have an agent now. Without a desktop nothing is delivered.
+    pub(super) fn turn(
+        &mut self,
+        control: Option<&ControlService>,
+        ends: Option<&str>,
+        windows: &NativeWindows,
+        desktop: Option<&DemoDesktop<'_>>,
+        input: &impl RoutedInputIngress,
+    ) {
+        let late = self
+            .on
+            .as_ref()
+            .is_some_and(|on| Instant::now() >= on.until);
+        let seat = std::mem::take(&mut self.interrupted);
+        let reason = ends.or(seat.then_some("seat")).or(late.then_some("time"));
+        if let Some(reason) = reason {
+            self.end(reason, input);
+        }
+        while let Some(arrival) = control.and_then(ControlService::try_agent) {
+            self.arrived(arrival);
+        }
+        if let Some(mut on) = self.on.take() {
+            let served = on.service.turn();
+            self.share(&mut on, windows, desktop);
+            on.deliver(self.started, desktop, input);
+            on.release(self.started, input);
+            self.journal(&mut on);
+            // The only grant has gone, with its connection or on a fault.
+            if on.agent.is_some() && (served.is_err() || !on.service.admitted()) {
+                on.dismiss();
+                on.release(self.started, input);
+                on.agent = None;
+                self.log("disconnected");
+                self.record.set_open(true);
+            }
+            self.on = Some(on);
+        }
+        self.tell();
+    }
+
+    fn arrived(&mut self, arrival: AgentArrival) {
+        let (stream, pid, program) = match arrival {
+            AgentArrival::Refused { pid, reason } => {
+                let pid = pid.map_or("unknown".into(), |pid| pid.to_string());
+                return self.log(&format!("refused client={pid} reason={reason}"));
+            }
+            AgentArrival::Admitted {
+                stream,
+                pid,
+                program,
+            } => (stream, pid, program),
+        };
+        // Access may have ended since, and even begun again.
+        let on = self.on.as_mut().filter(|on| on.agent.is_none());
+        let grant = on.map(|on| {
+            stream.set_nonblocking(true)?;
+            let grant = on.service.admit_host(self.driver, on.until, stream)?;
+            for (_, shared) in on.windows.values() {
+                let _ = on.service.share(grant, shared.window);
+            }
+            on.agent = Some(Agent {
+                grant,
+                pid,
+                program: program.clone(),
+            });
+            Ok::<_, std::io::Error>(())
+        });
+        self.record.set_open(false);
+        match grant {
+            Some(Ok(())) => self.log(&format!("connected client={pid} program={program}")),
+            Some(Err(error)) => {
+                self.record.set_open(true);
+                self.log(&format!("refused client={pid} reason=failed error={error}"));
+            }
+            None => self.log(&format!("refused client={pid} reason=off-or-taken")),
+        }
+    }
+
+    /// Windows that opened or closed, and where the open ones are.
+    fn share(&mut self, on: &mut On, windows: &NativeWindows, desktop: Option<&DemoDesktop<'_>>) {
+        let recipes = &self.settings.recipes;
+        let open: BTreeMap<_, _> = windows
+            .targets()
+            .filter_map(|(recipe, target)| {
+                let mut names = recipes.iter().filter(|(_, listed)| *listed == recipe);
+                let mut name = names.next()?.0.clone();
+                for (other, _) in names {
+                    name = format!("{name},{other}");
+                }
+                Some((target.surface, (target, name)))
+            })
+            .collect();
+        let mut lines = Vec::new();
+        on.windows.retain(|surface, (target, shared)| {
+            let same = open.get(surface).is_some_and(|(now, _)| now == target);
+            if !same {
+                on.service.retire(shared.window);
+                lines.push(format!(
+                    "closed window={} app={}",
+                    shared.window.name(),
+                    shared.name
+                ));
+            }
+            same
+        });
+        for (surface, (target, name)) in open {
+            if on.windows.contains_key(&surface) {
+                continue;
+            }
+            let Ok(window) = on.service.register_native(target) else {
+                continue;
+            };
+            if let Some(agent) = &on.agent {
+                let _ = on.service.share(agent.grant, window);
+            }
+            lines.push(format!("opened window={} app={name}", window.name()));
+            let size = None;
+            let shared = Shared { window, name, size };
+            let _ = on.service.describe(window, shared.about());
+            on.windows.insert(surface, (target, shared));
+        }
+        for (surface, (target, shared)) in &mut on.windows {
+            let place = desktop
+                .and_then(|desktop| desktop.driver(on.service.seat(), *surface))
+                .and_then(|scene| scene.place(*target));
+            let size = place.map(|place| (place.width, place.height));
+            if size != shared.size {
+                shared.size = size;
+                let _ = on.service.describe(shared.window, shared.about());
+            }
+        }
+        for line in lines {
+            self.log(&line);
+        }
+    }
+
+    /// Kinds and outcomes only. The journal has no key and no position.
+    fn journal(&mut self, on: &mut On) {
+        let (overwritten, entries) = on.service.journal();
+        let mut count = overwritten;
+        let mut lines = Vec::new();
+        for entry in entries {
+            count += 1;
+            if count <= on.logged {
+                continue;
+            }
+            let kind = match entry.kind {
+                Some(Kind::Key) => "key",
+                Some(Kind::Button) => "button",
+                Some(Kind::Motion) => "motion",
+                None => "unknown",
+            };
+            let result = match entry.decision {
+                Decision::Refused(errno) => format!("refused errno={}", errno.0),
+                Decision::Finished { outcome, .. } => format!("{outcome:?}").to_ascii_lowercase(),
+            };
+            lines.push(format!(
+                "input window={} kind={kind} {result}",
+                entry.window.name()
+            ));
+        }
+        on.logged = count;
+        for line in lines {
+            self.log(&line);
+        }
+    }
+
+    /// Starts what the agent asked for, as the person's own shortcut would.
+    pub(super) fn launch(&mut self, start: impl FnOnce(&str) -> Result<(), String>) {
+        let Some((grant, name)) = self.on.as_mut().and_then(|on| on.service.take_launch()) else {
+            return;
+        };
+        let quiet = self.touched.is_none_or(|at| at.elapsed() >= QUIET);
+        let (result, line) = if !self.settings.recipes.contains_key(&name) {
+            // The name is the agent's own text. It stays out of the log.
+            (
+                Launched::NotListed,
+                "launch refused reason=not-listed".into(),
+            )
+        } else if !quiet {
+            (
+                Launched::Busy,
+                format!("launch refused reason=busy app={name}"),
+            )
+        } else if !self
+            .on
+            .as_ref()
+            .is_some_and(|on| on.service.may_launch(grant))
+        {
+            (
+                Launched::Failed,
+                format!("launch refused reason=ended app={name}"),
+            )
+        } else {
+            match start(&name) {
+                Ok(()) => (Launched::Started, format!("launch started app={name}")),
+                Err(error) => (
+                    Launched::Failed,
+                    format!("launch failed app={name} error={error}"),
+                ),
+            }
+        };
+        if let Some(on) = &mut self.on {
+            on.service.launched(grant, result);
+        }
+        self.log(&line);
+        self.tell();
+    }
+
+    pub(super) fn launch_turn(
+        &mut self,
+        config: &PersistentXtermSessionConfig,
+        xauthority: &std::path::Path,
+        applications: &mut ApplicationLaunchTurn<'_>,
+        children: &mut Vec<ManagedSessionChild>,
+    ) {
+        self.launch(|name| {
+            if children.len() >= crate::session_actions::SESSION_ACTION_APPLICATION_CAPACITY {
+                return Err("too many applications".into());
+            }
+            let app = config.applications.applications.get(name);
+            let context = crate::diagnostics::application::LaunchContext {
+                source: crate::diagnostics::application::LaunchSource::Agent,
+                transaction: None,
+            };
+            let child = applications
+                .spawn_registered(config, xauthority, app.ok_or("not registered")?, context)
+                .map_err(|error| error.to_string())?;
+            children.push(ManagedSessionChild::new(Some(name.into()), child));
+            Ok(())
+        });
+    }
+
+    pub(super) fn visit_poll_fds<'a>(&'a self, visit: impl FnMut(rustix::event::PollFd<'a>)) {
+        if let Some(on) = &self.on {
+            on.service.visit_poll_fds(visit);
+        }
+    }
+
+    /// Until something has to happen without anyone's writing.
+    pub(super) fn wait(&self, now: Instant) -> Option<Duration> {
+        let on = self.on.as_ref()?;
+        let next = if on.service.pending() {
+            on.paced.map_or(now, |at| at + PACE).max(now + PACE / 4)
+        } else {
+            on.until
+        };
+        Some(next.saturating_duration_since(now))
+    }
+}
+
+impl Shared {
+    fn about(&self) -> String {
+        match self.size {
+            Some((width, height)) => format!("{} {width} {height}", self.name),
+            None => self.name.clone(),
+        }
+    }
+}
+
+impl On {
+    fn dismiss(&mut self) {
+        if let Some(agent) = &self.agent {
+            let _ = self.service.close_grant(agent.grant);
+        }
+    }
+
+    /// What the agent holds in any window, and what it still waits to do.
+    fn let_go(&mut self) {
+        for (_, shared) in self.windows.values() {
+            self.service.focus_lost(shared.window);
+        }
+    }
+
+    fn send(
+        seat: SeatId,
+        target: Target,
+        started: Instant,
+        input: &impl RoutedInputIngress,
+        event: Transition,
+    ) {
+        // Taken by the native window, which was there a moment ago.
+        let _ = input.try_send(AuthorityRoutedInput {
+            request: RoutedInputRequest {
+                // Those of the seat's own events start at 1.
+                serial: 0,
+                seat,
+                device: DEVICE,
+                time_msec: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                target_surface: target.surface,
+                global_position: Point::default(),
+                local_position: Point {
+                    x: event.x.into(),
+                    y: event.y.into(),
+                },
+                kind: event.kind,
+            },
+            route_lease: None,
+            delivery: None,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Synthetic,
+            seat_layout: None,
+        });
+    }
+
+    fn release(&mut self, started: Instant, input: &impl RoutedInputIngress) {
+        let seat = self.service.seat();
+        for (target, shared) in self.windows.values() {
+            while let Some(owed) = self.service.next_event(shared.window) {
+                Self::send(seat, *target, started, input, owed);
+            }
+        }
+    }
+
+    /// At most one event in a turn.
+    fn deliver(
+        &mut self,
+        started: Instant,
+        desktop: Option<&DemoDesktop<'_>>,
+        input: &impl RoutedInputIngress,
+    ) {
+        let seat = self.service.seat();
+        let paced = self.paced.is_none_or(|at| at.elapsed() >= PACE);
+        let waiting = self.service.pending_window().filter(|_| paced);
+        let mut windows = self.windows.values();
+        let Some((target, window)) = waiting.and_then(|window| {
+            let (target, _) = windows.find(|(_, shared)| shared.window == window)?;
+            Some((*target, window))
+        }) else {
+            return;
+        };
+        // Without a scene the event waits, and expires.
+        let Some(scene) = desktop.and_then(|desktop| desktop.driver(seat, target.surface)) else {
+            return;
+        };
+        let accepts = input.accepts(target.surface);
+        let decided = self.service.commit_native(&scene, window, target, |event| {
+            let press = matches!(
+                event.kind,
+                InputEventKind::Key { pressed: true, .. }
+                    | InputEventKind::PointerButton { pressed: true, .. }
+            );
+            if press && !accepts {
+                return Err(std::io::ErrorKind::WouldBlock.into());
+            }
+            Self::send(seat, target, started, input, event);
+            Ok(())
+        });
+        if decided.is_some() {
+            self.paced = Some(Instant::now());
+        }
+    }
+}

@@ -229,6 +229,7 @@ fn run_session(
             )?);
         }
     }
+    scripting.admit_agent(&config, &namespace_registry)?;
     let mut output_authority_capabilities = None;
     let mut startup_output_activation = None;
     let mut startup_fallback_connector = None;

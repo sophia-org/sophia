@@ -68,6 +68,13 @@
         ),
         &mut shell_wires,
     );
+    // Last, since those before are known by their place.
+    if let Some(agent) = &scripting.agent {
+        agent.visit_poll_fds(|fd| shell_wires.push(fd));
+        if let Some(wait) = agent.wait(now) {
+            plan.cap(wait, R::Service);
+        }
+    }
     if let Some(deadline) = authenticated_launches.relay_deadline() {
         plan.cap(deadline.saturating_duration_since(now), R::ShellAuthentication);
     }

@@ -77,7 +77,7 @@ fn owner_run(delegated: bool) {
     let mut layout = PersistentLiveLayout::default();
     let lock = crate::session_lock::SessionLockState::new();
     let mut scripting = LiveControlState::with_service(
-        (!delegated).then(|| config.control_transport.bind(root).unwrap()),
+        (!delegated).then(|| config.control_transport.bind(root, false).unwrap()),
     );
     if delegated {
         scripting.operator = Some(

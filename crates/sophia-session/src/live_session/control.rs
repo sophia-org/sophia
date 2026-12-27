@@ -107,6 +107,9 @@ struct LiveControlState {
     operator_keys: std::collections::BTreeSet<(DeviceId, u32)>,
     operator_host: Option<Box<dyn OperatorHost>>,
     operator: Option<crate::operator::AuthenticatedSeat>,
+    agent: Option<agent_access::AgentAccess>,
+    /// The entry at login. Later ones wait for the next.
+    agent_entry: Option<Result<sophia_config::AgentAccessConfig, String>>,
     service: Option<sophia_runtime::ControlService>,
     catalog: std::sync::Arc<sophia_protocol::ControlCatalog>,
     signature: Option<(u64, u64, bool)>,
@@ -146,12 +149,17 @@ impl LiveControlState {
     }
 
     fn start(config: &mut PersistentXtermSessionConfig) -> Self {
+        let agent = agent_access::AgentSettings::read(config);
+        if let Some(Err(reason)) = &agent {
+            crate::session_eprintln!("sophia_agent schema=1 unavailable reason={reason}");
+        }
+        let for_agent = matches!(agent, Some(Ok(_)));
         let service = if config.control_access == sophia_config::DesktopControlAccess::HostAdmin {
             let result = std::env::var_os("XDG_RUNTIME_DIR")
                 .ok_or_else(|| {
                     std::io::Error::other("XDG_RUNTIME_DIR is required for host control")
                 })
-                .and_then(|path| config.control_transport.bind(std::path::Path::new(&path)));
+                .and_then(|path| config.control_transport.bind(std::path::Path::new(&path), for_agent));
             match result {
                 Ok(service) => {
                     config.control_socket = Some(service.socket_path().to_path_buf());
@@ -172,7 +180,36 @@ impl LiveControlState {
         } else {
             None
         };
-        Self::with_service(service)
+        let mut this = Self::with_service(service);
+        this.agent_entry.clone_from(&config.session_profile.candidate().agent_access);
+        this
+    }
+
+    /// Access starts off. Its driver gets a new namespace, so that no application
+    /// and no X group with XTEST has the same number.
+    fn admit_agent(
+        &mut self,
+        config: &PersistentXtermSessionConfig,
+        registry: &Mutex<NamespaceRegistry>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let record = self.service.as_ref().and_then(|service| service.agent_record());
+        let (Some(record), Some(Ok(settings))) = (record, agent_access::AgentSettings::read(config))
+        else {
+            return Ok(());
+        };
+        let mut registry = registry.lock().map_err(|_| "Sophia namespace registry lock was poisoned")?;
+        let namespace =
+            registry.create_namespace(NamespaceProfile::ClassicShared, NamespaceCapabilities::NONE);
+        let driver =
+            registry.admit(namespace.id, sophia_protocol::ClientAuthenticationMethod::PeerCredentials)?;
+        self.agent = Some(agent_access::AgentAccess::new(settings, driver, record.clone()));
+        Ok(())
+    }
+
+    fn note_agent_reload(&self, config: &PersistentXtermSessionConfig) {
+        if config.session_profile.candidate().agent_access != self.agent_entry {
+            crate::session_println!("sophia_agent schema=1 config changed effective=next-login");
+        }
     }
 
     fn with_service(service: Option<sophia_runtime::ControlService>) -> Self {
@@ -186,6 +223,8 @@ impl LiveControlState {
             operator_keys: Default::default(),
             operator_host: None,
             operator: None,
+            agent: None,
+            agent_entry: None,
             service,
             catalog: std::sync::Arc::new(sophia_protocol::ControlCatalog {
                 generation: 1,
@@ -239,6 +278,9 @@ impl LiveControlState {
         #[cfg(feature = "operator-trial")]
         if let Some(owner) = &mut self.locked {
             owner.stop();
+        }
+        if let Some(agent) = &mut self.agent {
+            agent.interrupt();
         }
         if let Some(host) = &mut self.operator_host {
             host.unavailable();

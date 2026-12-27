@@ -25,24 +25,31 @@ pub(super) struct DemoDesktop<'a> {
 }
 
 impl DemoDesktop<'_> {
+    /// The one screen that shows all of the window, as input may use it now.
+    pub(super) fn driver(&self, seat: SeatId, surface: SurfaceId) -> Option<DriverScene<'_>> {
+        Some(DriverScene {
+            routes: self.routes,
+            focused: self.focused,
+            committed: self.committed,
+            head: DriverScene::showing(self.heads, self.viewports, surface)?,
+            // Native windows have none, and an X client's cannot hold their keys.
+            keyboard_grab: None,
+            pointer_grab: self.leases.lease(seat).map(|lease| lease.target_surface),
+        })
+    }
+
     /// With the part of the window's screen below the line that says what runs.
     fn scene(&self, seat: SeatId, surface: SurfaceId) -> Option<(DriverScene<'_>, Rect)> {
-        let head = DriverScene::showing(self.heads, self.viewports, surface)?;
-        let (_, screen) = self.viewports.iter().find(|(id, _)| *id == head.output)?;
+        let scene = self.driver(seat, surface)?;
+        let (_, screen) = self
+            .viewports
+            .iter()
+            .find(|(id, _)| *id == scene.head.output)?;
         let line = LiveSessionNotice::height(1);
         let clear = Rect {
             y: screen.y + line,
             height: screen.height - line,
             ..*screen
-        };
-        let scene = DriverScene {
-            routes: self.routes,
-            focused: self.focused,
-            committed: self.committed,
-            head,
-            // Native windows have none, and an X client's cannot hold their keys.
-            keyboard_grab: None,
-            pointer_grab: self.leases.lease(seat).map(|lease| lease.target_surface),
         };
         Some((scene, clear))
     }

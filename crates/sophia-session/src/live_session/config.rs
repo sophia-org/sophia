@@ -44,7 +44,10 @@ impl ControlTransportSelection {
             Some(other) => Err(format!("--control-transport expects 9p2000.L; current-ipc is retired, got {other:?}").into()),
         }
     }
-    fn bind(self, runtime: &std::path::Path) -> std::io::Result<sophia_runtime::ControlService> {
+    fn bind(self, runtime: &std::path::Path, agent: bool) -> std::io::Result<sophia_runtime::ControlService> {
+        if agent {
+            return sophia_runtime::ControlService::bind_files_for_agent(runtime);
+        }
         sophia_runtime::ControlService::bind_files(runtime)
     }
     const fn name(self) -> &'static str {

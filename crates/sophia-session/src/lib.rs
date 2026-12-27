@@ -94,6 +94,7 @@ macro_rules! combined_witness_check {
 #[cfg(feature = "native-session")]
 pub(crate) use combined_witness_check;
 
+pub mod agent_chord;
 pub mod application_catalog;
 pub mod backend_args;
 pub mod backend_evidence;

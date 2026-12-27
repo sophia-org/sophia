@@ -574,6 +574,9 @@ fn preempt_agent(
     {
         host.demo_turn(operator, windows, None, input);
     }
+    if let Some(agent) = &mut control.agent {
+        agent.physical(events, shortcuts.is_none(), input);
+    }
 }
 
 #[cfg(any(test, feature = "operator-trial", feature = "remote-login"))]

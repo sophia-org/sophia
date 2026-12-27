@@ -183,6 +183,14 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             applications: application_launches, authentication: authenticated_launches,
             wake: owner_wake.notifier(),
         }, secondary_children, logout_requested || session_quiescence.is_some());
+        if let Some(agent) = scripting.agent.as_mut()
+            && !logout_requested && session_quiescence.is_none() && !session_lock.holds_input()
+        {
+            agent.launch_turn(config, xauthority, &mut ApplicationLaunchTurn {
+                applications: application_launches, authentication: authenticated_launches,
+                wake: owner_wake.notifier(),
+            }, secondary_children);
+        }
         *failure_phase = crate::diagnostics::SessionFailurePhase::OwnerLoop;
         if let Some(refresh_millihz) = native_scanout
             .as_ref()

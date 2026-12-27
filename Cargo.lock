@@ -1770,7 +1770,9 @@ name = "sophia-cli"
 version = "0.1.0"
 dependencies = [
  "rustix",
+ "serde_json",
  "sophia-9p",
+ "sophia-9p-authority",
  "sophia-9p-client",
  "sophia-backend-live",
  "sophia-broker",

@@ -27,11 +27,15 @@ sophia-runtime = { path = "../sophia-runtime" }
 sophia-session = { path = "../sophia-session", default-features = false }
 sophia-x-authority = { path = "../sophia-x-authority" }
 sophia-xshmfence = { path = "../sophia-xshmfence" }
+serde_json = "1"
 tracing.workspace = true
 tracing-subscriber.workspace = true
 rustix = { version = "1.1", default-features = false, features = ["process", "rand", "system", "fs", "net"] }
 x11rb = { version = "0.13.1", features = ["shm", "render", "dri3"] }
 sophia-sysv-shm = { path = "../sophia-sysv-shm" }
+
+[dev-dependencies]
+sophia-9p-authority = { path = "../sophia-9p-authority" }
 
 [features]
 panel-control-ring = ["sophia-session/panel-control-ring"]

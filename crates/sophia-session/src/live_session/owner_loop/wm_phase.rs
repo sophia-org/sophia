@@ -32,6 +32,7 @@
     include!("remote_turn.rs");
     include!("operator_turn.rs");
     include!("demo_turn.rs");
+    include!("agent_turn.rs");
     // Control's session operations raise the same requests as the bindings.
     let control_requests = scripting.take_session_requests();
     profile_reload_requested |= control_requests.reload_profile;
@@ -62,6 +63,7 @@
             let outcome = wm.reload_desktop_profile(config)?;
             profile_reload_requested = matches!(outcome, DesktopProfileReloadOutcome::Deferred);
             scripting.settle_reload(outcome, wm);
+            if !profile_reload_requested { scripting.note_agent_reload(config); }
         }
         if wm_restart_requested {
             wm_restart_requested = false;
