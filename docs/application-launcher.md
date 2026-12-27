@@ -53,6 +53,9 @@ Merge these settings into the existing blocks. Keep your existing native shell
 selection. A catalog requires a shell that negotiates the launcher capability;
 an older shell can continue providing its existing features but cannot open this
 menu. Catalog selection and its execution policy take effect at the next login.
+The first scan runs beside the desktop. If it takes longer than five seconds,
+the session log says so and the launcher and dock appear when it is done. If it
+fails, the log gives the reason and both stay off until the next login.
 There is no implicit scan of home directories and no default catalog that grants
 permission to run everything installed.
 

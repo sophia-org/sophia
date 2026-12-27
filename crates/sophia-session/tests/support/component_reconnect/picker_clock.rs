@@ -1,13 +1,22 @@
 #![cfg(test)]
 
-//! Moves a request's key press into the past, so expiry needs no real wait,
-//! and shows whether a request is reserved for a picker but not yet sent.
+//! Moves a request's key press or the start of the catalog scan into the
+//! past, so expiry needs no real wait, and shows whether a request is
+//! reserved for a picker but not yet sent.
 use super::*;
 
 impl ComponentCatalog {
     pub(in crate::live_session) fn age_open_request(&mut self, age: Duration) {
         let request = self.open_request.as_mut().expect("request pending");
         request.since -= age;
+    }
+
+    pub(in crate::live_session) fn age_scan(&mut self, age: Duration) {
+        *self.started.as_mut().expect("scan started") -= age;
+    }
+
+    pub(in crate::live_session) fn scan_failed(&self) -> bool {
+        self.scan_failed
     }
 
     pub(in crate::live_session) fn open_request_deferred(&self) -> bool {

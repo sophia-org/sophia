@@ -5,12 +5,20 @@ use crate::live_session::{PreparedSessionProfile, SessionApplicationSpec};
 
 #[path = "picker_deferral.rs"]
 mod deferral;
+#[path = "picker_scan.rs"]
+mod scan;
 
 const CHILD: &str = "SOPHIA_TEST_PICKER_RECORDS";
 
 /// Run `scenario` in a child, whose output owner is process-wide, and return
 /// the retained form of its launcher records.
 fn records(scenario: impl FnOnce()) -> Option<Vec<String>> {
+    records_where(scenario, |line| {
+        line.starts_with("sophia_native_launcher ") || line.contains(" status=catalog_failed ")
+    })
+}
+
+fn records_where(scenario: impl FnOnce(), keep: impl Fn(&str) -> bool) -> Option<Vec<String>> {
     if std::env::var_os(CHILD).is_some() {
         crate::install_session_output(crate::SessionOutput::new(
             |line| eprintln!("{line}"),
@@ -30,18 +38,14 @@ fn records(scenario: impl FnOnce()) -> Option<Vec<String>> {
     assert!(run.status.success(), "{log}");
     Some(
         log.lines()
-            .filter(|line| {
-                line.starts_with("sophia_native_launcher ")
-                    || line.contains(" status=catalog_failed ")
-            })
+            .filter(|line| keep(line))
             .filter_map(crate::diagnostics::reduced_record)
             .collect(),
     )
 }
 
-/// A harness whose application catalog has been scanned, so the launcher
-/// service runs every step.
-fn picker() -> Harness {
+/// A harness with a launcher selected and its catalog scan not begun.
+fn unscanned() -> Harness {
     let mut h = Harness::new();
     let mut selected = h.config.session_profile.candidate().clone();
     selected
@@ -73,6 +77,13 @@ fn picker() -> Harness {
             placement_classification: None,
         },
     );
+    h
+}
+
+/// A harness whose application catalog has been scanned, so the launcher
+/// service runs every step.
+fn picker() -> Harness {
+    let mut h = unscanned();
     let deadline = Instant::now() + Duration::from_secs(3);
     while !h
         .catalog

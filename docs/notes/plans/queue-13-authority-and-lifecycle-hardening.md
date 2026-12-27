@@ -2674,3 +2674,18 @@ Done on 2026-12-27. The queue of a window gives nothing out before the window ha
 size, and puts the first size before what waits already. The
 [file contract](../../native-application-files.md) does not state this order. Settle
 that with the SDKs.
+
+## t502
+
+Session scans the installed applications once in a login, beside the desktop. A
+scan that took longer than five seconds, or that failed, ended the whole login. The
+fault was found by reading. No login is known to have ended this way.
+
+Done on 2026-12-27. A late scan is recorded once and waited for, and the launcher
+and the dock start when it is done. A failed scan is recorded with a fixed cause,
+and only the launcher and the dock stay off until the next login. Nothing scans
+again within a login.
+
+Two things stay as they are. The launcher key opens nothing while there is no
+catalog, and only the log says so. A logout while a scan still hangs waits three
+seconds and then reports a cleanup failure.

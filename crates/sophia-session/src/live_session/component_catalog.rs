@@ -10,11 +10,18 @@ use crate::application_catalog::{
     NativeCatalogServiceEvent, PublishedApplicationCatalog, RegisteredCatalogApplication,
 };
 
+/// How long the initial scan may take before the log says that it is late.
+/// It is still waited for: a slow disk costs the launcher time, not the login.
+const SCAN_LATE_AFTER: Duration = Duration::from_secs(5);
+
 #[derive(Default)]
 pub(super) struct ComponentCatalog {
     service: Option<NativeCatalogService>,
     snapshot: Option<(u64, ApplicationCatalog)>,
     refresh_pending: bool,
+    scan_late: bool,
+    /// The initial scan ended without a catalog; launcher and dock stay off.
+    scan_failed: bool,
     stopped: bool,
     started: Option<Instant>,
     publications: [Option<NativeCatalogPublication>; sophia_config::MAX_SHELL_COMPONENTS],
@@ -34,6 +41,9 @@ impl ComponentCatalog {
 
     /// Initial scan only. Native peer publication and execution are joined by
     /// their connected-owner service; scanning itself grants neither authority.
+    /// A late or failed scan is recorded and leaves the rest of the desktop
+    /// running. An error here ends the login, so only a child that scanning
+    /// must never have started is one.
     pub(super) fn visit_scan(
         &mut self,
         config: &PersistentXtermSessionConfig,
@@ -41,6 +51,7 @@ impl ComponentCatalog {
         xauthority: &std::path::Path,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         if self.stopped
+            || self.scan_failed
             || !config
                 .session_profile
                 .candidate()
@@ -60,42 +71,24 @@ impl ComponentCatalog {
         if self.snapshot.is_some() {
             return Ok(true);
         }
-        if self.service.is_none() {
-            let catalog = config
-                .application_catalog
-                .clone()
-                .ok_or("native launcher needs a catalog")?;
-            let registered = config
-                .applications
-                .applications
-                .values()
-                .map(|app| RegisteredCatalogApplication {
-                    name: app.id.clone(),
-                    command: ApplicationLaunchCommand {
-                        executable: app.executable.clone(),
-                        arguments: app.arguments.clone(),
-                        working_directory: None,
-                        namespace_recipe: None,
-                    },
-                })
-                .collect();
-            // Store the actual worker before submitting anything fallible.
-            self.service = Some(NativeCatalogService::start(
-                catalog,
-                registered,
-                environment(config),
-            )?);
-            self.started = Some(Instant::now());
-        }
-        let service = self.service.as_mut().ok_or("catalog worker absent")?;
-        if self.snapshot.is_none() && !self.refresh_pending {
-            if !service.refresh(1) {
-                return Err("initial catalog refresh refused".into());
+        if !self.refresh_pending {
+            if let Err(error) = self.begin_scan(config) {
+                self.fail_scan("start", &error.to_string());
             }
-            self.refresh_pending = true;
+            return Ok(false);
         }
-        let elapsed = self.started.ok_or("catalog time origin absent")?.elapsed();
-        let now = u64::try_from(elapsed.as_millis()).map_err(|_| "catalog clock overflow")?;
+        let (Some(service), Some(started)) = (self.service.as_mut(), self.started) else {
+            self.fail_scan("worker", "catalog worker absent");
+            return Ok(false);
+        };
+        let elapsed = started.elapsed();
+        if elapsed >= SCAN_LATE_AFTER && !self.scan_late {
+            self.scan_late = true;
+            crate::session_eprintln!(
+                "sophia_shell_component_catalog schema=1 status=late generation=1"
+            );
+        }
+        let now = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         // No connected grant is supplied in this initial-scan phase. This cannot
         // execute even if a stale native dispatch was left in the shared queue.
         let event = service.service(
@@ -112,14 +105,17 @@ impl ComponentCatalog {
         );
         match event {
             NativeCatalogServiceEvent::Catalog(1, result) if self.refresh_pending => {
-                self.snapshot = Some((1, result.map_err(|e| format!("native catalog: {e}"))?));
                 self.refresh_pending = false;
-                crate::session_println!(
-                    "sophia_shell_component_catalog schema=1 status=built generation=1 entries={}",
-                    self.snapshot
-                        .as_ref()
-                        .map_or(0, |(_, catalog)| catalog.entries.len())
-                );
+                match result {
+                    Ok(catalog) => {
+                        crate::session_println!(
+                            "sophia_shell_component_catalog schema=1 status=built generation=1 entries={}",
+                            catalog.entries.len()
+                        );
+                        self.snapshot = Some((1, catalog));
+                    }
+                    Err(error) => self.fail_scan("scan", &error),
+                }
             }
             NativeCatalogServiceEvent::Idle | NativeCatalogServiceEvent::Rejected => {}
             NativeCatalogServiceEvent::Started(child) => {
@@ -131,12 +127,56 @@ impl ComponentCatalog {
                     child,
                 )));
             }
-            _ => return Err("unexpected native catalog scan result".into()),
-        }
-        if self.refresh_pending && elapsed >= Duration::from_secs(5) {
-            return Err("initial native catalog scan timed out".into());
+            _ => self.fail_scan("worker", "unexpected native catalog scan result"),
         }
         Ok(self.snapshot.is_some())
+    }
+
+    /// Submit the one initial scan. Its result is collected by later visits.
+    fn begin_scan(
+        &mut self,
+        config: &PersistentXtermSessionConfig,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let catalog = config
+            .application_catalog
+            .clone()
+            .ok_or("native launcher needs a catalog")?;
+        let registered = config
+            .applications
+            .applications
+            .values()
+            .map(|app| RegisteredCatalogApplication {
+                name: app.id.clone(),
+                command: ApplicationLaunchCommand {
+                    executable: app.executable.clone(),
+                    arguments: app.arguments.clone(),
+                    working_directory: None,
+                    namespace_recipe: None,
+                },
+            })
+            .collect();
+        // Store the actual worker before submitting anything fallible.
+        let service = self.service.insert(NativeCatalogService::start(
+            catalog,
+            registered,
+            environment(config),
+        )?);
+        self.started = Some(Instant::now());
+        if !service.refresh(1) {
+            return Err("initial catalog refresh refused".into());
+        }
+        self.refresh_pending = true;
+        Ok(())
+    }
+
+    /// `cause` is one of the fixed codes the retained log keeps; `reason` is
+    /// free text and stays in the session's own log.
+    fn fail_scan(&mut self, cause: &'static str, reason: &str) {
+        self.refresh_pending = false;
+        self.scan_failed = true;
+        crate::session_eprintln!(
+            "sophia_shell_component_catalog schema=1 status=failed generation=1 cause={cause} reason={reason}"
+        );
     }
 
     pub(super) fn ready(&self) -> bool {
