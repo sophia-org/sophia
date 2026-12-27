@@ -3632,7 +3632,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
     }
     release_x11_connection_obligations(state, client)?;
     state.keep_surface_generations(resource_id_range, &surface_generations)?;
-    let client_lease = state.release_client(client)?;
+    let client_lease = state.client_lease(client)?;
     debug_assert_eq!(client_lease.resource_id_range, resource_id_range);
     let save_set = state.take_save_set(client)?.into_iter().collect::<Vec<_>>();
     // A retain mode keeps the range -- windows mapped, properties in place --
@@ -3646,6 +3646,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
     };
     let mut release = match retained {
         None => {
+            state.release_client(client)?;
             if let Some(source) = &control_cleanup_source {
                 release_x11_client_lease_with_control(state, namespace, client_lease, &save_set, Some(source))?
             } else {

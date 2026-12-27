@@ -169,12 +169,9 @@ mod client_lifetime {
         loop {
             witness.write_all(&request(byte_order, 113, 0, &[named])).unwrap();
             witness.write_all(&get_input_focus(byte_order)).unwrap();
-            // Between the two it is held by nobody, which is BadValue.
+            // Somebody holds it at every moment, so it is never BadValue.
             let record = read_x_record(witness);
-            if record[0] == 0 {
-                assert_eq!((record[1], record[10]), (BAD_VALUE, 113), "{byte_order:?}: {record:?}");
-                assert_eq!(read_x_record(witness)[0], 1);
-            }
+            assert_eq!(record[0], 1, "{byte_order:?}: {record:?}");
             if attributes(byte_order, witness, window) == Err(BAD_WINDOW) {
                 return;
             }

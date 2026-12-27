@@ -302,7 +302,7 @@ fn a_root_cursor_ends_with_its_namespaces_last_range_and_not_with_anothers() {
 
     // 902 leaves a retained range, by the function its connection's end
     // uses: its connection is gone and its hold is not.
-    let departed = fixture.state.release_client(AuthorityClientId::from_raw(902)).unwrap();
+    let departed = fixture.state.client_lease(AuthorityClientId::from_raw(902)).unwrap();
     retain_x11_client_range(&fixture.state, ours, &departed, &[], false, |_| Ok(())).unwrap();
     assert_eq!(shown(ours), (true, (1, 0), 2), "a retained range still owns the lifetime");
 
@@ -388,7 +388,7 @@ fn a_failed_receipt_neither_orphans_a_hold_nor_loses_a_retained_range() {
     // the range it belongs to can be found and freed.
     fixture.state.register_client(lease(912, 0x300000), ours).unwrap();
     set_root(0x300261);
-    let departed = fixture.state.release_client(AuthorityClientId::from_raw(912)).unwrap();
+    let departed = fixture.state.client_lease(AuthorityClientId::from_raw(912)).unwrap();
     assert!(retain_x11_client_range(&fixture.state, ours, &departed, &[], false, |_| refused()).is_err());
     assert_eq!((holds(), root_shown()), (Some(1), true));
     let retained = fixture

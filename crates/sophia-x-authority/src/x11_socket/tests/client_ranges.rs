@@ -75,6 +75,42 @@ mod client_range_tests {
         assert!(answered(&mut newcomer) && answered(&mut bystander));
     }
 
+    /// KillClient asks for a live owner and then for a retained range. While a
+    /// client leaves, one of them answers at every moment (t379).
+    #[test]
+    fn a_leaving_client_is_a_live_owner_until_its_range_is_a_retained_one() {
+        let state = X11CoreSocketServerState::new();
+        let namespace = NamespaceId::from_raw(7);
+        let client = AuthorityClientId::from_raw(1);
+        let window = XResourceId::new(0x41, 1);
+        let lease = XServerFrontendClientLease {
+            client,
+            resource_id_range: RANGE,
+            close_down_mode: crate::XCloseDownMode::RetainPermanent,
+        };
+        state.register_client(lease, namespace).unwrap();
+        // The close-down stands still where it needs the runtime.
+        let held = state.runtime.lock().unwrap();
+        let leaving = {
+            let state = state.clone();
+            std::thread::spawn(move || {
+                retain_x11_client_range(&state, namespace, &lease, &[], false, |_| Ok(())).unwrap();
+            })
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !state.runtime.is_waited_for() {
+            assert!(Instant::now() < deadline, "the close-down never came");
+            std::thread::yield_now();
+        }
+        assert_eq!(state.client_for_resource(namespace, window).unwrap(), Some(client));
+        assert_eq!(state.take_retained_range_for_resource(namespace, window).unwrap(), None);
+        drop(held);
+        leaving.join().unwrap();
+        assert_eq!(state.client_for_resource(namespace, window).unwrap(), None);
+        let retained = state.take_retained_range_for_resource(namespace, window).unwrap();
+        assert_eq!(retained.map(|retained| (retained.client, retained.range)), Some((client, RANGE)));
+    }
+
     #[test]
     fn a_peers_own_record_of_an_old_window_goes_with_the_range() {
         let [old, other] = [0x41, 0x141].map(|id| XResourceId::new(id, 1));

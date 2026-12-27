@@ -460,6 +460,30 @@ impl X11CoreSocketServerState {
         Ok(())
     }
 
+    /// The lease of a departing client becomes a retained range in one step.
+    /// A KillClient finds the one or the other, and never neither.
+    fn retain_client_lease(&self, retained: XRetainedClientRange) -> Result<(), X11SetupSocketError> {
+        let mut clients = self
+            .clients
+            .lock()
+            .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
+        let lease = clients.client_leases.remove(&retained.client);
+        clients.retained_ranges.push(retained);
+        lease.map(|_| ()).ok_or_else(|| {
+            X11SetupSocketError::new("Sophia X Server Frontend lost a client connection lease")
+        })
+    }
+
+    fn client_lease(&self, client: AuthorityClientId) -> Result<XServerFrontendClientLease, X11SetupSocketError> {
+        self.clients
+            .lock()
+            .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?
+            .client_leases
+            .get(&client)
+            .map(|(_, lease)| *lease)
+            .ok_or_else(|| X11SetupSocketError::new("Sophia X Server Frontend lost a client connection lease"))
+    }
+
     /// The namespace's retained range holding `resource`, taken out of
     /// retention.
     fn take_retained_range_for_resource(
@@ -672,7 +696,8 @@ fn free_x11_retained_ranges(
     Ok(())
 }
 
-/// Keep a departed client's range, with its hold on the namespace.
+/// Keep a departing client's range, with its hold on the namespace, and end
+/// its lease.
 ///
 /// The range is stored before anything that can fail is reported, so the
 /// hold its connection took always has a range a KillClient can find.
@@ -690,7 +715,7 @@ fn retain_x11_client_range(
         .lock()
         .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
         .retain_client_resource_range(namespace, lease.resource_id_range, save_set);
-    state.retain_client_range(XRetainedClientRange {
+    state.retain_client_lease(XRetainedClientRange {
         client: lease.client,
         namespace,
         range: lease.resource_id_range,
