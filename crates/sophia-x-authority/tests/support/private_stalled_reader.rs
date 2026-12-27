@@ -370,3 +370,77 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
     let closed = service.closed();
     assert!(closed.succeeded, "the instance stops cleanly with one reader ended: {:?}", closed.error);
 }
+
+/// Scroll to a reader that takes nothing until no place has been free for a
+/// second: its writer is blocked and the record store is full.
+#[cfg(unix)]
+fn fill_the_record_store(service: &LifecycleService, reader: &RealReader, first_id: u64) -> u64 {
+    let scrolls = reader.ingress(service, 2);
+    let lease = service.owner.lease();
+    let scroll = |accepted| {
+        axis_to(
+            reader.surface,
+            AuthorityInputDeliveryId::from_raw(first_id + accepted),
+            30 + accepted,
+        )
+    };
+    let started = Instant::now();
+    let mut accepted_at = started;
+    let mut accepted = 0;
+    let mut route = scroll(0);
+    while accepted_at.elapsed() < Duration::from_secs(1) {
+        assert!(started.elapsed() < Duration::from_secs(60), "{accepted} scrolls and no stall");
+        route = match scrolls.submit(&lease, route) {
+            Ok(_) => {
+                accepted += 1;
+                accepted_at = Instant::now();
+                scroll(accepted)
+            }
+            Err(crate::PrivateSendError::Saturated(returned)) => {
+                std::thread::yield_now();
+                returned
+            }
+            Err(other) => panic!("the reader is still connected: {other:?}"),
+        };
+    }
+    accepted
+}
+
+/// How many of a stalled reader's scrolls were never written, once its
+/// connection has ended and each has its answer.
+#[cfg(unix)]
+fn unwritten_of(service: &LifecycleService, accepted: u64) -> usize {
+    (0..accepted)
+        .filter(|_| {
+            service
+                .deliveries
+                .recv_timeout(Duration::from_secs(12))
+                .expect("every accepted scroll is answered when the connection ends")
+                .outcome
+                != AuthorityInputDeliveryOutcome::Flushed
+        })
+        .count()
+}
+
+/// A client that stops reading may hold every record place while its
+/// connection lasts. Once that has ended, the next client finds them all.
+#[cfg(unix)]
+#[test]
+fn an_ended_reader_leaves_no_record_place_taken() {
+    let mut service =
+        LifecycleService::launch_with_capacity("stalled-places", 11604, None, false, 4);
+    service.start();
+    let first = RealReader::open(&service, 0x0e61);
+    let second = RealReader::open(&service, 0x0e71);
+    let accepted = fill_the_record_store(&service, &first, 11_604_000);
+    let held_by_first = unwritten_of(&service, accepted);
+    let accepted = fill_the_record_store(&service, &second, 11_605_000);
+    // Its socket closes, which ends this one without the six-second limit.
+    drop(second);
+    let held_by_second = unwritten_of(&service, accepted);
+    let places = 2 * 4 + PRIVATE_CLEANUP_RESERVE;
+    assert_eq!((held_by_first, held_by_second), (places, places));
+    service.command(XServerFrontendServiceCommand::StopAndDisconnect);
+    let closed = service.closed();
+    assert!(closed.succeeded, "the instance stops cleanly: {:?}", closed.error);
+}

@@ -93,17 +93,17 @@ impl PrivateTransientInventory {
         self.records.len() + usize::from(self.pending.is_some())
     }
 
+    /// Every record owes one until its delivery is answered.
     fn owes_visit(&self) -> bool {
-        self.records.iter().any(|record| {
-            record.custody.owes_handover()
-                || (record.custody.dispatch == PrivateDispatchPhase::Enqueued
-                    && record.custody.outcome_seen.is_none())
-        })
+        !self.records.is_empty()
     }
 
     /// One observation, after the caller charges and starts its watchdog.
-    /// A failed/unknown write remains owned. Only the exact cell's established
-    /// flush or recipient termination permits dropping this non-ledger effect.
+    ///
+    /// ANY ANSWER ENDS THE RECORD, handed over or not. The cell is written
+    /// once, so nothing later can change what became of this event, and an
+    /// answered event is not sent again. A record kept past its answer would
+    /// take its place from every other client for as long as the service runs.
     fn observe_one(&mut self) -> Option<bool> {
         if self.records.is_empty() {
             return None;
@@ -111,11 +111,8 @@ impl PrivateTransientInventory {
         self.cursor %= self.records.len();
         let index = self.cursor;
         self.cursor += 1;
-        let custody = &mut self.records[index].custody;
-        if custody.dispatch != PrivateDispatchPhase::Enqueued {
-            return Some(false);
-        }
-        let seen = custody.completion.as_ref().and_then(|cell| cell.answer());
+        let custody = &self.records[index].custody;
+        let answered = custody.completion.as_ref().is_some_and(|cell| cell.answer().is_some());
         // READ-ONLY ACCEPTANCE OBSERVATION OF THE VISIT ITSELF, taken after
         // this cell has actually been read. A progress counter says a visit
         // was reported; only this says the cell was looked at, which is the
@@ -124,21 +121,11 @@ impl PrivateTransientInventory {
         routing_tests::m3_acceptance::observed_transient_visit(
             custody.completion.as_ref(),
             custody.dispatch,
-            seen.is_some(),
+            answered,
         );
-        let Some(answer) = seen else {
-            return Some(false);
-        };
-        custody.outcome_seen = Some(answer.outcome);
-        if matches!(
-            answer.outcome,
-            AuthorityInputDeliveryOutcome::Flushed
-                | AuthorityInputDeliveryOutcome::ClientDisconnected
-        ) {
+        if answered {
             self.records.remove(index);
-            Some(true)
-        } else {
-            Some(false)
         }
+        Some(answered)
     }
 }

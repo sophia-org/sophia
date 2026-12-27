@@ -461,3 +461,48 @@ fn a_motion_that_leaves_no_record_frees_its_place() {
     drop(private.admission.take_next().unwrap().unwrap());
     assert_eq!(free(), all);
 }
+
+#[test]
+fn every_final_outcome_frees_the_place_handed_over_or_not() {
+    use AuthorityInputDeliveryOutcome as Outcome;
+    let outcomes = [
+        Outcome::Flushed,
+        Outcome::ClientDisconnected,
+        Outcome::TimedOut,
+        Outcome::WriteFailed,
+    ];
+    let mut kept = Vec::new();
+    for (offset, (outcome, handed_over)) in outcomes
+        .into_iter()
+        .flat_map(|outcome| [(outcome, true), (outcome, false)])
+        .enumerate()
+    {
+        let offset = offset as u64;
+        let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(9675 + offset));
+        let id = 98760 + offset;
+        execute_transient_fixture(
+            &mut f,
+            id,
+            InputEventKind::PointerAxis {
+                horizontal_v120: 0,
+                vertical_v120: -120,
+            },
+        );
+        let private = f.runner.frontend.as_mut().unwrap();
+        if handed_over {
+            assert_eq!(private.dispatch_one_press(), Some(true));
+        }
+        private
+            .broker
+            .registry
+            .input_recovery
+            .finish(f.client, Some(AuthorityInputDeliveryId::from_raw(id)), outcome)
+            .unwrap();
+        assert!(private.terminal.transients.records[0].custody.completion.as_ref().unwrap().answer().is_some());
+        private.terminal.transients.observe_one();
+        if !private.terminal.transients.records.is_empty() {
+            kept.push((outcome, handed_over));
+        }
+    }
+    assert_eq!(kept, [], "outcomes that keep their place");
+}
