@@ -114,6 +114,9 @@ pub enum CancelScope {
 pub struct WindowModifiers(u8);
 
 impl WindowModifiers {
+    /// No modifier at all.
+    pub const NONE: Self = Self(0);
+
     pub fn new(bits: u8) -> Option<Self> {
         (bits & 0x80 == 0).then_some(Self(bits))
     }

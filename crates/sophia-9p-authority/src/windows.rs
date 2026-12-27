@@ -1,6 +1,6 @@
 //! Draft export of an application's windows: `app-v1`, `windows/` and each
-//! window's `events` and `label`, without images and without input. No Session owner runs
-//! it, and on every connection a Create is refused, because no host has a
+//! window's `events` and `label`, and the `keymap`, without images. No Session
+//! owner runs it, and on every connection a Create is refused, because no host has a
 //! proved pixel path. Tests open windows through a producer that is compiled
 //! for them alone.
 //!
@@ -9,11 +9,15 @@
 //! - Wait outside the server, then set the time, then serve without waiting. A
 //!   `turn` that waits would date what it sends before the wait.
 //! - Set the time before `end_window` too.
-//! - Wake the server, or retry its waiting reads, after `configure`,
-//!   `request_close`, `end_window` and `revoke`.
-//! - Look at `overdue` before serving newly arrived Acks, on a quiet connection
-//!   too. A late Ack clears it, so a look only after serving can miss it.
+//! - Wake the server, or retry its waiting reads, after every call that can
+//!   queue a record.
+//! - Call `expire` before serving newly arrived Acks, on a quiet connection too.
+//!   A late Ack clears the deadline, so a call only after serving can miss it.
+//! - Set the time before input too: a record carries the time of its call.
+//! - Stop routing input to a window that answers `Stalled`. Focus and Enter
+//!   start anew when it takes input again. Nothing is replayed.
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
 use sophia_9p::{
     Access, AttachContext, Attachment, ConnectionId, DirEntry, Entry, Epoch, Errno, Export,
@@ -22,20 +26,32 @@ use sophia_9p::{
 use sophia_protocol::ClientAdmissionContext;
 use sophia_protocol::application_files::{
     APPLICATION_RECORD_BYTES, AppReply, AppRequest, ApplicationRecordBytes, CreateRefusal,
-    WindowAck, WindowEnd, WindowEvent, WindowName,
+    LeaseLoss, WindowAck, WindowEnd, WindowEvent, WindowInput, WindowModifiers, WindowName,
 };
 
 use crate::{AdmissionRefusal, ApplicationExport};
+
+mod queue;
+use queue::EventQueue;
 
 /// Windows of one connection, those whose Retired is unread included.
 pub const MAX_WINDOWS: usize = 32;
 /// How long the application may take to acknowledge a transition it has read.
 pub const ACK_DEADLINE_MICROS: u64 = 2_000_000;
+/// Input transitions of one window that wait to be sent. Configure and
+/// CloseRequested have places of their own, and so has the end of each lease
+/// when the input stalls.
+pub const MAX_WAITING_INPUT: usize = 16;
+pub const MAX_KEYMAP_BYTES: usize = 1024 * 1024;
 /// How long after one label of a window the next may be taken.
 pub const LABEL_INTERVAL_MICROS: u64 = 100_000;
 
 const EBUSY: Errno = Errno(16);
 const APP: &[u8] = b"app-v1";
+const KEYMAP: &[u8] = b"keymap";
+/// The generation, the format, the length and zero.
+const KEYMAP_HEADER_BYTES: u32 = 16;
+const XKB_TEXT: u32 = 1;
 const WINDOWS: &[u8] = b"windows";
 const EVENTS: &[u8] = b"events";
 const LABEL: &[u8] = b"label";
@@ -51,10 +67,22 @@ pub enum ImagePath {
     TestProducer,
 }
 
+/// Why input for a window was not taken.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InputRefusal {
+    NoWindow,
+    /// The application did not keep up. Its waiting input is gone and its leases
+    /// have ended.
+    Stalled,
+    /// Outside its lease, out of order or out of range. Nothing changed.
+    Invalid,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum File {
     Root,
     App,
+    Keymap,
     Windows,
     Window(WindowName),
     Events(WindowName),
@@ -68,20 +96,6 @@ pub struct Node {
     connection: ConnectionId,
     epoch: Epoch,
     file: File,
-}
-
-/// A transition that was not sent yet. It has no serial.
-#[derive(Clone, Copy)]
-enum Waiting {
-    Configure { width: u32, height: u32, scale: u32 },
-    CloseRequested,
-}
-
-#[derive(Clone, Copy)]
-struct Sent {
-    serial: u64,
-    record: ApplicationRecordBytes,
-    deadline: u64,
 }
 
 /// What the application claims about one window. It grants and identifies
@@ -110,10 +124,7 @@ impl Label {
 #[derive(Default)]
 struct Window {
     open: bool,
-    serial: u64,
-    sent: Option<Sent>,
-    /// At most one Configure and one CloseRequested.
-    waiting: VecDeque<Waiting>,
+    queue: EventQueue,
     label_open: bool,
     /// The latest label that the owner has not taken.
     label: Option<Label>,
@@ -124,6 +135,11 @@ struct Client {
     epoch: Epoch,
     images: ImagePath,
     app_open: bool,
+    keymap_open: bool,
+    /// The generation and its text. A replaced text is not kept for anyone.
+    keymap: Option<(u32, Arc<[u8]>)>,
+    /// The generation that the open `keymap` reads.
+    keymap_pin: Option<u32>,
     app_serial: u64,
     last_request: u64,
     /// From an admitted Create until its answer is read.
@@ -155,7 +171,7 @@ impl Client {
         };
         if window.open {
             let end = WindowEvent::End {
-                serial: window.serial + 1,
+                serial: window.queue.last_serial() + 1,
                 time: now,
                 cause,
             };
@@ -208,6 +224,9 @@ impl WindowExport {
                 epoch,
                 images,
                 app_open: false,
+                keymap_open: false,
+                keymap: None,
+                keymap_pin: None,
                 app_serial: 0,
                 last_request: 0,
                 creating: false,
@@ -240,35 +259,117 @@ impl WindowExport {
         if width == 0 || height == 0 || scale == 0 {
             return false;
         }
-        let size = Waiting::Configure {
+        window.queue.configure(WindowEvent::Configure {
+            serial: 0,
+            time: 0,
             width,
             height,
             scale,
-        };
-        match window
-            .waiting
-            .iter_mut()
-            .find(|waiting| matches!(waiting, Waiting::Configure { .. }))
-        {
-            Some(unsent) => *unsent = size,
-            None => window.waiting.push_back(size),
-        }
+        });
         true
     }
 
     /// Asks the application to close. A request that was not sent yet is enough.
     pub fn request_close(&mut self, connection: ConnectionId, name: WindowName) -> bool {
-        let Some(window) = self.window(connection, name) else {
+        self.window(connection, name)
+            .map(|window| window.queue.request_close())
+            .is_some()
+    }
+
+    /// Replaces the keymap and ends every keyboard lease that used the old one.
+    /// False, and nothing changes, for a text that is empty or too long.
+    pub fn publish_keymap(&mut self, connection: ConnectionId, text: Arc<[u8]>) -> bool {
+        let now = self.now;
+        let Some(client) = self.clients.get_mut(&connection) else {
             return false;
         };
-        if !window
-            .waiting
-            .iter()
-            .any(|waiting| matches!(waiting, Waiting::CloseRequested))
-        {
-            window.waiting.push_back(Waiting::CloseRequested);
+        let last = client.keymap.as_ref().map_or(0, |(last, _)| *last);
+        let Some(generation) = last.checked_add(1) else {
+            return false;
+        };
+        if text.is_empty() || text.len() > MAX_KEYMAP_BYTES {
+            return false;
         }
+        for window in client.windows.values_mut() {
+            // Refused where no lease is live, which is as good.
+            let _ = window.queue.unfocus(now, LeaseLoss::KeymapChanged);
+        }
+        client.keymap = Some((generation, text));
         true
+    }
+
+    /// Starts a keyboard lease under the published keymap.
+    pub fn focus(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+        modifiers: WindowModifiers,
+        group: u32,
+    ) -> Result<(), InputRefusal> {
+        let now = self.now;
+        let client = self
+            .clients
+            .get_mut(&connection)
+            .ok_or(InputRefusal::NoWindow)?;
+        let window = client
+            .windows
+            .get_mut(&name)
+            .ok_or(InputRefusal::NoWindow)?;
+        let (generation, _) = client.keymap.as_ref().ok_or(InputRefusal::Invalid)?;
+        window.queue.focus(now, *generation, modifiers, group)
+    }
+
+    /// Ends the keyboard lease. Why is not told.
+    pub fn unfocus(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+    ) -> Result<(), InputRefusal> {
+        let (now, queue) = self.queue(connection, name)?;
+        queue.unfocus(now, LeaseLoss::Ended)
+    }
+
+    pub fn layout(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+        group: u32,
+    ) -> Result<(), InputRefusal> {
+        let (now, queue) = self.queue(connection, name)?;
+        queue.layout(now, group)
+    }
+
+    /// One key, or one step of the pointer. Enter starts a pointer lease and
+    /// Leave ends it.
+    pub fn input(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+        input: WindowInput,
+    ) -> Result<(), InputRefusal> {
+        let (now, queue) = self.queue(connection, name)?;
+        queue.input(now, input)
+    }
+
+    /// Ends the pointer lease in the middle of a drag or not. No Leave follows.
+    pub fn cancel_pointer(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+    ) -> Result<(), InputRefusal> {
+        let (now, queue) = self.queue(connection, name)?;
+        queue.cancel_pointer(now)
+    }
+
+    /// Stalls the input of every window whose application is past its deadline.
+    pub fn expire(&mut self) {
+        let windows = self
+            .clients
+            .values_mut()
+            .flat_map(|client| client.windows.values_mut());
+        for window in windows {
+            window.queue.expire(self.now);
+        }
     }
 
     /// Ends one window: End on its open `events`, and Retired on `app-v1`.
@@ -289,8 +390,8 @@ impl WindowExport {
     pub fn overdue(&self, connection: ConnectionId, name: WindowName) -> bool {
         self.clients
             .get(&connection)
-            .and_then(|client| client.windows.get(&name)?.sent)
-            .is_some_and(|sent| self.now >= sent.deadline)
+            .and_then(|client| client.windows.get(&name))
+            .is_some_and(|window| window.queue.overdue(self.now))
     }
 
     /// When the owner may take this window's changed label, if it changed.
@@ -313,6 +414,16 @@ impl WindowExport {
 
     fn window(&mut self, connection: ConnectionId, name: WindowName) -> Option<&mut Window> {
         self.clients.get_mut(&connection)?.windows.get_mut(&name)
+    }
+
+    fn queue(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+    ) -> Result<(u64, &mut EventQueue), InputRefusal> {
+        let now = self.now;
+        let window = self.window(connection, name);
+        Ok((now, &mut window.ok_or(InputRefusal::NoWindow)?.queue))
     }
 
     /// The client of a node, if the node belongs to its live admission.
@@ -395,35 +506,42 @@ impl WindowExport {
             ));
         }
         let window = client.windows.get_mut(&name).ok_or(Errno::ESTALE)?;
-        if let Some(sent) = &window.sent {
-            return Ok(ReadOutcome::Ready(sent.record.to_vec()));
+        Ok(window
+            .queue
+            .read(now)
+            .map_or(ReadOutcome::Pending, |record| {
+                ReadOutcome::Ready(record.to_vec())
+            }))
+    }
+
+    /// Sixteen bytes at offset zero pin the current keymap. Its text is then at
+    /// `generation << 32 | index`, for as long as it is current.
+    fn read_keymap(&mut self, node: &Node, offset: u64, count: u32) -> Result<ReadOutcome, Errno> {
+        let client = self.client(node)?;
+        let current = client.keymap.as_ref();
+        if offset == 0 {
+            if count != KEYMAP_HEADER_BYTES {
+                return Err(Errno::EINVAL);
+            }
+            let Some((generation, text)) = current else {
+                return Ok(ReadOutcome::Pending);
+            };
+            let header = [*generation, XKB_TEXT, text.len() as u32, 0];
+            client.keymap_pin = Some(*generation);
+            return Ok(ReadOutcome::Ready(
+                header
+                    .iter()
+                    .flat_map(|field| field.to_le_bytes())
+                    .collect(),
+            ));
         }
-        let Some(waiting) = window.waiting.pop_front() else {
-            return Ok(ReadOutcome::Pending);
-        };
-        window.serial += 1;
-        let serial = window.serial;
-        let event = match waiting {
-            Waiting::Configure {
-                width,
-                height,
-                scale,
-            } => WindowEvent::Configure {
-                serial,
-                time: now,
-                width,
-                height,
-                scale,
-            },
-            Waiting::CloseRequested => WindowEvent::CloseRequested { serial, time: now },
-        };
-        let record = event.encode().map_err(|_| Errno::EIO)?;
-        window.sent = Some(Sent {
-            serial,
-            record,
-            deadline: now.saturating_add(ACK_DEADLINE_MICROS),
-        });
-        Ok(ReadOutcome::Ready(record.to_vec()))
+        let (generation, index) = ((offset >> 32) as u32, offset as u32 as usize);
+        let (_, text) = current
+            .filter(|(current, _)| *current == generation && client.keymap_pin == Some(generation))
+            .ok_or(Errno::ESTALE)?;
+        let rest = text.get(index..).unwrap_or_default();
+        let part = &rest[..rest.len().min(count as usize)];
+        Ok(ReadOutcome::Ready(part.to_vec()))
     }
 
     fn write_events(&mut self, node: &Node, name: WindowName, data: &[u8]) -> Result<(), Errno> {
@@ -433,10 +551,8 @@ impl WindowExport {
             .get_mut(&name)
             .ok_or(Errno::ESTALE)?;
         let ack = WindowAck::decode(data).map_err(|_| Errno::EINVAL)?;
-        window
-            .sent
-            .take_if(|sent| sent.serial == ack.serial)
-            .map(|_| ())
+        (window.queue.acknowledge(ack.serial))
+            .then_some(())
             .ok_or(Errno::EINVAL)
     }
 }
@@ -472,7 +588,7 @@ impl Export for WindowExport {
         }
         let client = self.client(access.node)?;
         let live = match access.node.file {
-            File::Root | File::App | File::Windows => true,
+            File::Root | File::App | File::Keymap | File::Windows => true,
             File::Window(name) | File::Label(name) => client.windows.contains_key(&name),
             // Only the file that was open when its window ended still reads.
             // The core refuses a read on a fid that is not open.
@@ -488,6 +604,7 @@ impl Export for WindowExport {
         let client = self.client(directory)?;
         let file = match (directory.file, name) {
             (File::Root, WalkName::Child(APP)) => File::App,
+            (File::Root, WalkName::Child(KEYMAP)) => File::Keymap,
             (File::Root, WalkName::Child(WINDOWS)) => File::Windows,
             (File::Windows, WalkName::Child(child)) => WindowName::parse(child)
                 .filter(|name| client.windows.contains_key(name))
@@ -507,6 +624,7 @@ impl Export for WindowExport {
             File::Root => (0, true),
             File::App => (1, false),
             File::Windows => (2, true),
+            File::Keymap => (3, false),
             File::Window(name) => (number(name) << 2, true),
             File::Events(name) => (number(name) << 2 | 1, false),
             File::Label(name) => (number(name) << 2 | 2, false),
@@ -521,6 +639,7 @@ impl Export for WindowExport {
             qid_version: 0,
             permissions: match node.file {
                 File::Label(_) => 0o200,
+                File::Keymap => 0o400,
                 _ if directory => 0o500,
                 _ => 0o600,
             },
@@ -536,6 +655,7 @@ impl Export for WindowExport {
                 return (flags.0 & writes == 0).then_some(()).ok_or(Errno::EACCES);
             }
             File::App => (&mut client.app_open, 2),
+            File::Keymap => (&mut client.keymap_open, 0),
             File::Events(name) | File::Label(name) => {
                 let window = client.windows.get_mut(&name).ok_or(Errno::ESTALE)?;
                 match node.file {
@@ -560,6 +680,9 @@ impl Export for WindowExport {
         offset: u64,
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
+        if node.file == File::Keymap {
+            return self.read_keymap(node, offset, count);
+        }
         if offset != 0 || (count as usize) < APPLICATION_RECORD_BYTES {
             return Err(Errno::EINVAL);
         }
@@ -589,6 +712,7 @@ impl Export for WindowExport {
             }
             File::App => self.write_app(node, data)?,
             File::Events(name) => self.write_events(node, name, data)?,
+            File::Keymap => return Err(Errno::EACCES),
             _ => return Err(Errno::EISDIR),
         }
         Ok(written)
@@ -607,6 +731,7 @@ impl Export for WindowExport {
             File::Root => vec![
                 (APP.to_vec(), 1, File::App),
                 (WINDOWS.to_vec(), 2, File::Windows),
+                (KEYMAP.to_vec(), 3, File::Keymap),
             ],
             File::Windows => client
                 .windows
@@ -617,7 +742,9 @@ impl Export for WindowExport {
                 (EVENTS.to_vec(), 1, File::Events(name)),
                 (LABEL.to_vec(), 2, File::Label(name)),
             ],
-            File::App | File::Events(_) | File::Label(_) => return Err(Errno::ENOTDIR),
+            File::App | File::Keymap | File::Events(_) | File::Label(_) => {
+                return Err(Errno::ENOTDIR);
+            }
         };
         Ok(children
             .into_iter()
@@ -638,6 +765,7 @@ impl Export for WindowExport {
         };
         match node.file {
             File::App => client.app_open = false,
+            File::Keymap => (client.keymap_open, client.keymap_pin) = (false, None),
             File::Events(name) => {
                 client.ended.remove(&name);
                 if let Some(window) = client.windows.get_mut(&name) {

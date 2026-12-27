@@ -162,16 +162,29 @@ Records are of two classes.
   the same record. At most one transition is outstanding, as in the
   [surface](native-surface-files.md#sequence) and
   [text](native-text-files.md#routing-and-retirement) trials.
-- **Motion and scroll** report state. Session keeps at most one unread
-  motion and one unread scroll per pointer lease. A newer motion
-  replaces the unread one in place. Unread scroll amounts add up. A read
-  hands the record over and nothing more is owed: no Ack is written.
+- **Motion and scroll** report state. Between two waiting transitions, and
+  after the last, stand at most one motion and then one scroll. A newer motion
+  replaces the one that waits after the last transition, and scroll amounts
+  add up there, ending at the limits of the field. A read hands the record
+  over and nothing more is owed: no Ack is written.
 
 A pending motion or scroll is delivered before a later transition, so a
-button press never overtakes the motion that led to it. An Ack when no
+button press never overtakes the motion that led to it. **To be confirmed by
+niltempus:** the text accepted on 2026-12-24 kept one motion and one scroll for
+the whole pointer lease. That would move a later motion before a press or lose
+it, so the bound is now one of each for each interval. An Ack when no
 transition is outstanding, or with another serial, answers `EINVAL`.
 End needs no Ack. Every read waits when nothing is ready. An idle
 window causes no 9P traffic.
+
+When the 17th input transition would wait, or the application misses the
+deadline while it has input to lose, its input **stalls**. Session drops all input
+that waits. For each lease that the application has seen begin and not end it
+sends the end once: Cancel (keys) and Unfocus, and Cancel (pointer), with cause
+3. Input starts again, with new leases and nothing replayed, when the
+application has acknowledged everything it was sent, or at its next read if
+nothing was owed. A lease whose start was never read is dropped whole.
+Configure and CloseRequested are not counted and not dropped.
 
 The deadline and bounds for transitions are under
 [Starting values](#starting-values). **Open:** whether one read may

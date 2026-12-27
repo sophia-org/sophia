@@ -8,6 +8,9 @@ use sophia_protocol::{
     NamespaceContext, NamespaceId, NamespaceProfile,
 };
 
+#[path = "window_input.rs"]
+mod input;
+
 const ENOENT: u32 = 2;
 const EAGAIN: u32 = 11;
 const EACCES: u32 = 13;
@@ -273,7 +276,7 @@ fn a_host_without_a_pixel_path_refuses_every_window_and_names_no_image_file() {
     }
     let (mut export, mut peer) = producer();
     let name = peer.window(&mut export, 1);
-    for file in [&b"frames"[..], b"pixel-ring-v1", b"keymap"] {
+    for file in [&b"frames"[..], b"pixel-ring-v1"] {
         let path = [b"windows", &name.as_bytes()[..], file];
         assert_eq!(peer.walk(&mut export, 5, &path), Err(ENOENT));
     }
