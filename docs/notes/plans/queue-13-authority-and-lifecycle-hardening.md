@@ -2296,3 +2296,31 @@ before or after. The registry is always the last lock that a thread takes, and
 the time spent waiting counts against the login's own limit.
 
 Seen once in a guest on 2026-12-27, with two others running beside it.
+
+## t484
+
+With focus by hover, Engine's focus moves first and the client's follows. In
+between, every button event was dropped. A quick click after the pointer entered
+a window was lost. If the press went out just before, its release was dropped,
+and an X client kept the button down.
+
+A press over the window whose focus is on its way waits for it now, with any
+button. A press that cannot wait is dropped together with its release, and a
+client that has a press gets its release at once. Scroll events in that gap are
+still dropped, each one whole.
+
+Found on 2026-12-27 in a guest with the policy of the daily desktop. Of 72 quick
+clicks over native windows 6 were broken before and none after. X windows have a
+second cause, [t485](#t485): 19 of 72 before and still 17 after.
+
+## t485
+
+A quick click between two X windows, with focus by hover, can still lose its
+release. Session leases the press to the window under the pointer. The X side
+picks the receiver from the pointer's last window, which may be the old one, so
+the two disagree and the release is refused as `outside_scope`. The X client then
+keeps a button down until the next click.
+
+Find out first which application gets the press. Then let the X side follow the
+window that Session leased. Test with two X clients that log every press and
+release, in the guest with the policy of the daily desktop, 72 quick clicks.
