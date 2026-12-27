@@ -53,6 +53,10 @@ fn allowed(field: &str) -> bool {
                 | "input"
                 | "action"
                 | "close"
+                | "picture"
+                | "ready"
+                | "taken"
+                | "dropped"
                 | "done"
                 | "applied"
                 | "nottargetable"
@@ -63,9 +67,10 @@ fn allowed(field: &str) -> bool {
                 | "expired"
         ),
         Some(("client", "unknown")) => true,
-        Some(("schema" | "minutes" | "client" | "more" | "unrecorded" | "errno", value)) => {
-            number(value)
-        }
+        Some((
+            "schema" | "minutes" | "client" | "more" | "unrecorded" | "errno" | "width" | "height",
+            value,
+        )) => number(value),
         Some(("window", value)) => {
             value.len() == 16 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
         }
@@ -77,6 +82,7 @@ fn allowed(field: &str) -> bool {
             "chord" | "pause" | "time" | "lock" | "logout" | "seat" | "changed" | "failed"
                 // Why a program or a launch was refused.
                 | "not-allowed" | "not-listed" | "off-or-taken" | "busy" | "ended"
+                | "no-picture" | "late"
                 // Why this login has no access at all.
                 | "no-host-control" | "modifier-bound" | "chord-bound" | "not-registered"
                 | "no-native-recipe" | "recipe-not-listed" | "recipe-never" | "unknown-key" | "wrong-entry"

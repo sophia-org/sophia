@@ -4,6 +4,9 @@ use crate::live_session::agent_access::{Act, Handed};
 use sophia_protocol::{ControlCommand, ControlOutcome, ControlOwner};
 use sophia_runtime::ControlTicket;
 
+#[path = "agent_picture.rs"]
+mod picture;
+
 const WHOLE: &str = "agent-access chord=\"Super+F12\" reach=\"desktop\"";
 /// Longer than the pace of an agent's requests.
 const PACED: Duration = Duration::from_millis(25);
@@ -141,8 +144,10 @@ fn an_agent_does_not_start_what_may_capture_a_screen() {
              application \"registered:camera\" recipe=\"watch\"\n"
         );
         let (settings, _) = settings(&root, WHOLE, &policy, &names).unwrap();
-        assert!(settings.programs.contains_key("focus-demo"));
-        assert_eq!(settings.programs.contains_key("camera"), right.is_empty());
+        // Without any application now, each that may start has changed.
+        let programs: Vec<_> = settings.changed(&BTreeMap::new()).collect();
+        assert!(programs.contains(&"focus-demo"));
+        assert_eq!(programs.contains(&"camera"), right.is_empty());
     }
 }
 
@@ -364,6 +369,7 @@ fn a_list_brings_nothing_of_the_whole_desktop() {
     login.chord();
     let mut agent = login.connect().unwrap();
     assert!(login.open(&mut agent, &[b"act"], 2).is_none());
+    assert!(login.open(&mut agent, &[b"capture"], 2).is_none());
     assert_eq!(login.lines(&mut agent).len(), 1);
     assert_eq!(login.windows(&mut agent).len(), 1);
     assert!(login.status().starts_with("state on\n"));

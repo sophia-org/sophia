@@ -17,11 +17,12 @@ use sophia_protocol::{
     AuthorityRoutedInputOrigin, ClientAdmissionContext, InputEventKind, InputEventPacket,
     RoutedInputRequest,
 };
-use sophia_runtime::{AgentArrival, AgentRecord, ControlService, utc};
+use sophia_runtime::{AgentArrival, AgentProcess, AgentRecord, ControlService, utc};
 use std::time::SystemTime;
 
 mod act;
 pub(super) use act::{Act, Handed};
+pub(super) mod picture;
 
 const DEVICE: DeviceId = DeviceId::from_raw(SESSION_DEMO_DEVICE_RAW);
 /// How long an event may wait, such as while the person holds a key.
@@ -195,6 +196,7 @@ impl AgentSettings {
 struct Agent {
     grant: Grant,
     pid: u32,
+    process: AgentProcess,
     program: String,
 }
 
@@ -224,6 +226,7 @@ struct On {
     /// When the last agent left.
     left: Option<Instant>,
     acting: Option<act::Acting>,
+    picture: Option<picture::Picturing>,
     /// A window that is kept from agents has the focus.
     kept: bool,
 }
@@ -251,6 +254,10 @@ pub(super) struct AgentAccess {
     ended: Option<String>,
     /// The seat or the outputs changed, so that no scene is what it was.
     interrupted: bool,
+    /// Every window of this login that is kept from agents, also closed ones.
+    marked: std::collections::BTreeSet<SurfaceId>,
+    /// How many pictures were ready.
+    pictures: u64,
     /// A listed application that a reload changed. No access until the next login.
     barred: Option<String>,
     untold: Untold,
@@ -276,6 +283,8 @@ impl AgentAccess {
             last: "none".into(),
             ended: None,
             interrupted: false,
+            marked: Default::default(),
+            pictures: 0,
             barred: None,
             untold: Untold::default(),
             status: String::new(),
@@ -381,6 +390,7 @@ impl AgentAccess {
             focused: None,
             left: None,
             acting: None,
+            picture: None,
             kept: false,
         });
         self.log(&format!(
@@ -394,6 +404,7 @@ impl AgentAccess {
     /// Final for this agent. What it holds comes up in its window first.
     pub(super) fn end(&mut self, reason: &str, input: &impl RoutedInputIngress) {
         self.record.set_open(false);
+        self.record.set_picture_for(None);
         let Some(mut on) = self.on.take() else {
             return;
         };
@@ -517,6 +528,7 @@ impl AgentAccess {
                 on.dismiss();
                 on.release(self.started, input);
                 on.agent = None;
+                self.record.set_picture_for(None);
                 on.left = Some(Instant::now());
                 self.log("disconnected");
                 self.record.set_open(true);
@@ -527,7 +539,7 @@ impl AgentAccess {
     }
 
     fn arrived(&mut self, arrival: AgentArrival) {
-        let (stream, pid, program) = match arrival {
+        let (stream, pid, process, program) = match arrival {
             AgentArrival::Refused { pid, reason } => {
                 let pid = pid.map_or("unknown".into(), |pid| pid.to_string());
                 return self.refused(&format!("refused client={pid} reason={reason}"));
@@ -535,8 +547,9 @@ impl AgentAccess {
             AgentArrival::Admitted {
                 stream,
                 pid,
+                process,
                 program,
-            } => (stream, pid, program),
+            } => (stream, pid, process, program),
         };
         // Access may have ended since, and even begun again.
         let on = self.on.as_mut().filter(|on| on.agent.is_none());
@@ -553,6 +566,7 @@ impl AgentAccess {
             on.agent = Some(Agent {
                 grant,
                 pid,
+                process,
                 program: program.clone(),
             });
             Ok::<_, std::io::Error>(())
@@ -790,7 +804,11 @@ impl AgentAccess {
     /// Until something has to happen without anyone's writing.
     pub(super) fn wait(&self, now: Instant) -> Option<Duration> {
         let on = self.on.as_ref()?;
-        let next = if on.service.pending() || on.acting.is_some() || on.service.act_asked() {
+        let next = if on.service.pending()
+            || on.acting.is_some()
+            || on.picture.is_some()
+            || on.service.act_asked()
+        {
             on.paced.map_or(now, |at| at + PACE).max(now + PACE / 4)
         } else if let Some(left) = on.left.filter(|_| on.rests()) {
             left + NEXT
@@ -817,6 +835,7 @@ impl Shared {
 impl On {
     fn dismiss(&mut self) {
         self.holding = None;
+        self.picture = None;
         if let Some(acting) = self.acting.take() {
             acting.cancel();
         }

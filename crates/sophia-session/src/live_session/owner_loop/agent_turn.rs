@@ -63,5 +63,16 @@
                 }
             }
         });
+        let public = wm_session.as_ref().and_then(|wm| wm.public.as_ref());
+        let mut screens = match (native_scanout.as_mut(), runtime.as_mut(), public) {
+            (Some(native), Some(runtime), Some(public)) => Some(agent_access::picture::NativeScreens {
+                native,
+                runtime,
+                scene,
+                focused: public.reducer.scene().active_output,
+            }),
+            _ => None,
+        };
+        agent.picture(windows, service.as_ref(), screens.as_mut());
     }
 }
