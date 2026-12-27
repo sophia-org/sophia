@@ -592,12 +592,16 @@ fn reserved_relay_deadline_progresses_without_factotum_or_peer_activity() {
     let end = Instant::now() + Duration::from_secs(9);
     while !thread.is_finished() {
         assert!(Instant::now() < end, "Reserved relay expiry deadline");
-        relay_observed_turn(&mut server, Duration::from_millis(100));
+        // The client may have closed before its thread is seen to finish.
+        if !relay_observed_turn(&mut server, Duration::from_millis(100)) {
+            break;
+        }
     }
     thread.join().unwrap();
 }
 
-fn relay_observed_turn(server: &mut relay::RelayServer, maximum: Duration) {
+/// False once the connection is closed.
+fn relay_observed_turn(server: &mut relay::RelayServer, maximum: Duration) -> bool {
     use rustix::event::{Timespec, poll};
     let subscription = server.subscription().unwrap();
     let mut fds = Vec::new();
@@ -608,7 +612,7 @@ fn relay_observed_turn(server: &mut relay::RelayServer, maximum: Duration) {
     poll(&mut fds, Some(&Timespec::try_from(wait).unwrap())).unwrap();
     let observation = subscription.observe(&fds).unwrap();
     drop(fds);
-    server.turn_observed(observation, Instant::now()).unwrap();
+    server.turn_observed(observation, Instant::now()).unwrap()
 }
 
 #[test]
