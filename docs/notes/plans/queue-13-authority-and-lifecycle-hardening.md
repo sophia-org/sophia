@@ -1806,3 +1806,58 @@ child, so step 3 alone may not meet the goal.
 
 Evidence: `~/.local/state/t331/t437/part3-holds-4.txt`; the test is
 `flood_into_a_large_toplevel` in `measure_large.rs` beside it.
+
+## t464
+
+Found on 2026-12-26 while closing the key delivery faults of t386. A real X
+server decides once who hears a key, over the selections of all clients. We
+decide for each client by itself.
+
+Measured with keys sent through XTEST to Xvfb 21.1 and to our X authority
+(0faffa0dd). Three nested windows, a > b > c, belong to client 1. Client 2
+selects on a. Each case ran with the focus on a, b, c and PointerRoot, and
+with the pointer in c, b, a and outside. "Core" and "XI2" are key press
+selections:
+
+| Client 1 | Client 2 on a | Focus, pointer | Xvfb | Sophia |
+| --- | --- | --- | --- | --- |
+| core on a | core | a, any | both | both |
+| XI2 on a | XI2 | a, any | both | client 1 only |
+| XI2 on a | core | a, any | client 1 only | both |
+| core on a | XI2 | a, any | client 2 only | client 1 only |
+| core on b | core | a, in b | client 1 only | both |
+| core on c | XI2 | a, in b | client 2 only | nobody |
+| core on a | core | b, any | nobody | client 2 |
+| nothing | core | b, any | nobody | client 2, and each key is held up |
+| nothing | XI2 | a, any | client 2 only | nobody, and each key is held up |
+
+The rule in Xvfb: walk from the pointer's window up to the focus, then ask
+the focus once more, as t386 does for one client. At each window ask XI2
+first, over all clients, then core. The first window with a selection of
+either kind ends the walk, and every client with that kind there hears the
+key.
+
+So a second client hears core keys it should not, among them keys for a
+window below the one it selected on, which has the focus. It hears no key
+it selected through XI2. And when the client that owns the window selects no
+key, each key waits out the five-second allowance for a client that is still
+starting. The last two cases reached the probe's time limit; they show the
+rows above and were not run to their end.
+
+Today the router sends the key to the owner's writer, and to others by their
+core selections; each writer then does its own walk
+(`connection/writers/key_target.rs`). The decision needs all selections at
+once, so it belongs in the router. Not measured: key releases, grabs with
+two clients, and clients in different namespaces. The last must stay
+separate whatever Xvfb does.
+
+First steps:
+
+1. Measure those three, the first two on Xvfb.
+2. Say where the router reads every client's selections and under which
+   lock, and what the startup allowance waits for when another client has
+   selected.
+
+Done when a test with two independent clients gives Xvfb's answer in every
+case above, no key waits when some client selected it, and no client hears a
+key from another namespace.
