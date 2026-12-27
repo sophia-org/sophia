@@ -599,7 +599,8 @@ session {
 
 Access is off without the entry, and off after each login. A wrong entry leaves it off, and the
 session log gives the reason after `sophia_agent schema=1 unavailable`. Session reads
-the entry at login only. A profile reload changes nothing here.
+the entry at login only. A reload that changes the program or arguments of a listed
+application ends access until the next login.
 
 The agent runs [`sophia agent`](scripting.md#an-agents-input). Read
 [what it can reach](sophia-operator-security.md#access-by-key-chord) before you list an

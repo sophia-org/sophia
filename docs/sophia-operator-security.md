@@ -1456,14 +1456,19 @@ focus, and start a listed application. Session guarantees:
 
 - Each window has its own name, which is never used again. Any other window, the
   lock screen, the shell and other applications do not exist for the agent.
-- The chord counts only on a keyboard that the kernel does not report as virtual.
+- The chord counts only on a keyboard that the host shows to be hardware. One made by
+  a program, or one that the host does not describe, cannot switch access on. Today
+  only Linux gives that proof, so another host needs its own before it can offer this.
   An agent's own input never reaches it. Pause on any keyboard ends access.
 - The chord, Pause, lock, logout, a VT switch, a change of the outputs and the time
   limit end access. Held keys and buttons are released in their own window first. The
   next access is a new one, and an old connection or window name has no part in it.
 - The person goes first. Their input releases what the agent holds and drops what it
-  still waits to do. An agent's press waits while the person holds a key in
-  that window. An application starts only after 2 seconds without their input.
+  still waits to do. An agent's input waits while the person holds a key or button in
+  any window. An application starts only after 2 seconds without their input.
+- A listed name keeps the program and arguments it had at login. If a profile reload
+  changes them, access ends and stays off until the next login.
+- At most four applications that an agent started run at the same time.
 - It reaches no screen contents, clipboard, X window, command or administration.
 
 Nothing on the screen says that access is on. The [`agent` and `agent-log`
@@ -1476,6 +1481,8 @@ Know these limits before switching it on:
   the program that did.
 - Session cannot tell an event which was injected into a real keyboard's device file
   from a key press. A program needs access to the input devices for that.
+- Session compares the path and arguments of a program, not its file. List only
+  programs that the user's other programs cannot replace.
 - Input can do whatever the application can. List only applications in which a wrong
   key does no harm. Never list a terminal, a password prompt or a signing tool.
 

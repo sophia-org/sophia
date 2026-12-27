@@ -19,6 +19,8 @@ pub(super) struct ManagedSessionChild {
     buffered_event: Option<crate::namespace_launch::ApplicationProcessEvent>,
     pub(super) shell_launch: Option<(TransactionId, sophia_protocol::ShellLauncherActivation)>,
     pub(super) developer_launch: Option<sophia_runtime::developer_launch::DeveloperLaunchTicket>,
+    /// An agent that the person let in asked for it.
+    pub(super) by_agent: bool,
 }
 
 impl ManagedSessionChild {
@@ -74,6 +76,7 @@ impl ManagedSessionChild {
             buffered_event: None,
             shell_launch: None,
             developer_launch: None,
+            by_agent: false,
             id,
             launch_transaction: None,
             catalog_launch: false,

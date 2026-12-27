@@ -26,6 +26,6 @@
             })
         });
         let windows = application_launches.native_windows();
-        agent.turn(service.as_ref(), ends, windows, desktop.as_ref(), input_sender);
+        agent.turn(service.as_ref(), ends, &config.applications.applications, windows, desktop.as_ref(), input_sender);
     }
 }

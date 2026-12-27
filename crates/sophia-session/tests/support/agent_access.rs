@@ -41,6 +41,17 @@ fn resolve(
     shortcuts: &str,
     recipes: &[(&str, &str, NamespaceRecipeProfile)],
 ) -> Result<AgentSettings, String> {
+    resolved(root, entry, shortcuts, recipes).map(|(settings, _)| settings)
+}
+
+type Applications = BTreeMap<String, SessionApplicationSpec>;
+
+fn resolved(
+    root: &Root,
+    entry: &str,
+    shortcuts: &str,
+    recipes: &[(&str, &str, NamespaceRecipeProfile)],
+) -> Result<(AgentSettings, Applications), String> {
     let path = root.0.join("desktop.kdl");
     let text =
         format!("schema 1\nsession {{ {entry}; }}\nshortcut {{ profile test; {shortcuts} }}\n");
@@ -72,7 +83,9 @@ fn resolve(
         };
         applications.insert((*application).to_owned(), spec);
     }
-    AgentSettings::resolve(&entry, &loaded.candidates.shortcut, &applications, &policy)
+    let shortcuts = &loaded.candidates.shortcut;
+    AgentSettings::resolve(&entry, shortcuts, &applications, &policy)
+        .map(|settings| (settings, applications))
 }
 
 const ENTRY: &str = "agent-access chord=\"Super+F12\" { application \"focus-demo\"; }";
@@ -83,6 +96,7 @@ struct Login {
     // Before its directory.
     service: ControlService,
     access: AgentAccess,
+    applications: Applications,
     windows: NativeWindows,
     desktop: Desktop,
     viewports: Vec<(OutputId, Rect)>,
@@ -101,7 +115,7 @@ struct Agent {
 fn login(name: &str, lasts: Duration) -> (Login, impl Sized) {
     let root = Root::new(name);
     let service = ControlService::bind_files_for_agent(&root.0).unwrap();
-    let mut settings = resolve(&root, ENTRY, "", &[DEMO]).unwrap();
+    let (mut settings, applications) = resolved(&root, ENTRY, "", &[DEMO]).unwrap();
     settings.lasts = lasts;
     let mut driver = admission(7, 9);
     driver.namespace.profile = NamespaceProfile::ClassicShared;
@@ -116,6 +130,7 @@ fn login(name: &str, lasts: Duration) -> (Login, impl Sized) {
     let mut login = Login {
         access: AgentAccess::new(settings, driver, service.agent_record().unwrap().clone()),
         service,
+        applications,
         windows,
         viewports: vec![(desktop.head.output, SCREEN)],
         desktop,
@@ -127,7 +142,7 @@ fn login(name: &str, lasts: Duration) -> (Login, impl Sized) {
         keyboard: true,
         pointer: false,
         touch: false,
-        virtual_bus: false,
+        origin: sophia_protocol::DeviceOrigin::Hardware,
     };
     login.person(vec![keyboard]);
     (login, kept)
@@ -171,8 +186,14 @@ impl Login {
             leases: &self.leases,
         };
         let service = Some(&self.service);
-        self.access
-            .turn(service, ends, &self.windows, Some(&desktop), &self.input);
+        self.access.turn(
+            service,
+            ends,
+            &self.applications,
+            &self.windows,
+            Some(&desktop),
+            &self.input,
+        );
     }
 
     fn turn(&mut self) {
@@ -297,6 +318,7 @@ impl Login {
 }
 
 const LONG: Duration = Duration::from_secs(600);
+const QUIET_AND_MORE: Duration = Duration::from_millis(2100);
 
 #[test]
 fn an_entry_that_cannot_work_says_why() {
@@ -498,11 +520,12 @@ fn an_application_starts_only_if_listed_and_while_the_person_rests() {
         ask(&mut login, "focus-demo", Ok(())),
         ("busy\n".into(), none())
     );
-    std::thread::sleep(Duration::from_millis(2100));
+    std::thread::sleep(QUIET_AND_MORE);
     assert_eq!(
         ask(&mut login, "other", Ok(())),
         ("not-listed\n".into(), none())
     );
+    std::thread::sleep(Duration::from_secs(1));
     let demo = || vec!["focus-demo".to_owned()];
     assert_eq!(
         ask(&mut login, "focus-demo", Ok(())),
@@ -519,4 +542,168 @@ fn an_application_starts_only_if_listed_and_while_the_person_rests() {
     ] {
         assert_eq!(log.matches(line).count(), 1, "{line}");
     }
+}
+
+/// Session starts launches earlier in a pass than it ends access, so each end
+/// has to count at once. Lock and logout are checked where Session calls this.
+#[test]
+fn nothing_starts_once_access_is_about_to_end() {
+    let lasts = Duration::from_secs(4);
+    let ends = ["none", "seat", "pause", "time", "disconnected"];
+    std::thread::scope(|scope| {
+        for reason in ends {
+            scope.spawn(move || {
+                let time = if reason == "time" { lasts } else { LONG };
+                let name = format!("late-{reason}");
+                let (mut login, _kept) = login(&name, time);
+                login.chord();
+                let begun = Instant::now();
+                let mut agent = login.connect().unwrap();
+                let file = login.open(&mut agent, &[b"launch"], 2).unwrap();
+                std::thread::sleep(QUIET_AND_MORE);
+                agent.pipe.write(file, 0, b"focus-demo").unwrap();
+                assert!(matches!(login.answer(&mut agent.pipe), Reply::Write(_)));
+                // No turn from here on: only the launch looks at the end.
+                match reason {
+                    "seat" => login.access.interrupt(),
+                    "pause" => assert_eq!(login.person(vec![key(119, true)]), 0),
+                    // The grant itself ends with the time, without a turn.
+                    "time" => std::thread::sleep(
+                        (lasts + Duration::from_millis(50)).saturating_sub(begun.elapsed()),
+                    ),
+                    "disconnected" => drop(agent),
+                    _ => {}
+                }
+                let mut started = 0;
+                login.access.launch(|_| {
+                    started += 1;
+                    Ok(())
+                });
+                assert_eq!(started, u32::from(reason == "none"), "{reason}");
+            });
+        }
+    });
+}
+
+/// A reload can put another program behind a listed name. Its windows have the
+/// listed recipe, also when the person starts it.
+#[test]
+fn a_listed_program_that_a_reload_changes_ends_access_until_the_next_login() {
+    for on in [true, false] {
+        let (mut login, _kept) = login(if on { "changed-on" } else { "changed-off" }, LONG);
+        let held = on.then(|| login.holding());
+        let as_before = login.applications.clone();
+        let program = login.applications.get_mut("focus-demo").unwrap();
+        program.arguments.push("--other".into());
+        login.turn();
+        if held.is_some() {
+            assert_eq!(login.sent(), [key(SECRET, false)]);
+            assert!(login.status().contains("Z changed\n"));
+        }
+        // Taking it back does not help, nor does the chord.
+        login.applications = as_before;
+        login.turn();
+        login.chord();
+        assert!(!login.access.is_on());
+        let status = login.status();
+        assert!(status.starts_with("state off\n"), "{status}");
+        let barred = "\nbarred until the next login, focus-demo has changed\n";
+        assert!(status.contains(barred), "{status}");
+        // The window of whoever started it is open all the time, and shared with nobody.
+        assert!(login.connect().is_none());
+        assert_eq!(
+            login.log().matches(" opened window=").count(),
+            usize::from(on)
+        );
+    }
+}
+
+#[test]
+fn refusals_take_one_line_a_second_and_the_others_are_counted() {
+    let (mut login, _kept) = login("flood", LONG);
+    for _ in 0..20 {
+        assert!(login.connect().is_none());
+    }
+    login.until("reason=off-or-taken");
+    login.until(" refused more=");
+    login.chord();
+    let mut agent = login.connect().unwrap();
+    let window = login.windows(&mut agent).remove(0);
+    let file = login.input_of(&mut agent, &window).unwrap();
+    let begun = Instant::now();
+    for _ in 0..600 {
+        agent.pipe.write(file, 0, &[0; 16]).unwrap();
+        assert!(matches!(login.answer(&mut agent.pipe), Reply::Error(_)));
+    }
+    let seconds = begun.elapsed().as_secs() as usize;
+    login.chord();
+    let log = login.log();
+    assert!(log.starts_with("older 0\n") && log.contains(" on minutes="));
+    let lines = log.matches(" refused").count();
+    assert!(lines <= 6 + 2 * seconds, "{lines} in {seconds} s: {log}");
+    let number = |line: &str| {
+        line.split(['=', ' '])
+            .filter_map(|n| n.parse::<usize>().ok())
+            .sum::<usize>()
+    };
+    let more: usize = log
+        .lines()
+        .filter(|l| l.contains(" refused more="))
+        .map(number)
+        .sum();
+    let told = log
+        .lines()
+        .filter(|l| l.contains(" refused ") && !l.contains("more="))
+        .count();
+    assert_eq!(more + told, 620, "{log}");
+}
+
+#[test]
+fn a_motion_waits_while_the_person_holds_something_unless_the_agent_does() {
+    let (mut login, _kept) = login("motion", LONG);
+    let (mut agent, file) = login.holding();
+    let motion = |login: &mut Login, agent: &mut Agent| {
+        let mut record = [0; 16];
+        (record[0], record[2], record[8], record[12]) = (16, 3, 5, 6);
+        agent.pipe.write(file, 0, &record).unwrap();
+        assert!(matches!(login.answer(&mut agent.pipe), Reply::Write(16)));
+        for _ in 0..50 {
+            login.turn();
+        }
+        login.sent()
+    };
+    // What is down is the agent's own.
+    login.input.accepts.set(false);
+    assert_eq!(
+        motion(&mut login, &mut agent),
+        [InputEventKind::PointerMotion]
+    );
+    assert_eq!(login.result(&mut agent, file), 0);
+    // Now it is the person's, in another window.
+    login.person(vec![InputEventKind::PointerMotion]);
+    assert_eq!(login.sent(), [key(SECRET, false)]);
+    assert!(motion(&mut login, &mut agent).is_empty());
+    login.input.accepts.set(true);
+    assert_eq!(login.result(&mut agent, file), 0);
+    assert_eq!(login.sent(), [InputEventKind::PointerMotion]);
+}
+
+#[test]
+fn a_release_that_comes_to_nothing_and_a_lost_focus_leave_no_key_down() {
+    let (mut login, _kept) = login("expired", LONG);
+    let (mut agent, file) = login.holding();
+    // The window is shown nowhere, so that the release waits until it expires.
+    let shown = std::mem::take(&mut login.viewports);
+    login.write(&mut agent, file, SECRET, false);
+    assert_eq!(login.result(&mut agent, file), 6);
+    login.turn();
+    assert_eq!(login.sent(), [key(SECRET, false)]);
+    login.viewports = shown;
+    login.write(&mut agent, file, SECRET, true);
+    assert_eq!(login.result(&mut agent, file), 0);
+    assert_eq!(login.sent(), [key(SECRET, true)]);
+    login.desktop.focus = Default::default();
+    login.turn();
+    assert_eq!(login.sent(), [key(SECRET, false)]);
+    assert!(login.access.is_on());
 }

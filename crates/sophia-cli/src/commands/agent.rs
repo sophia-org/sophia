@@ -196,9 +196,8 @@ impl Agent {
         Ok(answer)
     }
 
-    /// Stops at the first event that is not applied. Session lets go of what
-    /// is held when the window or access goes; here the rest is still sent if
-    /// the press came through.
+    /// Stops at the first event that is not applied. Session then lets go of
+    /// what is held.
     fn input(&mut self, window: &str, records: &[[u8; 16]]) -> Result<Value> {
         let file = match self.open(&[b"inject", window.as_bytes(), b"input"], 2)? {
             Ok(file) => file,

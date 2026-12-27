@@ -308,10 +308,12 @@ last 2026-12-27T14:03:20Z connected client=4711 program=/usr/bin/sophia
 ```
 
 While access is off, `state off` stands alone or is followed by `ended` with the time and the
-reason. `client none` means that no agent is connected. Later versions may add
+reason. A `barred` line says that a listed application changed, and that access stays off
+until the next login. `client none` means that no agent is connected. Later versions may add
 lines, so ignore unknown ones.
 
 `agent-log` keeps the last 256 lines of this login. The first line, `older N`, counts
 those that are gone. It records switching on and off, connections, refusals, launches,
-windows, and the kind and outcome of each input event. It never records which
-key or where a click was. Open a file again to read it anew.
+windows, and the kind and outcome of each input event. Refusals get one line a second,
+and `refused more=N unrecorded=M` counts the others. It never records which key or where
+a click was. Open a file again to read it anew.
