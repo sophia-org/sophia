@@ -49,9 +49,8 @@ impl AgentAccess {
     ) {
         let never = &self.settings.never;
         let mut targets = windows.targets();
-        let kept = targets.any(|(recipe, target)| {
-            focused == Some(target.surface) && never.contains(recipe)
-        });
+        let kept = targets
+            .any(|(recipe, target)| focused == Some(target.surface) && never.contains(recipe));
         let Some(on) = &mut self.on else { return };
         on.kept = kept;
         self.settle();
