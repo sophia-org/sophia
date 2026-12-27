@@ -142,6 +142,8 @@ impl Harness {
                 10,
             ))
             .unwrap();
+        // The requestor may ask only once the server has seen the owner.
+        sync_x_connection(&mut owner, order, owner_window);
         let (mut requestor, requestor_window) = connect(XByteOrder::LittleEndian);
         let property = atom(
             &mut requestor,

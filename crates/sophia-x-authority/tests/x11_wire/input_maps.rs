@@ -17,7 +17,7 @@ mod input_maps {
     use std::io::Write;
     use std::sync::Arc;
     use std::thread;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     const BAD_VALUE: u8 = 2;
     const MAPPING_NOTIFY: u8 = 34;
@@ -58,7 +58,7 @@ mod input_maps {
             .unwrap();
         read_setup_success(&mut client, byte_order);
         client
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(X_RECORD_READ_TIMEOUT))
             .unwrap();
         client
     }

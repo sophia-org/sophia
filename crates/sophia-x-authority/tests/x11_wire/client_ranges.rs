@@ -49,7 +49,7 @@ mod client_ranges {
     /// The new client's base, or None when it was refused a setup.
     fn base_or_refusal(path: &Path) -> Option<(UnixStream, u32)> {
         let mut client = connect_x_socket(path);
-        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        client.set_read_timeout(Some(X_RECORD_READ_TIMEOUT)).unwrap();
         client.write_all(&setup_request(ORDER, 11, 0, b"", b"")).unwrap();
         let mut head = [0u8; 8];
         fill_from_socket(&mut client, &mut head);

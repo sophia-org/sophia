@@ -63,7 +63,7 @@ mod client_lifetime {
             .unwrap();
         let base = read_setup_resource_id_base(&mut client, byte_order);
         client
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(X_RECORD_READ_TIMEOUT))
             .unwrap();
         (client, base)
     }
@@ -161,6 +161,28 @@ mod client_lifetime {
         }
     }
 
+    /// KillClient of `named`, until `window` is gone. A client that is still
+    /// leaving cannot be told from one that has left, and what it retains is
+    /// freed only after it has.
+    fn kill_until_gone(byte_order: XByteOrder, witness: &mut std::os::unix::net::UnixStream, named: u32, window: u32) {
+        let deadline = std::time::Instant::now() + X_RECORD_READ_TIMEOUT;
+        loop {
+            witness.write_all(&request(byte_order, 113, 0, &[named])).unwrap();
+            witness.write_all(&get_input_focus(byte_order)).unwrap();
+            // Between the two it is held by nobody, which is BadValue.
+            let record = read_x_record(witness);
+            if record[0] == 0 {
+                assert_eq!((record[1], record[10]), (BAD_VALUE, 113), "{byte_order:?}: {record:?}");
+                assert_eq!(read_x_record(witness)[0], 1);
+            }
+            if attributes(byte_order, witness, window) == Err(BAD_WINDOW) {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "{byte_order:?}: {window:#x} was never freed");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn a_retained_range_outlives_its_client_until_killed() {
         for byte_order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
@@ -189,16 +211,10 @@ mod client_lifetime {
             assert_eq!(attributes(byte_order, &mut witness, kept), Ok(()), "{byte_order:?}: the permanent window is retained");
             assert_eq!(attributes(byte_order, &mut witness, fleeting), Ok(()), "{byte_order:?}: the temporary window is retained");
             // AllTemporary frees the temporary range only.
-            witness.write_all(&request(byte_order, 113, 0, &[0])).unwrap();
-            witness.write_all(&get_input_focus(byte_order)).unwrap();
-            assert_eq!(read_x_record(&mut witness)[0], 1);
-            assert_eq!(attributes(byte_order, &mut witness, fleeting), Err(BAD_WINDOW), "{byte_order:?}: the temporary range is freed");
+            kill_until_gone(byte_order, &mut witness, 0, fleeting);
             assert_eq!(attributes(byte_order, &mut witness, kept), Ok(()), "{byte_order:?}: the permanent one stays");
             // Naming a resource in the permanent range frees it.
-            witness.write_all(&request(byte_order, 113, 0, &[kept])).unwrap();
-            witness.write_all(&get_input_focus(byte_order)).unwrap();
-            assert_eq!(read_x_record(&mut witness)[0], 1);
-            assert_eq!(attributes(byte_order, &mut witness, kept), Err(BAD_WINDOW), "{byte_order:?}: the permanent range is freed on demand");
+            kill_until_gone(byte_order, &mut witness, kept, kept);
             drop(witness);
             server.join().unwrap().unwrap();
             let _ = std::fs::remove_file(&socket_path);
