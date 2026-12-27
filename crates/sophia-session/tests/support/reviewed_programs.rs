@@ -55,6 +55,29 @@ fn only_a_listed_build_is_allowed() {
     assert!(!ReviewedPrograms::owned_by(owners(), REVIEWED).allows(&path));
 }
 
+/// These builds ask for 96 MiB at every start, whatever the size of their window.
+/// All starts of a recipe pay from one account until Session ends, so it would
+/// get window memory for four starts. Their successors ask by size.
+const ASK_FOR_THE_LARGEST_RING: [&str; 3] = [
+    // sophia-focus-demo
+    "b392cfd05a2a5bc07d11189809b8ab0537d00566cb2822bb4974eee860fb7155",
+    // sophia-colour-c
+    "042e187a692adb677b3b50d44b05cd7a730217fc80ddfd210d01cb03ac39f402",
+    // sophia-colour-rs
+    "176b8c5f7c83bb8b5591f600b0d6cd35f8fbe7f2a6b9cf0930478ff867fdf2cc",
+];
+
+#[test]
+fn no_approved_build_uses_up_its_account_in_a_few_starts() {
+    for digest in REVIEWED {
+        let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert!(
+            !ASK_FOR_THE_LARGEST_RING.contains(&digest.as_str()),
+            "{digest} asks for the largest ring at every start"
+        );
+    }
+}
+
 #[test]
 fn a_reviewed_build_is_allowed_until_the_file_changes() {
     let place = Place::new("change");
