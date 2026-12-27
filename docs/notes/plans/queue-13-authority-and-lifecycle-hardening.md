@@ -1984,10 +1984,15 @@ client hears a physical key, one that holds the keyboard included. This is from
 the code and the engine's focus test. Which namespace should hear it is a
 decision for the owner.
 
-Found with it, not fixed: a motion onto the bare root is not recorded while the
-pointer has been over no window yet. The next XTEST key then goes by the
-position (0, 0). And where the Session places the windows, a key with the focus
-PointerRoot and the pointer over a window is dropped, as before.
+Two faults found with it are fixed. A motion onto the bare root was dropped
+while the pointer had been over no window yet, so queries and the next XTEST
+key went by the position (0, 0). It is now kept, and told to a pointer grab's
+client or to those that selected motion on the root, in the injector's
+namespace only. And where the Session places the windows, a key with the focus
+PointerRoot goes to the window the last motion was in; it was dropped.
+
+Left: a pointer grab that starts while the pointer is over the bare root, and
+has been over no window, sends no EnterNotify to the grab window. Xvfb does.
 
 Which clients of another namespace hear anything is not part of this decision:
 none do (t468).

@@ -1,4 +1,5 @@
-// A key with the focus on the root and the pointer over no window (t464).
+// A key with the focus on the root and the pointer over no window, and a motion
+// onto the root (t464).
 // Included into `registry.rs`.
 
 #[cfg(unix)]
@@ -34,18 +35,118 @@ impl XServerFrontendRouteRegistry {
         Ok(())
     }
 
-    fn route_input_or_root_key(
+    fn route_input_or_root(
         &self,
         route: AuthorityRoutedInput,
-        root_key: Option<NamespaceId>,
+        on_root: Option<NamespaceId>,
         stamp: crate::ControlStamp,
         admitted: bool,
     ) -> Result<(), XServerFrontendRouteError> {
-        match root_key {
-            Some(namespace) if admitted => self.route_root_key(namespace, route, stamp),
-            Some(_) => Ok(()),
+        match on_root {
+            Some(_) if !admitted => Ok(()),
+            Some(namespace) if matches!(route.request.kind, InputEventKind::Key { .. }) => {
+                self.route_root_key(namespace, route, stamp)
+            }
+            Some(namespace) => self.route_root_motion(namespace, route, stamp),
             None => self.route_engine_input_admitted(route, stamp, admitted),
         }
+    }
+
+    /// Whether a grab has frozen the device. The event waits for it then.
+    fn hold_frozen_on_root(
+        &self,
+        namespace: NamespaceId,
+        route: &AuthorityRoutedInput,
+        stamp: crate::ControlStamp,
+    ) -> Result<bool, XServerFrontendRouteError> {
+        if !self.route_is_frozen(route, namespace)? {
+            return Ok(false);
+        }
+        let client = AuthorityClientId::from_raw(0);
+        let mut frozen = self
+            .frozen_input
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+        if frozen.len() >= self.per_client_input_capacity.get() {
+            return Err(XServerFrontendRouteError::ClientQueueFull { client });
+        }
+        frozen.push_back(XDeferredRoutedInput {
+            client,
+            control_epoch: stamp.control_epoch,
+            publication: stamp.publication,
+            route: route.clone(),
+            on_root: Some(namespace),
+        });
+        Ok(true)
+    }
+
+    /// The position is kept whoever hears of it: the next key and every
+    /// query go by it. Told are a pointer grab's client, or those that
+    /// selected motion on the root.
+    fn route_root_motion(
+        &self,
+        namespace: NamespaceId,
+        route: AuthorityRoutedInput,
+        stamp: crate::ControlStamp,
+    ) -> Result<(), XServerFrontendRouteError> {
+        if self.hold_frozen_on_root(namespace, &route, stamp)? {
+            return Ok(());
+        }
+        let seat = route.request.seat;
+        self.last_pointer_route
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .insert(namespace, XPointerRouteMemory { seat, device: route.request.device });
+        let modifiers = self
+            .xkb_worker
+            .request(XkbWorkerCommand::Modifiers { seat })?
+            .map_or(0, |(_, state, _)| state);
+        let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+        let (x, y) = (
+            clamp_input_coordinate(route.request.global_position.x),
+            clamp_input_coordinate(route.request.global_position.y),
+        );
+        let event = XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
+            kind: XAuthorityPointerEventKind::Motion,
+            surface: crate::ROOT_POINTER_SURFACE,
+            root_x: x,
+            root_y: y,
+            event_x: x,
+            event_y: y,
+            state: modifiers | self.buttons_held(namespace, seat)?,
+            time_msec: u32::try_from(route.request.time_msec).unwrap_or(u32::MAX),
+        });
+        let (grab, confined) = {
+            let mut authority = self
+                .input_authority
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+            authority.observe_query_input(namespace, root, event);
+            (authority.pointer_grab(namespace), authority.pointer_grab_confines(namespace))
+        };
+        if let Some(grab) = grab.filter(|_| confined) {
+            let client = AuthorityClientId::from_raw(grab.owner);
+            return self.route_resolved_input(
+                namespace, client, root, Some(grab.window), event, None, None, Some(grab.target()), None,
+            );
+        }
+        let nobody = AuthorityClientId::from_raw(0);
+        self.route_to_selecting_peers(
+            namespace, nobody, root, Some(root), event, false, None, None, nobody,
+        )
+    }
+
+    fn buttons_held(
+        &self,
+        namespace: NamespaceId,
+        seat: sophia_protocol::SeatId,
+    ) -> Result<u16, XServerFrontendRouteError> {
+        Ok(self
+            .pointer_state
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .get(&(namespace, seat))
+            .map_or(0, |pointer| pointer.state()))
     }
 
     /// The client that holds the keyboard hears it, else one with a passive
@@ -61,32 +162,13 @@ impl XServerFrontendRouteRegistry {
         const KEY_PRESS: u32 = 1 << 0;
         const KEY_RELEASE: u32 = 1 << 1;
         self.refuse_reserved_chord(&route)?;
-        let nobody = AuthorityClientId::from_raw(0);
-        if self.route_is_frozen(&route, namespace)? {
-            let mut frozen = self
-                .frozen_input
-                .lock()
-                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-            if frozen.len() >= self.per_client_input_capacity.get() {
-                return Err(XServerFrontendRouteError::ClientQueueFull { client: nobody });
-            }
-            frozen.push_back(XDeferredRoutedInput {
-                client: nobody,
-                control_epoch: stamp.control_epoch,
-                publication: stamp.publication,
-                route,
-                root_key: Some(namespace),
-            });
+        if self.hold_frozen_on_root(namespace, &route, stamp)? {
             return Ok(());
         }
+        let nobody = AuthorityClientId::from_raw(0);
         let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
         let only_root = |_| Ok::<_, XServerFrontendRouteError>(vec![root]);
-        let buttons = self
-            .pointer_state
-            .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .get(&(namespace, route.request.seat))
-            .map_or(0, |pointer| pointer.state());
+        let buttons = self.buttons_held(namespace, route.request.seat)?;
         let XKeyboardRouteResolution::Routed(resolved) = resolve_x_keyboard_input(
             &route,
             XServerFrontendSurfaceRoute { client: nobody, namespace, admission: None, window: root },

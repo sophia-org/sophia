@@ -809,9 +809,9 @@ impl XServerFrontendRouteBroker {
                     } else {
                         let admitted = admitted
                             && (route.route.origin != AuthorityRoutedInputOrigin::Synthetic || ordinary);
-                        match self.registry.route_input_or_root_key(
+                        match self.registry.route_input_or_root(
                             route.route,
-                            route.root_key,
+                            route.on_root,
                             crate::ControlStamp {
                                 control_epoch: route.control_epoch,
                                 publication: route.publication,

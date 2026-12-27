@@ -782,7 +782,7 @@ impl XServerFrontendRouteRegistry {
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
                 .get(&route.request.target_surface)
                 .map(|surface| surface.namespace);
-            let Some(namespace) = deferred.root_key.or(surface_namespace) else {
+            let Some(namespace) = deferred.on_root.or(surface_namespace) else {
                 tracing::warn!("sophia_x11_input_route status=rejected reason=deferred_target_gone client={} content=redacted", deferred.client.raw());
                 self.send_input_delivery(
                     deferred.client,
@@ -800,7 +800,7 @@ impl XServerFrontendRouteRegistry {
                         control_epoch: deferred.control_epoch,
                         publication: deferred.publication,
                         route,
-                        root_key: deferred.root_key,
+                        on_root: deferred.on_root,
                     });
             } else {
                 let stamp = crate::ControlStamp {
@@ -811,7 +811,7 @@ impl XServerFrontendRouteRegistry {
                     Some(gate) => gate.admits(stamp).is_ok(),
                     None => deferred.control_epoch == current_control_epoch,
                 };
-                self.route_input_or_root_key(route, deferred.root_key, stamp, admitted)?;
+                self.route_input_or_root(route, deferred.on_root, stamp, admitted)?;
                 routed = routed.saturating_add(1);
             }
         }

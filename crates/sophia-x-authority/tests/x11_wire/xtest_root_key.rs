@@ -201,4 +201,56 @@ mod xtest_root_key {
         assert_eq!((event[1], word(8), word(12), word(16)), (38, ROOT, ROOT, 0), "key, root, event, child");
         assert_eq!((half(20), half(22), half(24), half(26)), (200, 120, 200, 120));
     }
+
+    /// The first motion there is goes onto the bare root. It is kept, told to
+    /// who selected it on the root, and the next key goes by it, not to the
+    /// window at the origin.
+    #[test]
+    fn a_first_motion_onto_the_root_is_kept() {
+        const QUERY_POINTER: u8 = 38;
+        for apart in [false, true] {
+            let mut fixture = XtestFixture::second_client_apart(apart);
+            let mut injector = fixture.connect();
+            let mut other = fixture.connect();
+            let window = injector.next;
+            request(&mut injector, 1, 0, &[window, ROOT, 0, 50 | (50 << 16), 0, 0, 1 << 11, 3]);
+            request(&mut injector, 8, 0, &[window]);
+            select(&mut other, ROOT, 3 | (1 << 6));
+            injector.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 200, 120);
+            injector.settle();
+            request(&mut injector, QUERY_POINTER, 0, &[ROOT]);
+            let reply = read_x_reply(&mut injector.stream, injector.order);
+            let at = |record: &[u8], at: usize| i16::from_le_bytes([record[at], record[at + 1]]);
+            assert_eq!((at(&reply, 16), at(&reply, 18)), (200, 120), "QueryPointer");
+            if apart {
+                other.assert_quiet("a motion in another namespace");
+            } else {
+                let motion = read_x_reply(&mut other.stream, other.order);
+                assert_eq!((motion[0], read_u32(other.order, &motion[12..16])), (6, ROOT));
+                assert_eq!((at(&motion, 20), at(&motion, 22), at(&motion, 24), at(&motion, 26)), (200, 120, 200, 120));
+            }
+            injector.fake_input(2, 38);
+            injector.fake_input(3, 38);
+            assert_eq!(heard(&mut injector), [], "the window at the origin");
+            assert_eq!(heard(&mut other), if apart { vec![] } else { CORE.to_vec() });
+        }
+    }
+
+    /// Where the Session places the windows, the last motion says which one
+    /// the pointer is over.
+    #[test]
+    fn a_key_goes_to_the_window_under_the_pointer_that_the_session_placed() {
+        let mut fixture = XtestFixture::new();
+        let mut client = fixture.connect();
+        let window = fixture.focused_window(&mut client);
+        client.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 5, 5);
+        focus(&mut client, POINTER_ROOT, 0);
+        client.fake_input(2, 38);
+        client.fake_input(3, 38);
+        assert_eq!(heard(&mut client), [(2, window), (3, window)]);
+        client.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 200, 120);
+        client.fake_input(2, 38);
+        client.fake_input(3, 38);
+        assert_eq!(heard(&mut client), [], "outside it");
+    }
 }

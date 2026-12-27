@@ -66,7 +66,7 @@ impl RoutedXTestInjector {
     fn submit(
         &self,
         target: sophia_protocol::SurfaceId,
-        root_key: Option<NamespaceId>,
+        on_root: Option<NamespaceId>,
         global: sophia_protocol::Point,
         local: sophia_protocol::Point,
         kind: sophia_protocol::InputEventKind,
@@ -113,7 +113,7 @@ impl RoutedXTestInjector {
         // does not wait on it; the refusal names a dead receiver, which no
         // retry mends.
         self.sender
-            .send_ticketed(route, root_key, ticket)
+            .send_ticketed(route, on_root, ticket)
             .map(|()| sophia_protocol::authority::InjectionAccepted { sequence: None })
             .map_err(|_| sophia_protocol::authority::InjectionRefusal::Disconnected)
     }
@@ -151,6 +151,20 @@ impl crate::XTestInjector for RoutedXTestInjector {
             sophia_protocol::Point::default(),
             sophia_protocol::Point::default(),
             sophia_protocol::InputEventKind::Key { keycode, pressed },
+        )
+    }
+
+    fn submit_root_motion(
+        &self,
+        namespace: NamespaceId,
+        global: sophia_protocol::Point,
+    ) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
+        self.submit(
+            crate::ROOT_POINTER_SURFACE,
+            Some(namespace),
+            global,
+            global,
+            sophia_protocol::InputEventKind::PointerMotion,
         )
     }
 

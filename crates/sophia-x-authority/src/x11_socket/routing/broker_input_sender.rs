@@ -49,7 +49,7 @@ impl XAuthorityRoutedInputSender {
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,
-            root_key: None,
+            on_root: None,
             reservation: None,
             completion: None,
         };
@@ -91,7 +91,7 @@ impl XAuthorityRoutedInputSender {
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,
-            root_key: None,
+            on_root: None,
             reservation: None,
             completion: None,
         };
@@ -134,7 +134,7 @@ impl XAuthorityRoutedInputSender {
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,
-            root_key: None,
+            on_root: None,
             reservation: None,
             completion: None,
         };

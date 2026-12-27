@@ -244,7 +244,7 @@ impl XServerFrontendRouteRegistry {
                 client: surface_route.client,
                 control_epoch: stamp.control_epoch,
                 route,
-                root_key: None,
+                on_root: None,
             });
             return Ok(());
         }

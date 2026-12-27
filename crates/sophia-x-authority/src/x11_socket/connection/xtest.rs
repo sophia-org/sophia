@@ -76,6 +76,11 @@ enum XTestPlan {
         global: sophia_protocol::Point,
         local: sophia_protocol::Point,
     },
+    /// A motion onto the root window of the injector's namespace.
+    RootMotion {
+        namespace: NamespaceId,
+        global: sophia_protocol::Point,
+    },
     Motion {
         target: SurfaceId,
         global: sophia_protocol::Point,
@@ -410,19 +415,23 @@ impl XTestConnection {
                 let keycode = u32::from(request.detail) - 8;
                 let pressed = request.event_type == 2;
                 // With the focus on the root the protocol's PointerRoot rule
-                // applies: the key goes to the window under the pointer,
-                // which this instance resolves only where it placed the
-                // toplevels itself.
+                // applies: the key goes to the window under the pointer. The
+                // instance resolves the toplevel where it placed them itself;
+                // where the Session did, the last motion named it.
                 let target = focused_target.or_else(|| {
-                    let (x, y) = runtime
+                    let pointer = runtime
                         .input_authority_mut()
                         .pointer_query_state(namespace)
-                        .position
-                        .map_or((0, 0), |pointer| {
-                            (i32::from(pointer.root_x), i32::from(pointer.root_y))
-                        });
+                        .position;
+                    let (x, y) = pointer.map_or((0, 0), |pointer| {
+                        (i32::from(pointer.root_x), i32::from(pointer.root_y))
+                    });
                     runtime
                         .client_placed_toplevel_at(namespace, x, y)
+                        .or_else(|| {
+                            runtime.pointer_window(namespace)?;
+                            pointer.map(|pointer| pointer.surface_window)
+                        })
                         .and_then(|toplevel| runtime.window_surface(namespace, toplevel))
                 });
                 if let Some(target) = target {
@@ -432,10 +441,7 @@ impl XTestConnection {
                 // root's (t464). None goes there too, for a keyboard grab.
                 let root = u64::from(crate::X_SETUP_DEFAULT_ROOT);
                 let names_no_window = [0, 1, root].contains(&focused_window.local.raw());
-                let over_a_window = runtime
-                    .pointer_window(namespace)
-                    .is_some_and(|window| window.local.raw() != root);
-                if !names_no_window || over_a_window {
+                if !names_no_window {
                     return Err(XTestUnplanned::NoTarget);
                 }
                 Ok(XTestPlan::RootKey { namespace, keycode, pressed })
@@ -504,6 +510,9 @@ impl XTestConnection {
                     .pointer_target(runtime, namespace, focused_window, focused_target, x, y)
                     .ok_or(XTestUnplanned::NoTarget)?;
                 let (global, local) = pointer_points(runtime, anchor, x, y);
+                if target == crate::ROOT_POINTER_SURFACE {
+                    return Ok(XTestPlan::RootMotion { namespace, global });
+                }
                 Ok(XTestPlan::Motion {
                     target,
                     global,
@@ -532,6 +541,9 @@ impl XTestConnection {
                 global,
                 local,
             } => self.injector.submit_button(target, button, pressed, global, local),
+            XTestPlan::RootMotion { namespace, global } => {
+                self.injector.submit_root_motion(namespace, global)
+            }
             XTestPlan::Motion {
                 target,
                 global,

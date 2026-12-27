@@ -172,6 +172,17 @@ pub trait XTestInjector: Send + 'static {
         Err(InjectionRefusal::Denied)
     }
 
+    /// A motion onto the root window of `namespace`, over none of its
+    /// windows. An executor that keeps the pointer's position itself needs
+    /// only the root's surface.
+    fn submit_root_motion(
+        &self,
+        _namespace: sophia_protocol::NamespaceId,
+        global: Point,
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
+        self.submit_motion(crate::ROOT_POINTER_SURFACE, global, global)
+    }
+
     /// `global` and `local` are where the pointer is: an XTEST button carries
     /// no position of its own. An injector whose executor keeps its own
     /// pointer state may ignore them.

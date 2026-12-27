@@ -38,11 +38,11 @@ impl XAuthorityRoutedInputSender {
         self.send_ticketed(route, None, ticket)
     }
 
-    /// The same, for a key that goes to the root window of `root_key`.
+    /// The same, for a key or a motion on the root window of `on_root`.
     fn send_ticketed(
         &self,
         route: AuthorityRoutedInput,
-        root_key: Option<NamespaceId>,
+        on_root: Option<NamespaceId>,
         ticket: PrivateBarrierTicket,
     ) -> Result<(), std::sync::mpsc::SendError<AuthorityRoutedInput>> {
         let stamp = match self.stamp() {
@@ -58,7 +58,7 @@ impl XAuthorityRoutedInputSender {
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,
-            root_key,
+            on_root,
             reservation: None,
             completion: Some(ticket),
         };

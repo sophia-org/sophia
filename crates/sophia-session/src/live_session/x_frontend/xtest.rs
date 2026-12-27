@@ -438,6 +438,26 @@ impl XTestInjector for LiveXTestInjector {
         )
     }
 
+    fn submit_root_motion(
+        &self,
+        namespace: sophia_protocol::NamespaceId,
+        global: Point,
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
+        // The authority knows of no window there; the Engine's scene may.
+        let root = sophia_x_authority::ROOT_POINTER_SURFACE;
+        let (target, local) = self
+            .scene
+            .route_motion(self.seat, self.device, root, global, global);
+        let result = if !self.inner.active() {
+            Err(InjectionRefusal::Denied)
+        } else if target == root {
+            self.inner.submit_root_motion(namespace, global)
+        } else {
+            self.inner.submit_motion(target, global, local)
+        };
+        self.counted(&self.evidence.injected_motions, result)
+    }
+
     fn submit_motion(
         &self,
         target: SurfaceId,
