@@ -274,7 +274,12 @@ fn send(taker: &UnixStream, record: &[u8], file: &OwnedFd) -> std::io::Result<()
     let mut control = SendAncillaryBuffer::new(&mut space);
     let fits = control.push(SendAncillaryMessage::ScmRights(&rights));
     debug_assert!(fits, "the space is for one handle");
-    let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
+    let flags = SendFlags::DONTWAIT;
+    // A taker that has gone must not end Session by a signal. Apple has no flag for one send.
+    #[cfg(target_vendor = "apple")]
+    rustix::net::sockopt::set_socket_nosigpipe(taker, true)?;
+    #[cfg(not(target_vendor = "apple"))]
+    let flags = flags | SendFlags::NOSIGNAL;
     let sent = sendmsg(taker, &[IoSlice::new(record)], &mut control, flags)?;
     if sent != record.len() {
         return Err(std::io::ErrorKind::WriteZero.into());
