@@ -126,6 +126,11 @@ can name a single target there. Ordinary login issues no operator
 grants. There is no way today to bind that grant to a live `app-v1`
 window. Installing the script alone cannot pass this check.
 
+The missing part is t472, owned by the Crunch lead session. It comes after
+Session routes live input to a native window and before the installed test. It
+is built and refused, allowed and stopped on a disposable desktop first. Having
+it built approves no run in the live session.
+
 ### Approval for a live run
 
 This approval remains open. Before each run, niltempus must name the
