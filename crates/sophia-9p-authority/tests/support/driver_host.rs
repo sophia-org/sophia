@@ -62,8 +62,11 @@ fn attached() -> (Peer, Grant) {
 }
 
 fn attached_for(time: Duration) -> (Peer, Grant) {
-    let (mut s, first, ..) = setup();
+    // Keep the other end connected through shutdown. On macOS a
+    // shutdown after the peer has gone returns NotConnected.
+    let (mut s, first, _, _, client) = setup();
     s.close_grant(first).unwrap();
+    drop(client);
     s.allow(host(6).namespace.id, true).unwrap();
     let (c, server) = UnixStream::pair().unwrap();
     c.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
