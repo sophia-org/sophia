@@ -332,9 +332,15 @@ of all applications and finds the window by the surface that Session routes to.
 
 The recipe profile `native` publishes the endpoint to an application.
 
-Left: both client libraries, and the runs on the other three hosts. Calling `WindowInputs` from Session's owner loop
-moved to [t469](#t469): Session routes input only to a surface with committed
-content, and a native window has none without an image.
+Server side on the other hosts, 2026-12-26. FreeBSD 15.2 at 5d10786e5: the 9P
+authority and protocol crates, 479 tests passed, none failed, one ignored that
+needs a separate client; two faults put in on purpose were found. macOS 27.2.1
+and PureDarwin 25.5.0 at ee1e155e9: the 57 window tests passed on each.
+
+Left: both client libraries, and each of them logging in to the served files on
+all four hosts, as far as the host can serve them. Calling `WindowInputs` from
+Session's owner loop moved to [t469](#t469): Session routes input only to a
+surface with committed content, and a native window has none without an image.
 
 Moved here from t443 on 2026-12-26:
 
