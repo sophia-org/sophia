@@ -1011,6 +1011,7 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_component schema=1 status=image_drain_failed slot=0 cause=transport",
         "sophia_shell_component schema=1 status=catalog_failed slot=1 connection_epoch=2 content_grant_epoch=2 stage=open_request cause=output_unpublished",
         "sophia_shell_component schema=1 status=catalog_failed slot=1 stage=focus cause=wrong_activation",
+        "sophia_shell_component schema=1 status=catalog_failed slot=1 stage=close cause=close_unfinished",
         "sophia_shell_component schema=1 status=negotiated slot=3 role=edge revision=10 gpu_mode=denied",
         "sophia_native_launcher schema=1 status=input_failed slot=3",
         "sophia_native_launcher schema=1 status=open_requested output=2 opening=0",

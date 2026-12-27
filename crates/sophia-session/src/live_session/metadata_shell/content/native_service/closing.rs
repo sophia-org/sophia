@@ -2,6 +2,11 @@
 use super::*;
 use sophia_backend_live::{LiveShellContentLayer, LiveShellContentRemoval};
 use sophia_protocol::{ContentReason, NativeLauncherOpening, TransactionId};
+use std::time::{Duration, Instant};
+
+/// How long a launcher may hold on to a closed opening once its pixels are
+/// gone. Until it lets go no other opening can start on this connection.
+const SETTLE_DEADLINE: Duration = Duration::from_secs(5);
 
 pub(super) struct Closing {
     opening: NativeLauncherOpening,
@@ -9,6 +14,8 @@ pub(super) struct Closing {
     reason: ContentReason,
     removal: Option<LiveShellContentRemoval>,
     pixels_absent: bool,
+    /// Since when only the launcher keeps this close from ending.
+    pub(super) settling: Option<Instant>,
 }
 
 impl NativeLauncherContentService {
@@ -50,6 +57,7 @@ impl NativeLauncherContentService {
                 reason,
                 removal: None,
                 pixels_absent: false,
+                settling: None,
             });
         }
         if transport.native_launcher_closed_opening() != Some(opening) {
@@ -98,6 +106,7 @@ impl NativeLauncherContentService {
 
     /// The connected scheduler uses this before any new opening or input.
     /// None means no close; false retains a live removal/resource obligation.
+    /// An error means the launcher held on too long, and must be replaced.
     pub fn service_close_if_requested(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,
@@ -112,8 +121,15 @@ impl NativeLauncherContentService {
         if !self.service_close_pixels(transport, runtime, scene, native)? {
             return Ok(Some(false));
         }
-        self.settle_close_resources(transport, transaction)
-            .map(Some)
+        let settled = self.settle_close_resources(transport, transaction)?;
+        if let Some(close) = &mut self.closing {
+            if settled {
+                close.settling = None;
+            } else if close.settling.get_or_insert_with(Instant::now).elapsed() >= SETTLE_DEADLINE {
+                return Err("launcher did not release a closed opening".into());
+            }
+        }
+        Ok(Some(settled))
     }
 
     /// True establishes only replacement presentation (or no submitted pixels).

@@ -2,6 +2,12 @@ use super::*;
 use sophia_backend_live::session_content_fixture::SessionContentFixture;
 
 impl NativeLauncherContentService {
+    /// Move the start of an unfinished close into the past.
+    pub(in crate::live_session) fn age_close(&mut self, age: std::time::Duration) {
+        let close = self.closing.as_mut().expect("close pending");
+        *close.settling.as_mut().expect("close settling") -= age;
+    }
+
     pub(in crate::live_session) fn prepare_fixture_submission(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,

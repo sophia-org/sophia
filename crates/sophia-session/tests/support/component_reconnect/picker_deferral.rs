@@ -405,3 +405,65 @@ fn losing_a_picker_with_a_deferred_opening_spends_the_retry() {
         "{rows:?}"
     );
 }
+
+#[test]
+fn a_picker_that_keeps_a_closed_image_is_replaced() {
+    let Some(rows) = records(|| {
+        let Deferred {
+            mut h,
+            key,
+            peer,
+            lease,
+            ..
+        } = Deferred::fresh(Hold::Close);
+        let age = |h: &mut Harness, seconds| {
+            h.owner
+                .with_service(key, |service, _| {
+                    let ShellComponentService::Launcher { content, .. } = service else {
+                        panic!("launcher")
+                    };
+                    content.age_close(Duration::from_secs(seconds));
+                })
+                .unwrap();
+            turn(h, ComponentPresentation::Active);
+        };
+        // Real time passes too, so stay well below the limit first.
+        age(&mut h, 2);
+        assert_eq!(
+            h.owner.phase(key).unwrap(),
+            ComponentConnectionPhase::Connected
+        );
+        age(&mut h, 3);
+        assert_eq!(
+            h.owner.phase(key).unwrap(),
+            ComponentConnectionPhase::Revoked
+        );
+        // The press that waited goes to the replacement.
+        drop((peer, lease));
+        turn(&mut h, ComponentPresentation::Active);
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        let id = open(&mut h, key, &mut peer);
+        let _lease = show(&mut h, key, &mut peer, id);
+        turn(&mut h, ComponentPresentation::Active);
+    }) else {
+        return;
+    };
+    assert!(
+        rows.iter()
+            .any(|row| row.ends_with("stage=close cause=close_unfinished")),
+        "{rows:?}"
+    );
+    assert_eq!(
+        statuses(&rows),
+        [
+            "requested",
+            "sent",
+            "dropped",
+            "requested",
+            "retried",
+            "sent",
+            "presented"
+        ],
+        "{rows:?}"
+    );
+}

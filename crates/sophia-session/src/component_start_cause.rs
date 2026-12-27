@@ -124,7 +124,7 @@ pub(crate) fn negotiation(error: &sophia_runtime::ShellTransportError) -> StartC
 }
 
 /// Codes a connected component's failure can carry beyond `StartCause::ALL`.
-pub(crate) const SERVICE_CAUSES: [&str; 23] = [
+pub(crate) const SERVICE_CAUSES: [&str; 24] = [
     "disconnected",
     "candidate_stale",
     "candidate",
@@ -143,6 +143,7 @@ pub(crate) const SERVICE_CAUSES: [&str; 23] = [
     "wrong_grant",
     "output_unpublished",
     "output_removed",
+    "close_unfinished",
     "layout",
     "exhausted",
     "catalog",
@@ -180,6 +181,7 @@ pub(crate) fn service_message(message: &str) -> &'static str {
     const PHRASES: &[(&str, &str)] = &[
         ("launcher output is not published", "output_unpublished"),
         ("targets a removed output", "output_removed"),
+        ("did not release a closed opening", "close_unfinished"),
         ("targets stale output facts", "output_removed"),
         ("submission output disappeared", "output_removed"),
         ("exhausted", "exhausted"),

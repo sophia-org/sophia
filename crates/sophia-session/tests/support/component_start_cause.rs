@@ -274,6 +274,10 @@ fn service_messages_carry_a_code_and_never_their_text() {
             "output_removed",
         ),
         ("catalog submission output disappeared", "output_removed"),
+        (
+            "launcher did not release a closed opening",
+            "close_unfinished",
+        ),
         ("native transaction exhausted", "exhausted"),
         ("native opening exhausted", "exhausted"),
         ("catalog transaction exhausted", "exhausted"),

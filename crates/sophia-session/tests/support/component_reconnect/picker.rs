@@ -563,6 +563,52 @@ fn a_picker_that_never_appears_is_withdrawn_and_the_next_press_works() {
 }
 
 #[test]
+fn a_press_after_a_withdrawal_opens_on_the_output_it_names() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let heads = [1, 2].map(|id| HeadlessOutput {
+            id: OutputId::from_raw(id),
+            ..output()
+        });
+        h.backend = SessionContentFixture::new(&heads).unwrap();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        let mut visit = |h: &mut Harness| {
+            h.owner.retry_at[0] = Some(Instant::now() + Duration::from_secs(60));
+            h.owner.retry_at[1] = Some(Instant::now() + Duration::from_secs(60));
+            h.service_in(&heads, ComponentPresentation::Active);
+            peer.poll_io().unwrap();
+            h.owner
+                .with_service(key, |_, t| t.native_launcher_state())
+                .unwrap()
+                .map(|(opening, _)| opening.output.id)
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        for id in [1, 2] {
+            assert!(h.catalog.queue_open(OutputId::from_raw(id)));
+            while visit(&mut h) != Some(id) {
+                assert!(Instant::now() < deadline, "opening not published");
+                std::thread::yield_now();
+            }
+            h.catalog.age_open_request(Duration::from_secs(5));
+            assert_eq!(visit(&mut h), None);
+        }
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_expired output=1 opening=1",
+            "status=open_requested output=2 opening=0",
+            "status=open_sent output=2 opening=2",
+            "status=open_expired output=2 opening=2",
+        ]
+    );
+}
+
+#[test]
 fn a_replacement_picker_may_appear_until_ten_seconds_after_the_press() {
     let Some(rows) = records(|| {
         let mut h = picker();
