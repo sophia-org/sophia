@@ -229,3 +229,31 @@ fn a_record_is_charged_to_its_own_name() {
     assert_eq!(budget_name("sophia_live_session"), "sophia_live_session");
     assert_eq!(budget_name(""), "");
 }
+
+#[test]
+fn an_agent_cannot_crowd_out_when_its_access_ended() {
+    let mut budget = SegmentBudget::default();
+    let mut admit = |what: &str| {
+        let name = crate::diagnostics::agent_access::stored_as(what);
+        let line = format!("{name} schema=1 {what}");
+        budget.admit(budget_name(&line), line.len() as u64)
+    };
+    for what in [
+        "input window=000000000000000f kind=motion applied",
+        "connected client=417",
+        "disconnected",
+    ] {
+        // Well over 40,000, so that the share is spent in each case.
+        for _ in 0..200_000 {
+            admit(what);
+        }
+        assert_eq!(admit(what), Admission::Suppressed);
+    }
+    for what in [
+        "off reason=chord",
+        "on minutes=15",
+        "barred until=next-login",
+    ] {
+        assert_eq!(admit(what), Admission::Written);
+    }
+}

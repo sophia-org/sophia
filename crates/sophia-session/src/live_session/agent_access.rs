@@ -243,7 +243,10 @@ impl AgentAccess {
 
     fn log(&mut self, what: &str) {
         let now = utc(SystemTime::now());
-        crate::session_println!("sophia_agent schema=1 {what}");
+        crate::session_println!(
+            "{} schema=1 {what}",
+            crate::diagnostics::agent_access::stored_as(what)
+        );
         self.record.log(format!("{now} {what}"));
         self.last = format!("{now} {what}");
     }

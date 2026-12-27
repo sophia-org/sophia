@@ -105,6 +105,8 @@ fn agent_records_keep_what_happened_and_no_name_or_error() {
         "off reason=logout",
         "off reason=chord",
         "refused client=417 reason=off-or-taken",
+        "refused client=unknown reason=not-allowed",
+        "launch refused reason=not-listed",
         "refused more=7 unrecorded=0",
         "opened window=000000000000000f",
         "input window=000000000000000f kind=key applied",
@@ -112,8 +114,10 @@ fn agent_records_keep_what_happened_and_no_name_or_error() {
         "config changed effective=next-login",
         "unavailable reason=chord-bound",
     ] {
-        let record = format!("sophia_agent schema=1 {record}");
-        assert_eq!(reduced_record(&record), Some(record));
+        for name in ["sophia_agent", "sophia_agent_client", "sophia_agent_input"] {
+            let record = format!("{name} schema=1 {record}");
+            assert_eq!(reduced_record(&record), Some(record));
+        }
     }
     for (record, kept) in [
         ("off reason=changed app=secret", "off reason=changed"),

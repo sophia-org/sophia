@@ -4,8 +4,23 @@
 //! list and numbers are kept, up to the first field that is neither: the names of
 //! programs and applications, and errors, are never copied.
 
+/// The name of a line in the session's stored log, where each name has a budget
+/// of its own. An agent can cause any number of inputs and connections. They must
+/// not crowd out when access began and ended.
+#[cfg(any(test, feature = "native-session"))]
+pub(crate) fn stored_as(what: &str) -> &'static str {
+    match what.split(' ').next() {
+        Some("on" | "off" | "barred") => "sophia_agent",
+        Some("input") => "sophia_agent_input",
+        _ => "sophia_agent_client",
+    }
+}
+
 pub(super) fn record(name: &str) -> bool {
-    name == "sophia_agent"
+    matches!(
+        name,
+        "sophia_agent" | "sophia_agent_client" | "sophia_agent_input"
+    )
 }
 
 pub(super) fn reduce<'a>(name: &str, fields: impl Iterator<Item = &'a str>) -> String {
@@ -44,6 +59,7 @@ fn allowed(field: &str) -> bool {
                 | "targetretired"
                 | "expired"
         ),
+        Some(("client", "unknown")) => true,
         Some(("schema" | "minutes" | "client" | "more" | "unrecorded" | "errno", value)) => {
             number(value)
         }
@@ -57,7 +73,7 @@ fn allowed(field: &str) -> bool {
             // Why access ended or did not begin.
             "chord" | "pause" | "time" | "lock" | "logout" | "seat" | "changed" | "failed"
                 // Why a program or a launch was refused.
-                | "not-allowed" | "off-or-taken" | "busy" | "ended"
+                | "not-allowed" | "not-listed" | "off-or-taken" | "busy" | "ended"
                 // Why this login has no access at all.
                 | "no-host-control" | "modifier-bound" | "chord-bound" | "not-registered"
                 | "no-native-recipe" | "recipe-not-listed" | "unknown-key" | "wrong-entry"
