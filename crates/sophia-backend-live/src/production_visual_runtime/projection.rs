@@ -30,6 +30,22 @@ pub fn presented_keyboard_scope(
         .unwrap_or_default()
 }
 
+/// Every window in what the heads of an output show, as itself or as a preview,
+/// also where others cover it. None if there is no head, or one with no retired
+/// frame.
+pub fn presented_surfaces(
+    heads: &[Option<&sophia_engine::OutputFrameDamageSnapshot>],
+) -> Option<BTreeSet<SurfaceId>> {
+    let mut surfaces = BTreeSet::new();
+    for frame in heads {
+        let frame = (*frame)?;
+        surfaces.extend(frame.surfaces.iter().map(|state| state.surface));
+        let previews = frame.compositor_display_list.surface_instances();
+        surfaces.extend(previews.map(|instance| instance.source));
+    }
+    (!heads.is_empty()).then_some(surfaces)
+}
+
 mod content;
 mod retirement;
 pub(super) use content::presented_content_list_matches;

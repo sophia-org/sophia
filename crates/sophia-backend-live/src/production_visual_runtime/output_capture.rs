@@ -73,6 +73,19 @@ impl LiveProductionVisualRuntime {
             .then_some(frame))
     }
 
+    /// `presented_surfaces` of each output. None if that of one is not known.
+    pub fn shown_surfaces(
+        &self,
+        native: &LiveProductionNativeScanout,
+    ) -> Option<BTreeMap<OutputId, BTreeSet<SurfaceId>>> {
+        let outputs = self.outputs.logical_viewports();
+        let shown = outputs.map(|(output, _)| {
+            let heads = native.presented_output_head_frames(output);
+            Some((output, presented_surfaces(&heads)?))
+        });
+        shown.collect()
+    }
+
     pub fn presented_output_capture(
         &self,
         native: &LiveProductionNativeScanout,

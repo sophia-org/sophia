@@ -76,7 +76,7 @@ mod present;
 mod present_target;
 use present_target::NativePresentTarget;
 mod projection;
-pub use projection::presented_keyboard_scope;
+pub use projection::{presented_keyboard_scope, presented_surfaces};
 mod retirement_target;
 use retirement_target::NativeRetirementTarget;
 mod submission_target;
