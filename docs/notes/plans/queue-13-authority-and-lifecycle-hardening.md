@@ -2714,6 +2714,37 @@ release files either, so they do not show that it is gone.
 Resume when it occurs again. Read `failure-cause` beside the session's journal first:
 it holds the error text. The guest kit now prints it.
 
+## t504
+
+One folder below an application source that the user may not read made the whole scan
+fail, and the launcher stayed off for the login. The fault was found by reading.
+
+Done on 2026-12-27. The folder is skipped and counted in the log. Names that it could
+hold stay masked in later sources. A source that cannot be read at all still fails
+the scan.
+
+## t505
+
+On 2026-12-27 heavy builds kept the disk of an installed Sophia busy. The launcher's
+first opening ended after 4.7 seconds without a picture, and its replacement took 16
+seconds. Every further key press was refused meanwhile. A program chosen later was
+not started, and the log gave no cause. That each launch scanned all applications
+again is the likely reason; it is not proved.
+
+Done on 2026-12-27. A launch checks only the chosen entry. An opening that is not
+shown within five seconds is withdrawn, and the next key press starts afresh. A
+launcher that keeps a closed opening is replaced. A refused launch records its cause.
+The tests cover each rule. The installed desktop has not run this yet.
+
+## t506
+
+The tools that run the acceptance checks collect orphaned processes through Linux's
+lists of child processes, and did not build on macOS.
+
+Done on 2026-12-27. They build there and refuse such a run before it starts, as they
+do on FreeBSD, whose own reaper does not list the children. Nothing changed on Linux.
+FreeBSD was only checked by a cross build.
+
 ## t507
 
 Session gives a launcher five seconds to release a closed opening, and then replaces
