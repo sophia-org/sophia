@@ -116,14 +116,17 @@ first. Linux and FreeBSD use eventfd. Test a full counter there and a full
 pipe on macOS. Keep turn budgets on each host. Measure each implementation
 locally. There is no conversion from the Mini's pipe cost to Linux CPU.
 
-**Proposed fixture, awaiting niltempus.** Start with one isolated
+**Isolated fixture, approved by niltempus on 2026-12-26:** one cooperating
+application, one window, three shared buffers, and a choice of snapshot or
+direct composition. It admits no ordinary application and changes neither the
+contract nor the SDK pin. Start with one isolated
 1920 × 1080 window. Use three slots and one cooperating producer with the
 reference fill. Compare the reused snapshot and a direct read with
 supersession on and off. Exercise idle, full redraw, small changes and
 overproduction. Repeat at 2560 × 1440. Keep ordinary clients out. This
 would measure the cost of a writable loan. Enforced exclusive reads would
 still need a separate implementation, and two applications would need a
-separate runner. Leave the fixture unbuilt until approved.
+separate runner.
 
 ### Frame method
 
@@ -140,7 +143,7 @@ Do not score 4K performance or infer it from the other sizes.
 - Use four bytes per pixel. Match three buffers, fill, damage, scale,
   output rate and delivered frames. Run idle,
   full redraw, one 64 × 64 change and twice-refresh offers with and without
-  supersession. Switch it off only in the proposed Sophia fixture. The niri
+  supersession. Switch it off only in the isolated Sophia fixture. The niri
   reference has no such switch. Compare pixels with ordered playback.
   Report a separate two-application run with one steady window and one
   overproducing window.
@@ -215,7 +218,7 @@ Crunch.
    with the current contract. Map each guarantee to a check on each host.
 3. Establish the reused snapshot baseline. Test wake suppression separately.
    Only test a replacement queue where the profile warrants it.
-4. If approved, prototype direct composition in the isolated fixture. Separate the cost of a
+4. Prototype direct composition in the isolated fixture. Separate the cost of a
    cooperative writable buffer from a path that enforces stable reads.
    Keep the snapshot available throughout.
 5. Run matched comparisons. Deliver a table by path and host with costs,
