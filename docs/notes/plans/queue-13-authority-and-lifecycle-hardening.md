@@ -1924,7 +1924,9 @@ once, so it belongs in the router.
 
 Key releases, grabs and namespaces were measured the same way at bc5eddbae,
 each case with the focus on a, b, c and PointerRoot and with the pointer in c,
-b, a and outside.
+b, a and outside. All of it is about clients of one namespace, except where
+namespaces are named. The sets for one client and for namespaces ran once, the
+others twice.
 
 A release follows the rule above by itself, whatever its press did: with core
 press on b for client 1 and core release on a for client 2, Xvfb gives each
@@ -1936,7 +1938,7 @@ With a grab, only the client that grabs hears the key in Xvfb. In Sophia:
 
 | Case | Xvfb | Sophia |
 | --- | --- | --- |
-| Passive grab, core or XI2; another client selects core releases | the grabbing client only | the other client hears the release |
+| Passive grab, core or XI2; another client selects core releases | the grabbing client only | the other client hears the release (t467) |
 | Client 1 holds the keyboard; client 2 has a passive grab on the key | client 1 | client 2 |
 | Client 1 has a passive grab on the key; client 2 holds the keyboard | client 2 | client 1 |
 | Passive grabs of client 1 on c and client 2 on a | client 2, the outer window | client 1, the owner |
@@ -1999,3 +2001,29 @@ Its record is held as abandoned until its cleanup, as before.
 Done when each case above is answered once, for every kind of control it can
 happen to, while another client stays connected and keeps its focus, and the
 service then still routes controls.
+
+## t467
+
+Found on 2026-12-26 while measuring t464. A client takes a key with a passive
+grab, as a shortcut does. Another client of the same namespace that selected
+core key releases did not hear the press, but heard the release, and so learned
+which key was used. It happened for core and XI2 grabs, whichever of the two
+clients owned the window.
+
+The router ended the grab before it asked whether a grab confines the event to
+one client. It now uses the grab under which it resolved the key, for the press
+and the release alike.
+
+If the grabbing client ends the grab while the key is down, a core one with
+UngrabKeyboard or an XI2 one with XIUngrabDevice, the release goes to the clients that selected
+it, also to one that did not hear the press. Xvfb does this, and Sophia did
+already. Taking back only the passive grab does not end the active one.
+
+Not fixed here: in Sophia each of the two requests also ends a grab of the
+other kind, and the release then reaches the other client. In Xvfb such a
+request does nothing.
+
+Done when a release under a passive grab reaches the grabbing client only, for
+core and XI2 grabs in both directions, and a release after the grab was ended
+goes where it goes in Xvfb. Which window's selection counts in that last case
+belongs to t464.

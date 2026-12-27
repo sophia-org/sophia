@@ -603,16 +603,16 @@ impl XServerFrontendRouteRegistry {
     /// implicit or explicit, confines it to the grab's client, as the
     /// reference's TryClientEvents refuses any other (t230); the press that
     /// activates a grab still reaches every client that selected it. A
-    /// keyboard grab confines a key. A peer whose queue refuses the copy
-    /// loses only its copy.
+    /// keyboard grab confines a key, the press that activates a passive one
+    /// and the release that ends it included (t467). A peer whose queue
+    /// refuses the copy loses only its copy.
     fn route_to_selecting_peers(
         &self,
-        namespace: NamespaceId,
         owner: AuthorityClientId,
         surface_window: XResourceId,
         target_window: Option<XResourceId>,
         event: XAuthorityInputEvent,
-        confined_by_pointer_grab: bool,
+        confined_by_grab: bool,
         grab_crossing: Option<crate::XPointerGrabCrossing>,
         source_window: Option<XResourceId>,
         // Whose window tree the walk reads. `owner` is the first recipient,
@@ -627,36 +627,25 @@ impl XServerFrontendRouteRegistry {
         const LEAVE_WINDOW: u32 = 1 << 5;
         const POINTER_MOTION: u32 = 1 << 6;
         const BUTTON_MOTION: u32 = (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13);
-        let (mask, pointer) = match event {
-            XAuthorityInputEvent::Key(key) => (if key.pressed { KEY_PRESS } else { KEY_RELEASE }, false),
+        if confined_by_grab {
+            return Ok(());
+        }
+        let mask = match event {
+            XAuthorityInputEvent::Key(key) => if key.pressed { KEY_PRESS } else { KEY_RELEASE },
             XAuthorityInputEvent::Pointer(pointer) => match pointer.kind {
                 XAuthorityPointerEventKind::Button { pressed, .. }
                 | XAuthorityPointerEventKind::Axis { pressed, .. } => {
-                    (if pressed { BUTTON_PRESS } else { BUTTON_RELEASE }, true)
+                    if pressed { BUTTON_PRESS } else { BUTTON_RELEASE }
                 }
                 // A motion is also what a crossing rides on: a peer that
                 // selected EnterWindow or LeaveWindow on the path is told of
                 // the motion so its writer can generate the crossings it
                 // selected (XTS Xlib11 KeymapNotify 3).
                 XAuthorityPointerEventKind::Motion => {
-                    (POINTER_MOTION | BUTTON_MOTION | ENTER_WINDOW | LEAVE_WINDOW, true)
+                    POINTER_MOTION | BUTTON_MOTION | ENTER_WINDOW | LEAVE_WINDOW
                 }
             },
         };
-        {
-            let authority = self
-                .input_authority
-                .lock()
-                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-            let confined = if pointer {
-                confined_by_pointer_grab
-            } else {
-                authority.keyboard_grab(namespace).is_some()
-            };
-            if confined {
-                return Ok(());
-            }
-        }
         // Propagation is one decision for every client: the event goes to
         // the first window up from the source where any client selected
         // it, and to every client that selected it there; a client that

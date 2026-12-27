@@ -285,7 +285,7 @@ impl XServerFrontendRouteRegistry {
         let mut client = surface_route.client;
         let mut button_lease_update = None;
         let mut grab_crossing: Option<crate::XPointerGrabCrossing> = None;
-        let mut fan_out_confined = false;
+        let mut fan_out_confined;
         let mut grab_target: Option<crate::XPointerGrabTarget> = None;
         let mut propagation_stop: Option<XResourceId> = None;
         let mut source_window: Option<XResourceId> = None;
@@ -322,6 +322,8 @@ impl XServerFrontendRouteRegistry {
                 client = resolved.client;
                 target_window = resolved.target_window;
                 grab_target = resolved.grab_target;
+                // Asked before the release ended a passive grab (t467).
+                fan_out_confined = grab_target.is_some();
                 resolved.event
             }
             InputEventKind::PointerMotion => {
@@ -728,7 +730,6 @@ impl XServerFrontendRouteRegistry {
         // peer whose barrier is read after that return must find its copy
         // already queued for its own writer's drain to order it (t229).
         if let Err(error) = self.route_to_selecting_peers(
-            surface_route.namespace,
             client,
             surface_route.window,
             target_window,
