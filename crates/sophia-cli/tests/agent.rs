@@ -102,6 +102,15 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
             "nonsense".into(),
             r#"{"error":"not one JSON value","ok":false}"#.into(),
         ),
+        // The application closes on Escape. The client goes on.
+        (
+            to(r#""op":"key","key":"escape""#),
+            r#"{"error":"window closed, perhaps by this input","ok":false}"#.into(),
+        ),
+        (
+            r#"{"op":"windows"}"#.into(),
+            r#"{"ok":true,"windows":[]}"#.into(),
+        ),
     ];
     let mut requests = agent.0.stdin.take().unwrap();
     for (request, _) in &cases {
@@ -110,6 +119,7 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
     }
     drop(requests);
 
+    let key = |keycode, pressed| InputEventKind::Key { keycode, pressed };
     let mut sent = Vec::new();
     let end = Instant::now() + Duration::from_secs(20);
     let status = loop {
@@ -124,6 +134,9 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
             sent.push((event.kind, event.x, event.y));
             Ok(())
         });
+        if sent.last().is_some_and(|(kind, ..)| *kind == key(1, true)) {
+            driver.retire(window);
+        }
         if let Some(status) = agent.0.try_wait().unwrap() {
             break status;
         }
@@ -135,10 +148,6 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
     for ((request, wanted), answer) in cases.iter().zip(answers.lines()) {
         assert_eq!(&answer.unwrap(), wanted, "{request}");
     }
-    let key = |pressed| InputEventKind::Key {
-        keycode: 57,
-        pressed,
-    };
     let button = |pressed| InputEventKind::PointerButton {
         button: 272,
         pressed,
@@ -147,14 +156,15 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
     assert_eq!(
         kinds,
         [
-            key(true),
-            key(false),
+            key(57, true),
+            key(57, false),
             InputEventKind::PointerMotion,
             button(true),
-            button(false)
+            button(false),
+            key(1, true)
         ]
     );
-    assert!(sent[2..].iter().all(|(_, x, y)| (*x, *y) == (5, 6)));
+    assert!(sent[2..5].iter().all(|(_, x, y)| (*x, *y) == (5, 6)));
 }
 
 #[test]

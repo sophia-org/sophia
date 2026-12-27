@@ -1,6 +1,7 @@
 //! An agent's client while the person has switched access on. One JSON request
 //! in a line on stdin, one JSON answer in a line on stdout.
 use serde_json::{Value, json};
+use sophia_9p::Errno;
 use sophia_9p_client::{
     pipeline::{Pipeline, PipelineLimits, Reply},
     records::{Fid, Tag},
@@ -17,6 +18,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// one turn.
 const LIMIT: Duration = Duration::from_secs(5);
 const LEFT_BUTTON: u32 = 272;
+const CLOSED: &str = "window closed, perhaps by this input";
 
 pub(super) fn run(args: &[String]) -> Result<()> {
     if matches!(args, [arg] if arg == "--help" || arg == "-h") {
@@ -209,6 +211,10 @@ impl Agent {
             let tag = self.client.write(file, 0, record)?;
             match self.wait(tag)? {
                 Reply::Write(16) => {}
+                Reply::Error(Errno::ESTALE) => {
+                    answer = refused(CLOSED);
+                    break;
+                }
                 Reply::Error(error) => {
                     answer = refused(format!("errno {}", error.0));
                     break;
@@ -218,6 +224,8 @@ impl Agent {
             let tag = self.client.read(file, 0, 16)?;
             let cause = match self.wait(tag)? {
                 Reply::Read(result) if result.len() == 16 => result[12],
+                // The result went with the window, such as when Escape closes it.
+                Reply::Error(Errno::ESTALE) => 5,
                 reply => return Err(format!("input outcome unknown: {reply:?}").into()),
             };
             if cause != 0 {
@@ -226,7 +234,7 @@ impl Agent {
                     2 => "protected",
                     3 => "seat changed",
                     4 => "access ended",
-                    5 => "window closed",
+                    5 => CLOSED,
                     6 => "expired",
                     _ => "unavailable",
                 });
