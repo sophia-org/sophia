@@ -2640,6 +2640,21 @@ program shares native windows only. State what a program of the same user can do
 while the access is on, and what cannot be kept out, such as a password typed in a
 terminal. Name each public rule that this changes.
 
+The owner approved the design on 2026-12-27: the whole desktop with terminals and
+browsers, passphrase prompts kept out before X terminals can be reached, and the same
+chord as t472, where the config decides how far it goes. The parts:
+
+- **F1, done 2026-12-27.** With `reach="desktop"` an agent gets every native window, the
+  start of every registered application, the window manager's named actions, and closing a
+  native window by its name. A native recipe with `agent-access="never"` keeps its
+  application out. The [limits](../../sophia-operator-security.md#the-whole-desktop) name
+  what this does not hold back.
+- **F2.** Screen capture, one image for each request, refused while access is off, under
+  the lock, and while a window that is kept from agents is shown.
+- **F5, before F3.** Pinentry started by Session with a recipe that keeps it from agents.
+- **F3.** Keys and clicks to X windows, such as a terminal or a browser.
+- **F4.** X menus, popups, scrolling and drags.
+
 ## t498
 
 The [contract](../../sophia-shared-pixel-memory.md) lets Session ask Engine to give an
