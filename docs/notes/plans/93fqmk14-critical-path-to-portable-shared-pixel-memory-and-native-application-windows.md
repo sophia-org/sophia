@@ -337,8 +337,13 @@ authority and protocol crates, 479 tests passed, none failed, one ignored that
 needs a separate client; two faults put in on purpose were found. macOS 27.2.1
 and PureDarwin 25.5.0 at ee1e155e9: the 57 window tests passed on each.
 
-Left: both client libraries, and each of them logging in to the served files on
-all four hosts, as far as the host can serve them. Calling `WindowInputs` from
+Both client libraries exist as private candidates. On Linux each was launched by
+a native recipe, logged in and was refused a window, twice. A program that does
+nothing fails that test.
+
+Left: a fault found in both libraries, which end the connection when a window
+goes while its files are being opened; and each library logging in on the other
+three hosts, as far as the host can serve it. Calling `WindowInputs` from
 Session's owner loop moved to [t469](#t469): Session routes input only to a
 surface with committed content, and a native window has none without an image.
 
