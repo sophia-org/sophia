@@ -38,6 +38,9 @@ pub struct SharedAdmission {
     /// Installed by this instance's prepared runner before producer exposure.
     /// The independent supervisor can close this gate without queue/common.
     watch: std::sync::OnceLock<private_watchdog::PrivateWatchdogGate>,
+    /// Asked before a motion or scroll is taken, so none is taken that the
+    /// record store could not hold.
+    transient_places: Arc<PrivateTransientPlaces>,
 }
 
 #[cfg(unix)]
@@ -46,6 +49,7 @@ impl SharedAdmission {
         ready: crate::ReadyStream<PrivateOperation>,
         durable: PrivateSettlementOwner,
         custody_keeper: PrivateCustodyKeeper,
+        transient_places: usize,
     ) -> Self {
         Self {
             custody_keeper,
@@ -56,6 +60,7 @@ impl SharedAdmission {
             })),
             exhausted: AtomicBool::new(false),
             watch: std::sync::OnceLock::new(),
+            transient_places: PrivateTransientPlaces::new(transient_places),
         }
     }
 
@@ -424,6 +429,19 @@ impl PrivateIngress {
         if !self.admission.lifecycle_open() {
             return Err(PrivateSendError::Disconnected(route));
         }
+        // Asked first, while the event is still wholly the sender's.
+        let transient_place = if self.role.is_some()
+            && matches!(
+                route.request.kind,
+                InputEventKind::PointerMotion | InputEventKind::PointerAxis { .. }
+            ) {
+            let Some(place) = self.admission.transient_places.take(self.barrier.get()) else {
+                return Err(PrivateSendError::Saturated(route));
+            };
+            Some(place)
+        } else {
+            None
+        };
         // The stamp is captured through the coordinator here, and that guard is
         // released before common is taken below. The coordinator is never
         // reached from under common.
@@ -470,6 +488,7 @@ impl PrivateIngress {
                     // where the answer arrives before anywhere exists to put
                     // it.
                     reservation.barrier = self.barrier.get().map(|barrier| barrier.arm(request));
+                    reservation.transient_place = transient_place;
                     envelope.reservation = Some(reservation);
                 }
                 Err(refusal) => {

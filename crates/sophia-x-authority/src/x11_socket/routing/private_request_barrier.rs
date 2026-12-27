@@ -67,6 +67,11 @@ impl PrivateRequestBarrier {
         }
     }
 
+    /// What wakes this submitter, for a refusal that ends without a request.
+    fn wake(&self) -> crate::NotifierSubscription {
+        self.slot.wake.clone()
+    }
+
     /// Claim the slot for one request and hand the executor its answer path.
     ///
     /// Arming replaces whatever the slot held. A previous outcome nobody took

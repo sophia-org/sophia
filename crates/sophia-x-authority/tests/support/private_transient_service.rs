@@ -377,3 +377,87 @@ fn transient_axis_smooth_and_emulated_selections_are_independent_and_accumulate_
         );
     }
 }
+
+#[test]
+fn a_full_transient_store_refuses_before_taking_and_wakes_the_sender_when_a_place_is_free() {
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(9670));
+    let wake = crate::ConnectionNotifier::new().unwrap();
+    let barrier = crate::PrivateRequestBarrier::over(&wake);
+    assert!(f.ingress.report_completions_to(barrier));
+    let (stream, _peer) = UnixStream::pair().unwrap();
+    let woken = || {
+        crate::ConnectionWait::new(std::os::fd::AsFd::as_fd(&stream), &wake)
+            .wait_until(Some(Instant::now() + Duration::from_millis(50)))
+            .unwrap()
+            == crate::ConnectionWake::Notified
+    };
+    let axis = InputEventKind::PointerAxis {
+        horizontal_v120: 0,
+        vertical_v120: -120,
+    };
+    let places = 2 * 4 + PRIVATE_CLEANUP_RESERVE as u64;
+    let refused = 98700 + places;
+    for id in 98700..refused {
+        execute_transient_fixture(&mut f, id, axis);
+    }
+    let _ = woken();
+
+    let mut route = motion_to(f.surface, AuthorityInputDeliveryId::from_raw(refused));
+    route.request.kind = axis;
+    let Err(crate::PrivateSendError::Saturated(returned)) =
+        f.ingress.submit(&f.keeper.lease(), route.clone())
+    else {
+        panic!("a full store refuses the event with the retry answer");
+    };
+    assert_eq!(returned, route, "the whole event comes back");
+    let private = f.runner.frontend.as_mut().unwrap();
+    assert!(
+        delivery_cell(&private.broker.registry, refused).is_none(),
+        "nothing was taken for it"
+    );
+    assert!(!woken(), "no place is free yet");
+
+    assert_eq!(private.dispatch_one_press(), Some(true));
+    flush_live_native_capsule(f.channels.ordered.try_recv().unwrap());
+    assert_eq!(private.terminal.transients.observe_one(), Some(true));
+    assert!(woken(), "a freed place wakes the refused sender");
+
+    execute_transient_fixture(&mut f, refused, axis);
+    let private = f.runner.frontend.as_mut().unwrap();
+    let mut arrived = Vec::new();
+    for _ in 0..places {
+        assert_eq!(private.dispatch_one_press(), Some(true));
+        let capsule = f.channels.ordered.try_recv().unwrap();
+        arrived.push(capsule.delivery().raw());
+        flush_live_native_capsule(capsule);
+    }
+    assert_eq!(arrived, (98701..=refused).collect::<Vec<_>>());
+    assert!((0..places).all(|_| private.terminal.transients.observe_one() == Some(true)));
+    let places = &f.runner.frontend.as_ref().unwrap().admission.transient_places;
+    assert_eq!(
+        places.left.lock().unwrap().free,
+        2 * 4 + PRIVATE_CLEANUP_RESERVE,
+        "every place is free again"
+    );
+}
+
+#[test]
+fn a_motion_that_leaves_no_record_frees_its_place() {
+    let f = prepared_ordered_fixture(AuthorityClientId::from_raw(9671));
+    let private = f.runner.frontend.as_ref().unwrap();
+    let free = || private.admission.transient_places.left.lock().unwrap().free;
+    let all = free();
+    let route = motion_to(f.surface, AuthorityInputDeliveryId::from_raw(98750));
+    f.ingress.submit(&f.keeper.lease(), route.clone()).unwrap();
+    assert_eq!(free(), all - 1);
+    // The grant's one cell is taken, so this one is refused after its place.
+    let again = motion_to(f.surface, AuthorityInputDeliveryId::from_raw(98751));
+    assert!(matches!(
+        f.ingress.submit(&f.keeper.lease(), again),
+        Err(crate::PrivateSendError::Saturated(_))
+    ));
+    assert_eq!(free(), all - 1);
+    // Taken from the order and never run.
+    drop(private.admission.take_next().unwrap().unwrap());
+    assert_eq!(free(), all);
+}

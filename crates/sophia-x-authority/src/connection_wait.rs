@@ -105,12 +105,15 @@ impl NotifierRegistry {
     /// again would otherwise add an entry per round, so a client blocked
     /// across many wakes would grow the list without bound.
     pub fn register(&mut self, notifier: &ConnectionNotifier) {
+        self.subscribe(notifier.subscription());
+    }
+
+    pub(crate) fn subscribe(&mut self, subscription: NotifierSubscription) {
         // Pruning here as well as on wake matters when the wake never comes:
         // a grab held indefinitely across many connect-and-depart cycles would
         // otherwise accumulate one dead entry per cycle, since `notify_all`
         // is the only other thing that clears them.
         self.subscribers.retain(NotifierSubscription::is_live);
-        let subscription = notifier.subscription();
         if self
             .subscribers
             .iter()

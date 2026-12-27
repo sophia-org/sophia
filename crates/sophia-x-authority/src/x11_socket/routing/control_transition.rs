@@ -621,6 +621,7 @@ impl PrivateXServerFrontend {
                 staged,
                 durable.clone(),
                 owner.keeper(),
+                capacity,
             )),
             completion,
             service_budget: capacity,

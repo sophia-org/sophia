@@ -407,6 +407,8 @@ pub struct PrivateReservation {
     /// anyone asked to be told. Travels with the work rather than being
     /// looked up, so publishing needs no registry and no search.
     barrier: Option<PrivateBarrierTicket>,
+    /// The record place a motion or scroll was accepted with.
+    transient_place: Option<PrivateTransientPlace>,
 }
 
 #[cfg(unix)]
@@ -440,6 +442,7 @@ impl PrivateReservation {
             accepted_store_credit: None,
             phase: std::cell::Cell::new(PrivateRequestPhase::Unused),
             barrier: self.barrier.take(),
+            transient_place: std::cell::Cell::new(self.transient_place.take()),
         }
     }
 }
@@ -524,6 +527,9 @@ pub struct PrivateOutstandingRequest {
     phase: std::cell::Cell<PrivateRequestPhase>,
     /// Where this request's outcome is reported, if anyone is waiting.
     barrier: Option<PrivateBarrierTicket>,
+    /// The record place a motion or scroll was accepted with. Execution moves
+    /// it into the record; a request that leaves none frees it by ending.
+    transient_place: std::cell::Cell<Option<PrivateTransientPlace>>,
 }
 
 /// How far a reserved request got.
@@ -826,6 +832,7 @@ impl PrivateReservationRole {
             // Attached by the producer that accepted the work, which is the
             // only place that knows whether anyone is waiting on it.
             barrier: None,
+            transient_place: None,
         })
     }
 }

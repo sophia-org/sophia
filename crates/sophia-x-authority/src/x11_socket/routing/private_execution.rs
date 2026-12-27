@@ -318,7 +318,7 @@ fn execute_owned(
                     ),
                     InputEventKind::PointerMotion | InputEventKind::PointerAxis { .. } =>
                         resolve_and_apply_transient(permit, bindings, &broker.registry,
-                            route, custody.grant(), native, transients, pending_custody,
+                            route, custody, native, transients, pending_custody,
                             next_event_order, &mut notes),
                     InputEventKind::PointerButton { .. } => resolve_and_apply_pointer(
                         permit, bindings, &broker.registry, holds, settling, route,

@@ -7,7 +7,7 @@ fn resolve_and_apply_transient(
     bindings: &PrivateAdmissionBindings,
     registry: &XServerFrontendRouteRegistry,
     route: &AuthorityRoutedInput,
-    grant: sophia_input_authority::GrantId,
+    request: &PrivateOutstandingRequest,
     native: &private_native::Owner,
     transients: &mut PrivateTransientInventory,
     pending_custody: &mut Option<PrivateDeliveryCustody>,
@@ -132,7 +132,7 @@ fn resolve_and_apply_transient(
         }),
         namespace: surface.namespace,
         seat: route.request.seat,
-        grant,
+        grant: request.grant(),
     };
     // Both destination slots were reserved before producer exposure. No
     // fallible operation separates taking the source from installing it.
@@ -141,6 +141,7 @@ fn resolve_and_apply_transient(
         custody: pending_custody
             .take()
             .expect("custody installed before effect"),
+        _place: request.transient_place.take(),
     });
     notes.decided = Some(PrivateOrderedDecision {
         owes_event: true,
