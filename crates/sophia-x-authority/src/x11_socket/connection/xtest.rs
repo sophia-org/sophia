@@ -562,12 +562,12 @@ impl XTestConnection {
     ///
     /// Saturated is the one refusal that is not an answer. It means the
     /// grant's one completion cell is still held by the request before this
-    /// one, or that no record place is free for a motion. Observing that
-    /// request frees the cell and raises this connection's wake; a freed place
-    /// raises the wake of every connection refused for want of one. So the retry parks on the same notifier and asks
-    /// again, with no attempt limit: a wedged runner is bounded by the
-    /// execution watchdog, which ends the transport and arrives here as
-    /// departure.
+    /// one, or that the client a motion would go to has no record place free.
+    /// Observing that request frees the cell and raises this connection's
+    /// wake; a freed place raises the wake of every connection refused for want
+    /// of one. So the retry parks on the same notifier and asks again, with no
+    /// attempt limit: a wedged runner is bounded by the execution watchdog,
+    /// which ends the transport and arrives here as departure.
     fn submit_and_await(
         &self,
         stream: &UnixStream,

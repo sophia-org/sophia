@@ -34,6 +34,7 @@ impl PrivateXServerFrontend {
         PrivateIngress {
             sender: self.broker.routed_input_sender(),
             admission: Arc::clone(&self.admission),
+            routing: self.broker.registry.clone(),
             role: None,
             requests: Arc::new(std::sync::atomic::AtomicU64::new(1)),
             barrier: std::sync::OnceLock::new(),
@@ -75,6 +76,7 @@ impl PrivateXServerFrontend {
         Ok(PrivateIngress {
             sender: self.broker.routed_input_sender(),
             admission: Arc::clone(&self.admission),
+            routing: self.broker.registry.clone(),
             role: Some(self.reservation_role_for(client, device, expected)?),
             requests: Arc::new(std::sync::atomic::AtomicU64::new(1)),
             barrier: std::sync::OnceLock::new(),

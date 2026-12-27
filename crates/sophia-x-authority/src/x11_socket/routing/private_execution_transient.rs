@@ -60,7 +60,13 @@ fn resolve_and_apply_transient(
         .map_err(|_| Error::StaleExecution)?;
     let surface = match surface {
         Some(surface) => surface,
-        None => match root_motion_recipient(&guards, bindings, &clients, route) {
+        None => match root_motion_recipient(
+            guards.pointer_grab(),
+            guards.namespace(),
+            bindings,
+            &clients,
+            route,
+        ) {
             Some(surface) => surface,
             None => {
                 // Nobody selected it. The pointer still moved, and the
@@ -141,7 +147,10 @@ fn resolve_and_apply_transient(
         custody: pending_custody
             .take()
             .expect("custody installed before effect"),
-        _place: request.transient_place.take(),
+        _place: request
+            .transient_place
+            .take()
+            .map(|place| place.received_by(client)),
     });
     notes.decided = Some(PrivateOrderedDecision {
         owes_event: true,
@@ -152,6 +161,30 @@ fn resolve_and_apply_transient(
         event: Some(XAuthorityInputEvent::Pointer(event)),
     });
     Ok(())
+}
+
+/// Who would get this motion or scroll if it ran now, asked before it is taken.
+///
+/// The same answer the execution finds, from the same facts. `None` when
+/// nobody would, or when they cannot be read. Takes no lock under another
+/// except the bindings and then the client table, as the execution does.
+#[cfg(unix)]
+fn transient_recipient(
+    registry: &XServerFrontendRouteRegistry,
+    route: &AuthorityRoutedInput,
+) -> Option<AuthorityClientId> {
+    let owner = registry.private_applied.get()?;
+    let grab = registry.input_authority.lock().ok()?.pointer_grab(owner.namespace);
+    if let Some(grab) = grab {
+        return Some(AuthorityClientId::from_raw(grab.owner));
+    }
+    if route.request.target_surface != crate::ROOT_POINTER_SURFACE {
+        let surfaces = registry.surfaces.lock().ok()?;
+        return Some(surfaces.get(&route.request.target_surface)?.client);
+    }
+    let bindings = owner.bindings.lock().ok()?;
+    let clients = registry.clients.lock().ok()?;
+    Some(root_motion_recipient(None, owner.namespace, &bindings, &clients, route)?.client)
 }
 
 /// Who receives motion over the bare root, resolved the way the applied view
@@ -166,12 +199,12 @@ fn resolve_and_apply_transient(
 /// it to the same child, so the answer here is a client, not a resolution.
 #[cfg(unix)]
 fn root_motion_recipient(
-    guards: &private_native::BaseGuards<'_>,
+    grab: Option<crate::XActiveInputGrab>,
+    namespace: NamespaceId,
     bindings: &PrivateAdmissionBindings,
     clients: &BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>,
     route: &AuthorityRoutedInput,
 ) -> Option<XServerFrontendSurfaceRoute> {
-    let namespace = guards.namespace();
     let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
     let (event_x, event_y) = (
         clamp_input_coordinate(route.request.local_position.x),
@@ -182,7 +215,7 @@ fn root_motion_recipient(
         let state = senders.connection_state.get()?;
         (state.namespace == namespace).then_some((client, senders.admission, state))
     });
-    let selected = if let Some(grab) = guards.pointer_grab() {
+    let selected = if let Some(grab) = grab {
         // A grab decides the recipient outright; the view will route to the
         // grab window itself. Only the client's admission is needed here.
         let owner = AuthorityClientId::from_raw(grab.owner);

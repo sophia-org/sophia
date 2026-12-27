@@ -3,8 +3,14 @@
 /// Every accepted motion or scroll holds a place until its record is gone, or
 /// until its request ends without leaving one. The store therefore always has
 /// room for an event that was taken.
+///
+/// GUARANTEED: no event is accepted for a client that already holds a third of
+/// the places, counted by who receives the event and not by who sent it. While
+/// one client does not read, the others have at least the rest, less one event
+/// a sender that was accepted before a grab or a selection changed.
 #[cfg(unix)]
 struct PrivateTransientPlaces {
+    share: usize,
     /// A leaf: nothing is acquired while it is held.
     left: Mutex<PrivateTransientPlacesLeft>,
 }
@@ -12,6 +18,7 @@ struct PrivateTransientPlaces {
 #[cfg(unix)]
 struct PrivateTransientPlacesLeft {
     free: usize,
+    held: BTreeMap<AuthorityClientId, usize>,
     /// Senders refused since a place was last freed.
     refused: crate::NotifierRegistry,
 }
@@ -20,42 +27,89 @@ struct PrivateTransientPlacesLeft {
 impl PrivateTransientPlaces {
     fn new(free: usize) -> Arc<Self> {
         Arc::new(Self {
+            share: free / 3,
             left: Mutex::new(PrivateTransientPlacesLeft {
                 free,
+                held: BTreeMap::new(),
                 refused: crate::NotifierRegistry::default(),
             }),
         })
     }
 
-    /// Take a place. A sender refused here is noted under the same hold, so
-    /// a place freed right afterwards wakes it.
+    /// Take a place for an event `recipient` is going to get. A sender refused
+    /// here is noted under the same hold, so a place freed right afterwards
+    /// wakes it.
     fn take(
         self: &Arc<Self>,
+        recipient: AuthorityClientId,
         sender: Option<&PrivateRequestBarrier>,
     ) -> Option<PrivateTransientPlace> {
         let mut left = self.left.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if left.free == 0 {
+        if left.free == 0 || left.held.get(&recipient).is_some_and(|held| *held >= self.share) {
             if let Some(sender) = sender {
                 left.refused.subscribe(sender.wake());
             }
             return None;
         }
         left.free -= 1;
-        Some(PrivateTransientPlace(Arc::clone(self)))
+        left.charge(recipient);
+        Some(PrivateTransientPlace {
+            places: Arc::clone(self),
+            recipient,
+        })
+    }
+}
+
+#[cfg(unix)]
+impl PrivateTransientPlacesLeft {
+    fn charge(&mut self, recipient: AuthorityClientId) {
+        *self.held.entry(recipient).or_default() += 1;
+    }
+
+    fn discharge(&mut self, recipient: AuthorityClientId) {
+        if let Some(held) = self.held.get_mut(&recipient) {
+            *held -= 1;
+            if *held == 0 {
+                self.held.remove(&recipient);
+            }
+        }
     }
 }
 
 /// One place, freed on drop. Never dropped under the common guard, because
 /// freeing it wakes senders.
 #[cfg(unix)]
-struct PrivateTransientPlace(Arc<PrivateTransientPlaces>);
+struct PrivateTransientPlace {
+    places: Arc<PrivateTransientPlaces>,
+    recipient: AuthorityClientId,
+}
+
+#[cfg(unix)]
+impl PrivateTransientPlace {
+    /// Count this place for the client that really received the event, which a
+    /// grab or a selection decides when it runs. Nobody is woken here: every
+    /// refused sender is when this place becomes free.
+    fn received_by(mut self, recipient: AuthorityClientId) -> Self {
+        if recipient != self.recipient {
+            let mut left =
+                self.places.left.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            left.discharge(self.recipient);
+            left.charge(recipient);
+            drop(left);
+            self.recipient = recipient;
+        }
+        self
+    }
+}
 
 #[cfg(unix)]
 impl Drop for PrivateTransientPlace {
     fn drop(&mut self) {
         let mut refused = {
-            let mut left = self.0.left.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut left =
+                self.places.left.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             left.free += 1;
+            left.discharge(self.recipient);
             std::mem::take(&mut left.refused)
         };
         refused.notify_all();

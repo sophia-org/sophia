@@ -66,10 +66,17 @@ fn service_motion_and_axis_use_the_original_request_and_reclaim_exact_writer_rec
                 vertical_v120: 120,
             };
         }
-        let submitted = ingress
-            .submit(&lease, route)
-            .map(|_| ())
-            .map_err(|r| format!("{r:?}"));
+        // An answered event gives its place back on a later service step.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let submitted = loop {
+            match ingress.submit(&lease, route) {
+                Err(crate::PrivateSendError::Saturated(back)) if Instant::now() < deadline => {
+                    route = back;
+                    std::thread::yield_now();
+                }
+                answer => break answer.map(|_| ()).map_err(|refusal| format!("{refusal:?}")),
+            }
+        };
         let first = read_event(&mut client, 3);
         let second = if axis {
             read_event(&mut client, 3)
@@ -379,7 +386,7 @@ fn transient_axis_smooth_and_emulated_selections_are_independent_and_accumulate_
 }
 
 #[test]
-fn a_full_transient_store_refuses_before_taking_and_wakes_the_sender_when_a_place_is_free() {
+fn a_client_at_its_share_is_refused_before_taking_and_the_sender_woken_when_a_place_is_free() {
     let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(9670));
     let wake = crate::ConnectionNotifier::new().unwrap();
     let barrier = crate::PrivateRequestBarrier::over(&wake);
@@ -395,8 +402,8 @@ fn a_full_transient_store_refuses_before_taking_and_wakes_the_sender_when_a_plac
         horizontal_v120: 0,
         vertical_v120: -120,
     };
-    let places = 2 * 4 + PRIVATE_CLEANUP_RESERVE as u64;
-    let refused = 98700 + places;
+    let share = (2 * 4 + PRIVATE_CLEANUP_RESERVE as u64) / 3;
+    let refused = 98700 + share;
     for id in 98700..refused {
         execute_transient_fixture(&mut f, id, axis);
     }
@@ -407,7 +414,7 @@ fn a_full_transient_store_refuses_before_taking_and_wakes_the_sender_when_a_plac
     let Err(crate::PrivateSendError::Saturated(returned)) =
         f.ingress.submit(&f.keeper.lease(), route.clone())
     else {
-        panic!("a full store refuses the event with the retry answer");
+        panic!("a client at its share is refused with the retry answer");
     };
     assert_eq!(returned, route, "the whole event comes back");
     let private = f.runner.frontend.as_mut().unwrap();
@@ -425,14 +432,14 @@ fn a_full_transient_store_refuses_before_taking_and_wakes_the_sender_when_a_plac
     execute_transient_fixture(&mut f, refused, axis);
     let private = f.runner.frontend.as_mut().unwrap();
     let mut arrived = Vec::new();
-    for _ in 0..places {
+    for _ in 0..share {
         assert_eq!(private.dispatch_one_press(), Some(true));
         let capsule = f.channels.ordered.try_recv().unwrap();
         arrived.push(capsule.delivery().raw());
         flush_live_native_capsule(capsule);
     }
     assert_eq!(arrived, (98701..=refused).collect::<Vec<_>>());
-    assert!((0..places).all(|_| private.terminal.transients.observe_one() == Some(true)));
+    assert!((0..share).all(|_| private.terminal.transients.observe_one() == Some(true)));
     let places = &f.runner.frontend.as_ref().unwrap().admission.transient_places;
     assert_eq!(
         places.left.lock().unwrap().free,
@@ -505,4 +512,29 @@ fn every_final_outcome_frees_the_place_handed_over_or_not() {
         }
     }
     assert_eq!(kept, [], "outcomes that keep their place");
+}
+
+#[test]
+fn a_client_gets_a_third_of_the_places_and_all_of_them_are_a_bound() {
+    let places = PrivateTransientPlaces::new(12);
+    let [first, second, third, fourth] = [1, 2, 3, 4].map(AuthorityClientId::from_raw);
+    let mut held = Vec::new();
+    for client in [first, second, third] {
+        held.extend((0..4).map(|_| places.take(client, None).unwrap()));
+        if client != third {
+            assert!(places.take(client, None).is_none(), "over its third");
+        }
+    }
+    assert!(places.take(fourth, None).is_none(), "every place is taken");
+    held.remove(0);
+    assert!(places.take(second, None).is_none(), "a free place, but not for this client");
+    // Accepted for the first client and then received by the fourth.
+    held.push(places.take(first, None).unwrap().received_by(fourth));
+    held.remove(3);
+    held.push(places.take(first, None).unwrap());
+    assert!(places.take(first, None).is_none());
+    drop(held);
+    let left = places.left.lock().unwrap();
+    assert_eq!(left.free, 12);
+    assert!(left.held.is_empty(), "nothing is left counted for a client");
 }

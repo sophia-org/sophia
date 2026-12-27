@@ -973,16 +973,11 @@ fn blocked_recipient_attempt(
         // ONE MULTI-FRAME CAPSULE AT A TIME, its receipt awaited before the
         // next, so a stall belongs to a delivery this attempt can name.
         let id = 12600 + namespace * 1_000 + round;
-        if ingress
-            .submit(
-                &blocked.owner.lease(),
-                axis_to(surface, AuthorityInputDeliveryId::from_raw(id), 30 + round),
-            )
-            .is_err()
-        {
-            stalled = Some(("the source would take no further work", id));
-            break 'blocking;
-        }
+        b_submit_when_admitted(
+            &blocked,
+            &ingress,
+            axis_to(surface, AuthorityInputDeliveryId::from_raw(id), 30 + round),
+        );
         current_cell = waited_for_value(|| delivery_cell(&blocked.registry, id));
         match blocked.deliveries.recv_timeout(Duration::from_secs(9)) {
             Ok(receipt) => {

@@ -288,6 +288,8 @@ pub enum PrivateSendError {
 pub struct PrivateIngress {
     sender: XAuthorityRoutedInputSender,
     admission: Arc<SharedAdmission>,
+    /// Who a motion or scroll goes to is asked here before it is taken.
+    routing: XServerFrontendRouteRegistry,
     /// Reserves a request before the work is published, when this ingress has
     /// a role to reserve with.
     ///
@@ -430,17 +432,22 @@ impl PrivateIngress {
             return Err(PrivateSendError::Disconnected(route));
         }
         // Asked first, while the event is still wholly the sender's.
-        let transient_place = if self.role.is_some()
-            && matches!(
-                route.request.kind,
-                InputEventKind::PointerMotion | InputEventKind::PointerAxis { .. }
-            ) {
-            let Some(place) = self.admission.transient_places.take(self.barrier.get()) else {
-                return Err(PrivateSendError::Saturated(route));
-            };
-            Some(place)
-        } else {
-            None
+        let transient_place = match (&self.role, route.request.kind) {
+            (
+                Some(role),
+                InputEventKind::PointerMotion | InputEventKind::PointerAxis { .. },
+            ) => {
+                // An event nobody would get leaves no record. Until it ends
+                // its place counts for the client it is sent on behalf of.
+                let recipient = transient_recipient(&self.routing, &route)
+                    .unwrap_or(AuthorityClientId::from_raw(role.connection().recipient));
+                let places = &self.admission.transient_places;
+                let Some(place) = places.take(recipient, self.barrier.get()) else {
+                    return Err(PrivateSendError::Saturated(route));
+                };
+                Some(place)
+            }
+            _ => None,
         };
         // The stamp is captured through the coordinator here, and that guard is
         // released before common is taken below. The coordinator is never

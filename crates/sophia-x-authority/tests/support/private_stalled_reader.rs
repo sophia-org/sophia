@@ -371,30 +371,26 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
     assert!(closed.succeeded, "the instance stops cleanly with one reader ended: {:?}", closed.error);
 }
 
-/// Scroll to a reader that takes nothing until no place has been free for a
-/// second: its writer is blocked and the record store is full.
+/// Send events a reader does not take until none has been accepted for a
+/// second: its writer is blocked and its share of the record store is full.
 #[cfg(unix)]
-fn fill_the_record_store(service: &LifecycleService, reader: &RealReader, first_id: u64) -> u64 {
-    let scrolls = reader.ingress(service, 2);
+fn fill_the_share(
+    service: &LifecycleService,
+    sender: &PrivateIngress,
+    event: impl Fn(u64) -> AuthorityRoutedInput,
+) -> u64 {
     let lease = service.owner.lease();
-    let scroll = |accepted| {
-        axis_to(
-            reader.surface,
-            AuthorityInputDeliveryId::from_raw(first_id + accepted),
-            30 + accepted,
-        )
-    };
     let started = Instant::now();
     let mut accepted_at = started;
     let mut accepted = 0;
-    let mut route = scroll(0);
+    let mut route = event(0);
     while accepted_at.elapsed() < Duration::from_secs(1) {
-        assert!(started.elapsed() < Duration::from_secs(60), "{accepted} scrolls and no stall");
-        route = match scrolls.submit(&lease, route) {
+        assert!(started.elapsed() < Duration::from_secs(60), "{accepted} events and no stall");
+        route = match sender.submit(&lease, route) {
             Ok(_) => {
                 accepted += 1;
                 accepted_at = Instant::now();
-                scroll(accepted)
+                event(accepted)
             }
             Err(crate::PrivateSendError::Saturated(returned)) => {
                 std::thread::yield_now();
@@ -406,41 +402,96 @@ fn fill_the_record_store(service: &LifecycleService, reader: &RealReader, first_
     accepted
 }
 
-/// How many of a stalled reader's scrolls were never written, once its
-/// connection has ended and each has its answer.
+/// A reader that stops holds its share of the record places and no more,
+/// whoever sends the events and however they find it, and the healthy peer
+/// gets its own the whole time.
 #[cfg(unix)]
-fn unwritten_of(service: &LifecycleService, accepted: u64) -> usize {
-    (0..accepted)
-        .filter(|_| {
+fn a_stalled_reader_holds_its_share_only(
+    name: &'static str,
+    namespace: u64,
+    prepare: impl FnOnce(&mut RealReader),
+    event: impl Fn(&RealReader, u64) -> AuthorityRoutedInput,
+) {
+    let mut service = LifecycleService::launch_with_capacity(name, namespace, None, false, 4);
+    service.start();
+    let mut stalled = RealReader::open(&service, 0x0e61);
+    let mut healthy = RealReader::open(&service, 0x0e71);
+    prepare(&mut stalled);
+    healthy.focus(&service, namespace * 10);
+    // THE HEALTHY CLIENT IS THE SENDER, so a count by sender would charge it.
+    let sender = healthy.ingress(&service, 2);
+    let keys = healthy.ingress(&service, 1);
+    let accepted = fill_the_share(&service, &sender, |sent| event(&stalled, sent));
+    let mut receipts = Vec::new();
+    healthy_peer_continues(&service, &mut healthy, &keys, HEALTHY_IDS + 200_000, &mut receipts);
+    assert!(
+        receipts.iter().all(|receipt| receipt.outcome == AuthorityInputDeliveryOutcome::Flushed),
+        "the stalled reader is still connected: {receipts:?}"
+    );
+    while (receipts.len() as u64) < accepted {
+        receipts.push(
             service
                 .deliveries
                 .recv_timeout(Duration::from_secs(12))
-                .expect("every accepted scroll is answered when the connection ends")
-                .outcome
-                != AuthorityInputDeliveryOutcome::Flushed
-        })
-        .count()
-}
-
-/// A client that stops reading may hold every record place while its
-/// connection lasts. Once that has ended, the next client finds them all.
-#[cfg(unix)]
-#[test]
-fn an_ended_reader_leaves_no_record_place_taken() {
-    let mut service =
-        LifecycleService::launch_with_capacity("stalled-places", 11604, None, false, 4);
-    service.start();
-    let first = RealReader::open(&service, 0x0e61);
-    let second = RealReader::open(&service, 0x0e71);
-    let accepted = fill_the_record_store(&service, &first, 11_604_000);
-    let held_by_first = unwritten_of(&service, accepted);
-    let accepted = fill_the_record_store(&service, &second, 11_605_000);
-    // Its socket closes, which ends this one without the six-second limit.
-    drop(second);
-    let held_by_second = unwritten_of(&service, accepted);
-    let places = 2 * 4 + PRIVATE_CLEANUP_RESERVE;
-    assert_eq!((held_by_first, held_by_second), (places, places));
+                .expect("every accepted event is answered when the connection ends"),
+        );
+    }
+    assert!(receipts.iter().all(|receipt| receipt.client == stalled.client()));
+    let unwritten = receipts
+        .iter()
+        .filter(|receipt| receipt.outcome != AuthorityInputDeliveryOutcome::Flushed)
+        .count();
+    assert_eq!(unwritten, (2 * 4 + PRIVATE_CLEANUP_RESERVE) / 3);
+    healthy_peer_continues(&service, &mut healthy, &keys, HEALTHY_IDS + 300_000, &mut receipts);
     service.command(XServerFrontendServiceCommand::StopAndDisconnect);
     let closed = service.closed();
     assert!(closed.succeeded, "the instance stops cleanly: {:?}", closed.error);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stalled_reader_scrolled_to_by_another_client_holds_its_share_only() {
+    a_stalled_reader_holds_its_share_only(
+        "stalled-share",
+        11604,
+        |_| {},
+        |stalled, sent| {
+            axis_to(
+                stalled.surface,
+                AuthorityInputDeliveryId::from_raw(11_604_000 + sent),
+                30 + sent,
+            )
+        },
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stalled_reader_of_motion_over_the_root_holds_its_share_only() {
+    a_stalled_reader_holds_its_share_only(
+        "stalled-root",
+        11605,
+        |stalled| {
+            use std::io::Write;
+            // ChangeWindowAttributes: PointerMotion on the root window.
+            let mut request = vec![2, 0, 4, 0];
+            request.extend(X_SETUP_DEFAULT_ROOT.to_le_bytes());
+            request.extend((1u32 << 11).to_le_bytes());
+            request.extend((1u32 << 6).to_le_bytes());
+            stalled.peer.write_all(&request).expect("the selection is written");
+            stalled.sequence = stalled.sequence.wrapping_add(1);
+            stalled.round_trip(3);
+        },
+        |_, sent| {
+            // Beside every window, so only the root's selection finds it.
+            let mut route = motion_to(
+                crate::ROOT_POINTER_SURFACE,
+                AuthorityInputDeliveryId::from_raw(11_605_000 + sent),
+            );
+            route.request.global_position = Point { x: 900.0, y: 700.0 };
+            route.request.local_position = route.request.global_position;
+            route.request.time_msec = 30 + sent;
+            route
+        },
+    );
 }
