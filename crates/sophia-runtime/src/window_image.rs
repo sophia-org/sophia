@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 /// reserved, held or still being read.
 pub const MAX_WINDOW_IMAGES: usize = 4;
 
+/// An image starts on such a boundary.
+const IMAGE_ALIGNMENT: usize = 4096;
+
 /// One Engine. No value is given twice in this process.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct EngineInstance(NonZeroU64);
@@ -50,7 +53,8 @@ impl WindowImages {
         }))
     }
 
-    /// One image of `capacity` zeroed bytes. `charge` is dropped after them,
+    /// One image of `capacity` zeroed bytes, which take up to a page more, so
+    /// that they start on one. `charge` is dropped after them,
     /// also when the window has long closed. The last reader's thread may do
     /// that, so its `Drop` must not block.
     pub fn reserve(
@@ -68,8 +72,11 @@ impl WindowImages {
             return Err(WindowImageLimit(charge));
         }
         let place = Place(self.0.clone());
+        let bytes = vec![0; capacity + IMAGE_ALIGNMENT - 1].into_boxed_slice();
+        let start = bytes.as_ptr().align_offset(IMAGE_ALIGNMENT);
         Ok(WindowImageStorage {
-            bytes: vec![0; capacity].into_boxed_slice(),
+            pixels: start..start + capacity,
+            bytes,
             _charge: charge,
             place,
         })
@@ -97,6 +104,8 @@ impl Drop for Place {
 // Fields drop in this order: the bytes, their charge, their place.
 pub struct WindowImageStorage {
     bytes: Box<[u8]>,
+    /// Where the image may be in `bytes`.
+    pixels: std::ops::Range<usize>,
     _charge: Box<dyn Send + Sync>,
     place: Place,
 }
@@ -113,7 +122,7 @@ pub struct WindowImageLayout {
 
 impl WindowImageLayout {
     /// The bytes of an image that is tightly packed, as the contract has it.
-    fn bytes(self) -> Option<usize> {
+    pub(crate) fn bytes(self) -> Option<usize> {
         let width = u32::try_from(self.size.width).ok()?;
         let height = usize::try_from(self.size.height).ok()?;
         let packed = width.checked_mul(4)? == self.stride;
@@ -124,11 +133,11 @@ impl WindowImageLayout {
 
 impl WindowImageStorage {
     pub fn capacity(&self) -> usize {
-        self.bytes.len()
+        self.pixels.len()
     }
 
     pub fn bytes_mut(&mut self) -> &mut [u8] {
-        &mut self.bytes
+        &mut self.bytes[self.pixels.clone()]
     }
 
     /// Fixes the pixels and gives them an image generation of their own. The
@@ -259,7 +268,7 @@ impl WindowImageRef {
     /// The image and no byte of the storage behind it.
     pub fn bytes(&self) -> &[u8] {
         let image = self.image();
-        &image.storage.bytes[..image.len]
+        &image.storage.bytes[image.storage.pixels.clone()][..image.len]
     }
 }
 

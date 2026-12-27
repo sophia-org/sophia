@@ -57,7 +57,9 @@ mod session;
 mod shared_pixels;
 pub use shared_pixels::{SharedPixels, SharedPixelsWatch};
 mod window_image;
+mod window_image_copy;
 pub use window_image::*;
+pub use window_image_copy::*;
 #[cfg(target_os = "linux")]
 mod shell_transport;
 mod supervisor;
