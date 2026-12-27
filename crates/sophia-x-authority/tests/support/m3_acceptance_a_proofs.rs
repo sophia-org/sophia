@@ -163,14 +163,48 @@ fn a_wait_proofs(
     }
 }
 
+/// One producer, and the signal that its last request was observed.
+struct AProducer {
+    ingress: PrivateIngress,
+    observed: crate::PrivateRequestBarrier,
+    _wake: crate::ConnectionNotifier,
+}
+
+fn a_focus_window(
+    service: &LifecycleService,
+    peer: &mut UnixStream,
+    window: u32,
+    transaction: u64,
+) -> (SurfaceId, u16, AProducer) {
+    let (surface, sequence, ingress) = focus_window(service, peer, window, transaction);
+    let wake = crate::ConnectionNotifier::new().unwrap();
+    let observed = crate::PrivateRequestBarrier::over(&wake);
+    assert!(ingress.report_completions_to(observed.clone()));
+    let producer = AProducer {
+        ingress,
+        observed,
+        _wake: wake,
+    };
+    (surface, sequence, producer)
+}
+
+/// Submits once the request before was observed: only that frees the grant's
+/// one completion cell. Its effect, and even `Flushed`, can be seen earlier.
 fn a_submit_button(
     service: &LifecycleService,
-    ingress: &PrivateIngress,
+    producer: &AProducer,
     surface: SurfaceId,
     delivery: u64,
     button: u32,
     pressed: bool,
 ) -> (crate::ReadySequence, Arc<PrivateDeliveryCompletion>) {
+    let AProducer {
+        ingress, observed, ..
+    } = producer;
+    assert!(
+        !observed.armed() || waited_for(|| observed.take().is_some()),
+        "the request before {delivery} was never observed"
+    );
     let position = ingress
         .submit(
             &service.owner.lease(),
@@ -197,11 +231,11 @@ fn a_assert_flushed(cell: &Arc<PrivateDeliveryCompletion>) {
 
 fn a_assert_barrier(
     service: &LifecycleService,
-    ingress: &PrivateIngress,
+    producer: &AProducer,
     surface: SurfaceId,
     delivery: u64,
 ) -> (crate::ReadySequence, Arc<PrivateDeliveryCompletion>) {
-    let submitted = a_submit_button(service, ingress, surface, delivery, 272, true);
+    let submitted = a_submit_button(service, producer, surface, delivery, 272, true);
     let deadline = Instant::now() + Duration::from_secs(1);
     while submitted.1.answer().is_none() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
@@ -237,7 +271,7 @@ fn a_assert_barrier_turn(turns: &[PrivateRunnerProgress]) {
 
 fn a_repress_after_settlement(
     service: &LifecycleService,
-    ingress: &PrivateIngress,
+    producer: &AProducer,
     peer: &mut UnixStream,
     surface: SurfaceId,
     sequence: u16,
@@ -251,7 +285,7 @@ fn a_repress_after_settlement(
     let mut observed = Vec::new();
     for (offset, pressed) in [(0, true), (1, false)] {
         let (position, cell) =
-            a_submit_button(service, ingress, surface, first + offset, 272, pressed);
+            a_submit_button(service, producer, surface, first + offset, 272, pressed);
         let bytes = read_event(peer, 3).expect("the original writer emits the new event");
         assert_eq!(bytes, expected_button_event(pressed, sequence, window, 1));
         a_assert_flushed(&cell);
@@ -280,12 +314,12 @@ fn a_recipient_withheld() -> (Value, Vec<String>) {
     let (mut peer, custody) = service.connect();
     let worker = release_worker.entered();
     let window = 0x313001;
-    let (surface, sequence, ingress) = focus_window(&service, &mut peer, window, 11300);
+    let (surface, sequence, producer) = a_focus_window(&service, &mut peer, window, 11300);
     observe_turns(&service.registry);
-    let (press_position, press) = a_submit_button(&service, &ingress, surface, 11301, 272, true);
+    let (press_position, press) = a_submit_button(&service, &producer, surface, 11301, 272, true);
     a_wait_proofs(&service, |reading| reading.held == 1);
     let (release_position, release) =
-        a_submit_button(&service, &ingress, surface, 11302, 272, false);
+        a_submit_button(&service, &producer, surface, 11302, 272, false);
     let before = a_wait_proofs(&service, |reading| {
         reading.releases.iter().any(|row| {
             row.native_recorded
@@ -307,7 +341,7 @@ fn a_recipient_withheld() -> (Value, Vec<String>) {
     );
     assert_eq!(press.answer(), None);
     assert_eq!(release.answer(), None);
-    let (blocked_position, blocked) = a_assert_barrier(&service, &ingress, surface, 11303);
+    let (blocked_position, blocked) = a_assert_barrier(&service, &producer, surface, 11303);
     let after_refusal = a_read_proofs(&service);
     assert_eq!(after_refusal.release(11302).incarnation, row.incarnation);
     assert_eq!(
@@ -332,7 +366,7 @@ fn a_recipient_withheld() -> (Value, Vec<String>) {
         AuthorityInputDeliveryOutcome::RouteRejected
     );
     let success = a_repress_after_settlement(
-        &service, &ingress, &mut peer, surface, sequence, window, 11304,
+        &service, &producer, &mut peer, surface, sequence, window, 11304,
     );
     service.command(XServerFrontendServiceCommand::StopAndDisconnect);
     let closed = service.closed();
@@ -348,12 +382,12 @@ fn a_native_withheld_by_overlap() -> (Value, Vec<String>) {
     service.start();
     let (mut peer, custody) = service.connect();
     let window = 0x313101;
-    let (surface, sequence, ingress) = focus_window(&service, &mut peer, window, 11310);
+    let (surface, sequence, producer) = a_focus_window(&service, &mut peer, window, 11310);
     observe_turns(&service.registry);
     let mut presses = Vec::new();
     let mut bytes = Vec::new();
     for (id, button, core, state) in [(11311, 272, 1, 0), (11312, 274, 2, 1 << 8)] {
-        let (position, cell) = a_submit_button(&service, &ingress, surface, id, button, true);
+        let (position, cell) = a_submit_button(&service, &producer, surface, id, button, true);
         let event = read_event(&mut peer, 3).unwrap();
         assert_eq!(
             event,
@@ -363,7 +397,7 @@ fn a_native_withheld_by_overlap() -> (Value, Vec<String>) {
         presses.push((position, cell));
         bytes.push(event.to_vec());
     }
-    let (left_position, left) = a_submit_button(&service, &ingress, surface, 11313, 272, false);
+    let (left_position, left) = a_submit_button(&service, &producer, surface, 11313, 272, false);
     let withheld = a_wait_proofs(&service, |reading| !reading.releases.is_empty());
     let row = withheld.release(11313);
     assert_eq!(withheld.held, 1);
@@ -376,7 +410,7 @@ fn a_native_withheld_by_overlap() -> (Value, Vec<String>) {
         sophia_input_authority::SettlementBit::default()
     );
     assert_eq!(left.answer(), None);
-    let (blocked_position, blocked) = a_assert_barrier(&service, &ingress, surface, 11314);
+    let (blocked_position, blocked) = a_assert_barrier(&service, &producer, surface, 11314);
     let still_withheld = a_read_proofs(&service);
     assert_eq!(still_withheld.release(11313).incarnation, row.incarnation);
     assert!(!still_withheld.release(11313).native_proof);
@@ -388,7 +422,7 @@ fn a_native_withheld_by_overlap() -> (Value, Vec<String>) {
         still_withheld.debt(still_withheld.release(11313)),
         sophia_input_authority::SettlementBit::default()
     );
-    let (middle_position, middle) = a_submit_button(&service, &ingress, surface, 11315, 274, false);
+    let (middle_position, middle) = a_submit_button(&service, &producer, surface, 11315, 274, false);
     for (core, state) in [(1, (1 << 8) | (1 << 9)), (2, 1 << 9)] {
         let event = read_event(&mut peer, 3).unwrap();
         assert_eq!(
@@ -407,7 +441,7 @@ fn a_native_withheld_by_overlap() -> (Value, Vec<String>) {
         AuthorityInputDeliveryOutcome::RouteRejected
     );
     let success = a_repress_after_settlement(
-        &service, &ingress, &mut peer, surface, sequence, window, 11316,
+        &service, &producer, &mut peer, surface, sequence, window, 11316,
     );
     service.command(XServerFrontendServiceCommand::StopAndDisconnect);
     let closed = service.closed();
@@ -423,12 +457,12 @@ fn a_interrupted_press_entry() -> (Value, Vec<String>) {
     let mut service = LifecycleService::launch("a-press-entry-unwind", 11320, None, false);
     service.start();
     let (mut peer, custody) = service.connect();
-    let (surface, _, ingress) = focus_window(&service, &mut peer, 0x313201, 11320);
+    let (surface, _, producer) = a_focus_window(&service, &mut peer, 0x313201, 11320);
     A_PRESS_INTERRUPTS
         .lock()
         .unwrap()
         .push(Arc::as_ptr(&service.registry.clients) as usize);
-    let (position, cell) = a_submit_button(&service, &ingress, surface, 11321, 272, true);
+    let (position, cell) = a_submit_button(&service, &producer, surface, 11321, 272, true);
     let closed = service.closed();
     assert!(closed.unwound);
     assert_eq!(custody.join().phase(), PrivateReapingPhase::Joined);

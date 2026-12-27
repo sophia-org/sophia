@@ -1077,6 +1077,9 @@ fn a_release_proof_is_recorded_by_service_rather_than_by_the_next_input() {
         ..
     } = &mut fixture;
     let surface = *surface;
+    let wake = crate::ConnectionNotifier::new().unwrap();
+    let observed = crate::PrivateRequestBarrier::over(&wake);
+    assert!(ingress.report_completions_to(observed.clone()));
 
     ingress
         .submit(&keeper.lease(), button_to(
@@ -1087,6 +1090,13 @@ fn a_release_proof_is_recorded_by_service_rather_than_by_the_next_input() {
         ))
         .expect("the order to accept the press");
     for _ in 0..4 {
+        runner.service_turn(&keeper.lease()).expect("a serviceable turn");
+    }
+    // Turns do nothing once the service has used its time for the interval, and
+    // only observing the press frees the grant's one cell for the release.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while observed.take().is_none() {
+        assert!(Instant::now() < deadline, "the press was never observed");
         runner.service_turn(&keeper.lease()).expect("a serviceable turn");
     }
     ingress
@@ -1101,11 +1111,15 @@ fn a_release_proof_is_recorded_by_service_rather_than_by_the_next_input() {
     // NOTHING MORE IS SUBMITTED FROM HERE. Every recording counted below is
     // done by service turns alone.
     let mut recorded = 0;
-    for _ in 0..12 {
+    let mut turns_after = 0;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while turns_after < 12 {
+        assert!(Instant::now() < deadline, "the release was never recorded");
         recorded += runner
             .service_turn(&keeper.lease())
             .expect("a serviceable turn")
             .recorded;
+        turns_after += usize::from(recorded > 0);
     }
     let private = runner.frontend.as_ref().expect("a live runner");
     assert_eq!(
