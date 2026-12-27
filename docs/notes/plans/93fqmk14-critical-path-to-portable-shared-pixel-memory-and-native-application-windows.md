@@ -480,8 +480,8 @@ what coalesced wakeups save, an idea from iceoryx2. No dependency is added.
 It decides nothing by itself. The snapshot stays required, no host is admitted,
 the SDK pin does not move, [t379](#t379) stays without images and
 [t463](#t463) stays cancelled. A direct path needs niltempus's decision and a
-change of the contract. The plan and isolated measurements can start now and
-hold up no other task.
+change of the contract. Since 2026-12-27 [t469](#t469) no longer waits for it,
+and t481 and t461 come after its result.
 
 Coalesced wakeups, measured on Crunch on 2026-12-26 with one thread that sends
 and reads in turn: a write saved is worth about 0.3 microseconds. With the 7 to
@@ -554,7 +554,7 @@ niltempus, as Mini's Codex passed it on: finish t469, then t466 and the choice o
 path, then t481, then this with the shell's optimizations kept, then
 [t492](#t492).
 
-Beside the path, after t444 and t379. This is step 7 of the contract's
+This is step 7 of the contract's
 [migration](../../sophia-shared-pixel-memory.md#11-migration): the shell moves
 from its revision 10 ring to this contract, under the shell revision and the
 capability bit that are reserved for it.
@@ -562,7 +562,7 @@ capability bit that are reserved for it.
 Exit: the number of sources that the shell may have is decided and its limit
 is tested; the gate of step 7 is met, with the shell workload of t448 passing
 beside revision 10; and both SDKs speak the new revision. Removing the revision
-10 ring is step 8. It is not part of this task and has no task yet.
+10 ring is step 8, which is [t492](#t492).
 
 ### t492
 
