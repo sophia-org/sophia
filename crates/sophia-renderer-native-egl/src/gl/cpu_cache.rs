@@ -10,6 +10,7 @@ struct Entry {
     version: Option<std::num::NonZeroU64>,
     format: u32,
     frame_layer: Option<usize>,
+    patch_base: bool,
 }
 
 #[derive(Default)]
@@ -36,20 +37,37 @@ impl PersistentXrgb8888GlPipeline {
         stats.allocations = stats.allocations.saturating_add(u64::from(allocation));
         self.cpu_upload_stats.set(stats);
     }
-    pub(crate) fn begin_cpu_composition(&self) {
-        self.cpu_cache.borrow_mut().entries.retain(|entry| {
-            if entry.frame_layer.is_none() {
-                unsafe {
-                    self.delete_texture(entry.texture);
+    pub(crate) fn begin_cpu_composition(&self, layers: &[crate::NativeCompositionLayer<'_>]) {
+        self.cpu_cache.borrow_mut().entries.retain_mut(|entry| {
+            let was_used = entry.frame_layer.take().is_some();
+            entry.patch_base = false;
+            if let Some(version) = entry.version {
+                for (index, layer) in layers.iter().enumerate() {
+                    let crate::NativeCompositionLayer::Cpu(layer) = layer else {
+                        continue;
+                    };
+                    if (layer.width, layer.height, layer.format)
+                        != (entry.width, entry.height, entry.format)
+                    {
+                        continue;
+                    }
+                    if layer.pixel_version == Some(version) {
+                        entry.frame_layer = Some(index);
+                        break;
+                    }
+                    if layer.pixel_patch.is_some_and(|(base, _)| base == version) {
+                        entry.patch_base = true;
+                    }
                 }
-                false
-            } else {
+            }
+            // A clipped layer can still own a current texture or need it as a patch base.
+            if was_used || entry.frame_layer.is_some() || entry.patch_base {
                 true
+            } else {
+                unsafe { self.delete_texture(entry.texture) };
+                false
             }
         });
-        for entry in &mut self.cpu_cache.borrow_mut().entries {
-            entry.frame_layer = None;
-        }
     }
 
     pub(crate) fn invalidate_cpu_composition(&self) {
@@ -62,14 +80,23 @@ impl PersistentXrgb8888GlPipeline {
     pub(crate) fn draw_cached_cpu_layer(
         &self,
         index: usize,
-        format: u32,
-        version: Option<std::num::NonZeroU64>,
-        layer: GlCpuLayer<'_>,
-        target: GlCompositionRect,
-        clip: Option<GlCompositionRect>,
-        sampling: NativeCompositionSampling,
+        cpu: &crate::NativeCpuCompositionLayer<'_>,
         trace: Option<NativeCompositionTrace>,
     ) -> Result<(), NativeEglDrawSmokeStatus> {
+        let (version, patch, format) = (cpu.pixel_version, cpu.pixel_patch, cpu.format);
+        let (target, clip, sampling) = (cpu.target.into(), cpu.clip.map(Into::into), cpu.sampling);
+        let layer = GlCpuLayer {
+            width: cpu.width,
+            height: cpu.height,
+            stride: cpu.stride,
+            pixels: cpu.pixels,
+            alpha: cpu.alpha,
+            alpha_mode: if format == u32::from_le_bytes(*b"AR24") {
+                crate::NativeCompositionAlphaMode::Premultiplied
+            } else {
+                crate::NativeCompositionAlphaMode::Opaque
+            },
+        };
         let bytes = usize::try_from(layer.width)
             .ok()
             .and_then(|w| w.checked_mul(layer.height as usize))
@@ -117,8 +144,32 @@ impl PersistentXrgb8888GlPipeline {
             entry.texture
         } else {
             // Never evict a texture already drawn in this composition: later damage passes reuse it.
-            let reuse = cache.entries.iter().position(|e| {
-                e.frame_layer.is_none() && e.width == layer.width && e.height == layer.height
+            let partial = version.and(patch).and_then(|(base, rect)| {
+                if rect.x < 0
+                    || rect.y < 0
+                    || rect.width <= 0
+                    || rect.height <= 0
+                    || rect.x.checked_add(rect.width)? as u32 > layer.width
+                    || rect.y.checked_add(rect.height)? as u32 > layer.height
+                {
+                    return None;
+                }
+                let slot = cache.entries.iter().position(|e| {
+                    e.frame_layer.is_none()
+                        && e.version == Some(base)
+                        && e.format == format
+                        && e.width == layer.width
+                        && e.height == layer.height
+                })?;
+                Some((slot, rect))
+            });
+            let reuse = partial.map(|(slot, _)| slot).or_else(|| {
+                cache.entries.iter().position(|e| {
+                    e.frame_layer.is_none()
+                        && !e.patch_base
+                        && e.width == layer.width
+                        && e.height == layer.height
+                })
             });
             let retained: usize = cache
                 .entries
@@ -144,12 +195,16 @@ impl PersistentXrgb8888GlPipeline {
                     version: None,
                     format,
                     frame_layer: None,
+                    patch_base: false,
                 });
                 cache.entries.len() - 1
             };
             let entry = &mut cache.entries[slot];
             let reallocate = entry.width == 0;
-            self.record_cpu_upload(bytes, reallocate);
+            let upload_bytes = partial.map_or(bytes, |(_, rect)| {
+                rect.width as usize * rect.height as usize * 4
+            });
+            self.record_cpu_upload(upload_bytes, reallocate);
             unsafe {
                 self.gl.active_texture(glow::TEXTURE0);
                 self.gl.bind_texture(glow::TEXTURE_2D, Some(entry.texture));
@@ -175,6 +230,23 @@ impl PersistentXrgb8888GlPipeline {
                         glow::UNSIGNED_BYTE,
                         glow::PixelUnpackData::Slice(Some(layer.pixels)),
                     );
+                } else if let Some((_, rect)) = partial {
+                    // Source pixels are tight BGRA rows in the full snapshot, even for a small patch.
+                    let start = rect.y as usize * layer.stride as usize + rect.x as usize * 4;
+                    self.gl
+                        .pixel_store_i32(glow::UNPACK_ROW_LENGTH, layer.width as i32);
+                    self.gl.tex_sub_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        rect.x,
+                        rect.y,
+                        rect.width,
+                        rect.height,
+                        glow::BGRA,
+                        glow::UNSIGNED_BYTE,
+                        glow::PixelUnpackData::Slice(Some(&layer.pixels[start..])),
+                    );
+                    self.gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
                 } else {
                     self.gl.tex_sub_image_2d(
                         glow::TEXTURE_2D,

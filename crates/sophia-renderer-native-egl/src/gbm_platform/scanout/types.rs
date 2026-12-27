@@ -57,6 +57,8 @@ impl From<NativeCompositionRect> for GlCompositionRect {
 pub struct NativeCpuCompositionLayer<'a> {
     /// Trusted immutable pixel revision; None always uploads.
     pub pixel_version: Option<std::num::NonZeroU64>,
+    /// Trusted source-space bounds covering every change since this exact base version.
+    pub pixel_patch: Option<(std::num::NonZeroU64, NativeCompositionRect)>,
     pub width: u32,
     pub height: u32,
     pub stride: u32,

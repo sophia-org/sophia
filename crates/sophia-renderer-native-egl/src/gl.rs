@@ -915,3 +915,7 @@ impl PersistentXrgb8888GlPipeline {
 pub(crate) fn context_attributes() -> [khronos_egl::Int; 1] {
     [khronos_egl::NONE]
 }
+
+#[cfg(all(test, feature = "gbm-platform"))]
+#[path = "../tests/support/cpu_texture_patches.rs"]
+mod cpu_texture_patches;

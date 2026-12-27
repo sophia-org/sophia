@@ -86,7 +86,7 @@ fn description() -> ContentResourceBegin {
 fn retained(handle: u64) -> LiveOwnedMixedCompositionLayer {
     LiveOwnedMixedCompositionLayer::Cpu {
         buffer: LiveSharedCpuBufferSource {
-            pixel_version: std::num::NonZeroU64::new(handle),
+            pixel_version: std::num::NonZeroU64::new(handle).map(Into::into),
             handle,
             size: Size {
                 width: 1,

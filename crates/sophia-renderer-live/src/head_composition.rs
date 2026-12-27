@@ -398,7 +398,7 @@ fn lower_with(
                     match crate::LiveCpuPixelStorage::try_from(content.image.resource.clone()) {
                         Ok(bytes) => layers.push(LiveOwnedMixedCompositionLayer::Cpu {
                             buffer: LiveSharedCpuBufferSource {
-                                pixel_version: bytes.pixel_version(),
+                                pixel_version: bytes.pixel_version().map(Into::into),
                                 handle,
                                 size: content.image.size_px,
                                 stride: content.image.stride,

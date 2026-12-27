@@ -245,7 +245,7 @@ fn layer_key(layer: &LiveOwnedMixedCompositionLayer) -> LayerKey {
                 format: buffer.format,
                 generation: buffer.generation,
             },
-            buffer.pixel_version,
+            buffer.pixel_version.map(|revision| revision.id()),
         ),
         LiveOwnedMixedCompositionLayer::Solid { geometry, color } => {
             LayerKey::Solid(*geometry, *color)

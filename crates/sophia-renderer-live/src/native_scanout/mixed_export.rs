@@ -48,7 +48,11 @@ where
                     }
                     Ok(sophia_renderer_native_egl::NativeCompositionLayer::Cpu(
                         sophia_renderer_native_egl::NativeCpuCompositionLayer {
-                            pixel_version: buffer.pixel_version,
+                            pixel_version: buffer.pixel_version.map(|revision| revision.id()),
+                            pixel_patch: buffer
+                                .pixel_version
+                                .and_then(|revision| revision.patch())
+                                .map(|(base, rect)| (base, native_rect(rect))),
                             width: buffer.size.width as u32,
                             height: buffer.size.height as u32,
                             stride: buffer.stride,

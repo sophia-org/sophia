@@ -5,6 +5,33 @@ use sophia_protocol::{Rect, Size};
 
 use crate::{LiveCpuBufferSource, LiveCpuPixelStorage};
 
+/// An immutable pixel version and the validated change from its immediate predecessor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LiveCpuPixelRevision {
+    version: std::num::NonZeroU64,
+    patch: Option<(std::num::NonZeroU64, Rect)>,
+}
+
+impl LiveCpuPixelRevision {
+    pub fn id(self) -> std::num::NonZeroU64 {
+        self.version
+    }
+
+    /// The immediate base and source-space bounds, present only after a validated patch.
+    pub fn patch(self) -> Option<(std::num::NonZeroU64, Rect)> {
+        self.patch
+    }
+}
+
+impl From<std::num::NonZeroU64> for LiveCpuPixelRevision {
+    fn from(version: std::num::NonZeroU64) -> Self {
+        Self {
+            version,
+            patch: None,
+        }
+    }
+}
+
 /// The registry refuses a larger buffer.
 pub const LIVE_CPU_BUFFER_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const LIVE_CPU_PATCH_BATCH_MAX_RECTS: usize = 32;
@@ -114,7 +141,11 @@ impl LiveCpuBufferRegistry {
                 if !valid_buffer(&buffer) {
                     return Err(LiveCpuBufferRegistryError::InvalidBufferMetadata);
                 }
-                buffer.pixel_version = sophia_runtime::next_cpu_pixel_version();
+                let patch = self
+                    .buffers
+                    .get(&buffer.handle)
+                    .and_then(|held| window_image_patch(held, &buffer));
+                buffer.pixel_version = next_revision(patch);
                 self.buffers.insert(buffer.handle, buffer);
             }
             LiveCpuBufferUpdate::Patch(patch) => self.apply_patch(patch)?,
@@ -197,7 +228,7 @@ impl LiveCpuBufferRegistry {
             bytes: patch.bytes,
         };
         apply_patch_region(buffer, &region, splits)?;
-        buffer.pixel_version = sophia_runtime::next_cpu_pixel_version();
+        advance_revision(buffer, Some(region.rect));
         buffer.generation = patch.generation;
         Ok(())
     }
@@ -227,10 +258,49 @@ impl LiveCpuBufferRegistry {
         for patch in &batch.patches {
             apply_patch_region(buffer, patch, splits)?;
         }
-        buffer.pixel_version = sophia_runtime::next_cpu_pixel_version();
+        let bounds = batch.patches.iter().map(|p| p.rect).reduce(|a, b| {
+            let x = a.x.min(b.x);
+            let y = a.y.min(b.y);
+            // Both regions fit the validated buffer dimensions.
+            Rect {
+                x,
+                y,
+                width: (a.x + a.width).max(b.x + b.width) - x,
+                height: (a.y + a.height).max(b.y + b.height) - y,
+            }
+        });
+        advance_revision(buffer, bounds);
         buffer.generation = batch.generation;
         Ok(())
     }
+}
+
+fn advance_revision(buffer: &mut LiveCpuBufferSource, bounds: Option<Rect>) {
+    let base = buffer.pixel_version.map(|base| base.version);
+    buffer.pixel_version = next_revision(base.zip(bounds));
+}
+
+fn next_revision(patch: Option<(std::num::NonZeroU64, Rect)>) -> Option<LiveCpuPixelRevision> {
+    sophia_runtime::next_cpu_pixel_version().map(|version| LiveCpuPixelRevision { version, patch })
+}
+
+/// What a window's next image changes, if it counts from exactly the held one.
+/// Frame numbers belong to the window and never repeat.
+fn window_image_patch(
+    held: &LiveCpuBufferSource,
+    next: &LiveCpuBufferSource,
+) -> Option<(std::num::NonZeroU64, Rect)> {
+    let (LiveCpuPixelStorage::Window(old), LiveCpuPixelStorage::Window(new)) =
+        (&held.bytes, &next.bytes)
+    else {
+        return None;
+    };
+    let follows = (old.id().engine, old.id().window) == (new.id().engine, new.id().window)
+        && new.damage().since == Some(old.id().frame)
+        && (held.size, held.stride, held.format) == (next.size, next.stride, next.format);
+    held.pixel_version
+        .filter(|_| follows)
+        .map(|base| (base.version, new.damage().rect))
 }
 
 fn validate_patch_region(

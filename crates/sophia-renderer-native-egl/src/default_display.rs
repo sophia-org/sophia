@@ -112,7 +112,7 @@ fn smoke_current_gl_context(
     })
 }
 
-fn config_attributes() -> [khronos_egl::Int; 13] {
+pub(super) fn config_attributes() -> [khronos_egl::Int; 13] {
     [
         khronos_egl::SURFACE_TYPE,
         khronos_egl::PBUFFER_BIT,

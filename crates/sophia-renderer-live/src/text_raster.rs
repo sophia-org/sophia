@@ -263,7 +263,7 @@ impl CompositorTextRasterCache {
             bytes.extend_from_slice(&[pixel.b, pixel.g, pixel.r, pixel.a]);
         }
         Ok(LiveSharedCpuBufferSource {
-            pixel_version: sophia_runtime::next_cpu_pixel_version(),
+            pixel_version: sophia_runtime::next_cpu_pixel_version().map(Into::into),
             handle,
             size: Size {
                 width: i32::from(width),

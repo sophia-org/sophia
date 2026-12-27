@@ -555,7 +555,7 @@ fn render_native_target_composition(
             frame.layers.len(),
         );
     }
-    target.pipeline.begin_cpu_composition();
+    target.pipeline.begin_cpu_composition(frame.layers);
     let mut draw_result = Ok(());
     for pass in &passes {
         if draw_result.is_err() {
@@ -580,25 +580,7 @@ fn render_native_target_composition(
                     trace_native_lifecycle("composition_cpu_layer_started");
                     let result = target
                         .pipeline
-                        .draw_cached_cpu_layer(
-                            layer_index, layer.format, layer.pixel_version,
-                            GlCpuLayer {
-                                width: layer.width,
-                                height: layer.height,
-                                stride: layer.stride,
-                                pixels: layer.pixels,
-                                alpha: layer.alpha,
-                                alpha_mode: if layer.format == 0x3432_5241 {
-                                    crate::NativeCompositionAlphaMode::Premultiplied
-                                } else {
-                                    crate::NativeCompositionAlphaMode::Opaque
-                                },
-                            },
-                            layer.target.into(),
-                            layer.clip.map(Into::into),
-                            layer.sampling,
-                            frame.trace,
-                        )
+                        .draw_cached_cpu_layer(layer_index, layer, frame.trace)
                         .map_err(|_| NativeGbmScanoutBufferExportDetail::CpuLayerUploadFailed);
                     if result.is_ok() {
                         trace_native_lifecycle("composition_cpu_layer_finished");

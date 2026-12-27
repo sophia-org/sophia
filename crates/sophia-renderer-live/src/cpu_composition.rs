@@ -10,7 +10,10 @@ use std::sync::{Arc, OnceLock};
 use sophia_engine::{CompositorRgb8, CursorAsset, x11_core_left_ptr_cursor};
 use sophia_protocol::{Point, Rect, Region, Size};
 
-use crate::{LIVE_RENDERER_SCANOUT_FORMAT_ARGB8888, LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888};
+use crate::{
+    LIVE_RENDERER_SCANOUT_FORMAT_ARGB8888, LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
+    LiveCpuPixelRevision,
+};
 
 /// A client's CPU pixels as the registry holds them.
 ///
@@ -25,7 +28,7 @@ use crate::{LIVE_RENDERER_SCANOUT_FORMAT_ARGB8888, LIVE_RENDERER_SCANOUT_FORMAT_
 #[derive(Clone, Debug)]
 pub struct LiveCpuBufferSource {
     /// Trusted immutable pixel revision; None always uploads.
-    pub pixel_version: Option<std::num::NonZeroU64>,
+    pub pixel_version: Option<LiveCpuPixelRevision>,
     pub handle: u64,
     pub size: Size,
     pub stride: u32,
@@ -41,7 +44,7 @@ pub struct LiveCpuBufferSource {
 #[derive(Clone, Debug)]
 pub struct LiveSharedCpuBufferSource {
     /// Trusted immutable pixel revision; None always uploads.
-    pub pixel_version: Option<std::num::NonZeroU64>,
+    pub pixel_version: Option<LiveCpuPixelRevision>,
     pub handle: u64,
     pub size: Size,
     pub stride: u32,
@@ -78,7 +81,7 @@ pub struct LiveCpuCompositionLayer {
 #[derive(Clone, Copy, Debug)]
 pub struct LiveCpuBufferSourceRef<'a> {
     /// Trusted immutable pixel revision; None always uploads.
-    pub pixel_version: Option<std::num::NonZeroU64>,
+    pub pixel_version: Option<LiveCpuPixelRevision>,
     pub handle: u64,
     pub size: Size,
     pub stride: u32,

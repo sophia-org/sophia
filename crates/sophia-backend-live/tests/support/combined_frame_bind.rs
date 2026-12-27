@@ -152,7 +152,7 @@ fn description(width_px: u32, height_px: u32, total_bytes: u64) -> ContentResour
 fn retained(handle: u64) -> LiveOwnedMixedCompositionLayer {
     LiveOwnedMixedCompositionLayer::Cpu {
         buffer: LiveSharedCpuBufferSource {
-            pixel_version: std::num::NonZeroU64::new(handle),
+            pixel_version: std::num::NonZeroU64::new(handle).map(Into::into),
             handle,
             size: Size {
                 width: 1,
@@ -427,7 +427,10 @@ fn bind_fills_interleaved_and_repeated_occurrences_in_order() {
         let LiveOwnedMixedCompositionLayer::Cpu { buffer, .. } = &bound_layers[index] else {
             panic!("retained layers keep their kind");
         };
-        assert_eq!(buffer.pixel_version, std::num::NonZeroU64::new(handle));
+        assert_eq!(
+            buffer.pixel_version.map(|r| r.id()),
+            std::num::NonZeroU64::new(handle)
+        );
     }
     assert_eq!(
         Arc::strong_count(&pixels),

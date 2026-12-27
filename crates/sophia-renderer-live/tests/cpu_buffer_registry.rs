@@ -528,7 +528,20 @@ fn equal_generation_patch_changes_pixel_version_without_changing_old_lease() {
         }))
         .unwrap();
     let after = registry.get(7).unwrap();
-    assert!(before.pixel_version.is_some());
+    let base = before.pixel_version.unwrap();
+    assert_eq!(base.patch(), None);
+    assert_eq!(
+        after.pixel_version.unwrap().patch(),
+        Some((
+            base.id(),
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1
+            }
+        ))
+    );
     assert_ne!(before.pixel_version, after.pixel_version);
     assert_eq!(&before.bytes[..4], &[0; 4]);
     assert_eq!(&after.bytes[..4], &[1, 2, 3, 255]);
@@ -594,4 +607,139 @@ fn an_applications_window_image_is_never_patched() {
     assert_eq!(error, LiveCpuBufferRegistryError::PatchMetadataMismatch);
     let stored = registry.get(7).unwrap();
     assert_eq!((stored.generation, &stored.bytes[..]), (1, &[7; 16][..]));
+}
+
+#[test]
+fn batch_upload_bounds_cover_all_changes_and_replacement_starts_a_new_baseline() {
+    let mut r = LiveCpuBufferRegistry::new();
+    let original = buffer(7, 1);
+    r.apply(LiveCpuBufferUpdate::Replace(original.clone()))
+        .unwrap();
+    let base = r.get(7).unwrap().pixel_version.unwrap();
+    let batch = LiveCpuBufferPatchBatch {
+        handle: 7,
+        size: original.size,
+        stride: original.stride,
+        format: original.format,
+        generation: 2,
+        patches: [(1, 0), (0, 1)]
+            .into_iter()
+            .map(|(x, y)| LiveCpuBufferPatchRegion {
+                rect: Rect {
+                    x,
+                    y,
+                    width: 1,
+                    height: 1,
+                },
+                bytes: vec![1; 4].into(),
+            })
+            .collect(),
+    };
+    let mut invalid = batch.clone();
+    invalid.patches[1].rect.x = 2;
+    assert!(r.apply(LiveCpuBufferUpdate::PatchBatch(invalid)).is_err());
+    assert_eq!(r.get(7).unwrap().pixel_version, Some(base));
+    r.apply(LiveCpuBufferUpdate::PatchBatch(batch)).unwrap();
+    let mut patched = r.get(7).unwrap().clone();
+    let revision = patched.pixel_version.unwrap();
+    assert_eq!(
+        revision.patch(),
+        Some((
+            base.id(),
+            Rect {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 2
+            }
+        ))
+    );
+    patched.generation += 1;
+    r.apply(LiveCpuBufferUpdate::Replace(patched)).unwrap();
+    let replaced = r.get(7).unwrap().pixel_version.unwrap();
+    assert_ne!(replaced.id(), revision.id());
+    assert_eq!(replaced.patch(), None);
+}
+
+#[test]
+fn a_window_image_is_a_patch_only_of_the_exact_image_it_counts_from() {
+    use sophia_protocol::SurfaceId;
+    use sophia_runtime::{EngineInstance, WindowImageDamage, WindowImageLayout, WindowImages};
+
+    let engine = EngineInstance::next().unwrap();
+    let changed = Rect {
+        x: 1,
+        y: 1,
+        width: 1,
+        height: 1,
+    };
+    let two = Size {
+        width: 2,
+        height: 2,
+    };
+    // The custody goes at once: the reference keeps the pixels.
+    let source = |window, engine, frame, since, size: Size, format: u32| {
+        let images = WindowImages::new(SurfaceId::new(window, 1), || ());
+        let stride = size.width as u32 * 4;
+        let bytes = (stride as i32 * size.height) as usize;
+        let storage = images.reserve(bytes, Box::new(())).ok().unwrap();
+        let layout = WindowImageLayout {
+            frame,
+            size,
+            stride,
+            format,
+        };
+        let damage = WindowImageDamage {
+            rect: changed,
+            since,
+        };
+        let mut custody = storage.accept(layout).ok().unwrap();
+        let image = custody.reference(engine, damage).unwrap();
+        LiveCpuBufferSource {
+            pixel_version: None,
+            handle: 7,
+            size,
+            stride,
+            format: u32::from_le_bytes(if format == 1 { *b"AR24" } else { *b"XR24" }),
+            generation: image.id().generation.get(),
+            bytes: LiveCpuPixelStorage::Window(image),
+        }
+    };
+    let frame_1 = source(1, engine, 1, None, two, 2);
+    let after_frame_1 = |next: LiveCpuBufferSource| {
+        let mut registry = LiveCpuBufferRegistry::new();
+        let mut show = |image| {
+            assert_eq!(
+                registry.apply(LiveCpuBufferUpdate::Replace(image)),
+                Ok(true)
+            );
+            registry.get(7).unwrap().pixel_version.unwrap()
+        };
+        let first = show(frame_1.clone());
+        assert_eq!(first.patch(), None);
+        (first.id(), show(next).patch())
+    };
+
+    let (base, patch) = after_frame_1(source(1, engine, 3, Some(1), two, 2));
+    assert_eq!(patch, Some((base, changed)));
+
+    let other = EngineInstance::next().unwrap();
+    let wide = Size {
+        width: 3,
+        height: 2,
+    };
+    for (what, next) in [
+        ("new", source(1, engine, 3, None, two, 2)),
+        (
+            "a frame was withdrawn",
+            source(1, engine, 3, Some(2), two, 2),
+        ),
+        ("another window", source(2, engine, 3, Some(1), two, 2)),
+        ("another engine", source(1, other, 3, Some(1), two, 2)),
+        ("another size", source(1, engine, 3, Some(1), wide, 2)),
+        ("another format", source(1, engine, 3, Some(1), two, 1)),
+        ("no window image", buffer(7, u64::MAX)),
+    ] {
+        assert_eq!(after_frame_1(next).1, None, "{what}");
+    }
 }

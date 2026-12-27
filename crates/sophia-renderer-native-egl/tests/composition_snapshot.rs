@@ -82,6 +82,7 @@ mod native {
             let pixels = [blue, 0, 0, 255].repeat(4);
             let layers = [NativeCompositionLayer::Cpu(NativeCpuCompositionLayer {
                 pixel_version: None,
+                pixel_patch: None,
                 width: 2,
                 height: 2,
                 stride: 8,
@@ -117,6 +118,7 @@ mod native {
             .map(|(i, bytes)| {
                 NativeCompositionLayer::Cpu(NativeCpuCompositionLayer {
                     pixel_version: std::num::NonZeroU64::new(i as u64 + 1),
+                    pixel_patch: None,
                     width: 2,
                     height: 2,
                     stride: 8,
@@ -165,6 +167,7 @@ mod native {
             let pixels = [blue, 0, 0, 255].repeat(4);
             let layers = [NativeCompositionLayer::Cpu(NativeCpuCompositionLayer {
                 pixel_version: std::num::NonZeroU64::new(version),
+                pixel_patch: None,
                 width: 2,
                 height: 2,
                 stride: 8,
@@ -197,6 +200,7 @@ mod native {
         let pixels = [0, 0, 255, 0, 0, 0, 255, 0, 255, 0, 0, 0, 255, 0, 0, 0];
         let cpu = [NativeCompositionLayer::Cpu(NativeCpuCompositionLayer {
             pixel_version: None,
+            pixel_patch: None,
             width: 2,
             height: 2,
             stride: 8,

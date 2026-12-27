@@ -66,6 +66,7 @@ fn cached_gl_pixels_do_not_hold_resource_custody_or_alias_a_reopened_store() {
         previous = version;
         let layers = [NativeCompositionLayer::Cpu(NativeCpuCompositionLayer {
             pixel_version: version,
+            pixel_patch: None,
             width: 4,
             height: 2,
             stride: 16,

@@ -16,6 +16,7 @@ fn context() -> NativeGbmRenderedScanoutContext<File> {
 fn layer(pixels: &[u8], width: u32, height: u32, version: u64) -> NativeCompositionLayer<'_> {
     NativeCompositionLayer::Cpu(NativeCpuCompositionLayer {
         pixel_version: NonZeroU64::new(version),
+        pixel_patch: None,
         width,
         height,
         stride: width * 4,
