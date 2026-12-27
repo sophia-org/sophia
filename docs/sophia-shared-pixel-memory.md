@@ -2541,12 +2541,12 @@ open.
 | 1 | The numbers for the two memory totals. The rules are decided. 512 MiB for one launch account and 1 GiB for all are suggestions, from [the table](#what-each-total-admits). They wait for the Linux release tests | t379 | The application grant |
 | 2 | Measured numbers for the [counts of sources](#counting-sources). 256 and 1,024 are starting limits for tests only | t379 | The application grant |
 | 5 | A release proof on Linux. The watch for the object's deletion failed, because pinned pages outlive the object. Until another mechanism passes `storage-release`, every source that was sent stays charged until Session ends | t444 | Ending any charge |
-| 6 | The named storage tests on Linux: all four, between two processes, with the recorded time limit | None. t463 was cancelled | The first host |
+| 6 | The named storage tests on Linux: all four, between two processes, with the recorded time limit | t463 | The first host |
 | 7 | The handle carrier without `SOCK_SEQPACKET` | t378 | macOS, PureDarwin, Redox |
 | 8 | Page discard on FreeBSD, and on each later BSD host: OpenBSD, NetBSD and DragonFly. FreeBSD has no future-write seal | t377, then each host's own | Those hosts |
 | 9 | A mechanism that fixes pages, and one for release, on macOS and PureDarwin. The candidate for the first is that Session locks the pages of its own mapping. There is none for release | t446 | Those hosts |
-| 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | None. t463 was cancelled | Qualifying Linux. Calling any charge a total bound |
-| 17 | On Linux Session's copy does not yet keep its limit against a hostile client. Find a mechanism that makes it. Also the storage tests with swap in use, not run | None. t463 was cancelled | Qualifying Linux |
+| 16 | Old pages that a pin keeps alive beside a refill on Linux, and the overlap while the kernel replaces pages. They must be bounded, charged or ruled out | t463 | Qualifying Linux. Calling any charge a total bound |
+| 17 | On Linux Session's copy does not yet keep its limit against a hostile client. Find a mechanism that makes it. Also the storage tests with swap in use, not run | t463 | Qualifying Linux |
 | 18 | How Session establishes which launcher started a program, for its [launch account](#launch-accounts) | t379 | The application grant |
 | 19 | The size of the account that programs with no established launcher share | t379 | The application grant |
 | 20 | What happens to a launch account, and to the charges on it, when its policy entry changes or is removed | t379 | The application grant |
