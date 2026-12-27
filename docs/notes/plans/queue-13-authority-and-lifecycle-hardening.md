@@ -2788,3 +2788,15 @@ load is the cause is likely and not shown. Find first which step was late in eac
 wait for the state that the test needs, or give the wait more room, without
 weakening what the test proves. If a stale candidate can also come from a slow disk
 in a login, that is a fault of its own.
+
+## t510
+
+An observer's capture copies the whole picture on Session's owner loop: `presented` in
+`crates/sophia-session/src/live_session/application_launches/capture/backend.rs` makes a new
+buffer from the frame's pixels. That is 14.7 MB for a 2560x1440 screen and 33 MB for a 4K one,
+while input and every window wait. What it costs is not measured.
+
+The frame already shares its pixels by a reference count, so a capture can keep the
+frame instead of a copy. An agent's picture does that. Keep the retention budget exact:
+what an image holds must count until its last reader is done. Measure the longest pass
+of the owner before and after.
