@@ -295,10 +295,14 @@ fn recipe_window_child() {
 #[test]
 fn a_launched_application_gets_a_frame_to_engine() {
     use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
-    use super::image_service::{ImageCommand, ImageHost};
-    use super::images::ImageEvent;
+    use super::image_service::ImageHost;
     use super::images::tests::{SIZE, grant, picture};
+    use super::native_windows::NativeWindows;
     use sophia_protocol::pixel_ring::PresentedResult;
+    use sophia_protocol::{
+        AuthorityClientControlCommand, AuthorityControlCommand, AuthorityControlOutcome, Rect,
+        SurfaceId,
+    };
 
     let mut f = Fixture::new();
     let executable = std::env::current_exe().unwrap();
@@ -334,13 +338,20 @@ fn a_launched_application_gets_a_frame_to_engine() {
         .serve_application(&reference, windows, f.wake.notifier())
         .unwrap();
     let mut queue = sophia_engine::WindowImageQueue::new(engine);
-    let (mut link, mut shown, mut closed) = (None, 0, 0);
+    let mut native = NativeWindows::default();
+    let preferred = Rect {
+        x: 10,
+        y: 20,
+        width: SIZE.0 as i32,
+        height: SIZE.1 as i32,
+    };
+    let (mut owner, mut shown, mut closed) = (None, 0, 0);
     let mut stranger = None;
     loop {
         assert!(Instant::now() < deadline, "shown {shown}, closed {closed}");
         f.auth.tick();
-        if let Ok(new) = linked.try_recv() {
-            link = Some(new.images.expect("images"));
+        if let Ok(link) = linked.try_recv() {
+            native.connect(link);
             // Before the application has a size, and so before it connects.
             let view = running.names.as_ref().unwrap().current().unwrap();
             let roles = std::fs::File::open(view.directory().join("roles")).unwrap();
@@ -355,40 +366,60 @@ fn a_launched_application_gets_a_frame_to_engine() {
             rustix::net::connect(&socket, &address).unwrap();
             stranger = Some(socket);
         }
-        for event in link.iter().flat_map(|link| link.events.try_iter()) {
-            let send = |command| link.as_ref().unwrap().send(command);
-            match event {
-                ImageEvent::Opened(window, surface) => {
-                    queue.open(surface);
-                    assert!(send(ImageCommand::Configure {
-                        window,
-                        size: SIZE,
-                        scale: 120,
-                    }));
-                }
-                ImageEvent::Accepted(window, image) => {
-                    let frame = image.layout().frame;
-                    queue.accept(image).unwrap();
-                    let used = queue
-                        .use_next(sophia_protocol::SurfaceId::new(1, 1), true)
-                        .unwrap();
-                    assert!(used.image.bytes() == picture(), "every pixel");
-                    assert!(queue.shown(used.image.id()).is_some());
-                    shown += 1;
-                    send(ImageCommand::Presented {
-                        window,
-                        frame,
-                        result: PresentedResult::Shown {
-                            time_usec: 1,
-                            refresh_count: 1,
-                        },
-                    });
-                }
-                ImageEvent::Closed(_, surface) => {
-                    queue.close(surface);
-                    closed += 1;
-                }
+        let turn = native.turn(preferred);
+        for batch in turn.batches {
+            let client = batch.client.unwrap();
+            assert!(NativeWindows::is_native(client));
+            assert!(batch.admission.is_some());
+            if let [intent] = batch.presentation_intents[..] {
+                assert_eq!(
+                    (intent.geometry, batch.surface_routes.len()),
+                    (preferred, 1)
+                );
+                queue.open(intent.surface);
+                owner = Some(client);
+                // As the layout does after the policy has placed the window.
+                let admit = |surface, geometry| AuthorityClientControlCommand {
+                    client,
+                    command: AuthorityControlCommand::AdmitSurface {
+                        transaction: batch.transaction,
+                        surface,
+                        geometry,
+                    },
+                };
+                let unknown = native.control(admit(SurfaceId::new(9, 9), preferred));
+                let outcome = unknown.acknowledgement.outcome;
+                assert_eq!(outcome, AuthorityControlOutcome::UnknownSurface);
+                let empty = Rect {
+                    width: 0,
+                    ..preferred
+                };
+                let outcome = native
+                    .control(admit(intent.surface, empty))
+                    .acknowledgement
+                    .outcome;
+                assert_eq!(outcome, AuthorityControlOutcome::InvalidSize);
+                let admitted = native.control(admit(intent.surface, preferred));
+                let outcome = admitted.acknowledgement.outcome;
+                assert_eq!(outcome, AuthorityControlOutcome::Delivered);
             }
+            for surface in batch.removed_surfaces {
+                queue.close(surface);
+                closed += 1;
+            }
+        }
+        for (surface, image) in turn.accepted {
+            let frame = image.layout().frame;
+            queue.accept(image).unwrap();
+            let used = queue.use_next(surface, true).unwrap();
+            assert!(used.image.bytes() == picture(), "every pixel");
+            assert!(queue.shown(used.image.id()).is_some());
+            shown += 1;
+            let result = PresentedResult::Shown {
+                time_usec: 1,
+                refresh_count: 1,
+            };
+            native.presented(surface, frame, result);
         }
         let supervisor = running.supervisor.as_mut().unwrap();
         supervisor.poll().unwrap();
@@ -398,6 +429,18 @@ fn a_launched_application_gets_a_frame_to_engine() {
         }
     }
     assert_eq!((shown, closed), (1, 1));
+    let late = native.control(AuthorityClientControlCommand {
+        client: owner.unwrap(),
+        command: AuthorityControlCommand::CloseSurface {
+            transaction: sophia_protocol::TransactionId::from_raw(1),
+            surface: SurfaceId::new(1, 1),
+        },
+    });
+    let gone = [
+        AuthorityControlOutcome::ClientGone,
+        AuthorityControlOutcome::UnknownSurface,
+    ];
+    assert!(gone.contains(&late.acknowledgement.outcome));
     let hung_up = sophia_runtime::image_channel::receive_image_datagram(stranger.unwrap().as_fd());
     assert!(hung_up.is_err(), "another process gets no channel");
     drop((running, queue));

@@ -1,0 +1,277 @@
+//! Native applications as one more authority of windows beside the X frontend:
+//! each window enters the layout like any other, and what the layout decides
+//! reaches the application as its size, its focus or a request to close.
+use super::ApplicationLink;
+use super::image_service::{ImageCommand, ImageLink};
+use super::images::ImageEvent;
+use sophia_9p_authority::windows::{ApplicationId, WindowInputs};
+use sophia_protocol::application_files::WindowName;
+use sophia_protocol::pixel_ring::PresentedResult;
+use sophia_protocol::{
+    AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityClientId,
+    AuthorityControlAck, AuthorityControlCommand, AuthorityControlOutcome,
+    AuthorityObservedTransactionBatch, AuthoritySurfacePresentationObservation,
+    AuthoritySurfaceRouteObservation, ClientAdmissionContext, LayoutNodeKind, Rect,
+    SurfaceConstraints, SurfaceId, SurfacePlacementPreference, SurfacePresentationIntent,
+    SurfacePresentationIntentKind, SurfacePresentationRole, TransactionId,
+};
+use sophia_runtime::WindowImageRef;
+use std::collections::BTreeMap;
+use std::sync::mpsc::TryRecvError;
+
+/// The X frontend counts its clients from 1 and never gets here.
+const FIRST_CLIENT: u64 = 1 << 62;
+/// Below are the numbers of window images, above those of layout epochs.
+const FIRST_TRANSACTION: u64 = (1 << 62) + (1 << 61);
+/// shortcut: every window is drawn at scale 1. Take the output's scale when an
+/// output has another.
+const SCALE: u32 = 120;
+
+/// What an application's windows have done since the last turn.
+#[derive(Default)]
+pub struct NativeTurn {
+    /// For the layout, in order.
+    pub batches: Vec<AuthorityObservedTransactionBatch>,
+    /// For Engine's queues, after the batches.
+    pub accepted: Vec<(SurfaceId, WindowImageRef)>,
+}
+
+struct Client {
+    input: ApplicationId,
+    images: ImageLink,
+    windows: BTreeMap<SurfaceId, (WindowName, ClientAdmissionContext)>,
+}
+
+#[derive(Default)]
+pub struct NativeWindows {
+    clients: BTreeMap<AuthorityClientId, Client>,
+    /// Which window hears what. It also serves applications without images.
+    pub inputs: WindowInputs,
+    connected: u64,
+    transactions: u64,
+}
+
+impl NativeWindows {
+    pub fn is_native(client: AuthorityClientId) -> bool {
+        client.raw() >= FIRST_CLIENT
+    }
+
+    pub fn connect(&mut self, link: ApplicationLink) {
+        let input = self.inputs.connect(link.input);
+        // Without images it can open no window.
+        let Some(images) = link.images else {
+            return;
+        };
+        let client = AuthorityClientId::from_raw(FIRST_CLIENT + self.connected);
+        self.connected += 1;
+        self.clients.insert(
+            client,
+            Client {
+                input,
+                images,
+                windows: BTreeMap::new(),
+            },
+        );
+    }
+
+    /// `preferred` is where a new window asks to be. The policy decides.
+    pub fn turn(&mut self, preferred: Rect) -> NativeTurn {
+        let mut turn = NativeTurn::default();
+        let _ = self.inputs.poll();
+        let mut ended = Vec::new();
+        for (&id, client) in &mut self.clients {
+            loop {
+                match client.images.events.try_recv() {
+                    Ok((admission, ImageEvent::Opened(name, surface))) => {
+                        // One that has gone already is told by Closed.
+                        self.inputs.place(surface, client.input, name);
+                        client.windows.insert(surface, (name, admission));
+                        let mut batch = batch(&mut self.transactions, id, admission);
+                        open(&mut batch, surface, preferred);
+                        turn.batches.push(batch);
+                    }
+                    Ok((_, ImageEvent::Accepted(name, image))) => {
+                        let mut windows = client.windows.iter();
+                        if let Some((&surface, _)) = windows.find(|(_, window)| window.0 == name) {
+                            turn.accepted.push((surface, image));
+                        }
+                    }
+                    Ok((admission, ImageEvent::Closed(_, surface))) => {
+                        if client.windows.remove(&surface).is_some() {
+                            let mut batch = batch(&mut self.transactions, id, admission);
+                            batch.removed_surfaces.push(surface);
+                            turn.batches.push(batch);
+                        }
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        ended.push(id);
+                        break;
+                    }
+                }
+            }
+        }
+        for id in ended {
+            let windows = self.clients.remove(&id).into_iter();
+            for (surface, (_, admission)) in windows.flat_map(|client| client.windows) {
+                let mut batch = batch(&mut self.transactions, id, admission);
+                batch.removed_surfaces.push(surface);
+                turn.batches.push(batch);
+            }
+        }
+        turn
+    }
+
+    /// Carries out what the layout decided for a window of `route.client`.
+    pub fn control(&mut self, route: AuthorityClientControlCommand) -> AuthorityClientControlAck {
+        let command = route.command;
+        AuthorityClientControlAck {
+            client: route.client,
+            acknowledgement: AuthorityControlAck {
+                kind: command.kind(),
+                transaction: command.transaction(),
+                surface: command.surface(),
+                outcome: self.carry_out(route.client, command),
+            },
+        }
+    }
+
+    fn carry_out(
+        &mut self,
+        client: AuthorityClientId,
+        command: AuthorityControlCommand,
+    ) -> AuthorityControlOutcome {
+        use AuthorityControlCommand::*;
+        let Some(client) = self.clients.get(&client) else {
+            return AuthorityControlOutcome::ClientGone;
+        };
+        let surface = command.surface();
+        let Some(&(window, _)) = client.windows.get(&surface) else {
+            return AuthorityControlOutcome::UnknownSurface;
+        };
+        let sent = match command {
+            AdmitSurface { geometry, .. } | ConfigureSurface { geometry, .. } => {
+                let sides = (
+                    u32::try_from(geometry.width),
+                    u32::try_from(geometry.height),
+                );
+                let (Ok(width @ 1..), Ok(height @ 1..)) = sides else {
+                    return AuthorityControlOutcome::InvalidSize;
+                };
+                client.images.send(ImageCommand::Configure {
+                    window,
+                    size: (width, height),
+                    scale: SCALE,
+                })
+            }
+            CloseSurface { .. } => client.images.send(ImageCommand::Close { window }),
+            FocusSurface { .. } => {
+                self.inputs.focus(Some(surface));
+                true
+            }
+            ClearFocus { .. } => {
+                self.inputs.focus(None);
+                true
+            }
+            // The application hears of none of these.
+            PublishMetadataRule { .. }
+            | SetPresentationState { .. }
+            | RestorePresentationState { .. }
+            | WithdrawSurface { .. } => true,
+        };
+        if sent {
+            AuthorityControlOutcome::Delivered
+        } else {
+            AuthorityControlOutcome::ClientGone
+        }
+    }
+
+    /// What became of an accepted frame. Nothing for a window that has gone.
+    pub fn presented(&self, surface: SurfaceId, frame: u64, result: PresentedResult) {
+        for client in self.clients.values() {
+            if let Some(&(window, _)) = client.windows.get(&surface) {
+                client.images.send(ImageCommand::Presented {
+                    window,
+                    frame,
+                    result,
+                });
+            }
+        }
+    }
+}
+
+fn open(batch: &mut AuthorityObservedTransactionBatch, surface: SurfaceId, geometry: Rect) {
+    let role = SurfacePresentationRole::PolicyManaged;
+    let kind = LayoutNodeKind::Toplevel;
+    let placement_preference = SurfacePlacementPreference::Default;
+    let constraints = SurfaceConstraints {
+        min_size: None,
+        max_size: None,
+    };
+    let (stack_rank, generation) = (0, 1);
+    batch.surface_routes.push(AuthoritySurfaceRouteObservation {
+        surface,
+        client: batch.client.expect("a native batch names its client"),
+        admission: batch.admission,
+    });
+    batch
+        .surface_presentations
+        .push(AuthoritySurfacePresentationObservation {
+            surface,
+            role,
+            kind,
+            placement_preference,
+            owner: None,
+            stack_rank,
+            mapped: false,
+            geometry,
+            constraints,
+            generation,
+        });
+    batch.presentation_intents.push(SurfacePresentationIntent {
+        surface,
+        kind: SurfacePresentationIntentKind::Request,
+        role,
+        surface_kind: kind,
+        placement_preference,
+        presentation_owner: None,
+        stack_rank,
+        geometry,
+        constraints,
+        generation,
+    });
+}
+
+fn batch(
+    transactions: &mut u64,
+    client: AuthorityClientId,
+    admission: ClientAdmissionContext,
+) -> AuthorityObservedTransactionBatch {
+    let transaction = TransactionId::from_raw(FIRST_TRANSACTION + *transactions);
+    *transactions += 1;
+    AuthorityObservedTransactionBatch {
+        client: Some(client),
+        admission: Some(admission),
+        surface_routes: Vec::new(),
+        transaction,
+        transactions: Vec::new(),
+        surface_presentations: Vec::new(),
+        presentation_intents: Vec::new(),
+        removed_surfaces: Vec::new(),
+        surface_output_reservations: Vec::new(),
+        cpu_buffer_updates: Vec::new(),
+        raster_responses: Vec::new(),
+        dma_buf_registrations: Vec::new(),
+        fence_registrations: Vec::new(),
+        present_submissions: Vec::new(),
+        software_present_submissions: Vec::new(),
+        released_dma_bufs: Vec::new(),
+        released_fences: Vec::new(),
+        protocol_errors: Vec::new(),
+        expected_protocol_errors: Vec::new(),
+        metadata: Vec::new(),
+        selection_owner_change: false,
+        selection_conversion: false,
+        pointer_cursor: None,
+    }
+}

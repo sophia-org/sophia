@@ -6,9 +6,9 @@ use super::images::{ApplicationImages, ImageEvent};
 use rustix::event::{PollFd, PollFlags};
 use sophia_9p::ConnectionId;
 use sophia_9p_authority::windows::{PixelGrant, WindowConnection, WindowExport};
-use sophia_protocol::SurfaceId;
 use sophia_protocol::application_files::WindowName;
 use sophia_protocol::pixel_ring::{Channel, ChannelClosedReason, Epochs, PresentedResult};
+use sophia_protocol::{ClientAdmissionContext, SurfaceId};
 use sophia_runtime::authenticated_files::AuthenticatedFiles;
 use sophia_runtime::image_channel::{
     ImageChannelListener, ImageChannelPeer, ImageChannelRole, ImageHelloPending,
@@ -52,11 +52,14 @@ pub enum ImageCommand {
         frame: u64,
         result: PresentedResult,
     },
+    /// Asks it to end the window itself.
+    Close { window: WindowName },
 }
 
 /// Session's end, for one connection. Both directions end with the connection.
 pub struct ImageLink {
-    pub events: Receiver<ImageEvent>,
+    /// Each with the login that it happened under.
+    pub events: Receiver<(ClientAdmissionContext, ImageEvent)>,
     commands: Sender<ImageCommand>,
     wake: sophia_9p::unix::Wake,
 }
@@ -86,7 +89,7 @@ pub(super) struct ImageService {
     accept_not_before: Option<Instant>,
     state: State,
     images: ApplicationImages,
-    events: Sender<ImageEvent>,
+    events: Sender<(ClientAdmissionContext, ImageEvent)>,
     commands: Receiver<ImageCommand>,
 }
 
@@ -205,6 +208,7 @@ impl ImageService {
                     frame,
                     result,
                 } => files.frame_presented(id, window, frame, result),
+                ImageCommand::Close { window } => files.request_close(id, window),
             };
         }
     }
@@ -215,8 +219,14 @@ impl ImageService {
         let (files, id) = connection.files();
         let changed = self.join(files, id, Instant::now());
         let mut told = false;
-        for event in self.images.turn(files.files_mut(), id) {
-            told |= self.events.send(event).is_ok();
+        let events = self.images.turn(files.files_mut(), id);
+        // Without a login the connection ends, and all its windows with it.
+        if !events.is_empty()
+            && let Ok(admission) = files.check_side_channel(id, Instant::now())
+        {
+            for event in events {
+                told |= self.events.send((admission, event)).is_ok();
+            }
         }
         // What the work changed may answer a read that waits.
         if self.images.worked() || changed {
