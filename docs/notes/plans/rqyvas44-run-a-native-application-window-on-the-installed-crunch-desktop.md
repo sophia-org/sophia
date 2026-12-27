@@ -148,13 +148,25 @@ starts of that entry pay from it. Discarding a ring or ending the program gives
 nothing back. Once the account is full, the entry gets no window memory until the
 next login.
 
-Calculated for three slots, with room left for the private images of the last ring:
+**Condition for a release:** one account for all starts of an entry must not ship
+before the clients ask by the steps under [Choosing a size](#choosing-a-size). The
+colour clients and the demo ask for three slots at the 4K ceiling, 96 MiB, so an entry
+would get no window memory after 4 starts.
 
-| Capacity that is asked for | One source | Rings until the next login |
+Starts of one entry until the next login, one after the other, with one ring each.
+Calculated, with room left for the private images of the last ring:
+
+| First size | Two slots | Three slots |
 | --- | ---: | ---: |
-| 1920 × 1080, exactly or as under [Choosing a size](#choosing-a-size) | 24 MiB | 20 |
-| 8 MiB, which holds 1920 × 1080 | 26 MiB | 19 |
-| The 4K ceiling at once, as the colour client does today | 96 MiB | 4 |
+| 540 × 352 | 255 | 127 |
+| 1920 × 1080 | 31 | 20 |
+| 2560 × 1440 | 15 | 10 |
+| Any, at the 4K ceiling | 7 | 4 |
+
+A client that asks once more for two slots when three are refused gets 128, 21, 10 and 5
+in the last column. Two slots are the working preference, until CPU per frame and
+latency are compared. Each ring for a larger size costs as much as a start at
+that size.
 
 Memory that is returned and used again costs nothing more. The shell has the same
 question, with numbers of its own to be decided:
