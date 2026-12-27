@@ -825,19 +825,23 @@ pub fn serve_x11_setup_socket_client_with_root_size(
     root_size: Size,
 ) -> Result<XSetupRequest, X11SetupSocketError> {
     let authorization = XServerFrontendSetupAuthorization::default();
-    serve_x11_setup_socket_client_with_setup_authorization(stream, &authorization, |_| {
+    let (request, success) = decide_x11_setup(stream, &authorization, |_| {
         let mut success = XSetupSuccess::client_compatible();
         success.root_size = root_size;
         Ok(Some(success))
     })?
-    .map(|(request, _)| request)
     .ok_or_else(|| {
         X11SetupSocketError::new("default X11 setup authorization unexpectedly rejected")
-    })
+    })?;
+    write_x11_setup_success(stream, request.byte_order, &success)?;
+    Ok(request)
 }
 
+/// Reads a setup request and answers a refused one. An accepted one is the
+/// caller's to answer, with [`write_x11_setup_success`], once the client can
+/// be sent events: it counts itself connected from that reply on.
 #[cfg(unix)]
-fn serve_x11_setup_socket_client_with_setup_authorization(
+fn decide_x11_setup(
     stream: &mut UnixStream,
     authorization: &XServerFrontendSetupAuthorization,
     setup_success: impl FnOnce(&XSetupRequest) -> Result<Option<XSetupSuccess>, X11SetupSocketError>,
@@ -855,10 +859,18 @@ fn serve_x11_setup_socket_client_with_setup_authorization(
         write_x11_setup_failure(stream, request.byte_order, b"Sophia X11 admission failed")?;
         return Ok(None);
     };
-    let response =
-        encode_x11_setup_success(request.byte_order, &setup_success).map_err(|error| {
-            X11SetupSocketError::new(format!("failed to encode X11 setup success: {error}"))
-        })?;
+    Ok(Some((request, setup_success)))
+}
+
+#[cfg(unix)]
+fn write_x11_setup_success(
+    stream: &mut UnixStream,
+    byte_order: XByteOrder,
+    setup_success: &XSetupSuccess,
+) -> Result<(), X11SetupSocketError> {
+    let response = encode_x11_setup_success(byte_order, setup_success).map_err(|error| {
+        X11SetupSocketError::new(format!("failed to encode X11 setup success: {error}"))
+    })?;
     // The client may have gone between sending its setup and reading the
     // answer. Writing into a closed peer is that client ending, not this
     // server failing, and must not be reported as a service fault.
@@ -867,8 +879,7 @@ fn serve_x11_setup_socket_client_with_setup_authorization(
         .map_err(|error| setup_write_failure("setup", &error))?;
     stream
         .flush()
-        .map_err(|error| setup_write_failure("setup", &error))?;
-    Ok(Some((request, setup_success)))
+        .map_err(|error| setup_write_failure("setup", &error))
 }
 
 #[cfg(unix)]

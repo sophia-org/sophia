@@ -625,9 +625,6 @@ fn routed_service_backpressure_blocks_without_disconnect_and_drains_in_order() {
     wait_for_socket(&socket_path);
     let mut client = connect_x_socket(&socket_path);
     client
-        .set_read_timeout(Some(Duration::from_millis(100)))
-        .unwrap();
-    client
         .write_all(&setup_request(XByteOrder::LittleEndian, 11, 0, b"", b""))
         .unwrap();
     read_setup_success(&mut client, XByteOrder::LittleEndian);
@@ -880,9 +877,6 @@ fn routed_service_disconnect_cleanup_follows_backpressured_requests() {
 
     wait_for_socket(&socket_path);
     let mut client = connect_x_socket(&socket_path);
-    client
-        .set_read_timeout(Some(Duration::from_millis(100)))
-        .unwrap();
     client
         .write_all(&setup_request(XByteOrder::LittleEndian, 11, 0, b"", b""))
         .unwrap();

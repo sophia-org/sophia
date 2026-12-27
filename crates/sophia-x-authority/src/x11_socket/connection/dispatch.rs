@@ -448,6 +448,14 @@ impl Drop for X11QueryOwner<'_> {
 }
 
 
+/// Tells a client that was registered and not yet answered that it is refused.
+/// It may be gone already, and `error` stands either way.
+#[cfg(unix)]
+fn refuse_x11_setup(stream: &mut UnixStream, byte_order: XByteOrder, error: X11SetupSocketError) -> X11SetupSocketError {
+    let _ = write_x11_setup_failure(stream, byte_order, b"Sophia X11 admission failed");
+    error
+}
+
 #[cfg(unix)]
 fn serve_x11_core_socket_client_with_trace_observer_and_input(
     stream: &mut UnixStream,
@@ -505,7 +513,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
     let mut _device_pin = None;
     let mut admission_lease = None;
     let mut admission_failure = None;
-    let Some((setup, setup_success)) = serve_x11_setup_socket_client_with_setup_authorization(
+    let Some((setup, setup_success)) = decide_x11_setup(
         stream,
         authorization,
         |setup_request| {
@@ -680,7 +688,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     return Err(match error {
                         XServerFrontendRouteError::ContinuationUnavailable { .. }
                         | XServerFrontendRouteError::EvidenceCustodyUnavailable { .. } => {
-                            X11SetupSocketError::client_failure(message)
+                            refuse_x11_setup(stream, setup.byte_order, X11SetupSocketError::client_failure(message))
                         }
                         _ => X11SetupSocketError::new(message),
                     });
@@ -727,7 +735,10 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
             // Keep the actual connection projection with this exact route
             // registration before any writer can observe or mutate it. Private
             // preparation may come before or after this setup edge.
-            if let Some(context) = admission { routing.attach_private_lifecycle(&registration, context)?; }
+            if let Some(context) = admission {
+                routing.attach_private_lifecycle(&registration, context)
+                    .map_err(|error| refuse_x11_setup(stream, setup.byte_order, error))?;
+            }
             // The earliest point the issuer can answer about this connection:
             // it is registered, its lifecycle is attached, and the admitted
             // row the issuance validates against now exists.
@@ -756,6 +767,10 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
             routing.input_recovery.attach(client, stream.try_clone().map_err(|error|
                 X11SetupSocketError::new(format!("failed to clone recovery socket: {error}")))?)
                 .map_err(|error| X11SetupSocketError::new(error.to_string()))?;
+            // The client counts itself connected from this reply on, so what
+            // peers do next must already find it registered. It comes before
+            // the readiness below and the writers, which write behind it.
+            write_x11_setup_success(stream, setup.byte_order, &setup_success)?;
             // READINESS FOR A REGISTERED ORDERED-OUTPUT WORKER, published once
             // on this connection's own record, only now that its setup is
             // complete: the byte order the handshake fixed, the sequence this
@@ -795,6 +810,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 Some(protocol_watermark),
             )
         } else {
+            write_x11_setup_success(stream, setup.byte_order, &setup_success)?;
             (None, input_receiver, control_channels, None, None, None)
         };
     let control_cleanup_source = match (protocol_routing.as_ref(), route_registration.as_ref()) {

@@ -625,7 +625,7 @@ fn lifecycle_integration_actual_setup_binds_before_its_first_fallible_attachment
     std::io::Write::write_all(&mut client, &[b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
     let mut prefix = [0u8; 8];
     std::io::Read::read_exact(&mut client, &mut prefix).unwrap();
-    assert_eq!(prefix[0], 1, "the setup reply precedes route admission");
+    assert_eq!(prefix[0], 0, "a client refused after its registration is told so");
     let units = u16::from_le_bytes([prefix[6], prefix[7]]);
     let mut body = vec![0; usize::from(units) * 4];
     std::io::Read::read_exact(&mut client, &mut body).unwrap();

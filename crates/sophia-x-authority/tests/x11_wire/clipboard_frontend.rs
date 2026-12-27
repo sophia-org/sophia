@@ -159,6 +159,8 @@ fn cross_namespace_executor_installs_property_and_notifies_requestor_for(selecti
             10,
         ))
         .unwrap();
+    // The other client may ask only once the server has seen the owner.
+    sync_x_connection(&mut owner, XByteOrder::LittleEndian, owner_window);
 
     let mut requestor = connect_x_socket(&target_path);
     requestor
@@ -205,7 +207,7 @@ fn cross_namespace_executor_installs_property_and_notifies_requestor_for(selecti
             11,
         ))
         .unwrap();
-    request_receiver.recv().unwrap();
+    request_receiver.recv_timeout(X_RECORD_READ_TIMEOUT).unwrap();
     let source_request = read_x_record(&mut owner);
     assert_eq!(source_request[0], 30);
     let proxy = read_u32(XByteOrder::LittleEndian, &source_request[12..16]);
@@ -290,7 +292,7 @@ fn cross_namespace_executor_installs_property_and_notifies_requestor_for(selecti
             12,
         ))
         .unwrap();
-    let stale_transfer = request_receiver.recv().unwrap();
+    let stale_transfer = request_receiver.recv_timeout(X_RECORD_READ_TIMEOUT).unwrap();
     owner
         .write_all(&set_selection_owner_request(
             XByteOrder::LittleEndian,
@@ -343,7 +345,7 @@ fn cross_namespace_executor_installs_property_and_notifies_requestor_for(selecti
                 12,
             ))
             .unwrap();
-        let transfer = request_receiver.recv().unwrap();
+        let transfer = request_receiver.recv_timeout(X_RECORD_READ_TIMEOUT).unwrap();
         let outcome = executor.fail(transfer, failure).unwrap();
         assert!(matches!(
             outcome,
