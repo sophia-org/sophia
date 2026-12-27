@@ -1,8 +1,9 @@
 //! `sophia agent` against the real driver files, with a test in Session's place.
 use sophia_9p_authority::driver::{DriverService, Launched, Presented, Target};
 use sophia_protocol::*;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
+use std::io::{BufRead, BufReader, IoSlice, Write};
+use std::os::fd::AsFd;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -44,10 +45,77 @@ impl Drop for Killed {
     }
 }
 
+const PICTURE: &str = "a picture";
+/// Three by two pixels, whose fourth byte means nothing.
+const PIXELS: [u8; 24] = [
+    1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0, 13, 14, 15, 0, 16, 17, 18, 0,
+];
+
+/// As Session hands a picture over.
+fn hand_over(taker: &UnixStream) {
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+    let file = sophia_linux_peer::sealed_file(&PIXELS).unwrap();
+    let mut record = Vec::from(7_u64.to_le_bytes());
+    for number in [3_u32, 2, 12] {
+        record.extend(number.to_le_bytes());
+    }
+    record.extend(b"RGBA");
+    record.extend(24_u64.to_le_bytes());
+    let rights = [file.as_fd()];
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    assert!(control.push(SendAncillaryMessage::ScmRights(&rights)));
+    let flags = SendFlags::NOSIGNAL;
+    let sent = sendmsg(taker, &[IoSlice::new(&record)], &mut control, flags);
+    assert_eq!(sent, Ok(record.len()));
+}
+
+fn decoded(base64: &str) -> Vec<u8> {
+    let value = |letter: u8| match letter {
+        b'A'..=b'Z' => letter - b'A',
+        b'a'..=b'z' => letter - b'a' + 26,
+        b'0'..=b'9' => letter - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        other => panic!("{other}"),
+    };
+    assert_eq!(base64.len() % 4, 0);
+    let (mut bytes, mut bits, mut held) = (Vec::new(), 0_u32, 0);
+    for letter in base64.trim_end_matches('=').bytes() {
+        bits = bits << 6 | u32::from(value(letter));
+        held += 6;
+        if held >= 8 {
+            held -= 8;
+            bytes.push((bits >> held) as u8);
+        }
+    }
+    bytes
+}
+
+fn assert_picture(png: &[u8]) {
+    let (start, rest) = png.split_at(33);
+    assert_eq!(&start[..16], b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR");
+    assert_eq!(&start[16..29], [0, 0, 0, 3, 0, 0, 0, 2, 8, 2, 0, 0, 0]);
+    // The checksum that every picture ends with.
+    assert!(png.ends_with(b"IEND\xae\x42\x60\x82"));
+    let length = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
+    assert_eq!(&rest[4..8], b"IDAT");
+    let rows = miniz_oxide::inflate::decompress_to_vec_zlib(&rest[8..8 + length]).unwrap();
+    let wanted = [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+    ];
+    assert_eq!(rows, wanted);
+}
+
 #[test]
 fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
-    let socket = std::env::temp_dir().join(format!("sophia-agent-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("sophia-agent-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let socket = root.join("agent.9p");
     let listener = UnixListener::bind(&socket).unwrap();
+    let pictures = UnixListener::bind(root.join("agent-picture")).unwrap();
+    let saved = root.join("screen.png");
+    let save = format!(r#"{{"op":"capture","screen":"DP-1","file":{saved:?}}}"#);
     let mut agent = Command::new(env!("CARGO_BIN_EXE_sophia"))
         .args(["agent", "--socket"])
         .arg(&socket)
@@ -57,7 +125,6 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
         .map(Killed)
         .unwrap();
     let (stream, _) = listener.accept().unwrap();
-    std::fs::remove_file(&socket).unwrap();
 
     let host = admission(6, NamespaceProfile::ClassicShared);
     let limit = Duration::from_secs(2);
@@ -113,6 +180,25 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
             r#"{"op":"close","window":"00000000000000ff"}"#.into(),
             r#"{"error":"not-listed","ok":false}"#.into(),
         ),
+        (
+            save.clone(),
+            format!(r#"{{"file":{saved:?},"height":2,"ok":true,"width":3}}"#),
+        ),
+        // It is there now.
+        (
+            save,
+            r#"{"error":"file: File exists (os error 17)","ok":false}"#.into(),
+        ),
+        (r#"{"op":"capture"}"#.into(), PICTURE.into()),
+        (
+            r#"{"op":"capture","screen":"DP-2"}"#.into(),
+            r#"{"error":"busy","ok":false}"#.into(),
+        ),
+        // Access ended between the answer and the hand-over.
+        (
+            r#"{"op":"capture","screen":"DP-3"}"#.into(),
+            r#"{"error":"the picture was not handed over","ok":false}"#.into(),
+        ),
         // The application closes on Escape. The client goes on.
         (
             to(r#""op":"key","key":"escape""#),
@@ -146,6 +232,21 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
             let answer = [Launched::NotListed, Launched::Done][usize::from(known)];
             driver.acted(grant, answer);
         }
+        if let Some((grant, screen)) = driver.take_capture() {
+            let pictures = pictures.try_clone().unwrap();
+            let answer = match &*screen {
+                "DP-2" => Launched::Busy,
+                "DP-3" => {
+                    std::thread::spawn(move || drop(pictures.accept().unwrap()));
+                    Launched::Ready(7)
+                }
+                _ => {
+                    std::thread::spawn(move || hand_over(&pictures.accept().unwrap().0));
+                    Launched::Ready(7)
+                }
+            };
+            driver.captured(grant, answer);
+        }
         driver.commit_native(&Shows(target), window, target, |event| {
             sent.push((event.kind, event.x, event.y));
             Ok(())
@@ -162,8 +263,17 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
     assert!(status.success());
     let answers = BufReader::new(agent.0.stdout.take().unwrap());
     for ((request, wanted), answer) in cases.iter().zip(answers.lines()) {
-        assert_eq!(&answer.unwrap(), wanted, "{request}");
+        let answer = answer.unwrap();
+        if wanted != PICTURE {
+            assert_eq!(&answer, wanted, "{request}");
+            continue;
+        }
+        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        let png = std::fs::read(&saved).unwrap();
+        assert_eq!(decoded(answer["png"].as_str().unwrap()), png);
+        assert_picture(&png);
     }
+    std::fs::remove_dir_all(&root).unwrap();
     let button = |pressed| InputEventKind::PointerButton {
         button: 272,
         pressed,

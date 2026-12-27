@@ -12,6 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod picture;
+use picture::Picture;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// Session gives an event up after 2 seconds, and starts an application within
@@ -34,6 +37,8 @@ One JSON request in each line of stdin, one answer in each line of stdout:
 With reach="desktop" in the config also:
   {{"op":"policy","action":"NAME"}}                 one of `sophia msg commands`
   {{"op":"close","window":"ID"}}                    asks the window to close
+  {{"op":"capture","screen":"DP-1","file":"PATH"}}  a picture without the pointer. No
+      screen: the focused one. No file: PNG in base64 as "png". PATH must be new.
 Input reaches a window only while it has the focus. Never repeat a request whose
 answer did not come."#
         );
@@ -74,6 +79,7 @@ fn refused(error: impl Into<String>) -> Value {
 struct Agent {
     client: Pipeline,
     root: Fid,
+    pictures: PathBuf,
 }
 
 impl Agent {
@@ -81,7 +87,11 @@ impl Agent {
         let mut client = Pipeline::connect(socket, PipelineLimits::default(), LIMIT)?;
         let (tag, root) = client.attach(b"", b"")?;
         match client.wait(tag, Instant::now() + LIMIT)? {
-            Reply::Attach(_) => Ok(Self { client, root }),
+            Reply::Attach(_) => Ok(Self {
+                client,
+                root,
+                pictures: socket.with_file_name("agent-picture"),
+            }),
             reply => Err(format!("attach: {reply:?}").into()),
         }
     }
@@ -104,6 +114,7 @@ impl Agent {
                 Some(window) => self.request(b"act", &format!("close {window}")),
                 None => Ok(refused("close needs window")),
             },
+            Some("capture") => self.capture(text("screen"), text("file")),
             Some("key") => {
                 let code = text("key").and_then(sophia_config::desktop_shortcut_evdev_keycode);
                 let (Some(window), Some(code)) = (text("window"), code) else {
@@ -126,7 +137,7 @@ impl Agent {
                 )
             }
             _ => Ok(refused(
-                "op is windows, launch, key, click, policy or close",
+                "op is windows, launch, key, click, policy, close or capture",
             )),
         }
     }
@@ -193,26 +204,54 @@ impl Agent {
         Ok(json!({"ok": true, "windows": windows}))
     }
 
-    /// One line to `launch` or `act`, and its answer.
+    fn capture(&mut self, screen: Option<&str>, file: Option<&str>) -> Result<Value> {
+        let answer = match self.ask(b"capture", screen.unwrap_or("focused"))? {
+            Ok(answer) => answer,
+            Err(refusal) => return Ok(refusal),
+        };
+        let Some(serial) = answer.strip_prefix("ready ") else {
+            return Ok(refused(answer));
+        };
+        let Some(picture) = Picture::take(&self.pictures, serial.parse()?)? else {
+            return Ok(refused("the picture was not handed over"));
+        };
+        let png = picture.png();
+        let mut answer = json!({"ok": true, "width": picture.width, "height": picture.height});
+        match file {
+            None => answer["png"] = picture::base64(&png).into(),
+            Some(path) => match picture::save(path.as_ref(), &png) {
+                Ok(()) => answer["file"] = path.into(),
+                Err(error) => answer = refused(format!("file: {error}")),
+            },
+        }
+        Ok(answer)
+    }
+
     fn request(&mut self, name: &[u8], request: &str) -> Result<Value> {
+        Ok(match self.ask(name, request)? {
+            Ok(answer) if matches!(&*answer, "started" | "done") => json!({"ok": true}),
+            Ok(answer) => refused(answer),
+            Err(refusal) => refusal,
+        })
+    }
+
+    /// One line to `launch`, `act` or `capture`, and its answer.
+    fn ask(&mut self, name: &[u8], request: &str) -> Result<std::result::Result<String, Value>> {
         let file = match self.open(&[name], 2)? {
             Ok(file) => file,
-            Err(2) => return Ok(refused("needs reach=\"desktop\" in the config")),
-            Err(errno) => return Ok(refused(format!("errno {errno}"))),
+            Err(2) => return Ok(Err(refused("needs reach=\"desktop\" in the config"))),
+            Err(errno) => return Ok(Err(refused(format!("errno {errno}")))),
         };
         let tag = self.client.write(file, 0, request.as_bytes())?;
         let answer = match self.wait(tag)? {
             Reply::Write(_) => {
                 let tag = self.client.read(file, 0, 64)?;
                 match self.wait(tag)? {
-                    Reply::Read(text) => match std::str::from_utf8(&text)?.trim_end() {
-                        "started" | "done" => json!({"ok": true}),
-                        other => refused(other),
-                    },
+                    Reply::Read(text) => Ok(std::str::from_utf8(&text)?.trim_end().to_owned()),
                     reply => return Err(format!("outcome unknown: {reply:?}").into()),
                 }
             }
-            Reply::Error(error) => refused(format!("errno {}", error.0)),
+            Reply::Error(error) => Err(refused(format!("errno {}", error.0))),
             reply => return Err(format!("request: {reply:?}").into()),
         };
         self.close(file)?;

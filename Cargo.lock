@@ -1769,6 +1769,7 @@ version = "0.4.0"
 name = "sophia-cli"
 version = "0.1.0"
 dependencies = [
+ "miniz_oxide",
  "rustix",
  "serde_json",
  "sophia-9p",
