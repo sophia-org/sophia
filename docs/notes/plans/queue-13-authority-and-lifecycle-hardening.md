@@ -2662,3 +2662,15 @@ repository, since it is about one machine.
 What Sophia would need: access that is on from login by a file which only root can
 write, and which Session refuses for a process with supplementary groups. It comes
 after t472 and before [t497](#t497).
+
+## t500
+
+Session sent a window's size and its input to the serving thread on two ways, and
+the input could arrive first. An application then read Focus as the first event of
+its window. Clients that insist on the size first quit at their start. In a test it
+came first in 2 to 5 of 100 runs.
+
+Done on 2026-12-27. The queue of a window gives nothing out before the window has a
+size, and puts the first size before what waits already. The
+[file contract](../../native-application-files.md) does not state this order. Settle
+that with the SDKs.
