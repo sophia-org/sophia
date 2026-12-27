@@ -2408,3 +2408,74 @@ A client's input queue holds 64 events, and a full queue disconnects the client.
 A moving pointer fills it in less than the wait. The writer therefore takes the
 events off the queue while it waits, at most 1024, and writes them afterwards in
 their order.
+
+## t490
+
+A client that drags holds the pointer by an explicit grab. When the pointer goes
+to the bar, the empty desktop, a native window or another namespace, Session ends
+the lease and the client hears nothing more. The drag hangs until the client is
+clicked again. t488 gives the release only to a client with an implicit grab,
+because a release alone does harm here.
+
+What the toolkits do, read from the sources of GTK 3.24.52 and 4.24.2 and of
+Qt 5.15.19 and 6.12.1, not run:
+
+1. GTK 3 and 4 decide at the release by the last accepted action and target, not
+   by the point (`gdkdnd-x11.c:3090`, `gdkdrag-x11.c:2130`). A release alone drops
+   on the last window that accepted, for example moves a file into it. None of the
+   four goes by the Leave event. Qt splits a release at a new point into a move
+   and a release (`qguiapplication.cpp` 5:2151, 6:2393).
+2. A motion to a point outside makes all four send XdndLeave to that window. A
+   release after it drops nothing there.
+3. While a client owns XdndSelection and drags between namespaces are enabled, the
+   root names our proxy window through XdndProxy, so the empty space of the
+   namespace is a target. GTK keeps its old action and Qt its old "can drop", and
+   both send XdndDrop to the proxy. It lets nothing through, because a drop needs a
+   target that accepted. But without an open drag it does not answer, and the older
+   GTK 3 interface waits up to 300 seconds for XdndFinished (`gtkdnd.c:144`).
+4. Qt keeps "accepted: move" after it left the target and then reports MoveAction
+   although nobody took the data (`qxcbdrag.cpp` 6:175). A text field or an item
+   view may remove what was dragged. By its source Qt does this on any X server
+   when the button is released over the desktop. There the person let go; here they
+   would only have touched the bar.
+
+Plan:
+
+a. At the end of the lease the client with the explicit grab gets a motion to a
+   point where its namespace has no window, if its grab takes motion. The
+   registry ends the gesture before it queues the motion; otherwise the XdndEnter
+   that answers it could open a drag between namespaces.
+b. The proxy without an open drag answers XdndPosition with a status that refuses
+   and XdndDrop with a XdndFinished that failed. The refusal clears Qt's "can drop"
+   and GTK's action.
+c. The release follows when the person really lets go, or when the button can no
+   longer be followed: lock, end of the control epoch, device gone, end of the
+   client. Until then the button counts as down for this client alone. Normally
+   the refusal of b has arrived by then.
+
+Open: a root without our proxy sends no refusal, so Qt reports MoveAction there as
+on any X server. What a client hears if the pointer comes back into its namespace
+with the button still down has to be decided before c.
+
+Tests, each with XGrabPointer and with XIGrabDevice, which is how both toolkits
+hold the pointer:
+
+- Over a window that accepted, then the end of the lease: the source hears the
+  motion outside and no release. The release comes with the real one, once.
+- The same with lock, epoch end and a departed device in place of the real release.
+- A source that behaves like GTK and one that behaves like Qt: no XdndDrop reaches
+  the last window, and both end cancelled.
+- The motion opens no drag between namespaces, even if the source answers it at
+  once with XdndEnter, XdndPosition and XdndDrop.
+- The proxy answers a position and a drop without an open drag, and still answers
+  nothing to a client that does not own XdndSelection.
+- A grab that does not take motion hears none.
+- Controls: without a, the GTK-like source drops on the last window; without b, the
+  Qt-like source ends with "move".
+- By hand at release acceptance: a real GTK and a real Qt program, dragged over a
+  target to the bar and released there.
+
+Also open, from the review of t488: a client that ungrabs during the press ends its
+lease with Session at once. If the pointer then goes to the bar, no end of a lease
+follows, and the button stays down in QueryPointer until its next click. A source
+that drags without any grab counts as implicit in t488 and gets the release.
