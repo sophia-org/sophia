@@ -56,6 +56,8 @@ mod role_endpoint;
 mod session;
 mod shared_pixels;
 pub use shared_pixels::{SharedPixels, SharedPixelsWatch};
+mod window_image;
+pub use window_image::*;
 #[cfg(target_os = "linux")]
 mod shell_transport;
 mod supervisor;

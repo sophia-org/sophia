@@ -60,6 +60,7 @@ mod surface_content_stream;
 mod tab_groups;
 mod transaction_presentation;
 mod visual_state;
+mod window_image_queue;
 
 pub use backend_assembly::*;
 pub use chrome::*;
@@ -94,6 +95,7 @@ pub use surface_content_stream::*;
 pub use tab_groups::*;
 pub use transaction_presentation::*;
 pub use visual_state::*;
+pub use window_image_queue::*;
 
 pub use sophia_protocol::ToplevelActionCapabilityRef;
 pub use sophia_runtime::{RuntimeScanoutState, SessionRuntimeObservation};
