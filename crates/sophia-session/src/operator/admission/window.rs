@@ -47,6 +47,7 @@ impl WindowInput {
     }
 
     /// Only what `binding` refuses if it is not valid.
+    #[cfg(any(test, feature = "assistant-login", feature = "assistant-signer"))]
     pub(super) fn decode(bytes: &[u8]) -> Option<Self> {
         let (numbers, name) = bytes.split_at_checked(48)?;
         let number =
