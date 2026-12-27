@@ -806,11 +806,12 @@ fn cancel_while_validating_settles_on_the_real_completion() {
     let (mut transport, directory) = transport("cancel-worker");
     transport.enable_isb_images(policy(2000)).unwrap();
     let (mut provider, stream) = Provider::start(&mut transport, &directory);
-    let source_sent = Arc::new(AtomicBool::new(false));
+    let source_due = Arc::new(AtomicBool::new(false));
+    let watching = Arc::new(AtomicBool::new(false));
     let job_held = Arc::new(AtomicBool::new(false));
     let cancel_staged = Arc::new(AtomicBool::new(false));
-    let (sent_flag, held_flag, staged_flag) =
-        (source_sent.clone(), job_held.clone(), cancel_staged.clone());
+    let (due_flag, watching_flag) = (source_due.clone(), watching.clone());
+    let (held_flag, staged_flag) = (job_held.clone(), cancel_staged.clone());
     let peer = std::thread::spawn(move || {
         let mut files = Files::attach(stream);
         let socket = ready(&mut files, &mut provider);
@@ -818,9 +819,13 @@ fn cancel_while_validating_settles_on_the_real_completion() {
         // Pre-stage the cancel candidate on its transaction fid; only
         // the submit control, staged later, submits it.
         let (control, id) = files.prepare_cancel(1);
-        send_source(&socket, EPOCH, 1, &sealed_source());
-        sent_flag.store(true, Ordering::Release);
+        due_flag.store(true, Ordering::Release);
         let deadline = Instant::now() + Duration::from_secs(10);
+        while !watching_flag.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "owner never watched");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        send_source(&socket, EPOCH, 1, &sealed_source());
         while !held_flag.load(Ordering::Acquire) {
             assert!(Instant::now() < deadline, "owner never held the job");
             std::thread::sleep(Duration::from_millis(1));
@@ -847,11 +852,24 @@ fn cancel_while_validating_settles_on_the_real_completion() {
         } else if held && !dispatched {
             dispatch_then_serve(&mut transport);
             dispatched = true;
+        } else if !held && source_due.load(Ordering::Acquire) {
+            // A whole turn could submit the job and collect it again
+            // unseen. This submits it and collects nothing.
+            watching.store(true, Ordering::Release);
+            let server = transport.server.as_mut().expect("connected");
+            service_image(
+                &mut transport.image,
+                &mut transport.image_bound,
+                &transport.endpoint,
+                server.export_mut(),
+                transport.worker.as_mut(),
+                Instant::now(),
+            );
         } else {
             let _ = transport.turn();
         }
         if !held
-            && source_sent.load(Ordering::Acquire)
+            && watching.load(Ordering::Acquire)
             && transport.image_jobs_pending() == 1
             && offer_is_validating(&transport)
         {
