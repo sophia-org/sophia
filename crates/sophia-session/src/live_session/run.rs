@@ -423,6 +423,7 @@ fn run_session(
             owner_wake.notifier(),
         );
     let native_window_acks = control_ack_sender.clone();
+    let native_window_deliveries = input_delivery_sender.clone();
     #[cfg(feature = "operator-trial")]
     let trial_acks = control_ack_sender.clone();
     let mut broker = XServerFrontendRouteBroker::with_route_capacities_xkb_and_lease_updates(
@@ -466,7 +467,7 @@ fn run_session(
         SESSION_PRESENT_PROTOCOL_CAPACITY,
         sophia_x_authority::X_PRESENT_PER_CLIENT_CAPACITY,
     );
-    let input_sender = crate::input_delivery::FrontendInput::new(broker.routed_input_sender());
+    let mut input_sender = crate::input_delivery::FrontendInput::new(broker.routed_input_sender());
     let xtest_evidence = Arc::new(x_frontend::xtest::LiveXTestEvidence::default());
     let xtest_scene = Arc::new(x_frontend::xtest::LiveXTestPointerScene::default());
     let mut standalone_injection = None;
@@ -528,7 +529,10 @@ fn run_session(
     }
     application_launches.prepare_captures(namespace_registry.clone(), portal_fence.clone())?;
     let mut control_sender = control_sender;
-    application_launches.route_windows(&mut control_sender, native_window_acks, owner_wake.notifier());
+    application_launches.route_windows(
+        &mut control_sender, &mut input_sender, native_window_acks, native_window_deliveries,
+        owner_wake.notifier(),
+    );
     let mut developer_launches = LiveDeveloperLaunches::start(&config, owner_wake.notifier())?;
     let mut metadata_broker = config
         .wm_process

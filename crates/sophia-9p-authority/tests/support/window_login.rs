@@ -199,6 +199,22 @@ fn an_ended_login_or_a_revoked_connection_reaches_no_file() {
 }
 
 #[test]
+fn the_first_keymap_is_there_from_the_login_on_and_after_a_reset() {
+    let mut app = Application::new();
+    let files = app.files.files_mut();
+    let long = vec![b' '; crate::windows::MAX_KEYMAP_BYTES + 1];
+    assert!(!files.start_with_keymap(long.into()) && !files.start_with_keymap(Arc::from([])));
+    assert!(files.start_with_keymap(Arc::from(&b"keymap"[..])));
+    for _ in 0..2 {
+        app.auth(9).unwrap();
+        app.attach(0, 9).unwrap();
+        let client = &app.files.files().clients[&ID];
+        assert_eq!(client.keymap, Some((1, Arc::from(&b"keymap"[..]))));
+        app.version();
+    }
+}
+
+#[test]
 fn login_numbers_run_out_before_they_repeat() {
     let mut files = WindowExport::new();
     files.logins = (u64::MAX >> 3) - 1;

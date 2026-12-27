@@ -16,7 +16,9 @@ use sophia_protocol::{
     SurfacePresentationIntentKind, SurfacePresentationRole, TransactionId,
 };
 use sophia_runtime::WindowImageRef;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
 
 /// The X frontend counts its clients from 1 and never gets here.
@@ -63,18 +65,22 @@ pub struct NativeControls {
 pub struct NativeWindows {
     clients: BTreeMap<AuthorityClientId, Client>,
     /// Which window hears what. It also serves applications without images.
-    pub inputs: WindowInputs,
+    /// Shared with the one place that routed input goes through.
+    pub inputs: Rc<RefCell<WindowInputs>>,
     connected: u64,
     transactions: u64,
 }
 
 impl NativeWindows {
+    /// Stands for whichever application took an input event.
+    pub const ANY_CLIENT: AuthorityClientId = AuthorityClientId::from_raw(FIRST_CLIENT);
+
     pub fn is_native(client: AuthorityClientId) -> bool {
         client.raw() >= FIRST_CLIENT
     }
 
     pub fn connect(&mut self, link: ApplicationLink) {
-        let input = self.inputs.connect(link.input);
+        let input = self.inputs.borrow_mut().connect(link.input);
         // Without images it can open no window.
         let Some(images) = link.images else {
             return;
@@ -94,14 +100,14 @@ impl NativeWindows {
     /// `preferred` is where a new window asks to be. The policy decides.
     pub fn turn(&mut self, preferred: Rect) -> NativeTurn {
         let mut turn = NativeTurn::default();
-        let _ = self.inputs.poll();
+        let _ = self.inputs.borrow_mut().poll();
         let mut ended = Vec::new();
         for (&id, client) in &mut self.clients {
             loop {
                 match client.images.events.try_recv() {
                     Ok((admission, ImageEvent::Opened(name, surface))) => {
                         // One that has gone already is told by Closed.
-                        self.inputs.place(surface, client.input, name);
+                        self.inputs.borrow_mut().place(surface, client.input, name);
                         let place = None;
                         let window = Window {
                             name,
@@ -163,7 +169,9 @@ impl NativeWindows {
                 controls.held = Some(self.control(route));
             } else {
                 // The X frontend answers for its own. No native window is it.
-                self.inputs.focus(Some(route.command.surface()));
+                self.inputs
+                    .borrow_mut()
+                    .focus(Some(route.command.surface()));
             }
         }
     }
@@ -214,11 +222,11 @@ impl NativeWindows {
             }
             CloseSurface { .. } => client.images.send(ImageCommand::Close { window }),
             FocusSurface { .. } => {
-                self.inputs.focus(Some(surface));
+                self.inputs.borrow_mut().focus(Some(surface));
                 true
             }
             ClearFocus { .. } => {
-                self.inputs.focus(None);
+                self.inputs.borrow_mut().focus(None);
                 true
             }
             // The application hears of none of these.

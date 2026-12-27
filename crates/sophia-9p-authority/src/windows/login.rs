@@ -4,6 +4,7 @@
 use super::{BTreeMap, Client, File, ImagePath, Node, WindowExport};
 use sophia_9p::{AttachContext, Attachment, ConnectionId, Epoch, Errno};
 use sophia_file_authentication::{PreparedFileRoot, ProtectedFiles};
+use std::sync::Arc;
 
 /// A root that is reserved while the login is not committed yet.
 pub struct PreparedWindows<'a> {
@@ -11,14 +12,16 @@ pub struct PreparedWindows<'a> {
     connection: ConnectionId,
     epoch: Epoch,
     images: ImagePath,
+    keymap: Option<Arc<[u8]>>,
 }
 
 impl PreparedFileRoot for PreparedWindows<'_> {
     type Node = Node;
 
     fn publish(self) -> Attachment<Node> {
-        self.clients
-            .insert(self.connection, Client::new(self.epoch, self.images));
+        let mut client = Client::new(self.epoch, self.images);
+        client.keymap = self.keymap.map(|text| (1, text));
+        self.clients.insert(self.connection, client);
         Attachment {
             root: Node {
                 connection: self.connection,
@@ -56,6 +59,7 @@ impl ProtectedFiles for WindowExport {
             clients: &mut self.clients,
             connection,
             images,
+            keymap: self.keymap.clone(),
         })
     }
 

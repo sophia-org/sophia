@@ -491,7 +491,9 @@
                     // carries why naming the anchor alone was wrong.
                     let hit = sophia_engine::hit_test_scene_surface_for_input(&event, input_layers).target_surface;
                     let grabbed = grab_routed_surface(hit, lease.target_surface, lease.admission, |surface| {
-                        client_routes.admission_for_surface(surface).map(|admission| admission.client_id)
+                        // A drag stays with the native window that it began in.
+                        client_routes.admission_for_surface(surface).filter(|_| !is_native_window(client_routes, surface))
+                            .map(|admission| admission.client_id)
                     });
                     sophia_engine::route_scene_surface_for_input(&event, input_layers, grabbed)
                 } else if let Some(target) = pending_target {

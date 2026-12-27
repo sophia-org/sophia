@@ -8,6 +8,7 @@ use sophia_9p::{
 use sophia_file_authentication::{AuthenticatedFiles, FileAuthenticationFactory};
 use std::io;
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub struct WindowConnection {
@@ -24,6 +25,7 @@ impl WindowConnection {
     pub fn adopt(
         stream: UnixStream,
         images: ImagePath,
+        keymap: Arc<[u8]>,
         mut factory: Box<dyn FileAuthenticationFactory>,
         notify: Box<dyn Fn() + Send>,
     ) -> io::Result<(Self, WindowLink)> {
@@ -32,7 +34,11 @@ impl WindowConnection {
         let (reads, fids) = (MAX_WINDOWS + 8, 3 * MAX_WINDOWS + 16);
         let limits = Limits::new(8192, 1024, reads, fids, 32 * 1024, 1)
             .map_err(|_| io::Error::other("invalid application limits"))?;
-        let files = AuthenticatedFiles::pending(WindowExport::new());
+        let mut export = WindowExport::new();
+        if !export.start_with_keymap(keymap) {
+            return Err(io::Error::other("invalid application keymap"));
+        }
+        let files = AuthenticatedFiles::pending(export);
         let mut server = Server::new(files, limits)?;
         let connection = server.adopt(stream).map_err(|refused| refused.error)?;
         let login = factory

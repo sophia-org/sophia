@@ -43,7 +43,37 @@ fn route_with_lease_on(
         sophia_protocol::SurfacePresentationRole::PolicyManaged,
     );
     let scene = projection(vec![layer]);
-    let (release_sender, _release_receiver) = sync_channel(8);
+    let (releases, _releases) = sync_channel(8);
+    let focus = focused.then_some(target);
+    route_on_scene(
+        events,
+        state,
+        pointer,
+        next_delivery,
+        sender,
+        &releases,
+        handoff,
+        focus,
+        (&layout, &scene),
+    )
+}
+
+/// As `route_with_lease_on`, on the caller's windows.
+#[allow(clippy::too_many_arguments)]
+fn route_on_scene(
+    events: Vec<InputEventPacket>,
+    state: &mut ApplicationRouteLeaseState,
+    pointer: &mut SessionPointerPlacement,
+    next_delivery: &mut u64,
+    sender: &SyncSender<AuthorityRoutedInput>,
+    releases: &SyncSender<sophia_protocol::AuthorityRouteLeaseRelease>,
+    handoff: Option<&mut PointerFocusHandoffState>,
+    focus: Option<SurfaceId>,
+    (layout, scene): (
+        &PersistentLiveLayout,
+        &sophia_backend_live::LivePresentedInputProjection,
+    ),
+) -> PhysicalInputRouteReport {
     let (mut repeat, keymap) = super::test_key_repeat_parts();
     route_input_events_with_launcher(
         events,
@@ -71,13 +101,13 @@ fn route_with_lease_on(
         None,
         None,
         handoff,
-        focused.then_some(target),
+        focus,
         None,
         Some(state),
         None,
         None,
         None,
-        Some(&release_sender),
+        Some(releases),
         Some(scene.output),
         scene.epoch,
         None,
@@ -92,6 +122,86 @@ fn route_with_lease_on(
         None,
     )
     .unwrap()
+}
+
+/// No frontend answers for a native window's lease, so Session settles it with
+/// the event: a drag stays with the window that it began in, over another of the
+/// same application too, and over a stranger's it ends and nobody is asked.
+#[test]
+fn a_drag_in_a_native_window_needs_no_frontend_and_ends_at_a_strangers() {
+    let [window, sibling, stranger] = [201, 202, 203].map(|index| SurfaceId::new(index, 1));
+    let own = admission(1 << 62, 4);
+    let mut layout = PersistentLiveLayout::default();
+    let layers = [
+        (window, own, 0),
+        (sibling, own, 100),
+        (stranger, admission(1, 5), 200),
+    ]
+    .map(|(surface, admission, x)| {
+        let layer = add_surface(&mut layout, surface, admission, x);
+        let role = sophia_protocol::SurfacePresentationRole::PolicyManaged;
+        layout.presentation_roles.insert(surface, role);
+        layer
+    });
+    let scene = projection(layers.to_vec());
+    let mut pointer = SessionPointerPlacement::default();
+    pointer.center_on_primary_output(Size {
+        width: 300,
+        height: 100,
+    });
+    let mut state = ApplicationRouteLeaseState::default();
+    let (sender, receiver) = sync_channel(8);
+    let (releases, asked) = sync_channel(8);
+    let mut next = 1;
+    // `x` counts from the middle, which is over the sibling.
+    let mut route = |serial, kind, x, state: &mut ApplicationRouteLeaseState| {
+        let moved = InputEventPacket {
+            global_position: Some(Point { x, y: 0.0 }),
+            ..event(serial, kind, 0.0)
+        };
+        let report = route_on_scene(
+            vec![moved],
+            state,
+            &mut pointer,
+            &mut next,
+            &sender,
+            &releases,
+            None,
+            Some(window),
+            (&layout, &scene),
+        );
+        let sent = receiver.try_iter().map(|input| {
+            (
+                input.request.target_surface,
+                input.request.local_position.x,
+            )
+        });
+        (sent.collect::<Vec<_>>(), report.pointer_cursor_target)
+    };
+    let button = |pressed| InputEventKind::PointerButton {
+        button: 272,
+        pressed,
+    };
+    let seat = SeatId::from_raw(1);
+    let (motion, ready) = (
+        InputEventKind::PointerMotion,
+        Some(ApplicationRouteLeaseReadiness::ReadyForEvidenceValidation),
+    );
+
+    assert_eq!(route(1, motion, -100.0, &mut state).0, [(window, 50.0)]);
+    assert_eq!(route(2, button(true), -100.0, &mut state).0, [(window, 50.0)]);
+    assert_eq!(state.routing_readiness(seat), ready);
+    assert_eq!(route(3, motion, 0.0, &mut state).0, [(window, 150.0)]);
+    let released = route(4, button(false), 0.0, &mut state).0;
+    assert_eq!(released, [(window, 150.0)]);
+    assert!(state.lease(seat).is_none(), "the drag is over");
+    assert_eq!(route(5, motion, 0.0, &mut state).0, [(sibling, 50.0)]);
+
+    route(6, button(true), 0.0, &mut state);
+    let (sent, cursor) = route(7, motion, 100.0, &mut state);
+    assert!(sent.is_empty() && state.lease(seat).is_none());
+    assert!(matches!(cursor, Some((_, None))), "over none of its windows");
+    assert!(asked.try_recv().is_err(), "the X frontend knows no such lease");
 }
 
 /// A mouse unplugged with its button down: the client that took the press

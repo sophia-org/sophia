@@ -257,6 +257,8 @@ impl Client {
 pub struct WindowExport {
     application: ApplicationExport,
     clients: BTreeMap<ConnectionId, Client>,
+    /// What every connection interprets its keys with, from its login on.
+    keymap: Option<Arc<[u8]>>,
     /// Connections that a verified login may attach.
     expected: BTreeMap<ConnectionId, ImagePath>,
     logins: u64,
@@ -336,6 +338,14 @@ impl WindowExport {
         self.window(connection, name)
             .map(|window| window.queue.request_close())
             .is_some()
+    }
+
+    /// The keymap of every connection that logs in from now on. False for a
+    /// text that is empty or too long.
+    pub fn start_with_keymap(&mut self, text: Arc<[u8]>) -> bool {
+        let fits = (1..=MAX_KEYMAP_BYTES).contains(&text.len());
+        self.keymap = fits.then_some(text);
+        fits
     }
 
     /// Replaces the keymap and ends every keyboard lease that used the old one.

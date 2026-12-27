@@ -8,6 +8,9 @@
                     // Before this key, which the X frontend applies itself.
                     seat_layout = launcher.as_ref().map(|(_, keyboard)| keyboard.locked_layout());
                     let launcher_text=launcher.as_mut().map(|(capture,keyboard)|keyboard.observe(event.device,keycode,pressed,capture.active()));
+                    if let Some((_, keyboard)) = launcher.as_ref() {
+                        input_sender.keyboard(event.serial, keyboard.snapshot());
+                    }
 
                     match virtual_terminal_chord.observe_at_device(
                         event.device,

@@ -72,6 +72,10 @@ impl TextKeyboard {
         }
     }
 
+    pub fn snapshot(&self) -> crate::SeatKeySnapshot {
+        self.seat.snapshot()
+    }
+
     pub fn locked_layout(&self) -> u32 {
         self.seat.locked_layout()
     }

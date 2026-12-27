@@ -429,3 +429,74 @@ pub(super) fn application_lease_refusal_reason(
         _ => "identity",
     }
 }
+
+pub(super) fn is_native_window(client_routes: &AuthorityClientSurfaceRoutes, surface: SurfaceId) -> bool {
+    client_routes
+        .client_for_surface(surface)
+        .is_some_and(crate::namespace_launch::native_windows::NativeWindows::is_native)
+}
+
+/// No frontend answers for a native window, which has the event already: a
+/// press that began a lease confirms it, and its release ends it.
+pub(super) fn settle_native_lease(
+    state: &mut ApplicationRouteLeaseState,
+    identity: sophia_protocol::ApplicationRouteLeaseIdentity,
+    began: bool,
+    kind: sophia_protocol::InputEventKind,
+) {
+    let Some(lease) = state.lease(identity.seat) else {
+        return;
+    };
+    // Either is refused only for another lease than this one.
+    if began {
+        let _ = state.confirm(
+            identity,
+            lease.target_surface,
+            lease.admission,
+            lease.authority_session_epoch,
+        );
+    } else if matches!(
+        kind,
+        sophia_protocol::InputEventKind::PointerButton { pressed: false, .. }
+    ) {
+        let _ = state.frontend_release(identity, lease.admission);
+    }
+}
+
+pub(in crate::live_session) fn request_application_route_lease_release(
+    state: &mut ApplicationRouteLeaseState,
+    client_routes: &AuthorityClientSurfaceRoutes,
+    sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
+    seat: sophia_protocol::SeatId,
+    now_msec: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let lease = state
+        .request_release(seat, now_msec)
+        .map_err(|error| format!("failed to request application lease release: {error:?}"))?;
+    let admission = client_routes
+        .admission_for_surface(lease.target_surface)
+        .filter(|admission| {
+            !is_native_window(client_routes, lease.target_surface)
+                && admission.client_id == lease.admission
+                && admission.auth_provenance.session_generation == lease.authority_session_epoch
+        });
+    let Some(admission) = admission else {
+        // A native window's lease is only Session's own. Any other route the
+        // authority already retired: its exact old ownership cannot be
+        // addressed through a replacement client or surface.
+        let _ = state.acknowledge_release(lease.identity, lease.admission);
+        return Ok(());
+    };
+    match sender.try_send(AuthorityRouteLeaseRelease { identity: lease.identity, admission }) {
+        Ok(()) => {}
+        Err(std::sync::mpsc::TrySendError::Full(_)) => {
+            // Releasing is already non-routable. The existing bounded release
+            // deadline quarantines this admission if the notice cannot fit.
+            crate::session_println!("sophia_live_input_lease schema=1 status=release_deferred reason=capacity");
+        }
+        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+            let _ = state.acknowledge_release(lease.identity, lease.admission);
+        }
+    }
+    Ok(())
+}

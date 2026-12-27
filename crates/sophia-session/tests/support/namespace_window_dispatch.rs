@@ -113,6 +113,7 @@ fn a_separate_client_library_logs_in_and_is_refused_a_window() {
     let windows = ApplicationWindows {
         images: ImagePath::Unproved,
         links,
+        keymap: Arc::from(&b"map"[..]),
         #[cfg(target_os = "linux")]
         host: None,
     };
@@ -167,6 +168,7 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
     let windows = ApplicationWindows {
         images: ImagePath::Unproved,
         links,
+        keymap: Arc::from(&b"map"[..]),
         #[cfg(target_os = "linux")]
         host: None,
     };
@@ -289,31 +291,12 @@ fn recipe_window_child() {
     std::fs::write(report, "revoked\n").unwrap();
 }
 
-/// The whole chain but a screen: the recipe launch, the real login, the image
-/// socket joined to it, and the frames through Engine's queue to the groups
-/// that the renderer takes: one image, a change within it, and one for the
-/// size that the layout decided since.
 #[cfg(target_os = "linux")]
-#[test]
-fn a_launched_application_draws_again_and_follows_a_new_size() {
-    use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
-    use super::image_service::ImageHost;
-    use super::images::tests::{SIZE, SMALLER, drawings, grant};
-    use super::native_windows::{NativeControls, NativeWindows};
-    use sophia_9p_authority::windows::PixelGrant;
-    use sophia_backend_live::{WindowImageGroups, WindowImagePlacement};
-    use sophia_protocol::pixel_ring::{Channel, PresentedResult};
-    use sophia_protocol::{
-        AuthorityClientControlCommand, AuthorityControlCommand, AuthorityControlOutcome, Rect,
-        Region, Size, SurfaceId,
-    };
-
-    let mut f = Fixture::new();
+fn window_child(name: &str, test: &str) -> (Bootstrap, ProcessLaunchSpec) {
     let executable = std::env::current_exe().unwrap();
-    let bootstrap = Bootstrap::build(
-        "recipe-frame",
-        "-DSOPHIA_TEST_CHILD=\"namespace_launch::tests::window_dispatch::recipe_frame_child\"",
-    );
+    let define =
+        format!("-DSOPHIA_TEST_CHILD=\"namespace_launch::tests::window_dispatch::{test}\"");
+    let bootstrap = Bootstrap::build(name, &define);
     let launch = ProcessLaunchSpec::new(&bootstrap.0)
         .arg(&executable)
         .arg("unused")
@@ -324,6 +307,246 @@ fn a_launched_application_draws_again_and_follows_a_new_size() {
                 .path(ProtectionPath::read_only(&executable))
                 .unwrap(),
         );
+    (bootstrap, launch)
+}
+
+#[cfg(target_os = "linux")]
+fn image_host(engine: sophia_runtime::EngineInstance) -> super::image_service::ImageHost {
+    use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
+    super::image_service::ImageHost {
+        // A slot for each image.
+        grant: sophia_9p_authority::windows::PixelGrant::new(
+            sophia_protocol::pixel_ring::Channel {
+                max_slots: 3,
+                ..*super::images::tests::grant().channel()
+            },
+        )
+        .unwrap(),
+        account: ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
+        engine,
+        surface: Arc::new(|| sophia_protocol::SurfaceId::new(1, 1)),
+    }
+}
+
+/// Session's one way out for routed input, to a window of a launched
+/// application. The application checks what it heard.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_launched_application_hears_the_keys_and_the_pointer_of_its_window() {
+    use super::native_windows::NativeWindows;
+    use crate::input_delivery::FrontendInput;
+    use sophia_engine::SeatKeySnapshot;
+    use sophia_protocol::{
+        AuthorityClientControlCommand, AuthorityControlCommand, AuthorityInputDeliveryId,
+        AuthorityInputDeliveryOutcome, AuthorityRoutedInput, AuthorityRoutedInputMode,
+        AuthorityRoutedInputOrigin, DeviceId, InputEventKind, Point, Rect, RoutedInputRequest,
+        SeatId, SurfaceId, TransactionId,
+    };
+
+    let mut f = Fixture::new();
+    let (_bootstrap, launch) = window_child("recipe-input", "recipe_input_child");
+    let deadline = Instant::now() + LIMIT;
+    let (mut running, reference) = start(&mut f, launch, deadline);
+    let (links, linked) = std::sync::mpsc::channel();
+    let windows = ApplicationWindows {
+        images: ImagePath::Unproved,
+        links,
+        keymap: Arc::from(&b"map"[..]),
+        host: Some(image_host(sophia_runtime::EngineInstance::next().unwrap())),
+    };
+    running
+        .serve_application(&reference, windows, f.wake.notifier())
+        .unwrap();
+    let mut native = NativeWindows::default();
+    let (acks, _acks) = std::sync::mpsc::sync_channel(4);
+    let (deliveries, settled) = std::sync::mpsc::channel();
+    let broker =
+        sophia_x_authority::XServerFrontendRouteBroker::with_control_and_input_delivery_senders(
+            std::num::NonZeroUsize::new(4).unwrap(),
+            acks,
+            deliveries.clone(),
+        );
+    let mut input = FrontendInput::new(broker.routed_input_sender());
+    let wake = sophia_wake::Wake::new().unwrap();
+    input.serve_native_windows(native.inputs.clone(), deliveries, wake.notifier());
+    let place = Rect {
+        x: 10,
+        y: 20,
+        width: 64,
+        height: 48,
+    };
+    let window = SurfaceId::new(1, 1);
+    let send = |serial, surface, kind| {
+        let id = AuthorityInputDeliveryId::from_raw(serial);
+        input
+            .try_send(AuthorityRoutedInput {
+                request: RoutedInputRequest {
+                    serial,
+                    seat: SeatId::from_raw(1),
+                    device: DeviceId::from_raw(1),
+                    time_msec: serial,
+                    target_surface: surface,
+                    global_position: Point { x: 13.0, y: 24.0 },
+                    local_position: Point { x: 3.0, y: 4.0 },
+                    kind,
+                },
+                route_lease: None,
+                delivery: Some(id),
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: AuthorityRoutedInputOrigin::Physical,
+                seat_layout: None,
+            })
+            .unwrap();
+        id
+    };
+    let key = |pressed| InputEventKind::Key {
+        keycode: 30,
+        pressed,
+    };
+    let ended = loop {
+        assert!(Instant::now() < deadline);
+        f.auth.tick();
+        if let Ok(link) = linked.try_recv() {
+            native.connect(link);
+        }
+        for batch in native.turn(place).batches {
+            let [intent] = batch.presentation_intents[..] else {
+                continue;
+            };
+            assert_eq!(intent.surface, window);
+            let transaction = TransactionId::from_raw(1);
+            // Shift is up again before the layout has moved the focus.
+            let shift = SeatKeySnapshot {
+                modifiers: 1,
+                group: 0,
+            };
+            input.keyboard(5, shift);
+            input.keyboard(6, SeatKeySnapshot::default());
+            for command in [
+                AuthorityControlCommand::AdmitSurface {
+                    transaction,
+                    surface: window,
+                    geometry: place,
+                },
+                AuthorityControlCommand::FocusSurface {
+                    transaction,
+                    surface: window,
+                },
+            ] {
+                let client = batch.client.unwrap();
+                native.control(AuthorityClientControlCommand { client, command });
+            }
+            let button = |pressed| InputEventKind::PointerButton {
+                button: 272,
+                pressed,
+            };
+            let sent = [
+                send(5, window, key(true)),
+                send(6, window, key(false)),
+                send(7, window, InputEventKind::PointerMotion),
+                send(8, window, button(true)),
+                send(9, window, button(false)),
+            ];
+            for id in sent {
+                assert_eq!(input.delivery_ticket(id).unwrap().surface, window);
+                let receipt = settled.try_recv().unwrap();
+                assert_eq!(receipt.delivery, id);
+                assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::Flushed);
+                assert!(input.observe_delivery(receipt));
+                assert!(input.delivery_ticket(id).is_none(), "settled once");
+            }
+            // Not before the motion that is held until the next frame.
+            input.settle_seat(SeatKeySnapshot::default(), Some(true), true);
+            input.settle_seat(SeatKeySnapshot::default(), None, false);
+            // Another surface's event goes to X, which has it still to deliver.
+            let other = send(10, SurfaceId::new(9, 9), InputEventKind::PointerMotion);
+            assert!(input.delivery_ticket(other).is_some() && settled.try_recv().is_err());
+            send(11, window, InputEventKind::PointerMotion);
+            assert!(input.advance_control_epoch(input.applied_control_epoch() + 1));
+        }
+        let supervisor = running.supervisor.as_mut().unwrap();
+        supervisor.poll().unwrap();
+        if let Some(status) = supervisor.take_exit_status() {
+            break status;
+        }
+    };
+    assert!(ended.success(), "{ended:?}");
+    drop(running);
+    f.reclaimed();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "parent launches this application through the recipe scheduler"]
+fn recipe_input_child() {
+    use sophia_protocol::application_files::{WindowEvent, WindowInput, WindowModifiers};
+    let admitted = log_in();
+    let (keymap, heard) = super::images::tests::listen(admitted.role, admitted.root);
+    assert_eq!(keymap, b"map");
+    let [focus, inputs @ ..] = &heard[..] else {
+        panic!("nothing heard");
+    };
+    assert!(matches!(
+        focus,
+        WindowEvent::Focus {
+            keymap: 1,
+            modifiers: WindowModifiers::NONE,
+            group: 0,
+            ..
+        }
+    ));
+    let inputs: Vec<_> = inputs
+        .iter()
+        .map(|event| match event {
+            WindowEvent::Input { input, .. } => *input,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let key = |pressed, modifiers| WindowInput::Key {
+        code: 30,
+        pressed,
+        repeat: false,
+        modifiers: WindowModifiers::new(modifiers),
+    };
+    let (x, y) = (3, 4);
+    let button = |pressed| WindowInput::Button {
+        code: 272,
+        pressed,
+        modifiers: WindowModifiers::NONE,
+        x,
+        y,
+    };
+    let expected = [
+        key(true, 1),
+        key(false, 0),
+        WindowInput::Enter { x, y },
+        button(true),
+        button(false),
+        WindowInput::Leave,
+        WindowInput::Enter { x, y },
+        WindowInput::Leave,
+    ];
+    assert_eq!(inputs, expected);
+}
+
+/// The whole chain but a screen: the recipe launch, the real login, the image
+/// socket joined to it, and the frames through Engine's queue to the groups
+/// that the renderer takes: one image, a change within it, and one for the
+/// size that the layout decided since.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_launched_application_draws_again_and_follows_a_new_size() {
+    use super::images::tests::{SIZE, SMALLER, drawings};
+    use super::native_windows::{NativeControls, NativeWindows};
+    use sophia_backend_live::{WindowImageGroups, WindowImagePlacement};
+    use sophia_protocol::pixel_ring::PresentedResult;
+    use sophia_protocol::{
+        AuthorityClientControlCommand, AuthorityControlCommand, AuthorityControlOutcome, Rect,
+        Region, Size, SurfaceId,
+    };
+
+    let mut f = Fixture::new();
+    let (_bootstrap, launch) = window_child("recipe-frame", "recipe_frame_child");
     let deadline = Instant::now() + LIMIT;
     let (mut running, reference) = start(&mut f, launch, deadline);
     let (links, linked) = std::sync::mpsc::channel();
@@ -331,17 +554,8 @@ fn a_launched_application_draws_again_and_follows_a_new_size() {
     let windows = ApplicationWindows {
         images: ImagePath::Unproved,
         links,
-        host: Some(ImageHost {
-            // A slot for each image.
-            grant: PixelGrant::new(Channel {
-                max_slots: 3,
-                ..*grant().channel()
-            })
-            .unwrap(),
-            account: ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
-            engine,
-            surface: Arc::new(|| sophia_protocol::SurfaceId::new(1, 1)),
-        }),
+        keymap: Arc::from(&b"map"[..]),
+        host: Some(image_host(engine)),
     };
     running
         .serve_application(&reference, windows, f.wake.notifier())

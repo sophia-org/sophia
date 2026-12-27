@@ -36,6 +36,9 @@ trait RoutedInputIngress {
 
     /// The queue's bound, so a saturation report names what was exhausted.
     fn capacity(&self) -> usize;
+
+    /// The seat's state after the key event `serial`, for native windows.
+    fn keyboard(&self, _serial: u64, _state: sophia_engine::SeatKeySnapshot) {}
 }
 
 impl RoutedInputIngress for FrontendInput {
@@ -48,6 +51,10 @@ impl RoutedInputIngress for FrontendInput {
 
     fn capacity(&self) -> usize {
         FrontendInput::capacity(self)
+    }
+
+    fn keyboard(&self, serial: u64, state: sophia_engine::SeatKeySnapshot) {
+        FrontendInput::keyboard(self, serial, state);
     }
 }
 
@@ -266,6 +273,7 @@ fn route_leased_input(
         )?,
         None => None,
     };
+    let native = is_native_window(client_routes, request.target_surface);
     let accepted = route_bounded_input(
         sender,
         AuthorityRoutedInput {
@@ -291,44 +299,11 @@ fn route_leased_input(
             }
             _ => {}
         }
+        if native && accepted {
+            settle_native_lease(state, identity, began_lease, kind);
+        }
     }
     Ok(accepted)
-}
-
-fn request_application_route_lease_release(
-    state: &mut ApplicationRouteLeaseState,
-    client_routes: &AuthorityClientSurfaceRoutes,
-    sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
-    seat: sophia_protocol::SeatId,
-    now_msec: u64,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let lease = state
-        .request_release(seat, now_msec)
-        .map_err(|error| format!("failed to request application lease release: {error:?}"))?;
-    let admission = client_routes
-        .admission_for_surface(lease.target_surface)
-        .filter(|admission| {
-            admission.client_id == lease.admission
-                && admission.auth_provenance.session_generation == lease.authority_session_epoch
-        });
-    let Some(admission) = admission else {
-        // The authority already retired this route. Its exact old ownership
-        // cannot be addressed through a replacement client or surface.
-        let _ = state.acknowledge_release(lease.identity, lease.admission);
-        return Ok(());
-    };
-    match sender.try_send(AuthorityRouteLeaseRelease { identity: lease.identity, admission }) {
-        Ok(()) => {}
-        Err(std::sync::mpsc::TrySendError::Full(_)) => {
-            // Releasing is already non-routable. The existing bounded release
-            // deadline quarantines this admission if the notice cannot fit.
-            crate::session_println!("sophia_live_input_lease schema=1 status=release_deferred reason=capacity");
-        }
-        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
-            let _ = state.acknowledge_release(lease.identity, lease.admission);
-        }
-    }
-    Ok(())
 }
 
 fn advance_application_input_security_epoch(

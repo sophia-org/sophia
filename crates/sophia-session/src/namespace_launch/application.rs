@@ -18,6 +18,8 @@ pub struct NamespaceApplicationServices {
 pub struct ApplicationWindows {
     pub images: sophia_9p_authority::windows::ImagePath,
     pub links: std::sync::mpsc::Sender<ApplicationLink>,
+    /// The seat's, as XKB text.
+    pub keymap: Arc<[u8]>,
     /// Gives images, whatever `images` says. No recipe sets it.
     #[cfg(target_os = "linux")]
     pub host: Option<super::image_service::ImageHost>,

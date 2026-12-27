@@ -4,6 +4,8 @@ use sophia_protocol::AuthorityInputDeliveryTicket;
 use sophia_protocol::{AuthorityClientId, AuthorityInputDeliveryId};
 use sophia_protocol::{AuthorityClientInputDelivery, AuthorityInputDeliveryOutcome};
 
+#[cfg(all(target_os = "linux", feature = "native-session"))]
+mod native;
 mod x_frontend;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};

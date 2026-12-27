@@ -147,7 +147,9 @@ impl LiveApplicationLaunches {
     pub(super) fn route_windows(
         &mut self,
         control: &mut crate::session_control::FrontendControl,
+        input: &mut FrontendInput,
         acknowledgements: std::sync::mpsc::SyncSender<AuthorityClientControlAck>,
+        deliveries: std::sync::mpsc::Sender<AuthorityClientInputDelivery>,
         wake: sophia_wake::Notifier,
     ) {
         if self.windows.links.is_none() {
@@ -155,6 +157,8 @@ impl LiveApplicationLaunches {
         }
         let (sender, commands) = std::sync::mpsc::channel();
         control.serve_native_windows(sender, wake.clone());
+        let windows = self.windows.windows.inputs.clone();
+        input.serve_native_windows(windows, deliveries, wake.clone());
         self.windows.controls = Some(NativeControls {
             commands,
             acknowledgements,
@@ -249,6 +253,18 @@ impl LiveApplicationLaunches {
         let mut portals = BTreeMap::new();
         let mut x_targets = BTreeMap::new();
         let (window_links, links) = std::sync::mpsc::channel();
+        // The names that every other consumer compiles its keymap from.
+        let names = &config.xkb_config;
+        let keymap: Arc<[u8]> = sophia_engine::SeatKeyboard::new(
+            &names.rules,
+            &names.model,
+            &names.layout,
+            &names.variant,
+            &names.options,
+        )?
+        .keymap_text()
+        .into_bytes()
+        .into();
         for (index, (name, recipe)) in policy.recipes.iter().enumerate() {
             let (context, x11, inspection) = match recipe.profile {
                 NamespaceRecipeProfile::SharedX | NamespaceRecipeProfile::ConfinedX { .. } => {
@@ -345,6 +361,7 @@ impl LiveApplicationLaunches {
                     // No host has a proved path to an application's pixels.
                     images: ImagePath::Unproved,
                     links: window_links.clone(),
+                    keymap: keymap.clone(),
                     #[cfg(target_os = "linux")]
                     host: None,
                 };

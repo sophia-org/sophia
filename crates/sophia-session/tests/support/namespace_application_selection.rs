@@ -385,6 +385,7 @@ fn native_resolution_has_its_windows_and_no_x_or_inspection() {
         ApplicationWindows {
             images: sophia_9p_authority::windows::ImagePath::Unproved,
             links,
+            keymap: Arc::from(&b"map"[..]),
             #[cfg(target_os = "linux")]
             host: None,
         },

@@ -160,7 +160,10 @@ impl Owner {
                     }
                     None => None,
                 };
-                let (serving, input) = WindowConnection::adopt(stream, path, factory, notify)?;
+                let (serving, input) = {
+                    let keymap = windows.keymap.clone();
+                    WindowConnection::adopt(stream, path, keymap, factory, notify)?
+                };
                 #[cfg(target_os = "linux")]
                 let (images, image_link) = images
                     .map(|(host, pid, socket)| {

@@ -196,9 +196,15 @@ impl Session {
 }
 
 fn serve(stream: UnixStream, login: Box<dyn FileAuthenticationFactory>) -> WindowConnection {
-    WindowConnection::adopt(stream, ImagePath::Unproved, login, Box::new(|| ()))
-        .unwrap()
-        .0
+    WindowConnection::adopt(
+        stream,
+        ImagePath::Unproved,
+        std::sync::Arc::from(&b"map"[..]),
+        login,
+        Box::new(|| ()),
+    )
+    .unwrap()
+    .0
 }
 
 #[test]
@@ -250,7 +256,13 @@ fn an_application_logs_in_with_its_own_grant_until_it_exits() {
     });
 
     let (stream, _peer) = UnixStream::pair().unwrap();
-    let refused = WindowConnection::adopt(stream, ImagePath::Unproved, late, Box::new(|| ()));
+    let refused = WindowConnection::adopt(
+        stream,
+        ImagePath::Unproved,
+        std::sync::Arc::from(&b"map"[..]),
+        late,
+        Box::new(|| ()),
+    );
     assert!(refused.is_err(), "nobody logs in for an ended application");
     session.until("retirement", |s| {
         s.coordinator

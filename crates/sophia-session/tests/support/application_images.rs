@@ -9,7 +9,9 @@ use sophia_9p_authority::windows::ImagePath;
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_9p_client::records::Fid;
 use sophia_engine::WindowImageQueue;
-use sophia_protocol::application_files::{AppReply, AppRequest, WindowAck, WindowEvent};
+use sophia_protocol::application_files::{
+    AppReply, AppRequest, WindowAck, WindowEvent, WindowInput,
+};
 use sophia_protocol::pixel_ring::{
     Channel, Checked, Damage, Epochs, Family, FrameOffer, OutcomeResult, PixelFormat,
     PresentedResult, Record, RingGeometry, RingMapped, RingRequest, Role, SlotUse, window_target,
@@ -451,6 +453,58 @@ pub(in crate::namespace_launch) fn draw(
     let retired = AppReply::decode(&app.read(requests, 48)).unwrap();
     assert!(matches!(retired, AppReply::Retired { .. }));
     last.expect("something to draw")
+}
+
+/// Opens a window without an image and gives what it heard after its first size,
+/// up to the end of the pointer's second visit, with the text of the keymap.
+pub(in crate::namespace_launch) fn listen(
+    pipe: Pipeline,
+    root: Fid,
+) -> (Vec<u8>, Vec<WindowEvent>) {
+    let mut app = Application {
+        pipe,
+        root,
+        files: Vec::new(),
+        channel: socket(),
+    };
+    let keymap = app.open(&[b"keymap"], 0);
+    let header = app.read(keymap, 16);
+    let generation = u32::from_le_bytes(header[..4].try_into().unwrap());
+    let tag = app
+        .pipe
+        .read(keymap, u64::from(generation) << 32, 4096)
+        .unwrap();
+    let Ok(Reply::Read(text)) = app.pipe.wait(tag, Instant::now() + LIMIT) else {
+        panic!("the keymap");
+    };
+    let requests = app.open(&[b"app-v1"], 2);
+    let create = AppRequest::Create {
+        request: 1,
+        width: 0,
+        height: 0,
+    };
+    app.write(requests, &create.encode().unwrap());
+    let AppReply::Created { window, .. } = AppReply::decode(&app.read(requests, 48)).unwrap()
+    else {
+        panic!("a window");
+    };
+    let events = app.open(&[b"windows", window.as_bytes(), b"events"], 2);
+    app.configured(events);
+    let mut heard = Vec::new();
+    loop {
+        let bytes = app.read(events, 48);
+        let event = WindowEvent::decode(&bytes).unwrap();
+        let serial = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+        app.write(events, &WindowAck { serial }.encode().unwrap());
+        heard.push(event);
+        let left = heard.iter().filter(|event| {
+            let input = WindowInput::Leave;
+            matches!(event, WindowEvent::Input { input: heard, .. } if *heard == input)
+        });
+        if left.count() == 2 {
+            return (text.to_vec(), heard);
+        }
+    }
 }
 
 /// Premultiplied, and different at every place that a wrong offset would read.

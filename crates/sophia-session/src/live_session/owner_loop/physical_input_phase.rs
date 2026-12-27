@@ -106,6 +106,11 @@ macro_rules! drain_physical_input {
                 },
             )?;
             routed_input_saturation.merge(report.ingress_saturation);
+            input_sender.settle_seat(
+                launcher_keyboard.snapshot(),
+                report.pointer_cursor_target.map(|(_, target)| target.is_none()),
+                $motion_held_since.is_some(),
+            );
             cursor_service.routed(report.pointer_cursor_target);
             let event_timings = poller.drain_event_timings();
             // Acquisition saturation costs events rather than the session, so

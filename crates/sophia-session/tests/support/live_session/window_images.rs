@@ -78,9 +78,14 @@ impl Desk {
         let mut native = NativeWindows::default();
         let (stream, _application) = std::os::unix::net::UnixStream::pair().unwrap();
         let notify = Box::new(|| {});
-        let (connection, input) =
-            WindowConnection::adopt(stream, ImagePath::Unproved, Box::new(NoLogin), notify)
-                .unwrap();
+        let (connection, input) = WindowConnection::adopt(
+            stream,
+            ImagePath::Unproved,
+            Arc::from(&b"map"[..]),
+            Box::new(NoLogin),
+            notify,
+        )
+        .unwrap();
         let (images, events, told) = ImageLink::pair(connection.wake());
         native.connect(ApplicationLink {
             input,
