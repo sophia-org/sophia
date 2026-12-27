@@ -31,6 +31,9 @@ One JSON request in each line of stdin, one answer in each line of stdout:
   {{"op":"launch","application":"NAME"}}
   {{"op":"key","window":"ID","key":"escape"}}       press and release
   {{"op":"click","window":"ID","x":10,"y":20}}      left button, window coordinates
+With reach="desktop" in the config also:
+  {{"op":"policy","action":"NAME"}}                 one of `sophia msg commands`
+  {{"op":"close","window":"ID"}}                    asks the window to close
 Input reaches a window only while it has the focus. Never repeat a request whose
 answer did not come."#
         );
@@ -90,8 +93,16 @@ impl Agent {
         match text("op") {
             Some("windows") => self.windows(),
             Some("launch") => match text("application") {
-                Some(name) => self.launch(name),
+                Some(name) => self.request(b"launch", name),
                 None => Ok(refused("launch needs application")),
+            },
+            Some("policy") => match text("action") {
+                Some(name) => self.request(b"act", &format!("policy {name}")),
+                None => Ok(refused("policy needs action")),
+            },
+            Some("close") => match text("window") {
+                Some(window) => self.request(b"act", &format!("close {window}")),
+                None => Ok(refused("close needs window")),
             },
             Some("key") => {
                 let code = text("key").and_then(sophia_config::desktop_shortcut_evdev_keycode);
@@ -114,7 +125,9 @@ impl Agent {
                     &[record(3, false, 0, x, y), button(true), button(false)],
                 )
             }
-            _ => Ok(refused("op is windows, launch, key or click")),
+            _ => Ok(refused(
+                "op is windows, launch, key, click, policy or close",
+            )),
         }
     }
 
@@ -161,38 +174,46 @@ impl Agent {
         self.close(file)?;
         let mut windows = Vec::new();
         for line in String::from_utf8(bytes)?.lines() {
-            let fields: Vec<_> = line.split(' ').collect();
-            windows.push(match fields[..] {
+            let mut fields: Vec<_> = line.split(' ').collect();
+            // Two or four fields come before it.
+            let focused = matches!(fields.len(), 3 | 5) && fields.pop() == Some("focused");
+            let mut window = match fields[..] {
                 [id, application, width, height] => json!({
                     "id": id, "application": application,
                     "width": width.parse::<u32>()?, "height": height.parse::<u32>()?,
                 }),
                 [id, application] => json!({"id": id, "application": application}),
                 _ => return Err("unknown window line".into()),
-            });
+            };
+            if focused {
+                window["focused"] = true.into();
+            }
+            windows.push(window);
         }
         Ok(json!({"ok": true, "windows": windows}))
     }
 
-    fn launch(&mut self, name: &str) -> Result<Value> {
-        let file = match self.open(&[b"launch"], 2)? {
+    /// One line to `launch` or `act`, and its answer.
+    fn request(&mut self, name: &[u8], request: &str) -> Result<Value> {
+        let file = match self.open(&[name], 2)? {
             Ok(file) => file,
+            Err(2) => return Ok(refused("needs reach=\"desktop\" in the config")),
             Err(errno) => return Ok(refused(format!("errno {errno}"))),
         };
-        let tag = self.client.write(file, 0, name.as_bytes())?;
+        let tag = self.client.write(file, 0, request.as_bytes())?;
         let answer = match self.wait(tag)? {
             Reply::Write(_) => {
                 let tag = self.client.read(file, 0, 64)?;
                 match self.wait(tag)? {
                     Reply::Read(text) => match std::str::from_utf8(&text)?.trim_end() {
-                        "started" => json!({"ok": true}),
+                        "started" | "done" => json!({"ok": true}),
                         other => refused(other),
                     },
-                    reply => return Err(format!("launch outcome unknown: {reply:?}").into()),
+                    reply => return Err(format!("outcome unknown: {reply:?}").into()),
                 }
             }
             Reply::Error(error) => refused(format!("errno {}", error.0)),
-            reply => return Err(format!("launch: {reply:?}").into()),
+            reply => return Err(format!("request: {reply:?}").into()),
         };
         self.close(file)?;
         Ok(answer)

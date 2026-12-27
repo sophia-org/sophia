@@ -67,13 +67,16 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
     stream.set_nonblocking(true).unwrap();
     let until = Instant::now() + Duration::from_secs(60);
     let grant = driver.admit_host(host, until, stream).unwrap();
+    driver.allow_acts(grant).unwrap();
     let target = Target {
         application: admission(7, NamespaceProfile::Confined),
         surface: SurfaceId::new(7, 1),
     };
     let window = driver.register_native(target).unwrap();
     driver.share(grant, window).unwrap();
-    driver.describe(window, "demo 640 480".into()).unwrap();
+    driver
+        .describe(window, "demo 640 480 focused".into())
+        .unwrap();
 
     let id = window.name();
     let to = |rest: &str| format!(r#"{{"window":"{id}",{rest}}}"#);
@@ -81,7 +84,7 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
         (
             r#"{"op":"windows"}"#.into(),
             format!(
-                r#"{{"ok":true,"windows":[{{"application":"demo","height":480,"id":"{id}","width":640}}]}}"#
+                r#"{{"ok":true,"windows":[{{"application":"demo","focused":true,"height":480,"id":"{id}","width":640}}]}}"#
             ),
         ),
         (
@@ -101,6 +104,14 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
         (
             "nonsense".into(),
             r#"{"error":"not one JSON value","ok":false}"#.into(),
+        ),
+        (
+            r#"{"op":"policy","action":"focus next"}"#.into(),
+            r#"{"ok":true}"#.into(),
+        ),
+        (
+            r#"{"op":"close","window":"00000000000000ff"}"#.into(),
+            r#"{"error":"not-listed","ok":false}"#.into(),
         ),
         // The application closes on Escape. The client goes on.
         (
@@ -129,6 +140,11 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
             let listed = name == "demo";
             let answer = [Launched::NotListed, Launched::Started][usize::from(listed)];
             driver.launched(grant, answer);
+        }
+        if let Some((grant, asked)) = driver.take_act() {
+            let known = asked == "policy focus next";
+            let answer = [Launched::NotListed, Launched::Done][usize::from(known)];
+            driver.acted(grant, answer);
         }
         driver.commit_native(&Shows(target), window, target, |event| {
             sent.push((event.kind, event.x, event.y));
