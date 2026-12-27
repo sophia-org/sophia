@@ -192,8 +192,12 @@ fn observer_cannot_discard_its_required_protocol_channel() {
                 "observer protocol loss must terminate its process"
             );
             f.auth.tick();
-            if let Err(reason) = running.poll(&f.auth.coordinator) {
-                assert_eq!(reason, "namespace client authority retired");
+            let mut now = Instant::now();
+            if !running.protocol_available() {
+                now += EXIT_AFTER_DISCONNECT;
+            }
+            if let Err(reason) = running.poll(&f.auth.coordinator, now) {
+                assert_eq!(reason, "application still running after its disconnect");
                 break;
             }
         }
@@ -218,7 +222,12 @@ fn protected_recipe_client_runs_and_retires_without_blocking_the_owner() {
         }
     };
     assert!(running.peer_id().is_some());
-    assert!(running.poll(&f.auth.coordinator).unwrap().is_none());
+    assert!(
+        running
+            .poll(&f.auth.coordinator, Instant::now())
+            .unwrap()
+            .is_none()
+    );
     let mut endpoints = running.take_endpoints();
     assert_eq!(endpoints.len(), 1);
     let server = sophia_9p::unix::Server::new(
@@ -402,7 +411,12 @@ fn shared_recipe_uses_host_custody_and_the_same_endpoint_grant_owner() {
             .protection_evidence()
             .is_none()
     );
-    assert!(running.poll(&f.auth.coordinator).unwrap().is_none());
+    assert!(
+        running
+            .poll(&f.auth.coordinator, Instant::now())
+            .unwrap()
+            .is_none()
+    );
     let endpoints = running.take_endpoints();
     assert_eq!(endpoints.len(), 1);
     assert_eq!(

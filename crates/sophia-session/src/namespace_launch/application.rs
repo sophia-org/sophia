@@ -89,6 +89,10 @@ impl ApplicationProcess {
             _ => None,
         }
     }
+    /// A native application that still runs after its connection ended.
+    pub(crate) fn disconnected(&self) -> bool {
+        matches!(&self.state, State::Running(running) if running.exit_by.is_some())
+    }
     /// Captured while the fork child was held before exec. This monitor
     /// identity attributes descendants; it is not the authenticated peer.
     pub fn launch_identity(&self) -> Option<crate::launch_origin::ProcessIdentity> {
@@ -191,7 +195,7 @@ impl ApplicationProcess {
                 Ok(Some(ApplicationProcessEvent::Started { process, peer }))
             }
             State::Running(running) => {
-                if let Some(status) = running.poll(launches)? {
+                if let Some(status) = running.poll(launches, now)? {
                     self.state = State::Finished;
                     Ok(Some(ApplicationProcessEvent::Exited(status)))
                 } else {

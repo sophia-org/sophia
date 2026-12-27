@@ -7,7 +7,8 @@ use sophia_9p_client::pipeline::{Pipeline, PipelineError, Reply};
 use sophia_9p_client::records::{Fid, Tag};
 use sophia_protocol::application_files::{AppReply, AppRequest, CreateRefusal};
 #[cfg(target_os = "linux")]
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::AsFd;
+use std::os::fd::AsRawFd;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -190,7 +191,12 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
             "the application waits for a reply"
         );
         f.auth.tick();
-        assert!(running.poll(&f.auth.coordinator).unwrap().is_none());
+        assert!(
+            running
+                .poll(&f.auth.coordinator, Instant::now())
+                .unwrap()
+                .is_none()
+        );
     }
     let mut link = linked.try_recv().expect("one link for the connection");
     assert_eq!(link.input.notice(), Ok(None));
@@ -210,6 +216,95 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
     assert_eq!(link.input.notice(), Err(LinkEnded));
     assert!(linked.try_recv().is_err(), "and no other");
     f.reclaimed();
+}
+
+/// A native application drops its connection, and is still busy.
+#[test]
+fn a_disconnected_application_has_no_access_and_a_bounded_time_to_exit() {
+    const PROGRAM: &str = r#"
+        while [ ! -e "$0/disconnect" ]; do sleep 0.01; done
+        fd=$SOPHIA_LAUNCH_AUTH_FD; eval "exec $fd>&-"
+        while [ ! -e "$0/exit" ]; do sleep 0.01; done
+        echo saved > "$0/report"; exit 7"#;
+    for exits in [true, false] {
+        let mut f = Fixture::new();
+        let shared = f.root.join("shared");
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&shared)
+            .unwrap();
+        let launch = ProcessLaunchSpec::new("/usr/bin/bash")
+            .arg("--noprofile")
+            .arg("--norc")
+            .arg("-c")
+            .arg(PROGRAM)
+            .arg(&shared)
+            .protection_domain(
+                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                    .unwrap()
+                    .path(ProtectionPath::read_write(&shared))
+                    .unwrap(),
+            );
+        let deadline = Instant::now() + LIMIT;
+        let (mut running, reference) = start(&mut f, launch, deadline);
+        let grant = running.endpoints[0].grant.clone();
+        let view = running.names.as_ref().unwrap().current().unwrap();
+        let roles = std::fs::File::open(view.directory().join("roles")).unwrap();
+        let socket = format!("/proc/self/fd/{}/application", roles.as_raw_fd());
+        let (links, _linked) = std::sync::mpsc::channel();
+        let windows = ApplicationWindows {
+            recipe: "demo".into(),
+            images: ImagePath::Unproved,
+            links,
+            keymap: Arc::from(&b"map"[..]),
+            #[cfg(target_os = "linux")]
+            host: None,
+        };
+        running
+            .serve_application(&reference, windows, f.wake.notifier())
+            .unwrap();
+        assert!(grant.is_live());
+        std::os::unix::net::UnixStream::connect(&socket).unwrap();
+        let pid = running.process_id().unwrap();
+
+        std::fs::write(shared.join("disconnect"), "").unwrap();
+        let mut now = Instant::now();
+        while running.protocol_available() {
+            assert!(Instant::now() < deadline, "the disconnect is seen");
+            f.auth.tick();
+            now = Instant::now();
+            assert!(running.poll(&f.auth.coordinator, now).unwrap().is_none());
+        }
+        assert!(!grant.is_live());
+        while std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+            assert!(Instant::now() < deadline, "nobody listens any more");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(crate::launch_origin::read_process(pid).is_some());
+
+        let last = now + EXIT_AFTER_DISCONNECT;
+        let before = last - Duration::from_millis(1);
+        if exits {
+            std::fs::write(shared.join("exit"), "").unwrap();
+            let status = loop {
+                assert!(Instant::now() < deadline, "the application exits");
+                f.auth.tick();
+                if let Some(status) = running.poll(&f.auth.coordinator, before).unwrap() {
+                    break status;
+                }
+            };
+            assert_eq!(status.code(), Some(7));
+            let report = std::fs::read_to_string(shared.join("report")).unwrap();
+            assert_eq!(report, "saved\n");
+        } else {
+            assert!(running.poll(&f.auth.coordinator, before).unwrap().is_none());
+            let ended = running.poll(&f.auth.coordinator, last).unwrap_err();
+            assert_eq!(ended, "application still running after its disconnect");
+        }
+        drop(running);
+        f.reclaimed();
+        assert!(crate::launch_origin::read_process(pid).is_none());
+    }
 }
 
 fn reply(pipe: &mut Pipeline, tag: Tag) -> Reply {

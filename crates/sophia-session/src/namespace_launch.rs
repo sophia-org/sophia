@@ -26,10 +26,12 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         mpsc,
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 const MAX_CLIENTS: usize = 64;
+/// How long a native application may still run after it has disconnected.
+const EXIT_AFTER_DISCONNECT: Duration = Duration::from_secs(5);
 mod application;
 mod dispatch;
 #[cfg(target_os = "linux")]
@@ -528,6 +530,7 @@ impl PendingNamespaceClient {
             reaper: self.reaper.take(),
             endpoints: Vec::new(),
             services: Vec::new(),
+            exit_by: None,
         };
         if factory.is_none() {
             running.revoke_protocol();
@@ -675,6 +678,8 @@ pub struct RunningNamespaceClient {
     reaper: Option<SpawnLease>,
     endpoints: Vec<ClientEndpoint>,
     services: Vec<dispatch::DispatchWorker>,
+    /// Set when a native application has disconnected.
+    exit_by: Option<Instant>,
 }
 impl RunningNamespaceClient {
     pub(super) fn protocol_available(&self) -> bool {
@@ -706,6 +711,7 @@ impl RunningNamespaceClient {
     pub fn poll(
         &mut self,
         launches: &LaunchCoordinator,
+        now: Instant,
     ) -> Result<Option<std::process::ExitStatus>, String> {
         // Peer-channel EOF can retire authority before this owner observes the
         // same process exit. A reaped status is the terminal process outcome.
@@ -723,7 +729,10 @@ impl RunningNamespaceClient {
             self.names.as_mut().expect("live view").revoke_grants();
             return Ok(status);
         }
-        if self.services.iter().any(dispatch::DispatchWorker::failed) {
+        // After a disconnect the workers were told to stop: how they end says
+        // nothing about the process.
+        if self.registration.is_some() && self.services.iter().any(dispatch::DispatchWorker::failed)
+        {
             self.registration.take();
             self.names.as_mut().expect("live view").revoke_grants();
             return Err("namespace endpoint worker stopped".into());
@@ -747,10 +756,14 @@ impl RunningNamespaceClient {
             .as_ref()
             .is_none_or(|owner| launches.phase(owner.registration()) != Some(Phase::Active))
         {
-            if !self.x_application {
-                return Err("namespace client authority retired".into());
-            }
             self.revoke_protocol();
+            // An application disconnects before it exits, and may still have
+            // something to save.
+            if !self.x_application
+                && now >= *self.exit_by.get_or_insert(now + EXIT_AFTER_DISCONNECT)
+            {
+                return Err("application still running after its disconnect".into());
+            }
         }
         Ok(None)
     }

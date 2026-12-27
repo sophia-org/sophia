@@ -108,8 +108,16 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
             assert_ne!(endpoint.service.identity, target.portal.0.service.identity);
         }
         let command = ApplicationLaunchCommand {
-            executable: "/usr/bin/sleep".into(),
-            arguments: vec!["30".into()],
+            executable: "/usr/bin/bash".into(),
+            // Disconnects at the first CONT after the trap is set.
+            arguments: [
+                "--noprofile",
+                "--norc",
+                "-c",
+                "trap 'eval \"exec $SOPHIA_LAUNCH_AUTH_FD>&-\"' CONT; while :; do sleep 0.01; done",
+            ]
+            .map(String::from)
+            .to_vec(),
             working_directory: None,
             namespace_recipe: None,
         };
@@ -155,12 +163,12 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
             );
             assert!(managed.shell_launch.is_some());
             let deadline = Instant::now() + Duration::from_secs(10);
-            loop {
+            let application = loop {
                 assert!(Instant::now() < deadline, "managed recipe launch deadline");
                 auth.tick();
                 managed.pump(&mut auth.coordinator, wake.notifier(), Instant::now());
                 match managed.poll(&mut auth.coordinator, wake.notifier(), Instant::now()) {
-                    Some(event @ ApplicationProcessEvent::Started { .. }) => {
+                    Some(event @ ApplicationProcessEvent::Started { peer, .. }) => {
                         assert_eq!(
                             managed.shell_outcome(Some(&event)),
                             Some((
@@ -173,13 +181,13 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
                             managed.shell_outcome(Some(&event)).is_none(),
                             "one correlated launch outcome"
                         );
-                        break;
+                        break rustix::process::Pid::from_raw(peer as i32).unwrap();
                     }
                     Some(_) => panic!("startup progress must preserve the managed Started event"),
                     None => {}
                 }
                 std::thread::sleep(Duration::from_millis(1));
-            }
+            };
             assert!(
                 managed
                     .poll(&mut auth.coordinator, wake.notifier(), Instant::now())
@@ -205,6 +213,43 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
                 sophia_protocol::ShellLaunchStatus::Failed
             );
             assert!(managed.shell_launch.is_none());
+            if native {
+                let mut launches = SessionLaunchQueue::default();
+                let [first, second] = [71, 72].map(|raw| SessionLaunchIntent {
+                    transaction: TransactionId::from_raw(raw),
+                    application: SessionApplicationId::from_raw(1),
+                    placement_classification: None,
+                });
+                launches.enqueue(first, 0);
+                launches.enqueue(second, 0);
+                launches.begin_next(true).unwrap();
+                managed.launch_transaction = Some(first.transaction);
+                assert!(managed.fail_disconnected_admission(&mut launches).is_none());
+                assert!(
+                    launches.begin_next(true).is_none(),
+                    "the first still holds it"
+                );
+                let failed = loop {
+                    assert!(
+                        Instant::now() < deadline,
+                        "the disconnect frees the admission"
+                    );
+                    let _ =
+                        rustix::process::kill_process(application, rustix::process::Signal::CONT);
+                    auth.tick();
+                    let event =
+                        managed.poll(&mut auth.coordinator, wake.notifier(), Instant::now());
+                    assert!(event.is_none(), "the process keeps its time to exit");
+                    if let Some(failed) = managed.fail_disconnected_admission(&mut launches) {
+                        break failed;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                };
+                assert_eq!(failed.intent, first);
+                assert!(managed.child.process_id().is_some());
+                assert_eq!(launches.begin_next(true), Some(second));
+                assert!(managed.fail_disconnected_admission(&mut launches).is_none());
+            }
             managed.terminate(true).unwrap();
             while applications.prepared.as_ref().unwrap().service.occupied() != 0 {
                 assert!(

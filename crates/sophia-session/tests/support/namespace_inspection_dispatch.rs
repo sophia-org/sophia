@@ -78,7 +78,10 @@ fn a_retired_inspection_service_does_not_revoke_the_clients_other_grant() {
         );
         f.auth.tick();
         assert!(
-            running.poll(&f.auth.coordinator).unwrap().is_none(),
+            running
+                .poll(&f.auth.coordinator, Instant::now())
+                .unwrap()
+                .is_none(),
             "service retirement must not terminate the client"
         );
     }
@@ -199,7 +202,12 @@ fn recipe_dispatch_delivers_inspection_and_revokes_a_waiting_sdk_read() {
             "SDK child must read snapshot before waiting"
         );
         f.auth.tick();
-        assert!(running.poll(&f.auth.coordinator).unwrap().is_none());
+        assert!(
+            running
+                .poll(&f.auth.coordinator, Instant::now())
+                .unwrap()
+                .is_none()
+        );
     }
     running.names.as_mut().unwrap().revoke_grants();
     while std::fs::read_to_string(&report).ok().as_deref() != Some("revoked\n") {

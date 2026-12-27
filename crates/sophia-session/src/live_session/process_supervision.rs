@@ -53,6 +53,17 @@ impl ManagedSessionChild {
         })
     }
 
+    /// No window can come from an application that has disconnected, so the
+    /// next launch does not wait for it to exit.
+    pub(super) fn fail_disconnected_admission(
+        &self,
+        launches: &mut SessionLaunchQueue,
+    ) -> Option<crate::session_actions::SessionLaunchAdmission> {
+        (self.child.disconnected() && self.matches_admission(launches))
+            .then(|| launches.fail_current())
+            .flatten()
+    }
+
     pub(super) fn new(
         id: Option<String>,
         child: impl Into<crate::namespace_launch::ApplicationProcess>,

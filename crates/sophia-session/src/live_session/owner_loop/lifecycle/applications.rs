@@ -115,6 +115,16 @@
                     crate::session_println!("sophia_native_launcher schema=1 status=process_started transaction={}", launch.transaction.raw());
                 }
             }
+            if let Some(admission) = secondary_children[secondary_index]
+                .fail_disconnected_admission(session_launches)
+            {
+                launch_admission_started_at = None;
+                crate::session_eprintln!(
+                    "sophia_session_app schema=2 status=failed source=action transaction={} application={} reason=disconnect_before_admission",
+                    admission.intent.transaction.raw(),
+                    admission.intent.application.raw(),
+                );
+            }
             if let Some(crate::namespace_launch::ApplicationProcessEvent::Failed(reason)) = &observed {
                 let managed = &mut secondary_children[secondary_index];
                 if managed.matches_admission(session_launches) {

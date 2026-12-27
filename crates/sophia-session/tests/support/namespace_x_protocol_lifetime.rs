@@ -148,7 +148,12 @@ fn optional_protocol_loss_fences_retained_authority_but_not_namespace_retirement
                 "optional protocol revocation deadline"
             );
             f.auth.tick();
-            assert!(running.poll(&f.auth.coordinator).unwrap().is_none());
+            assert!(
+                running
+                    .poll(&f.auth.coordinator, Instant::now())
+                    .unwrap()
+                    .is_none()
+            );
         }
         assert!(
             !grant.is_live(),
@@ -171,7 +176,9 @@ fn optional_protocol_loss_fences_retained_authority_but_not_namespace_retirement
             .revoke_namespace(NamespaceId::from_raw(2))
             .unwrap();
         assert_eq!(
-            running.poll(&f.auth.coordinator).unwrap_err(),
+            running
+                .poll(&f.auth.coordinator, Instant::now())
+                .unwrap_err(),
             "application namespace retired",
             "optional protocol loss must not mask X namespace retirement"
         );
