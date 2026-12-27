@@ -22,6 +22,7 @@ mod binding;
 mod checkpoint;
 #[path = "../../tests/support/operator_component.rs"]
 mod component;
+mod demo;
 mod desktop;
 mod display;
 mod owner;
@@ -51,6 +52,7 @@ pub use checkpoint::{
 };
 #[cfg(feature = "remote-login")]
 pub use checkpoint::{run_remote_agent, run_remote_login, run_remote_manager};
+pub use demo::{DemoSteps, MAX_DEMO_LEASE};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};

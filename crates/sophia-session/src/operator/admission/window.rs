@@ -20,6 +20,8 @@ pub struct WindowInput {
     pub namespace: NamespaceId,
     pub driver: ClientAdmissionId,
     pub driver_namespace: NamespaceId,
+    /// Present for `WindowAccess::Demo` and for nothing else.
+    pub demo: Option<DemoSteps>,
 }
 
 impl WindowInput {

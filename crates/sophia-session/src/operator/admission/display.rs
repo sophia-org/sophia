@@ -165,6 +165,19 @@ impl AuthenticatedSeat {
                             lines
                                 .push("App can use up to 4096 bytes  |  No keys or pointer".into());
                         }
+                        Some(WindowAccess::Demo) => {
+                            let steps = w.demo.ok_or_else(denied)?;
+                            lines.push(format!(
+                                "Once: Space, Backspace, left click at {},{}  |  Window {window}",
+                                steps.click.0, steps.click.1
+                            ));
+                            lines.push(format!(
+                                "Application {}  |  Window size {} x {}  |  Nothing else",
+                                steps.application.raw(),
+                                steps.size.0,
+                                steps.size.1
+                            ));
+                        }
                         _ => lines.push(format!("Keys, buttons and motion  |  Window {window}")),
                     }
                     lines.push(format!(
@@ -220,6 +233,12 @@ impl AuthenticatedSeat {
                                     .into(),
                             );
                         }
+                        Some(WindowAccess::Demo) => {
+                            lines.push(
+                                "Space, Backspace and one click in one window  |  Review each target"
+                                    .into(),
+                            );
+                        }
                         Some(WindowAccess::Input) => {
                             lines.push("Window input  |  Review each target before access".into())
                         }
@@ -265,6 +284,13 @@ impl AuthenticatedSeat {
                     lines.push("Hold F12 for 2 seconds to enroll only  |  Pause cancels".into());
                 }
                 lines
+            }
+            State::AwaitingIndicator if s.window.is_some_and(|w| w.demo.is_some()) => {
+                vec![format!(
+                    "Demo steps  |  {principal}  |  {}  |  Up to {} s  |  Pause to stop",
+                    s.window.ok_or_else(denied)?.window.name(),
+                    s.lease_ms.div_ceil(1000)
+                )]
             }
             State::AwaitingIndicator if s.window.is_some() => vec![format!(
                 "{}  |  {principal}  |  {}  |  Pause to stop",

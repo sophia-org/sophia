@@ -510,6 +510,7 @@ pub(crate) fn target() -> io::Result<WindowInput> {
         namespace: sophia_protocol::NamespaceId::from_raw(2),
         driver: sophia_protocol::ClientAdmissionId::from_raw(2),
         driver_namespace: sophia_protocol::NamespaceId::from_raw(Role::Driver.namespace()),
+        demo: None,
     })
 }
 

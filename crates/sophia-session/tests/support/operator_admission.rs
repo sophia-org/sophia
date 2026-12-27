@@ -3,6 +3,8 @@
 use super::lock_provider_factotum::Fixture;
 #[path = "operator_agent_io.rs"]
 mod agent_io;
+#[path = "operator_demo.rs"]
+mod demo;
 #[cfg(feature = "operator-trial")]
 #[path = "operator_enrollment.rs"]
 mod enrollment;
@@ -472,6 +474,7 @@ fn window_permission_requires_separate_enrollment_and_exact_signed_target() {
         driver_namespace: NamespaceId::from_raw(2),
         namespace: NamespaceId::from_raw(4),
         window: Window::parse(b"0000000000000001").unwrap(),
+        demo: None,
     };
     let drive = || Request::Drive {
         principal: who.principal(),

@@ -18,6 +18,8 @@ pub enum WindowAccess {
     CopyFromWindow,
     /// One UTF-8 clipboard transfer from the operator to the reviewed window.
     PasteToWindow,
+    /// The fixed steps of `DemoSteps`, once, for a confined agent.
+    Demo,
 }
 
 /// Mutually exclusive Operator scopes for the disposable owner fixture.
@@ -112,8 +114,15 @@ impl Policy {
                 && self.window_access.is_none()
                 && validate_control_catalog(&self.commands).is_ok();
         }
-        if self.window_access.is_some() {
-            return desktop == Desktop::Disposable
+        if let Some(access) = self.window_access {
+            let allowed = match access {
+                WindowAccess::Demo => {
+                    matches!(desktop, Desktop::Disposable | Desktop::Personal)
+                        && matches!(self.principal, Principal::ConfinedAgent(_))
+                }
+                _ => desktop == Desktop::Disposable,
+            };
+            return allowed
                 && self.profile == OperatorProfile::Isolated
                 && self.consent == AssistantConsent::AskEveryTime
                 && self.commands.commands.is_empty()
@@ -263,10 +272,14 @@ impl Statement {
                 DesktopAccess::InputAndFrames => hash.update(b"sophia-operator-desktop-v1\0\x03"),
             }
         } else if let Some(access) = self.policy.window_access {
-            if !self.policy.eligible(self.desktop) {
+            let demo = access == WindowAccess::Demo;
+            if !self.policy.eligible(self.desktop)
+                || (demo && !matches!(self.channel, Channel::Launch { .. }))
+            {
                 return Err(denied());
             }
             match access {
+                WindowAccess::Demo => hash.update(b"sophia-operator-demo-v1\0"),
                 WindowAccess::CopyFromWindow => hash.update(b"sophia-operator-clipboard-v1\0\x01"),
                 WindowAccess::PasteToWindow => hash.update(b"sophia-operator-clipboard-v1\0\x02"),
                 WindowAccess::Input => hash.update(b"sophia-operator-window-v1\0"),
@@ -275,7 +288,7 @@ impl Statement {
             }
             match (self.purpose, self.window) {
                 (Purpose::Enroll, None) => (),
-                (Purpose::Admit, Some(w)) if w.valid(&self.channel) => {
+                (Purpose::Admit, Some(w)) if w.valid(&self.channel) && w.demo.is_some() == demo => {
                     for n in [
                         w.application_session.get(),
                         w.seat.raw(),
@@ -286,6 +299,15 @@ impl Statement {
                         hash.update(n.to_le_bytes());
                     }
                     hash.update(w.window.name().as_bytes());
+                    if let Some(steps) = w.demo {
+                        if !steps.valid(self.lease_ms) {
+                            return Err(denied());
+                        }
+                        hash.update(steps.application.raw().to_le_bytes());
+                        hash.update(steps.size.0.to_le_bytes());
+                        hash.update(steps.size.1.to_le_bytes());
+                        hash.update(steps.records().as_flattened());
+                    }
                 }
                 _ => return Err(denied()),
             }

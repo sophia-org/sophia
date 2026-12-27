@@ -197,6 +197,7 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
         let (scope, toggle) = match access {
             WindowAccess::CopyFromWindow => ("copy_from_window", None),
             WindowAccess::PasteToWindow => ("paste_to_window", None),
+            WindowAccess::Demo => ("demo_steps", None),
             WindowAccess::Input => ("window_input", None),
             WindowAccess::ReadToggle => ("window_semantics", Some("read")),
             WindowAccess::ActivateToggle => ("window_semantics", Some("activate")),
@@ -212,6 +213,11 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
                 "driver": w.driver.raw(), "driver_namespace": w.driver_namespace.raw(),
             }),
         };
+        if let Some(steps) = s.window.and_then(|w| w.demo) {
+            review[scope]["application"] = json!(steps.application.raw());
+            review[scope]["size"] = json!(steps.size);
+            review[scope]["steps"] = json!(steps.records());
+        }
     }
     review.sort_all_objects();
     let mut frame = serde_json::to_vec(&review)?;

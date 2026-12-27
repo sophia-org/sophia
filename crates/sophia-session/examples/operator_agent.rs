@@ -132,6 +132,7 @@ fn expected_window() -> WindowInput {
         } else {
             4
         }),
+        demo: None,
     }
 }
 

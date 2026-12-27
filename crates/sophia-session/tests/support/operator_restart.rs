@@ -240,6 +240,7 @@ fn restart_child() {
                 namespace: sophia_protocol::NamespaceId::from_raw(4),
                 driver: sophia_protocol::ClientAdmissionId::from_raw(3),
                 driver_namespace: sophia_protocol::NamespaceId::from_raw(5),
+                demo: None,
             },
         };
         let old = driver.prove(&mut input, request(b"0000000000000001"), &lock, &wide);

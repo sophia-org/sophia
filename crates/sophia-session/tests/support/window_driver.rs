@@ -605,6 +605,7 @@ fn scope(window: sophia_9p_authority::driver::Window) -> op::WindowInput {
         namespace: admission(1, 4).namespace.id,
         driver: driver.client_id,
         driver_namespace: driver.namespace.id,
+        demo: None,
     }
 }
 

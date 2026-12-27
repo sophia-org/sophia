@@ -368,6 +368,7 @@ impl Windows {
                 window,
                 driver: driver.client_id,
                 driver_namespace: driver.namespace.id,
+                demo: None,
             };
             self.bound = Some((scope, target));
         }
