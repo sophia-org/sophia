@@ -165,8 +165,8 @@ impl AuthenticatedSeat {
                             lines
                                 .push("App can use up to 4096 bytes  |  No keys or pointer".into());
                         }
-                        Some(WindowAccess::Demo) => {
-                            let steps = w.demo.ok_or_else(denied)?;
+                        Some(WindowAccess::Demo(steps)) => {
+                            let application = w.demo.ok_or_else(denied)?;
                             lines.push(format!("Launched as {}", steps.recipe.as_str()));
                             lines.push(format!(
                                 "Once: Space, Backspace, left click at {},{}  |  Window {window}",
@@ -174,7 +174,7 @@ impl AuthenticatedSeat {
                             ));
                             lines.push(format!(
                                 "Application {}  |  Window size {} x {}  |  Nothing else",
-                                steps.application.raw(),
+                                application.raw(),
                                 steps.size.0,
                                 steps.size.1
                             ));
@@ -234,11 +234,15 @@ impl AuthenticatedSeat {
                                     .into(),
                             );
                         }
-                        Some(WindowAccess::Demo) => {
-                            lines.push(
-                                "Space, Backspace and one click in one window  |  Review each target"
-                                    .into(),
-                            );
+                        Some(WindowAccess::Demo(steps)) => {
+                            lines.push(format!(
+                                "Only an application launched as {}",
+                                steps.recipe.as_str()
+                            ));
+                            lines.push(format!(
+                                "Space, Backspace, left click at {},{} in {} x {}  |  Review each use",
+                                steps.click.0, steps.click.1, steps.size.0, steps.size.1
+                            ));
                         }
                         Some(WindowAccess::Input) => {
                             lines.push("Window input  |  Review each target before access".into())

@@ -4,7 +4,7 @@ use super::*;
 use sophia_9p_authority::driver::{
     DriverService, Grant, Outcome, Presented, Target, Transition, Window,
 };
-use sophia_protocol::{ClientAdmissionId, InputEventKind, Point, Rect, RoutedInputRequest, SeatId};
+use sophia_protocol::{InputEventKind, Point, Rect, RoutedInputRequest, SeatId};
 
 pub const MAX_DEMO_LEASE: Duration = Duration::from_secs(60);
 /// For the driver to read the result of its last step.
@@ -32,24 +32,46 @@ impl RecipeName {
     }
 }
 
-/// What the owner approves besides the window itself.
+/// What the owner enrolls. Session adds only the window and its application.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DemoSteps {
     /// Under which Session launched the application.
     pub recipe: RecipeName,
-    pub application: ClientAdmissionId,
-    /// The window's size at approval. The click means nothing at another one.
+    /// The window's only size. The click means nothing at another one.
     pub size: (i32, i32),
     /// Window-local, inside `size`.
     pub click: (i32, i32),
 }
 
 impl DemoSteps {
-    pub(super) fn valid(self, lease_ms: u64) -> bool {
-        self.application.is_valid()
-            && (0..self.size.0).contains(&self.click.0)
-            && (0..self.size.1).contains(&self.click.1)
-            && Duration::from_millis(lease_ms) <= MAX_DEMO_LEASE
+    pub(super) const BYTES: usize = 64 + 4 * 4;
+
+    pub(super) fn valid(self) -> bool {
+        (0..self.size.0).contains(&self.click.0) && (0..self.size.1).contains(&self.click.1)
+    }
+
+    /// As a checkpoint keeps them.
+    pub(super) fn encode(self) -> [u8; Self::BYTES] {
+        let mut bytes = [0; Self::BYTES];
+        bytes[..64].copy_from_slice(self.recipe.bytes());
+        let numbers = [self.size.0, self.size.1, self.click.0, self.click.1];
+        for (to, number) in bytes[64..].chunks_exact_mut(4).zip(numbers) {
+            to.copy_from_slice(&number.to_le_bytes());
+        }
+        bytes
+    }
+
+    pub(super) fn decode(bytes: [u8; Self::BYTES]) -> Option<Self> {
+        let name = bytes[..64].split(|b| *b == 0).next()?;
+        let number =
+            |i: usize| i32::from_le_bytes(std::array::from_fn(|byte| bytes[64 + 4 * i + byte]));
+        let steps = Self {
+            recipe: RecipeName::new(std::str::from_utf8(name).ok()?)?,
+            size: (number(0), number(1)),
+            click: (number(2), number(3)),
+        };
+        // Nothing after the name's end.
+        (steps.encode() == bytes).then_some(steps)
     }
 
     /// The whole input, in order, as the driver file takes it: Space, Backspace

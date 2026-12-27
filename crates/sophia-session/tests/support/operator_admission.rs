@@ -817,6 +817,7 @@ fn checkpoint_sandbox(test: &str, mounts: &[&str]) -> std::process::Command {
         || test.ends_with("::presenter_local::launcher_child")
         || test.ends_with("::presenter_local::session_child")
         || test.ends_with("::presenter_local::restored_child")
+        || test.ends_with("::demo::restored_child")
         || test.ends_with("::registered::registered_session")
         || test.contains("::enrollment::")
     {

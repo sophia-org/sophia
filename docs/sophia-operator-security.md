@@ -1978,23 +1978,33 @@ click, each down and up. It requires a confined agent from a local launch, the
 Isolated profile, ask-every-time consent, an empty action list and no
 inspection. The lease is at most 60 seconds. No login offers it yet.
 
+The enrollment itself names the target: the recipe, the window's size and the
+click position. Session cannot choose them. It adds only the window and its
+application, at each use.
+
 Use the statement of [window input](#window-input-approval) with the ASCII
-domain `sophia-operator-demo-v1` and one zero byte. At admission insert the
-following after the window name.
+domain `sophia-operator-demo-v1` and one zero byte. At enrollment and at
+admission insert the following after the domain.
 
 1. The name of the application's launch recipe, padded with zero bytes to 64.
-2. The application's admission ID as a little-endian u64.
-3. The window's width and height as little-endian i32 values. A click position
+2. The window's width and height as little-endian i32 values. A click position
    means nothing at another size, so refuse the steps after a resize.
-4. The six [driver records](sophia-driver-files.md) in order, 96 bytes. The
+3. The six [driver records](sophia-driver-files.md) in order, 96 bytes. The
    click lies inside the window.
+
+At admission insert the application's admission ID as a little-endian u64 after
+the window name.
 
 The grant opens only if this Session itself launched the application of the
 window, and from the recipe that was signed. A window of an X client has none.
-The review lists the recipe, the steps, the click position, the application, the
-window and its size. The activity notice repeats the window and the time limit. Profile tag
-14 encodes the enrollment in a checkpoint. The [ordinary driver](#window-input-approval)
-takes any key, so a grant of this kind never opens it.
+Both reviews list the recipe, the steps, the click position and the size. The
+review of a use adds the application and the window. The activity notice repeats
+the window and the time limit.
+
+Profile tag 14 encodes the enrollment in a checkpoint. The name, the size and the
+click position follow the tag: 64 bytes and four little-endian i32 values. The
+[ordinary driver](#window-input-approval) takes any key, so a grant of this kind
+never opens it.
 
 The driver writes the approved records itself, one at a time. Deliver a record
 only if it is the next one, the window has the focus and its approved size, and

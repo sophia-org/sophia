@@ -197,7 +197,7 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
         let (scope, toggle) = match access {
             WindowAccess::CopyFromWindow => ("copy_from_window", None),
             WindowAccess::PasteToWindow => ("paste_to_window", None),
-            WindowAccess::Demo => ("demo_steps", None),
+            WindowAccess::Demo(_) => ("demo_steps", None),
             WindowAccess::Input => ("window_input", None),
             WindowAccess::ReadToggle => ("window_semantics", Some("read")),
             WindowAccess::ActivateToggle => ("window_semantics", Some("activate")),
@@ -213,11 +213,13 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
                 "driver": w.driver.raw(), "driver_namespace": w.driver_namespace.raw(),
             }),
         };
-        if let Some(steps) = s.window.and_then(|w| w.demo) {
-            review[scope]["recipe"] = json!(steps.recipe.as_str());
-            review[scope]["application"] = json!(steps.application.raw());
-            review[scope]["size"] = json!(steps.size);
-            review[scope]["steps"] = json!(steps.records());
+        if let Some(application) = s.window.and_then(|w| w.demo) {
+            review[scope]["application"] = json!(application.raw());
+        }
+        if let WindowAccess::Demo(steps) = access {
+            review["demo_target"] = json!({
+                "recipe": steps.recipe.as_str(), "size": steps.size, "steps": steps.records(),
+            });
         }
     }
     review.sort_all_objects();

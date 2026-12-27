@@ -644,7 +644,7 @@ fn encode_record(
         (OperatorProfile::Isolated, Some(WindowAccess::Input), None) => 4,
         (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle), None) => 5,
         (OperatorProfile::Isolated, Some(WindowAccess::ActivateToggle), None) => 6,
-        (OperatorProfile::Isolated, Some(WindowAccess::Demo), None) => 14,
+        (OperatorProfile::Isolated, Some(WindowAccess::Demo(_)), None) => 14,
         (OperatorProfile::Isolated, None, None) => 1,
         (OperatorProfile::Assistant, None, None) => 2,
         (OperatorProfile::Operator, None, None) => 3,
@@ -655,6 +655,9 @@ fn encode_record(
         (OperatorProfile::Operator, None, Some(DesktopAccess::Capture)) => 11,
         _ => return Err(denied()),
     });
+    if let Some(WindowAccess::Demo(steps)) = p.window_access {
+        out.extend(steps.encode());
+    }
     out.push(u8::from(
         p.consent == AssistantConsent::AlwaysAllowWhileUnlocked,
     ));
@@ -687,7 +690,9 @@ fn decode_record(bytes: &mut &[u8]) -> io::Result<(Policy, EnrollmentSource, u64
         [3] => (OperatorProfile::Operator, None, None),
         [12] => window(WindowAccess::CopyFromWindow),
         [13] => window(WindowAccess::PasteToWindow),
-        [14] => window(WindowAccess::Demo),
+        [14] => window(WindowAccess::Demo(
+            DemoSteps::decode(read(bytes)?).ok_or_else(denied)?,
+        )),
         [4] => window(WindowAccess::Input),
         [5] => window(WindowAccess::ReadToggle),
         [6] => window(WindowAccess::ActivateToggle),

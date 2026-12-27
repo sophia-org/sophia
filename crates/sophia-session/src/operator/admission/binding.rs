@@ -18,8 +18,8 @@ pub enum WindowAccess {
     CopyFromWindow,
     /// One UTF-8 clipboard transfer from the operator to the reviewed window.
     PasteToWindow,
-    /// The fixed steps of `DemoSteps`, once, for a confined agent.
-    Demo,
+    /// These fixed steps, once, for a confined agent.
+    Demo(DemoSteps),
 }
 
 /// Mutually exclusive Operator scopes for the disposable owner fixture.
@@ -116,8 +116,9 @@ impl Policy {
         }
         if let Some(access) = self.window_access {
             let allowed = match access {
-                WindowAccess::Demo => {
-                    matches!(desktop, Desktop::Disposable | Desktop::Personal)
+                WindowAccess::Demo(steps) => {
+                    steps.valid()
+                        && matches!(desktop, Desktop::Disposable | Desktop::Personal)
                         && matches!(self.principal, Principal::ConfinedAgent(_))
                 }
                 _ => desktop == Desktop::Disposable,
@@ -272,14 +273,20 @@ impl Statement {
                 DesktopAccess::InputAndFrames => hash.update(b"sophia-operator-desktop-v1\0\x03"),
             }
         } else if let Some(access) = self.policy.window_access {
-            let demo = access == WindowAccess::Demo;
+            let demo = matches!(access, WindowAccess::Demo(_));
             if !self.policy.eligible(self.desktop)
                 || (demo && !matches!(self.channel, Channel::Launch { .. }))
             {
                 return Err(denied());
             }
             match access {
-                WindowAccess::Demo => hash.update(b"sophia-operator-demo-v1\0"),
+                WindowAccess::Demo(steps) => {
+                    hash.update(b"sophia-operator-demo-v1\0");
+                    hash.update(steps.recipe.bytes());
+                    hash.update(steps.size.0.to_le_bytes());
+                    hash.update(steps.size.1.to_le_bytes());
+                    hash.update(steps.records().as_flattened());
+                }
                 WindowAccess::CopyFromWindow => hash.update(b"sophia-operator-clipboard-v1\0\x01"),
                 WindowAccess::PasteToWindow => hash.update(b"sophia-operator-clipboard-v1\0\x02"),
                 WindowAccess::Input => hash.update(b"sophia-operator-window-v1\0"),
@@ -299,15 +306,13 @@ impl Statement {
                         hash.update(n.to_le_bytes());
                     }
                     hash.update(w.window.name().as_bytes());
-                    if let Some(steps) = w.demo {
-                        if !steps.valid(self.lease_ms) {
+                    if let Some(application) = w.demo {
+                        if !application.is_valid()
+                            || Duration::from_millis(self.lease_ms) > MAX_DEMO_LEASE
+                        {
                             return Err(denied());
                         }
-                        hash.update(steps.recipe.bytes());
-                        hash.update(steps.application.raw().to_le_bytes());
-                        hash.update(steps.size.0.to_le_bytes());
-                        hash.update(steps.size.1.to_le_bytes());
-                        hash.update(steps.records().as_flattened());
+                        hash.update(application.raw().to_le_bytes());
                     }
                 }
                 _ => return Err(denied()),

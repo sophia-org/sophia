@@ -91,7 +91,6 @@ impl Run {
         ));
         let steps = DemoSteps {
             recipe: RecipeName::new("demo").unwrap(),
-            application: desktop.target.application.client_id,
             size: (100, 100),
             click: (30, 60),
         };

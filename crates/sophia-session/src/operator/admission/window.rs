@@ -21,8 +21,8 @@ pub struct WindowInput {
     pub namespace: NamespaceId,
     pub driver: ClientAdmissionId,
     pub driver_namespace: NamespaceId,
-    /// Present for `WindowAccess::Demo` and for nothing else.
-    pub demo: Option<DemoSteps>,
+    /// The application, for `WindowAccess::Demo` and for nothing else.
+    pub demo: Option<ClientAdmissionId>,
 }
 
 impl WindowInput {
@@ -98,13 +98,15 @@ impl WindowGrant {
         driver: ClientAdmissionContext,
     ) -> io::Result<(DemoInput, UnixStream)> {
         let scope = self.scope;
-        let steps = scope
-            .demo
-            .filter(|_| self.matches(service, driver))
-            .ok_or_else(denied)?;
+        let WindowAccess::Demo(steps) = self.access else {
+            return Err(denied());
+        };
+        if !self.matches(service, driver) {
+            return Err(denied());
+        }
         let (target, _) = service
             .active_target(scope.window)
-            .filter(|(target, _)| target.application.client_id == steps.application)
+            .filter(|(target, _)| Some(target.application.client_id) == scope.demo)
             .filter(|(target, _)| windows.recipe(*target) == Some(steps.recipe.as_str()))
             .ok_or_else(denied)?;
         let (server, client) = UnixStream::pair()?;
