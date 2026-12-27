@@ -146,7 +146,8 @@ nothing gets no ring. Require a separate application image grant and
 bounded charges for sources, slots and retained images. Only compare
 paths that preserve custody through use and release.
 
-Compare these options at 1920 × 1080 and 3840 × 2160.
+Compare these options at the sizes of the
+[method](#measurement-method-frozen-2026-12-24).
 
 - A [pixel ring](../../sophia-owned-ring.md) with a copy at acceptance.
   The pixel ring stays mutable during ingestion, for applications as
@@ -337,14 +338,16 @@ This is how the work reads niltempus's sentence in the
 
 niltempus froze the quantities and both pass rules below on 2026-12-24,
 before any run. A change to either after a scored run makes that run an
-observation. The method reuses the panel work on crunch
+observation. On 2026-12-26, still before any scored run, niltempus approved
+2560x1440 instead of 3840x2160 for the real screen, because there is no 4K
+monitor here. The method reuses the panel work on crunch
 ([iq4zf50w](../investigations/iq4zf50w-how-do-we-compare-sophia-xlibre-and-niri-with-matched-pixel-producers.md),
 [4rifczhw](4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md))
 and its sampler in `~/dev/niltempus/tools/cpu-window`.
 
 | Quantity | Frozen value |
 | --- | --- |
-| Sizes | 1920x1080 and 3840x2160, as above |
+| Sizes | 1920x1080 and 2560x1440 on a real screen. 3840x2160 in software only: it can show that 4K works, never its speed |
 | Output | One output, scale 1, variable refresh off, others off, at its native rate |
 | Baseline | niri 26.04 with an `xdg_toplevel` client on `wl_shm` and `wp_presentation` |
 | Candidates | Pixel ring with copy at acceptance, and a sealed buffer mapped without copy. DMA-BUF in separate GPU rows |
