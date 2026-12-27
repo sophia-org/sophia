@@ -2713,3 +2713,15 @@ release files either, so they do not show that it is gone.
 
 Resume when it occurs again. Read `failure-cause` beside the session's journal first:
 it holds the error text. The guest kit now prints it.
+
+## t507
+
+Session gives a launcher five seconds to release a closed opening, and then replaces
+it (t505). That time starts only once the launcher has been sent the close. If the
+launcher reads nothing and its outgoing queue is full, the close waits in Session and
+the time does not start. The menu then stays closed until the launcher reads again or
+its connection ends.
+
+The fault was found by reading. No login is known to have met it. Give the unsent
+close a limit too, and let it end in the same replacement. A test can fill the queue
+as the tests for a deferred opening do.
