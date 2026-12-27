@@ -2,7 +2,7 @@
 //! supplied here: this is no evidence of launch authentication.
 use super::*;
 use sophia_9p::{Fid, authentication::Attempt};
-use sophia_file_authentication::{AuthenticatedFiles, FileAuthentication};
+use sophia_file_authentication::{AuthenticatedFiles, FileAuthentication, ProtectedFiles};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
@@ -196,4 +196,43 @@ fn an_ended_login_or_a_revoked_connection_reaches_no_file() {
     app.version();
     app.auth(9).unwrap();
     assert_eq!(app.attach(0, 9), Err(EACCES));
+}
+
+#[test]
+fn login_numbers_run_out_before_they_repeat() {
+    let mut files = WindowExport::new();
+    files.logins = (u64::MAX >> 2) - 1;
+    assert_eq!(files.allocate_auth_qid(), Ok(u64::MAX));
+    for _ in 0..2 {
+        assert_eq!(files.allocate_auth_qid(), Err(Errno::ENOSPC));
+    }
+}
+
+#[test]
+fn a_reset_drops_an_open_window_the_keymap_and_an_unread_answer() {
+    let mut app = Application::new();
+    app.auth(9).unwrap();
+    app.attach(0, 9).unwrap();
+    app.open_app(0, 1).unwrap();
+    let keymap = Arc::from(&b"keymap"[..]);
+    assert!(app.files.files_mut().publish_keymap(ID, keymap));
+    let create = AppRequest::Create {
+        request: 1,
+        width: 0,
+        height: 0,
+    };
+    let mut body = 1u32.to_le_bytes().to_vec();
+    body.extend(0u64.to_le_bytes());
+    body.extend((APPLICATION_RECORD_BYTES as u32).to_le_bytes());
+    body.extend(create.encode().unwrap());
+    app.ask(118, &body).unwrap();
+    let client = &app.files.files().clients[&ID];
+    assert_eq!((client.windows.len(), client.replies.len()), (1, 1));
+
+    app.version();
+    app.auth(9).unwrap();
+    app.attach(0, 9).unwrap();
+    let client = &app.files.files().clients[&ID];
+    assert!(client.windows.is_empty() && client.replies.is_empty());
+    assert!(client.keymap.is_none() && !client.app_open && !client.creating);
 }

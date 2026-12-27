@@ -94,8 +94,9 @@ pub trait ProtectedFiles: Export {
         context: &AttachContext<'_>,
     ) -> Result<Self::Prepared<'_>, Errno>;
     fn allocate_auth_qid(&mut self) -> Result<u64, Errno>;
-    /// Called after the core has released every fid. Keep role epoch and data;
-    /// only the transport's immutable identity may reattach after fresh auth.
+    /// Called after the core has released every fid. Only the transport's
+    /// immutable identity may reattach, after fresh auth. Whether the role's
+    /// epoch and data outlive the reset is for its own contract to say.
     fn reset_authenticated_root(&mut self, connection: ConnectionId);
 }
 

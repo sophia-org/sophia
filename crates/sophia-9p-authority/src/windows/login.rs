@@ -32,6 +32,8 @@ impl PreparedFileRoot for PreparedWindows<'_> {
 
 impl WindowExport {
     /// Lets a verified login attach `connection`, until `revoke` or its close.
+    /// The owner calls it once for a connection, and never after `revoke`:
+    /// that alone keeps a revocation final when the client resets the protocol.
     pub fn expect(&mut self, connection: ConnectionId, images: ImagePath) {
         self.expected.insert(connection, images);
     }
@@ -59,6 +61,10 @@ impl ProtectedFiles for WindowExport {
 
     fn allocate_auth_qid(&mut self) -> Result<u64, Errno> {
         // `describe` gives no window file the low bits 3, and `keymap` is 3.
+        // One number too many would come out as `keymap` again.
+        if self.logins >= u64::MAX >> 2 {
+            return Err(Errno::ENOSPC);
+        }
         self.logins += 1;
         Ok(self.logins << 2 | 3)
     }
