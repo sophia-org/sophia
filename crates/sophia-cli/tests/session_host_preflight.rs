@@ -46,6 +46,23 @@ impl Fixture {
         }
         command.output().unwrap()
     }
+    /// Reparented, a killed descendant may wait briefly as a zombie to be
+    /// reaped. The limit is far below the 30 s that the script sleeps.
+    fn descendant_ends(&self) -> bool {
+        let pid = fs::read_to_string(self.0.join("pid")).unwrap();
+        let stat = PathBuf::from(format!("/proc/{pid}/stat"));
+        let gone_by = Instant::now() + Duration::from_secs(2);
+        loop {
+            let alive = fs::read_to_string(&stat).is_ok_and(|stat| {
+                stat.rsplit_once(") ")
+                    .is_some_and(|(_, rest)| !rest.starts_with('Z'))
+            });
+            if !alive || Instant::now() >= gone_by {
+                return !alive;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -238,11 +255,7 @@ fn timeout_terminates_the_checker_process_group() {
     refused(output);
     assert!(started.elapsed() >= Duration::from_secs(10));
     assert!(started.elapsed() < Duration::from_secs(15));
-    let pid = fs::read_to_string(f.0.join("pid")).unwrap();
-    assert!(
-        !PathBuf::from(format!("/proc/{pid}")).exists(),
-        "checker descendant survived timeout"
-    );
+    assert!(f.descendant_ends(), "checker descendant survived timeout");
 }
 
 #[test]
@@ -252,9 +265,8 @@ fn successful_leader_does_not_leave_a_background_child_without_pipes() {
         "sleep 30 </dev/null >/dev/null 2>&1 &\nprintf '%s' \"$!\" > \"$SOPHIA_TEST_PID\"\n{CLEAR}"
     ), false);
     assert!(output.status.success(), "{output:?}");
-    let pid = fs::read_to_string(f.0.join("pid")).unwrap();
     assert!(
-        !PathBuf::from(format!("/proc/{pid}")).exists(),
+        f.descendant_ends(),
         "checker descendant survived successful exit"
     );
 }

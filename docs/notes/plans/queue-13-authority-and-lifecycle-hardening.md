@@ -2689,3 +2689,11 @@ again within a login.
 Two things stay as they are. The launcher key opens nothing while there is no
 catalog, and only the log says so. A logout while a scan still hangs waits three
 seconds and then reports a cleanup failure.
+
+## t501
+
+Two tests of the host check looked once whether a killed process was gone. On a busy
+machine it could still wait to be reaped, and the test failed.
+
+Done on 2026-12-27. The tests wait for up to two seconds and count a process that
+only waits to be reaped as ended. The check itself did not change.
