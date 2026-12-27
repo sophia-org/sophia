@@ -1784,7 +1784,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             })?;
                             match parent {
                                 Some(parent) => routing
-                                    .core_event_subscribers(parent, SUBSTRUCTURE_REDIRECT_MASK)
+                                    .core_event_subscribers(namespace, parent, SUBSTRUCTURE_REDIRECT_MASK)
                                     .map_err(|error| {
                                         X11SetupSocketError::new(format!(
                                             "failed to inspect X11 map redirect subscriptions: {error}"
@@ -1814,7 +1814,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             })?;
                             match parent {
                                 Some(parent) => routing
-                                    .core_event_subscribers(parent, SUBSTRUCTURE_REDIRECT_MASK)
+                                    .core_event_subscribers(namespace, parent, SUBSTRUCTURE_REDIRECT_MASK)
                                     .map_err(|error| {
                                         X11SetupSocketError::new(format!(
                                             "failed to inspect X11 configure redirect subscriptions: {error}"
@@ -1847,7 +1847,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         let changes = i32::from(asked_width) != current.width || i32::from(asked_height) != current.height;
                         let redirected = changes
                             && routing
-                                .core_event_subscribers(*window, RESIZE_REDIRECT_MASK)
+                                .core_event_subscribers(namespace, *window, RESIZE_REDIRECT_MASK)
                                 .map_err(|error| {
                                     X11SetupSocketError::new(format!(
                                         "failed to inspect X11 resize redirect subscriptions: {error}"
@@ -1878,7 +1878,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     if let (crate::XWireRequest::Core(crate::XCoreRequest::MapSubwindows { window: parent, withheld }), Some(routing)) =
                         (&mut request, protocol_routing.as_ref())
                         && routing
-                            .core_event_subscribers(*parent, SUBSTRUCTURE_REDIRECT_MASK)
+                            .core_event_subscribers(namespace, *parent, SUBSTRUCTURE_REDIRECT_MASK)
                             .map_err(|error| {
                                 X11SetupSocketError::new(format!(
                                     "failed to inspect X11 map-subwindows redirect subscriptions: {error}"
@@ -1913,7 +1913,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     let redirected_circulate = match (circulated, protocol_routing.as_ref()) {
                         (Some((parent, direction)), Some(routing)) => {
                             let redirected = routing
-                                .core_event_subscribers(parent, SUBSTRUCTURE_REDIRECT_MASK)
+                                .core_event_subscribers(namespace, parent, SUBSTRUCTURE_REDIRECT_MASK)
                                 .map_err(|error| {
                                     X11SetupSocketError::new(format!(
                                         "failed to inspect X11 circulate redirect subscriptions: {error}"
@@ -2495,7 +2495,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             if let Some(mask) = event_mask
                                 && let Some(routing) = protocol_routing.as_ref()
                             {
-                                routing.select_core_events(client, window, mask).map_err(
+                                routing.select_core_events(namespace, client, window, mask).map_err(
                                     |error| {
                                         X11SetupSocketError::new(format!(
                                             "failed to update core X11 event subscription: {error}"
@@ -3730,7 +3730,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
     state.notify_pixmap_progress()?;
     state.release_exported_pixmaps()?;
     if let Some(routing) = protocol_routing.as_ref() {
-        route_x11_save_set_reparents(routing, &release.save_set_reparents)?;
+        route_x11_save_set_reparents(routing, namespace, &release.save_set_reparents)?;
     }
     if let Some(routing) = protocol_routing.as_ref() {
         const STRUCTURE_NOTIFY_MASK: u32 = 1 << 17;
@@ -3759,7 +3759,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 };
                 let subscribers =
                     routing
-                        .core_event_subscribers(target, mask)
+                        .core_event_subscribers(namespace, target, mask)
                         .map_err(|error| {
                             X11SetupSocketError::new(format!(
                                 "failed to inspect disconnected X11 subscriptions: {error}"

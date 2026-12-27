@@ -17,6 +17,8 @@ mod stalled_recipients {
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
 
+    const NS: NamespaceId = NamespaceId::from_raw(1);
+
     const STRUCTURE_NOTIFY_MASK: u32 = 1 << 17;
 
     fn filler() -> XClientEvent {
@@ -140,11 +142,11 @@ mod stalled_recipients {
         let mut healthy = peer(&broker, healthy_id);
         broker
             .registry
-            .select_core_events(stalled_id, window, STRUCTURE_NOTIFY_MASK)
+            .select_core_events(NS, stalled_id, window, STRUCTURE_NOTIFY_MASK)
             .unwrap();
         broker
             .registry
-            .select_core_events(healthy_id, window, STRUCTURE_NOTIFY_MASK)
+            .select_core_events(NS, healthy_id, window, STRUCTURE_NOTIFY_MASK)
             .unwrap();
         broker.registry.route_protocol(stalled_id, filler()).unwrap();
 
@@ -158,7 +160,7 @@ mod stalled_recipients {
             outputs: vec![crate::XClientOutput::Event(destroy)],
             metadata_candidates: Vec::new(),
         };
-        route_core_lifecycle_events(&broker.registry, sender, &mut output)
+        route_core_lifecycle_events(&broker.registry, NS, sender, &mut output)
             .expect("a stalled watcher is not the sender's failure");
         assert!(
             output.outputs.is_empty(),

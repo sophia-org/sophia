@@ -1951,10 +1951,12 @@ the root, nor one that holds the keyboard. And a passive grab on a window that
 is neither on the way to the focus nor on the way from the focus to the
 pointer still takes the key.
 
-Clients in different namespaces are already separate. Keys sent in one
-namespace reached no client of the other, with selections and with every kind
-of grab, on a client's own window and on the root, in both directions. Selecting on the
-other client's window was refused with BadAccess. This must stay so.
+Which clients of another namespace hear anything is not part of this decision:
+none do (t468).
+
+An ungrab of the wrong kind ends a grab. In Sophia XUngrabKeyboard also ends
+an XI2 grab and XIUngrabDevice a core one, and a release after it reaches other
+clients. Xvfb ignores such a request.
 
 First step: say where the router reads every client's selections and grabs and
 under which lock, and what the startup allowance waits for when another client
@@ -2027,3 +2029,26 @@ Done when a release under a passive grab reaches the grabbing client only, for
 core and XI2 grabs in both directions, and a release after the grab was ended
 goes where it goes in Xvfb. Which window's selection counts in that last case
 belongs to t464.
+
+## t468
+
+Every namespace has the root window under one XID, so a window alone does not
+say whose event it is. The registry keeps the namespace of the client with each
+core event selection, and every lookup names the namespace in which the event
+happened. The argument is required, and no caller passes a wildcard. Finding a
+client that redirects a request uses the same lookup.
+
+Guaranteed now, for core events: a client hears only what happens in its own
+namespace, on the root as on any other window, and a redirect applies only to
+requests of the namespace that selected it.
+
+Tested on sockets with two Confined namespaces, each case also in one namespace
+where the events must arrive: keys, buttons, motion, window structure, root
+properties, SendEvent to the root, focus and keymap notices, the windows of a
+departed client, and the redirect of a map, MapSubwindows, configure and
+circulate.
+
+Still to do: the same review for every delivery that does not use this lookup.
+
+Done when each kind of delivery is listed as filtered or not shared, with a
+test for every one that needed a change.

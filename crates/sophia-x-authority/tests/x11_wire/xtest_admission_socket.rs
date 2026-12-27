@@ -152,6 +152,12 @@ mod xtest_admission_socket {
             Self::with_namespaces([901, 901, 901], true)
         }
 
+        /// The first and third client in one namespace, the second in the same
+        /// one or in another. Only the first and third may inject.
+        pub(super) fn second_client_apart(apart: bool) -> Self {
+            Self::with_namespaces([901, if apart { 902 } else { 901 }, 901], true)
+        }
+
         /// A further client of the shared namespace.
         pub(super) fn connect_into_namespace_of_owner(&mut self) -> XtestClient {
             self.connect()

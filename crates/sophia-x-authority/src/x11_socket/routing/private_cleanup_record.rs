@@ -93,8 +93,7 @@ struct PrivateCleanupRecord {
     focused_surface: Arc<Mutex<Option<XServerFrontendSurfaceRoute>>>,
     window_parents:
         Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XResourceId>>>,
-    core_event_subscriptions:
-        Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), u32>>>,
+    core_event_subscriptions: XCoreEventSubscriptions,
     randr_subscriptions: Arc<Mutex<BTreeMap<AuthorityClientId, (XResourceId, u16)>>>,
     /// Selections a client watches, keyed by the window it named when it
     /// subscribed. One client may watch several selections, and the same

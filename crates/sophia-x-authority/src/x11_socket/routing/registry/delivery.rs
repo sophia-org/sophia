@@ -470,7 +470,7 @@ impl XServerFrontendRouteRegistry {
                     // custody, undelivered, which confines nothing (t230).
                     let mut implicit = None;
                     for window in ancestry.iter().rev() {
-                        let subscribers = self.core_event_subscribers(*window, 1 << 2)?;
+                        let subscribers = self.core_event_subscribers(surface_route.namespace, *window, 1 << 2)?;
                         if subscribers.is_empty() {
                             // The window's do-not-propagate mask ends the
                             // search: the press is delivered to nobody.
@@ -581,6 +581,7 @@ impl XServerFrontendRouteRegistry {
                         .unwrap_or(surface_route.window);
                     source_window = Some(source);
                     propagation_stop = self.pointer_propagation_stop(
+                        surface_route.namespace,
                         surface_route.client,
                         source,
                         surface_route.window,
@@ -730,6 +731,7 @@ impl XServerFrontendRouteRegistry {
         // peer whose barrier is read after that return must find its copy
         // already queued for its own writer's drain to order it (t229).
         if let Err(error) = self.route_to_selecting_peers(
+            surface_route.namespace,
             client,
             surface_route.window,
             target_window,

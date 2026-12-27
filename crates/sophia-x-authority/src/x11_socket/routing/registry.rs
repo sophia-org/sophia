@@ -40,8 +40,7 @@ struct XServerFrontendRouteRegistry {
     focused_surface: Arc<Mutex<Option<XServerFrontendSurfaceRoute>>>,
     window_parents:
         Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XResourceId>>>,
-    core_event_subscriptions:
-        Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), u32>>>,
+    core_event_subscriptions: XCoreEventSubscriptions,
     /// A window's do-not-propagate mask. It is the window's, not a
     /// client's: whoever set it, it stops every client's propagation.
     core_do_not_propagate: Arc<Mutex<BTreeMap<XResourceId, u32>>>,

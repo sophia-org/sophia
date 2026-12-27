@@ -1,6 +1,9 @@
 // Colormap notices belong to the namespace screen, including on its shared root XID.
 
 #[cfg(unix)]
+const COLORMAP_CHANGE_MASK: u32 = 1 << 23;
+
+#[cfg(unix)]
 fn route_colormap_events(
     routing: &XServerFrontendRouteRegistry,
     namespace: NamespaceId,
@@ -15,7 +18,7 @@ fn route_colormap_events(
             continue;
         };
         let subscribers = routing
-            .colormap_subscribers(namespace, window)
+            .core_event_subscribers(namespace, window, COLORMAP_CHANGE_MASK)
             .map_err(|error| {
                 X11SetupSocketError::new(format!(
                     "failed to inspect colormap subscriptions: {error}"
@@ -44,7 +47,7 @@ fn route_x11_colormap_changes(
 ) -> Result<(), X11SetupSocketError> {
     for change in changes {
         for recipient in routing
-            .colormap_subscribers(namespace, change.window)
+            .core_event_subscribers(namespace, change.window, COLORMAP_CHANGE_MASK)
             .map_err(|error| {
                 X11SetupSocketError::new(format!(
                     "failed to inspect colormap subscriptions: {error}"

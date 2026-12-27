@@ -1,3 +1,8 @@
+/// What each client selected on each window, and in which namespace.
+#[cfg(unix)]
+type XCoreEventSubscriptions =
+    Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), (NamespaceId, u32)>>>;
+
 #[cfg(unix)]
 impl XServerFrontendRouteRegistry {
     /// Proxy retirement also removes the connection-local mask. Clearing
@@ -13,8 +18,11 @@ impl XServerFrontendRouteRegistry {
         }
         Ok(())
     }
+    /// Every namespace has the root under one XID, so a selection carries the
+    /// namespace of its client and is found only by asking for it (t468).
     fn select_core_events(
         &self,
+        namespace: NamespaceId,
         client: AuthorityClientId,
         window: XResourceId,
         mask: u32,
@@ -27,7 +35,7 @@ impl XServerFrontendRouteRegistry {
         if mask == 0 {
             subscriptions.remove(&key);
         } else {
-            subscriptions.insert(key, mask);
+            subscriptions.insert(key, (namespace, mask));
         }
         Ok(())
     }
@@ -43,8 +51,7 @@ impl XServerFrontendRouteRegistry {
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .get(&(client, window))
-            .copied()
-            .unwrap_or(0))
+            .map_or(0, |(_, mask)| *mask))
     }
 
     /// `setter` has already written its own table and released it.
@@ -108,18 +115,11 @@ impl XServerFrontendRouteRegistry {
 
     fn property_change_subscribers(
         &self,
+        namespace: NamespaceId,
         window: XResourceId,
     ) -> Result<Vec<AuthorityClientId>, XServerFrontendRouteError> {
         const PROPERTY_CHANGE_MASK: u32 = 1 << 22;
-        Ok(self
-            .core_event_subscriptions
-            .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .iter()
-            .filter_map(|((client, candidate), mask)| {
-                (*candidate == window && *mask & PROPERTY_CHANGE_MASK != 0).then_some(*client)
-            })
-            .collect())
+        self.core_event_subscribers(namespace, window, PROPERTY_CHANGE_MASK)
     }
 
     /// The keys down in the client's namespace, as QueryKeymap reports them:
@@ -146,8 +146,11 @@ impl XServerFrontendRouteRegistry {
             .pressed_keys(namespace))
     }
 
+    /// The clients of the namespace the event happened in that selected any
+    /// of the mask on the window.
     fn core_event_subscribers(
         &self,
+        namespace: NamespaceId,
         window: XResourceId,
         required_mask: u32,
     ) -> Result<Vec<AuthorityClientId>, XServerFrontendRouteError> {
@@ -156,26 +159,10 @@ impl XServerFrontendRouteRegistry {
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .iter()
-            .filter_map(|((client, candidate), mask)| {
-                (*candidate == window && *mask & required_mask != 0).then_some(*client)
+            .filter_map(|((client, candidate), (selected_in, mask))| {
+                (*selected_in == namespace && *candidate == window && *mask & required_mask != 0)
+                    .then_some(*client)
             })
             .collect())
-    }
-
-    /// The root's XID is shared, but its colormap belongs to one namespace.
-    /// Drop the subscriptions lock before inspecting connection admissions.
-    fn colormap_subscribers(
-        &self,
-        namespace: NamespaceId,
-        window: XResourceId,
-    ) -> Result<Vec<AuthorityClientId>, XServerFrontendRouteError> {
-        let mut subscribers = self.core_event_subscribers(window, 1 << 23)?;
-        let clients = self.clients.lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-        subscribers.retain(|client| clients.get(client).is_some_and(|senders| {
-            senders.namespace == Some(namespace)
-                || senders.connection_state.get().is_some_and(|state| state.namespace == namespace)
-        }));
-        Ok(subscribers)
     }
 }

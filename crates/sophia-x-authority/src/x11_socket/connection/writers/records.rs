@@ -11,6 +11,7 @@
 fn x11_surface_geometry_records(
     byte_order: XByteOrder,
     event_sequence: u16,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     window: XResourceId,
     geometry: Rect,
@@ -127,7 +128,7 @@ fn x11_surface_geometry_records(
                 .collect(),
             metadata_candidates: Vec::new(),
         };
-        route_core_lifecycle_events_with_control(routing, client, &mut output, execution)?;
+        route_core_lifecycle_events_with_control(routing, namespace, client, &mut output, execution)?;
         core_events = output
             .outputs
             .into_iter()
@@ -150,6 +151,7 @@ fn x11_surface_geometry_records(
 fn x11_presentation_property_records(
     byte_order: XByteOrder,
     sequence: u16,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     window: XResourceId,
     changed: &[crate::XAtom],
@@ -172,7 +174,7 @@ fn x11_presentation_property_records(
             new_value: true,
         };
         let local_selected = if let Some(routing) = protocol_routing {
-            let subscribers = routing.property_change_subscribers(window).map_err(|error| {
+            let subscribers = routing.property_change_subscribers(namespace, window).map_err(|error| {
                 X11SetupSocketError::new(format!(
                     "failed to inspect presentation property subscriptions: {error:?}"
                 ))

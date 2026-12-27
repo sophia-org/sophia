@@ -790,7 +790,7 @@ fn writer_start(
 ) -> (X11ControlWriter, std::os::unix::net::UnixStream) {
     if let Some(registry) = registry {
         registry
-            .select_core_events(client, XResourceId::new(0x200252, 1), 1 << 17)
+            .select_core_events(NamespaceId::from_raw(252), client, XResourceId::new(0x200252, 1), 1 << 17)
             .unwrap();
     }
     let (stream, peer) = std::os::unix::net::UnixStream::pair().unwrap();

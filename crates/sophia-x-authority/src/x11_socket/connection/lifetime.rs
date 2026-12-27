@@ -91,7 +91,7 @@ fn free_x11_retained_range(
     }
     if let Some(routing) = routing {
         route_x11_colormap_changes(routing, retained.namespace, &release.colormap_changes)?;
-        route_x11_retained_destroys(routing, &release.destroyed_windows)?;
+        route_x11_retained_destroys(routing, retained.namespace, &release.destroyed_windows)?;
     }
     state.free_client_range(retained.range)
 }
@@ -102,6 +102,7 @@ fn free_x11_retained_range(
 #[cfg(unix)]
 fn route_x11_retained_destroys(
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     destroyed: &[crate::XResourceId],
 ) -> Result<(), X11SetupSocketError> {
     const STRUCTURE_NOTIFY_MASK: u32 = 1 << 17;
@@ -112,7 +113,7 @@ fn route_x11_retained_destroys(
         })?;
         for (target, mask) in [(Some(*window), STRUCTURE_NOTIFY_MASK), (parent, SUBSTRUCTURE_NOTIFY_MASK)] {
             let Some(target) = target else { continue };
-            for recipient in routing.core_event_subscribers(target, mask).map_err(|error| {
+            for recipient in routing.core_event_subscribers(namespace, target, mask).map_err(|error| {
                 X11SetupSocketError::new(format!("failed to inspect freed X11 subscriptions: {error}"))
             })? {
                 routing
@@ -146,6 +147,7 @@ fn route_x11_retained_destroys(
 #[cfg(unix)]
 fn route_x11_save_set_reparents(
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     reparents: &[crate::XSaveSetReparent],
 ) -> Result<(), X11SetupSocketError> {
     const EXPOSURE_MASK: u32 = 1 << 15;
@@ -154,7 +156,7 @@ fn route_x11_save_set_reparents(
     const SUBSTRUCTURE_NOTIFY_MASK: u32 = 1 << 19;
     let deliver = |targets: &[(crate::XResourceId, u32)], event: crate::XClientEvent| -> Result<(), X11SetupSocketError> {
         for (target, mask) in targets {
-            for recipient in routing.core_event_subscribers(*target, *mask).map_err(|error| {
+            for recipient in routing.core_event_subscribers(namespace, *target, *mask).map_err(|error| {
                 X11SetupSocketError::new(format!("failed to inspect save-set subscriptions: {error}"))
             })? {
                 routing.route_protocol_contained(recipient, event).map_err(|error| {

@@ -608,6 +608,7 @@ impl XServerFrontendRouteRegistry {
     /// refuses the copy loses only its copy.
     fn route_to_selecting_peers(
         &self,
+        namespace: NamespaceId,
         owner: AuthorityClientId,
         surface_window: XResourceId,
         target_window: Option<XResourceId>,
@@ -659,7 +660,7 @@ impl XServerFrontendRouteRegistry {
         let mut propagated_to = None;
         let mut peers = Vec::new();
         for window in self.window_ancestry(tree_owner, event_window)? {
-            let subscribers = self.core_event_subscribers(window, mask)?;
+            let subscribers = self.core_event_subscribers(namespace, window, mask)?;
             if !subscribers.is_empty() {
                 propagated_to = Some(window);
                 peers = subscribers.into_iter().filter(|peer| *peer != owner).collect();
@@ -843,6 +844,7 @@ impl XServerFrontendRouteRegistry {
 
     pub(crate) fn pointer_propagation_stop(
         &self,
+        namespace: NamespaceId,
         owner: AuthorityClientId,
         source_window: XResourceId,
         surface_window: XResourceId,
@@ -855,7 +857,7 @@ impl XServerFrontendRouteRegistry {
             // A do-not-propagate mask with no selector on the window is a
             // stop as well: nobody has a selection there or nearer, so no
             // writer delivers.
-            if !self.core_event_subscribers(window, mask)?.is_empty()
+            if !self.core_event_subscribers(namespace, window, mask)?.is_empty()
                 || self.core_do_not_propagate(window, mask)?
             {
                 return Ok(Some(window));

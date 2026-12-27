@@ -376,7 +376,7 @@ fn spawn_x11_control_writer(
                     }
                     x11_surface_geometry_records(
                         byte_order,
-                        event_sequence,
+                        event_sequence, namespace,
                         client,
                         window,
                         geometry,
@@ -497,7 +497,7 @@ fn spawn_x11_control_writer(
                         // a pure move. Clients may merge both streams.
                         x11_surface_geometry_records(
                             byte_order,
-                            event_sequence,
+                            event_sequence, namespace,
                             client,
                             window,
                             geometry,
@@ -550,7 +550,7 @@ fn spawn_x11_control_writer(
                     })?;
                     x11_presentation_property_records(
                         byte_order,
-                        event_sequence,
+                        event_sequence, namespace,
                         client,
                         window,
                         &changed,

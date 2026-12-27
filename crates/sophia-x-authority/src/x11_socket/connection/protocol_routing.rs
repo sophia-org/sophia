@@ -10,12 +10,12 @@ fn route_x11_dispatch_protocol_outputs(
     relay_xdnd_messages(state, routing, namespace, client, byte_order, output)?;
     capture_clipboard_proxy_payload(state, routing, namespace, client, byte_order, output)?;
     advance_clipboard_recipient_incr(state, routing, namespace, client, output)?;
-    route_sent_events(state, routing, client, output)?;
+    route_sent_events(state, routing, namespace, client, output)?;
     route_selection_event(state, routing, client, output)?;
-    route_property_events(routing, client, output)?;
+    route_property_events(routing, namespace, client, output)?;
     route_mapping_notify_events(routing, namespace, client, output)?;
     route_colormap_events(routing, namespace, client, output)?;
-    route_core_lifecycle_events(routing, client, output)
+    route_core_lifecycle_events(routing, namespace, client, output)
 }
 
 #[cfg(unix)]
@@ -64,15 +64,17 @@ fn route_x11_peer_event(
 #[cfg(unix)]
 fn route_core_lifecycle_events(
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
-    route_core_lifecycle_events_with_control(routing, client, output, None)
+    route_core_lifecycle_events_with_control(routing, namespace, client, output, None)
 }
 
 #[cfg(unix)]
 fn route_core_lifecycle_events_with_control(
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     output: &mut XDispatchResult,
     execution: Option<&Arc<Mutex<PrivateControlExecution>>>,
@@ -135,7 +137,7 @@ fn route_core_lifecycle_events_with_control(
             continue;
         };
         let inspect = |mask: u32| {
-            routing.core_event_subscribers(*window, mask).map_err(|error| {
+            routing.core_event_subscribers(namespace, *window, mask).map_err(|error| {
                 X11SetupSocketError::new(format!(
                     "failed to inspect X11 focus subscriptions: {error}"
                 ))
@@ -341,7 +343,7 @@ fn route_core_lifecycle_events_with_control(
         std::collections::BTreeMap::new();
     for (index, target, required_mask, event) in candidates {
         let subscribers = routing
-            .core_event_subscribers(target, required_mask)
+            .core_event_subscribers(namespace, target, required_mask)
             .map_err(|error| {
                 X11SetupSocketError::new(format!(
                     "failed to inspect X11 lifecycle subscriptions: {error}"
@@ -358,7 +360,7 @@ fn route_core_lifecycle_events_with_control(
             })?
         {
             let parent_subscribers = routing
-                .core_event_subscribers(parent, SUBSTRUCTURE_NOTIFY_MASK)
+                .core_event_subscribers(namespace, parent, SUBSTRUCTURE_NOTIFY_MASK)
                 .map_err(|error| {
                     X11SetupSocketError::new(format!(
                         "failed to inspect X11 parent lifecycle subscriptions: {error}"
@@ -693,6 +695,7 @@ fn route_x11_present_configure_with_control(
 fn route_sent_events(
     state: &X11CoreSocketServerState,
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
@@ -720,7 +723,7 @@ fn route_sent_events(
             let mut window = Some(destination);
             let mut found = Vec::new();
             while let Some(candidate) = window {
-                found = routing.core_event_subscribers(candidate, event_mask).map_err(|error| {
+                found = routing.core_event_subscribers(namespace, candidate, event_mask).map_err(|error| {
                     X11SetupSocketError::new(format!(
                         "failed to inspect X11 send-event subscriptions: {error}"
                     ))
@@ -805,6 +808,7 @@ fn route_selection_event(
 #[cfg(unix)]
 fn route_property_events(
     routing: &XServerFrontendRouteRegistry,
+    namespace: NamespaceId,
     client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
@@ -822,7 +826,7 @@ fn route_property_events(
     let mut remove = Vec::new();
     for (index, window, event) in property_events {
         let subscribers = routing
-            .property_change_subscribers(window)
+            .property_change_subscribers(namespace, window)
             .map_err(|error| {
                 X11SetupSocketError::new(format!(
                     "failed to inspect X11 property subscriptions: {error}"
