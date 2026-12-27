@@ -623,6 +623,27 @@ that sometimes sends nothing. Reproduce it under load first, then decide
 which. Logs: `~/.local/state/t331/mini-t378-20261225/gate16.log` (failed)
 and `gate16b.log` (passed).
 
+Result: it was the test harness, in two places. The server handles each
+connection by itself, and `clipboard_delivery.rs` let one client rely on a
+request of another that the server had not handled yet:
+
+- The source's claim of the selection. The recipient could ask first. It
+  was told that nobody owns the selection, and the source was never asked.
+  This failed `both_incr_ends_preserve_the_full_text_at_the_v1_limit` in a
+  full check. With 12 processes on two processors it failed in 62 of 1146
+  runs. In all 62 the recipient held that answer, and the source owned the
+  selection when the wait ended. With the claim delayed by 300 ms the test
+  failed in the one run made.
+- The other client's window. The recipient could name it before it existed.
+  In 57 of 57 failures the recipient held BadWindow for it. That is the test
+  named above, and it failed in 111 of 5116 runs.
+
+Each now waits for one reply. After that the two tests passed 1949 and 5679
+runs under the same load. No request was lost, and Sophia is unchanged. The
+other socket tests that claim a selection already wait for a reply, for an
+event that the claim causes, or stay on one connection.
+Evidence: `~/.local/state/t331/t379-clipboard`.
+
 ## t425
 
 On 2026-12-26 the t420 baseline run saw the X authority test host exit

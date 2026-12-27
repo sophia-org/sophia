@@ -66,6 +66,8 @@ impl Client {
         stream
             .write_all(&create_window_request(order, window, 0, 0, 100, 60))
             .unwrap();
+        // Another client may name the window as soon as this returns.
+        sync_x_connection(&mut stream, order, window);
         Self {
             stream,
             order,
@@ -245,6 +247,8 @@ impl Delivery {
                 10,
             ))
             .unwrap();
+        // The recipient may ask only once the server has seen the owner.
+        sync_x_connection(&mut owner.stream, owner.order, owner_window);
         let recipient = Client::connect(&target_path, order);
         let other = Client::connect(&target_path, XByteOrder::LittleEndian);
         Self {
