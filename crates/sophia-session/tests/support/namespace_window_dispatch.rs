@@ -290,18 +290,22 @@ fn recipe_window_child() {
 }
 
 /// The whole chain but a screen: the recipe launch, the real login, the image
-/// socket joined to it, and the frame in Engine's queue.
+/// socket joined to it, and the frames through Engine's queue to the groups
+/// that the renderer takes: one image, a change within it, and one for the
+/// size that the layout decided since.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_launched_application_gets_a_frame_to_engine() {
+fn a_launched_application_draws_again_and_follows_a_new_size() {
     use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
     use super::image_service::ImageHost;
-    use super::images::tests::{SIZE, grant, picture};
+    use super::images::tests::{SIZE, SMALLER, drawings, grant};
     use super::native_windows::{NativeControls, NativeWindows};
-    use sophia_protocol::pixel_ring::PresentedResult;
+    use sophia_9p_authority::windows::PixelGrant;
+    use sophia_backend_live::{WindowImageGroups, WindowImagePlacement};
+    use sophia_protocol::pixel_ring::{Channel, PresentedResult};
     use sophia_protocol::{
         AuthorityClientControlCommand, AuthorityControlCommand, AuthorityControlOutcome, Rect,
-        SurfaceId,
+        Region, Size, SurfaceId,
     };
 
     let mut f = Fixture::new();
@@ -328,7 +332,12 @@ fn a_launched_application_gets_a_frame_to_engine() {
         images: ImagePath::Unproved,
         links,
         host: Some(ImageHost {
-            grant: grant(),
+            // A slot for each image.
+            grant: PixelGrant::new(Channel {
+                max_slots: 3,
+                ..*grant().channel()
+            })
+            .unwrap(),
             account: ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
             engine,
             surface: Arc::new(|| sophia_protocol::SurfaceId::new(1, 1)),
@@ -354,6 +363,14 @@ fn a_launched_application_gets_a_frame_to_engine() {
         width: SIZE.0 as i32,
         height: SIZE.1 as i32,
     };
+    let smaller = Rect {
+        x: 30,
+        y: 40,
+        width: SMALLER.0 as i32,
+        height: SMALLER.1 as i32,
+    };
+    let (mut groups, drawings, mut place) = (WindowImageGroups::default(), drawings(), preferred);
+    let mut handle = None;
     let (mut owner, mut shown, mut closed) = (None, 0, 0);
     let mut stranger = None;
     loop {
@@ -428,9 +445,53 @@ fn a_launched_application_gets_a_frame_to_engine() {
             let frame = image.layout().frame;
             queue.accept(image).unwrap();
             let used = queue.use_next(surface, true).unwrap();
-            assert!(used.image.bytes() == picture(), "every pixel");
-            assert!(queue.shown(used.image.id()).is_some());
+            let (id, drawing) = (used.image.id(), &drawings[shown]);
+            assert!(used.image.bytes() == drawing.pixels, "every pixel");
+            let at = WindowImagePlacement {
+                place,
+                density_millis: 1_000,
+                namespace: NamespaceId::from_raw(3),
+            };
+            let group = groups.image(used, at).unwrap();
+            let [transaction] = &group.transactions[..] else {
+                panic!("one transaction");
+            };
+            // The window's own buffer, whole or as far as the application said.
+            let window = transaction.target_buffer();
+            assert_eq!(*handle.get_or_insert(window), window);
+            assert_eq!(transaction.target_geometry, place);
+            let size = Size {
+                width: drawing.size.0 as i32,
+                height: drawing.size.1 as i32,
+            };
+            assert_eq!(group.software_present_submissions[0].source_size, size);
+            let damage = Rect {
+                x: drawing.damage.x as i32,
+                y: drawing.damage.y as i32,
+                width: drawing.damage.width as i32,
+                height: drawing.damage.height as i32,
+            };
+            let [variant] = transaction.content.variants() else {
+                panic!("one variant");
+            };
+            assert_eq!(variant.damage, Region::single(damage));
+            let ended = queue.shown(id).unwrap();
+            assert_eq!(ended.full_damage, shown != 1, "only the second follows");
             shown += 1;
+            if shown == 2 {
+                // The layout makes the window smaller and moves it.
+                place = smaller;
+                let resize = AuthorityClientControlCommand {
+                    client: owner.unwrap(),
+                    command: AuthorityControlCommand::ConfigureSurface {
+                        transaction: transaction.transaction,
+                        surface,
+                        geometry: place,
+                    },
+                };
+                let ack = native.control(resize).acknowledgement;
+                assert_eq!(ack.outcome, AuthorityControlOutcome::Delivered);
+            }
             let result = PresentedResult::Shown {
                 time_usec: 1,
                 refresh_count: 1,
@@ -444,7 +505,7 @@ fn a_launched_application_gets_a_frame_to_engine() {
             break;
         }
     }
-    assert_eq!((shown, closed), (1, 1));
+    assert_eq!((shown, closed), (3, 1));
     let late = native.control(AuthorityClientControlCommand {
         client: owner.unwrap(),
         command: AuthorityControlCommand::CloseSurface {
@@ -467,13 +528,13 @@ fn a_launched_application_gets_a_frame_to_engine() {
 #[test]
 #[ignore = "parent launches this application through the recipe scheduler"]
 fn recipe_frame_child() {
-    use super::images::tests::{draw, picture};
+    use super::images::tests::{draw, drawings};
     use sophia_protocol::pixel_ring::{OutcomeResult, Record};
     // Its path may be too long for a socket address.
     let view = PathBuf::from(std::env::var_os(NAMESPACE_DIRECTORY_ENV).unwrap());
     let admitted = log_in();
     std::env::set_current_dir(view.join("roles")).unwrap();
     let here = std::path::Path::new(".");
-    let outcome = draw(admitted.role, admitted.root, here, &picture(), 2);
+    let outcome = draw(admitted.role, admitted.root, here, &drawings(), 2);
     assert!(matches!(outcome, Record::Outcome(o) if o.result == OutcomeResult::Accepted));
 }

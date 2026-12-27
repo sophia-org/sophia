@@ -28,6 +28,7 @@ use std::sync::atomic::Ordering;
 const ID: ConnectionId = ConnectionId(1);
 const LIMIT: Duration = Duration::from_secs(10);
 pub(in crate::namespace_launch) const SIZE: (u32, u32) = (810, 528);
+pub(in crate::namespace_launch) const SMALLER: (u32, u32) = (401, 299);
 const CAPACITY: usize = 810 * 528 * 4;
 const EPOCHS: Epochs = Epochs {
     connection_epoch: 201,
@@ -257,11 +258,55 @@ impl Application {
         let record = self.read(file, length);
         Record::decode(Role::Application, family, &record).unwrap()
     }
+
+    /// Waits for the next size and takes it.
+    fn configured(&mut self, events: Fid) -> (u64, (u32, u32)) {
+        let event = WindowEvent::decode(&self.read(events, 48)).unwrap();
+        let WindowEvent::Configure {
+            serial,
+            width,
+            height,
+            ..
+        } = event
+        else {
+            panic!("a size");
+        };
+        self.write(events, &WindowAck { serial }.encode().unwrap());
+        (serial, (width, height))
+    }
 }
 
-/// Runs the application up to a ready ring, and gives what it needs to draw:
-/// its memory is closed by now, so pixels had to be written before.
-fn application(stream: UnixStream, directory: &Path, pixels: &[u8], generation: u64) -> Record {
+/// One image that the application draws.
+pub(in crate::namespace_launch) struct Drawing {
+    pub pixels: Vec<u8>,
+    pub size: (u32, u32),
+    /// What differs from the image before it.
+    pub damage: Damage,
+}
+
+impl Drawing {
+    pub(in crate::namespace_launch) fn whole(pixels: Vec<u8>, size: (u32, u32)) -> Self {
+        let damage = Damage {
+            x: 0,
+            y: 0,
+            width: size.0,
+            height: size.1,
+        };
+        Self {
+            pixels,
+            size,
+            damage,
+        }
+    }
+}
+
+/// Draws on a stream that has not logged in, and gives the last outcome.
+fn application(
+    stream: UnixStream,
+    directory: &Path,
+    drawings: &[Drawing],
+    generation: u64,
+) -> Record {
     let limits = PipelineLimits {
         msize: 8192,
         max_outstanding: 2,
@@ -275,15 +320,19 @@ fn application(stream: UnixStream, directory: &Path, pixels: &[u8], generation: 
         pipe.wait(tag, Instant::now() + LIMIT),
         Ok(Reply::Attach(_))
     ));
-    draw(pipe, root, directory, pixels, generation)
+    draw(pipe, root, directory, drawings, generation)
 }
 
-/// The same, on a stream that has logged in.
+/// The same, on a stream that has logged in. Frames count from 13. Each waits
+/// until the one before it was presented, and until the window has its size.
+///
+/// Every image is in its own slot before the ring is ready, because the memory
+/// is closed after that.
 pub(in crate::namespace_launch) fn draw(
     pipe: Pipeline,
     root: Fid,
     directory: &Path,
-    pixels: &[u8],
+    drawings: &[Drawing],
     generation: u64,
 ) -> Record {
     let mut app = Application {
@@ -307,11 +356,7 @@ pub(in crate::namespace_launch) fn draw(
     let ring = app.open(&[b"windows", window.as_bytes(), b"pixel-ring-v1"], 2);
     let frames = app.open(&[b"windows", window.as_bytes(), b"frames"], 2);
     app.files = vec![requests, events, ring, frames];
-    let event = WindowEvent::decode(&app.read(events, 48)).unwrap();
-    let WindowEvent::Configure { serial, .. } = event else {
-        panic!("a size");
-    };
-    app.write(events, &WindowAck { serial }.encode().unwrap());
+    let (mut serial, mut size) = app.configured(events);
 
     let settings = app.open(&[b"pixel-channel-v1"], 0);
     let Record::Channel(channel) = app.record(settings, Family::Channel, 160) else {
@@ -351,12 +396,17 @@ pub(in crate::namespace_launch) fn draw(
     let memory = std::fs::File::from(packet.take_descriptor(0).unwrap());
     let layout = granted.geometry.layout(Role::Application).unwrap();
     assert_eq!(memory.metadata().unwrap().len(), layout.source_bytes());
-    memory
-        .write_all_at(pixels, layout.pixel_offset(1).unwrap())
-        .unwrap();
-    memory
-        .write_all_at(&generation.to_le_bytes(), layout.slot_offset(1).unwrap())
-        .unwrap();
+    // The first image is in slot 1, so that a wrong offset would show.
+    let slots = [1, 2, 0];
+    assert!(drawings.len() <= slots.len());
+    for (drawing, slot) in drawings.iter().zip(slots) {
+        memory
+            .write_all_at(&drawing.pixels, layout.pixel_offset(slot).unwrap())
+            .unwrap();
+        memory
+            .write_all_at(&generation.to_le_bytes(), layout.slot_offset(slot).unwrap())
+            .unwrap();
+    }
     app.write(
         ring,
         &bytes!(RingMapped {
@@ -369,35 +419,38 @@ pub(in crate::namespace_launch) fn draw(
     let late = memory.write_all_at(&[1], layout.pixel_offset(1).unwrap());
     assert!(late.is_err(), "the handle writes no more");
 
-    let offer = FrameOffer {
-        frame: 13,
-        configure: serial,
-        width: SIZE.0,
-        height: SIZE.1,
-        damage: Damage {
-            x: 0,
-            y: 0,
-            width: SIZE.0,
-            height: SIZE.1,
-        },
-        source: SlotUse {
-            ring: granted.ring.id as u32,
-            slot: 1,
-            generation: 2,
-        },
-    };
-    app.write(frames, &bytes!(offer));
-    let outcome = app.record(frames, Family::Frames, 80);
-    let released = app.record(frames, Family::Frames, 80);
-    assert!(matches!(released, Record::Released(released) if released.source == offer.source));
-    if matches!(outcome, Record::Outcome(outcome) if outcome.result == OutcomeResult::Accepted) {
-        let presented = app.record(frames, Family::Frames, 80);
-        assert!(matches!(presented, Record::Presented(told) if told.frame == 13));
+    let mut last = None;
+    for ((drawing, slot), frame) in drawings.iter().zip(slots).zip(13..) {
+        while size != drawing.size {
+            (serial, size) = app.configured(events);
+        }
+        let offer = FrameOffer {
+            frame,
+            configure: serial,
+            width: size.0,
+            height: size.1,
+            damage: drawing.damage,
+            source: SlotUse {
+                ring: granted.ring.id as u32,
+                slot,
+                generation: 2,
+            },
+        };
+        app.write(frames, &bytes!(offer));
+        let outcome = app.record(frames, Family::Frames, 80);
+        let released = app.record(frames, Family::Frames, 80);
+        assert!(matches!(released, Record::Released(released) if released.source == offer.source));
+        if matches!(outcome, Record::Outcome(outcome) if outcome.result == OutcomeResult::Accepted)
+        {
+            let presented = app.record(frames, Family::Frames, 80);
+            assert!(matches!(presented, Record::Presented(told) if told.frame == frame));
+        }
+        last = Some(outcome);
     }
     app.write(requests, &AppRequest::Retire { window }.encode().unwrap());
     let retired = AppReply::decode(&app.read(requests, 48)).unwrap();
     assert!(matches!(retired, AppReply::Retired { .. }));
-    outcome
+    last.expect("something to draw")
 }
 
 /// Premultiplied, and different at every place that a wrong offset would read.
@@ -407,13 +460,40 @@ pub(in crate::namespace_launch) fn picture() -> Vec<u8> {
         .collect()
 }
 
+/// The picture, then a change within it, then an image for a smaller window.
+pub(in crate::namespace_launch) fn drawings() -> [Drawing; 3] {
+    let first = picture();
+    let damage = Damage {
+        x: 7,
+        y: 5,
+        width: 64,
+        height: 32,
+    };
+    let mut second = first.clone();
+    for y in damage.y..damage.y + damage.height {
+        let row = ((y * SIZE.0 + damage.x) * 4) as usize;
+        second[row..][..damage.width as usize * 4].fill(255);
+    }
+    let small = [9, 60, 200, 255].repeat((SMALLER.0 * SMALLER.1) as usize);
+    [
+        Drawing::whole(first, SIZE),
+        Drawing {
+            pixels: second,
+            size: SIZE,
+            damage,
+        },
+        Drawing::whole(small, SMALLER),
+    ]
+}
+
 fn run_application(name: &str, pixels: Vec<u8>, generation: u64) -> (Served, Record) {
     let directory = Directory::new(name);
     let (host, peer) = UnixStream::pair().unwrap();
     let path = directory.0.clone();
     let client = std::thread::spawn(move || {
         // Session listens before it serves the first record.
-        application(peer, &path, &pixels, generation)
+        let drawings = [Drawing::whole(pixels, SIZE)];
+        application(peer, &path, &drawings, generation)
     });
     let served = serve(host, &directory.0);
     (served, client.join().unwrap())
