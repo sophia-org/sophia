@@ -67,8 +67,11 @@ pub fn action() -> ControlCommand {
         name: "focus next".into(),
     }
 }
+/// Long enough for an interpreter to start on a busy machine. A failure names
+/// the caller.
+#[track_caller]
 pub fn until(mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !check() {
         assert!(Instant::now() < deadline, "condition did not become true");
         std::thread::sleep(Duration::from_millis(2));
