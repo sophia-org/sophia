@@ -163,8 +163,9 @@ such a thing or not.
 An answer has `"ok":true`, or `"ok":false` with `error`. `ok` for input says that Session
 delivered it, not what the application did. A key that closes the window gives
 `window closed, perhaps by this input`. Input needs the window to have the focus. After `busy`, wait until
-the person pauses. Never repeat a request whose answer did not come. The command ends when
-access ends. It uses the [driver files](sophia-driver-files.md#a-host-programs-grant).
+the person pauses. Never repeat a request whose answer did not come. After access has
+ended, the command ends at its next request. It uses the
+[driver files](sophia-driver-files.md#a-host-programs-grant).
 
 ### What an agent did
 
