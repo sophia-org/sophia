@@ -102,42 +102,92 @@ for other hosts.
 
 ## 5. Performance goals
 
+### What can run on Linux
+
+**No Linux frame row can be scored yet.** At `9d01ae7ff`, the application
+export refuses Create outside tests and has no Session owner. The shipping
+[shell ring](../../sophia-owned-ring.md) stops at 4 MiB per slot. A full
+1080p frame needs 8,294,400 bytes. A larger layout in an SDK cannot by
+itself put that frame on screen. A panel run or a headless copy or upload
+can explain a cost. None can stand in for an application frame.
+
+Only the isolated wake series is ready. Count actual burst sizes on Linux
+first. Linux and FreeBSD use eventfd. Test a full counter there and a full
+pipe on macOS. Keep turn budgets on each host. Measure each implementation
+locally. There is no conversion from the Mini's pipe cost to Linux CPU.
+
+**Proposed fixture, awaiting niltempus.** Start with one isolated
+1920 × 1080 window. Use three slots and one cooperating producer with the
+reference fill. Compare the reused snapshot and a direct read with
+supersession on and off. Exercise idle, full redraw, small changes and
+overproduction. Repeat at 2560 × 1440. Keep ordinary clients out. This
+would measure the cost of a writable loan. Enforced exclusive reads would
+still need a separate implementation, and two applications would need a
+separate runner. Leave the fixture unbuilt until approved.
+
+### Frame method
+
 Use the [frozen application method](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#measurement-method-frozen-2026-12-24)
 and both of its pass rules. Record build IDs, host, output, workload and
 limits before scoring. Keep failed and incomplete runs. A change of method
 starts a new series.
 
-- Compare 1920 × 1080 and 3840 × 2160 at four bytes per pixel. Match three
-  buffers, fill, damage, scale, output rate and delivered frames. Run idle,
+On 2026-12-26, before any scored run, niltempus approved **1920 × 1080
+and 2560 × 1440 on real displays**. Crunch has both. Run **3840 × 2160
+in software for correctness only**. There is no 4K display on Crunch.
+Do not score 4K performance or infer it from the other sizes.
+
+- Use four bytes per pixel. Match three buffers, fill, damage, scale,
+  output rate and delivered frames. Run idle,
   full redraw, one 64 × 64 change and twice-refresh offers with and without
-  supersession. Compare pixels with ordered playback. Report a separate
-  two-application run with one steady window and one overproducing window.
-- Use 120 warm-up frames, 2,000 presentation intervals and six balanced
-  same-boot blocks, extending to twelve as the frozen method specifies.
-  Run on Crunch and then the x13. Compare with the native niri reference.
-  Keep CPU and GPU rows separate. A headless copy loop cannot score a frame.
+  supersession. Switch it off only in the proposed Sophia fixture. The niri
+  reference has no such switch. Compare pixels with ordered playback.
+  Report a separate two-application run with one steady window and one
+  overproducing window.
+- For active workloads use 120 warm-up frames, 2,000 presentation intervals
+  and six balanced same-boot blocks, extending to twelve as the frozen
+  method specifies.
+  Run on Crunch and then the x13. Verify the application client on native
+  niri before scoring. Its headless check and the earlier panel comparison
+  do not cover this run. Keep CPU and GPU rows separate.
 - Report application and server CPU separately and together per presented
   frame, logical bytes copied, allocations, wake writes, service turns,
   superseded frames, missed refreshes and peak bytes per window. Record
-  idle CPU per second. Give p50, p95 and p99 for input, fill and submission
-  to presentation separately. Identify each clock and completion signal.
+  idle CPU per second. Give p50, p95 and p99 for fill and submission to
+  presentation separately. Identify each clock and completion signal.
+  Keep instrumentation equal in both arms. Report input latency separately
+  once the input timestamp, matching frame and clock are fixed. The frozen
+  method gives no input latency limit.
 - Require a paired 95% interval showing lower combined CPU and at most
   50 microseconds more p99 from fill to presentation. An unresolved CPU
   difference favors stronger custody. Against niri the upper end of the
   paired difference must be at most 10% of niri's mean. Unmatched runs
   are inconclusive. A performance win cannot waive a guarantee.
 
-One full 3840 × 2160 copy reads and writes 33,177,600 bytes each way.
-At 60 frames per second, skipping it could avoid **3.71 GiB/s** of logical
-traffic. Actual memory traffic and CPU savings must be measured.
+A full snapshot reads and writes each byte once. At an illustrative 60
+frames per second, removing that copy would avoid at most the following
+logical traffic for the two display sizes.
 
-**Separate wake experiment.** Hold the pixel path and queue fixed. Compare
-one write per notification with suppression of redundant writes. Run bursts
-of 1, 4 and 16 ordered records, 65,536 records per trial, ten alternating
-pairs per size. Use a 32-place queue. Report median process CPU per record
+| Display | Bytes per image | Read plus write at 60 frames per second |
+| --- | ---: | ---: |
+| 1920 × 1080 | 8,294,400 | 0.93 GiB/s |
+| 2560 × 1440 | 14,745,600 | 1.65 GiB/s |
+
+These are calculations. Score at the native rate. The current EGL renderer
+still uploads new CPU pixels to a texture on a cache miss in either path.
+Count those bytes and cache hits separately. Direct composition here saves
+only the snapshot copy. Actual traffic and CPU savings remain to be measured.
+
+### Separate wake experiment
+
+Keep the queue fixed. Compare one write per notification with suppression
+of redundant writes. Run bursts of 1, 4 and 16 ordered records, 65,536
+records per trial, ten alternating pairs per size. Use a 32-place queue. Report median process CPU per record
 and writes per burst. Then repeat the frame comparison changing only the
-wake policy. Test a send during clear, two concurrent senders, a full pipe,
-a bounded drain, disconnect and cancellation. Any missing, duplicate or
+wake policy once the frame fixture exists. Test a send during clear, two
+concurrent senders, a full wake descriptor, a bounded drain, disconnect
+and cancellation. As a further control, delay one completion across a
+clear. Keep the original runs on record. Any missing, duplicate or
 reordered record, lost wake or shutdown hang fails the test. A queue saving
 alone cannot justify a frame claim.
 
@@ -148,16 +198,24 @@ sixteen. Single records cost 503 and 506 ns. This predates the plan and
 measures neither contention nor a compositor. Source and raw data are in
 `~/.local/state/sophia-mini/parallel-9992ae751/ice-review/` on the Mini.
 
+The first local three-state model failed the delayed completion check.
+A late completion could mark a newer write posted before it took place.
+A second model counted clears and accepted a completion only in its own
+cycle. It passed five focused checks in twenty repeat runs on the Mini.
+These checks leave the actual frame saving open. The two series and the
+failed control are in `~/.local/state/t331/t466/mini-wake-34044ff4a/` on
+Crunch.
+
 ## 6. Implementation order and exit
 
 1. Keep [t379](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379)
-   image-free. Start the isolated queue and buffer measurements alongside it.
+   image-free. Start the isolated wake series alongside it.
 2. Compare the [Orbital investigation](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md)
    and [earlier queue work](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md#when-the-producer-outruns-the-display)
    with the current contract. Map each guarantee to a check on each host.
 3. Establish the reused snapshot baseline. Test wake suppression separately.
    Only test a replacement queue where the profile warrants it.
-4. Prototype direct composition in isolation. Separate the cost of a
+4. If approved, prototype direct composition in the isolated fixture. Separate the cost of a
    cooperative writable buffer from a path that enforces stable reads.
    Keep the snapshot available throughout.
 5. Run matched comparisons. Deliver a table by path and host with costs,
