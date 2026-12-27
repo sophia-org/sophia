@@ -140,6 +140,26 @@ charge 96 MiB. These figures exclude private images. Count all earlier
 sources still charged, even after discard. Growing through every size
 can cost more than reserving the maximum at launch.
 
+### Known cost: how many rings one entry gets
+
+Session cannot see when a source that it sent is free again, so each one stays
+charged until Session ends. The account of one launch entry holds 512 MiB, and all
+starts of that entry pay from it. Discarding a ring or ending the program gives
+nothing back. Once the account is full, the entry gets no window memory until the
+next login.
+
+Calculated for three slots, with room left for the private images of the last ring:
+
+| Capacity that is asked for | One source | Rings until the next login |
+| --- | ---: | ---: |
+| 1920 × 1080, exactly or as under [Choosing a size](#choosing-a-size) | 24 MiB | 20 |
+| 8 MiB, which holds 1920 × 1080 | 26 MiB | 19 |
+| The 4K ceiling at once, as the colour client does today | 96 MiB | 4 |
+
+Memory that is returned and used again costs nothing more. The shell has the same
+question, with numbers of its own to be decided:
+[t461](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461).
+
 ### Changing rings
 
 1. Request B while A can still serve sizes that fit. Keep taking input
