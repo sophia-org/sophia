@@ -281,6 +281,39 @@ fn an_application_logs_in_with_its_own_grant_until_it_exits() {
     ));
 }
 
+#[test]
+fn a_busy_namespace_registry_delays_a_login_and_does_not_refuse_it() {
+    let mut session = Session::new();
+    let mut application = session.launch(3);
+    let own = application.grant.clone();
+    let hold = |session: &Session, time| {
+        let (held, ready) = mpsc::sync_channel(1);
+        let namespaces = session.namespaces.clone();
+        let holder = std::thread::spawn(move || {
+            let _namespaces = namespaces.lock().unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(time);
+        });
+        ready.recv().unwrap();
+        holder
+    };
+    let holder = hold(&session, Duration::from_millis(100));
+    let login = session.login_of(&mut application, &own).unwrap();
+    holder.join().unwrap();
+
+    // Longer than all steps before the attach take together.
+    let holder = hold(&session, Duration::from_secs(1));
+    let mut serving = serve(application.role.take().unwrap(), login);
+    let report = session.report(&mut serving, &mut application.report);
+    assert_eq!(report, "in");
+    assert!(holder.is_finished(), "the attach did wait");
+    application.report.write_all(b"Q").unwrap();
+    session.until("exit", |_| {
+        (application.supervisor.poll().unwrap() == Some(SupervisorEvent::ProcessExited))
+            .then_some(())
+    });
+}
+
 /// The launched program: this test program again, with only this test.
 #[test]
 #[ignore = "started by an_application_logs_in_with_its_own_grant_until_it_exits"]

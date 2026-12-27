@@ -203,7 +203,19 @@ impl RoleAuthentication {
         authority: &mut Authority<'_>,
     ) -> Result<Identity, Errno> {
         self.poll(now)?;
-        let verdict = self.qualify(attempt, now, authority)?;
+        self.qualify(attempt, now, authority)?;
+        self.pin(attempt, now)
+    }
+
+    /// Only for an attempt that `prepare_identity` has qualified. It takes no
+    /// lock and does no I/O; the caller checks the live launch afterwards.
+    pub(super) fn pin(&mut self, attempt: Attempt, now: Instant) -> Result<Identity, Errno> {
+        let verdict = self
+            .conversation
+            .as_ref()
+            .filter(|c| c.attempt == attempt && c.qualified && now < c.deadline)
+            .and_then(|c| c.verdict)
+            .ok_or(Errno::ESTALE)?;
         let identity = self
             .state
             .commit_attach(attempt, self.clock(now)?)

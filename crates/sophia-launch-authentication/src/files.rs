@@ -12,7 +12,7 @@ use sophia_runtime::authenticated_files::{FileAuthentication, FileAuthentication
 use sophia_runtime::{AdmissionLease, EndpointGrantLease, NamespaceRegistry};
 use std::{
     sync::{
-        Arc, Mutex, TryLockError,
+        Arc, Mutex, MutexGuard, TryLockError,
         atomic::{AtomicU64, AtomicUsize, Ordering},
         mpsc::{Receiver, SyncSender, TrySendError, sync_channel},
     },
@@ -124,6 +124,13 @@ impl TransportBudget {
         });
     }
 }
+impl Global {
+    /// Session's owner loop and every login wait here. Whoever holds it may only
+    /// read or change the registry: no I/O, no channel and no other lock.
+    fn registry(&self) -> Result<MutexGuard<'_, NamespaceRegistry>, Errno> {
+        self.namespaces.lock().map_err(|_| Errno::EIO)
+    }
+}
 impl EndpointBudget {
     fn reserve(&self, independent: bool) -> Result<(u64, Permit), Errno> {
         // Reserve the smaller share first. Even concurrent refused grants
@@ -198,6 +205,31 @@ impl EndpointBudget {
         uname: Vec<u8>,
         aname: Vec<u8>,
     ) -> Result<RoleFileFactory, Errno> {
+        self.bind_current(worker, grant, endpoint, uname, aname, true)
+    }
+
+    /// For an owner that tries again on its next turn: a busy registry answers
+    /// EAGAIN and changes nothing.
+    pub fn try_bind_grant(
+        &self,
+        worker: WorkerAuthority,
+        grant: EndpointGrantLease,
+        endpoint: &sophia_protocol::namespace_view::GrantedEndpoint,
+        uname: Vec<u8>,
+        aname: Vec<u8>,
+    ) -> Result<RoleFileFactory, Errno> {
+        self.bind_current(worker, grant, endpoint, uname, aname, false)
+    }
+
+    fn bind_current(
+        &self,
+        worker: WorkerAuthority,
+        grant: EndpointGrantLease,
+        endpoint: &sophia_protocol::namespace_view::GrantedEndpoint,
+        uname: Vec<u8>,
+        aname: Vec<u8>,
+        wait: bool,
+    ) -> Result<RoleFileFactory, Errno> {
         let identity = worker.identity();
         let method = worker.method();
         if grant.endpoint() != endpoint
@@ -209,17 +241,21 @@ impl EndpointBudget {
         {
             return Err(Errno::EACCES);
         }
-        let registry = self
-            .global
-            .namespaces
-            .try_lock()
-            .map_err(|error| match error {
-                TryLockError::WouldBlock => Errno::EAGAIN,
-                TryLockError::Poisoned(_) => Errno::EIO,
-            })?;
+        let registry = if wait {
+            self.global.registry()?
+        } else {
+            self.global
+                .namespaces
+                .try_lock()
+                .map_err(|error| match error {
+                    TryLockError::WouldBlock => Errno::EAGAIN,
+                    TryLockError::Poisoned(_) => Errno::EIO,
+                })?
+        };
         if !registry.endpoint_grant_is_current(&grant) {
             return Err(Errno::ESTALE);
         }
+        drop(registry);
         let mut factory = self.bind(worker, uname, aname)?;
         factory.grant = Some(grant);
         Ok(factory)
@@ -392,19 +428,12 @@ impl FileAuthentication for RoleFileAuthentication {
                 .commit_attach(attempt, now, &mut authority)
                 .map(drop);
         }
-        // Reserve the registry result before pinning authentication. Neither
-        // registry publication nor the already-prepared role root can fail
-        // afterwards. Contention refuses this attach; it never blocks a worker.
-        let mut namespaces =
-            self._permit
-                .endpoint
-                .global
-                .namespaces
-                .try_lock()
-                .map_err(|error| match error {
-                    TryLockError::WouldBlock => Errno::EAGAIN,
-                    TryLockError::Poisoned(_) => Errno::EIO,
-                })?;
+        // Reserve the registry result before pinning authentication. Registry
+        // publication cannot fail afterwards. The attach waits for its turn, and
+        // the wait counts against the login's deadline.
+        let asked = Instant::now();
+        let mut namespaces = self._permit.endpoint.global.registry()?;
+        let now = now + asked.elapsed();
         let prepared = match &self.grant {
             Some(grant) => {
                 namespaces.prepare_granted_admission(grant, method, self.worker.audience())
@@ -412,8 +441,13 @@ impl FileAuthentication for RoleFileAuthentication {
             None => namespaces.prepare_admission(NamespaceId::from_raw(identity.namespace), method),
         }
         .map_err(|_| Errno::EACCES)?;
-        self.auth.commit_attach(attempt, now, &mut authority)?;
-        self.admission = Some(prepared.publish_lease());
+        self.auth.pin(attempt, now)?;
+        let admission = prepared.publish_lease();
+        drop(namespaces);
+        // The launch may have ended during the wait. Its live check can wait for
+        // a portal worker, so it never runs with the registry held.
+        self.auth.check_admitted(now, &mut authority)?;
+        self.admission = Some(admission);
         Ok(())
     }
     fn check(&mut self, connection: ConnectionId, now: Instant) -> Result<(), Errno> {

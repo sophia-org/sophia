@@ -113,7 +113,7 @@ impl NamespaceLaunchService {
         };
         let context = self
             .registry
-            .try_lock()
+            .lock()
             .map_err(|_| "namespace owner unavailable")?
             .namespace(request.namespace)
             .ok_or("namespace retired")?;

@@ -249,6 +249,33 @@ fn protected_recipe_client_runs_and_retires_without_blocking_the_owner() {
 }
 
 #[test]
+fn a_busy_registry_delays_a_launch_and_does_not_refuse_it() {
+    let mut f = Fixture::new();
+    let (held, ready) = mpsc::sync_channel(1);
+    let registry = f.service.registry.clone();
+    let holder = std::thread::spawn(move || {
+        let _registry = registry.lock().unwrap();
+        held.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+    });
+    ready.recv().unwrap();
+    let mut pending = f.start();
+    holder.join().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let running = loop {
+        assert!(Instant::now() < deadline, "delayed launch deadline");
+        f.auth.tick();
+        let step = pending.poll(&mut f.auth.coordinator, f.wake.notifier(), Instant::now());
+        if let Some(running) = step.unwrap() {
+            break running;
+        }
+    };
+    assert!(running.peer_id().is_some());
+    drop(running);
+    f.reclaimed();
+}
+
+#[test]
 fn abandoned_spawn_retains_its_slot_until_the_worker_returns() {
     let mut f = Fixture::new();
     let mut pending = f.start();

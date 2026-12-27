@@ -4,7 +4,9 @@
 use super::*;
 use sophia_9p::{Errno, Fid, ReadOutcome, authentication::Identity, export::*};
 use sophia_runtime::ProtectionPath;
-use sophia_runtime::authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory};
+use sophia_runtime::authenticated_files::{
+    AuthenticatedFiles, FileAuthentication, FileAuthenticationFactory,
+};
 use sophia_runtime::lock_files::LockFileExport;
 use sophia_session::launch_authentication::Authority;
 use sophia_session::launch_authentication::files::TransportBudget;
@@ -264,5 +266,69 @@ fn side_channel_is_refused_after_a_wire_reset_until_a_new_attach() {
     while !owner.drained() {
         peer.f.tick(end);
         let _ = owner.poll(Instant::now());
+    }
+}
+
+/// A login as Session serves it, verified and not yet attached.
+fn verified_login(peer: &mut Peer) -> (Box<dyn FileAuthentication>, Attempt) {
+    let worker = peer
+        .f
+        .book
+        .worker_authority(peer.id, &mut peer.supervisor, Instant::now())
+        .unwrap();
+    let mut owner = TransportBudget::new(peer.f.namespaces.clone())
+        .endpoint()
+        .bind(worker, b"role".to_vec(), b"view".to_vec())
+        .unwrap()
+        .create(CONNECTION, Instant::now(), peer.f.wake.clone())
+        .unwrap();
+    let attempt = owner.begin(Fid(7), Instant::now()).unwrap();
+    let nonce = peer.directory.join("first");
+    verify(&mut peer.f, &nonce, |_, offset, count| {
+        owner.read(attempt, offset, count, Instant::now())
+    });
+    (owner, attempt)
+}
+
+#[test]
+fn an_attach_that_waited_for_the_registry_still_needs_its_deadline_and_its_launch() {
+    // What happens while another thread holds the registry, and the answer.
+    for (case, answer) in [
+        ("nothing", Ok(())),
+        ("the login's time ends", Err(Errno::ESTALE)),
+        ("the launch ends", Err(Errno::ESTALE)),
+        ("the holder panics", Err(Errno::EIO)),
+    ] {
+        let mut peer = Peer::start();
+        let (mut owner, attempt) = verified_login(&mut peer);
+        let (held, ready) = mpsc::sync_channel(1);
+        let namespaces = peer.f.namespaces.clone();
+        let child = rustix::process::Pid::from_raw(peer.supervisor.peer_id().unwrap() as i32);
+        let holder = std::thread::spawn(move || {
+            let _namespaces = namespaces.lock().unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            if case == "the launch ends" {
+                rustix::process::kill_process(child.unwrap(), rustix::process::Signal::KILL)
+                    .unwrap();
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            assert_ne!(case, "the holder panics");
+        });
+        ready.recv().unwrap();
+        // A login has five seconds. This attach comes in time and is served late.
+        let mut now = Instant::now();
+        if case == "the login's time ends" {
+            now += Duration::from_millis(4_800);
+        }
+        assert_eq!(owner.commit(attempt, now), answer, "{case}");
+        assert_eq!(owner.admitted(), answer.is_ok(), "{case}");
+        let holder = holder.join();
+        assert_eq!(holder.is_err(), case == "the holder panics");
+        if let Ok(namespaces) = peer.f.namespaces.lock() {
+            let admissions = namespaces.admission_count();
+            assert_eq!(admissions, usize::from(answer.is_ok()), "{case}");
+        }
+        owner.close(now + Duration::from_secs(1));
     }
 }

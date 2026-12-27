@@ -282,24 +282,56 @@ fn invalid_or_changed_recipe_never_exposes_partial_endpoints() {
     assert_eq!(f.registry.lock().unwrap().endpoint_grant_count(), 0);
 }
 
+/// Holds the registry as another thread does, until the caller has had time to
+/// ask, and says whether `grant` was still live at the end of it.
+fn busy(
+    registry: &Arc<Mutex<NamespaceRegistry>>,
+    grant: Option<sophia_runtime::EndpointGrantLease>,
+) -> std::thread::JoinHandle<bool> {
+    let (held, ready) = std::sync::mpsc::sync_channel(1);
+    let registry = registry.clone();
+    let holder = std::thread::spawn(move || {
+        let _registry = registry.lock().unwrap();
+        held.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        grant.is_none_or(|grant| grant.is_live())
+    });
+    ready.recv().unwrap();
+    holder
+}
+
 #[test]
-fn authority_contention_refuses_before_reducing_current_grants() {
+fn a_busy_registry_delays_a_publication_and_its_reduction_but_refuses_neither() {
+    let mut f = Fixture::new();
+    let namespace = f.published_a().namespace.listeners[0]
+        .endpoint
+        .endpoint
+        .scope
+        .namespace;
+    let holder = busy(&f.registry, None);
+    let owner = NamespaceRecipeOwner::new(&f.root, f.registry.clone(), namespace, 8, 1);
+    assert!(owner.is_ok(), "{:?}", owner.err());
+    assert!(holder.join().unwrap());
+
     let mut f = Fixture::new();
     let old = f.published_a();
     let captured = endpoint(&old.namespace.lease, "roles/item");
     let grant = old.grant(&captured).unwrap();
     let recipe = f.recipe("second", "mount b roles/item");
-    let registry = f.registry.lock().unwrap();
-    let error = f
-        .owner
-        .publish(2, &recipe, &catalog(&[("b", 20)]))
-        .err()
-        .unwrap();
-    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
-    assert!(grant.is_live());
-    drop(registry);
-    assert!(f.owner.publish(2, &recipe, &catalog(&[("b", 20)])).is_ok());
+    let holder = busy(&f.registry, Some(grant.clone()));
+    let new = f.owner.publish(2, &recipe, &catalog(&[("b", 20)]));
+    assert!(new.is_ok(), "{:?}", new.err());
+    assert!(holder.join().unwrap(), "nothing is reduced before its turn");
     assert!(!grant.is_live());
+
+    let registry = f.registry.clone();
+    let panicked = std::thread::spawn(move || {
+        let _registry = registry.lock().unwrap();
+        panic!("poison the registry");
+    });
+    assert!(panicked.join().is_err());
+    let error = f.owner.publish(3, &recipe, &catalog(&[("b", 20)])).err();
+    assert_eq!(error.unwrap().kind(), std::io::ErrorKind::Other);
 }
 
 #[test]

@@ -13,7 +13,9 @@ use sophia_runtime::{
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex, TryLockError};
+#[cfg(feature = "native-session")]
+use std::sync::TryLockError;
+use std::sync::{Arc, Mutex};
 
 mod source;
 use source::NamingInput;
@@ -66,8 +68,8 @@ impl NamespaceRecipeOwner {
             return Err(refused("invalid recipe launch identity"));
         }
         if registry
-            .try_lock()
-            .map_err(registry_unavailable)?
+            .lock()
+            .map_err(|_| registry_unavailable())?
             .namespace(namespace)
             .is_none()
         {
@@ -107,7 +109,7 @@ impl NamespaceRecipeOwner {
         match self.registry.try_lock() {
             Ok(registry) => Ok(Some(registry.namespace(self.namespace).is_some())),
             Err(TryLockError::WouldBlock) => Ok(None),
-            Err(error) => Err(registry_unavailable(error)),
+            Err(TryLockError::Poisoned(_)) => Err(registry_unavailable()),
         }
     }
 
@@ -296,7 +298,7 @@ impl NamespaceRecipeOwner {
                 launch_generation: self.launch_generation,
             }
         };
-        let mut registry = self.registry.try_lock().map_err(registry_unavailable)?;
+        let mut registry = self.registry.lock().map_err(|_| registry_unavailable())?;
         let mut selected: Vec<Arc<EndpointGrantOwner>> = Vec::new();
         let mut created = Vec::new();
         let mut services = BTreeMap::new();
@@ -361,11 +363,6 @@ fn refused(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
-fn registry_unavailable<T>(error: TryLockError<T>) -> io::Error {
-    match error {
-        TryLockError::WouldBlock => {
-            io::Error::new(io::ErrorKind::WouldBlock, "namespace registry busy")
-        }
-        TryLockError::Poisoned(_) => io::Error::other("namespace registry unavailable"),
-    }
+fn registry_unavailable() -> io::Error {
+    io::Error::other("namespace registry unavailable")
 }

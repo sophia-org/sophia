@@ -375,7 +375,7 @@ impl Startup {
                     .worker_authority(registration, supervisor, now)
                     .map_err(|e| format!("role custody: {e:?}"))?;
                 let binding = match &self.grant {
-                    Some(grant) => self.endpoint.bind_grant(
+                    Some(grant) => self.endpoint.try_bind_grant(
                         custody,
                         grant.clone(),
                         grant.endpoint(),
