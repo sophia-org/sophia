@@ -90,7 +90,9 @@ fn admit(layers: &[Layer], output: Size) -> Result<Panel<'_>, &'static str> {
         return Err("custody");
     };
     let desc = lease.description();
-    if buffer.pixel_version.is_none() || buffer.pixel_version != lease.pixel_version() {
+    if buffer.pixel_version.is_none()
+        || buffer.pixel_version.map(|revision| revision.id()) != lease.pixel_version()
+    {
         return Err("version");
     }
     if !cfg!(target_endian = "little")

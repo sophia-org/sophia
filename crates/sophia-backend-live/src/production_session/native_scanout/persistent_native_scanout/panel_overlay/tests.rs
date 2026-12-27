@@ -84,7 +84,7 @@ fn tight_argb_uses_the_accepted_resources_opacity_while_xrgb_ignores_alpha() {
         ] {
             let layers = [Layer::Cpu {
                 buffer: sophia_renderer_live::LiveSharedCpuBufferSource {
-                    pixel_version: lease.pixel_version(),
+                    pixel_version: lease.pixel_version().map(Into::into),
                     handle: 1,
                     size,
                     stride: 4,
