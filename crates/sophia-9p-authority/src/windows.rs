@@ -1,10 +1,11 @@
 //! Draft export of an application's windows: `app-v1`, `windows/` and each
-//! window's `events` and `label`, and the `keymap`, without images. Session
-//! can serve it to a launched application, but publishes it to none yet. On every
-//! connection a Create is refused, because no host has a proved pixel path. Tests open windows through a producer that is compiled
-//! for them alone.
+//! window's `events` and `label`, and the `keymap`. Session can serve it to a
+//! launched application, but publishes it to none yet. A connection with an
+//! image grant also has `pixel-channel-v1`, and each of its windows
+//! `pixel-ring-v1` and `frames`. On every other one a Create is refused.
 //!
-//! Contract: `docs/native-application-files.md`. What the owner must do:
+//! Contracts: `docs/native-application-files.md` and, for images,
+//! `docs/sophia-shared-pixel-memory.md`. What the owner must do:
 //!
 //! - Serve it inside `AuthenticatedFiles`, and `expect` the connection.
 //! - Wait outside the server, then set the time, then serve without waiting. A
@@ -33,11 +34,15 @@ use sophia_protocol::application_files::{
 use crate::AdmissionRefusal;
 use crate::ApplicationExport;
 
+mod configures;
 #[cfg(unix)]
 mod connection;
+mod images;
 #[cfg(unix)]
 mod inputs;
 mod login;
+mod pixel_channel;
+mod pixels;
 #[cfg(unix)]
 mod port;
 mod queue;
@@ -46,6 +51,10 @@ mod seat;
 pub use connection::WindowConnection;
 #[cfg(unix)]
 pub use inputs::{ApplicationId, WindowInputs};
+pub use pixel_channel::PixelGrant;
+use pixel_channel::{ChannelFile, ChannelState};
+use pixels::{FRAME_RECORD_BYTES, RING_RECORD_BYTES, WindowPixels};
+pub use pixels::{FrameCopy, PixelWork, RingWork};
 #[cfg(unix)]
 pub use port::{LinkEnded, WindowLink, WindowNotice};
 use queue::EventQueue;
@@ -72,14 +81,20 @@ const XKB_TEXT: u32 = 1;
 const WINDOWS: &[u8] = b"windows";
 const EVENTS: &[u8] = b"events";
 const LABEL: &[u8] = b"label";
+const CHANNEL: &[u8] = b"pixel-channel-v1";
+const CHANNEL_RECORD_BYTES: usize = 160;
+const RING: &[u8] = b"pixel-ring-v1";
+const FRAMES: &[u8] = b"frames";
 
-/// Why this connection gets no images, and so no windows.
+/// Whether this connection gets images, and so windows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ImagePath {
     /// The host has no proved pixel path.
     Unproved,
     /// The host has one, and this connection has no image grant.
     NotGranted,
+    /// This connection may share pixel memory within these limits.
+    Granted(PixelGrant),
     #[cfg(test)]
     TestProducer,
 }
@@ -104,6 +119,9 @@ enum File {
     Window(WindowName),
     Events(WindowName),
     Label(WindowName),
+    Channel,
+    Ring(WindowName),
+    Frames(WindowName),
 }
 
 /// A node carries its connection and epoch, because a walk and a release do
@@ -146,6 +164,8 @@ struct Window {
     /// The latest label that the owner has not taken.
     label: Option<Label>,
     label_due: u64,
+    /// None without an image grant.
+    pixels: Option<WindowPixels>,
 }
 
 struct Client {
@@ -167,6 +187,9 @@ struct Client {
     /// Windows that ended while their `events` was open, with the End that is
     /// still unread. An entry lives as long as that open file.
     ended: BTreeMap<WindowName, Option<ApplicationRecordBytes>>,
+    channel: Option<ChannelFile>,
+    next_ring: u32,
+    work: VecDeque<PixelWork>,
 }
 
 impl Client {
@@ -184,11 +207,16 @@ impl Client {
             replies: VecDeque::new(),
             windows: BTreeMap::new(),
             ended: BTreeMap::new(),
+            channel: match images {
+                ImagePath::Granted(grant) => Some(ChannelFile::new(grant)),
+                _ => None,
+            },
+            next_ring: 1,
+            work: VecDeque::new(),
         }
     }
 
     /// Places in use: live windows, and ended ones whose Retired is unread.
-    #[cfg(test)] // Nothing else can open a window yet.
     fn places(&self) -> usize {
         let retired = |reply: &&AppReply| matches!(reply, AppReply::Retired { .. });
         self.windows.len() + self.replies.iter().filter(retired).count()
@@ -211,6 +239,9 @@ impl Client {
             };
             self.ended.insert(name, end.encode().ok());
         }
+        if window.pixels.is_some() {
+            self.work.push_back(PixelWork::Closed(name));
+        }
         let serial = self.next_serial();
         self.replies.push_back(AppReply::Retired {
             serial,
@@ -230,7 +261,6 @@ pub struct WindowExport {
     expected: BTreeMap<ConnectionId, ImagePath>,
     logins: u64,
     now: u64,
-    #[cfg(test)]
     names: u64,
 }
 
@@ -268,8 +298,9 @@ impl WindowExport {
         self.clients.remove(&connection).is_some()
     }
 
-    /// States the size the window must draw at. False if it is not live or a
-    /// value is zero. A size that was not sent is replaced where it stands.
+    /// States the size the window must draw at. False if it is not live, a
+    /// value is zero, or its image grant has no room for a window of that size.
+    /// A size that was not sent is replaced where it stands.
     pub fn configure(
         &mut self,
         connection: ConnectionId,
@@ -277,10 +308,17 @@ impl WindowExport {
         (width, height): (u32, u32),
         scale: u32,
     ) -> bool {
-        let Some(window) = self.window(connection, name) else {
+        if width == 0 || height == 0 || scale == 0 {
+            return false;
+        }
+        let Some(client) = self.clients.get_mut(&connection) else {
             return false;
         };
-        if width == 0 || height == 0 || scale == 0 {
+        let granted = client.channel.as_ref().map(|channel| channel.grant);
+        let Some(window) = client.windows.get_mut(&name) else {
+            return false;
+        };
+        if granted.is_some_and(|grant| !grant.fits((width, height), scale)) {
             return false;
         }
         window.queue.configure(WindowEvent::Configure {
@@ -430,6 +468,16 @@ impl WindowExport {
         for window in windows {
             window.queue.expire(self.now);
         }
+        for client in self.clients.values_mut() {
+            let Some(channel) = &client.channel else {
+                continue;
+            };
+            for window in client.windows.values_mut() {
+                let pixels = window.pixels.as_mut();
+                let ended = pixels.and_then(|pixels| pixels.expire(&channel.grant, self.now));
+                client.work.extend(ended);
+            }
+        }
     }
 
     /// Ends one window: End on its open `events`, and Retired on `app-v1`.
@@ -496,8 +544,7 @@ impl WindowExport {
 
     fn write_app(&mut self, node: &Node, data: &[u8]) -> Result<(), Errno> {
         let now = self.now;
-        #[cfg(test)]
-        let name = WindowName::from_raw(self.names + 1);
+        let name = WindowName::from_raw(self.names + 1).ok_or(Errno::EIO)?;
         let client = self.client(node)?;
         match AppRequest::decode(data).map_err(|_| Errno::EINVAL)? {
             AppRequest::Create { request, .. } => {
@@ -509,26 +556,34 @@ impl WindowExport {
                 }
                 client.last_request = request;
                 client.creating = true;
-                let cause = match client.images {
-                    ImagePath::Unproved => CreateRefusal::NoPixelPath,
-                    ImagePath::NotGranted => CreateRefusal::NotPermitted,
-                    #[cfg(test)]
-                    ImagePath::TestProducer if client.places() < MAX_WINDOWS => {
-                        let window = name.unwrap();
-                        let serial = client.next_serial();
-                        client.windows.insert(window, Window::default());
-                        client.replies.push_back(AppReply::Created {
-                            serial,
-                            request,
-                            window,
-                        });
-                        self.names += 1;
-                        return Ok(());
-                    }
-                    #[cfg(test)]
-                    ImagePath::TestProducer => CreateRefusal::WindowLimit,
+                let closed = client
+                    .channel
+                    .as_ref()
+                    .is_some_and(|channel| matches!(channel.state, ChannelState::Closed(_)));
+                let refused = match client.images {
+                    ImagePath::Unproved => Some(CreateRefusal::NoPixelPath),
+                    ImagePath::NotGranted => Some(CreateRefusal::NotPermitted),
+                    ImagePath::Granted(_) if closed => Some(CreateRefusal::NotPermitted),
+                    _ => (client.places() >= MAX_WINDOWS).then_some(CreateRefusal::WindowLimit),
                 };
                 let serial = client.next_serial();
+                let Some(cause) = refused else {
+                    let window = Window {
+                        pixels: client.channel.is_some().then(WindowPixels::default),
+                        ..Window::default()
+                    };
+                    if window.pixels.is_some() {
+                        client.work.push_back(PixelWork::Opened(name));
+                    }
+                    client.windows.insert(name, window);
+                    client.replies.push_back(AppReply::Created {
+                        serial,
+                        request,
+                        window: name,
+                    });
+                    self.names += 1;
+                    return Ok(());
+                };
                 client.replies.push_back(AppReply::Refused {
                     serial,
                     request,
@@ -650,7 +705,10 @@ impl Export for WindowExport {
         let client = self.client(access.node)?;
         let live = match access.node.file {
             File::Root | File::App | File::Keymap | File::Windows => true,
-            File::Window(name) | File::Label(name) => client.windows.contains_key(&name),
+            File::Channel => client.channel.is_some(),
+            File::Window(name) | File::Label(name) | File::Ring(name) | File::Frames(name) => {
+                client.windows.contains_key(&name)
+            }
             // Only the file that was open when its window ended still reads.
             // The core refuses a read on a fid that is not open.
             File::Events(name) => {
@@ -673,6 +731,13 @@ impl Export for WindowExport {
                 .ok_or(Errno::ENOENT)?,
             (File::Window(name), WalkName::Child(EVENTS)) => File::Events(name),
             (File::Window(name), WalkName::Child(LABEL)) => File::Label(name),
+            (File::Root, WalkName::Child(CHANNEL)) if client.channel.is_some() => File::Channel,
+            (File::Window(name), WalkName::Child(RING)) if client.channel.is_some() => {
+                File::Ring(name)
+            }
+            (File::Window(name), WalkName::Child(FRAMES)) if client.channel.is_some() => {
+                File::Frames(name)
+            }
             (File::Root | File::Windows, WalkName::Parent) => File::Root,
             (File::Window(_), WalkName::Parent) => File::Windows,
             _ => return Err(Errno::ENOENT),
@@ -686,9 +751,12 @@ impl Export for WindowExport {
             File::App => (1, false),
             File::Windows => (2, true),
             File::Keymap => (3, false),
-            File::Window(name) => (number(name) << 2, true),
-            File::Events(name) => (number(name) << 2 | 1, false),
-            File::Label(name) => (number(name) << 2 | 2, false),
+            File::Channel => (4, false),
+            File::Window(name) => (number(name) << 3, true),
+            File::Events(name) => (number(name) << 3 | 1, false),
+            File::Label(name) => (number(name) << 3 | 2, false),
+            File::Ring(name) => (number(name) << 3 | 3, false),
+            File::Frames(name) => (number(name) << 3 | 4, false),
         };
         Entry {
             kind: if directory {
@@ -700,7 +768,7 @@ impl Export for WindowExport {
             qid_version: 0,
             permissions: match node.file {
                 File::Label(_) => 0o200,
-                File::Keymap => 0o400,
+                File::Keymap | File::Channel => 0o400,
                 _ if directory => 0o500,
                 _ => 0o600,
             },
@@ -717,6 +785,18 @@ impl Export for WindowExport {
             }
             File::App => (&mut client.app_open, 2),
             File::Keymap => (&mut client.keymap_open, 0),
+            File::Channel => {
+                let channel = client.channel.as_mut().ok_or(Errno::ESTALE)?;
+                (&mut channel.open, 0)
+            }
+            File::Ring(name) | File::Frames(name) => {
+                let window = client.windows.get_mut(&name).ok_or(Errno::ESTALE)?;
+                let pixels = window.pixels.as_mut().ok_or(Errno::ESTALE)?;
+                match node.file {
+                    File::Ring(_) => (&mut pixels.ring_open, 2),
+                    _ => (&mut pixels.frames_open, 2),
+                }
+            }
             File::Events(name) | File::Label(name) => {
                 let window = client.windows.get_mut(&name).ok_or(Errno::ESTALE)?;
                 match node.file {
@@ -744,12 +824,32 @@ impl Export for WindowExport {
         if node.file == File::Keymap {
             return self.read_keymap(node, offset, count);
         }
-        if offset != 0 || (count as usize) < APPLICATION_RECORD_BYTES {
+        let whole = match node.file {
+            File::Channel => CHANNEL_RECORD_BYTES,
+            File::Ring(_) => RING_RECORD_BYTES,
+            File::Frames(_) => FRAME_RECORD_BYTES,
+            _ => APPLICATION_RECORD_BYTES,
+        };
+        if offset != 0 || (count as usize) < whole {
             return Err(Errno::EINVAL);
         }
         match node.file {
             File::App => self.read_app(node),
             File::Events(name) => self.read_events(node, name),
+            File::Channel => {
+                let channel = self.client(node)?.channel.as_mut();
+                channel.ok_or(Errno::ESTALE)?.read()
+            }
+            File::Ring(name) | File::Frames(name) => {
+                let window = self.client(node)?.windows.get_mut(&name);
+                let pixels = window.and_then(|window| window.pixels.as_mut());
+                let pixels = pixels.ok_or(Errno::ESTALE)?;
+                let record = match node.file {
+                    File::Ring(_) => pixels.read_ring(),
+                    _ => pixels.read_frames(),
+                };
+                Ok(record.map_or(ReadOutcome::Pending, ReadOutcome::Ready))
+            }
             _ => Err(Errno::EISDIR),
         }
     }
@@ -773,7 +873,9 @@ impl Export for WindowExport {
             }
             File::App => self.write_app(node, data)?,
             File::Events(name) => self.write_events(node, name, data)?,
-            File::Keymap => return Err(Errno::EACCES),
+            File::Ring(name) => self.write_ring(node, name, data)?,
+            File::Frames(name) => self.write_frames(node, name, data)?,
+            File::Keymap | File::Channel => return Err(Errno::EACCES),
             _ => return Err(Errno::EISDIR),
         }
         Ok(written)
@@ -789,23 +891,34 @@ impl Export for WindowExport {
         let client = self.client(directory)?;
         // A window's cookie is its number, so it stays valid as others end.
         let children: Vec<(Vec<u8>, u64, File)> = match directory.file {
-            File::Root => vec![
-                (APP.to_vec(), 1, File::App),
-                (WINDOWS.to_vec(), 2, File::Windows),
-                (KEYMAP.to_vec(), 3, File::Keymap),
-            ],
+            File::Root => {
+                let mut files = vec![
+                    (APP.to_vec(), 1, File::App),
+                    (WINDOWS.to_vec(), 2, File::Windows),
+                    (KEYMAP.to_vec(), 3, File::Keymap),
+                ];
+                if client.channel.is_some() {
+                    files.push((CHANNEL.to_vec(), 4, File::Channel));
+                }
+                files
+            }
             File::Windows => client
                 .windows
                 .keys()
                 .map(|name| (name.as_bytes().to_vec(), number(*name), File::Window(*name)))
                 .collect(),
-            File::Window(name) => vec![
-                (EVENTS.to_vec(), 1, File::Events(name)),
-                (LABEL.to_vec(), 2, File::Label(name)),
-            ],
-            File::App | File::Keymap | File::Events(_) | File::Label(_) => {
-                return Err(Errno::ENOTDIR);
+            File::Window(name) => {
+                let mut files = vec![
+                    (EVENTS.to_vec(), 1, File::Events(name)),
+                    (LABEL.to_vec(), 2, File::Label(name)),
+                ];
+                if client.channel.is_some() {
+                    files.push((RING.to_vec(), 3, File::Ring(name)));
+                    files.push((FRAMES.to_vec(), 4, File::Frames(name)));
+                }
+                files
             }
+            _ => return Err(Errno::ENOTDIR),
         };
         Ok(children
             .into_iter()
@@ -836,6 +949,20 @@ impl Export for WindowExport {
             File::Label(name) => {
                 if let Some(window) = client.windows.get_mut(&name) {
                     window.label_open = false;
+                }
+            }
+            File::Channel => {
+                if let Some(channel) = &mut client.channel {
+                    channel.release();
+                }
+            }
+            File::Ring(name) | File::Frames(name) => {
+                let window = client.windows.get_mut(&name);
+                if let Some(pixels) = window.and_then(|window| window.pixels.as_mut()) {
+                    match node.file {
+                        File::Ring(_) => pixels.close_ring_file(),
+                        _ => pixels.close_frames_file(),
+                    }
                 }
             }
             _ => {}

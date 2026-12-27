@@ -61,7 +61,7 @@ pub use presentation::*;
 pub use shell::*;
 // The shell record model and its file contract are the Rust desktop SDK's
 // `sophia-shell-protocol`, which clients build against without Sophia.
-pub use sophia_shell_protocol::{shell, shell_files};
+pub use sophia_shell_protocol::{pixel_ring, shell, shell_files};
 pub use table::*;
 pub use wm_records::*;
 pub use wm_rows::*;

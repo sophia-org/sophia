@@ -11,6 +11,8 @@ use sophia_protocol::{
 #[cfg(unix)]
 #[path = "window_colour.rs"]
 mod colour;
+#[path = "window_configures.rs"]
+mod configures;
 #[path = "window_input.rs"]
 mod input;
 #[cfg(unix)]
@@ -18,6 +20,8 @@ mod input;
 mod inputs;
 #[path = "window_login.rs"]
 mod login;
+#[path = "window_pixels.rs"]
+mod pixels;
 #[cfg(unix)]
 #[path = "window_port.rs"]
 mod port;

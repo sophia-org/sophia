@@ -1,0 +1,127 @@
+//! An application's image grant, and the file `pixel-channel-v1` that tells it
+//! how to open its image channel. Contract: `docs/sophia-shared-pixel-memory.md`.
+use sophia_9p::{Errno, ReadOutcome};
+use sophia_protocol::pixel_ring::{
+    Channel, ChannelClosed, ChannelClosedReason, ChannelReady, Checked, PixelRingError, Role,
+};
+
+use super::configures::pixels;
+
+/// What Session grants one connection, as the application will read it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PixelGrant(Checked<Channel>);
+
+impl PixelGrant {
+    /// The serial of `channel` is not used.
+    pub fn new(channel: Channel) -> Result<Self, PixelRingError> {
+        let channel = Channel {
+            serial: 1,
+            ..channel
+        };
+        Checked::new(Role::Application, channel).map(Self)
+    }
+
+    pub fn channel(&self) -> &Channel {
+        &self.0
+    }
+
+    /// Whether a window of this size can have the smallest ring, of two slots
+    /// with two private images.
+    pub(super) fn fits(&self, (width, height): (u32, u32), scale: u32) -> bool {
+        let (width, height) = (pixels(width, scale), pixels(height, scale));
+        if width > u64::from(self.0.max_width) || height > u64::from(self.0.max_height) {
+            return false;
+        }
+        let bytes = width * height * 4;
+        let smallest = 2 * (4096 + bytes.next_multiple_of(4096)) + 2 * bytes;
+        bytes <= self.0.max_slot_bytes && smallest <= self.0.max_grant_bytes
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ChannelState {
+    /// No Hello was accepted yet.
+    Waiting,
+    Open,
+    Closed(ChannelClosedReason),
+}
+
+/// What an open file has told.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Told {
+    #[default]
+    Nothing,
+    Channel,
+    Ready,
+    Closed,
+}
+
+pub(super) struct ChannelFile {
+    pub(super) grant: PixelGrant,
+    pub(super) state: ChannelState,
+    pub(super) open: bool,
+    told: Told,
+    serial: u64,
+}
+
+impl ChannelFile {
+    pub(super) fn new(grant: PixelGrant) -> Self {
+        Self {
+            grant,
+            state: ChannelState::Waiting,
+            open: false,
+            told: Told::Nothing,
+            serial: 0,
+        }
+    }
+
+    pub(super) fn release(&mut self) {
+        (self.open, self.told) = (false, Told::Nothing);
+    }
+
+    pub(super) fn read(&mut self) -> Result<ReadOutcome, Errno> {
+        let serial = self.serial + 1;
+        let channel_generation = self.grant.0.epochs.channel_generation;
+        let role = Role::Application;
+        let (record, told) = match (self.told, self.state) {
+            (Told::Nothing, _) => {
+                let channel = Channel {
+                    serial,
+                    ..*self.grant.0
+                };
+                (
+                    Checked::new(role, channel).map(|record| record.encode()),
+                    Told::Channel,
+                )
+            }
+            (Told::Closed, _) => return Ok(ReadOutcome::Ready(Vec::new())),
+            (_, ChannelState::Closed(reason)) => {
+                let closed = ChannelClosed {
+                    serial,
+                    channel_generation,
+                    reason,
+                };
+                (
+                    Checked::new(role, closed).map(|record| record.encode()),
+                    Told::Closed,
+                )
+            }
+            (Told::Channel, ChannelState::Open) => {
+                let ready = ChannelReady {
+                    serial,
+                    channel_generation,
+                };
+                (
+                    Checked::new(role, ready).map(|record| record.encode()),
+                    Told::Ready,
+                )
+            }
+            (Told::Channel, ChannelState::Waiting) | (Told::Ready, _) => {
+                return Ok(ReadOutcome::Pending);
+            }
+        };
+        let record = record.map_err(|_| Errno::EIO)?;
+        (self.serial, self.told) = (serial, told);
+        Ok(ReadOutcome::Ready(record))
+    }
+}

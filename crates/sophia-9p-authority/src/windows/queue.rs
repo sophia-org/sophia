@@ -6,6 +6,7 @@ use sophia_protocol::application_files::{
     ApplicationRecordBytes, CancelScope, LeaseLoss, WindowEvent, WindowInput, WindowModifiers,
 };
 
+use super::configures::{Configures, Sized, pixels};
 use super::{ACK_DEADLINE_MICROS, InputRefusal, MAX_WAITING_INPUT};
 
 /// A transition that the application has read and not acknowledged.
@@ -40,6 +41,7 @@ pub(super) struct EventQueue {
     /// Input was dropped, and none is taken until the application has
     /// acknowledged what it is owed, or reads.
     stalled: bool,
+    pub(super) configures: Configures,
 }
 
 /// The lease of an input record. The window's own records have none.
@@ -304,6 +306,16 @@ impl EventQueue {
             .expect("only values that fit a record are queued");
         self.serial = next;
         match event {
+            WindowEvent::Configure {
+                width,
+                height,
+                scale,
+                ..
+            } => self.configures.sent(Sized {
+                serial: next,
+                width: pixels(width, scale),
+                height: pixels(height, scale),
+            }),
             WindowEvent::Focus { lease, .. } => self.seen_keyboard = Some((lease, None)),
             WindowEvent::Cancel {
                 scope: CancelScope::Keys,
