@@ -27,6 +27,8 @@ pub(super) struct ComponentCatalog {
     publications: [Option<NativeCatalogPublication>; sophia_config::MAX_SHELL_COMPONENTS],
     next_transaction: u64,
     open_request: Option<opening::OpenRequest>,
+    /// An opening its picker did not show in time, still to be closed.
+    withdrawn_opening: Option<(ContentGrant, u64)>,
     next_opening: u64,
     connected_grants: [Option<ContentGrant>; sophia_config::MAX_SHELL_COMPONENTS],
 }

@@ -75,6 +75,27 @@ impl NativeLauncherContentService {
         }
     }
 
+    /// Close the opening that this picker was told of but did not show in time.
+    /// A picture it still sends for that opening is then refused.
+    pub fn withdraw_unseen(
+        &mut self,
+        transport: &mut ShellTransportConnection<'_>,
+        opening: u64,
+        transaction: TransactionId,
+    ) -> Result<(), ShellTransportError> {
+        let Some(owned) = self
+            .opening
+            .filter(|owned| self.closing.is_none() && owned.opening == opening)
+        else {
+            return Ok(());
+        };
+        match self.begin_close(transport, owned, transaction, ContentReason::Timeout) {
+            // The close is retained and sent again on later visits.
+            Ok(()) | Err(ShellTransportError::ContentQueueSaturated) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The connected scheduler uses this before any new opening or input.
     /// None means no close; false retains a live removal/resource obligation.
     pub fn service_close_if_requested(

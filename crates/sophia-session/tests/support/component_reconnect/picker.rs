@@ -467,17 +467,20 @@ fn a_second_picker_failure_ends_the_request() {
 }
 
 #[test]
-fn a_retry_keeps_the_deadline_of_the_key_press() {
+fn a_retry_ends_ten_seconds_after_the_key_press() {
     let Some(rows) = records(|| {
         let mut h = picker();
-        // Lost inside the deadline, then the deadline passes with no picker.
+        // Lost inside the first deadline. No replacement collects the request.
         let (key, mut peer) = wire::connect(&mut h.owner, 1);
         assert!(h.catalog.queue_open(output().id));
         open(&mut h, key, &mut peer);
-        h.catalog.age_open_request(Duration::from_secs(3));
+        h.catalog.age_open_request(Duration::from_secs(4));
         drop(peer);
         h.service_until_revoked(key);
         turn(&mut h, ComponentPresentation::Active);
+        h.catalog.age_open_request(Duration::from_secs(4));
+        turn(&mut h, ComponentPresentation::Active);
+        assert!(!h.catalog.queue_open(output().id));
         h.catalog.age_open_request(Duration::from_secs(2));
         turn(&mut h, ComponentPresentation::Active);
         assert_closed_replacement(&mut h);
@@ -490,6 +493,7 @@ fn a_retry_keeps_the_deadline_of_the_key_press() {
             "status=open_requested output=1 opening=0",
             "status=open_sent output=1 opening=1",
             "status=open_retried output=1 opening=1",
+            "status=open_refused output=1 cause=pending",
             "status=open_expired output=1 opening=0",
         ]
     );
@@ -515,6 +519,82 @@ fn a_picker_lost_after_the_deadline_is_not_retried() {
             "status=open_requested output=1 opening=0",
             "status=open_sent output=1 opening=1",
             "status=open_expired output=1 opening=1",
+        ]
+    );
+}
+
+#[test]
+fn a_picker_that_never_appears_is_withdrawn_and_the_next_press_works() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        let first = open(&mut h, key, &mut peer);
+        h.catalog.age_open_request(Duration::from_secs(4));
+        turn(&mut h, ComponentPresentation::Active);
+        assert_eq!(opening(&mut h, key), Some(first));
+        assert!(!h.catalog.queue_open(output().id));
+        h.catalog.age_open_request(Duration::from_secs(1));
+        turn(&mut h, ComponentPresentation::Active);
+        assert_eq!(opening(&mut h, key), None);
+        assert_eq!(
+            h.owner.phase(key).unwrap(),
+            ComponentConnectionPhase::Connected
+        );
+        assert!(h.catalog.queue_open(output().id));
+        let second = open(&mut h, key, &mut peer);
+        let _lease = show(&mut h, key, &mut peer, second);
+        turn(&mut h, ComponentPresentation::Active);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_refused output=1 cause=pending",
+            "status=open_expired output=1 opening=1",
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=2",
+            "status=open_presented output=1 opening=2",
+        ]
+    );
+}
+
+#[test]
+fn a_replacement_picker_may_appear_until_ten_seconds_after_the_press() {
+    let Some(rows) = records(|| {
+        let mut h = picker();
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        assert!(h.catalog.queue_open(output().id));
+        open(&mut h, key, &mut peer);
+        h.catalog.age_open_request(Duration::from_secs(4));
+        drop(peer);
+        h.service_until_revoked(key);
+        turn(&mut h, ComponentPresentation::Active);
+        // Not yet collected when the time for the first picker is over.
+        h.catalog.age_open_request(Duration::from_secs(2));
+        turn(&mut h, ComponentPresentation::Active);
+        let (key, mut peer) = wire::connect(&mut h.owner, 1);
+        let second = open(&mut h, key, &mut peer);
+        h.catalog.age_open_request(Duration::from_secs(2));
+        turn(&mut h, ComponentPresentation::Active);
+        assert_eq!(opening(&mut h, key), Some(second));
+        h.catalog.age_open_request(Duration::from_secs(2));
+        turn(&mut h, ComponentPresentation::Active);
+        assert_eq!(opening(&mut h, key), None);
+    }) else {
+        return;
+    };
+    assert_eq!(
+        trail(&rows),
+        [
+            "status=open_requested output=1 opening=0",
+            "status=open_sent output=1 opening=1",
+            "status=open_retried output=1 opening=1",
+            "status=open_sent output=1 opening=2",
+            "status=open_expired output=1 opening=2",
         ]
     );
 }

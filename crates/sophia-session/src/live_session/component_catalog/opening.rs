@@ -10,6 +10,15 @@ mod picker_clock;
 /// How long after the key press a picker may still be asked to open.
 const OPEN_DEADLINE: Duration = Duration::from_secs(5);
 
+/// How long a picker that was told to open may take to appear. Until then
+/// every other key press is refused, so this cannot be left to the picker.
+const PRESENT_DEADLINE: Duration = Duration::from_secs(5);
+
+/// No picker may appear later than this after the key press, a replacement
+/// included: it takes the keyboard, and the user may be typing elsewhere by
+/// then. One is lost within `OPEN_DEADLINE`, so its replacement has the rest.
+const LAST_DEADLINE: Duration = Duration::from_secs(10);
+
 /// One accepted request to open the picker. It is held until exactly one
 /// outcome is recorded: presented, dropped or expired.
 pub(super) struct OpenRequest {
@@ -17,16 +26,28 @@ pub(super) struct OpenRequest {
     since: Instant,
     /// The connected picker holding the request, and its opening there.
     opening: Option<(ContentGrant, u64)>,
-    /// The picker has been told. Until then the opening is only reserved: a
+    /// When the picker was told. Until then the opening is only reserved: a
     /// pending close or a full queue can hold it, so it can still be withdrawn.
-    sent: bool,
+    sent: Option<Instant>,
     /// Set by the one retry, and by any loss of the active desktop.
     retry_spent: bool,
 }
 
 impl OpenRequest {
     fn expired_unsent(&self) -> bool {
-        !self.sent && self.since.elapsed() >= OPEN_DEADLINE
+        // Only a retry leaves a request unsent with its retry spent.
+        let deadline = if self.retry_spent {
+            LAST_DEADLINE
+        } else {
+            OPEN_DEADLINE
+        };
+        self.sent.is_none() && self.since.elapsed() >= deadline
+    }
+
+    fn expired_unseen(&self) -> bool {
+        self.sent.is_some_and(|sent| {
+            sent.elapsed() >= PRESENT_DEADLINE || self.since.elapsed() >= LAST_DEADLINE
+        })
     }
 
     /// Only the action is recorded, never a key, query or application.
@@ -52,7 +73,7 @@ impl ComponentCatalog {
                 output,
                 since: Instant::now(),
                 opening: None,
-                sent: false,
+                sent: None,
                 retry_spent: false,
             };
             request.record("open_requested");
@@ -77,7 +98,7 @@ impl ComponentCatalog {
     }
 
     /// The picker holding the request was lost before it was seen. Offer the
-    /// request to one replacement, under the deadline of the original press.
+    /// request to one replacement, until `LAST_DEADLINE` after the press.
     /// Nothing typed exists yet: focus follows presentation.
     pub(in crate::live_session) fn retry_open_request(
         &mut self,
@@ -99,7 +120,7 @@ impl ComponentCatalog {
         } else {
             request.record("open_retried");
             request.opening = None;
-            request.sent = false;
+            request.sent = None;
             request.retry_spent = true;
         }
     }
@@ -115,7 +136,7 @@ impl ComponentCatalog {
         let status = match &self.open_request {
             Some(OpenRequest {
                 opening: Some((grant, _)),
-                sent: true,
+                sent: Some(_),
                 ..
             }) if runtime
                 .input_projections()
@@ -125,6 +146,10 @@ impl ComponentCatalog {
                 "open_presented"
             }
             Some(request) if request.expired_unsent() => "open_expired",
+            Some(request) if request.expired_unseen() => {
+                self.withdrawn_opening = request.opening;
+                "open_expired"
+            }
             Some(_) => {
                 self.limit_open_request(presentation);
                 return;
@@ -144,11 +169,11 @@ impl ComponentCatalog {
         let withdrawn = match presentation {
             ComponentPresentation::Active => return,
             ComponentPresentation::Unavailable => true,
-            ComponentPresentation::Covered => !request.sent,
+            ComponentPresentation::Covered => request.sent.is_none(),
             // Fresh requests wait out a hotplug, as they did before.
-            ComponentPresentation::Draining => !request.sent && request.retry_spent,
+            ComponentPresentation::Draining => request.sent.is_none() && request.retry_spent,
         };
-        request.retry_spent |= request.sent;
+        request.retry_spent |= request.sent.is_some();
         if withdrawn {
             self.cancel_open_request("unavailable");
         }
@@ -203,6 +228,15 @@ impl ComponentCatalog {
         {
             return Ok(());
         }
+        // Before a new request is offered, which an opening in place would drop.
+        if let Some((_, opening)) = self
+            .withdrawn_opening
+            .take_if(|(grant, _)| *grant == content.grant())
+        {
+            *stage = "close";
+            content.withdraw_unseen(transport, opening, self.mint_transaction()?)?;
+            *stage = "open_request";
+        }
         self.offer_open(content)?;
         let publication = self
             .publications
@@ -250,7 +284,7 @@ impl ComponentCatalog {
         if content.service_open_request(transport, publication, outputs, &mut transaction)?
             && let Some(request) = self.open_request.as_mut()
         {
-            request.sent = true;
+            request.sent = Some(Instant::now());
             request.record("open_sent");
         }
         if transport.native_launcher_state().is_none() {

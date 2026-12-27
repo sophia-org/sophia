@@ -357,7 +357,7 @@ fn a_deadline_passed_within_a_visit_stops_publication() {
 fn a_deferred_retry_keeps_every_limit() {
     let Some(rows) = records(|| {
         let mut d = Deferred::retried();
-        d.h.catalog.age_open_request(Duration::from_secs(5));
+        d.h.catalog.age_open_request(Duration::from_secs(10));
         d.turn(ComponentPresentation::Active);
         d.never_sent_then_next_works();
         for ending in [

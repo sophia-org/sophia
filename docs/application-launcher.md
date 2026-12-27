@@ -59,6 +59,9 @@ fails, the log gives the reason and both stay off until the next login. A
 folder below a source that you may not read is skipped, and the log gives the
 number of them. It still masks every name in a later directory that could stand in
 it. A source that you may not read at all fails the scan.
+If the menu does not appear within five seconds after the launcher was told to
+open, Sophia withdraws the request and says so in the session log. The next key
+press starts a new one on the output that is active then.
 There is no implicit scan of home directories and no default catalog that grants
 permission to run everything installed.
 
