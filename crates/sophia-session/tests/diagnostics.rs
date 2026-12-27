@@ -1000,6 +1000,7 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_component schema=1 status=process_failed slot=1 connection_epoch=2 content_grant_epoch=2",
         "sophia_shell_component_catalog schema=1 status=built generation=1 entries=12",
         "sophia_shell_component_catalog schema=1 status=late generation=1",
+        "sophia_shell_component_catalog schema=1 status=incomplete generation=1 unreadable_directories=1",
         "sophia_shell_component_catalog schema=1 status=failed generation=1 cause=scan",
         "sophia_native_launcher schema=1 status=process_started transaction=123",
         "sophia_native_launcher schema=1 status=spawn_failed cause=not_found",

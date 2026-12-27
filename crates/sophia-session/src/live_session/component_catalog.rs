@@ -112,6 +112,12 @@ impl ComponentCatalog {
                             "sophia_shell_component_catalog schema=1 status=built generation=1 entries={}",
                             catalog.entries.len()
                         );
+                        if catalog.unreadable_directories > 0 {
+                            crate::session_eprintln!(
+                                "sophia_shell_component_catalog schema=1 status=incomplete generation=1 unreadable_directories={}",
+                                catalog.unreadable_directories
+                            );
+                        }
                         self.snapshot = Some((1, catalog));
                     }
                     Err(error) => self.fail_scan("scan", &error),

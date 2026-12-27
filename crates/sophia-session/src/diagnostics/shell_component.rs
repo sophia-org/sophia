@@ -156,12 +156,14 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
             "connection_epoch" | "content_grant_epoch" | "gpu_grant_epoch",
         ) => number(u64::MAX),
         ("sophia_shell_component_catalog", "status") => {
-            matches!(value, "built" | "late" | "failed")
+            matches!(value, "built" | "late" | "failed" | "incomplete")
         }
         ("sophia_shell_component_catalog", "cause") => {
             matches!(value, "start" | "scan" | "worker")
         }
-        ("sophia_shell_component_catalog", "generation" | "entries") => number(u64::MAX),
+        ("sophia_shell_component_catalog", "generation" | "entries" | "unreadable_directories") => {
+            number(u64::MAX)
+        }
         ("sophia_native_launcher", "status") => matches!(
             value,
             "open_requested"

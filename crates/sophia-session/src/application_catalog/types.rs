@@ -38,4 +38,6 @@ pub struct ApplicationCatalogEntry {
 pub struct ApplicationCatalog {
     pub entries: Vec<ApplicationCatalogEntry>,
     pub skipped: usize,
+    /// Directories that this user may not read. The scan went on without them.
+    pub unreadable_directories: usize,
 }

@@ -72,6 +72,8 @@ pub fn build_application_catalog(
         .transpose()?;
     let mut catalog = ApplicationCatalog::default();
     let mut seen = BTreeSet::new();
+    // Identity prefixes of unreadable directories. They mask later sources too.
+    let mut masked = Vec::new();
     let mut total_bytes = 0;
     let mut scanned = 0;
     for name in &config.applications {
@@ -98,8 +100,22 @@ pub fn build_application_catalog(
         };
         let mut pending = vec![(root.clone(), 0)];
         let mut files = BTreeMap::new();
+        let mut unreadable = Vec::new();
         while let Some((dir, depth)) = pending.pop() {
-            for item in std::fs::read_dir(dir).map_err(|_| "catalog directory unavailable")? {
+            let items = match std::fs::read_dir(&dir) {
+                Ok(items) => items,
+                // One foreign directory must not cost the launcher. An unreadable
+                // source still does: nobody knows what it masks.
+                Err(e) if depth > 0 && e.kind() == std::io::ErrorKind::PermissionDenied => {
+                    let below = dir
+                        .strip_prefix(&root)
+                        .map_err(|_| "catalog source escaped")?;
+                    unreadable.push(below.to_string_lossy().replace('/', "-") + "-");
+                    continue;
+                }
+                Err(_) => return Err("catalog directory unavailable".into()),
+            };
+            for item in items {
                 scanned += 1;
                 if scanned > MAX_CATALOG_SCAN_ENTRIES {
                     return Err("catalog scan exceeds limit".into());
@@ -131,7 +147,7 @@ pub fn build_application_catalog(
         for (id, path) in files {
             // A hidden or malformed higher-priority entry still masks a lower
             // source; falling through would undo the operator's source order.
-            if !seen.insert(id.clone()) {
+            if !seen.insert(id.clone()) || masked.iter().any(|p: &String| id.starts_with(p)) {
                 continue;
             }
             let canonical = match path.canonicalize() {
@@ -168,6 +184,8 @@ pub fn build_application_catalog(
                 return Err("application catalog exceeds limit".into());
             }
         }
+        catalog.unreadable_directories += unreadable.len();
+        masked.append(&mut unreadable);
     }
     let mut identities = BTreeSet::new();
     for (index, entry) in catalog.entries.iter_mut().enumerate() {

@@ -215,6 +215,48 @@ fn terminal_adapter_is_explicit_and_sources_cannot_escape_via_symlinks_or_fifos(
 }
 
 #[test]
+fn an_unreadable_directory_is_counted_and_still_masks_later_sources() {
+    use std::os::unix::fs::PermissionsExt as _;
+    // Root may read every directory.
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let mode = |path: &Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let entry = "[Desktop Entry]\nType=Application\nName=One\nExec=/bin/true\n";
+    let (first, later) = (Directory::new(), Directory::new());
+    let closed = first.0.join("vendor/closed");
+    std::fs::create_dir_all(&closed).unwrap();
+    first.entry("one.desktop", entry);
+    first.entry("vendor/open.desktop", entry);
+    // The closed directory could hold an entry that hides the first of these.
+    later.entry("vendor-closed-tool.desktop", entry);
+    later.entry("vendor-other.desktop", entry);
+    let sources = config(vec![first.0.clone(), later.0.clone()]);
+    mode(&closed, 0o000);
+    let below = build_application_catalog(&sources, &[], &environment());
+    // Cleanup must be able to read it again.
+    mode(&closed, 0o700);
+    mode(&first.0, 0o000);
+    let whole = build_application_catalog(&sources, &[], &environment());
+    mode(&first.0, 0o700);
+    let catalog = below.unwrap();
+    assert_eq!(catalog.unreadable_directories, 1);
+    let names: Vec<_> = catalog.entries.iter().map(|e| &e.identity[..]).collect();
+    assert_eq!(
+        names,
+        [
+            "desktop:one.desktop",
+            "desktop:vendor-open.desktop",
+            "desktop:vendor-other.desktop",
+        ]
+    );
+    // Nobody can know what an unreadable source masks.
+    assert_eq!(whole.unwrap_err(), "catalog directory unavailable");
+}
+
+#[test]
 fn stable_identity_is_not_label_slot_or_locale_and_publication_is_atomic() {
     use sophia_protocol::*;
     let dir = Directory::new();

@@ -84,3 +84,37 @@ fn a_failed_scan_leaves_only_the_launcher_off() {
         ]
     );
 }
+
+#[test]
+fn a_scan_that_skipped_a_directory_says_so_and_the_launcher_starts() {
+    use std::os::unix::fs::PermissionsExt as _;
+    // Root may read every directory.
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let Some(rows) = scan_records(|| {
+        let source = std::env::temp_dir().join(format!("sophia-scan-{}", std::process::id()));
+        let closed = source.join("closed");
+        std::fs::create_dir_all(&closed).unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let mut h = unscanned();
+        let catalog = h.config.application_catalog.as_mut().unwrap();
+        catalog.sources = vec![source.clone()];
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !visit(&mut h) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::fs::remove_dir(&closed).unwrap();
+        std::fs::remove_dir(&source).unwrap();
+        assert!(launcher_selected(&mut h));
+    }) else {
+        return;
+    };
+    assert_eq!(
+        rows,
+        [
+            "sophia_shell_component_catalog schema=1 status=built generation=1 entries=1",
+            "sophia_shell_component_catalog schema=1 status=incomplete generation=1 unreadable_directories=1",
+        ]
+    );
+}

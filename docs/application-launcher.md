@@ -55,7 +55,10 @@ an older shell can continue providing its existing features but cannot open this
 menu. Catalog selection and its execution policy take effect at the next login.
 The first scan runs beside the desktop. If it takes longer than five seconds,
 the session log says so and the launcher and dock appear when it is done. If it
-fails, the log gives the reason and both stay off until the next login.
+fails, the log gives the reason and both stay off until the next login. A
+folder below a source that you may not read is skipped, and the log gives the
+number of them. It still masks every name in a later directory that could stand in
+it. A source that you may not read at all fails the scan.
 There is no implicit scan of home directories and no default catalog that grants
 permission to run everything installed.
 
