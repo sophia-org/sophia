@@ -3054,3 +3054,27 @@ Test without load or timing: a renderer that answers after the old limit and bef
 that never answers must end the start with a failure code of its own.
 
 Evidence: `~/.local/state/t331/visit-9a6b40e6/out/child`, `ANALYSIS-real-run.md` beside it.
+
+## t518
+
+When a page flip is not back after 500 ms, Session ends the login. `docs/architecture.md` documents that. It happened once
+in a guest on 2026-12-27, most likely because the virtual screen was held up by the host's disk. The error was
+`native page flip exceeded the 500 ms hard-stall boundary`, with `phase=authority failure_code=unclassified`.
+
+Repeated by holding QEMU's main thread for a set time. Debug builds, few runs, so this shows the mechanism and not a rate:
+
+| Build | Agent takes pictures | Hold | Sessions ended |
+| --- | --- | --- | --- |
+| ed8129b8b | yes | 700 ms | 1 of 2 |
+| ed8129b8b | no | 700 ms | 2 of 2 |
+| 316cc778c | no | 700 ms | 2 of 2 |
+| ed8129b8b | yes | 400 ms, 10 times per session | 0 of 2 |
+| ed8129b8b | no | 400 ms, 10 times per session | 0 of 2 |
+
+- The flips had no late event; the completion fence was pending.
+- The records of the 40 latest logins on the real desktop contain no such stall.
+- Not tested: a real GPU and a release build.
+
+To decide: whether one monitor that does not answer may end the login at all. Other ways are to wait longer, or to stop
+using that monitor and keep the session, its programs and the other monitor. [t517](#t517) is the same question for the
+first picture of a login. Both need one rule.
