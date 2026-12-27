@@ -2271,3 +2271,14 @@ the owner. So Session's owner loop waits for no more than that. A test holds
 the counter from another thread, once for a launch and once for a grant.
 
 Seen once, in a session test run of 2026-12-26 beside another build.
+
+## t482
+
+A drag belongs to the pointer device whose button began it. Motion from any
+other device ends it, in an X window as in a native one. So a button held on
+one device and motion on another, as on a laptop with a trackpoint, cannot drag
+or select. Session logs each such refusal as `reason=device`.
+
+Decide whether devices of one seat may share a drag, and if so, what still ends
+it. An agent's device must never continue a drag that a person began. Found on
+2026-12-27 in a guest with two mice, where 19 of 20 drags ended early.
