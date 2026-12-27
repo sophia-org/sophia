@@ -16,7 +16,9 @@ use sophia_protocol::lock_files::*;
 
 mod export;
 mod image;
+#[cfg(target_os = "linux")]
 mod image_service;
+#[cfg(target_os = "linux")]
 mod image_worker;
 mod leases;
 mod offers;
@@ -29,6 +31,7 @@ mod transport;
 
 pub use export::{LockFileAttachment, LockFileExport, LockFileHandle, LockFileNode, LockFileQids};
 pub use image::{LockImageReadiness, LockImageSettings};
+#[cfg(target_os = "linux")]
 pub use image_service::LockImagePolicy;
 pub use leases::ISB_LEASE_POLL;
 pub use offers::{LockImageAdmission, LockImageSource, LockImageWorkerAction};

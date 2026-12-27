@@ -88,6 +88,7 @@ impl LaunchChannel {
 
     /// Reserve a fresh send-only issuer endpoint beside the protected application's
     /// authentication channel. The owner receives datagrams on the second return value.
+    #[cfg(target_os = "linux")]
     pub fn reserve_for_issuer(generation: u64) -> io::Result<(UnixStream, OwnedFd, Self)> {
         use rustix::net::{AddressFamily, Shutdown, SocketFlags, SocketType, shutdown, socketpair};
         let (auth, mut channel) = Self::reserve(generation)?;
@@ -101,6 +102,13 @@ impl LaunchChannel {
         shutdown(&issuer, Shutdown::Read)?;
         channel.issuer = Some(above_stdio(issuer)?);
         Ok((auth, above_stdio(owner)?, channel))
+    }
+
+    /// An issuer needs its recipients pinned by a peer pidfd. Refused before
+    /// anything is made or published.
+    #[cfg(not(target_os = "linux"))]
+    pub fn reserve_for_issuer(_generation: u64) -> io::Result<(UnixStream, OwnedFd, Self)> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 
     pub fn reservation(&self) -> LaunchReservation {

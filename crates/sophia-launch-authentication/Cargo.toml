@@ -1,0 +1,25 @@
+[package]
+name = "sophia-launch-authentication"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+observer-transport = ["sophia-runtime/observer-transport"]
+portal-transport = ["observer-transport", "sophia-portal/portal-transport"]
+experimental-custody-dispatch = ["sophia-runtime/experimental-custody-dispatch"]
+
+[dependencies]
+rustix = { workspace = true, features = ["event", "process", "std"] }
+smallvec = "1"
+sophia-9p = { path = "../sophia-9p" }
+sophia-factotum = { path = "../sophia-factotum" }
+sophia-linux-peer = { path = "../sophia-linux-peer" }
+sophia-portal = { path = "../sophia-portal" }
+sophia-protocol = { path = "../sophia-protocol" }
+sophia-runtime = { path = "../sophia-runtime" }
+
+[lints]
+workspace = true

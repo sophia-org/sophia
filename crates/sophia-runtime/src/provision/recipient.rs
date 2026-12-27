@@ -20,6 +20,12 @@ pub(super) struct Peer {
     pub custody: LaunchCustody,
     pub end: Arc<OnceLock<RecipientEnd>>,
 }
+/// Elsewhere no recipient exists, because no issuer can be reserved.
+#[cfg(target_os = "linux")]
+const CHANNEL_END: PollFlags = PollFlags::RDHUP;
+#[cfg(not(target_os = "linux"))]
+const CHANNEL_END: PollFlags = PollFlags::HUP;
+
 impl Peer {
     pub fn live(&self) -> bool {
         if self.end.get().is_some() {
@@ -27,7 +33,7 @@ impl Peer {
         }
         let reason = match self.custody.poll_recipient(
             PollFd::new(&self.pid, PollFlags::IN),
-            PollFd::new(&self.transport, PollFlags::RDHUP),
+            PollFd::new(&self.transport, CHANNEL_END),
         ) {
             Ok(None) => RecipientEnd::Issuer,
             Ok(Some([opener, channel])) if opener.is_empty() && channel.is_empty() => {

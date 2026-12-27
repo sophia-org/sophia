@@ -29,7 +29,7 @@ impl LaunchService {
             .cloned()
     }
 
-    pub(super) fn publish(&self, ingress: Option<Ingress>) -> bool {
+    pub fn publish(&self, ingress: Option<Ingress>) -> bool {
         let mut state = self.0.lock().expect("launch service publication");
         if state.closed {
             if let Some(ingress) = ingress {
@@ -51,7 +51,7 @@ impl LaunchService {
         true
     }
 
-    pub(super) fn withdraw(&self) {
+    pub fn withdraw(&self) {
         let mut state = self.0.lock().expect("launch service withdrawal");
         if let Some(old) = state.current.take() {
             old.ingress.invalidate();
@@ -60,11 +60,11 @@ impl LaunchService {
 
     /// Whether Session itself closed the service. `close` sets this before it
     /// invalidates the queue, under the same lock.
-    pub(super) fn is_closed(&self) -> bool {
+    pub fn is_closed(&self) -> bool {
         self.0.lock().expect("launch service closure").closed
     }
 
-    pub(super) fn close(&self) {
+    pub fn close(&self) {
         let mut state = self.0.lock().expect("launch service closure");
         state.closed = true;
         if let Some(old) = state.current.take() {
@@ -73,6 +73,6 @@ impl LaunchService {
     }
 }
 
-#[cfg(all(test, feature = "native-session"))]
-#[path = "../../tests/support/launch_coordinator.rs"]
+#[cfg(test)]
+#[path = "../tests/support/launch_coordinator.rs"]
 mod tests;

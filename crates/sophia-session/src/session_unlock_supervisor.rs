@@ -18,8 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
-mod launch_service;
-pub use launch_service::{LaunchService, LaunchServiceConnection};
+pub use sophia_launch_authentication::{LaunchService, LaunchServiceConnection};
 
 type Verdict = (SessionUnlockAttempt, SessionUnlockVerdict);
 

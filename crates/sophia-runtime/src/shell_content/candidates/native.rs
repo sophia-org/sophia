@@ -231,6 +231,7 @@ pub(super) fn validate_binding(
 }
 
 impl ContentCandidateStore {
+    #[cfg(target_os = "linux")]
     pub(crate) fn native_presented_metadata(
         &self,
         output: ContentOutputId,

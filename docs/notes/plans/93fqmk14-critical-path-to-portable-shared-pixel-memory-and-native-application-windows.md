@@ -349,11 +349,17 @@ With test admission and a test-only image producer, each library's client also
 ran one whole window through the served files: create, label, keymap, focus, key,
 button, resize, close and retire. Every pixel it drew in software was right. This
 passed on Linux, FreeBSD, macOS and PureDarwin; a program that does nothing fails.
+On the same four hosts each client also dropped its connection with a window
+open, came back, found nothing of the old one, and was refused two windows for
+want of a pixel path.
 
 Left: the verified login on the other three hosts. Its challenge and verdict
-code now runs on macOS, where 122 tests of `sophia-factotum` and
-`sophia-linux-peer` passed. The part of Session that owns the login builds on
-Linux only, and PureDarwin still has no wake pair for the relay. Calling `WindowInputs` from
+code passes its tests on FreeBSD and macOS. Session's login owner is now a crate
+of its own, `sophia-launch-authentication`, which also builds for macOS. No test
+has run a whole login there yet. macOS cannot start the program until its exec
+hook is written, and PureDarwin has no wake pair for the relay. FreeBSD can start
+one, without a protected launcher: grants for further recipients are refused off
+Linux. Calling `WindowInputs` from
 Session's owner loop moved to [t469](#t469): Session routes input only to a
 surface with committed content, and a native window has none without an image.
 

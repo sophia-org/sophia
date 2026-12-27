@@ -8,7 +8,6 @@ extern crate self as sophia_runtime;
 
 pub mod broker_files;
 #[cfg(target_os = "linux")]
-#[cfg(target_os = "linux")]
 mod control;
 #[cfg(target_os = "linux")]
 pub mod developer_launch;
@@ -29,7 +28,6 @@ pub mod inspection;
 ))]
 pub mod local_transport;
 pub mod lock_files;
-#[cfg(target_os = "linux")]
 pub mod namespace_publication;
 pub mod namespace_recipe;
 mod output_connection;
@@ -52,7 +50,6 @@ mod policy_profile_handoff;
 mod policy_profile_io;
 #[cfg(target_os = "linux")]
 mod policy_socket;
-#[cfg(target_os = "linux")]
 pub mod provision;
 #[cfg(target_os = "linux")]
 mod role_endpoint;
@@ -113,6 +110,9 @@ pub use shell_transport::*;
 pub use sophia_file_authentication as authenticated_files;
 pub use supervisor::*;
 pub use tracing::*;
+
+/// The image channel's socket, beside the 9P socket. Discovery names it.
+pub const IMAGE_ENDPOINT_BASENAME: &str = "image.sock";
 
 mod shell_content;
 pub use shell_content::*;

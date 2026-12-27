@@ -1,5 +1,5 @@
 use super::*;
-use rustix::fs::{AtFlags, CWD, Mode, OFlags, linkat, open};
+use rustix::fs::{AtFlags, CWD, linkat};
 use std::os::unix::fs::FileTypeExt;
 
 /// A Session-selected existing group socket. O_PATH pins the inode; publishing
@@ -29,11 +29,7 @@ impl CapturedX11Socket {
                 "X11 socket requires a private owned group directory",
             ));
         }
-        let file = fs::File::from(open(
-            path,
-            OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )?);
+        let file = open_name(path)?;
         let metadata = file.metadata()?;
         if !metadata.file_type().is_socket()
             || metadata.uid() != rustix::process::geteuid().as_raw()
@@ -84,4 +80,17 @@ impl CapturedX11Socket {
         // Do not chmod: both paths name the frontend's same socket inode.
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn open_name(path: &Path) -> io::Result<fs::File> {
+    use rustix::fs::{Mode, OFlags, open};
+    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(open(path, flags, Mode::empty())?.into())
+}
+
+/// Only Linux opens a socket's name without connecting to it.
+#[cfg(not(target_os = "linux"))]
+fn open_name(_path: &Path) -> io::Result<fs::File> {
+    Err(io::ErrorKind::Unsupported.into())
 }

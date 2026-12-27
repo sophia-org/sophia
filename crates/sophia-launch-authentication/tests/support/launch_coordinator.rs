@@ -1,6 +1,6 @@
 //! Real shared Factotum owner; publication and monotonic time are supplied.
 use super::*;
-use crate::launch_authentication::{Error, LaunchCoordinator, LaunchPolicy, Phase};
+use crate::{Error, LaunchCoordinator, LaunchPolicy, Phase};
 use sophia_9p::{
     Limits,
     unix::{Server, Wake},

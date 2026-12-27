@@ -74,6 +74,7 @@ serde_json = { version = "1", optional = true }
 sophia-linux-peer = { path = "../sophia-linux-peer", optional = true }
 smallvec = "1"
 sophia-factotum = { path = "../sophia-factotum", optional = true }
+sophia-launch-authentication = { path = "../sophia-launch-authentication", optional = true }
 sophia-wake = { path = "../sophia-wake" }
 sophia-9p = { path = "../sophia-9p" }
 sophia-9p-authority = { path = "../sophia-9p-authority" }
@@ -124,14 +125,14 @@ assistant-login = ["native-session"]
 remote-login = ["native-session", "dep:zeroize"]
 assistant-signer = ["native-session", "dep:ssh-key", "dep:zeroize"]
 operator-trial = ["assistant-signer", "sophia-backend-live/test-support"]
-portal-transport = ["observer-transport", "sophia-portal/portal-transport"]
-observer-transport = ["sophia-runtime/observer-transport"]
+portal-transport = ["observer-transport", "sophia-portal/portal-transport", "sophia-launch-authentication?/portal-transport"]
+observer-transport = ["sophia-runtime/observer-transport", "sophia-launch-authentication?/observer-transport"]
 panel-control-ring = ["sophia-runtime/panel-control-ring"]
 experimental-native-frame-transaction = ["sophia-runtime/experimental-native-frame-transaction"]
 experimental-native-frame-readback = ["experimental-native-frame-transaction"]
 experimental-draw = ["sophia-runtime/experimental-draw"]
 experimental-shell-capture = ["sophia-renderer-live/experimental-shell-capture", "sophia-runtime/experimental-shell-capture", "sophia-backend-live/experimental-shell-capture"]
-experimental-custody-dispatch = ["sophia-runtime/experimental-custody-dispatch"]
+experimental-custody-dispatch = ["sophia-runtime/experimental-custody-dispatch", "sophia-launch-authentication?/experimental-custody-dispatch"]
 experimental-combined-frame-job = ["sophia-runtime/experimental-combined-frame-job", "sophia-backend-live/experimental-combined-frame-job"]
 # Gate 4 C3b: the diagnostic combined witness (specifications 03/04). Records
 # only under the combined feature set; never a default and never an ABBA arm.
@@ -143,6 +144,7 @@ native-session = [
     "dep:sophia-linux-peer",
     "dep:zbus",
     "dep:sophia-factotum",
+    "dep:sophia-launch-authentication",
     "sophia-backend-live/gbm-probe",
     "sophia-backend-live/libdrm-events",
     "sophia-backend-live/drm-hotplug",

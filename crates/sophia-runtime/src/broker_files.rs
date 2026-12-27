@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 
 mod filesystem;
 mod pending;
+#[cfg(target_os = "linux")]
 mod service;
 pub use filesystem::{BrokerFileEffects, BrokerFileExport, BrokerFileHandle, BrokerFileNode};
 use pending::Pending;
+#[cfg(target_os = "linux")]
 pub use service::{BrokerFileListener, BrokerFileService, SOPHIA_BROKER_9P_SOCKET_ENV};
 
 const EALREADY: Errno = Errno(114);

@@ -8,7 +8,7 @@ use std::num::NonZeroU64;
 use std::sync::{Mutex, atomic::AtomicUsize};
 
 #[derive(Clone)]
-pub(crate) struct Pool {
+pub struct Pool {
     pub maximum: usize,
     count: Arc<AtomicUsize>,
     pub next: Arc<Mutex<u64>>,
@@ -88,7 +88,7 @@ fn wait(mut ticket: Ticket, deadline: Instant) -> bool {
     }
     false
 }
-pub(crate) struct Reservation {
+pub struct Reservation {
     pub id: NonZeroU64,
     ingress: Ingress,
     _charge: Charge,
@@ -137,13 +137,13 @@ impl Drop for Reservation {
     }
 }
 
-pub(crate) struct Life {
+pub struct Life {
     #[cfg(all(
         feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    pub(crate) delivery: Mutex<()>,
+    pub delivery: Mutex<()>,
     peer: Recipient,
     issuer: Arc<AtomicBool>,
     deadline: Mutex<Option<Instant>>,
@@ -253,7 +253,7 @@ impl sophia_portal::handoff::Lifetime for Life {
     }
 }
 
-pub(crate) struct Conversation {
+pub struct Conversation {
     pub life: Arc<Life>,
     pub relay: Relay,
     pub handle: Option<relay::Handle>,
@@ -302,7 +302,7 @@ impl Drop for Conversation {
 }
 
 #[derive(Clone)]
-pub(crate) struct Context {
+pub struct Context {
     pub session: u64,
     pub ingress: Ingress,
     pub pool: Pool,

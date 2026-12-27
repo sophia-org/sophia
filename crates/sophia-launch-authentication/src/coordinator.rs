@@ -1,7 +1,7 @@
 //! One Session owner for the shared Factotum generation and all role launches.
+use super::LaunchService;
 use super::files::{EndpointBudget, TransportBudget};
 use super::{Error, LaunchBook, LaunchId, LaunchPolicy, Phase, WorkerAuthority};
-use crate::session_unlock_supervisor::LaunchService;
 use sophia_factotum::launch::Audiences;
 use sophia_factotum::launch::queue::Ingress;
 use sophia_runtime::{LaunchChannel, NamespaceRegistry, ProcessSupervisor};
@@ -27,7 +27,7 @@ impl Registration {
 /// Session-thread custody for dynamically launched clients. Drop fences local
 /// workers immediately; the coordinator reclaims the remote record next turn.
 /// It cannot cross threads and race a subsequent activation on the owner.
-pub(crate) struct RegistrationOwner {
+pub struct RegistrationOwner {
     registration: Registration,
     _lifetime: Arc<()>,
     active: Arc<AtomicBool>,
@@ -69,7 +69,7 @@ impl LaunchCoordinator {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    pub(crate) fn portal_rings(&self) -> sophia_runtime::local_transport::Pool {
+    pub fn portal_rings(&self) -> sophia_runtime::local_transport::Pool {
         self.transports.rings()
     }
 
@@ -89,7 +89,7 @@ impl LaunchCoordinator {
             })
     }
 
-    pub(crate) fn visit_relay_waits<'a>(
+    pub fn visit_relay_waits<'a>(
         &'a self,
         start: usize,
         visit: impl FnMut(rustix::event::PollFd<'a>),
@@ -120,7 +120,7 @@ impl LaunchCoordinator {
         self.transports.endpoint()
     }
 
-    pub(crate) fn uses_namespaces(&self, namespaces: &Arc<Mutex<NamespaceRegistry>>) -> bool {
+    pub fn uses_namespaces(&self, namespaces: &Arc<Mutex<NamespaceRegistry>>) -> bool {
         self.transports.uses_namespaces(namespaces)
     }
 
@@ -168,7 +168,7 @@ impl LaunchCoordinator {
         Ok(())
     }
 
-    pub(crate) fn configure_issuers(&mut self, maximum: usize) -> Result<(), Error> {
+    pub fn configure_issuers(&mut self, maximum: usize) -> Result<(), Error> {
         if maximum == 0 || maximum > 16 {
             return Err(Error::Invalid);
         }
@@ -189,7 +189,7 @@ impl LaunchCoordinator {
         self.pool = Some(pool);
         Ok(())
     }
-    pub(crate) fn reserve_issuer(
+    pub fn reserve_issuer(
         &mut self,
         policy: LaunchPolicy,
         audiences: Audiences,
@@ -229,7 +229,7 @@ impl LaunchCoordinator {
         self.current.as_ref().is_some_and(|c| c.book.ready())
     }
 
-    pub(crate) fn operator_connection(&self) -> Option<(u64, Ingress)> {
+    pub fn operator_connection(&self) -> Option<(u64, Ingress)> {
         let c = self.current.as_ref()?;
         (c.book.ready() && c.ingress.is_open()).then(|| (c.generation, c.ingress.clone()))
     }
@@ -263,7 +263,7 @@ impl LaunchCoordinator {
         })
     }
 
-    pub(crate) fn reserve_owned(
+    pub fn reserve_owned(
         &mut self,
         policy: LaunchPolicy,
         audiences: Audiences,

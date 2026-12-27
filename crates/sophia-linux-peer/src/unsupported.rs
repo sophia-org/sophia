@@ -23,6 +23,12 @@ pub fn random(_bytes: &mut [u8]) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Without it nobody could say that a launched program still lives.
+#[cfg(not(target_os = "macos"))]
+pub fn child_exit_handle(_child: u32) -> io::Result<OwnedFd> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// A caller treats this refusal as a peer that is gone.
 #[cfg(not(target_os = "macos"))]
 pub fn peer_gone(_socket: BorrowedFd<'_>) -> io::Result<bool> {

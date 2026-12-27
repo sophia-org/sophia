@@ -70,10 +70,10 @@ impl TransportBudget {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    pub(crate) fn rings(&self) -> sophia_runtime::local_transport::Pool {
+    pub fn rings(&self) -> sophia_runtime::local_transport::Pool {
         self.0.rings.clone()
     }
-    pub(crate) fn uses_namespaces(&self, namespaces: &Arc<Mutex<NamespaceRegistry>>) -> bool {
+    pub fn uses_namespaces(&self, namespaces: &Arc<Mutex<NamespaceRegistry>>) -> bool {
         Arc::ptr_eq(&self.0.namespaces, namespaces)
     }
     pub fn new(namespaces: Arc<Mutex<NamespaceRegistry>>) -> Self {

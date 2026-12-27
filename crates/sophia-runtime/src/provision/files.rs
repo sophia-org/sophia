@@ -277,11 +277,7 @@ impl Export for Provision {
         }
         let request = Request::from_json(data).ok_or(Errno::EINVAL)?;
         let mut ticket = [0; 32];
-        let n = rustix::rand::getrandom(&mut ticket, rustix::rand::GetRandomFlags::NONBLOCK)
-            .map_err(|_| Errno::EAGAIN)?;
-        if n != ticket.len() {
-            return Err(Errno::EAGAIN);
-        }
+        sophia_linux_peer::random(&mut ticket).map_err(|_| Errno::EAGAIN)?;
         self.state = State::Requested { ticket, request };
         Ok(data.len() as u32)
     }

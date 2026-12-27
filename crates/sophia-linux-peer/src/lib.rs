@@ -9,6 +9,8 @@ use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
 mod exec_gate;
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
+mod exit_handle;
 mod producer_ring;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod rights;
@@ -17,6 +19,8 @@ mod sealed_mapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 mod unsupported;
 pub use exec_gate::{ExecGate, ExecGateChild};
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
+pub use exit_handle::child_exit_handle;
 #[cfg(target_has_atomic = "64")]
 pub use producer_ring::AtomicRing;
 pub use producer_ring::ProducerRing;
@@ -27,7 +31,7 @@ pub use sealed_mapping::SealedMapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 pub use unsupported::{SealedMapping, receive_rights, recv_plain, socket_peer_credentials};
 #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
-pub use unsupported::{peer_gone, random, wake_pair};
+pub use unsupported::{child_exit_handle, peer_gone, random, wake_pair};
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 use unsupported::{
     refuse_exec as mark_non_stdio_cloexec, refuse_exec as set_no_new_privs,

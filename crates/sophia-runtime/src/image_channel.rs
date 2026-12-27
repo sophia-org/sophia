@@ -11,7 +11,7 @@ use rustix::io::Errno;
 
 pub const IMAGE_PACKET_BYTES: usize = 200;
 pub const IMAGE_PACKET_FDS: usize = 4;
-pub const IMAGE_ENDPOINT_BASENAME: &str = "image.sock";
+pub use crate::IMAGE_ENDPOINT_BASENAME;
 
 /// Listener beneath an existing private role directory. It does not create or
 /// authorize a role; accepted sockets still need authenticated Hello admission.

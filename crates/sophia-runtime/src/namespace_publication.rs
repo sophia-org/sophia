@@ -114,13 +114,7 @@ impl NamespacePublisher {
             ));
         }
         let mut nonce = [0; 16];
-        if rustix::rand::getrandom(&mut nonce, rustix::rand::GetRandomFlags::NONBLOCK)?
-            != nonce.len()
-        {
-            return Err(io::Error::other(
-                "namespace publication entropy unavailable",
-            ));
-        }
+        sophia_linux_peer::random(&mut nonce)?;
         let name = nonce.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let directory = parent.join(format!("ns-{name}"));
         fs::DirBuilder::new().mode(0o700).create(&directory)?;

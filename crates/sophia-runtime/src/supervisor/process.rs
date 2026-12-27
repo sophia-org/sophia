@@ -315,6 +315,18 @@ impl ProcessSupervisor {
         Ok(Some(pidfd))
     }
 
+    /// The program is our own unreaped child. No other host has a launcher whose
+    /// child could be checked, so a protected launch has no peer here.
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn peer_pidfd(&self) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+        match &self.child {
+            Some(managed) if managed.protection.is_none() => {
+                sophia_linux_peer::child_exit_handle(managed.child.id()).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
     pub fn protection_evidence(&self) -> Option<&ProtectionDomainEvidence> {
         self.child
             .as_ref()
@@ -392,9 +404,7 @@ impl ProcessSupervisor {
             return Ok(None);
         };
         let managed = self.child.as_ref().expect("live child");
-        let pid = rustix::process::Pid::from_raw(managed.child.id() as i32)
-            .ok_or_else(|| std::io::Error::other("invalid supervised wrapper PID"))?;
-        let wrapper = rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty())?;
+        let wrapper = sophia_linux_peer::child_exit_handle(managed.child.id())?;
         let custody = LaunchCustody::new(managed.custody_active.clone(), wrapper, peer);
         Ok(custody.is_live()?.then_some(custody))
     }

@@ -199,6 +199,7 @@ impl ContentEpochRegistry {
             .map(|epoch| &epoch.resources)
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn bulk_occupancy(&self, grant: ContentGrant) -> (usize, usize) {
         self.allocations(grant)
             .map_or((0, 0), ContentAllocationStore::queued_bulk_occupancy)

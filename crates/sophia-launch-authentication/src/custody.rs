@@ -25,7 +25,7 @@ pub struct WorkerAuthority {
 impl WorkerAuthority {
     /// Neither host clients nor independent observation grants are confined
     /// operator launches, even if they use the same authentication service.
-    pub(crate) fn operator_launch(&self, ingress: &Ingress) -> Option<(Identity, u64)> {
+    pub fn operator_launch(&self, ingress: &Ingress) -> Option<(Identity, u64)> {
         (self.confined_pid.is_some()
             && self.ingress.same_connection(ingress)
             && self.live().ok()?)
@@ -33,15 +33,16 @@ impl WorkerAuthority {
     }
 
     /// Compare the connector while the original launch is still pinned.
-    pub(crate) fn operator_connector(&self, wire: &std::os::unix::net::UnixStream) -> bool {
-        rustix::net::sockopt::socket_peercred(wire).is_ok_and(|peer| {
-            peer.uid == rustix::process::geteuid()
-                && self.confined_pid == Some(peer.pid.as_raw_pid() as u32)
+    pub fn operator_connector(&self, wire: &std::os::unix::net::UnixStream) -> bool {
+        use std::os::fd::AsFd;
+        sophia_linux_peer::socket_peer_credentials(wire.as_fd()).is_ok_and(|(pid, uid, _)| {
+            uid == rustix::process::geteuid().as_raw()
+                && self.confined_pid == u32::try_from(pid).ok()
                 && self.live().unwrap_or(false)
         })
     }
 
-    pub(crate) fn operator_custody(&self) -> (LaunchCustody, Arc<AtomicBool>) {
+    pub fn operator_custody(&self) -> (LaunchCustody, Arc<AtomicBool>) {
         (self.custody.clone(), self.active.clone())
     }
     pub(super) fn for_grant(
@@ -97,7 +98,7 @@ impl WorkerAuthority {
             self.custody.visit_poll_fds(visit);
         }
     }
-    pub(crate) fn live(&self) -> Result<bool, Error> {
+    pub fn live(&self) -> Result<bool, Error> {
         Ok(self.active.load(Ordering::Acquire)
             && self.ingress.is_open()
             // A grant observes the very same issuer custody on every live check.

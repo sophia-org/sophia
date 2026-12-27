@@ -94,7 +94,7 @@ impl ImageChannel {
             && image.max_validation_jobs <= image.max_offers
             && image.max_sealed_backing_bytes >= image.max_resource_bytes;
         if discovery.connection_epoch != epoch
-            || discovery.endpoint != crate::image_channel::IMAGE_ENDPOINT_BASENAME
+            || discovery.endpoint != crate::IMAGE_ENDPOINT_BASENAME
             || !generations
             || !budgets
             || !sealed

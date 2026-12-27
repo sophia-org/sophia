@@ -1927,6 +1927,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sophia-launch-authentication"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "smallvec",
+ "sophia-9p",
+ "sophia-factotum",
+ "sophia-linux-peer",
+ "sophia-portal",
+ "sophia-protocol",
+ "sophia-runtime",
+]
+
+[[package]]
 name = "sophia-launch-client"
 version = "0.4.0"
 dependencies = [
@@ -2103,6 +2117,7 @@ dependencies = [
  "sophia-factotum",
  "sophia-factotum-pam",
  "sophia-input-authority",
+ "sophia-launch-authentication",
  "sophia-launch-client",
  "sophia-linux-peer",
  "sophia-lock-protocol",

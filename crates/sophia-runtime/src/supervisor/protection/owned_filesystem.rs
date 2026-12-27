@@ -189,7 +189,7 @@ fn validate_manifest(manifest: &ProtectionFilesystemManifest) -> Result<(), Stri
 fn create_root() -> Result<PathBuf, String> {
     for _ in 0..16 {
         let mut nonce = [0_u8; 8];
-        rustix::rand::getrandom(&mut nonce, rustix::rand::GetRandomFlags::empty())
+        sophia_linux_peer::random(&mut nonce)
             .map_err(|error| format!("protected filesystem random identity: {error}"))?;
         let suffix = u64::from_ne_bytes(nonce);
         let root = std::env::temp_dir().join(format!(

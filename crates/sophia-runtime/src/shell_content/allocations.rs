@@ -88,6 +88,7 @@ impl ContentAllocationStore {
         value.response_records += self.control_occupancy();
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn queued_bulk_occupancy(&self) -> (usize, usize) {
         self.events
             .iter()
