@@ -16,7 +16,7 @@ fn keyboard() -> NativeLibinputDeviceRecord {
             review_keys: true,
             ..Default::default()
         },
-        virtual_bus: false,
+        origin: sophia_protocol::DeviceOrigin::Hardware,
     }
 }
 
@@ -38,7 +38,7 @@ fn f12(pressed: bool) -> InputEventPacket {
 #[test]
 fn registered_confirmation_requires_a_fresh_hold_on_the_selected_keyboard() {
     let mut virtual_key = keyboard();
-    virtual_key.virtual_bus = true;
+    virtual_key.origin = sophia_protocol::DeviceOrigin::Virtual;
     assert!(Confirmation::new(SEAT, &[KEY], &[virtual_key]).is_err());
     assert!(Confirmation::new(SEAT, &[], &[keyboard()]).is_err());
     let mut k = Confirmation::new(SEAT, &[KEY], &[keyboard()]).unwrap();

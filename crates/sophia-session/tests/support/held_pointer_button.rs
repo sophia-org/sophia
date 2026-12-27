@@ -448,7 +448,7 @@ fn a_departed_pointer_releases_the_button_its_lease_still_holds() {
                 keyboard: false,
                 pointer: true,
                 touch: false,
-                virtual_bus: false,
+                origin: sophia_protocol::DeviceOrigin::Hardware,
             },
             0.0,
         )

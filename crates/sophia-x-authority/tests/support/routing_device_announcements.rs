@@ -53,7 +53,7 @@ fn a_device_announcement_routed_to_a_client_is_rejected_and_delivers_nothing() {
                 keyboard: true,
                 pointer: false,
                 touch: false,
-                virtual_bus: false,
+                origin: sophia_protocol::DeviceOrigin::Hardware,
             },
         ),
         (62, InputEventKind::DeviceRemoved),

@@ -14,9 +14,9 @@ use sophia_backend_live::{
     NATIVE_LIBINPUT_FIRST_MINTED_DEVICE_RAW, NativeDeviceCapabilities, NativeDeviceIdentity,
     NativeLibinputDeviceMap, NativeLibinputDeviceRecord, NativeLibinputDeviceRoster,
     NativeLibinputEventReader, NativeLibinputPolicyReport, NativeObservation, SeatId,
-    native_device_virtual_bus_under,
+    native_device_origin_under,
 };
-use sophia_protocol::InputEventKind;
+use sophia_protocol::{DeviceOrigin, InputEventKind};
 
 struct RejectingLibinputInterface;
 
@@ -52,7 +52,7 @@ fn keyboard(sysname: &str) -> NativeDeviceIdentity {
             pointer: false,
             touch: false,
         },
-        virtual_bus: false,
+        origin: DeviceOrigin::Hardware,
     }
 }
 
@@ -91,7 +91,7 @@ fn distinct_devices_are_minted_distinct_identities_above_the_class_range() {
 fn an_announcement_carries_capabilities_and_the_bus_and_nothing_else() {
     let mut reader = reader();
     let mut identity = keyboard("event7");
-    identity.virtual_bus = true;
+    identity.origin = DeviceOrigin::Virtual;
     identity.capabilities.pointer = true;
 
     let packet = reader
@@ -107,7 +107,7 @@ fn an_announcement_carries_capabilities_and_the_bus_and_nothing_else() {
             keyboard: true,
             pointer: true,
             touch: false,
-            virtual_bus: true,
+            origin: DeviceOrigin::Virtual,
         }
     );
 }
@@ -262,7 +262,7 @@ fn an_inventory_record_is_an_identity_and_capabilities_with_no_name() {
                 pointer: false,
                 touch: false,
             },
-            virtual_bus: false,
+            origin: DeviceOrigin::Hardware,
         }]
     );
 }
@@ -347,26 +347,50 @@ fn a_device_made_by_a_program_is_virtual_whatever_bus_it_names() {
             .expect("class link");
     }
 
-    assert!(native_device_virtual_bus_under(&class, "event7"));
-    assert!(!native_device_virtual_bus_under(&class, "event8"));
-    assert!(!native_device_virtual_bus_under(&class, "event9"));
+    assert_eq!(
+        native_device_origin_under(&class, "event7"),
+        DeviceOrigin::Virtual
+    );
+    assert_eq!(
+        native_device_origin_under(&class, "event8"),
+        DeviceOrigin::Hardware
+    );
+    assert_eq!(
+        native_device_origin_under(&class, "event9"),
+        DeviceOrigin::Hardware
+    );
 
     let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
-fn the_virtual_bus_is_read_from_the_kernel_and_nothing_else_counts_as_virtual() {
+fn what_the_kernel_does_not_tell_is_unknown_and_not_hardware() {
     let root = sysfs_root("bus");
     write_bustype(&root, "event7", "0006\n");
     write_bustype(&root, "event8", "0003\n");
     write_bustype(&root, "event9", "not a number\n");
 
-    assert!(native_device_virtual_bus_under(&root, "event7"));
-    assert!(!native_device_virtual_bus_under(&root, "event8"));
-    assert!(!native_device_virtual_bus_under(&root, "event9"));
-    assert!(!native_device_virtual_bus_under(&root, "event10"));
-    assert!(!native_device_virtual_bus_under(&root, ""));
-    assert!(!native_device_virtual_bus_under(&root, "../event7"));
+    assert_eq!(
+        native_device_origin_under(&root, "event7"),
+        DeviceOrigin::Virtual
+    );
+    assert_eq!(
+        native_device_origin_under(&root, "event8"),
+        DeviceOrigin::Hardware
+    );
+    assert_eq!(
+        native_device_origin_under(&root, "event9"),
+        DeviceOrigin::Unknown
+    );
+    assert_eq!(
+        native_device_origin_under(&root, "event10"),
+        DeviceOrigin::Unknown
+    );
+    assert_eq!(native_device_origin_under(&root, ""), DeviceOrigin::Unknown);
+    assert_eq!(
+        native_device_origin_under(&root, "../event7"),
+        DeviceOrigin::Unknown
+    );
 
     let _ = fs::remove_dir_all(&root);
 }

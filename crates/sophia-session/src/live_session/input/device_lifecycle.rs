@@ -8,7 +8,7 @@ pub(super) struct DeviceArrival {
     pub(super) keyboard: bool,
     pub(super) pointer: bool,
     pub(super) touch: bool,
-    pub(super) virtual_bus: bool,
+    pub(super) origin: sophia_protocol::DeviceOrigin,
 }
 
 /// A device left the seat, and how many keys it was still holding: each of
@@ -245,7 +245,7 @@ pub(super) fn announce_device_lifecycle(
             arrival.keyboard,
             arrival.pointer,
             arrival.touch,
-            arrival.virtual_bus,
+            arrival.origin == sophia_protocol::DeviceOrigin::Virtual,
         );
     }
     for removal in &report.devices_removed {

@@ -285,7 +285,7 @@ fn libinput_event_source_registers_on_an_announcement_and_forgets_on_a_departure
         keyboard: true,
         pointer: false,
         touch: false,
-        virtual_bus: false,
+        origin: sophia_protocol::DeviceOrigin::Hardware,
     };
     let mut departed = announced.clone();
     departed.serial = 3;

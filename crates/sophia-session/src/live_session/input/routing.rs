@@ -207,7 +207,7 @@ fn route_input_events_with_launcher(
                 keyboard,
                 pointer,
                 touch,
-                virtual_bus,
+                origin,
             } => {
                 // A new device may reuse a departed one's ID.
                 if let Some(state) = application_route_leases.as_deref_mut() {
@@ -218,7 +218,7 @@ fn route_input_events_with_launcher(
                     keyboard,
                     pointer,
                     touch,
-                    virtual_bus,
+                    origin,
                 });
             }
             sophia_protocol::InputEventKind::DeviceRemoved => {

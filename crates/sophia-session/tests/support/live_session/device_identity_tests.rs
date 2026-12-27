@@ -107,7 +107,7 @@ impl Seat {
                 keyboard: true,
                 pointer: false,
                 touch: false,
-                virtual_bus: false,
+                origin: sophia_protocol::DeviceOrigin::Hardware,
             },
         )
     }
@@ -303,7 +303,10 @@ fn a_replugged_device_is_a_new_identity() {
         [A, returned]
     );
     assert!(report.devices_added.iter().all(|arrival| arrival.keyboard));
-    assert!(!report.devices_added[0].virtual_bus);
+    assert_eq!(
+        report.devices_added[0].origin,
+        sophia_protocol::DeviceOrigin::Hardware
+    );
     assert_eq!(report.devices_removed.len(), 1);
     assert_eq!(report.devices_keyed, [A, returned]);
     assert_eq!(

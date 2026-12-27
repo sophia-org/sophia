@@ -1,7 +1,7 @@
 //! The one key chord that switches an agent's access, and Pause, which ends it.
 //! Only events that Session polled from its own input devices come here.
 use sophia_engine::is_modifier_keycode;
-use sophia_protocol::{DeviceId, InputEventKind, InputEventPacket};
+use sophia_protocol::{DeviceId, DeviceOrigin, InputEventKind, InputEventPacket};
 use std::collections::BTreeSet;
 
 const PAUSE: u32 = 119;
@@ -30,7 +30,7 @@ pub struct AgentChord {
     /// As `DesktopShortcutModifiers`, exactly these.
     modifiers: u8,
     keycode: u32,
-    /// The announced keyboards that are not virtual devices.
+    /// The announced keyboards that the host shows to be hardware.
     keyboards: BTreeSet<DeviceId>,
     held: BTreeSet<(DeviceId, u32)>,
     /// Presses that were taken here. Their repeats and releases follow.
@@ -78,7 +78,7 @@ impl AgentChord {
             match event.kind {
                 InputEventKind::DeviceAdded {
                     keyboard: true,
-                    virtual_bus: false,
+                    origin: DeviceOrigin::Hardware,
                     ..
                 } => {
                     self.keyboards.insert(device);

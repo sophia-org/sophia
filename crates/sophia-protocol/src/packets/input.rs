@@ -21,6 +21,18 @@ pub struct InputEventPacket {
     pub local_position: Option<Point>,
 }
 
+/// Whether an input device is hardware, as far as the host can tell. Every
+/// device is admitted alike. A decision that needs a person at a real device
+/// takes `Hardware` only.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeviceOrigin {
+    Hardware,
+    /// Made by a program.
+    Virtual,
+    /// The host did not say.
+    Unknown,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InputEventKind {
     PointerMotion,
@@ -43,10 +55,7 @@ pub enum InputEventKind {
         keyboard: bool,
         pointer: bool,
         touch: bool,
-        /// The kernel reports the device on the virtual bus: a uinput device,
-        /// admitted like any other and marked so evidence cannot mistake it
-        /// for hardware.
-        virtual_bus: bool,
+        origin: DeviceOrigin,
     },
     /// The device left the seat. Every key it still held is owed a release,
     /// which the session issues on seeing this.

@@ -1,5 +1,6 @@
 use crate::prelude::*;
 
+use sophia_protocol::DeviceOrigin;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -80,7 +81,7 @@ pub struct NativeDeviceIdentity {
     pub vendor: u32,
     pub product: u32,
     pub capabilities: NativeDeviceCapabilities,
-    pub virtual_bus: bool,
+    pub origin: DeviceOrigin,
 }
 
 /// One admitted device as the rest of the backend may see it: an opaque
@@ -90,7 +91,7 @@ pub struct NativeDeviceIdentity {
 pub struct NativeLibinputDeviceRecord {
     pub device: DeviceId,
     pub capabilities: NativeDeviceCapabilities,
-    pub virtual_bus: bool,
+    pub origin: DeviceOrigin,
 }
 
 /// The devices currently on the seat, keyed by the kernel name libinput
@@ -124,7 +125,7 @@ impl NativeLibinputDeviceRoster {
         let record = NativeLibinputDeviceRecord {
             device: DeviceId::from_raw(NEXT_MINTED_RAW.fetch_add(1, Ordering::AcqRel)),
             capabilities: identity.capabilities,
-            virtual_bus: identity.virtual_bus,
+            origin: identity.origin,
         };
         self.entries.insert(identity.sysname.clone(), record);
         record
@@ -154,7 +155,7 @@ impl NativeLibinputDeviceRoster {
         self.entries
             .iter()
             .filter_map(|(name, record)| {
-                if !record.capabilities.review_keys || record.virtual_bus {
+                if !record.capabilities.review_keys || record.origin != DeviceOrigin::Hardware {
                     return None;
                 }
                 let event = openat(node, name.as_str(), flags, Mode::empty()).ok()?;
@@ -180,36 +181,42 @@ impl NativeLibinputDeviceRoster {
     }
 }
 
-/// Whether the kernel reports the device on the virtual bus, read from sysfs
-/// by the event node's name. Unreadable means not virtual: a device the
-/// kernel will not describe is treated as hardware, which is the claim that
-/// costs more to get wrong in the other direction.
+/// What sysfs tells about a device, by its event node's name.
 ///
 /// Whoever creates a uinput device chooses its bus, but not its place: the
 /// kernel keeps it below `devices/virtual/input`. A uhid device, such as a
-/// Bluetooth keyboard, has another place and stays hardware.
-pub fn native_device_virtual_bus(sysname: &str) -> bool {
-    native_device_virtual_bus_under(Path::new("/sys/class/input"), sysname)
+/// Bluetooth keyboard, has another place and counts as hardware.
+///
+/// A device that has gone already is unknown, and so is every device on a host
+/// without this sysfs. Such a host needs its own proof here before a keyboard
+/// can let an agent in or confirm a review.
+pub fn native_device_origin(sysname: &str) -> DeviceOrigin {
+    native_device_origin_under(Path::new("/sys/class/input"), sysname)
 }
 
 /// The same reading against any root, so a test can lay out a sysfs of its
-/// own. A name that is not a plain node name reads as not virtual.
-pub fn native_device_virtual_bus_under(sys_root: &Path, sysname: &str) -> bool {
+/// own.
+pub fn native_device_origin_under(sys_root: &Path, sysname: &str) -> DeviceOrigin {
     if sysname.is_empty() || sysname.contains('/') || sysname.contains("..") {
-        return false;
+        return DeviceOrigin::Unknown;
     }
     let node = sys_root.join(sysname);
-    if std::fs::canonicalize(&node).is_ok_and(|place| {
-        let place: Vec<_> = place.iter().collect();
-        place
-            .windows(3)
-            .any(|part| part == ["devices", "virtual", "input"])
-    }) {
-        return true;
+    let Ok(place) = std::fs::canonicalize(&node) else {
+        return DeviceOrigin::Unknown;
+    };
+    let place: Vec<_> = place.iter().collect();
+    if place
+        .windows(3)
+        .any(|part| part == ["devices", "virtual", "input"])
+    {
+        return DeviceOrigin::Virtual;
     }
-    let path = node.join("device").join("id").join("bustype");
-    std::fs::read_to_string(path)
+    let bus = std::fs::read_to_string(node.join("device").join("id").join("bustype"))
         .ok()
-        .and_then(|text| u32::from_str_radix(text.trim(), 16).ok())
-        .is_some_and(|bus| bus == BUS_VIRTUAL)
+        .and_then(|text| u32::from_str_radix(text.trim(), 16).ok());
+    match bus {
+        Some(BUS_VIRTUAL) => DeviceOrigin::Virtual,
+        Some(_) => DeviceOrigin::Hardware,
+        None => DeviceOrigin::Unknown,
+    }
 }

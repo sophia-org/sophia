@@ -29,7 +29,7 @@ fn arrives(device: u64) -> DeviceStep {
         keyboard: false,
         pointer: true,
         touch: false,
-        virtual_bus: false,
+        origin: sophia_protocol::DeviceOrigin::Hardware,
     };
     (device, kind, None)
 }

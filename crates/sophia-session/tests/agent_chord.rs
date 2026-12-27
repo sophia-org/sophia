@@ -1,4 +1,4 @@
-use sophia_protocol::{DeviceId, InputEventKind, InputEventPacket, SeatId};
+use sophia_protocol::{DeviceId, DeviceOrigin, InputEventKind, InputEventPacket, SeatId};
 use sophia_session::agent_chord::{AgentChord, Pressed};
 
 const SUPER: u32 = 125;
@@ -7,6 +7,7 @@ const PAUSE: u32 = 119;
 const KEYBOARD: u64 = 100;
 const SECOND: u64 = 101;
 const VIRTUAL: u64 = 102;
+const UNKNOWN: u64 = 104;
 
 fn event(device: u64, kind: InputEventKind) -> InputEventPacket {
     InputEventPacket {
@@ -25,14 +26,14 @@ fn key(device: u64, keycode: u32, pressed: bool) -> InputEventPacket {
     event(device, InputEventKind::Key { keycode, pressed })
 }
 
-fn added(device: u64, virtual_bus: bool) -> InputEventPacket {
+fn added(device: u64, origin: DeviceOrigin) -> InputEventPacket {
     event(
         device,
         InputEventKind::DeviceAdded {
             keyboard: true,
             pointer: false,
             touch: false,
-            virtual_bus,
+            origin,
         },
     )
 }
@@ -52,9 +53,10 @@ impl Seat {
             locked: false,
         };
         seat.see([
-            added(KEYBOARD, false),
-            added(SECOND, false),
-            added(VIRTUAL, true),
+            added(KEYBOARD, DeviceOrigin::Hardware),
+            added(SECOND, DeviceOrigin::Hardware),
+            added(VIRTUAL, DeviceOrigin::Virtual),
+            added(UNKNOWN, DeviceOrigin::Unknown),
         ]);
         seat
     }
@@ -119,6 +121,13 @@ fn nothing_else_switches_it() {
             key(KEYBOARD, 42, false),
             key(KEYBOARD, SUPER, false),
         ],
+        // One that the host cannot describe has all of it.
+        vec![
+            key(UNKNOWN, SUPER, true),
+            key(UNKNOWN, F12, true),
+            key(UNKNOWN, F12, false),
+            key(UNKNOWN, SUPER, false),
+        ],
         // A virtual device has the key or only the modifier.
         vec![
             key(KEYBOARD, SUPER, true),
@@ -161,7 +170,7 @@ fn a_lock_and_a_removed_keyboard_leave_nothing_behind() {
     seat.see([event(KEYBOARD, InputEventKind::DeviceRemoved)]);
     assert_eq!(seat.see([key(SECOND, F12, true)]), (vec![], 1));
     assert_eq!(seat.see(press), (vec![], 2));
-    seat.see([added(103, false)]);
+    seat.see([added(103, DeviceOrigin::Hardware)]);
     let returned = [key(103, SUPER, true), key(103, F12, true)];
     assert_eq!(seat.see(returned), (vec![Pressed::Chord], 1));
 }

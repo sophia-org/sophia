@@ -216,7 +216,7 @@ impl NativeLibinputEventReader {
                 pointer: device.has_capability(DeviceCapability::Pointer),
                 touch: device.has_capability(DeviceCapability::Touch),
             },
-            virtual_bus: native_device_virtual_bus(device.sysname()),
+            origin: native_device_origin(device.sysname()),
         }
     }
 
@@ -348,7 +348,7 @@ impl NativeLibinputEventReader {
                         keyboard: record.capabilities.keyboard,
                         pointer: record.capabilities.pointer,
                         touch: record.capabilities.touch,
-                        virtual_bus: record.virtual_bus,
+                        origin: record.origin,
                     },
                     None,
                 ))

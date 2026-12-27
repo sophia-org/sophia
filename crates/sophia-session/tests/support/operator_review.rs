@@ -17,7 +17,7 @@ fn device() -> NativeLibinputDeviceRecord {
             review_keys: true,
             ..Default::default()
         },
-        virtual_bus: false,
+        origin: sophia_protocol::DeviceOrigin::Hardware,
     }
 }
 
@@ -454,7 +454,7 @@ fn personal_console_requires_a_pinned_native_keyboard() {
             ..device()
         },
         NativeLibinputDeviceRecord {
-            virtual_bus: true,
+            origin: sophia_protocol::DeviceOrigin::Virtual,
             ..device()
         },
         NativeLibinputDeviceRecord {
@@ -506,7 +506,7 @@ fn seat_review_requires_one_present_physical_keyboard_for_the_whole_gesture() {
         },
         NativeLibinputDeviceRecord {
             device: virtual_id,
-            virtual_bus: true,
+            origin: sophia_protocol::DeviceOrigin::Virtual,
             ..device()
         },
     ];

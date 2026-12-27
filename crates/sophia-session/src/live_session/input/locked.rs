@@ -77,13 +77,13 @@ pub(super) fn route_locked_input(
                 keyboard,
                 pointer,
                 touch,
-                virtual_bus,
+                origin,
             } => report.devices_added.push(DeviceArrival {
                 device: event.device,
                 keyboard,
                 pointer,
                 touch,
-                virtual_bus,
+                origin,
             }),
             sophia_protocol::InputEventKind::DeviceRemoved => {
                 content_captures.remove_device(event.device);

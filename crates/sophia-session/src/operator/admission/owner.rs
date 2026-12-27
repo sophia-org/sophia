@@ -20,7 +20,7 @@ pub(super) fn review_keyboards<'a>(
             r.device.raw() >= sophia_backend_live::NATIVE_LIBINPUT_FIRST_MINTED_DEVICE_RAW
                 && r.capabilities.keyboard
                 && r.capabilities.review_keys
-                && !r.virtual_bus
+                && r.origin == sophia_protocol::DeviceOrigin::Hardware
                 && selected.contains(&r.device)
         })
         .map(move |r| (seat, r.device))
