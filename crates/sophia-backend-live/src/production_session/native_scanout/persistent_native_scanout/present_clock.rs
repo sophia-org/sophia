@@ -36,6 +36,21 @@ impl LiveProductionNativeScanout {
             })
     }
 
+    /// Queries an output that has no clock yet, before a frame whose completion
+    /// has to carry one. The completions keep a clock up to date from then on,
+    /// so an output that has one costs no call to the kernel.
+    pub(crate) fn start_present_clock_for_output(&mut self, output: OutputId) {
+        let clocked = self.heads.iter().enumerate().any(|(index, head)| {
+            head.output.id == output
+                && head.enabled
+                && self.clock_source_for_submission(index).is_some()
+        });
+        if !clocked {
+            // No clock was there, so no binding to one can end with this.
+            drop(self.query_present_clock_for_output(output));
+        }
+    }
+
     /// Source choice for a NEW request. Only the chosen member supplies its
     /// MSC. Logical mirror permission still belongs to the primary; cleanup
     /// remains per head. Never use this to rebind queued work.

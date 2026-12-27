@@ -734,3 +734,37 @@ fn a_group_goes_through_the_layout_in_two_parts_and_ends_once_either_way() {
         desk.target.teardown();
     }
 }
+
+#[test]
+fn only_a_frame_with_a_window_image_asks_for_the_clock_that_its_count_comes_from() {
+    let outputs = outputs();
+    let mut desk = Desk::new(&outputs);
+    let mut app = App::new(68);
+    desk.open(&app, rect(4, 4, 16, 16));
+    // The same frame as X would submit it.
+    let image = app.draw(desk.engine, (16, 16), 90).unwrap();
+    desk.queue.accept(image).unwrap();
+    let used = desk.queue.use_next(app.window, true).unwrap();
+    let at = desk.at(app.window);
+    let mut group = desk.groups.image(used, at).unwrap();
+    group.software_present_submissions[0].window_image = None;
+    desk.cycle(vec![group], true);
+    assert!(desk.stage());
+    assert!(desk.target.clock_starts.is_empty());
+    for output in outputs.iter().map(|output| output.id) {
+        if desk.target.queue.pending(output) {
+            desk.submit(output);
+            desk.flip(output, 1);
+            desk.flip(output, 0);
+        }
+    }
+    assert!(desk.runtime.present_feedback.pop_front().is_some());
+    desk.runtime
+        .drain_retired_software_presents_into(&mut Vec::new())
+        .unwrap();
+    // The output whose flip the application is told of, before the frame goes.
+    desk.show_again(app.window);
+    assert!(desk.stage());
+    assert_eq!(desk.target.clock_starts, [outputs[0].id]);
+    desk.target.teardown();
+}

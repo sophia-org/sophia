@@ -167,6 +167,14 @@ impl LiveProductionVisualRuntime {
             return Err("software Present cohort omitted its selected clock output".into());
         }
         let drawn = window_images::drawn_surfaces(&batches, &waiting.submissions);
+        // X asks for a clock itself. A native window is told of the count anyway.
+        if waiting
+            .submissions
+            .iter()
+            .any(|submission| submission.window_image.is_some())
+        {
+            native_scanout.start_present_clock(output);
+        }
         let frames = native_scanout.queue_software_batch(batches)?;
         let output_count = frames.len();
         let root = frames

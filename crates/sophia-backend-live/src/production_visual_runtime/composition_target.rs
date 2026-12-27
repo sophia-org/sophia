@@ -30,6 +30,9 @@ pub(crate) trait NativeCompositionTarget {
     fn software_outputs_ready(&self, outputs: &BTreeSet<OutputId>) -> bool {
         self.required_outputs_ready(outputs)
     }
+    /// The next frame's completion on this output has to carry the display's own
+    /// count of refreshes. A target without counters has nothing to do.
+    fn start_present_clock(&mut self, _output: OutputId) {}
     fn queue_software_batch(
         &mut self,
         frames: Vec<(OutputId, Vec<crate::LiveProductionHeadCompositionFrame>)>,
@@ -125,6 +128,9 @@ impl NativeCompositionTarget for LiveProductionNativeScanout {
     ) -> Result<BTreeMap<OutputId, crate::LiveProductionNativeFrameId>, Box<dyn std::error::Error>>
     {
         self.queue_ordinary_head_composition_batch(frames)
+    }
+    fn start_present_clock(&mut self, output: OutputId) {
+        self.start_present_clock_for_output(output);
     }
     fn software_outputs_ready(&self, outputs: &BTreeSet<OutputId>) -> bool {
         outputs.iter().all(|output| self.frame_queue_ready(*output))

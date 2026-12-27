@@ -55,6 +55,8 @@ pub(super) struct MirroredTarget {
     pub(super) preview_withdraw_ready: bool,
     pub(super) frame_service_available: bool,
     pub(super) retirements: Option<LiveProductionPageFlipTracker>,
+    /// The outputs whose clock was asked for, once for each time.
+    pub(super) clock_starts: Vec<OutputId>,
     pub(super) completion_inputs: VecDeque<(OutputId, usize)>,
     /// The refresh the displays are at, for those that count them.
     pub(super) refresh: Option<u64>,
@@ -131,6 +133,7 @@ impl MirroredTarget {
             preview_withdraw_ready: true,
             frame_service_available: true,
             retirements: None,
+            clock_starts: Vec::new(),
             completion_inputs: VecDeque::new(),
             refresh: None,
             images: BTreeMap::new(),
@@ -493,6 +496,9 @@ impl composition_target::PolicyPresentationTarget for MirroredTarget {
 }
 
 impl NativeCompositionTarget for MirroredTarget {
+    fn start_present_clock(&mut self, output: OutputId) {
+        self.clock_starts.push(output);
+    }
     fn frame_owner(&self) -> crate::NativeFrameOwner {
         self.owner
     }
