@@ -160,6 +160,20 @@ can cost more than reserving the maximum at launch.
    continue each physical slot's generation, even after an abandoned draw.
    On disconnect forget every returned source.
 
+### Before one ring can follow another in Session
+
+Neither can happen today, since a ring that was ready ends only with its channel.
+
+1. Each private image remembers its ring, and `Window::reclaim` drops those of
+   another one. Otherwise a smaller image of the old ring is used for the new
+   one, and frames are refused again and again.
+2. When the end of a grant refuses an offer, the next accepted image counts as
+   whole. Session does not hear of that offer, so its change would be lost, both
+   for the partial copy and for the upload.
+
+Test that a larger second ring takes frames without a refusal, and that an offer
+refused by the end of the first shows its change in the first image of the second.
+
 ### Exit
 
 Run the same cases with the C and Rust clients. Check pixels in a
