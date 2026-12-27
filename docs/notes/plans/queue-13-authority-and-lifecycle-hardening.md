@@ -2313,6 +2313,12 @@ Found on 2026-12-27 in a guest with the policy of the daily desktop. Of 72 quick
 clicks over native windows 6 were broken before and none after. X windows have a
 second cause, [t485](#t485): 19 of 72 before and still 17 after.
 
+A native window has to acknowledge the end of its focus before the next one gets
+its Focus. The press did not wait for that and came first, so an application that
+acts only while focused ignored it. It waits behind the Focus now, and every
+later step of the pointer waits behind it. If the focus moves on before the
+window had it, the whole click is dropped.
+
 ## t485
 
 A quick click between two X windows, with focus by hover, can still lose its

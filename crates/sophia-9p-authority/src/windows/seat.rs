@@ -37,8 +37,9 @@ pub struct WindowSeat<T> {
     keys: BTreeSet<u32>,
     /// The window that lost the focus and has not finished with it.
     settling: Option<T>,
-    /// For the focused window, from its Focus on, until `settling` is done.
-    held_back: VecDeque<WindowCommand>,
+    /// From the focused window's Focus on, until `settling` is done. A press in
+    /// that window waits here too, and then every later step of the pointer.
+    held_back: VecDeque<(T, WindowCommand)>,
     pointer: Option<T>,
     buttons: BTreeSet<u32>,
     /// Windows that did not keep up. They get nothing until they are ready.
@@ -89,7 +90,7 @@ impl<T: Copy + Ord> WindowSeat<T> {
         }
         // A Focus that was still held back was never given out.
         let unheard = !self.held_back.is_empty();
-        self.held_back.clear();
+        self.drop_held_back();
         if let Some(old) = self.keyboard.filter(|_| self.focused && !unheard) {
             self.out.push((old, WindowCommand::Unfocus));
             self.settling = Some(old);
@@ -102,10 +103,7 @@ impl<T: Copy + Ord> WindowSeat<T> {
     pub fn settled(&mut self, window: T) {
         if self.settling == Some(window) {
             self.settling = None;
-            if let Some(focused) = self.keyboard {
-                let due = self.held_back.drain(..).map(|command| (focused, command));
-                self.out.extend(due);
-            }
+            self.out.extend(self.held_back.drain(..));
         }
     }
 
@@ -195,6 +193,10 @@ impl<T: Copy + Ord> WindowSeat<T> {
             }
             self.pointer = Some(window);
             self.give(window, WindowInput::Enter { x, y });
+            // There was no room for it, so nothing may follow it.
+            if self.pointer != Some(window) {
+                return;
+            }
         }
         match input {
             // Enter has said where the pointer is.
@@ -221,13 +223,36 @@ impl<T: Copy + Ord> WindowSeat<T> {
                 self.give(old, WindowInput::Leave);
             } else {
                 self.buttons.clear();
-                self.out.push((old, WindowCommand::CancelPointer));
+                self.point(old, WindowCommand::CancelPointer);
             }
         }
     }
 
     fn give(&mut self, window: T, input: WindowInput) {
-        self.out.push((window, WindowCommand::Input(input)));
+        self.point(window, WindowCommand::Input(input));
+    }
+
+    /// One step of the pointer. A press does not overtake the Focus of its
+    /// window, and nothing overtakes a press that waits.
+    fn point(&mut self, window: T, command: WindowCommand) {
+        let press = matches!(
+            command,
+            WindowCommand::Input(WindowInput::Button { pressed: true, .. })
+        );
+        let before_focus = press && self.focused && self.keyboard == Some(window);
+        if self.settling.is_some() && (before_focus || self.pointer_waits()) {
+            self.hold_back(window, command);
+        } else {
+            self.out.push((window, command));
+        }
+    }
+
+    fn pointer_waits(&self) -> bool {
+        self.held_back.iter().any(|(_, command)| match command {
+            WindowCommand::Input(input) => !matches!(input, WindowInput::Key { .. }),
+            WindowCommand::CancelPointer => true,
+            _ => false,
+        })
     }
 
     fn key(&mut self, code: u32, pressed: bool, repeat: bool) {
@@ -270,12 +295,44 @@ impl<T: Copy + Ord> WindowSeat<T> {
         };
         if self.settling.is_none() {
             self.out.push((window, command));
-        } else if self.held_back.len() < MAX_WAITING_INPUT {
-            self.held_back.push_back(command);
         } else {
-            // As a full window does: all of it is dropped, and focus is anew.
-            self.held_back.clear();
+            self.hold_back(window, command);
+        }
+    }
+
+    fn hold_back(&mut self, window: T, command: WindowCommand) {
+        const fn moves(command: &WindowCommand) -> bool {
+            matches!(command, WindowCommand::Input(WindowInput::Motion { .. }))
+        }
+        // Only the last of several positions counts.
+        if let Some((last, waiting)) = self.held_back.back_mut()
+            && *last == window
+            && moves(waiting)
+            && moves(&command)
+        {
+            *waiting = command;
+        } else if self.held_back.len() < MAX_WAITING_INPUT {
+            self.held_back.push_back((window, command));
+        } else {
+            // As a full window does: all of it is dropped, this too, and focus
+            // is anew.
+            self.held_back.push_back((window, command));
+            self.drop_held_back();
             self.start();
+        }
+    }
+
+    /// The first step of the pointer that waits is a press in the focused
+    /// window, which has heard its Enter. So that is the window to tell.
+    fn drop_held_back(&mut self) {
+        let waited = self.pointer_waits();
+        self.held_back.clear();
+        if waited {
+            self.pointer = None;
+            self.buttons.clear();
+            if let Some(window) = self.keyboard {
+                self.out.push((window, WindowCommand::CancelPointer));
+            }
         }
     }
 
@@ -283,8 +340,13 @@ impl<T: Copy + Ord> WindowSeat<T> {
         if self.keyboard == Some(window) {
             self.focused = false;
             self.keys.clear();
+            if self.pointer_waits() {
+                self.pointer = None;
+                self.buttons.clear();
+            }
             self.held_back.clear();
         }
+        self.held_back.retain(|(waiting, _)| *waiting != window);
         if self.pointer == Some(window) {
             self.pointer = None;
             self.buttons.clear();

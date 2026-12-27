@@ -120,6 +120,87 @@ fn a_window_that_was_passed_over_hears_nothing() {
     assert_eq!(seat.take(), [(C, START)]);
 }
 
+/// A has the focus and gives it up for B, where the pointer already is.
+fn moving_to_b() -> WindowSeat<u8> {
+    let mut seat = WindowSeat::default();
+    seat.focus(Some(A));
+    seat.focus(Some(B));
+    seat.motion(B, 1.0);
+    let due = [(A, START), (A, Unfocus), (B, enter(1))];
+    assert_eq!(seat.take(), due, "hovering waits for nobody");
+    seat
+}
+
+#[test]
+fn a_press_never_overtakes_the_focus_of_its_window() {
+    let mut seat = moving_to_b();
+    seat.button(B, true, 1.0);
+    seat.motion(B, 2.0);
+    seat.motion(B, 3.0);
+    seat.button(B, false, 3.0);
+    seat.down(B, 30);
+    // On to the next window: its Enter still follows the Leave.
+    seat.motion(C, 4.0);
+    assert_eq!(seat.take(), []);
+    seat.settled(A);
+    let moved = Input(WindowInput::Motion { x: 3, y: 2 });
+    let due = [
+        (B, START),
+        (B, click(true, 1)),
+        (B, moved),
+        (B, click(false, 3)),
+        (B, typed(30, true, false)),
+        (B, LEAVE),
+        (C, enter(4)),
+    ];
+    assert_eq!(seat.take(), due);
+    seat.button(C, true, 4.0);
+    assert_eq!(seat.take(), [(C, click(true, 4))], "and nothing waits now");
+}
+
+#[test]
+fn a_press_that_waited_in_vain_takes_its_release_with_it() {
+    // The focus goes on before B had it.
+    let mut seat = moving_to_b();
+    seat.button(B, true, 1.0);
+    seat.focus(Some(C));
+    assert_eq!(seat.take(), [(B, CancelPointer)]);
+    seat.settled(A);
+    seat.button(B, false, 1.0);
+    assert_eq!(seat.take(), [(C, START), (B, enter(1))]);
+
+    // More waits than there is room for.
+    let mut seat = moving_to_b();
+    for _ in 0..MAX_WAITING_INPUT / 2 {
+        seat.button(B, true, 1.0);
+        seat.button(B, false, 1.0);
+    }
+    assert_eq!(seat.take(), [(B, CancelPointer)]);
+    seat.settled(A);
+    assert_eq!(seat.take(), [(B, START)]);
+
+    // Focus, press, release and Leave fit beside the keys. The next Enter does not.
+    let mut seat = moving_to_b();
+    for code in 0..MAX_WAITING_INPUT as u32 - 4 {
+        seat.down(B, 30 + code);
+    }
+    seat.button(B, true, 1.0);
+    seat.button(B, false, 1.0);
+    seat.button(C, true, 4.0);
+    seat.settled(A);
+    seat.button(C, false, 4.0);
+    let due = [(B, CancelPointer), (B, START), (C, enter(4))];
+    assert_eq!(seat.take(), due);
+
+    // B ends, and A is told nothing of it.
+    let mut seat = moving_to_b();
+    seat.button(B, true, 1.0);
+    seat.gone(B);
+    seat.settled(A);
+    seat.motion(C, 4.0);
+    assert_eq!(seat.take(), [(C, enter(4))]);
+}
+
 #[test]
 fn what_waits_for_the_old_window_is_bounded_and_never_half_a_key() {
     let mut seat = WindowSeat::default();
@@ -386,4 +467,18 @@ fn a_window_accepts_only_while_nothing_at_the_seat_is_down() {
     assert!(!seat.accepts(B), "it does not keep up");
     seat.ready(B);
     assert!(seat.accepts(B));
+}
+
+#[test]
+fn a_press_that_finds_no_room_leaves_no_release() {
+    let mut seat = moving_to_b();
+    // The Focus and these keys take all the room.
+    for code in 0..MAX_WAITING_INPUT as u32 - 1 {
+        seat.down(B, 30 + code);
+    }
+    seat.button(B, true, 1.0);
+    seat.button(B, false, 1.0);
+    seat.settled(A);
+    let got = seat.take();
+    assert!(!got.contains(&(B, click(false, 1))), "{got:?}");
 }
