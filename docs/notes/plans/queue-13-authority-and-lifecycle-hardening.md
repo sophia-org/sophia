@@ -2878,6 +2878,8 @@ Evidence: `~/.local/state/t331/visit-9a6b40e6/guest/runs/`
 
 Repeat: `VISIT_HOLD=0.3 VISIT_STEPS=2 LIMIT=170 guest/run.sh NAME drag`
 
+Done when one drag past the window edge passes on an installed release. That was the open half of t060.
+
 ## t514
 
 `vrr 1` is accepted but never switches variable refresh on.
@@ -2972,6 +2974,8 @@ another namespace gets no `ended` and is refused as today, so it learns nothing.
 Evidence: `~/.local/state/t331/visit-9a6b40e6/guest/runs/` `brave-5`, `brave-7`, `final-8`, each with
 `work/brave/driver.jsonl` and `work/brave/state/sophia/*/untrusted-session-output.log`; the reading in
 `~/.local/state/t331/visit-9a6b40e6/t062-short-click.md`.
+
+Done when Brave has no rejected grab on an installed release with a request placed in the gap. t062 left this open.
 
 ## t516
 

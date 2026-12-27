@@ -2,14 +2,14 @@
 id: 744uylx4
 date: 2026-09-07
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, x11, session]
 ---
 # Explicit pointer grabs must replace their own click lease
 
 The [latest session review](#grab-cycles-on-an-unidentified-surface-2026-12-23)
 found 24 complete grab cycles. The application could not be identified.
-Keep the installed Brave check open.
+The installed Brave check passed on [2026-12-27](#2026-12-27-real-monitors).
 
 ## Trigger and candidate
 
@@ -147,4 +147,4 @@ t062 retains its original grab-repair acceptance identity.
 Release `niltempus-9a6b40e6` (Sophia 316cc778c), two monitors, injected input,
 so this shows the software path only. Brave was found by its process, and a
 window of another program was refused. 25 grabs with clicks of 80 ms, none rejected. Clicks of 20 ms were rejected at times
-in a guest; that is [t515](../plans/queue-13-authority-and-lifecycle-hardening.md#t515), and t062 stays open for it.
+in a guest; that is [t515](../plans/queue-13-authority-and-lifecycle-hardening.md#t515), and t062 is closed.

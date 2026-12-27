@@ -473,8 +473,8 @@ exact identity ledger.
 
 **Real monitors, 2026-12-27.** Release `niltempus-9a6b40e6` (Sophia 316cc778c), two monitors, injected input,
 so this shows the software path only. The menu opened one pixel from the pointer on both. The
-control, a menu in a corner, was refused. Still open: the drag
-([t513](queue-13-authority-and-lifecycle-hardening.md#t513)).
+control, a menu in a corner, was refused. The drag did not pass in a guest
+and was not run here. It is now [t513](queue-13-authority-and-lifecycle-hardening.md#t513), and t060 is closed.
 
 ## t064
 
