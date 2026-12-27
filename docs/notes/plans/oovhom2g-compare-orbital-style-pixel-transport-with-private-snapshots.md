@@ -67,6 +67,7 @@ cannot fit and keep the last good picture.
 | --- | --- | --- |
 | Reused private snapshot, required in version 1 | One checked copy into reserved storage for a full frame. Engine receives a reference. | Once accepted, the image stays stable even if the application writes again. Session can release the slot after its last read. |
 | Direct composition from a writable loan, isolated comparison only | Saves the intermediate copy. Holds the slot longer. | The application can change pixels during composition or after validation. A generation check or a promise to wait cannot make those pixels stable. This path cannot serve ordinary clients. |
+| Upload to a private texture, experimental | Saves the intermediate CPU copy. Count the upload and any discarded work. | Keep the candidate texture private until the upload has consumed the source and the generation checks agree. On failure keep the last good picture. The texture then stays stable, but a generation check cannot enforce a coherent read from a writable source. |
 | Direct composition with enforced exclusive reading, candidate | May save the copy. Count any remapping, synchronization, hidden copies and extra slots. | The host must exclude writes through every alias from validation through the last read. A sealed single-use buffer also has to pay for replacement. |
 
 Session owns allocation, bounds and the record of every loan. No
@@ -104,29 +105,25 @@ for other hosts.
 
 ### What can run on Linux
 
-**No Linux frame row can be scored yet.** At `9d01ae7ff`, the application
-export refuses Create outside tests and has no Session owner. The shipping
-[shell ring](../../sophia-owned-ring.md) stops at 4 MiB per slot. A full
-1080p frame needs 8,294,400 bytes. A larger layout in an SDK cannot by
-itself put that frame on screen. A panel run or a headless copy or upload
-can explain a cost. None can stand in for an application frame.
+The isolated fixture approved on 2026-12-26 uses one cooperating
+producer, one window, three slots and the same reference fill throughout.
+It compares a reused private snapshot and a direct read. Report the
+private texture upload separately as an experiment. It has no score
+in the frozen comparison. A fourth slot or an enforced exclusive read
+would start a separate series.
 
-Only the isolated wake series is ready. Count actual burst sizes on Linux
-first. Linux and FreeBSD use eventfd. Test a full counter there and a full
-pipe on macOS. Keep turn budgets on each host. Measure each implementation
-locally. There is no conversion from the Mini's pipe cost to Linux CPU.
+The second Dell trial completed all 19 runs at 2560 × 1440. It was
+unscored. A 64 × 64 change still caused a full image copy and upload.
+Before scoring, complete the [upload](queue-13-authority-and-lifecycle-hardening.md#t493)
+and [copy](queue-13-authority-and-lifecycle-hardening.md#t494) work. Check
+the fixture against the resulting paths. Verify the pixels after a small
+change and after a lost baseline. Count bytes at each step, including
+full redraws. A panel run, a headless copy and a single application
+cannot stand in for the two-application run.
 
-**Isolated fixture, approved by niltempus on 2026-12-26:** one cooperating
-application, one window, three shared buffers, and a choice of snapshot or
-direct composition. It admits no ordinary application and changes neither the
-contract nor the SDK pin. Start with one isolated
-1920 × 1080 window. Use three slots and one cooperating producer with the
-reference fill. Compare the reused snapshot and a direct read with
-supersession on and off. Exercise idle, full redraw, small changes and
-overproduction. Repeat at 2560 × 1440. Keep ordinary clients out. This
-would measure the cost of a writable loan. Enforced exclusive reads would
-still need a separate implementation, and two applications would need a
-separate runner.
+Measure wakeups separately on each host. Linux and FreeBSD use eventfd.
+Test a full counter there and a full pipe on macOS. Keep turn budgets
+on each host. A pipe cost on the Mini predicts no Linux CPU saving.
 
 ### Frame method
 
@@ -166,6 +163,36 @@ Do not score 4K performance or infer it from the other sizes.
   difference favors stronger custody. Against niri the upper end of the
   paired difference must be at most 10% of niri's mean. Unmatched runs
   are inconclusive. A performance win cannot waive a guarantee.
+
+### Which runs count
+
+Decide before the first scored block. Compare each display only with
+itself, on the same card and mode. Crunch uses different cards for its
+two displays. Keep the first failed trial and the second complete trial
+outside the scored series.
+
+- Count a late flip when two consecutive shown images are more than
+  1.5 refresh periods apart. Keep completed runs with late flips and
+  report them. Apply the same test to niri. Require hardware clock and
+  hardware completion flags and whole-microsecond kernel times from
+  niri. A missing or unsuitable time leaves the comparison inconclusive.
+- Within the measured window, record scheduled draws, turns without a
+  free slot, offers, replacements, uploads, images shown, elapsed time,
+  late flips and image age for every path. Exclude warm-up. Report
+  unequal work, absent times and interruptions separately. Never fill
+  in missing times or discard a slow pair.
+- At twice the refresh rate, compare Sophia with niri only with
+  supersession on. With it off, compare only Sophia paths. Check the
+  actual work in either case. When all three slots are busy and the
+  producer misses its second offer, report the lost opportunity.
+  Unequal work cannot win on CPU or latency. Record the start of the
+  producer's timer relative to the refresh so a shift in phase remains
+  visible. Report the mean paired change in p99 and its interval.
+- Repeat a whole block only for an external interruption such as losing
+  the seat, or an external failure before the window opens. Decide
+  before seeing the numbers. Name the cause and retain the original
+  block. A missed refresh never justifies a repeat. Keep the six or
+  twelve complete pairs required by the frozen method.
 
 A full snapshot reads and writes each byte once. At an illustrative 60
 frames per second, removing that copy would avoid at most the following
