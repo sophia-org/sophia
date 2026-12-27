@@ -330,6 +330,31 @@ fn write_bustype(root: &Path, sysname: &str, text: &str) {
 }
 
 #[test]
+fn a_device_made_by_a_program_is_virtual_whatever_bus_it_names() {
+    let root = sysfs_root("place");
+    let class = root.join("class");
+    fs::create_dir_all(&class).expect("class dir");
+    for (sysname, place) in [
+        ("event7", "devices/virtual/input/input7"),
+        (
+            "event8",
+            "devices/virtual/misc/uhid/0005:046D:B342.0001/input/input8",
+        ),
+        ("event9", "devices/pci0000:00/usb3/input/input9"),
+    ] {
+        write_bustype(&root.join(place), sysname, "0003\n");
+        std::os::unix::fs::symlink(root.join(place).join(sysname), class.join(sysname))
+            .expect("class link");
+    }
+
+    assert!(native_device_virtual_bus_under(&class, "event7"));
+    assert!(!native_device_virtual_bus_under(&class, "event8"));
+    assert!(!native_device_virtual_bus_under(&class, "event9"));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn the_virtual_bus_is_read_from_the_kernel_and_nothing_else_counts_as_virtual() {
     let root = sysfs_root("bus");
     write_bustype(&root, "event7", "0006\n");

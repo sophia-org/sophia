@@ -184,6 +184,10 @@ impl NativeLibinputDeviceRoster {
 /// by the event node's name. Unreadable means not virtual: a device the
 /// kernel will not describe is treated as hardware, which is the claim that
 /// costs more to get wrong in the other direction.
+///
+/// Whoever creates a uinput device chooses its bus, but not its place: the
+/// kernel keeps it below `devices/virtual/input`. A uhid device, such as a
+/// Bluetooth keyboard, has another place and stays hardware.
 pub fn native_device_virtual_bus(sysname: &str) -> bool {
     native_device_virtual_bus_under(Path::new("/sys/class/input"), sysname)
 }
@@ -194,11 +198,16 @@ pub fn native_device_virtual_bus_under(sys_root: &Path, sysname: &str) -> bool {
     if sysname.is_empty() || sysname.contains('/') || sysname.contains("..") {
         return false;
     }
-    let path = sys_root
-        .join(sysname)
-        .join("device")
-        .join("id")
-        .join("bustype");
+    let node = sys_root.join(sysname);
+    if std::fs::canonicalize(&node).is_ok_and(|place| {
+        let place: Vec<_> = place.iter().collect();
+        place
+            .windows(3)
+            .any(|part| part == ["devices", "virtual", "input"])
+    }) {
+        return true;
+    }
+    let path = node.join("device").join("id").join("bustype");
     std::fs::read_to_string(path)
         .ok()
         .and_then(|text| u32::from_str_radix(text.trim(), 16).ok())
