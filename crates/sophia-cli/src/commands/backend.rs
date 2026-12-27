@@ -709,7 +709,7 @@ fn compose_terminal_cpu_buffers(
                     stride: buffer.stride,
                     format: buffer.format,
                     generation: buffer.generation,
-                    bytes: buffer.bytes.clone(),
+                    bytes: buffer.bytes.clone().into(),
                 },
             })
         })
