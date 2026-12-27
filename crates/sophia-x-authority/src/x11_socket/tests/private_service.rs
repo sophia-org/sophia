@@ -25,9 +25,12 @@ impl XServerFrontendAdmissionPolicy for PrivateServiceAdmission {
 }
 
 fn private_service_socket(tag: &str) -> std::path::PathBuf {
+    // Tests that start together can read the same nanosecond.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     std::env::temp_dir().join(format!(
-        "sophia-private-service-{tag}-{}-{}.sock",
+        "sophia-private-service-{tag}-{}-{}-{}.sock",
         std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("a clock")
