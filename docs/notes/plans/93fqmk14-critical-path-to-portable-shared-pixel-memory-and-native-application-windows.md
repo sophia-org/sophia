@@ -345,8 +345,13 @@ Both ended the connection when a window went while its files were being opened.
 That is fixed: only that file fails to open. The demo of [t469](#t469) finds its
 login channel by itself and passes the same launch.
 
-Left: each library logging in on the other three hosts, as far as the host can
-serve it. Calling `WindowInputs` from
+With test admission and a test-only image producer, each library's client also
+ran one whole window through the served files: create, label, keymap, focus, key,
+button, resize, close and retire. Every pixel it drew in software was right. This
+passed on Linux, FreeBSD, macOS and PureDarwin; a program that does nothing fails.
+
+Left: the verified login on the other three hosts. The launch path that performs
+it is built for Linux only. Calling `WindowInputs` from
 Session's owner loop moved to [t469](#t469): Session routes input only to a
 surface with committed content, and a native window has none without an image.
 
