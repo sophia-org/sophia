@@ -1004,6 +1004,8 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_component_catalog schema=1 status=failed generation=1 cause=scan",
         "sophia_native_launcher schema=1 status=process_started transaction=123",
         "sophia_native_launcher schema=1 status=spawn_failed cause=not_found",
+        "sophia_native_launcher schema=1 status=execution_rejected cause=deadline",
+        "sophia_native_launcher schema=1 status=execution_rejected cause=verify",
         "sophia_shell_component schema=1 status=negotiated slot=2 role=dock connection_epoch=3 content_grant_epoch=3 revision=8 gpu_mode=direct gpu_grant_epoch=3 device_major=226 device_minor=128",
         "sophia_shell_component schema=1 status=dock_failed slot=2 cause=wrong_grant",
         "sophia_shell_component schema=1 status=image_drain_failed slot=0 cause=transport",

@@ -123,7 +123,7 @@ impl ComponentCatalog {
                     Err(error) => self.fail_scan("scan", &error),
                 }
             }
-            NativeCatalogServiceEvent::Idle | NativeCatalogServiceEvent::Rejected => {}
+            NativeCatalogServiceEvent::Idle | NativeCatalogServiceEvent::Rejected(_) => {}
             NativeCatalogServiceEvent::Started(child) => {
                 // service(None) forbids execution. Keep the real unexpected
                 // child in an error carrier instead of silently dropping it.

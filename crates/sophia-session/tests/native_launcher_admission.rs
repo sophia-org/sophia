@@ -431,7 +431,7 @@ fn native_process_spawn_retains_origin_and_duplicate_cannot_cancel_started_child
             Ok(command),
             environment(),
         ),
-        Err(NativeCatalogSpawnError::Refused)
+        Err(NativeCatalogSpawnError::Refused("admission"))
     ));
     assert!(h.queue.native_catalog_admission(&payload));
     assert!(child.child.wait().unwrap().success());
@@ -465,6 +465,7 @@ fn native_spawn_refuses_failed_verification_and_revoked_connection_before_effect
         if disconnected {
             h.peer.transport.disconnect(&mut h.epochs).unwrap();
         }
+        let expected = if disconnected { "grant" } else { "verify" };
         let verified = if disconnected {
             Ok(command)
         } else {
@@ -484,7 +485,7 @@ fn native_spawn_refuses_failed_verification_and_revoked_connection_before_effect
                     confinement: Default::default(),
                 },
             ),
-            Err(NativeCatalogSpawnError::Refused)
+            Err(NativeCatalogSpawnError::Refused(cause)) if cause == expected
         ));
         assert!(!h.queue.native_catalog_admission(&payload));
     }

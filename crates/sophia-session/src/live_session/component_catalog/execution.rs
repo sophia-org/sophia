@@ -85,9 +85,9 @@ impl ComponentCatalog {
                 );
             }
             NativeCatalogServiceEvent::Idle => {}
-            NativeCatalogServiceEvent::Rejected => {
-                crate::session_println!("sophia_native_launcher schema=1 status=execution_rejected")
-            }
+            NativeCatalogServiceEvent::Rejected(cause) => crate::session_println!(
+                "sophia_native_launcher schema=1 status=execution_rejected cause={cause}"
+            ),
             NativeCatalogServiceEvent::SpawnFailed(error) => crate::session_eprintln!(
                 "sophia_native_launcher schema=1 status=spawn_failed cause={} reason={error}",
                 crate::component_start_cause::spawn(&error),

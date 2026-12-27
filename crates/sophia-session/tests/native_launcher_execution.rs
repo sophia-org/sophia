@@ -71,7 +71,8 @@ fn transient_connection_cannot_execute_a_persistent_cause_with_the_same_grant() 
         Ok(entry.command.clone().unwrap()),
         environment(),
     ) {
-        Err(catalog::NativeCatalogSpawnError::Refused) => {}
+        Err(catalog::NativeCatalogSpawnError::Refused("grant")) => {}
+        Err(catalog::NativeCatalogSpawnError::Refused(cause)) => panic!("wrong cause {cause}"),
         Ok(mut child) => {
             child.child.wait().unwrap();
             panic!("wrong role executed");
@@ -177,10 +178,11 @@ fn worker_to_process_join_preserves_revocation_deadline_and_stop_boundaries() {
             assert!(child.child.wait().unwrap().success());
             h.queue.fail_current().unwrap(); // true produced no window
         } else {
-            assert!(matches!(
-                event,
-                catalog::NativeCatalogServiceEvent::Rejected
-            ));
+            let expected = ["", "stopped", "grant", "deadline", "admission", "stopped"][mode];
+            assert!(
+                matches!(event, catalog::NativeCatalogServiceEvent::Rejected(cause) if cause == expected),
+                "mode {mode} gives another event or cause"
+            );
             assert!(h.queue.admission().is_none());
         }
         owner.request_shutdown(&mut h.queue);
@@ -217,7 +219,7 @@ fn stopping_during_catalog_refresh_drains_result_before_join_without_publication
     while !owner.poll_shutdown().unwrap() {
         match owner.service(None, &mut launches, environment(), 1) {
             catalog::NativeCatalogServiceEvent::Idle => {}
-            catalog::NativeCatalogServiceEvent::Rejected => discarded += 1,
+            catalog::NativeCatalogServiceEvent::Rejected("stopped") => discarded += 1,
             _ => panic!("stopped refresh must not publish or spawn"),
         }
         assert!(std::time::Instant::now() < deadline);
@@ -313,7 +315,7 @@ fn native_catalog_cannot_discard_a_recipe_request_and_spawn_on_the_host() {
         Err(catalog::NativeCatalogSpawnError::Spawn(error)) => {
             assert!(error.to_string().contains("namespace launch owner"))
         }
-        Err(catalog::NativeCatalogSpawnError::Refused) => {
+        Err(catalog::NativeCatalogSpawnError::Refused(_)) => {
             panic!("fixture must reach the process selection boundary")
         }
         Ok(mut child) => {
@@ -399,7 +401,7 @@ fn selected_process_owner_receives_exact_recipe_once_while_launch_is_pending() {
     );
     assert!(matches!(
         repeated,
-        Err(catalog::NativeCatalogSpawnError::Refused)
+        Err(catalog::NativeCatalogSpawnError::Refused("admission"))
     ));
     assert_eq!(
         calls, 1,

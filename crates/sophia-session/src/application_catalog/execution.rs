@@ -123,7 +123,8 @@ pub struct NativeCatalogChild<C = Child> {
 
 #[derive(Debug)]
 pub enum NativeCatalogSpawnError {
-    Refused,
+    /// Not run, with a fixed cause code.
+    Refused(&'static str),
     Spawn(std::io::Error),
 }
 
@@ -175,18 +176,24 @@ pub fn spawn_native_catalog_with<C>(
     spawn: impl FnOnce(&ApplicationLaunchCommand, &str, u64) -> std::io::Result<C>,
 ) -> Result<NativeCatalogChild<C>, NativeCatalogSpawnError> {
     let current = connection.content_grant();
-    let command = match (current, verified) {
-        (Some(grant), Ok(command))
-            if connection_permits_cause(connection, &launch.cause)
-                && launches.begin_native_catalog_execution(&launch, grant, &command) =>
-        {
-            command
+    let admitted = match (current, verified) {
+        (_, Err(_)) => Err("verify"),
+        (Some(grant), Ok(command)) if connection_permits_cause(connection, &launch.cause) => {
+            if launches.begin_native_catalog_execution(&launch, grant, &command) {
+                Ok(command)
+            } else {
+                Err("admission")
+            }
         }
-        _ => {
+        _ => Err("grant"),
+    };
+    let command = match admitted {
+        Ok(command) => command,
+        Err(cause) => {
             // A stale duplicate after execution must not cancel the live child.
             // Only the caller's pre-execution failure may settle that queue slot.
             launches.reject_native_before_execution(&launch);
-            return Err(NativeCatalogSpawnError::Refused);
+            return Err(NativeCatalogSpawnError::Refused(cause));
         }
     };
     match spawn(&command, &launch.entry.identity, launch.transaction.raw()) {

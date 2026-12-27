@@ -190,6 +190,10 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                     | "unavailable"
                     | "failed"
                     | "closed"
+                    | "deadline"
+                    | "grant"
+                    | "verify"
+                    | "stale"
             ) || crate::component_start_cause::StartCause::ALL.contains(&value)
                 || crate::component_start_cause::SERVICE_CAUSES.contains(&value)
         }

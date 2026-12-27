@@ -9,14 +9,16 @@ struct PendingVerification {
     launch: Arc<NativeCatalogLaunch>,
     deadline: u64,
     submitted: bool,
-    rejected: bool,
+    /// Why the launch may no longer run. The first cause stays.
+    rejected: Option<&'static str>,
 }
 
 pub enum NativeCatalogServiceEvent<C = std::process::Child> {
     Idle,
     Catalog(u64, Result<ApplicationCatalog, String>),
     Started(NativeCatalogChild<C>),
-    Rejected,
+    /// A fixed cause code, never text from an entry or a worker.
+    Rejected(&'static str),
     SpawnFailed(std::io::Error),
     Unavailable,
 }
@@ -60,7 +62,7 @@ impl NativeCatalogService {
         self.stopped = true;
         if let Some(pending) = &mut self.pending {
             launches.reject_native_before_execution(&pending.launch);
-            pending.rejected = true;
+            pending.rejected.get_or_insert("stopped");
         }
         self.worker.request_shutdown();
     }
@@ -148,37 +150,46 @@ impl NativeCatalogService {
             self.request_shutdown(launches);
         }
         self.last_visit = self.last_visit.max(now_msec);
-        if let Some(pending) = &mut self.pending
-            && (self.stopped
-                || now_msec >= pending.deadline
-                || connection
-                    .is_none_or(|c| !execution::connection_permits_cause(c, &pending.launch.cause))
-                || !launches.native_catalog_admission(&pending.launch))
-        {
-            launches.reject_native_before_execution(&pending.launch);
-            pending.rejected = true;
+        if let Some(pending) = &mut self.pending {
+            let cause = if self.stopped {
+                Some("stopped")
+            } else if now_msec >= pending.deadline {
+                Some("deadline")
+            } else if connection
+                .is_none_or(|c| !execution::connection_permits_cause(c, &pending.launch.cause))
+            {
+                Some("grant")
+            } else if !launches.native_catalog_admission(&pending.launch) {
+                Some("admission")
+            } else {
+                None
+            };
+            if let Some(cause) = cause {
+                launches.reject_native_before_execution(&pending.launch);
+                pending.rejected.get_or_insert(cause);
+            }
         }
         if let Some(result) = self.worker.poll() {
             match result {
                 ApplicationCatalogWorkerResult::NativeVerified(launch, verified) => {
                     let pending = self.pending.take();
-                    let valid = pending.as_ref().is_some_and(|p| {
-                        p.submitted && !p.rejected && Arc::ptr_eq(&p.launch, &launch)
-                    });
-                    if !valid || self.stopped || connection.is_none() {
-                        launches.reject_native_before_execution(&launch);
-                        return NativeCatalogServiceEvent::Rejected;
-                    }
+                    let refusal = match &pending {
+                        Some(p) if p.submitted && Arc::ptr_eq(&p.launch, &launch) => p.rejected,
+                        _ => Some("stale"),
+                    };
+                    let connection = match (refusal, connection) {
+                        (None, Some(connection)) if !self.stopped => connection,
+                        (cause, _) => {
+                            launches.reject_native_before_execution(&launch);
+                            return NativeCatalogServiceEvent::Rejected(cause.unwrap_or("stopped"));
+                        }
+                    };
                     return match spawn_native_catalog_with(
-                        connection.unwrap(),
-                        launches,
-                        launch,
-                        verified,
-                        spawn,
+                        connection, launches, launch, verified, spawn,
                     ) {
                         Ok(child) => NativeCatalogServiceEvent::Started(child),
-                        Err(NativeCatalogSpawnError::Refused) => {
-                            NativeCatalogServiceEvent::Rejected
+                        Err(NativeCatalogSpawnError::Refused(cause)) => {
+                            NativeCatalogServiceEvent::Rejected(cause)
                         }
                         Err(NativeCatalogSpawnError::Spawn(error)) => {
                             NativeCatalogServiceEvent::SpawnFailed(error)
@@ -187,7 +198,7 @@ impl NativeCatalogService {
                 }
                 ApplicationCatalogWorkerResult::Built(generation, catalog) => {
                     return if self.stopped {
-                        NativeCatalogServiceEvent::Rejected
+                        NativeCatalogServiceEvent::Rejected("stopped")
                     } else {
                         NativeCatalogServiceEvent::Catalog(generation, catalog)
                     };
@@ -203,13 +214,14 @@ impl NativeCatalogService {
                 }
             }
         }
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|p| p.rejected && !p.submitted)
+        if let Some(PendingVerification {
+            rejected: Some(cause),
+            submitted: false,
+            ..
+        }) = self.pending
         {
             self.pending = None;
-            return NativeCatalogServiceEvent::Rejected;
+            return NativeCatalogServiceEvent::Rejected(cause);
         }
         if self.stopped {
             return NativeCatalogServiceEvent::Idle;
@@ -220,18 +232,18 @@ impl NativeCatalogService {
             let Some(deadline) = now_msec.checked_add(VERIFY_TIMEOUT_MSEC) else {
                 launches.reject_native_before_execution(&launch);
                 self.request_shutdown(launches);
-                return NativeCatalogServiceEvent::Rejected;
+                return NativeCatalogServiceEvent::Rejected("stopped");
             };
             self.pending = Some(PendingVerification {
                 launch,
                 deadline,
                 submitted: false,
-                rejected: false,
+                rejected: None,
             });
         }
         if let Some(pending) = &mut self.pending
             && !pending.submitted
-            && !pending.rejected
+            && pending.rejected.is_none()
         {
             pending.submitted = self.worker.verify_native(Arc::clone(&pending.launch));
         }
