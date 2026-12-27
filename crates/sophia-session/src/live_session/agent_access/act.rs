@@ -45,12 +45,12 @@ impl AgentAccess {
         &mut self,
         focused: Option<SurfaceId>,
         windows: &NativeWindows,
+        routes: &AuthorityClientSurfaceRoutes,
         hand_on: impl FnOnce(Act<'_>) -> Result<Handed, String>,
     ) {
-        let never = &self.settings.never;
-        let mut targets = windows.targets();
-        let kept = targets
-            .any(|(recipe, target)| focused == Some(target.surface) && never.contains(recipe));
+        let kept = self
+            .kept(windows, routes)
+            .any(|surface| focused == Some(surface));
         let Some(on) = &mut self.on else { return };
         on.kept = kept;
         self.settle();

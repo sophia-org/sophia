@@ -96,6 +96,14 @@ impl AuthorityClientSurfaceRoutes {
             .and_then(|(_, admission)| *admission)
     }
 
+    /// Every surface with a route, and the admission of its client.
+    pub fn admissions(
+        &self,
+    ) -> impl Iterator<Item = (SurfaceId, Option<crate::ClientAdmissionContext>)> + '_ {
+        let routes = self.clients.iter();
+        routes.map(|(surface, (_, admission))| (*surface, *admission))
+    }
+
     pub fn surfaces_for_admission(
         &self,
         admission: crate::ClientAdmissionContext,

@@ -58,7 +58,7 @@ pub struct NamespaceRecipeConfig {
 pub struct NamespacePolicyConfig {
     pub grants: GrantPolicy,
     /// The recipes with `agent-access="never"`. An agent's access by key chord
-    /// has no part in what they start.
+    /// has no part in what they start. One with an X group keeps the whole group.
     pub agent_never: std::collections::BTreeSet<String>,
     pub recipes: BTreeMap<String, NamespaceRecipeConfig>,
     /// Exact catalog identities: registered:<id> or desktop:<desktop-file-id>.
@@ -154,6 +154,41 @@ pub struct IssuerPolicy {
 }
 
 impl NamespacePolicyConfig {
+    /// The X groups that are kept from agents.
+    pub fn kept_groups(&self) -> impl Iterator<Item = u32> + '_ {
+        self.recipes
+            .values()
+            .filter(|recipe| self.agent_never.contains(&recipe.name))
+            .filter_map(|recipe| match recipe.profile {
+                NamespaceRecipeProfile::ConfinedX { group } => Some(group),
+                _ => None,
+            })
+    }
+
+    /// Programs of one X group can read each other's windows and keys.
+    pub(crate) fn validate_kept_groups(&self) -> Result<(), &'static str> {
+        for group in self.kept_groups() {
+            let profile = NamespaceRecipeProfile::ConfinedX { group };
+            for recipe in self.recipes.values().filter(|r| r.profile == profile) {
+                if !self.agent_never.contains(&recipe.name) {
+                    return Err(
+                        "a recipe without agent-access=\"never\" shares the X group of one that has it",
+                    );
+                }
+                if recipe.developer_launch {
+                    return Err("an X group that is kept from agents takes no developer-launch");
+                }
+                // The owner decided on 2026-12-27: no clipboard for such a window.
+                if !recipe.request.is_empty() || !recipe.publish.is_empty() {
+                    return Err(
+                        "an X group that is kept from agents takes no clipboard or other portal",
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate_grants(&self) -> Result<(), &'static str> {
         let grants = &self.grants;
         if grants.maximum > 16 || grants.issuers.is_empty() != (grants.maximum == 0) {

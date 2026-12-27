@@ -626,13 +626,23 @@ Keep a passphrase prompt or a signing tool out with a mark on its recipe in the 
 
 ```kdl
 recipe "prompt" profile="native" agent-access="never"
+recipe "x-prompt" profile="confined-x" group=7 agent-access="never"
 ```
 
 Its windows do not exist for the agent, which can neither start nor close it. While one of them
-has the focus, the agent cannot name an action or start anything. The mark counts for a
-recipe with `profile="native"` only and is refused on others. It covers what Session starts
-with that recipe, so give the program no second name with another one. A listed
+has the focus, the agent cannot name an action or start anything. While one is on any screen,
+there is no picture. The mark is refused on `shared-x` and `observer`. It covers what Session
+starts with that recipe, so give the program no second name with another one. A listed
 application whose recipe has the mark leaves access off. A change of the mark needs a new login.
+
+For an X program the mark covers its whole group, because programs of one group can read each
+other's windows and keys. Every recipe with that group therefore needs the mark. The group
+takes no `request`, `publish` or `developer-launch`, and no `--confined-application`,
+`--admit-xtest`, clipboard or drag-and-drop rule may name it. So **you cannot paste into such a
+window**. Sophia does not start with a config that breaks one of these rules.
+
+A prompt that another program starts, such as the pinentry of gpg-agent, is not covered. Session
+starts neither, so the mark does not reach it.
 
 An application that is new or changed after a reload cannot be started by the agent until the
 next login. Access goes on. Read [the limits](sophia-operator-security.md#the-whole-desktop)

@@ -294,8 +294,10 @@ All but `observer` have no added portal participation by default. `request` and
 screen-capture, screen-recording, URI-open or notification transfers. These
 capabilities do not approve individual transfers. Observer permits only
 screen-capture requests and supplies that default; it cannot publish or acquire
-clipboard participation. `agent-access="never"` on a `native` recipe keeps its
-application from [an agent with the whole desktop](configuration.md#the-whole-desktop).
+clipboard participation. `agent-access="never"` on a `native` or `confined-x` recipe
+keeps its application from
+[an agent with the whole desktop](configuration.md#the-whole-desktop). An X group with
+that mark has no portal participation at all.
 Developer launch is off by default and requires a
 confined profile plus the separately admitted administrative launch request.
 

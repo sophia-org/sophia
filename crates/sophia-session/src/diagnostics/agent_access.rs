@@ -86,6 +86,7 @@ fn allowed(field: &str) -> bool {
                 // Why this login has no access at all.
                 | "no-host-control" | "modifier-bound" | "chord-bound" | "not-registered"
                 | "no-native-recipe" | "recipe-not-listed" | "recipe-never" | "unknown-key" | "wrong-entry"
+                | "no-x-group"
         ),
         Some(_) => false,
     }

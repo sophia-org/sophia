@@ -131,7 +131,12 @@ fn login(name: &str, lasts: Duration) -> (Login, impl Sized) {
     let input = Input::default();
     input.accepts.set(true);
     let mut login = Login {
-        access: AgentAccess::new(settings, driver, service.agent_record().unwrap().clone()),
+        access: AgentAccess::new(
+            settings,
+            Default::default(),
+            driver,
+            service.agent_record().unwrap().clone(),
+        ),
         service,
         applications,
         windows,

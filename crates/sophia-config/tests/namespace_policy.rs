@@ -260,17 +260,34 @@ fn a_native_recipe_has_no_group_and_approves_no_capture() {
 }
 
 #[test]
-fn only_a_native_recipe_can_be_kept_from_an_agent_and_a_change_needs_a_new_login() {
+fn a_recipe_with_windows_of_its_own_can_be_kept_from_an_agent() {
     let open = parse(r#"recipe "prompt" profile="native""#).unwrap();
     assert!(open.session.namespace_policy.agent_never.is_empty());
     let kept = parse(r#"recipe "prompt" profile="native" agent-access="never""#).unwrap();
     assert!(kept.session.namespace_policy.agent_never.contains("prompt"));
+    assert_eq!(kept.session.namespace_policy.kept_groups().count(), 0);
+    // Such as when the login is running: the change waits for the next.
     assert!(CoreConfigDelta::between(&open, &kept).restart_required);
+    let group = r#"recipe "p" profile="confined-x" group=7 agent-access="never""#;
+    for good in [
+        group.to_owned(),
+        format!("{group}\n{}", group.replace("\"p\"", "\"q\"")),
+        format!("{group}\nrecipe \"q\" profile=\"confined-x\" group=8"),
+    ] {
+        let kept = parse(&good).unwrap();
+        let groups = kept.session.namespace_policy.kept_groups();
+        assert!(groups.collect::<Vec<_>>().iter().all(|group| *group == 7));
+    }
     for bad in [
         r#"recipe "p" profile="native" agent-access="always""#,
         r#"recipe "p" profile="native" agent-access=#true"#,
         r#"recipe "p" profile="shared-x" agent-access="never""#,
-        r#"recipe "p" profile="confined-x" group=7 agent-access="never""#,
+        r#"recipe "p" profile="confined-x" group=7 agent-access="always""#,
+        // A program that the mark does not cover would be in the same group.
+        &format!("{group}\nrecipe \"q\" profile=\"confined-x\" group=7"),
+        &format!("{group} developer-launch=#true"),
+        &format!("{group} {{ request \"clipboard\"; }}"),
+        &format!("{group} {{ publish \"clipboard\"; }}"),
         r#"recipe "p" profile="observer" agent-access="never""#,
     ] {
         assert!(parse(bad).is_err(), "accepted {bad}");

@@ -1,7 +1,10 @@
 //! An agent with the whole desktop: what comes with it, and what is kept from it.
 use super::*;
 use crate::live_session::agent_access::{Act, Handed};
-use sophia_protocol::{ControlCommand, ControlOutcome, ControlOwner};
+use crate::live_session::tests::application_lease_routing::add_surface;
+use sophia_protocol::{
+    CommittedSurfaceState, ControlCommand, ControlOutcome, ControlOwner, NamespaceId,
+};
 use sophia_runtime::ControlTicket;
 
 #[path = "agent_picture.rs"]
@@ -49,15 +52,34 @@ fn policy(mark: &str) -> String {
     )
 }
 
+/// The prompt is an X program with a group of its own.
+fn x_policy(mark: &str) -> String {
+    policy(mark).replace(
+        "\"other\" profile=\"native\"",
+        "\"other\" profile=\"confined-x\" group=7",
+    )
+}
+
 /// The first window has the focus. The other is the prompt's. `shell` has no recipe.
-fn whole(name: &str, mark: &str) -> (Login, impl Sized) {
+fn whole<'a>(name: &'a str, mark: &str) -> (Login, impl Sized + use<'a>) {
+    with_policy(name, &policy(mark))
+}
+
+/// The namespace of an X group in these tests.
+fn group(id: u32) -> u64 {
+    70 + u64::from(id)
+}
+
+fn with_policy<'a>(name: &'a str, policy: &str) -> (Login, impl Sized + use<'a>) {
     let (mut login, kept) = login(name, LONG);
     let names = ["focus-demo", "prompt", "shell"];
-    let (settings, applications) = settings(&login._root, WHOLE, &policy(mark), &names).unwrap();
+    let (settings, applications) = settings(&login._root, WHOLE, policy, &names).unwrap();
     let mut driver = admission(7, 9);
     driver.namespace.profile = NamespaceProfile::ClassicShared;
     let record = login.service.agent_record().unwrap().clone();
-    login.access = AgentAccess::new(settings, driver, record);
+    let groups = settings.never_groups.iter();
+    let groups = groups.map(|id| NamespaceId::from_raw(group(*id))).collect();
+    login.access = AgentAccess::new(settings, groups, driver, record);
     login.applications = applications;
     login.person(vec![InputEventKind::DeviceAdded {
         keyboard: true,
@@ -77,11 +99,31 @@ fn ticket() -> ControlTicket {
 }
 
 impl Login {
+    /// A window that came through the X socket of this namespace.
+    fn x_window(&mut self, index: u32, namespace: u64) -> SurfaceId {
+        let surface = SurfaceId::new(index, 1);
+        let client = admission(u64::from(index), namespace);
+        let desktop = &mut self.desktop;
+        let layer = add_surface(&mut desktop.layout, surface, client, 0);
+        let committed = CommittedSurfaceState::from_layer_snapshot(&layer);
+        desktop.committed.push(committed);
+        surface
+    }
+
+    fn focus(&mut self, surface: SurfaceId) {
+        let desktop = &mut self.desktop;
+        let focus = &mut desktop.focus;
+        focus.focus_surface(SEAT, surface, &desktop.committed);
+        assert_eq!(focus.focused_surface(SEAT), Some(surface));
+        self.turn();
+    }
+
     /// As the owner loop does after each turn. Gives what was handed on.
     fn act(&mut self, answer: impl FnOnce() -> Result<Handed, String>) -> Option<String> {
         let mut handed = None;
         let focused = self.desktop.focus.focused_surface(SEAT);
-        self.access.act(focused, &self.windows, |act| {
+        let routes = &self.desktop.layout.client_routes;
+        self.access.act(focused, &self.windows, routes, |act| {
             handed = Some(match act {
                 Act::Policy(name) => format!("policy {name}"),
                 Act::Close(surface) => format!("close {surface:?}"),
@@ -223,6 +265,50 @@ fn a_recipe_kept_from_agents_has_no_window_no_launch_and_no_close() {
             assert!(focused[1].ends_with(" focused"), "{focused:?}");
             assert_eq!(answer, ("done\n".into(), Some("policy focus-next".into())));
         }
+    }
+}
+
+/// An X window is known by its group alone. The same window without the mark, or
+/// one of another group, holds nothing back.
+#[test]
+fn an_x_group_kept_from_agents_holds_actions_and_starts_while_it_has_the_focus() {
+    for (name, mark) in [
+        ("reach-x-kept", "agent-access=\"never\""),
+        ("reach-x-open", ""),
+    ] {
+        let kept = !mark.is_empty();
+        let (mut login, _windows) = with_policy(name, &x_policy(mark));
+        let first = login.x_window(201, group(7));
+        // Such as a popup, or a window of a second connection.
+        let second = login.x_window(202, group(7));
+        let stranger = login.x_window(203, group(8));
+        login.chord();
+        let mut agent = login.connect().unwrap();
+        login.turn();
+        assert_eq!(login.status().contains(" prompt "), !kept);
+        let act = login.open(&mut agent, &[b"act"], 2).unwrap();
+        let launch = login.open(&mut agent, &[b"launch"], 2).unwrap();
+        std::thread::sleep(QUIET_AND_MORE);
+        for (window, held) in [(first, kept), (second, kept), (stranger, false)] {
+            login.focus(window);
+            let (told, handed) = login.ask(&mut agent, act, "policy focus-next", Handed::Done);
+            let wanted = if held { "busy\n" } else { "done\n" };
+            assert_eq!((told.as_str(), handed.is_none()), (wanted, held));
+            login.request(&mut agent, launch, "shell");
+            let mut started = false;
+            login.access.launch(|_| {
+                started = true;
+                Ok(())
+            });
+            let wanted = if held { "busy\n" } else { "started\n" };
+            assert_eq!(login.told(&mut agent, launch), wanted);
+            assert_eq!(started, !held);
+        }
+        login.request(&mut agent, launch, "prompt");
+        login.access.launch(|_| Ok(()));
+        let wanted = if kept { "not-listed\n" } else { "started\n" };
+        assert_eq!(login.told(&mut agent, launch), wanted);
+        assert!(!kept || !login.log().contains("prompt"), "{}", login.log());
     }
 }
 

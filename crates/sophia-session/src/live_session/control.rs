@@ -191,10 +191,17 @@ impl LiveControlState {
         &mut self,
         config: &PersistentXtermSessionConfig,
         registry: &Mutex<NamespaceRegistry>,
+        groups: &BTreeMap<sophia_protocol::AuthorityListenerId, sophia_protocol::NamespaceId>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let record = self.service.as_ref().and_then(|service| service.agent_record());
         let (Some(record), Some(Ok(settings))) = (record, agent_access::AgentSettings::read(config))
         else {
+            return Ok(());
+        };
+        let kept = settings.never_groups.iter();
+        let kept = kept.map(|group| groups.get(&sophia_protocol::AuthorityListenerId(*group)).copied());
+        let Some(kept) = kept.collect() else {
+            crate::session_eprintln!("sophia_agent schema=1 unavailable reason=no-x-group");
             return Ok(());
         };
         let mut registry = registry.lock().map_err(|_| "Sophia namespace registry lock was poisoned")?;
@@ -202,7 +209,7 @@ impl LiveControlState {
             registry.create_namespace(NamespaceProfile::ClassicShared, NamespaceCapabilities::NONE);
         let driver =
             registry.admit(namespace.id, sophia_protocol::ClientAuthenticationMethod::PeerCredentials)?;
-        self.agent = Some(agent_access::AgentAccess::new(settings, driver, record.clone()));
+        self.agent = Some(agent_access::AgentAccess::new(settings, kept, driver, record.clone()));
         Ok(())
     }
 

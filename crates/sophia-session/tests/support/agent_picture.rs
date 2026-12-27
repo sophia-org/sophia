@@ -74,7 +74,9 @@ impl Screens for Fake {
 impl Login {
     fn pass(&mut self, screens: &mut Fake) {
         let service = Some(&self.service);
-        self.access.picture(&self.windows, service, Some(screens));
+        let routes = &self.desktop.layout.client_routes;
+        self.access
+            .picture(&self.windows, routes, service, Some(screens));
     }
 
     /// Passes of the owner until the log says this.
@@ -85,6 +87,24 @@ impl Login {
             self.pass(screens);
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// What the X server says of a window: that it is there with no known owner, or that it has gone.
+    fn route(&mut self, surface: SurfaceId, gone: bool) {
+        let transaction = sophia_protocol::TransactionId::from_raw(8);
+        let mut batch = crate::live_session::wm_update_coordinator_batch(transaction);
+        if gone {
+            batch.removed_surfaces.push(surface);
+        } else {
+            let route = sophia_protocol::AuthoritySurfaceRouteObservation {
+                surface,
+                client: sophia_protocol::AuthorityClientId::from_raw(9),
+                admission: None,
+            };
+            batch.surface_routes.push(route);
+        }
+        let routes = &mut self.desktop.layout.client_routes;
+        routes.observe(&batch).unwrap();
     }
 
     fn camera(&mut self) -> (Agent, Fid) {
@@ -187,6 +207,59 @@ fn no_picture_while_a_window_kept_from_agents_is_on_any_screen() {
     }
 }
 
+/// The same for an X window, whose group alone tells whose it is.
+#[test]
+fn no_picture_while_a_window_of_a_kept_x_group_is_on_any_screen() {
+    for (mark, namespace) in [(MARK, group(7)), ("", group(7)), (MARK, group(8))] {
+        let kept = !mark.is_empty() && namespace == group(7);
+        for place in ["same", "other", "closed", "meanwhile"] {
+            let name = format!("picture-x-{place}-{}-{namespace}", mark.len());
+            let (mut login, _windows) = with_policy(&name, &x_policy(mark));
+            let window = login.x_window(201, namespace);
+            let mut screens = Fake::showing(&[login.desktop.target.surface]);
+            let (mut agent, file) = login.camera();
+            login.pass(&mut screens);
+            match place {
+                "same" => screens.left.push(window),
+                "other" => screens.right.push(window),
+                "closed" => {
+                    // The X server has no such window any more. The screen still does.
+                    login.route(window, true);
+                    let routes = &login.desktop.layout.client_routes;
+                    assert!(routes.client_for_surface(window).is_none());
+                    screens.right.push(window);
+                }
+                _ => screens.arrives = false,
+            }
+            login.request(&mut agent, file, "DP-1");
+            login.pass(&mut screens);
+            if place == "meanwhile" {
+                assert_eq!(screens.composed, 1);
+                screens.left.push(window);
+                screens.arrives = true;
+            }
+            let end = if kept { "reason=busy" } else { "picture ready" };
+            login.pass_until(&mut screens, end);
+            assert_eq!(login.come(&mut screens).is_some(), !kept, "{name}");
+        }
+    }
+}
+
+/// With a kept group, a window that nobody vouches for counts as one of it.
+#[test]
+fn an_x_window_of_an_unknown_group_gives_no_picture() {
+    for (mark, end) in [(MARK, "reason=busy"), ("", "picture ready")] {
+        let name = format!("picture-nobody-{}", mark.len());
+        let (mut login, _windows) = with_policy(&name, &x_policy(mark));
+        let window = SurfaceId::new(201, 1);
+        login.route(window, false);
+        let mut screens = Fake::showing(&[window]);
+        let (mut agent, file) = login.camera();
+        login.request(&mut agent, file, "DP-1");
+        login.pass_until(&mut screens, end);
+    }
+}
+
 #[test]
 fn what_is_not_known_gives_no_picture() {
     let (mut login, _windows) = whole("picture-unknown", MARK);
@@ -202,9 +275,10 @@ fn what_is_not_known_gives_no_picture() {
     // Without any screens, such as while they are set up anew.
     login.request(&mut agent, file, "DP-1");
     let service = Some(&login.service);
+    let routes = &login.desktop.layout.client_routes;
     login
         .access
-        .picture(&login.windows, service, None::<&mut Fake>);
+        .picture(&login.windows, routes, service, None::<&mut Fake>);
     assert_eq!(login.told(&mut agent, file), "failed\n");
     assert_eq!(screens.composed, 0);
 }

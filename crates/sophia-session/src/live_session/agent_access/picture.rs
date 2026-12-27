@@ -64,16 +64,14 @@ impl AgentAccess {
     pub(in crate::live_session) fn picture(
         &mut self,
         windows: &NativeWindows,
+        routes: &AuthorityClientSurfaceRoutes,
         control: Option<&ControlService>,
         screens: Option<&mut impl Screens>,
     ) {
-        let never = &self.settings.never;
-        let marked = windows
-            .targets()
-            .filter(|(recipe, _)| never.contains(*recipe));
+        let kept: Vec<_> = self.kept(windows, routes).collect();
         // A window leaves the list before its pixels leave the screen.
         // shortcut: never forgotten, eight bytes for each such window of a login.
-        self.marked.extend(marked.map(|(_, target)| target.surface));
+        self.marked.extend(kept);
         // Also while access is off, so that no old one waits for a later picture.
         let taker = control.and_then(ControlService::try_picture_taker);
         if self.interrupted || self.over() {

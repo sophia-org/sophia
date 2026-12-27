@@ -29,7 +29,7 @@
         agent.turn(service.as_ref(), ends, &config.applications.applications, windows, desktop.as_ref(), input_sender);
         // Whatever ends access has done so in the line above.
         let ready = signature.is_some_and(|(.., ready)| ready);
-        agent.act(focus.focused_surface(seat), windows, |act| {
+        agent.act(focus.focused_surface(seat), windows, &layout.client_routes, |act| {
             let public = wm_session.as_mut().and_then(|wm| wm.public.as_mut());
             let public = public.filter(|_| ready).ok_or("no window manager")?;
             match act {
@@ -73,6 +73,6 @@
             }),
             _ => None,
         };
-        agent.picture(windows, service.as_ref(), screens.as_mut());
+        agent.picture(windows, &layout.client_routes, service.as_ref(), screens.as_mut());
     }
 }

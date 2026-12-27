@@ -14,8 +14,8 @@ use sophia_9p_authority::driver::{
 };
 use sophia_config::namespace_policy::NamespaceRecipeProfile;
 use sophia_protocol::{
-    AuthorityRoutedInputOrigin, ClientAdmissionContext, InputEventKind, InputEventPacket,
-    RoutedInputRequest,
+    AuthorityClientSurfaceRoutes, AuthorityRoutedInputOrigin, ClientAdmissionContext,
+    InputEventKind, InputEventPacket, RoutedInputRequest,
 };
 use sophia_runtime::{AgentArrival, AgentProcess, AgentRecord, ControlService, utc};
 use std::time::SystemTime;
@@ -49,6 +49,8 @@ pub(super) struct AgentSettings {
     desktop: bool,
     /// With the whole desktop, the recipes that are kept from an agent.
     never: std::collections::BTreeSet<String>,
+    /// And the X groups of such recipes.
+    pub(super) never_groups: std::collections::BTreeSet<u32>,
     /// The recipe of each listed application, which starts nothing else. With
     /// the whole desktop, of each that has a native one.
     recipes: BTreeMap<String, String>,
@@ -143,7 +145,7 @@ impl AgentSettings {
             }
             recipes.insert(name.clone(), recipe.clone());
         }
-        let never = if entry.desktop {
+        let (never, never_groups) = if entry.desktop {
             for (name, program) in applications {
                 let recipe = policy.applications.get(&format!("registered:{name}"));
                 // The capture of such a recipe does not look for a window that is
@@ -164,13 +166,14 @@ impl AgentSettings {
                     recipes.insert(name.clone(), recipe.clone());
                 }
             }
-            policy.agent_never.clone()
+            (policy.agent_never.clone(), policy.kept_groups().collect())
         } else {
             Default::default()
         };
         Ok(Self {
             desktop: entry.desktop,
             never,
+            never_groups,
             modifiers: entry.chord.modifiers.bits(),
             keycode: keycode(&entry.chord.trigger).ok_or("unknown-key")?,
             lasts: Duration::from_secs(u64::from(entry.minutes) * 60),
@@ -254,6 +257,8 @@ pub(super) struct AgentAccess {
     ended: Option<String>,
     /// The seat or the outputs changed, so that no scene is what it was.
     interrupted: bool,
+    /// The namespaces of the X groups that are kept from agents.
+    kept_groups: std::collections::BTreeSet<sophia_protocol::NamespaceId>,
     /// Every window of this login that is kept from agents, also closed ones.
     marked: std::collections::BTreeSet<SurfaceId>,
     /// How many pictures were ready.
@@ -269,12 +274,14 @@ impl AgentAccess {
     /// application and no X group is in it, so XTEST has another switch.
     pub(super) fn new(
         settings: AgentSettings,
+        kept_groups: std::collections::BTreeSet<sophia_protocol::NamespaceId>,
         driver: ClientAdmissionContext,
         record: AgentRecord,
     ) -> Self {
         let mut this = Self {
             chord: AgentChord::new(settings.modifiers, settings.keycode),
             settings,
+            kept_groups,
             driver,
             record,
             started: Instant::now(),
@@ -291,6 +298,27 @@ impl AgentAccess {
         };
         this.tell();
         this
+    }
+
+    /// The open windows that are kept from agents. This alone decides it, by what
+    /// started a native window and by the group that an X window came through.
+    fn kept(
+        &self,
+        windows: &NativeWindows,
+        routes: &AuthorityClientSurfaceRoutes,
+    ) -> impl Iterator<Item = SurfaceId> {
+        let native = windows
+            .targets()
+            .filter(|(recipe, _)| self.settings.never.contains(*recipe))
+            .map(|(_, target)| target.surface);
+        let grouped = routes
+            .admissions()
+            .filter(|(_, admission)| match admission {
+                Some(admission) => self.kept_groups.contains(&admission.namespace.id),
+                // Not known to be of another group.
+                None => !self.kept_groups.is_empty(),
+            });
+        native.chain(grouped.map(|(surface, _)| surface))
     }
 
     pub(super) fn is_on(&self) -> bool {

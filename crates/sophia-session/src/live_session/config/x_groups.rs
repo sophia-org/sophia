@@ -74,6 +74,15 @@ impl XGroups {
             }
         }
         let selected = Self::parse(&effective)?;
+        for id in policy.kept_groups() {
+            let group = ClientGroup::Confined(id);
+            if selected.applications.values().any(|other| *other == id)
+                || selected.xtest == Some(group)
+                || selected.portal_rules.iter().any(|(_, source, target)| [source, target].contains(&&group))
+            {
+                return Err("an X group that is kept from agents takes no --confined-application, --admit-xtest or portal rule".into());
+            }
+        }
         if let Some(rule) = &selected.notifications {
             policy.validate_grants()?;
             if selected.prompt.is_some() || !policy.grants.issuers.get(&rule.issuer).is_some_and(|issuer| {

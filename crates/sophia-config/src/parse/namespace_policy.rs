@@ -16,13 +16,17 @@ pub(super) fn parse(node: &KdlNode) -> Result<NamespacePolicyConfig, ConfigParse
                     policy.grants.independent.insert(recipe.name.clone());
                 }
                 if child.entry("agent-access").is_some() {
-                    // Session knows only a native window by its recipe. The mark
-                    // must not promise more than that.
+                    // Session knows a native window by its recipe, and an X window by
+                    // its group. The mark must not promise more than that.
                     if required_string_property(child, "agent-access", 1, 32)? != "never"
-                        || recipe.profile != NamespaceRecipeProfile::Native
+                        || !matches!(
+                            recipe.profile,
+                            NamespaceRecipeProfile::Native
+                                | NamespaceRecipeProfile::ConfinedX { .. }
+                        )
                     {
                         return schema_error(
-                            "agent-access can only be \"never\", on a recipe with the native profile",
+                            "agent-access can only be \"never\", on a recipe with the native or confined-x profile",
                         );
                     }
                     policy.agent_never.insert(recipe.name.clone());
@@ -97,6 +101,9 @@ pub(super) fn parse(node: &KdlNode) -> Result<NamespacePolicyConfig, ConfigParse
         .any(|name| !policy.recipes.contains_key(name))
     {
         return schema_error("namespace application names an unknown recipe");
+    }
+    if let Err(reason) = policy.validate_kept_groups() {
+        return schema_error(reason);
     }
     if let Err(reason) = policy.validate_grants() {
         return schema_error(reason);

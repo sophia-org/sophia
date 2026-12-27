@@ -1505,7 +1505,8 @@ list of applications above. Everything else there stays as it is, above all what
 ends access. It adds:
 
 - every native window of the login, terminals included, except those of a recipe
-  with [`agent-access="never"`](configuration.md#the-whole-desktop);
+  with [`agent-access="never"`](configuration.md#the-whole-desktop), which can also
+  keep an X group out of actions and pictures;
 - the start of every application registered at login, as the person's own shortcut
   starts it. One without a recipe runs unconfined. One whose recipe has
   `capture-output` is not among them;
@@ -1539,12 +1540,12 @@ Know these limits as well:
   2 seconds and the time limit do not bound what a command started.
 - The window manager's actions work on the focused window, whatever it is. They can
   move the focus from or onto an X window, and can move or resize one. That includes a
-  passphrase prompt that is an X program, such as today's pinentry. The agent cannot type
-  or click in it. But your next keys go to the window that has the focus. **Type a
-  passphrase only after access is off.**
+  passphrase prompt that is an X program without the mark, such as today's pinentry. The
+  agent cannot type or click in it. But your next keys go to the window that has the focus.
+  **Type a passphrase only after access is off.**
 - **A picture shows everything that is on that screen**: X windows, terminals, mail and web
-  pages. A picture can show a passphrase prompt that is an X program, such as today's
-  pinentry, and whatever can be read in it. This is one more reason to type a
+  pages. A picture can show a passphrase prompt that is an X program without the mark, such
+  as today's pinentry, and whatever can be read in it. This is one more reason to type a
   passphrase only after access is off.
 - The title of a window that is kept from the agent can still be in a picture, such as in
   a tab bar or in the panel, while the window itself is on no screen.
@@ -1553,8 +1554,12 @@ Know these limits as well:
   not what the program drew in it.
 - A picture that was taken cannot be called back. A program without a recipe has the rights
   of your account, and this section does not bound what it captures.
-- The mark works for native windows that Session starts with the marked recipe. Session
-  does not recognize a prompt by itself.
+- The mark works for native windows that Session starts with the marked recipe, and for
+  every window that comes through the X socket of a marked group. Session does not
+  recognize a prompt by itself. One that another program starts, as gpg-agent starts
+  pinentry, has no mark.
+- The mark bounds this access and other confined groups. It does not bound a program that
+  already runs with the rights of your account.
 
 ### Local confirmation
 

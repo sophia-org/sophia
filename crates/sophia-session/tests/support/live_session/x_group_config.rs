@@ -65,6 +65,42 @@ fn recipes_prepare_their_groups_and_only_selected_portal_participation() {
     );
 }
 
+/// The other ways into an X group would let a program at the windows and keys
+/// of a prompt.
+#[test]
+fn a_group_kept_from_agents_has_no_other_way_in() {
+    let text = |mark: &str| {
+        let recipe = format!("recipe \"prompt\" profile=\"confined-x\" group=7 {mark}");
+        format!("schema 2\nsession {{ namespace-policy {{ {recipe}; }}; }}\n")
+    };
+    let policy = |mark: &str| {
+        let generation = sophia_config::ConfigGeneration::from_raw(1);
+        let core = sophia_config::parse_core_config(text(mark).as_bytes(), generation).unwrap();
+        core.session.namespace_policy
+    };
+    let (kept, open) = (policy("agent-access=\"never\""), policy(""));
+    let parse = |args: &[&str], policy: &sophia_config::namespace_policy::NamespacePolicyConfig| {
+        let args: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+        x_groups::XGroups::parse_with_recipes(&args, policy)
+    };
+    assert_eq!(parse(&[], &kept).unwrap().confined, [7]);
+    for way in [
+        "--confined-application=other:7",
+        "--admit-xtest=confined-7",
+        "--clipboard-rule=shared:confined-7",
+        "--clipboard-rule=confined-7:shared",
+        "--xdnd-rule=shared:confined-7",
+    ] {
+        assert!(parse(&[way], &kept).is_err(), "{way}");
+        assert!(parse(&[way], &open).is_ok(), "{way}");
+        let elsewhere = way.replace("confined-7", "confined-8").replace(":7", ":8");
+        assert!(
+            parse(&["--confined-group=8", &elsewhere], &kept).is_ok(),
+            "{elsewhere}"
+        );
+    }
+}
+
 #[test]
 fn clipboard_prompt_uses_one_direction_and_an_approved_independent_recipe() {
     use socket_directories::ClientGroup::{Confined, Shared};
