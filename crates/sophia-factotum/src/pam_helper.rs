@@ -31,6 +31,10 @@ impl PamHelper {
     /// Runs one attempt. `cancelled` is set when the conversation that asked
     /// goes away; the helper is then killed and the verdict discarded.
     pub fn verify(&self, request: &PamRequest, cancelled: &AtomicBool) -> PamVerdict {
+        // Without a bounded wait for its exit no helper gets the password.
+        if cfg!(not(target_os = "linux")) {
+            return PamVerdict::HelperFailed;
+        }
         let frame = match (HelperRequest {
             flags: FLAG_DISALLOW_NULL | FLAG_SETCRED,
             service: request.service.clone(),
@@ -108,8 +112,14 @@ impl PamHelper {
         HelperReply::decode(&reply).map_err(|_| PamVerdict::HelperFailed)
     }
 
+    #[cfg(not(target_os = "linux"))]
+    fn await_exit(&self, _: &Child, _: Instant, _: &AtomicBool) -> Result<(), PamVerdict> {
+        Err(PamVerdict::HelperFailed)
+    }
+
     /// Waits for the helper to exit, through a pidfd so the wait can be
     /// bounded and cancelled. The helper is not reaped here.
+    #[cfg(target_os = "linux")]
     fn await_exit(
         &self,
         child: &Child,

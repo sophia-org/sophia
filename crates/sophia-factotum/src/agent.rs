@@ -7,6 +7,7 @@ use crate::pam_helper::PamHelper;
 use crate::proto::{ChannelClass, Settings};
 use sophia_9p::records::Limits;
 use sophia_9p::unix::Server;
+use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,7 @@ pub struct Hardening {
 /// locked only when the memlock limit covers `budget`; under a smaller limit
 /// a later allocation would fail and abort the agent, and with it every
 /// unlock until a restart.
+#[cfg(target_os = "linux")]
 pub fn harden(budget: u64) -> Hardening {
     use rustix::mm::{MlockAllFlags, mlockall};
     use rustix::process::{
@@ -51,6 +53,18 @@ pub fn harden(budget: u64) -> Hardening {
         no_core,
         locked_future,
         locked_current,
+    }
+}
+
+/// No other host has these guards here yet. The agent refuses to run without
+/// them, so it holds no key there.
+#[cfg(not(target_os = "linux"))]
+pub fn harden(_budget: u64) -> Hardening {
+    Hardening {
+        undumpable: false,
+        no_core: false,
+        locked_future: false,
+        locked_current: false,
     }
 }
 
@@ -121,10 +135,11 @@ fn protected(metadata: &std::fs::Metadata) -> bool {
 /// Whether the peer of Session's socket is this process's parent, running as
 /// the same user.
 pub fn session_is_parent(session: &UnixStream) -> bool {
-    let Ok(peer) = rustix::net::sockopt::socket_peercred(session) else {
+    let Ok((pid, uid, _)) = sophia_linux_peer::socket_peer_credentials(session.as_fd()) else {
         return false;
     };
-    peer.uid == rustix::process::geteuid() && rustix::process::getppid() == Some(peer.pid)
+    uid == rustix::process::geteuid().as_raw()
+        && rustix::process::getppid().is_some_and(|parent| parent.as_raw_nonzero().get() == pid)
 }
 
 pub struct AgentConfig {

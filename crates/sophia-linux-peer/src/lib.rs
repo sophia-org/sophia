@@ -27,7 +27,7 @@ pub use sealed_mapping::SealedMapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 pub use unsupported::{SealedMapping, receive_rights, recv_plain, socket_peer_credentials};
 #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
-pub use unsupported::{peer_gone, wake_pair};
+pub use unsupported::{peer_gone, random, wake_pair};
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 use unsupported::{
     refuse_exec as mark_non_stdio_cloexec, refuse_exec as set_no_new_privs,
@@ -52,6 +52,33 @@ pub fn duplicate_inherited_fd(descriptor: i32) -> io::Result<OwnedFd> {
     }
     // SAFETY: successful F_DUPFD_CLOEXEC returns a fresh owned descriptor.
     Ok(unsafe { OwnedFd::from_raw_fd(duplicate) })
+}
+
+/// Fill `bytes`, at most 256, from the kernel's generator, all or none. It never
+/// waits: a kernel that has not gathered enough yet is an error.
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
+pub fn random(bytes: &mut [u8]) -> io::Result<()> {
+    if bytes.len() > 256 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    // SAFETY: the kernel writes at most the length of this live buffer.
+    let filled =
+        unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), libc::GRND_NONBLOCK) };
+    // Darwin seeds its generator before the first process, so this never waits.
+    #[cfg(target_os = "macos")]
+    // SAFETY: as above. Zero means that the whole buffer was filled.
+    let filled = match unsafe { libc::getentropy(bytes.as_mut_ptr().cast(), bytes.len()) } {
+        0 => bytes.len() as isize,
+        failed => failed as isize,
+    };
+    if filled < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if filled as usize != bytes.len() {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(())
 }
 
 /// A wake channel as (reader, writer). Both ends are nonblocking and

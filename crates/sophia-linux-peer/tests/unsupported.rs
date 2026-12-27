@@ -19,6 +19,8 @@ fn every_socket_and_mapping_operation_refuses() {
         unsupported::wake_pair().err(),
         #[cfg(not(target_os = "macos"))]
         unsupported::peer_gone(stream.as_fd()).err(),
+        #[cfg(not(target_os = "macos"))]
+        unsupported::random(&mut [0; 32]).err(),
         unsupported::SealedMapping::map(file.into(), 1)
             .map(|mapping| mapping.bytes().len())
             .err(),

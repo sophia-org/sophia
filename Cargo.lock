@@ -1878,6 +1878,7 @@ dependencies = [
  "rustix",
  "sophia-9p",
  "sophia-9p-client",
+ "sophia-linux-peer",
  "ssh-key",
  "tracing",
  "zeroize",

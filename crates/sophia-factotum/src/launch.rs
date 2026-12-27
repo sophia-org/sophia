@@ -191,12 +191,8 @@ impl LaunchAuthority {
             return Err(Refusal::Capacity);
         }
         let mut bytes = [0; 32];
-        // Never wait for entropy in the owner loop; short reads also refuse.
-        let filled = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::NONBLOCK)
-            .map_err(|_| Refusal::RandomUnavailable)?;
-        if filled != bytes.len() {
-            return Err(Refusal::RandomUnavailable);
-        }
+        // Never wait for entropy in the owner loop.
+        sophia_linux_peer::random(&mut bytes).map_err(|_| Refusal::RandomUnavailable)?;
         let nonce = Nonce(bytes);
         if self.attempts.iter().any(|p| p.nonce == Some(nonce)) {
             return Err(Refusal::RandomUnavailable);
