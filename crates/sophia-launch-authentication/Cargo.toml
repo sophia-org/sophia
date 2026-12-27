@@ -21,5 +21,10 @@ sophia-portal = { path = "../sophia-portal" }
 sophia-protocol = { path = "../sophia-protocol" }
 sophia-runtime = { path = "../sophia-runtime" }
 
+[dev-dependencies]
+sophia-9p-authority = { path = "../sophia-9p-authority" }
+sophia-9p-client = { workspace = true }
+sophia-launch-client = { workspace = true }
+
 [lints]
 workspace = true
