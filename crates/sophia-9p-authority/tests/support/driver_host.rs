@@ -297,7 +297,7 @@ fn a_launch_asked_before_an_end_starts_nothing() {
         ("lock", |p, _| p.s.lock()),
         ("revoked", |p, grant| p.s.revoke(grant)),
         ("time", |_, _| {
-            std::thread::sleep(Duration::from_millis(400))
+            std::thread::sleep(Duration::from_millis(2_100))
         }),
         ("hangup", |p, _| {
             p.c.shutdown(std::net::Shutdown::Both).unwrap()
@@ -305,7 +305,7 @@ fn a_launch_asked_before_an_end_starts_nothing() {
     ];
     for (why, end) in ends {
         for taken in [false, true] {
-            let time = if why == "time" { 400 } else { 10_000 };
+            let time = if why == "time" { 2_000 } else { 10_000 };
             let (mut p, grant) = attached_for(Duration::from_millis(time));
             p.ok(&walk(0, 2, &["launch"]));
             p.ok(&tlopen(2, 2));
