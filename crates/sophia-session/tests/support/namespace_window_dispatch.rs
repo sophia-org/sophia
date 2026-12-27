@@ -297,7 +297,7 @@ fn a_launched_application_gets_a_frame_to_engine() {
     use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
     use super::image_service::ImageHost;
     use super::images::tests::{SIZE, grant, picture};
-    use super::native_windows::NativeWindows;
+    use super::native_windows::{NativeControls, NativeWindows};
     use sophia_protocol::pixel_ring::PresentedResult;
     use sophia_protocol::{
         AuthorityClientControlCommand, AuthorityControlCommand, AuthorityControlOutcome, Rect,
@@ -339,6 +339,15 @@ fn a_launched_application_gets_a_frame_to_engine() {
         .unwrap();
     let mut queue = sophia_engine::WindowImageQueue::new(engine);
     let mut native = NativeWindows::default();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let (commands, waiting) = std::sync::mpsc::channel();
+    let (acknowledgements, acknowledged) = std::sync::mpsc::sync_channel(1);
+    let mut controls = NativeControls {
+        commands: waiting,
+        acknowledgements,
+        wake: wake.notifier(),
+        held: None,
+    };
     let preferred = Rect {
         x: 10,
         y: 20,
@@ -387,21 +396,28 @@ fn a_launched_application_gets_a_frame_to_engine() {
                         geometry,
                     },
                 };
-                let unknown = native.control(admit(SurfaceId::new(9, 9), preferred));
-                let outcome = unknown.acknowledgement.outcome;
-                assert_eq!(outcome, AuthorityControlOutcome::UnknownSurface);
                 let empty = Rect {
                     width: 0,
                     ..preferred
                 };
-                let outcome = native
-                    .control(admit(intent.surface, empty))
-                    .acknowledgement
-                    .outcome;
-                assert_eq!(outcome, AuthorityControlOutcome::InvalidSize);
-                let admitted = native.control(admit(intent.surface, preferred));
-                let outcome = admitted.acknowledgement.outcome;
-                assert_eq!(outcome, AuthorityControlOutcome::Delivered);
+                for command in [
+                    admit(SurfaceId::new(9, 9), preferred),
+                    admit(intent.surface, empty),
+                    admit(intent.surface, preferred),
+                ] {
+                    commands.send(command).unwrap();
+                }
+                // There is room for one answer at a time. None may be lost.
+                let outcomes = [(); 3].map(|()| {
+                    native.service(&mut controls);
+                    let ack = acknowledged.try_recv().unwrap();
+                    assert_eq!(ack.client, client);
+                    ack.acknowledgement.outcome
+                });
+                use AuthorityControlOutcome::*;
+                assert_eq!(outcomes, [UnknownSurface, InvalidSize, Delivered]);
+                native.service(&mut controls);
+                assert!(controls.held.is_none() && acknowledged.try_recv().is_err());
             }
             for surface in batch.removed_surfaces {
                 queue.close(surface);

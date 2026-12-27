@@ -10,7 +10,7 @@ use sophia_protocol::{
 use sophia_protocol::{Rect, SurfaceId, TransactionId};
 use sophia_session::session_control::{
     FrontendControl, SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT, SessionControlFailure,
-    SessionControlQueue,
+    SessionControlQueue, SessionControlSender,
 };
 use sophia_x_authority::XServerFrontendRouteBroker;
 
@@ -250,6 +250,42 @@ fn immediate_departed_client_ack_requires_another_owner_turn_before_shutdown() {
         state.decision(now + Duration::from_millis(1), with_controls(&queue)),
         SessionQuiescenceDecision::Complete
     );
+}
+
+#[test]
+fn native_windows_get_their_own_commands_and_hear_when_an_x_window_takes_the_focus() {
+    let (acks, receiver) = sync_channel(4);
+    let broker =
+        XServerFrontendRouteBroker::with_control_ack_sender(NonZeroUsize::new(4).unwrap(), acks);
+    let mut router = FrontendControl::new(broker.control_router());
+    let owner = sophia_wake::Wake::new().unwrap();
+    let (sender, native) = std::sync::mpsc::channel();
+    router.serve_native_windows(sender, owner.notifier());
+    let focus = |client| AuthorityClientControlCommand {
+        client: AuthorityClientId::from_raw(client),
+        command: AuthorityControlCommand::FocusSurface {
+            transaction: TransactionId::from_raw(1),
+            surface: SurfaceId::new(1, 1),
+        },
+    };
+    let mut other = configure(7);
+    router.try_send_control(other).unwrap();
+    assert!(native.try_recv().is_err(), "the X frontend's own business");
+    router.try_send_control(focus(7)).unwrap();
+    assert_eq!(native.try_recv().unwrap(), focus(7));
+    // The X frontend answered both, for a client that it does not have.
+    assert!(receiver.try_recv().is_ok() && receiver.try_recv().is_ok());
+    other.client = AuthorityClientId::from_raw(1 << 62);
+    for command in [other, focus(1 << 62)] {
+        router.try_send_control(command).unwrap();
+        assert_eq!(native.try_recv().unwrap(), command);
+        assert!(
+            receiver.try_recv().is_err(),
+            "it never reached the X frontend"
+        );
+    }
+    drop(native);
+    assert!(router.try_send_control(other).is_err());
 }
 
 #[test]

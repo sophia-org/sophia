@@ -185,7 +185,9 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
                     .poll(&mut auth.coordinator, wake.notifier(), Instant::now())
                     .is_none()
             );
-            applications.service_windows();
+            let mut batches = VecDeque::new();
+            applications.service_windows(Rect::default(), &mut batches);
+            assert!(batches.is_empty(), "it opened no window");
             managed.shell_launch = Some((TransactionId::from_raw(72), activation));
             assert_eq!(
                 managed

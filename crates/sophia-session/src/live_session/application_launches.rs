@@ -3,12 +3,13 @@ use super::*;
 use crate::application_catalog::{ApplicationLaunchCommand, CatalogProcessEnvironment};
 use crate::diagnostics::application::LaunchContext;
 use crate::namespace_launch::issuer::PortalProvider;
+use crate::namespace_launch::native_windows::{NativeControls, NativeWindows};
 use crate::namespace_launch::{
     ApplicationLink, ApplicationProcess, ApplicationRecipeSet, ApplicationWindows,
     NamespaceLaunchService, RecipeLaunchTarget, RecipeXTarget,
 };
 use crate::namespace_views::ApprovedEndpoint;
-use sophia_9p_authority::windows::{ImagePath, WindowInputs};
+use sophia_9p_authority::windows::ImagePath;
 use sophia_config::namespace_policy::{NamespacePolicyConfig, NamespaceRecipeProfile};
 use sophia_protocol::namespace_view::{EndpointProtocol, ServiceAvailability, ServiceReference};
 use std::{io, path::Path};
@@ -17,14 +18,15 @@ use std::{io, path::Path};
 pub(super) struct LiveApplicationLaunches {
     prepared: Option<Prepared>,
     captures: Option<capture::SessionCaptures>,
-    windows: NativeWindows,
+    windows: NativeApplications,
 }
 
 /// The native applications of this Session, one link for each connection.
 #[derive(Default)]
-struct NativeWindows {
+struct NativeApplications {
     links: Option<Receiver<ApplicationLink>>,
-    inputs: WindowInputs,
+    controls: Option<NativeControls>,
+    windows: NativeWindows,
 }
 mod capture;
 struct Prepared {
@@ -140,14 +142,50 @@ impl LiveApplicationLaunches {
             }
         }
     }
-    /// Takes new connections of native applications and drops ended ones.
-    pub(super) fn service_windows(&mut self) {
-        let NativeWindows { links, inputs } = &mut self.windows;
-        for link in links.iter().flat_map(Receiver::try_iter) {
-            inputs.connect(link.input);
+    /// Lets the layout reach native windows. Without recipes there are none.
+    pub(super) fn route_windows(
+        &mut self,
+        control: &mut crate::session_control::FrontendControl,
+        acknowledgements: std::sync::mpsc::SyncSender<AuthorityClientControlAck>,
+        wake: sophia_wake::Notifier,
+    ) {
+        if self.windows.links.is_none() {
+            return;
         }
-        // No surface is a native window yet: none has an image (t469).
-        let _ = inputs.poll();
+        let (sender, commands) = std::sync::mpsc::channel();
+        control.serve_native_windows(sender, wake.clone());
+        self.windows.controls = Some(NativeControls {
+            commands,
+            acknowledgements,
+            wake,
+            held: None,
+        });
+    }
+
+    /// One turn of the native applications: new connections, what their
+    /// windows did, and what the layout asks of them. `preferred` is where a
+    /// new window asks to be.
+    pub(super) fn service_windows(
+        &mut self,
+        preferred: Rect,
+        batches: &mut VecDeque<AuthorityObservedTransactionBatch>,
+    ) {
+        let NativeApplications {
+            links,
+            controls,
+            windows,
+        } = &mut self.windows;
+        for link in links.iter().flat_map(Receiver::try_iter) {
+            windows.connect(link);
+        }
+        let turn = windows.turn(preferred);
+        batches.extend(turn.batches);
+        // No recipe grants images, so none can come. The renderer's part of
+        // t469 takes them from here.
+        debug_assert!(turn.accepted.is_empty());
+        if let Some(controls) = controls {
+            windows.service(controls);
+        }
     }
 
     /// Startup only: capture already-bound X listeners and real service owners.
@@ -326,9 +364,9 @@ impl LiveApplicationLaunches {
         }
         Ok(Self {
             captures: None,
-            windows: NativeWindows {
+            windows: NativeApplications {
                 links: Some(links),
-                inputs: WindowInputs::default(),
+                ..Default::default()
             },
             prepared: Some(Prepared {
                 provider: None,

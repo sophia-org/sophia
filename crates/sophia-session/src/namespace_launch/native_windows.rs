@@ -17,7 +17,7 @@ use sophia_protocol::{
 };
 use sophia_runtime::WindowImageRef;
 use std::collections::BTreeMap;
-use std::sync::mpsc::TryRecvError;
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
 
 /// The X frontend counts its clients from 1 and never gets here.
 const FIRST_CLIENT: u64 = 1 << 62;
@@ -40,6 +40,16 @@ struct Client {
     input: ApplicationId,
     images: ImageLink,
     windows: BTreeMap<SurfaceId, (WindowName, ClientAdmissionContext)>,
+}
+
+/// The layout's commands and the way back for what became of each.
+pub struct NativeControls {
+    pub commands: Receiver<AuthorityClientControlCommand>,
+    pub acknowledgements: SyncSender<AuthorityClientControlAck>,
+    /// Rings the owner, who reads the acknowledgements.
+    pub wake: sophia_wake::Notifier,
+    /// The one that found the way back full.
+    pub held: Option<AuthorityClientControlAck>,
 }
 
 #[derive(Default)]
@@ -120,6 +130,28 @@ impl NativeWindows {
             }
         }
         turn
+    }
+
+    /// Carries out the waiting commands, as many as can be acknowledged.
+    pub fn service(&mut self, controls: &mut NativeControls) {
+        loop {
+            if let Some(ack) = controls.held.take() {
+                controls.wake.notify();
+                if let Err(TrySendError::Full(ack)) = controls.acknowledgements.try_send(ack) {
+                    controls.held = Some(ack);
+                    return;
+                }
+            }
+            let Ok(route) = controls.commands.try_recv() else {
+                return;
+            };
+            if Self::is_native(route.client) {
+                controls.held = Some(self.control(route));
+            } else {
+                // The X frontend answers for its own. No native window is it.
+                self.inputs.focus(Some(route.command.surface()));
+            }
+        }
     }
 
     /// Carries out what the layout decided for a window of `route.client`.
