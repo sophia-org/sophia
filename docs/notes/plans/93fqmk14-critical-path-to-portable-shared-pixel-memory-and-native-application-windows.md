@@ -393,8 +393,8 @@ attaches exactly one handle, before such a host is admitted.
 ### t466
 
 Added on 2026-12-26. The Mini's Codex reports that niltempus asked it directly
-for this plan and for its place on the critical path. Codex owns the plan, a note
-of its own that is linked from here when it lands.
+for this plan and for its place on the critical path. Codex owns
+[the plan](oovhom2g-compare-orbital-style-pixel-transport-with-private-snapshots.md).
 
 Compare two paths by measurement: one where Session owns the pixel memory and
 Engine composites from it directly, as Redox's Orbital can, and the snapshot that
