@@ -11,6 +11,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 mod exec_gate;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 mod exit_handle;
+mod pixel_source;
 mod producer_ring;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod rights;
@@ -21,6 +22,7 @@ mod unsupported;
 pub use exec_gate::{ExecGate, ExecGateChild};
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 pub use exit_handle::child_exit_handle;
+pub use pixel_source::{MAX_PIXEL_SOURCE, PixelSource, PixelView};
 #[cfg(target_has_atomic = "64")]
 pub use producer_ring::AtomicRing;
 pub use producer_ring::ProducerRing;
