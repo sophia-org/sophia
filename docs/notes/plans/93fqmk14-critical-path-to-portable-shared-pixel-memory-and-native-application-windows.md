@@ -327,7 +327,8 @@ is revoked. `WindowSeat` turns routed input into what each window hears, in
 order: a new window waits until the old one has acknowledged the end of its
 focus, and at most 16 records wait for it meanwhile. `WindowLink`
 carries this to the thread that serves the application and brings back which
-window has finished, stalled, recovered or ended. Left: joining that to
+window has finished, stalled, recovered or ended. `WindowInputs` holds the links of all applications
+and finds the window by the surface that Session routes to. Left: calling it from
 Session's input, publishing the endpoint to applications,
 both client libraries, and the runs on the other three hosts.
 

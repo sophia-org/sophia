@@ -96,6 +96,21 @@ stopped or disconnected neighbour. Preserve failures and missing results.
    Record each blocked live test. A host without a proved pixel path must
    still refuse images. A software run proves no physical presentation.
 
+## First real workflow, a passphrase prompt as a demo
+
+Approved on 2026-12-26 by niltempus, as the Mini's Codex passed it on. After the
+small colour window in C and Rust, a demo built from pinentry-egui is the first
+real workflow. It checks native launch, focus, keyboard layouts, masked redraw,
+resize, cancel, the return of focus and a clean reopening.
+
+It takes a fixed dummy input and shows at all times that it is a demo. It is a
+program of its own with its own name, not a mode of the real prompt. It takes no
+credentials, talks to no GPG agent and changes no agent configuration, installed
+prompt or policy on trusted prompts. Passing it says nothing about whether a
+native window may ask for a real passphrase.
+
+Session launches it like any other native application, through the same recipe.
+
 ## Installed acceptance on Crunch
 
 The integration repository owns the release and rollback under
