@@ -245,6 +245,29 @@ fn no_picture_while_a_window_of_a_kept_x_group_is_on_any_screen() {
     }
 }
 
+/// A kept group holds back its own windows only. A panel is drawn by Session's
+/// shell: it is on the screen and has no client, which is not an unknown client.
+#[test]
+fn a_kept_x_group_leaves_native_windows_and_the_panel_in_the_picture() {
+    let (mut login, _windows) = with_policy("picture-panel", &x_policy(MARK));
+    login.x_window(201, group(7));
+    let (target, other) = (login.desktop.target, login.desktop.other);
+    // Neither has the marked recipe.
+    let _native;
+    (login.windows, _native) = opened(&[
+        ("demo", target.application, target.surface),
+        ("open", other.application, other.surface),
+    ]);
+    let panel = SurfaceId::new(301, 1);
+    let routes = &login.desktop.layout.client_routes;
+    assert!(routes.admissions().all(|(surface, _)| surface != panel));
+    let mut screens = Fake::showing(&[target.surface, other.surface, panel]);
+    let (mut agent, file) = login.camera();
+    login.request(&mut agent, file, "DP-1");
+    login.pass_until(&mut screens, "picture ready");
+    assert!(login.come(&mut screens).is_some());
+}
+
 /// With a kept group, a window that nobody vouches for counts as one of it.
 #[test]
 fn an_x_window_of_an_unknown_group_gives_no_picture() {
