@@ -19,6 +19,7 @@ mod pixel_source;
 mod producer_ring;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod rights;
+mod sealed_file;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod sealed_mapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
@@ -32,6 +33,7 @@ pub use producer_ring::AtomicRing;
 pub use producer_ring::ProducerRing;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use rights::receive_rights;
+pub use sealed_file::sealed_file;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use sealed_mapping::SealedMapping;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
