@@ -17,6 +17,8 @@ mod native_text;
 mod two_output_xtest;
 #[path = "window_driver.rs"]
 mod window_driver;
+#[path = "xtest_namespaces.rs"]
+mod xtest_namespaces;
 #[cfg(all(feature = "operator-trial", feature = "remote-login"))]
 pub(in crate::live_session) use window_driver::registered_view;
 #[cfg(feature = "operator-trial")]
@@ -1116,6 +1118,7 @@ fn a_synthetic_pointer_resolves_to_the_surface_under_it_not_the_focus() {
         &layers,
         seat,
         device,
+        admission(1, 4).namespace.id,
         first,
         Point { x: 150.0, y: 10.0 },
         planned_local,
@@ -1135,6 +1138,7 @@ fn a_synthetic_pointer_resolves_to_the_surface_under_it_not_the_focus() {
         &layers,
         seat,
         device,
+        admission(1, 4).namespace.id,
         first,
         Point { x: 250.0, y: 10.0 },
         planned_local,
@@ -1144,6 +1148,7 @@ fn a_synthetic_pointer_resolves_to_the_surface_under_it_not_the_focus() {
         &[],
         seat,
         device,
+        admission(1, 4).namespace.id,
         first,
         Point { x: 150.0, y: 10.0 },
         planned_local,
@@ -1165,6 +1170,7 @@ fn a_synthetic_drag_stays_on_the_pressed_surface_until_release() {
     ];
     let seat = sophia_protocol::SeatId::from_raw(1);
     let device = sophia_protocol::DeviceId::from_raw(9);
+    let namespace = admission(1, 4).namespace.id;
     let scene = crate::live_session::x_frontend::xtest::LiveXTestPointerScene::default();
     let bounds = Rect {
         x: 0,
@@ -1176,31 +1182,58 @@ fn a_synthetic_drag_stays_on_the_pressed_surface_until_release() {
     let at = |x| Point { x, y: 10.0 };
 
     assert_eq!(
-        scene.route_button(seat, device, second, 1, true, at(50.0), at(50.0)),
+        scene.route_button(seat, device, namespace, second, 1, true, at(50.0), at(50.0)),
         (first, at(50.0)),
         "the press lands on the surface under it"
     );
     assert_eq!(
-        scene.route_motion(seat, device, second, at(150.0), at(50.0)),
+        scene.route_motion(seat, device, namespace, second, at(150.0), at(50.0)),
         (first, at(150.0)),
         "motion over another surface stays with the press, in its coordinates"
     );
     // A second button during the grab neither moves it nor ends it.
     assert_eq!(
-        scene.route_button(seat, device, second, 2, true, at(160.0), at(60.0)),
+        scene.route_button(
+            seat,
+            device,
+            namespace,
+            second,
+            2,
+            true,
+            at(160.0),
+            at(60.0)
+        ),
         (first, at(160.0))
     );
     assert_eq!(
-        scene.route_button(seat, device, second, 2, false, at(160.0), at(60.0)),
+        scene.route_button(
+            seat,
+            device,
+            namespace,
+            second,
+            2,
+            false,
+            at(160.0),
+            at(60.0)
+        ),
         (first, at(160.0))
     );
     assert_eq!(
-        scene.route_button(seat, device, second, 1, false, at(170.0), at(70.0)),
+        scene.route_button(
+            seat,
+            device,
+            namespace,
+            second,
+            1,
+            false,
+            at(170.0),
+            at(70.0)
+        ),
         (first, at(170.0)),
         "the release goes where the press went"
     );
     assert_eq!(
-        scene.route_motion(seat, device, first, at(150.0), at(150.0)),
+        scene.route_motion(seat, device, namespace, first, at(150.0), at(150.0)),
         (second, at(50.0)),
         "after the last release the surface under the pointer takes it again"
     );
@@ -1256,6 +1289,7 @@ fn synthetic_pointer_route_log_child() {
             &layers,
             sophia_protocol::SeatId::from_raw(1),
             sophia_protocol::DeviceId::from_raw(9),
+            admission(1, 4).namespace.id,
             first,
             Point { x, y: 10.0 },
             Point { x: 7.0, y: 8.0 },

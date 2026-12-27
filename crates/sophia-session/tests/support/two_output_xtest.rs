@@ -12,6 +12,9 @@ const BESIDE: SurfaceId = SurfaceId::new(202, 1);
 /// On output 1 at x 0..20. The plan names it unless a script says otherwise.
 const FOCUSED: SurfaceId = SurfaceId::new(203, 1);
 
+/// Of every window here, and of the injector.
+const NAMESPACE: sophia_protocol::NamespaceId = sophia_protocol::NamespaceId::from_raw(4);
+
 /// The planned position. No hit can produce it, so an answer carrying it is
 /// the focus fallback even when the focused window is also under the point.
 const PLANNED: Point = Point { x: -1.0, y: -1.0 };
@@ -98,17 +101,16 @@ impl Script {
         let global = Point { x, y: 10.0 };
         self.answer(
             self.scene
-                .route_motion(seat, device, self.focus, global, PLANNED),
+                .route_motion(seat, device, NAMESPACE, self.focus, global, PLANNED),
         )
     }
 
     fn button(&self, x: f64, pressed: bool) -> Answer {
         let (seat, device) = (SeatId::from_raw(1), DeviceId::from_raw(9));
         let global = Point { x, y: 10.0 };
-        self.answer(
-            self.scene
-                .route_button(seat, device, self.focus, 1, pressed, global, PLANNED),
-        )
+        self.answer(self.scene.route_button(
+            seat, device, NAMESPACE, self.focus, 1, pressed, global, PLANNED,
+        ))
     }
 
     /// Where a pointer at `x` goes. A click there must agree with motion.

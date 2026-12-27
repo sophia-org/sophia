@@ -2177,3 +2177,19 @@ destruction, one window at a time, and still ends at None with Parent; it needs
 the same rule before it carries real input, as with t470. And
 FocusOut and FocusIn come after DestroyNotify here, before it in Xvfb; their
 windows and details are the same.
+
+## t473
+
+Synthetic pointer input reaches only the windows of the injector's namespace.
+Over a window of another namespace, or of none, it acts as over the bare root
+of its own: the position is kept there, and nobody abroad hears of it. Such a
+window still covers what lies under it, so nothing is clicked through. A drag
+stays with the window it began on until the last button is up. An injector in
+the shared group is held to the same rule. Keys were already limited so.
+
+XTEST is off unless a session is started with `--admit-xtest`, for one group.
+
+Checked with two X clients in two namespaces behind the live session's own
+injection policy and pointer scene: motion, key, click, drag, and a click after
+a drag, with the focus on the window and on the root, for confined and shared
+groups in each role.

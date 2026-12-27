@@ -6,8 +6,8 @@
 // so a session serving several groups on several listeners (t142) admits one
 // group and not the rest with no change here. Today the live frontend admits
 // every client into one namespace, and the flag reaches all of them -- which
-// is what XTEST has always meant on one display, and creates no reach across
-// a boundary that does not yet exist.
+// is what XTEST has always meant on one display. Pointer input reaches only
+// the windows of that namespace (t473).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -158,6 +158,7 @@ impl LiveXTestPointerScene {
         &self,
         seat: SeatId,
         device: DeviceId,
+        namespace: NamespaceId,
         planned: SurfaceId,
         global: Point,
         local: Point,
@@ -171,6 +172,7 @@ impl LiveXTestPointerScene {
             &self.layers_at(global),
             seat,
             device,
+            namespace,
             planned,
             global,
             local,
@@ -184,6 +186,7 @@ impl LiveXTestPointerScene {
         &self,
         seat: SeatId,
         device: DeviceId,
+        namespace: NamespaceId,
         planned: SurfaceId,
         button: u32,
         pressed: bool,
@@ -195,6 +198,7 @@ impl LiveXTestPointerScene {
                 &self.layers_at(global),
                 seat,
                 device,
+                namespace,
                 planned,
                 global,
                 local,
@@ -216,6 +220,7 @@ impl LiveXTestPointerScene {
             &self.layers_at(global),
             seat,
             device,
+            namespace,
             planned,
             global,
             local,
@@ -250,10 +255,14 @@ impl LiveXTestPointerScene {
 /// own hit-test -- or the planned target and position when nothing is hit
 /// (the bare root, or a scene not yet published). Keys never come here: they
 /// belong to the focus, and the plan's target is right for them.
+///
+/// The surface is one of `namespace`, the injector's. Any other counts as the
+/// bare root, and also covers what lies under it (t473).
 pub(crate) fn resolve_pointer_target(
     layers: &[LayerSnapshot],
     seat: SeatId,
     device: DeviceId,
+    namespace: NamespaceId,
     planned: SurfaceId,
     global: Point,
     local: Point,
@@ -269,8 +278,13 @@ pub(crate) fn resolve_pointer_target(
         local_position: None,
     };
     let route = sophia_engine::hit_test_scene_surface_for_input(&event, layers);
+    let own = |surface| {
+        layers
+            .iter()
+            .any(|layer| layer.surface == surface && layer.namespace == Some(namespace))
+    };
     let (surface, position, choice) = match (route.target_surface, route.local_position) {
-        (Some(surface), Some(position)) => (surface, position, "hit"),
+        (Some(surface), Some(position)) if own(surface) => (surface, position, "hit"),
         _ => (planned, local, "miss_planned_fallback"),
     };
     // Debug level, so only under --verbose: positions and routing ids.
@@ -351,6 +365,7 @@ impl XServerFrontendInjectionPolicy for LiveXTestInjectionPolicy {
             scene: Arc::clone(&self.scene),
             seat: self.seat,
             device: self.device,
+            namespace: self.namespace,
         }))
     }
 }
@@ -363,6 +378,7 @@ struct LiveXTestInjector {
     scene: Arc<LiveXTestPointerScene>,
     seat: SeatId,
     device: DeviceId,
+    namespace: NamespaceId,
 }
 
 impl LiveXTestInjector {
@@ -425,6 +441,7 @@ impl XTestInjector for LiveXTestInjector {
         let (target, local) = self.scene.route_button(
             self.seat,
             self.device,
+            self.namespace,
             target,
             button,
             pressed,
@@ -445,9 +462,9 @@ impl XTestInjector for LiveXTestInjector {
     ) -> Result<InjectionAccepted, InjectionRefusal> {
         // The authority knows of no window there; the Engine's scene may.
         let root = sophia_x_authority::ROOT_POINTER_SURFACE;
-        let (target, local) = self
-            .scene
-            .route_motion(self.seat, self.device, root, global, global);
+        let (target, local) =
+            self.scene
+                .route_motion(self.seat, self.device, namespace, root, global, global);
         let result = if !self.inner.active() {
             Err(InjectionRefusal::Denied)
         } else if target == root {
@@ -470,9 +487,14 @@ impl XTestInjector for LiveXTestInjector {
                 Err(InjectionRefusal::Denied),
             );
         }
-        let (target, local) =
-            self.scene
-                .route_motion(self.seat, self.device, target, global, local);
+        let (target, local) = self.scene.route_motion(
+            self.seat,
+            self.device,
+            self.namespace,
+            target,
+            global,
+            local,
+        );
         self.counted(
             &self.evidence.injected_motions,
             self.inner.submit_motion(target, global, local),

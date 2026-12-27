@@ -852,6 +852,8 @@ inside the separate hostname namespace.
 `--admit-xtest` retains its primary-group meaning. The explicit forms are
 `--admit-xtest=shared` and `--admit-xtest=confined-INDEX`; at most one configured
 group can be selected. All forms are refused alongside an input proof.
+Synthetic input stays in the selected group: over a window of another group the
+pointer counts as over the bare root, and no other group hears of it.
 Physical acceptance of shared and confined applications remains the separate
 t142 live gate; deterministic socket and sandbox tests do not establish it.
 
