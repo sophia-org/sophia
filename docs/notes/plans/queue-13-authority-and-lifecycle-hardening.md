@@ -3079,9 +3079,10 @@ Repeated by holding QEMU's main thread for a set time. Debug builds, few runs, s
 - The records of the 40 latest logins on the real desktop contain no such stall.
 - Not tested: a real GPU and a release build.
 
-The final failure record also loses the name of the error. The owner loop turns a fatal error into text before the
-cleanup, and that record is made from the text, so every code found by the error's type reads `unclassified` there. The
-settled error must keep the original's code, with a test through `settle_session_fatal_error` and a run in a guest.
+Done on 2026-12-27: the last failure record keeps the name of the error over the cleanup. The error is
+`page_flip_hard_stall`; two guest sessions with a held screen ended with that name in their last record. Still open: an
+error that is turned into other text before it reaches the owner loop stays `unclassified`, for example in
+`output_readback.rs`.
 
 To decide: whether one monitor that does not answer may end the login at all. Other ways are to wait longer, or to stop
 using that monitor and keep the session, its programs and the other monitor. [t517](#t517) is the same question for the
