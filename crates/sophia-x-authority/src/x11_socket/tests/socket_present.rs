@@ -87,6 +87,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
             grab_crossing: None,
             grab_target: None,
             propagation_stop: None,
+            pointer_left_for: None,
             delivery: None,
         })
         .unwrap();
@@ -110,6 +111,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
             grab_crossing: None,
             grab_target: None,
             propagation_stop: None,
+            pointer_left_for: None,
             delivery: None,
         }
     );
@@ -159,6 +161,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
             grab_crossing: None,
             grab_target: None,
             propagation_stop: None,
+            pointer_left_for: None,
             delivery: None,
         })
         .unwrap();
@@ -419,6 +422,7 @@ fn client_addressed_input_queue_saturation_does_not_fail_the_broker() {
                 grab_crossing: None,
                 grab_target: None,
                 propagation_stop: None,
+                pointer_left_for: None,
                 delivery: None,
             })
             .unwrap();
@@ -451,6 +455,7 @@ fn client_addressed_input_queue_saturation_does_not_fail_the_broker() {
             grab_crossing: None,
             grab_target: None,
             propagation_stop: None,
+            pointer_left_for: None,
             delivery: None,
         })
         .unwrap();

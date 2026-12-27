@@ -280,6 +280,7 @@ fn route_broker_reports_rejected_delivery_for_an_unknown_client() {
             grab_crossing: None,
             grab_target: None,
             propagation_stop: None,
+            pointer_left_for: None,
             delivery: Some(delivery),
         })
         .unwrap();

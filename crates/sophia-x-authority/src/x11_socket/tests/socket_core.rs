@@ -580,6 +580,7 @@ fn routed_input_discards_another_clients_event() {
             grab_crossing: None,
             grab_target: None,
             propagation_stop: None,
+            pointer_left_for: None,
             delivery: None,
         })
         .unwrap();
@@ -603,6 +604,7 @@ fn routed_input_discards_another_clients_event() {
             grab_crossing: None,
             grab_target: None,
             propagation_stop: None,
+            pointer_left_for: None,
             delivery: None,
         })
         .unwrap();
@@ -629,6 +631,7 @@ fn routed_input_discards_another_clients_event() {
             None,
             None,
             0,
+            None,
             None,
             None,
             None,

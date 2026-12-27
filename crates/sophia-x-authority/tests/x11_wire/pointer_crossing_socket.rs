@@ -7,7 +7,7 @@
 mod pointer_crossing_socket {
     use super::xtest_admission_socket::{XtestClient, XtestFixture};
     use super::*;
-    use std::{io::Write, time::Duration};
+    use std::{io::{Read, Write}, time::Duration};
 
     /// A pointer move generates the protocol's crossings: leaves from the
     /// window left up to the common ancestor, then enters down to the
@@ -465,5 +465,156 @@ mod pointer_crossing_socket {
             &[(8, 3, lower), (7, 3, upper)],
             "then the crossing back into the mapped window: {seen:?}"
         );
+    }
+
+    /// Two clients with a toplevel each, at 20 and at 60 on the root and 16
+    /// wide. Each selected `mask` on its own.
+    fn two_neighbours(mask: u32) -> (XtestFixture, [XtestClient; 2], [u32; 2]) {
+        let mut fixture = XtestFixture::sharing_a_namespace();
+        let mut clients = [fixture.connect(), fixture.connect()];
+        let windows = [0, 1].map(|index| {
+            let client = &mut clients[index];
+            let window = client.next;
+            client.next += 2;
+            client.stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let x = 20 + 40 * index as i16;
+            client.stream.write_all(&create_window_request(client.order, window, x, 0, 16, 16)).unwrap();
+            client.stream
+                .write_all(&change_window_event_mask_request(client.order, window, mask))
+                .unwrap();
+            client.stream.write_all(&map_window_request(client.order, window)).unwrap();
+            client.settle();
+            window
+        });
+        (fixture, clients, windows)
+    }
+
+    /// Code, window and detail of a core crossing.
+    fn crossing(record: &[u8]) -> (u8, u32, u8) {
+        let window = u32::from_le_bytes([record[12], record[13], record[14], record[15]]);
+        (record[0] & 0x7f, window, record[1])
+    }
+
+    /// The pointer goes from one client's window straight into another
+    /// client's: the first is told that it left, once, and of nothing else.
+    /// Red before the fix: it is told nothing (t487).
+    #[test]
+    fn a_client_is_told_that_the_pointer_left_for_another_clients_window() {
+        // PointerMotion, EnterWindow and LeaveWindow.
+        let (_fixture, [mut first, mut second], windows) = two_neighbours((1 << 4) | (1 << 5) | (1 << 6));
+        // First from the root, detail Ancestor, then from the other's window.
+        for detail in [0, 3] {
+            first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 25, 5);
+            assert_eq!(crossing(&first.next_event(7)), (7, windows[0], detail));
+            if detail == 3 {
+                assert_eq!(crossing(&second.next_event(8)), (8, windows[1], 3), "and back");
+            }
+            first.settle();
+            first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 65, 5);
+            let left = read_x_record(&mut first.stream);
+            assert_eq!(crossing(&left), (8, windows[0], 3), "a leave, detail Nonlinear");
+            first.assert_quiet("neither a motion nor a second leave");
+            assert_eq!(crossing(&second.next_event(7)).1, windows[1]);
+            // Within the second window nothing more is due to the first.
+            first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 67, 6);
+            first.assert_quiet("the pointer moves in the other window");
+            second.settle();
+        }
+    }
+
+    /// A client that selected no crossing is told nothing of the move.
+    #[test]
+    fn a_client_that_selected_no_leave_hears_nothing_of_the_pointer_leaving() {
+        let (_fixture, [mut first, _second], _) = two_neighbours(1 << 6);
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 25, 5);
+        first.settle();
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 65, 5);
+        first.assert_quiet("only motion was selected");
+    }
+
+    /// Out of a subwindow every window up to the toplevel is left, the inner
+    /// one first, and the root, which is above both clients, is not.
+    #[test]
+    fn leaving_a_subwindow_for_another_client_leaves_its_ancestors_and_not_the_root() {
+        const LEAVE: u32 = 1 << 5;
+        let (_fixture, [mut first, _second], [outer, _]) = two_neighbours(LEAVE);
+        let inner = first.next;
+        first.next += 2;
+        first.stream
+            .write_all(&create_window_request_with_parent(first.order, inner, outer, 2, 2, 12, 12))
+            .unwrap();
+        for window in [inner, X_SETUP_DEFAULT_ROOT] {
+            first.stream.write_all(&change_window_event_mask_request(first.order, window, LEAVE)).unwrap();
+        }
+        first.stream.write_all(&map_window_request(first.order, inner)).unwrap();
+        first.settle();
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 27, 7);
+        first.settle();
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 65, 5);
+        assert_eq!(crossing(&read_x_record(&mut first.stream)), (8, inner, 3), "Nonlinear");
+        assert_eq!(crossing(&read_x_record(&mut first.stream)), (8, outer, 4), "NonlinearVirtual");
+        first.assert_quiet("the pointer never left the root");
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 27, 7);
+        first.assert_quiet("nor does it when it comes back");
+    }
+
+    /// The implicit grab of a press keeps the pointer with its client. The
+    /// leave comes with the first motion after the release.
+    #[test]
+    fn a_leave_for_another_client_waits_for_the_end_of_the_grab() {
+        // ButtonPress, ButtonRelease and LeaveWindow.
+        let (_fixture, [mut first, _second], windows) = two_neighbours((1 << 2) | (1 << 3) | (1 << 5));
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 25, 5);
+        first.settle();
+        first.fake_input(4, 1);
+        first.next_event(4);
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 65, 5);
+        first.fake_input(5, 1);
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 66, 5);
+        let mut leaves = 0;
+        let mut request = vec![43, 0];
+        push_u16(&mut request, first.order, 1);
+        first.stream.write_all(&request).unwrap();
+        loop {
+            let record = read_x_record(&mut first.stream);
+            match record[0] & 0x7f {
+                1 => break,
+                8 => {
+                    assert_eq!(crossing(&record).1, windows[0]);
+                    leaves += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(leaves, 1, "one leave for one move");
+    }
+
+    /// XI2's Leave on the master pointer, for a client that selected no core
+    /// crossing at all.
+    #[test]
+    fn an_xi2_client_is_told_that_the_pointer_left_for_another_clients_window() {
+        let (_fixture, [mut first, _second], windows) = two_neighbours(0);
+        // XISelectEvents: Leave of the master pointer, device 2.
+        let mut select = vec![X_INPUT_MAJOR_OPCODE, 46];
+        push_u16(&mut select, first.order, 5);
+        push_u32(&mut select, first.order, windows[0]);
+        push_u16(&mut select, first.order, 1);
+        push_u16(&mut select, first.order, 0);
+        push_u16(&mut select, first.order, 2);
+        push_u16(&mut select, first.order, 1);
+        push_u32(&mut select, first.order, 1 << 8);
+        first.stream.write_all(&select).unwrap();
+        first.settle();
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 25, 5);
+        first.settle();
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 65, 5);
+        let mut left = [0; 72];
+        first.stream.read_exact(&mut left).unwrap();
+        let word = |at: usize| u32::from_le_bytes([left[at], left[at + 1], left[at + 2], left[at + 3]]);
+        assert_eq!((left[0], left[8], left[10]), (35, 8, 2), "a generic event, XI_Leave, the master pointer");
+        assert_eq!(word(24), windows[0]);
+        first.assert_quiet("one leave");
+        first.fake_input_at(6, X_TEST_MOTION_ABSOLUTE, 25, 5);
+        first.assert_quiet("no leave of the root on the way back");
     }
 }

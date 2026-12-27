@@ -714,7 +714,7 @@ impl XServerFrontendRouteRegistry {
         // injector's return waits for the recipient's writer alone, and a
         // peer whose barrier is read after that return must find its copy
         // already queued for its own writer's drain to order it (t229).
-        if let Err(error) = self.route_to_selecting_peers(
+        let peers = self.route_to_selecting_peers(
             surface_route.namespace,
             client,
             surface_route.window,
@@ -724,7 +724,12 @@ impl XServerFrontendRouteRegistry {
             grab_crossing,
             source_window,
             surface_route.client,
-        ) {
+        );
+        let told = peers.and_then(|mut told| {
+            told.push(client);
+            self.route_pointer_departure(surface_route, event, fan_out_confined, &told)
+        });
+        if let Err(error) = told {
             tracing::warn!("sophia_x11_input_route status=peer_fanout_failed reason={error:?} content=redacted");
         }
         let result = self.route_resolved_input(

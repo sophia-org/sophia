@@ -69,6 +69,25 @@ impl XInputAuthorityState {
         owners
     }
 
+    /// The clients that selected this XI2 pointer event on `window`.
+    pub(crate) fn xi_pointer_selectors(
+        &self,
+        namespace: NamespaceId,
+        window: XResourceId,
+        event_type: u16,
+    ) -> Vec<u64> {
+        self.xi_selections
+            .keys()
+            .filter(|(selected_in, _, selected, _)| *selected_in == namespace && *selected == window)
+            .map(|(_, owner, _, _)| *owner)
+            .filter(|owner| {
+                [2, crate::X_INPUT_POINTER_SOURCE_ID].into_iter().any(|device| {
+                    self.xi_event_selected(namespace, *owner, window, device, event_type)
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn observe_focus(&mut self, namespace: NamespaceId, focus: XResourceId) {
         self.namespaces.entry(namespace).or_default().focus = Some(focus);
     }

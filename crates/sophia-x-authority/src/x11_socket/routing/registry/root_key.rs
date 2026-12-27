@@ -134,7 +134,8 @@ impl XServerFrontendRouteRegistry {
         let nobody = AuthorityClientId::from_raw(0);
         self.route_to_selecting_peers(
             namespace, nobody, root, Some(root), event, false, None, None, nobody,
-        )
+        )?;
+        Ok(())
     }
 
     fn buttons_held(

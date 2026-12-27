@@ -285,6 +285,7 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
             grab_crossing: None,
             grab_target: None,
             propagation_stop: None,
+            pointer_left_for: None,
             delivery: Some(delivery),
         })
         .expect("room");

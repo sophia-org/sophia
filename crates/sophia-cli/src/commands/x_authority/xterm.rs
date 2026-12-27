@@ -95,6 +95,7 @@ pub(crate) fn run_x_authority_xterm_input_smoke()
                 grab_crossing: None,
                 grab_target: None,
                 propagation_stop: None,
+                pointer_left_for: None,
                 delivery: None,
             })?;
             time_msec = time_msec.saturating_add(1);
@@ -535,6 +536,7 @@ fn send_xterm_text_to_client(
                 grab_crossing: None,
                 grab_target: None,
                 propagation_stop: None,
+                pointer_left_for: None,
                 delivery: Some(delivery),
             })?;
             *time_msec = time_msec.saturating_add(1);

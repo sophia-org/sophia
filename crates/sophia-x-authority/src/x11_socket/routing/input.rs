@@ -77,6 +77,7 @@ type X11ReceivedInputEvent = (
     Option<crate::XPointerGrabCrossing>,
     Option<crate::XPointerGrabTarget>,
     Option<XResourceId>,
+    Option<XResourceId>,
     Option<AuthorityInputDeliveryId>,
 );
 
@@ -106,7 +107,7 @@ impl X11InputEventReceiver {
         match self {
             Self::Plain(receiver) => receiver
                 .recv_timeout(Duration::from_millis(10))
-                .map(|event| (event, None, None, None, None, None, 0, None, None, None, None)),
+                .map(|event| (event, None, None, None, None, None, 0, None, None, None, None, None)),
             Self::Routed { receiver, .. } => {
                 let received = match timeout {
                     Some(timeout) => receiver.recv_timeout(timeout),
@@ -126,6 +127,7 @@ impl X11InputEventReceiver {
                         route.grab_crossing,
                         route.grab_target,
                         route.propagation_stop,
+                        route.pointer_left_for,
                         route.delivery,
                     )),
                     // Drop one misaddressed route, then let the writer loop
@@ -538,6 +540,7 @@ impl XServerFrontendRouteRegistry {
             grab_crossing,
             grab_target,
             propagation_stop,
+            pointer_left_for: None,
             delivery,
         };
         match self.route_input(route) {
@@ -644,7 +647,7 @@ impl XServerFrontendRouteRegistry {
     /// activates a grab still reaches every client that selected it. A
     /// keyboard grab confines a key, the press that activates a passive one
     /// and the release that ends it included (t467). A peer whose queue
-    /// refuses the copy loses only its copy.
+    /// refuses the copy loses only its copy. Returns the peers.
     fn route_to_selecting_peers(
         &self,
         namespace: NamespaceId,
@@ -658,7 +661,7 @@ impl XServerFrontendRouteRegistry {
         // Whose window tree the walk reads. `owner` is the first recipient,
         // which a grab the press activated makes another client.
         tree_owner: AuthorityClientId,
-    ) -> Result<(), XServerFrontendRouteError> {
+    ) -> Result<Vec<AuthorityClientId>, XServerFrontendRouteError> {
         const KEY_PRESS: u32 = 1 << 0;
         const KEY_RELEASE: u32 = 1 << 1;
         const BUTTON_PRESS: u32 = 1 << 2;
@@ -668,7 +671,7 @@ impl XServerFrontendRouteRegistry {
         const POINTER_MOTION: u32 = 1 << 6;
         const BUTTON_MOTION: u32 = (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13);
         if confined_by_grab {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let mask = match event {
             XAuthorityInputEvent::Key(key) => if key.pressed { KEY_PRESS } else { KEY_RELEASE },
@@ -711,16 +714,16 @@ impl XServerFrontendRouteRegistry {
             if mask & (BUTTON_PRESS | BUTTON_RELEASE) != 0
                 && self.core_do_not_propagate(namespace, window, mask)?
             {
-                return Ok(());
+                return Ok(Vec::new());
             }
         }
         let Some(propagated_to) = propagated_to else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         peers.sort_unstable();
         peers.dedup();
         let event = self.point_relative_to(tree_owner, surface_window, propagated_to, event)?;
-        for peer in peers {
+        for peer in peers.iter().copied() {
             let route = XAuthorityClientInputEvent {
                 client: peer,
                 event,
@@ -733,6 +736,7 @@ impl XServerFrontendRouteRegistry {
                 grab_crossing,
                 grab_target: None,
                 propagation_stop: None,
+                pointer_left_for: None,
                 delivery: None,
             };
             if let Err(error) = self.route_input(route) {
@@ -742,7 +746,7 @@ impl XServerFrontendRouteRegistry {
                 );
             }
         }
-        Ok(())
+        Ok(peers)
     }
 
     // Compatibility ingress already supplies X input rather than an Engine

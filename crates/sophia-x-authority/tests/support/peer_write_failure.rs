@@ -84,6 +84,7 @@ fn peer_failure_event(kind: &str) -> XAuthorityClientInputEvent {
         grab_crossing: None,
         grab_target: None,
         propagation_stop: None,
+        pointer_left_for: None,
         delivery: Some(AuthorityInputDeliveryId::from_raw(91)),
     };
     match kind {

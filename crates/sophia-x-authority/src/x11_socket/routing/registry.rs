@@ -73,6 +73,9 @@ struct XServerFrontendRouteRegistry {
     /// The crossing a grab's activation or end owes, attached to the next
     /// replayed motion of the namespace and told to every selecting client.
     pending_grab_crossing: Arc<Mutex<BTreeMap<NamespaceId, crate::XPointerGrabCrossing>>>,
+    /// The surface and the window in it that the pointer is in, as far as the
+    /// clients of the namespace were told (t487).
+    pointer_told: Arc<Mutex<BTreeMap<NamespaceId, (XServerFrontendSurfaceRoute, XResourceId)>>>,
     input_authority: Arc<Mutex<crate::XInputAuthorityState>>,
     frozen_input: Arc<Mutex<VecDeque<XDeferredRoutedInput>>>,
     xkb_config: crate::XkbRmlvoConfig,
@@ -934,6 +937,7 @@ include!("registry/ordered.rs");
 include!("registry/delivery.rs");
 include!("registry/delivery_control.rs");
 include!("registry/pointer_replay.rs");
+include!("registry/pointer_departure.rs");
 include!("registry/pointer_cursor.rs");
 include!("registry/control_backlog.rs");
 include!("registry/present_msc.rs");

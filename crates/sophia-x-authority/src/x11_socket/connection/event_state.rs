@@ -856,7 +856,14 @@ impl XCoreEventSelectionState {
     /// left up to the common ancestor, then the enters down from it, each
     /// with its detail and the child on the way to the pointer.
     pub(crate) fn pointer_crossings(&self, from: XResourceId, to: XResourceId) -> Vec<XPointerCrossingStep> {
-        x11_pointer_crossings(&self.ancestry_including(from), &self.ancestry_including(to))
+        let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+        let path = |window| {
+            let mut path = self.ancestry_including(window);
+            // Another client's toplevel is not in this table. The root is above it.
+            path.extend((path.last() != Some(&root)).then_some(root));
+            path
+        };
+        x11_pointer_crossings(&path(from), &path(to))
     }
 
     fn contains_surface_point(

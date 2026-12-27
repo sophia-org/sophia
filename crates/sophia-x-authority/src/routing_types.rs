@@ -105,6 +105,10 @@ pub struct XAuthorityClientInputEvent {
     /// after it is routed, and for a key, whose walk from the focus stays
     /// the writer's.
     pub propagation_stop: Option<XResourceId>,
+    /// The pointer left this client's window for this toplevel of another
+    /// client: the writer owes its leaves, and nothing else of the event
+    /// (t487).
+    pub pointer_left_for: Option<XResourceId>,
     pub delivery: Option<AuthorityInputDeliveryId>,
 }
 

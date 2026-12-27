@@ -63,6 +63,8 @@ fn spawn_x11_input_event_writer(
     let thread = std::thread::spawn(move || {
         let _recovery_guard = X11InputWriterRecoveryGuard { receiver: &receiver, client };
         let mut pointer_sent_to = None;
+        // Whether that is a window of another client (t487).
+        let mut pointer_elsewhere = false;
         while !writer_stop.load(Ordering::Acquire) {
             let (
                 event,
@@ -75,6 +77,7 @@ fn spawn_x11_input_event_writer(
                 grab_crossing,
                 grab_target,
                 propagation_stop,
+                pointer_left_for,
                 delivery,
             ) =
                 match receiver.receive(client, &writer_stop) {
@@ -88,6 +91,50 @@ fn spawn_x11_input_event_writer(
                 receiver: &receiver, client, delivery, settled: std::cell::Cell::new(false),
             };
             if !receiver.delivery_active(client, delivery) { continue; }
+            if let Some(to) = pointer_left_for {
+                let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+                if pointer_sent_to.is_none() {
+                    pointer_sent_to = core_event_selections
+                        .lock()
+                        .map_err(|_| X11SetupSocketError::new("X11 core event selection lock poisoned"))?
+                        .pointer_window();
+                }
+                let Some(mut stream) = lock_x11_non_control_output(
+                    &stream, &output_wire, &output_control_pending, Some(&writer_stop),
+                )?
+                else {
+                    return Ok(());
+                };
+                let written = write_x11_pointer_departure(
+                    X11PointerCrossingWrite {
+                        stream: &mut *stream,
+                        byte_order,
+                        sequence: sequence.load(Ordering::Acquire),
+                        previous: pointer_sent_to,
+                        elsewhere: pointer_elsewhere,
+                        to,
+                        out_type: 8,
+                        in_type: 7,
+                        mode: 0,
+                        event,
+                        input_authority: input_authority.as_ref(),
+                        namespace,
+                        core_event_selections: &core_event_selections,
+                        focused_surface_window: &focused_surface_window,
+                        root,
+                        // Its XI2 leaves are written there already.
+                        xi_pointer_crossing_mask: 0,
+                    },
+                    client,
+                );
+                match written {
+                    Err(error) if error.client_disconnect => return Ok(()),
+                    written => written?,
+                }
+                pointer_sent_to = Some(to);
+                pointer_elsewhere = to != root;
+                continue;
+            }
             let keyboard_wait_started = std::time::Instant::now();
             let Some(X11KeyTarget {
                 focused_window,
@@ -710,6 +757,7 @@ fn spawn_x11_input_event_writer(
                         byte_order,
                         sequence,
                         previous,
+                        elsewhere: pointer_elsewhere,
                         to,
                         out_type,
                         in_type,
@@ -723,6 +771,7 @@ fn spawn_x11_input_event_writer(
                         xi_pointer_crossing_mask,
                     })?;
                     pointer_sent_to = Some(to);
+                    pointer_elsewhere = false;
                 }
                 // A change this client did not see, made while it had no focus
                 // or by a key the desktop kept, is told before the key: a

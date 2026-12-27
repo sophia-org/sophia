@@ -10,6 +10,9 @@ struct X11PointerCrossingWrite<'a, W: std::io::Write> {
     sequence: u16,
     /// The window the pointer was in, None before anything was observed.
     previous: Option<XResourceId>,
+    /// `previous` is a window of another client, which this one's table need
+    /// not know, and whose leave is not this one's to hear.
+    elsewhere: bool,
     /// The window the pointer is in now.
     to: XResourceId,
     out_type: u16,
@@ -32,6 +35,7 @@ fn write_x11_pointer_crossings<W: std::io::Write>(
         byte_order,
         sequence,
         previous,
+        elsewhere,
         to,
         out_type,
         in_type,
@@ -73,7 +77,7 @@ fn write_x11_pointer_crossings<W: std::io::Write>(
             // was left for its parent when it went; the move is
             // from the root, the nearest thing still standing.
             let from = previous
-                .filter(|window| selections.knows_window(*window))
+                .filter(|window| elsewhere || selections.knows_window(*window))
                 .unwrap_or(root);
             // The focus flag: whether the event window is the focus
             // window or one of its inferiors. The root stands for
@@ -143,6 +147,7 @@ fn write_x11_pointer_crossings<W: std::io::Write>(
             drop(selections);
         }
         if let Some(previous) = previous
+            && !elsewhere
             && xi_pointer_crossing_mask & (1 << out_type) != 0
         {
             stream
@@ -167,4 +172,60 @@ fn write_x11_pointer_crossings<W: std::io::Write>(
                 })?;
         }
     Ok(())
+}
+
+/// The leaves owed to a client whose window the pointer left for `write.to`,
+/// a toplevel of another client (t487). It hears nothing else of the event.
+fn write_x11_pointer_departure<W: std::io::Write>(
+    write: X11PointerCrossingWrite<'_, W>,
+    client: AuthorityClientId,
+) -> Result<(), X11SetupSocketError> {
+    let (Some(previous), XAuthorityInputEvent::Pointer(pointer)) = (write.previous, write.event)
+    else {
+        return Ok(());
+    };
+    let mut records = Vec::new();
+    if let Some(authority) = write.input_authority {
+        let authority = authority
+            .lock()
+            .map_err(|_| X11SetupSocketError::new("X11 input authority lock poisoned"))?;
+        let selections = write.core_event_selections.lock().map_err(|_| {
+            X11SetupSocketError::new("X11 core event selection lock poisoned")
+        })?;
+        let mut ancestry = selections.ancestry_including(previous);
+        ancestry.retain(|window| *window != write.root);
+        // The source device's record comes before the master's.
+        for device in [crate::X_INPUT_POINTER_SOURCE_ID, 2] {
+            let Some(target) = x11_selected_xi_event_window(
+                &authority, write.namespace, client.raw(), &ancestry, device, write.out_type,
+            ) else {
+                continue;
+            };
+            let (event_x, event_y) =
+                selections.coordinates_relative_to(target, pointer.root_x, pointer.root_y);
+            let event = XAuthorityInputEvent::Pointer(XAuthorityPointerEvent { event_x, event_y, ..pointer });
+            let mut record =
+                encode_xi_crossing_event(write.byte_order, write.sequence, write.out_type, event, target);
+            write_xi_u16(write.byte_order, &mut record[10..12], device);
+            records.push(record);
+        }
+    }
+    for record in records {
+        write
+            .stream
+            .write_all(&record)
+            .map_err(|error| x11_peer_write_error("failed to write XI2 leave event", error))?;
+    }
+    let (root, selections) = (write.root, write.core_event_selections);
+    let stream = &mut *write.stream;
+    write_x11_pointer_crossings(X11PointerCrossingWrite { stream: &mut *stream, ..write })?;
+    selections
+        .lock()
+        .map_err(|_| X11SetupSocketError::new("X11 core event selection lock poisoned"))?
+        .observe_pointer(
+            root, root, pointer.root_x, pointer.root_y, pointer.root_x, pointer.root_y, pointer.state,
+        );
+    stream
+        .flush()
+        .map_err(|error| x11_peer_write_error("failed to flush X11 leave event", error))
 }

@@ -712,6 +712,7 @@ fn an_ordinary_broker_that_exposed_raw_ingress_stays_ordinary() {
         grab_crossing: None,
         grab_target: None,
         propagation_stop: None,
+        pointer_left_for: None,
         delivery: None,
     })
     .expect("the ordinary path to keep taking raw work");
