@@ -2821,3 +2821,21 @@ an empty result list.
 Matching is bemenu's own, in the repository `sophia-org/bemenu`. It already has
 `BM_FILTER_MODE_DMENU_CASE_INSENSITIVE`, which `bemenu-sophia` does not select. Make it
 the default there.
+
+## t512
+
+The owner loop composes a frame for each picture that an agent asks for. The pixels are copied
+on another thread. The passes were measured on 2026-12-27 in a guest, one run per size, with a debug
+build that draws with the CPU. The longest pass, in ms:
+
+| Phase | 1280x800 | 2560x1440 |
+|---|---|---|
+| Quiet, only the clock | 13.3 | 44.5 |
+| Five windows opened and closed | 113.3 | 361.7 |
+| Ten pictures | 16.7 | 71.5 |
+
+At 2560x1440 two passes took about 70 ms while pictures were taken. Why is not known.
+
+- Measure the same phases with a release build on a GPU.
+- Look at whether the picture's frame and the clock's fall into one pass. If they do, decide
+  whether one of them should wait for the next pass.
