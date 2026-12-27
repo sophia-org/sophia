@@ -332,8 +332,12 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
                 healthy_rounds_inside_the_stall = 0;
                 continue;
             }
-            AuthorityInputDeliveryOutcome::TimedOut => break receipt,
-            other => panic!("a reader that stopped taking its bytes ends in TimedOut, not {other:?}"),
+            // Two paths end this connection at the same limit: the send that
+            // timed out, and the event writer's own exit. Either may be first
+            // to name it.
+            AuthorityInputDeliveryOutcome::TimedOut
+            | AuthorityInputDeliveryOutcome::ClientDisconnected => break receipt,
+            other => panic!("a reader that stopped taking its bytes ends in TimedOut or ClientDisconnected, not {other:?}"),
         }
     };
     assert!(
@@ -342,7 +346,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
     );
     assert!(
         started.elapsed() >= Duration::from_secs(6),
-        "TimedOut is the declared six-second allowance expiring, not something quicker: {:?}",
+        "the end is the declared six-second allowance expiring, not something quicker: {:?}",
         started.elapsed()
     );
     assert!(
