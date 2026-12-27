@@ -252,12 +252,12 @@ impl EventQueue {
     }
 
     /// Stalls the input if the application is late and there is input to lose.
-    /// Again changes nothing.
+    /// Once: what is owed then keeps its time and its place.
     pub(super) fn expire(&mut self, now: u64) {
         let leased = self.keyboard.is_some()
             || self.pointer.is_some()
             || self.waiting.iter().any(|event| lease_of(event).is_some());
-        if self.overdue(now) && leased {
+        if self.overdue(now) && leased && !self.stalled {
             self.stall(now);
         }
     }

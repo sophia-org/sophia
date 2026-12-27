@@ -445,6 +445,35 @@ fn a_late_acknowledgement_stalls_once_and_does_not_double_the_end() {
 }
 
 #[test]
+fn a_repeated_expiry_neither_dates_nor_moves_what_is_owed() {
+    let mut desk = Desk::new();
+    desk.focus().unwrap();
+    let (focus, _) = said(desk.record());
+    desk.export.set_time(ACK_DEADLINE_MICROS);
+    desk.export.expire();
+    desk.size(10);
+    desk.export.set_time(2 * ACK_DEADLINE_MICROS);
+    desk.export.expire();
+    desk.ack(focus).unwrap();
+    let cancel = desk.record();
+    assert!(matches!(
+        cancel,
+        WindowEvent::Cancel {
+            time: ACK_DEADLINE_MICROS,
+            ..
+        }
+    ));
+    assert_eq!(
+        desk.all(),
+        [
+            Said::Cancel(1, Keys, Stalled),
+            Said::Unfocus(1, Stalled),
+            Said::Size(10)
+        ]
+    );
+}
+
+#[test]
 fn an_unfocus_keeps_the_cause_of_the_cancel_that_was_sent_for_it() {
     let mut desk = Desk::new();
     desk.focus().unwrap();
