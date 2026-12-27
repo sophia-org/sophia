@@ -2697,3 +2697,19 @@ machine it could still wait to be reaped, and the test failed.
 
 Done on 2026-12-27. The tests wait for up to two seconds and count a process that
 only waits to be reaped as ended. The check itself did not change.
+
+## t503
+
+On 2026-12-27 one guest login of a release candidate ended by itself. Session's
+owner loop returned an error before it had started the bar, and cleaned up. The error
+text was not kept. That login began about 23 seconds after the guest did, where 6 to
+10 are usual. Nobody knows what delayed it.
+
+Its records exclude some causes. There is no page-flip stall ([t305](../investigations/3v4qwldr-rare-qemu-native-page-flip-hard-stall-after-successful-unlock.md#t305)),
+no refused first picture and no mirrored output, and the scan of the installed
+applications had not begun. More than 30 later logins, with a slow or a busy disk,
+did not show the fault again. They did not repeat the long delay with the same mix of
+release files either, so they do not show that it is gone.
+
+Resume when it occurs again. Read `failure-cause` beside the session's journal first:
+it holds the error text. The guest kit now prints it.

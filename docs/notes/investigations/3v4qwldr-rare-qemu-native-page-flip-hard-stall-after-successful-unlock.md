@@ -101,6 +101,13 @@ before proposing a repair. Do not loosen the watchdog to make a run pass. A
 repair needs a discriminating regression and appropriate device or guest proof;
 more passing runs alone do not explain the failure.
 
+On 2026-12-27 the stall occurred in a guest whose disk QEMU held to 32 MiB/s
+(`throttling.bps-read=33554432`), with software rendering and one 2560x1440 output. It
+ended 1 of 9 logins at that speed, so plan for many. A renderer request had taken
+1,512 ms and recovered. The stall came 1.26 s later, with the completion fence still
+pending, so the picture was not finished when the 500 ms ran out. This was a virtual
+screen and says nothing about a physical one.
+
 Task state and execution order live in [todo.md](../../../todo.md).
 
 ## Connections
