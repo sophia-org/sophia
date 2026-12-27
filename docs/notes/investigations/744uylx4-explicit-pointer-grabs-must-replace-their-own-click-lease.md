@@ -141,3 +141,10 @@ candidate; this is startup identification, not physical acceptance of the repair
 The newer XFIXES selection-notification follow-up arrived with the same task ID.
 It is now t063 in the [parallel plan](../plans/queue-11-parallel-production-readiness.md#t063);
 t062 retains its original grab-repair acceptance identity.
+
+## 2026-12-27: real monitors
+
+Release `niltempus-9a6b40e6` (Sophia 316cc778c), two monitors, injected input,
+so this shows the software path only. Brave was found by its process, and a
+window of another program was refused. 25 grabs with clicks of 80 ms, none rejected. Clicks of 20 ms were rejected at times
+in a guest; that is [t515](../plans/queue-13-authority-and-lifecycle-hardening.md#t515), and t062 stays open for it.

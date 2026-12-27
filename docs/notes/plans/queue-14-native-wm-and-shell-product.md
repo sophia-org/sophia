@@ -231,6 +231,12 @@ Exit requires both contributor gates and separate installed two-output acceptanc
 - **Physical.** Repeat the installed two-output procedure on the signed pair
   during the [release visit](queue-16-portals-and-confined-applications.md#one-release-visit).
 
+**Real monitors, 2026-12-27.** Release `niltempus-9a6b40e6` (Sophia 316cc778c), two monitors, injected input,
+so this shows the software path only. The dialog passed on both: centred on its
+parent, on top, focused, moved, closed, focus back. The control, the same dialog as a window of its own, was refused.
+Still open: the child window. Its session ended during the start
+([t517](queue-13-authority-and-lifecycle-hardening.md#t517)).
+
 ## t042
 
 **Result, reconciled 2026-09-10.** The proposed public per-head framebuffer

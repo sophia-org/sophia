@@ -471,6 +471,11 @@ canonical developer/CI surface, `just` is optional human shorthand, canonical
 installed commands live under `sophia session`, and source-layout debt is an
 exact identity ledger.
 
+**Real monitors, 2026-12-27.** Release `niltempus-9a6b40e6` (Sophia 316cc778c), two monitors, injected input,
+so this shows the software path only. The menu opened one pixel from the pointer on both. The
+control, a menu in a corner, was refused. Still open: the drag
+([t513](queue-13-authority-and-lifecycle-hardening.md#t513)).
+
 ## t064
 
 Resolved 2026-09-24: the region now rides with the surface's projection

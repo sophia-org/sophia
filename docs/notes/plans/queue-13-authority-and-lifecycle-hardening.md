@@ -2839,3 +2839,211 @@ At 2560x1440 two passes took about 70 ms while pictures were taken. Why is not k
 - Measure the same phases with a release build on a GPU.
 - Look at whether the picture's frame and the clock's fall into one pass. If they do, decide
   whether one of them should wait for the next pass.
+
+## t513
+
+Find where a held drag loses its release when the pointer jumps to the neighbouring window.
+
+Release niltempus-9a6b40e6 (Sophia 316cc778c), guest, injected pointer, a GTK 3 window beside a Kitty.
+
+Facts:
+- Button 1 is pressed 59 pixels inside the GTK window. After 0.3 s the pointer moves in two steps of 80 pixels. Both
+  steps end over the Kitty. Then the button is released.
+- Session logs both button events as routed to the GTK window (`button_routed target=6291459`), the release with the
+  Kitty under the pointer (`under=2097165`). The lease is confirmed and released. No refusal is logged.
+- The program logs the press, then neither motion nor release within 10 s.
+- Same result in two runs, with focus-follows-mouse on (menu-hold-6) and off (drag-7).
+- Control in drag-7: a drag of 40 pixels that stays inside the window logs its motion and its release.
+- Not known: whether the X side sends the events. The runs did not log the recipient.
+
+Guess: none yet. Next step: the same run with `--verbose`, which logs the X recipient.
+
+Related, by the documented rule: a slow drag (steps of 20 pixels) ends at the gap between the windows.
+- Session logs `sophia_live_input_lease status=refused reason=outside_scope`; the program gets a release while the
+  button is still held.
+- The window contents end at x=1275 and start at x=1285. The fourth step is at x=1284. That this step is the refused one
+  is worked out from the positions, not logged.
+- This is decided behaviour: t488 (docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md) ends such a drag at the
+  empty desktop and gives the client a release just outside its window, by the nearest edge. The logged release at x=-1
+  fits that. The gap between two windows is empty desktop in this sense (`presented_application_scope` returns none).
+- docs/target-resolved-input.md does not name the empty desktop or the gap; a sentence there would help.
+
+Seen once, not explained: without the 0.3 s pause (menu-jump-5) the press itself was routed to the Kitty, though it was
+made over the GTK window. The program logged no press.
+
+Evidence: `~/.local/state/t331/visit-9a6b40e6/guest/runs/`
+- jump: `menu-hold-6/work/menu/`, `drag-7/work/drag/`; press lost: `menu-jump-5/work/menu/`
+- slow: `menu-3/work/menu/`, `menu-click-4/work/menu/`
+- in each: `driver.jsonl`, `Left.menu.0.log` (the program), `state/sophia/*/untrusted-session-output.log` (Session)
+
+Repeat: `VISIT_HOLD=0.3 VISIT_STEPS=2 LIMIT=170 guest/run.sh NAME drag`
+
+## t514
+
+`vrr 1` is accepted but never switches variable refresh on.
+
+Sophia 316cc778c, by reading the source; not measured on a monitor.
+
+Facts:
+- The profile's `vrr 1` becomes `OutputVrrPolicy::Automatic`.
+- `topology_vrr_enabled` turns Disabled into `Some(false)`, Always into `Some(true)` and Automatic into `None`.
+- With `None` the atomic request leaves out the CRTC property VRR_ENABLED, so the kernel keeps the value it had.
+- The code that decides by capability and content exists but is not connected: `decide_output_vrr` is used by
+  `observe_output_vrr_eligibility` (`runtime/assembly.rs`), which has no caller in `crates/`. Its other users are a
+  hardware smoke and tests.
+- No message to the user was found for this case. That was not searched exhaustively.
+- t056 asks for `vrr 1` on the Dell with refresh intervals that follow the content. This release cannot pass it.
+
+Guess: `vrr 2` would switch it on, since it writes the property. Not tried.
+
+To decide: connect the automatic decision to the native output path, or refuse `vrr 1` until that exists.
+
+Evidence, under `crates/sophia-backend-live/src/`:
+- `production_session/native_scanout/persistent_native_scanout/topology.rs:404`
+- `.../topology/semantic_startup.rs:86`, `.../topology/resource_preparation.rs:27`
+- `drm/native_primary_plane/request.rs:171`, `runtime/assembly.rs:62`
+- `crates/sophia-session/src/desktop_output_topology.rs:522`
+
+## t515
+
+Accept a grab request that arrives between the X side's release and Session's.
+
+Sophia 316cc778c. At the end of a click the X authority drops the click's automatic grab first and Session drops the
+click's lease later. A grab request in between is refused because of a click that is already over on the X side.
+
+Seen (guest, release 9a6b40e6, injected clicks of about 20 ms, Brave):
+- Three rejected grabs: two in brave-5, one in final-8. Each stands directly after `confirmed=1` and directly before
+  `released=1` of the click's lease.
+- With clicks of about 80 ms: 25 grabs and no rejection, in each of two runs.
+- The log names no reason for the three.
+
+Read in the code, not seen in a run:
+- `release_button` ends the automatic grab. After that the release event is routed to the client, and only then
+  `AuthorityRouteLeaseUpdateKind::Released` is sent to Session. So a client that asks for its grab because of the
+  release event can always fall into the gap.
+- Session reads these updates and the grab requests in two separate phases, so an update that has already arrived may
+  still be unread.
+- In the gap the X side finds no active grab and sends `Prepare` with `replaces: None`. Session still holds the lease and
+  `begin_provisional` answers `SeatAlreadyOwned`; the client gets AlreadyGrabbed.
+- That the three rejections took this path is concluded from the code and the order of the records.
+- Another client in the same namespace is refused in the same way, although on the X side the pointer is free.
+
+Guess: a slow client or a busy machine can hit the gap with longer clicks too.
+
+Places, under `crates/`:
+- `sophia-x-authority/src/x11_socket/routing/registry/delivery.rs`: `release_button` (about l. 550), `Released` (l. 562),
+  the event routed and the update committed (at the end of the same function)
+- `sophia-x-authority/src/x11_socket/connection/dispatch.rs`: `replaces`, in the preparation before l. 159
+- `sophia-session/src/live_session/input/explicit_pointer_grab.rs`: the `Prepare` arm, l. 100
+- `sophia-engine/src/input/route_lease.rs`: `begin_provisional` l. 339, `frontend_release` l. 742
+- `sophia-session/src/diagnostics/capture/records.rs`: the allowed reasons, l. 843
+- Earlier repair, for the time while the button is down: note 744uylx4
+
+Tests that would prove it, without any click length:
+1. Session, with `GrabFixture` in `tests/support/application_lease_routing.rs`: begin and confirm a click's lease, send
+   `Prepare` with `replaces: None`, run the owner once, then apply the exact `Released`, run it again. Today the first run
+   answers `Rejected(AlreadyOwned)`. Wanted: `Prepared`, and one owner of the seat at every step.
+2. X side, with the socket fixture in `tests/x11_wire/pointer_grab_lifecycle.rs`: route press and release, let the client
+   ask for its grab once it has the release event, and hold back the `Released` update. This shows that `replaces` is
+   empty at that point.
+3. Controls that must stay refused: a request while another client's button is held; a release that never comes (refused
+   at the deadline, seat unchanged); a changed control epoch.
+
+Part of the fix: name the reason of every refusal in the log, for example `already_owned`, `stale` or `invalid`, and add
+the new values to the allowed reasons. Today only the four anchor reasons are logged; the others are only counted.
+
+Option: let the request wait for the release that is already on its way. Requests already wait for `after_observation` in
+the same queue, with a deadline of 500 ms. Questions to settle first:
+- How does Session know that a release is on its way? `replaces: None` with a click's lease present is not enough:
+  - The X side looks only in the client's own namespace. A client of another namespace sends the same request while the
+    button is really held. It must be refused at once and learn nothing.
+  - After a new press Session may have the lease before the X side has the grab. Such a request would wait for a click
+    that has only begun.
+- What must another client's request do meanwhile? By X rules the pointer is free after the release and the first request
+  gets it. So a second client of the same namespace may not overtake the waiting one, and gets AlreadyGrabbed once the
+  first has the grab. If the first one gives up or ends, the second must not be lost.
+- The waiting client's connection is blocked meanwhile. Is 500 ms acceptable for that?
+
+Preferred option, examined on paper only: when a click's grab ends, the X side stores its lease and owner in the same
+locked step, and `Prepare` carries it in a field of its own, `ended`. Session applies that release by the exact rule it has
+today and then prepares the new lease; the normal `Released` comes later and counts as stale. No client waits. A client of
+another namespace gets no `ended` and is refused as today, so it learns nothing. t516 comes first.
+
+Evidence: `~/.local/state/t331/visit-9a6b40e6/guest/runs/` `brave-5`, `brave-7`, `final-8`, each with
+`work/brave/driver.jsonl` and `work/brave/state/sophia/*/untrusted-session-output.log`; the reading in
+`~/.local/state/t331/visit-9a6b40e6/t062-short-click.md`.
+
+## t516
+
+A second press can lose its lease when it comes before Session has heard of the first release.
+
+Sophia 316cc778c, by reading. Not seen in a run: the three Brave logs count no late update (`stale=0`), their clicks are
+0.4 s apart or more.
+
+What happens (button 1 twice, same mouse; A is the first click's lease):
+1. Session sends press 1 and release 1 under A and marks A as settled (`settle_boundary`). A stays until the X side's
+   `Released` has been read.
+2. If press 2 is sent before that, `application_route_lease_for_request` finds A, same button and device, and sends
+   press 2 under A too. The settled mark is not asked.
+3. The X side has ended A's grab. Press 2 starts a new automatic grab that carries A again, and reports `Confirmed(A)`.
+4. Session reads `Released(A)` and drops A, then `Confirmed(A)`, which is stale. Button 1 is down, the X side has a grab,
+   Session has no lease.
+
+What follows while button 1 stays down:
+- The client's own grab request names A (`replaces`), Session no longer knows A and refuses it (`Stale`). This lasts as
+  long as the button is held, not only for a moment.
+- The drag is not bound to the client. If it goes to the empty desktop, no lease ends, so the client gets no release
+  (t488) and the real one has no target: the button stays down for the client.
+- If the mouse leaves or the VT is switched, the release owed by t390 is not sent.
+
+When:
+- Press, release and press in one batch: always. Session reads the X side's updates once before a batch, not between its
+  events. That needs one pass of the owner loop as long as the double click, for example after a stall.
+- A double click on a window that does not have the focus yet: the presses wait for the focus and are then all sent in
+  one go (`take_ready`, routing.rs:158). If the second press comes before the focus is there, always.
+- Otherwise only if the X side answers more slowly than the second press comes.
+
+Places, under `crates/`: `sophia-session/src/live_session/input.rs:203` (the lease of a request) and l. 302 (settled),
+`sophia-session/src/live_session/input/routing.rs:158`, `sophia-engine/src/input/route_lease.rs:640`,
+`sophia-x-authority/src/x11_socket/routing/registry/delivery.rs` (l. 509 and 562).
+
+Tests that would prove it, without any timing:
+1. Session: send press, release, press without reading updates. Then apply `Confirmed(A)`, `Released(A)`,
+   `Confirmed(A)`. Today no lease is left. Wanted: one lease for the button that is down.
+2. The same through the held presses of a focus change.
+3. Then a grab request of that client: today `Rejected(Stale)`, wanted `Prepared`.
+4. Control: button 1 down, button 2 down, button 1 up, button 1 down. The X side keeps the first grab all the time, so
+   the lease must stay A.
+
+Direction, not a design: press 2 needs a lease of its own once A is settled. Control 4 is the difficulty: a settled A may
+still be alive because another button is down, and Session does not count the buttons that are down (see the shortcut
+comment in device_lifecycle.rs).
+
+## t517
+
+A slow first picture must not end the login after 2 seconds.
+
+Seen on 2026-12-27 on the real monitors, release 9a6b40e6 (Sophia 316cc778c), beside a full check with 8 jobs. The session
+ended during its start with "semantic multi-head startup renderer deadline expired" and exit status 1. No desktop appeared.
+
+Facts:
+- The first picture for the HDMI monitor (second card) took 2437 ms. The limit is 2 s for each monitor, one after the other
+  (`topology/semantic_startup.rs`, `Duration::from_secs(2)`).
+- The picture was ready 0.4 s after the limit (`stall_recovered age_ms=2437`), and the start was ended all the same.
+- The renderer has a limit of its own for a stall: it is given up after 10 s (`abandon_after_ms=10000`). The start does not wait
+  for that.
+- The other monitor was slow in the same start: 714 ms. The next three starts took 25 to 196 ms on the HDMI monitor. The
+  longest of about 3400 recorded starts of a monitor was 238 ms (logs under `~/.local/state/sophia` and of t018; copies may be counted twice).
+- The failure is recorded as `failure_code=unclassified`.
+
+Guess: the full check slowed it down; it was also the first start of that run. The log does not show the cause.
+
+To decide:
+- How long the start waits. One rule with the renderer's 10 s would be simplest.
+- What the person sees meanwhile, and what they see if it fails after all. Not known today: the run took no picture of the start.
+- Whether one monitor can start while the other is still waited for.
+
+Test without load or timing: a renderer that answers after the old limit and before the new one must give a desktop; one
+that never answers must end the start with a failure code of its own.
+
+Evidence: `~/.local/state/t331/visit-9a6b40e6/out/child`, `ANALYSIS-real-run.md` beside it.
