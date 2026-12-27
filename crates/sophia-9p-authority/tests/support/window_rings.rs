@@ -581,3 +581,37 @@ fn a_first_answer_does_not_hide_an_older_frame_that_may_go() {
     assert_eq!(unwanted(&mut app, true), Some((2, false)));
     assert_eq!(unwanted(&mut app, true), None, "never the first answer");
 }
+
+/// A program that only grows discards the old ring once the new one is ready.
+/// Its last frame may still wait for Engine then. The word of it comes once, by
+/// frame number, and leaves the slot with the same number on the new ring busy.
+#[test]
+fn a_frame_is_presented_after_its_ring_was_discarded_for_a_ready_one() {
+    let mut app = App::ready();
+    app.accept(1, 0, 2);
+    let old = app.follow(8, LARGER_BYTES, true);
+    app.offer(app.frame(2, 0, 2)).unwrap();
+    app.discard(old).unwrap();
+    assert_eq!(app.closed(), (old, RingClosedReason::Discarded));
+    assert_eq!(app.export.pixel_work(ID).map(ended), Some(Some(old)));
+    assert_eq!(app.discard(old), Err(ESTALE));
+
+    let nothing = |app: &mut App| app.peer.waits(&mut app.export, FRAMES_FID);
+    assert!(nothing(&mut app), "not presented yet");
+    assert!(app.export.frame_presented(ID, app.name, 1, SHOWN));
+    assert!(!app.export.frame_presented(ID, app.name, 1, SHOWN), "once");
+    let told = app.told();
+    assert!(
+        matches!(&told, Record::Presented(told) if (told.frame, told.result) == (1, SHOWN)),
+        "{told:?}"
+    );
+    assert!(nothing(&mut app), "no release");
+    let again = app.frame(3, 0, 4);
+    assert_eq!(app.offer(again), Err(EAGAIN), "the new ring's slot");
+
+    assert_eq!(app.copy().unwrap().frame, 2);
+    assert!(app.copied(2, Ok(())));
+    assert_eq!(app.outcome(), (2, ACCEPTED));
+    assert_eq!(app.released(), (0, 2));
+    app.offer(again).unwrap();
+}

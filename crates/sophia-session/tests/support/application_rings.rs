@@ -231,6 +231,46 @@ fn a_hidden_window_changes_its_size_inside_one_ring() {
     assert_eq!(served.shown, [(15, last)]);
 }
 
+/// The old ring is discarded once a larger one is ready, while its frame still
+/// waits for Engine. That frame is shown late and told of once.
+#[test]
+fn a_frame_is_shown_after_its_ring_was_discarded_for_a_larger_one() {
+    let directory = Directory::new("late");
+    let (host, peer) = UnixStream::pair().unwrap();
+    let path = directory.0.clone();
+    let client = std::thread::spawn(move || {
+        let (pipe, root) = attached(peer);
+        let mut app = Application::begin(pipe, root, &path);
+        let epochs = app.epochs;
+        let whole = plain(0, SIZE).damage;
+        let mut rings = Vec::new();
+        for (request, capacity, at) in [(7, CAPACITY, 1), (8, 2 * CAPACITY, 2)] {
+            let granted = app.request(request, capacity, None);
+            let memory = app.memory(&granted);
+            granted.fill(&memory, 0, &plain(at, SIZE).pixels, 2);
+            let ring = granted.record.ring;
+            app.mapped(ring);
+            if let Some(&ring) = rings.first() {
+                app.write(app.ring, &bytes!(RingDiscard { epochs, ring }));
+                app.closed(ring, RingClosedReason::Discarded);
+            }
+            accepted(&app.settle(12 + at as u64, ring, 0, whole));
+            rings.push(ring);
+        }
+        for frame in [13, 14] {
+            let (told, result) = app.presented();
+            assert!(told == frame && matches!(result, PresentedResult::Shown { .. }));
+        }
+        app.retire();
+    });
+    let served = serve_as(host, &directory.0, grant(), hidden(14, &[]));
+    client.join().unwrap();
+    let expected = [(13, plain(1, SIZE).pixels), (14, plain(2, SIZE).pixels)];
+    assert!(served.shown == expected, "every pixel");
+    assert_eq!((served.withdrawn.len(), served.kept), (0, 0));
+    assert_eq!(served.left, 16 * 1024 * 1024, "both sources");
+}
+
 /// The first frame has a ring of its own. The second, of the same size, is in a
 /// larger ring with the first answer to the new size, and the last offer waits
 /// there. It gets the second one's image. The first one's is too small for it
