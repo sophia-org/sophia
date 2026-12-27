@@ -133,12 +133,37 @@ limit. Check both dimensions and the complete image against the grant.
 Keep a fitting ring even when the window shrinks. Jump straight to the
 size needed when it grows.
 
-Compare two and three slots for the colour clients and demo before
-choosing a default. At 540 × 352 and scale 120, two 1 MiB slots would
-charge 2 MiB for the source. Three slots at the current 4K ceiling
+Ask for [two slots](#two-slots). At 540 × 352 and scale 120, two 1 MiB
+slots charge 2 MiB for the source. Three slots at the current 4K ceiling
 charge 96 MiB. These figures exclude private images. Count all earlier
 sources still charged, even after discard. Growing through every size
 can cost more than reserving the maximum at launch.
+
+### Two slots
+
+**Decided on 2026-12-27.** The colour clients and the demo ask for two slots. Ask for
+three only for a client that draws ahead and needs nearly a whole refresh to draw, and
+measure that client first.
+
+A third slot costs half as much memory again until Session ends and gained nothing in
+48 runs with a C client at 540 × 352, 1920 × 1080 and 2560 × 1440. Medians for a client
+that draws whole frames as fast as its slots allow:
+
+| | Size | Two slots | Three slots |
+| --- | --- | ---: | ---: |
+| End of drawing to Accepted | 1920 × 1080 | 2.3 ms | 3.3 ms |
+| | 2560 × 1440 | 4.0 ms | 5.7 ms |
+| Age of the image at the refresh | 1920 × 1080 | 17.7 ms | 17.8 ms |
+| | 2560 × 1440 | 18.7 ms | 18.6 ms |
+| Session's CPU per shown frame | 1920 × 1080 | 2.06 ms | 2.11 ms |
+| | 2560 × 1440 | 3.4 ms | 3.5 ms |
+
+With three slots one more offer waits in line, so each is accepted later. With one
+frame at a time, or small changes, the two do not differ beyond the noise.
+
+These are software times with a simulated 60 Hz refresh, not latencies on a screen. A
+client that needs nearly a whole refresh to draw was not tried, nor a Session that is
+late because of other windows.
 
 ### Known cost: how many rings one entry gets
 
@@ -164,9 +189,7 @@ Calculated, with room left for the private images of the last ring:
 | Any, at the 4K ceiling | 7 | 4 |
 
 A client that asks once more for two slots when three are refused gets 128, 21, 10 and 5
-in the last column. Two slots are the working preference, until CPU per frame and
-latency are compared. Each ring for a larger size costs as much as a start at
-that size.
+in the last column. Each ring for a larger size costs as much as a start at that size.
 
 Memory that is returned and used again costs nothing more. The shell has the same
 question, with numbers of its own to be decided:
@@ -212,8 +235,8 @@ shown, since Session never asks Engine to give an image back. That is
 ### Exit
 
 Run the same cases with the C and Rust clients. Check pixels in a
-disposable Session. Record the peak charge, CPU per frame and latency
-for each slot count. A control must fail for each row.
+disposable Session. Record the peak charge, CPU per frame and latency.
+A control must fail for each row.
 
 | Case | Expected | Control |
 | --- | --- | --- |
