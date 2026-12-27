@@ -2321,12 +2321,21 @@ window had it, the whole click is dropped.
 
 ## t485
 
-A quick click between two X windows, with focus by hover, can still lose its
-release. Session leases the press to the window under the pointer. The X side
-picks the receiver from the pointer's last window, which may be the old one, so
-the two disagree and the release is refused as `outside_scope`. The X client then
-keeps a button down until the next click.
+A quick click between two X windows, with focus by hover, could go to the window
+that the pointer had just left. That client got the press and never the release,
+and the window under the pointer got nothing. The X side took the receiver from
+the pointer's last window, which it recorded only when a client's writer had
+handled the motion.
 
-Find out first which application gets the press. Then let the X side follow the
-window that Session leased. Test with two X clients that log every press and
-release, in the guest with the policy of the daily desktop, 72 quick clicks.
+The registry records that window itself now, in the order of the events, from the
+surface that Session chose. Passive key grabs use it too. It was always a window
+of the same namespace.
+
+In a guest with the policy of the daily desktop, 17 to 19 of 72 quick clicks were
+wrong before and none after.
+
+## t487
+
+When the pointer goes from a window of one X client to a window of another, the
+first client gets no LeaveNotify. A test shows it. Found on 2026-12-27 beside
+[t485](#t485).
