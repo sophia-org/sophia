@@ -16,6 +16,12 @@ pub(super) fn console(seat: &mut AuthenticatedSeat) -> UnixStream {
     owner
 }
 
+/// Another test may fork at any time, and its child holds a copy of the socket
+/// until it executes. So a close alone does not always end the connection.
+fn hang_up(owner: UnixStream) {
+    owner.shutdown(std::net::Shutdown::Both).unwrap();
+}
+
 fn request(
     seat: &mut AuthenticatedSeat,
     display: &mut TrialDisplay,
@@ -317,7 +323,8 @@ fn explicit_decisions_require_their_stage_and_a_live_local_owner() {
     who.prove(&mut seat, who.request(), &lock, &c);
     let (_indicator, mut client) = standing_grant(&mut seat, &mut display, &mut owner, &lock, &c);
     assert_eq!(client.commands().unwrap(), c);
-    drop(owner);
+    let _held_by_a_fork = owner.try_clone().unwrap();
+    hang_up(owner);
     // No intervening owner turn.
     assert!(client.commands().is_err());
 }
@@ -445,7 +452,7 @@ fn no_consent_from_queued_bytes_or_a_closed_console() {
         if extra {
             owner.write_all(b"A").unwrap();
         } else {
-            drop(owner);
+            hang_up(owner);
         }
         assert!(seat.poll_owner(display.receipt(), None, &lock, &c).is_err());
         assert!(!seat.needs_notice());
