@@ -1207,6 +1207,26 @@ fn a_refused_fence_keeps_its_reason_and_its_client() {
     );
 }
 
+/// It ends the login, so the record that stays must say which failure it was.
+#[test]
+#[cfg(feature = "native-session")]
+fn a_page_flip_that_never_came_has_a_name() {
+    use sophia_session::diagnostics::{SessionFailurePhase, session_failure_record};
+    let error: Box<dyn std::error::Error> = sophia_backend_live::LivePageFlipHardStall {
+        head: sophia_engine::RenderHeadId::from_raw(1),
+        retirements: 8,
+    }
+    .into();
+    assert_eq!(
+        error.to_string(),
+        "native page flip exceeded the 500 ms hard-stall boundary on head 1 after 8 retirements"
+    );
+    let record = session_failure_record(SessionFailurePhase::Authority, error.as_ref());
+    assert!(record.ends_with(" phase=authority failure_code=page_flip_hard_stall"));
+    let kept = reduced_record(&record).unwrap();
+    assert!(kept.contains("failure_code=page_flip_hard_stall"), "{kept}");
+}
+
 #[test]
 #[cfg(feature = "native-session")]
 fn preview_recovery_failures_keep_compiler_owned_codes_without_image_text() {

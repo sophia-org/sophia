@@ -143,18 +143,21 @@ impl SessionFatalCleanupEvidence {
 
 fn settle_session_fatal_error(
     original: &str,
+    code: &'static str,
     evidence: SessionFatalCleanupEvidence,
     cleanup_failures: &[String],
-) -> String {
+) -> crate::diagnostics::SettledSessionFailure {
     if evidence.clean() && cleanup_failures.is_empty() {
-        return original.to_owned();
+        let text = original.to_owned();
+        return crate::diagnostics::SettledSessionFailure { text, code };
     }
     let details = if cleanup_failures.is_empty() {
         "bounded cleanup did not reach a clean terminal state".to_owned()
     } else {
         cleanup_failures.join("; ")
     };
-    format!("{original}; bounded session cleanup failed: {details}")
+    let text = format!("{original}; bounded session cleanup failed: {details}");
+    crate::diagnostics::SettledSessionFailure { text, code }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

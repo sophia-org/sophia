@@ -233,13 +233,13 @@
         }
     }
     });
-    if let Some((schema, source, original)) = terminal_client_error
+    if let Some((schema, source, original, code)) = terminal_client_error
         .as_ref()
-        .map(|(source, original)| ("client_fatal", *source, original))
+        .map(|(source, original)| ("client_fatal", *source, original, "unclassified"))
         .or_else(|| {
             terminal_runtime_error
                 .as_ref()
-                .map(|original| ("runtime_fatal", "owner_loop", original))
+                .map(|(original, code)| ("runtime_fatal", "owner_loop", original, *code))
         })
     {
         let clean = fatal_cleanup.clean() && cleanup_failures.is_empty();
@@ -258,7 +258,7 @@
             cleanup_failures.len(),
         );
         *failure_phase = original_failure_phase;
-        return Err(settle_session_fatal_error(original, fatal_cleanup, &cleanup_failures).into());
+        return Err(settle_session_fatal_error(original, code, fatal_cleanup, &cleanup_failures).into());
     }
     if let Some(error) = cleanup_failures.into_iter().next() {
         return Err(error.into());

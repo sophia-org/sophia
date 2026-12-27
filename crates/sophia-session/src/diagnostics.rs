@@ -46,7 +46,8 @@ pub use capture::{
 pub use commands::{Inspection, Marker, Retention, SessionRecord, Store};
 pub use failure::failure_code;
 pub use session_failure::{
-    SessionFailurePhase, SessionRunStage, session_failure_record, unrecorded_session_failure,
+    SessionFailurePhase, SessionRunStage, SettledSessionFailure, session_failure_record,
+    unrecorded_session_failure,
 };
 
 use std::io;

@@ -6,6 +6,27 @@ use std::time::Duration;
 
 pub const LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL: Duration = Duration::from_millis(500);
 
+/// A head's submitted frame did not reach the screen within the limit above.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LivePageFlipHardStall {
+    pub head: RenderHeadId,
+    pub retirements: usize,
+}
+
+impl std::fmt::Display for LivePageFlipHardStall {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "native page flip exceeded the {} ms hard-stall boundary on head {} after {} retirements",
+            LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL.as_millis(),
+            self.head.raw(),
+            self.retirements,
+        )
+    }
+}
+
+impl std::error::Error for LivePageFlipHardStall {}
+
 /// Settles an initialization transaction after its fallible KMS work.
 ///
 /// Once at least one physical head exists, a failed initialization may already

@@ -922,7 +922,7 @@ if let Err(error) = session_loop_result {
     x_frontend::presentation::flush_evidence();
     let failure_code = crate::diagnostics::failure_code(error.as_ref());
     let original = error.to_string();
-    terminal_runtime_error = Some(original.clone());
+    terminal_runtime_error = Some((original.clone(), failure_code));
     if let Err(error) = stop_frontend_intake(
         frontend_service_sender,
         &mut terminal_client_intake_stopped,

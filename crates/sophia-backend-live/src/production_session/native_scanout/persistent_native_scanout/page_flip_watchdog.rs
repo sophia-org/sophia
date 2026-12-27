@@ -108,12 +108,10 @@ impl LiveProductionNativeScanout {
                 cumulative.rejected_callbacks,
                 cumulative.emitted_callbacks,
             );
-            Err(format!(
-                "native page flip exceeded the {} ms hard-stall boundary on head {} after {} retirements",
-                LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL.as_millis(),
-                head.head.raw(),
-                head.retirements,
-            )
+            Err(LivePageFlipHardStall {
+                head: head.head,
+                retirements: head.retirements,
+            }
             .into())
         }
 }

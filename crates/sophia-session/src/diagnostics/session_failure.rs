@@ -55,6 +55,22 @@ pub fn session_failure_record(phase: SessionFailurePhase, error: &(dyn Error + '
     )
 }
 
+/// The error that ended a session, as text, after the cleanup it caused. The
+/// code is taken from the original, whose type the text no longer has.
+#[derive(Debug)]
+pub struct SettledSessionFailure {
+    pub text: String,
+    pub code: &'static str,
+}
+
+impl std::fmt::Display for SettledSessionFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.text)
+    }
+}
+
+impl Error for SettledSessionFailure {}
+
 /// How far a session run got before an error left it.
 ///
 /// The owner loop records its own failure with the phase it was in. An error

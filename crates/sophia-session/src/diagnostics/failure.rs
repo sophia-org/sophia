@@ -137,6 +137,8 @@ const PREVIEW_REFUSAL_CODES: &[&str] = &[
     "preview_image_cross_device",
 ];
 
+const PAGE_FLIP_HARD_STALL: &str = "page_flip_hard_stall";
+
 const INVARIANT_CODES: &[(&str, &str)] = &[
     (
         "native completion descriptor failed",
@@ -321,6 +323,9 @@ const INVARIANT_CODES: &[(&str, &str)] = &[
 ];
 
 pub fn failure_code(error: &(dyn std::error::Error + 'static)) -> &'static str {
+    if let Some(settled) = error.downcast_ref::<super::SettledSessionFailure>() {
+        return settled.code;
+    }
     if let Some(code) = super::wm_geometry::failure_code(error) {
         return code;
     }
@@ -346,6 +351,10 @@ pub fn failure_code(error: &(dyn std::error::Error + 'static)) -> &'static str {
             R::Renderer { detail, .. } => failure_code(detail),
         };
     }
+    #[cfg(feature = "native-session")]
+    if error.is::<sophia_backend_live::LivePageFlipHardStall>() {
+        return PAGE_FLIP_HARD_STALL;
+    }
     let message = error.to_string();
     INVARIANT_CODES
         .iter()
@@ -360,6 +369,7 @@ pub(super) fn approved_failure_code(value: &str) -> bool {
     PREVIEW_REFUSAL_CODES.contains(&value)
         || super::recovery::CODES.contains(&value)
         || super::output_profile::CODES.contains(&value)
+        || value == PAGE_FLIP_HARD_STALL
         || value == "unclassified"
         || RENDERER_CODES.iter().any(|(_, code)| *code == value)
         || INVARIANT_CODES.iter().any(|(_, code)| *code == value)

@@ -13,6 +13,8 @@ pub(crate) mod lock_provider_factotum;
 #[path = "session_unlock_close.rs"]
 mod session_unlock_close;
 
+#[path = "live_session/fatal_error.rs"]
+mod fatal_error;
 #[path = "live_session/focus_candidate.rs"]
 mod focus_candidate;
 #[path = "live_session/production_test_helpers.rs"]
@@ -581,7 +583,7 @@ fn fatal_client_cleanup_preserves_error_after_pending_mirror_callback_drains() {
 
     assert!(evidence.clean());
     assert_eq!(
-        settle_session_fatal_error(original, evidence, &[]),
+        settle_session_fatal_error(original, "unclassified", evidence, &[]).text,
         original
     );
 }
@@ -602,32 +604,10 @@ fn fatal_client_cleanup_aggregates_owner_abandonment_without_masking_client_erro
     };
     let failures = vec!["native completion forced detach with 1 abandoned scanouts".to_owned()];
 
-    let error = settle_session_fatal_error(original, evidence, &failures);
+    let error = settle_session_fatal_error(original, "unclassified", evidence, &failures).text;
     assert!(error.starts_with(original));
     assert!(error.contains("bounded session cleanup failed"));
     assert!(error.contains("1 abandoned scanouts"));
-}
-
-#[test]
-fn runtime_fatal_cleanup_preserves_the_engine_error_after_clean_drain() {
-    let original = "engine backend tick failed: invalid surface ID";
-    let evidence = SessionFatalCleanupEvidence {
-        frontend_intake_stopped: true,
-        native_heads_in_flight_before: 1,
-        native_cleanup_required: true,
-        native_suspend_attempted: true,
-        native_suspend_reported: true,
-        native_drained: true,
-        abandoned_scanouts: 0,
-        renderer_images_cleared: true,
-        presentations_shutdown: true,
-    };
-
-    assert!(evidence.clean());
-    assert_eq!(
-        settle_session_fatal_error(original, evidence, &[]),
-        original
-    );
 }
 
 #[test]
