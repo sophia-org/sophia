@@ -2238,6 +2238,17 @@ injection policy and pointer scene: motion, key, click, drag, and a click after
 a drag, with the focus on the window and on the root, for confined and shared
 groups in each role.
 
+## t477
+
+Seen once on 2026-12-26: a native session and CLI test run in
+`~/dev/sophia-ledger`, started at 21:22, left a `bwrap` process behind. It had
+started at 21:26:28 to run `/usr/bin/sleep 30` with `--die-with-parent`. At
+22:42 it was still there, idle, with no child and with process 1 as its
+parent. It was there a second after TERM, and KILL ended it. The run itself
+had no failed test. Which test started it and why it stayed are not known. The
+same suites left nothing behind in a run at 22:50. If it comes again, read its
+`/proc` status and signal masks before ending it, and name the test.
+
 ## t479
 
 A launch, and a grant of an issuer, waits for its number instead of being
