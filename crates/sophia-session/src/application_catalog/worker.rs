@@ -37,17 +37,25 @@ impl ApplicationCatalogWorker {
             .name("sophia-catalog".into())
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
-                    let snapshot = build_application_catalog(&config, &registered, &environment);
+                    // A full scan again before each launch took too long on a busy disk.
+                    let verify = |expected: &ApplicationCatalogEntry| {
+                        verification::verify_catalog_entry(
+                            &config,
+                            &registered,
+                            &environment,
+                            expected,
+                        )
+                    };
                     let result = match job {
-                        CatalogJob::Refresh(id) => {
-                            ApplicationCatalogWorkerResult::Built(id, snapshot)
-                        }
+                        CatalogJob::Refresh(id) => ApplicationCatalogWorkerResult::Built(
+                            id,
+                            build_application_catalog(&config, &registered, &environment),
+                        ),
                         CatalogJob::Verify(id, expected) => {
-                            let command = verify_snapshot(snapshot, &expected);
-                            ApplicationCatalogWorkerResult::Verified(id, command)
+                            ApplicationCatalogWorkerResult::Verified(id, verify(&expected))
                         }
                         CatalogJob::VerifyNative(expected) => {
-                            let command = verify_snapshot(snapshot, &expected.entry);
+                            let command = verify(&expected.entry);
                             ApplicationCatalogWorkerResult::NativeVerified(expected, command)
                         }
                     };
@@ -144,19 +152,4 @@ impl ApplicationCatalogWorker {
         self.busy = false;
         Some(result)
     }
-}
-
-fn verify_snapshot(
-    snapshot: Result<ApplicationCatalog, String>,
-    expected: &ApplicationCatalogEntry,
-) -> Result<ApplicationLaunchCommand, String> {
-    let catalog = snapshot?;
-    let current = catalog.entries.iter().find(|entry| {
-        entry.identity == expected.identity
-            && entry.source == expected.source
-            && entry.command == expected.command
-            && entry.descriptor.label == expected.descriptor.label
-            && entry.descriptor.available
-    });
-    revalidate_catalog_entry(current.ok_or("catalog changed; reopen launcher")?)
 }

@@ -9,12 +9,13 @@ mod publication;
 mod transfer;
 pub use transfer::NativeCatalogPublication;
 mod types;
+mod verification;
 mod worker;
 pub use desktop_entry::desktop_exec_arguments;
 pub use publication::PublishedApplicationCatalog;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 pub use types::*;
 pub use worker::*;
 
@@ -50,6 +51,69 @@ fn read_entry(path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+/// None is a source that does not exist, which is no error.
+fn source_root(source: &Path) -> Result<Option<PathBuf>, String> {
+    match source.canonicalize() {
+        Ok(root) => Ok(Some(root)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("catalog source unavailable".into()),
+    }
+}
+
+/// The real path and content of a file that lies inside its source.
+fn read_desktop_file(root: &Path, path: &Path) -> Option<(PathBuf, Vec<u8>)> {
+    let canonical = path.canonicalize().ok().filter(|p| p.starts_with(root))?;
+    let bytes = read_entry(&canonical).ok()?;
+    Some((canonical, bytes))
+}
+
+fn catalog_terminal<'a>(
+    config: &sophia_config::ApplicationCatalogConfig,
+    registered: &'a [RegisteredCatalogApplication],
+) -> Result<Option<&'a ApplicationLaunchCommand>, String> {
+    let Some(id) = &config.terminal else {
+        return Ok(None);
+    };
+    registered
+        .iter()
+        .rev()
+        .find(|app| app.name == *id)
+        .map(|app| Some(&app.command))
+        .ok_or_else(|| "unknown catalog terminal".into())
+}
+
+fn registered_entry(name: &str, command: &ApplicationLaunchCommand) -> ApplicationCatalogEntry {
+    ApplicationCatalogEntry {
+        identity: format!("registered:{name}"),
+        descriptor: sophia_protocol::ShellApplicationDescriptor {
+            slot: 0,
+            label: desktop_entry::label(name, 128),
+            keywords: String::new(),
+            available: desktop_entry::executable(&command.executable),
+        },
+        command: Some(command.clone()),
+        source: None,
+    }
+}
+
+/// The policy names the recipe. An entry whose request it refuses cannot run.
+fn assign_recipe(entry: &mut ApplicationCatalogEntry, environment: &ApplicationCatalogEnvironment) {
+    let Some(command) = entry.command.as_mut() else {
+        return;
+    };
+    match environment
+        .namespace_policy
+        .select_application(&entry.identity, command.namespace_recipe.as_deref())
+    {
+        Ok(Some(recipe)) => command.namespace_recipe = Some(recipe.name.clone()),
+        Ok(None) => {}
+        Err(_) => {
+            entry.command = None;
+            entry.descriptor.available = false;
+        }
+    }
+}
+
 /// Runs on the catalog worker. Directory enumeration and parsing never run in
 /// the session's input/render loop, and a partial scan is never published.
 pub fn build_application_catalog(
@@ -61,15 +125,7 @@ pub fn build_application_catalog(
         .iter()
         .map(|a| (a.name.as_str(), &a.command))
         .collect::<BTreeMap<_, _>>();
-    let terminal = config
-        .terminal
-        .as_ref()
-        .map(|id| {
-            apps.get(id.as_str())
-                .copied()
-                .ok_or("unknown catalog terminal")
-        })
-        .transpose()?;
+    let terminal = catalog_terminal(config, registered)?;
     let mut catalog = ApplicationCatalog::default();
     let mut seen = BTreeSet::new();
     // Identity prefixes of unreadable directories. They mask later sources too.
@@ -80,23 +136,11 @@ pub fn build_application_catalog(
         let command = apps
             .get(name.as_str())
             .ok_or("unknown registered catalog application")?;
-        catalog.entries.push(ApplicationCatalogEntry {
-            identity: format!("registered:{name}"),
-            descriptor: sophia_protocol::ShellApplicationDescriptor {
-                slot: 0,
-                label: desktop_entry::label(name, 128),
-                keywords: String::new(),
-                available: desktop_entry::executable(&command.executable),
-            },
-            command: Some((*command).clone()),
-            source: None,
-        });
+        catalog.entries.push(registered_entry(name, command));
     }
     for source in &config.sources {
-        let root = match source.canonicalize() {
-            Ok(p) => p,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => return Err("catalog source unavailable".into()),
+        let Some(root) = source_root(source)? else {
+            continue;
         };
         let mut pending = vec![(root.clone(), 0)];
         let mut files = BTreeMap::new();
@@ -123,7 +167,7 @@ pub fn build_application_catalog(
                 let item = item.map_err(|_| "catalog enumeration failed")?;
                 let kind = item.file_type().map_err(|_| "catalog entry unavailable")?;
                 if kind.is_dir() {
-                    if depth >= 8 {
+                    if depth >= MAX_CATALOG_DEPTH {
                         return Err("catalog directory depth exceeds limit".into());
                     }
                     pending.push((item.path(), depth + 1));
@@ -150,19 +194,9 @@ pub fn build_application_catalog(
             if !seen.insert(id.clone()) || masked.iter().any(|p: &String| id.starts_with(p)) {
                 continue;
             }
-            let canonical = match path.canonicalize() {
-                Ok(p) if p.starts_with(&root) => p,
-                _ => {
-                    catalog.skipped += 1;
-                    continue;
-                }
-            };
-            let bytes = match read_entry(&canonical) {
-                Ok(b) => b,
-                Err(_) => {
-                    catalog.skipped += 1;
-                    continue;
-                }
+            let Some((canonical, bytes)) = read_desktop_file(&root, &path) else {
+                catalog.skipped += 1;
+                continue;
             };
             total_bytes += bytes.len();
             if total_bytes > MAX_CATALOG_SOURCE_BYTES {
@@ -195,19 +229,7 @@ pub fn build_application_catalog(
         {
             return Err("invalid or duplicate catalog identity".into());
         }
-        if let Some(command) = entry.command.as_mut() {
-            match environment
-                .namespace_policy
-                .select_application(&entry.identity, command.namespace_recipe.as_deref())
-            {
-                Ok(Some(recipe)) => command.namespace_recipe = Some(recipe.name.clone()),
-                Ok(None) => {}
-                Err(_) => {
-                    entry.command = None;
-                    entry.descriptor.available = false;
-                }
-            }
-        }
+        assign_recipe(entry, environment);
         entry.descriptor.slot = (index + 1) as u16;
     }
     Ok(catalog)

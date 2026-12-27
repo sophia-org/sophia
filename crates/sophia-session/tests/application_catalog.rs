@@ -170,6 +170,64 @@ fn worker_rejects_changed_entry_and_new_priority_mask_at_dispatch() {
     assert!(revalidate_catalog_entry(&entry).is_err());
 }
 #[test]
+fn verification_keeps_the_source_order_and_reads_no_other_entry() {
+    let shown = "[Desktop Entry]\nType=Application\nName=Tool\nExec=/bin/true\n";
+    let hidden = "[Desktop Entry]\nType=Application\nHidden=true\n";
+    let (first, later) = (Directory::new(), Directory::new());
+    std::fs::create_dir_all(later.0.join("vendor/sub")).unwrap();
+    later.entry("vendor/sub/my-tool.desktop", shown);
+    let sources = vec![first.0.clone(), later.0.clone()];
+    let mut worker =
+        ApplicationCatalogWorker::start(config(sources.clone()), vec![], environment()).unwrap();
+    let entry = build_application_catalog(&config(sources), &[], &environment())
+        .unwrap()
+        .entries
+        .remove(0);
+    assert_eq!(entry.identity, "desktop:vendor-sub-my-tool.desktop");
+    let mut serial = 0;
+    let mut verified = |entry: &ApplicationCatalogEntry| {
+        serial += 1;
+        assert!(worker.verify(serial, entry.clone()));
+        match wait(&mut worker) {
+            ApplicationCatalogWorkerResult::Verified(id, result) if id == serial => result.is_ok(),
+            _ => panic!("wrong worker result"),
+        }
+    };
+    assert!(verified(&entry));
+
+    // Each path that gives this name in the earlier source masks the entry,
+    // and so does a link that leads nowhere.
+    std::fs::create_dir_all(first.0.join("vendor-sub")).unwrap();
+    for name in ["vendor-sub-my-tool.desktop", "vendor-sub/my-tool.desktop"] {
+        first.entry(name, hidden);
+        assert!(!verified(&entry), "{name}");
+        std::fs::remove_file(first.0.join(name)).unwrap();
+        assert!(verified(&entry), "{name}");
+    }
+    let link = first.0.join("vendor-sub-my-tool.desktop");
+    std::os::unix::fs::symlink("/nonexistent/target", &link).unwrap();
+    assert!(!verified(&entry));
+    std::fs::remove_file(&link).unwrap();
+
+    // A second file of the same name in one source leaves no single entry.
+    later.entry("vendor-sub-my-tool.desktop", shown);
+    assert!(!verified(&entry));
+    std::fs::remove_file(later.0.join("vendor-sub-my-tool.desktop")).unwrap();
+
+    // Two other files that share one name fail a whole scan, not this launch.
+    std::fs::create_dir(later.0.join("other")).unwrap();
+    later.entry("other/app.desktop", shown);
+    later.entry("other-app.desktop", shown);
+    assert!(verified(&entry));
+
+    // The menu showed other content.
+    later.entry(
+        "vendor/sub/my-tool.desktop",
+        &shown.replace("true", "false"),
+    );
+    assert!(!verified(&entry));
+}
+#[test]
 fn terminal_adapter_is_explicit_and_sources_cannot_escape_via_symlinks_or_fifos() {
     let source = Directory::new();
     let other = Directory::new();

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 pub const MAX_DESKTOP_FILE_BYTES: usize = 65_536;
 pub const MAX_CATALOG_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_CATALOG_SCAN_ENTRIES: usize = 16_384;
+pub(super) const MAX_CATALOG_DEPTH: usize = 8;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApplicationLaunchCommand {
