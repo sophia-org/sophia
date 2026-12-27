@@ -194,6 +194,37 @@ fn physical_input_routing_mode(
     }
 }
 
+/// While Engine's focus and the client's differ, clients get no input. A mode
+/// that is already closed for another reason stays as closed as it is.
+fn routing_mode_while_focus_moves(mode: PhysicalInputRoutingMode) -> PhysicalInputRoutingMode {
+    match mode {
+        PhysicalInputRoutingMode::Suppressed | PhysicalInputRoutingMode::CursorOnly => mode,
+        _ => PhysicalInputRoutingMode::ControlPlaneOnly,
+    }
+}
+
+/// Whether a press between Engine's focus and the client's waits for the
+/// client's. The left button may ask for a focus itself; another button waits
+/// only for the one that is on its way. A press on the window that the focus
+/// is leaving does not wait.
+fn press_waits_for_focus(
+    event: &sophia_protocol::InputEventPacket,
+    engine_focus: Option<SurfaceId>,
+    applied_focus: Option<SurfaceId>,
+    input_layers: &[LayerSnapshot],
+    surface_roles: &BTreeMap<SurfaceId, sophia_protocol::SurfacePresentationRole>,
+    client_routes: &AuthorityClientSurfaceRoutes,
+) -> bool {
+    let hit = sophia_engine::hit_test_scene_surface_for_input(event, input_layers);
+    let (Some(surface), Some(global)) = (hit.target_surface, event.global_position) else {
+        return false;
+    };
+    let target = pointer_focus_surface(surface, global, input_layers, surface_roles, client_routes);
+    let role = surface_roles.get(&target).copied();
+    pointer_press_starts_focus_handoff(&event.kind, applied_focus, target, role, true)
+        || engine_focus == Some(target) && applied_focus != engine_focus
+}
+
 fn pending_wm_focus_after_engine_decision(
     request: (TransactionId, SurfaceId),
     decision: InputFocusDecision,

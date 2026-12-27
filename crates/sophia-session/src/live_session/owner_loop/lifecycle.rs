@@ -135,10 +135,8 @@
         if config.expect_physical_text.is_some() && physical_input_ready_at.is_none() {
             input_routing_mode = PhysicalInputRoutingMode::CursorOnly;
         }
-        if input_routing_mode != PhysicalInputRoutingMode::Suppressed
-            && focus.focused_surface(seat) != applied_client_focus
-        {
-            input_routing_mode = PhysicalInputRoutingMode::ControlPlaneOnly;
+        if focus.focused_surface(seat) != applied_client_focus {
+            input_routing_mode = routing_mode_while_focus_moves(input_routing_mode);
         }
         if output_topology_owner.input_quarantined() {
             input_routing_mode = PhysicalInputRoutingMode::ShortcutsOnly;

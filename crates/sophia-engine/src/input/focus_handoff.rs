@@ -222,6 +222,19 @@ impl PointerFocusHandoffState {
         }
     }
 
+    /// Withdraws a press that was never held, so that its release goes with it.
+    pub fn withdraw_press(&mut self, event: &InputEventPacket) {
+        if let InputEventKind::PointerButton {
+            button,
+            pressed: true,
+        } = event.kind
+        {
+            let button = (event.seat, event.device, button);
+            self.withdrawn.retain(|withdrawn| *withdrawn != button);
+            self.withdrawn.push(button);
+        }
+    }
+
     /// Whether `event` is the release of a withdrawn press. A new press of the
     /// same button is not, and ends the wait for the old release.
     pub fn takes_release(&mut self, event: &InputEventPacket) -> bool {

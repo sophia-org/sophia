@@ -71,15 +71,57 @@ fn route_on_scene(
     handoff: Option<&mut PointerFocusHandoffState>,
     focus: Option<SurfaceId>,
     mode: PhysicalInputRoutingMode,
+    windows: (
+        &PersistentLiveLayout,
+        &sophia_backend_live::LivePresentedInputProjection,
+    ),
+) -> PhysicalInputRouteReport {
+    let engine = InputFocusState::new();
+    route_with_engine_focus(
+        events,
+        &engine,
+        state,
+        pointer,
+        next_delivery,
+        sender,
+        releases,
+        handoff,
+        focus,
+        mode,
+        windows,
+    )
+}
+
+/// As `route_on_scene`, with Engine's focus beside the client's.
+#[allow(clippy::too_many_arguments)]
+fn route_with_engine_focus(
+    events: Vec<InputEventPacket>,
+    engine: &InputFocusState,
+    state: &mut ApplicationRouteLeaseState,
+    pointer: &mut SessionPointerPlacement,
+    next_delivery: &mut u64,
+    sender: &SyncSender<AuthorityRoutedInput>,
+    releases: &SyncSender<sophia_protocol::AuthorityRouteLeaseRelease>,
+    handoff: Option<&mut PointerFocusHandoffState>,
+    focus: Option<SurfaceId>,
+    mode: PhysicalInputRoutingMode,
     (layout, scene): (
         &PersistentLiveLayout,
         &sophia_backend_live::LivePresentedInputProjection,
     ),
 ) -> PhysicalInputRouteReport {
+    let output = sophia_engine::HeadlessOutput {
+        id: scene.output,
+        size: Size {
+            width: 100,
+            height: 100,
+        },
+        scale: 1,
+    };
     let (mut repeat, keymap) = super::test_key_repeat_parts();
     route_input_events_with_launcher(
         events,
-        &InputFocusState::new(),
+        engine,
         &[],
         &scene.layers,
         &layout.presentation_roles,
@@ -112,8 +154,8 @@ fn route_on_scene(
         Some(releases),
         Some(scene.output),
         scene.epoch,
-        None,
-        None,
+        Some(std::slice::from_ref(scene)),
+        Some(&[output]),
         None,
         None,
         None,

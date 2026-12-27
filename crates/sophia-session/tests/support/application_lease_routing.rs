@@ -757,6 +757,7 @@ fn a_bound_grab_routes_physical_motion_and_release_after_a_scene_change() {
 }
 
 include!("held_pointer_button.rs");
+include!("press_in_focus_gap.rs");
 include!("tab_occlusion.rs");
 include!("content_click_removal.rs");
 include!("two_output_pointer.rs");

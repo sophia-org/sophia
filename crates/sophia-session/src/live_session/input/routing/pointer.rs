@@ -84,10 +84,28 @@
                 let joins_held_press = pointer_focus_handoff
                     .as_deref()
                     .is_some_and(|handoff| handoff.target().is_some());
+                let (pressed, released) = match kind {
+                    sophia_protocol::InputEventKind::PointerButton { pressed, .. } => (pressed, !pressed),
+                    _ => (false, false),
+                };
+                // The client that has the press gets its release too.
+                let holds_lease = application_route_leases
+                    .as_deref()
+                    .is_some_and(|state| state.lease(event.seat).is_some());
+                // Hover moved the focus and the press came before the client had
+                // it. It may wait for that focus; it never goes out in this mode.
+                let press_in_gap = routing_mode == PhysicalInputRoutingMode::ControlPlaneOnly
+                    && pressed
+                    && !joins_held_press
+                    && !holds_lease
+                    && pointer_focus_handoff.is_some();
                 if routing_mode == PhysicalInputRoutingMode::CursorOnly
                     || routing_mode == PhysicalInputRoutingMode::ControlPlaneOnly
-                        && !joins_held_press
+                        && !(joins_held_press || press_in_gap || released && holds_lease)
                 {
+                    if let Some(handoff) = pointer_focus_handoff.as_deref_mut() {
+                        handoff.withdraw_press(&event);
+                    }
                     if is_button {
                         report.pointer_buttons_suppressed_by_policy = report
                             .pointer_buttons_suppressed_by_policy
@@ -153,6 +171,38 @@
                         event.global_position.is_some_and(|p| p.x >= f64::from(r.x) && p.y >= f64::from(r.y) && p.x < f64::from(r.x)+f64::from(r.width) && p.y < f64::from(r.y)+f64::from(r.height) && !input_layers.iter().any(|l| p.x >= f64::from(l.geometry.x) && p.y >= f64::from(l.geometry.y) && p.x < f64::from(l.geometry.x)+f64::from(l.geometry.width) && p.y < f64::from(l.geometry.y)+f64::from(l.geometry.height)))
                     }).copied()
                 });
+                // With the seat's modifiers unknown, Super is never taken as
+                // held: a gesture may not start from a guessed mask.
+                let super_held = shortcuts.as_deref().is_some_and(|shortcuts| {
+                    !shortcuts.seat_uncertain(event.seat)
+                        && shortcuts.modifier_mask(event.seat).bits
+                            & sophia_protocol::WmModifierMask::SUPER
+                            != 0
+                });
+                // Over anything but an application's bare window the press is
+                // dropped here: what lies over it could take the press, and
+                // would then miss the release.
+                if press_in_gap
+                    && (super_held
+                        || native_focus.is_some()
+                        || sophia_engine::content_binding_at_point(content_binding, event.global_position).is_some()
+                        || policy_presentation.as_ref().is_some_and(|policy| {
+                            policy.pointer_hit(input_output, event.global_position, input_projections)
+                                != sophia_engine::PolicyPointerHit::Pass
+                        })
+                        || presented_application_scope(&event, input_layers, chrome_targets, chrome_occlusion,
+                            descriptor_targets, descriptor_occlusion, &[], client_routes).is_none()
+                        || !press_waits_for_focus(&event, focused_surface, applied_client_focus,
+                            input_layers, surface_roles, client_routes))
+                {
+                    report.pointer_buttons_suppressed_by_policy = report
+                        .pointer_buttons_suppressed_by_policy
+                        .saturating_add(1);
+                    if let Some(handoff) = pointer_focus_handoff.as_deref_mut() {
+                        handoff.withdraw_press(&event);
+                    }
+                    discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;
+                }
                 let application_owned = application_route_leases
                     .as_deref()
                     .and_then(|state| state.lease(event.seat))
@@ -359,14 +409,6 @@
                             x: global.x.round() as i32,
                             y: global.y.round() as i32,
                         }
-                    });
-                    // With the seat's modifiers unknown, Super is never taken as
-                    // held: a gesture may not start from a guessed mask.
-                    let super_held = shortcuts.as_deref().is_some_and(|shortcuts| {
-                        !shortcuts.seat_uncertain(event.seat)
-                            && shortcuts.modifier_mask(event.seat).bits
-                                & sophia_protocol::WmModifierMask::SUPER
-                                != 0
                     });
                     let route =
                         sophia_engine::hit_test_scene_surface_for_input(&event, input_layers);
@@ -575,7 +617,7 @@
                         seat: event.seat, device: event.device, surface, global, local,
                     })));
                 }
-                let starts_focus_handoff = held_lease.is_none() && pointer_press_starts_focus_handoff(
+                let starts_focus_handoff = held_lease.is_none() && (press_in_gap || pointer_press_starts_focus_handoff(
                     &kind,
                     applied_client_focus,
                     focus_surface,
@@ -583,7 +625,7 @@
                     pointer_focus_handoff
                         .as_deref()
                         .is_some_and(|handoff| handoff.target().is_none()),
-                );
+                ));
                 // A click that begins or defers a focus handoff must land
                 // after the motion that positioned the pointer, so buffered
                 // motion is released before the handoff takes the event.
@@ -610,8 +652,11 @@
                 if let Some(handoff) = pointer_focus_handoff.as_deref_mut() {
                     if starts_focus_handoff {
                         handoff.begin(focus_surface, now_msec, request)?;
-                        report.pointer_focus_targets.push(focus_surface);
-                        report.policy_inputs.push(PhysicalPolicyInput::ClickFocus(focus_surface));
+                        // Engine's focus may be there already, and only the client's on its way.
+                        if focused_surface != Some(focus_surface) {
+                            report.pointer_focus_targets.push(focus_surface);
+                            report.policy_inputs.push(PhysicalPolicyInput::ClickFocus(focus_surface));
+                        }
                         continue;
                     }
                     if handoff.target().is_some() {
