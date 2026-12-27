@@ -2657,6 +2657,9 @@ chord as t472, where the config decides how far it goes. The parts:
 
 ## t498
 
+**Closed on 2026-12-27** at `c7fdb67e2`. Session asks Engine for images that nobody needs. A hidden window goes through
+five sizes and shows the last (`application_rings.rs`).
+
 The [contract](../../sophia-shared-pixel-memory.md) lets Session ask Engine to give an
 accepted image back when a newer offer waits for its storage, or when a first answer is
 outdated. `WindowImageQueue::withdraw` exists, and nothing in Session calls it. So a
@@ -2806,7 +2809,8 @@ change would move or resize. No picture is stretched and input goes on.
 **Open:** does a client need a way to say that it was refused a size? Session sends
 the refusal itself, so it could also end the wait without a new record. But a client
 may ask once more for a smaller ring, and may still draw the size in a ring that it
-has. Measure the wait in a guest first. Any new record is a change to the
+has. Measured in a
+guest: the old size came back 4.0 s after the refusal, and other window manager requests waited as long. Any new record is a change to the
 [file contract](../../native-application-files.md) and needs the SDKs.
 
 ## t510
@@ -3124,6 +3128,9 @@ Simply letting the press follow the click is wrong: while another button keeps X
 and the grab the other (control PointerClickLeaseOtherClient).
 
 ## t521
+
+**Closed on 2026-12-27** at `c7fdb67e2`. A frame of an older size is shown at the old place and no longer ends a resize.
+Three tests fail without the change. In the guest the old size came back after a refusal, without a black strip.
 
 A native frame of the old size completes a pending resize.
 

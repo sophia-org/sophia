@@ -118,6 +118,10 @@ No real display has shown it yet.
 
 ## t481
 
+**Closed on 2026-12-27** at `c7fdb67e2`. A native window replaces its pixel ring when it outgrows it and uses returned
+memory again, with two slots and one account per recipe. The guest cases passed with the files that a release installs.
+It has not run on a real screen yet.
+
 Let a window grow beyond its first pixel ring. Keep the existing
 [resize](../../sophia-shared-pixel-memory.md#resize) and
 [return](../../sophia-shared-pixel-memory.md#returned-and-revoked)
