@@ -33,6 +33,7 @@ fn native_software_retirement_uses_primary_clock_and_exact_candidate() {
                 &outputs,
                 vec![LiveProductionSoftwarePresentSubmission {
                     superseded: false,
+                    window_image: None,
                     candidate,
                     source_size: Size {
                         width: 8,

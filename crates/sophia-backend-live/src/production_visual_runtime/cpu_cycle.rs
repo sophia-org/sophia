@@ -332,6 +332,7 @@ impl LiveProductionVisualRuntime {
                 self.settle_unframed_software_presents_without_native()?;
             }
         }
+        self.release_removed_cpu_buffers(scene, &removed_surfaces, staged_cpu_buffer_handles);
         if report.submission.composed {
             // Chrome follows what the heads show. While a Present owns the
             // scanout its candidate is on screen, not the set this turn's

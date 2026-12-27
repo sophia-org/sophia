@@ -39,7 +39,7 @@ pub(super) fn commit_shaped_cpu_surface(
             size,
             stride: u32::try_from(size.width * 4).unwrap(),
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
-            bytes: Arc::new(vec![(generation as u8).wrapping_mul(40); byte_len]),
+            bytes: Arc::new(vec![(generation as u8).wrapping_mul(40); byte_len]).into(),
         })])
         .unwrap();
     let transaction = SurfaceTransaction {
@@ -618,7 +618,7 @@ fn preview_only_instances_share_a_source_until_copy_and_backings_until_retiremen
                 size: source_size,
                 stride: 32,
                 format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
-                bytes,
+                bytes: bytes.into(),
             })])
             .unwrap();
         let transaction = SurfaceTransaction {
@@ -821,7 +821,7 @@ fn a_missing_source_refuses_the_presentation_whole_and_removal_revokes_it_whole(
                 size,
                 stride: 32,
                 format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
-                bytes: Arc::new(vec![generation as u8; 8 * 8 * 4]),
+                bytes: Arc::new(vec![generation as u8; 8 * 8 * 4]).into(),
             })])
             .unwrap();
         let transaction = SurfaceTransaction {

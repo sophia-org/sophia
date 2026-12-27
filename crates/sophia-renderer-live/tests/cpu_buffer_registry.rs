@@ -1,9 +1,23 @@
 use sophia_protocol::{Rect, Size};
 use sophia_renderer_live::{
     LiveCpuBufferPatch, LiveCpuBufferPatchBatch, LiveCpuBufferPatchRegion, LiveCpuBufferRegistry,
-    LiveCpuBufferRegistryError, LiveCpuBufferSource, LiveCpuBufferUpdate,
+    LiveCpuBufferRegistryError, LiveCpuBufferSource, LiveCpuBufferUpdate, LiveCpuPixelStorage,
 };
 use std::sync::Arc;
+
+fn shared(bytes: &LiveCpuPixelStorage) -> &Arc<Vec<u8>> {
+    let LiveCpuPixelStorage::Shared(bytes) = bytes else {
+        panic!("expected shared bytes");
+    };
+    bytes
+}
+
+fn shared_mut(bytes: &mut LiveCpuPixelStorage) -> &mut Arc<Vec<u8>> {
+    let LiveCpuPixelStorage::Shared(bytes) = bytes else {
+        panic!("expected shared bytes");
+    };
+    bytes
+}
 
 fn buffer(handle: u64, generation: u64) -> LiveCpuBufferSource {
     LiveCpuBufferSource {
@@ -16,7 +30,7 @@ fn buffer(handle: u64, generation: u64) -> LiveCpuBufferSource {
         stride: 8,
         format: u32::from_le_bytes(*b"XR24"),
         generation,
-        bytes: Arc::new(vec![0; 16]),
+        bytes: Arc::new(vec![0; 16]).into(),
     }
 }
 
@@ -66,7 +80,7 @@ fn replacement_and_patch_preserve_generation_order() {
 fn malformed_replacement_fails_closed() {
     let mut registry = LiveCpuBufferRegistry::new();
     let mut malformed = buffer(4, 1);
-    Arc::make_mut(&mut malformed.bytes).pop();
+    Arc::make_mut(shared_mut(&mut malformed.bytes)).pop();
     assert_eq!(
         registry.apply(LiveCpuBufferUpdate::Replace(malformed)),
         Err(LiveCpuBufferRegistryError::InvalidBufferMetadata)
@@ -215,13 +229,13 @@ fn retention_drops_unreferenced_renderer_resources() {
 fn cow_split_preserves_leased_bytes() {
     let mut registry = LiveCpuBufferRegistry::new();
     let mut base = buffer(11, 1);
-    Arc::make_mut(&mut base.bytes).fill(0xaa);
+    Arc::make_mut(shared_mut(&mut base.bytes)).fill(0xaa);
     registry
         .apply(LiveCpuBufferUpdate::Replace(base))
         .expect("the base must be admitted");
 
     // A presentation takes the bytes it was planned against.
-    let leased = Arc::clone(&registry.get(11).unwrap().bytes);
+    let leased = Arc::clone(shared(&registry.get(11).unwrap().bytes));
     assert_eq!(leased.as_slice(), [0xaa; 16]);
 
     registry
@@ -258,7 +272,7 @@ fn cow_split_preserves_leased_bytes() {
         "a presentation still holding the buffer must read what it was handed"
     );
     assert!(
-        !Arc::ptr_eq(&leased, &current.bytes),
+        !Arc::ptr_eq(&leased, shared(&current.bytes)),
         "the patch must land on a copy while the lease holds the original"
     );
 }
@@ -302,9 +316,9 @@ fn patch_after_lease_release_mutates_in_place() {
     };
 
     // Hold it, patch it, and let go: the split is expected here.
-    let leased = Arc::clone(&registry.get(12).unwrap().bytes);
+    let leased = Arc::clone(shared(&registry.get(12).unwrap().bytes));
     registry.apply(patch(2, 0x11)).expect("first patch");
-    let after_split = Arc::as_ptr(&registry.get(12).unwrap().bytes);
+    let after_split = Arc::as_ptr(shared(&registry.get(12).unwrap().bytes));
     drop(leased);
 
     // With no holder left, every later patch writes into the same allocation.
@@ -313,7 +327,7 @@ fn patch_after_lease_release_mutates_in_place() {
             .apply(patch(generation, 0x20 + u8::try_from(index).unwrap()))
             .expect("later patches");
         assert_eq!(
-            Arc::as_ptr(&registry.get(12).unwrap().bytes),
+            Arc::as_ptr(shared(&registry.get(12).unwrap().bytes)),
             after_split,
             "patch at generation {generation} must reuse the allocation, not copy it"
         );
@@ -331,7 +345,7 @@ fn a_refused_patch_neither_mutates_nor_copies_the_base() {
     registry
         .apply(LiveCpuBufferUpdate::Replace(buffer(13, 1)))
         .expect("the base must be admitted");
-    let before = Arc::clone(&registry.get(13).unwrap().bytes);
+    let before = Arc::clone(shared(&registry.get(13).unwrap().bytes));
 
     assert_eq!(
         registry.apply(LiveCpuBufferUpdate::PatchBatch(LiveCpuBufferPatchBatch {
@@ -364,7 +378,7 @@ fn a_refused_patch_neither_mutates_nor_copies_the_base() {
         "a refused patch must not write"
     );
     assert!(
-        Arc::ptr_eq(&before, current),
+        Arc::ptr_eq(&before, shared(current)),
         "a refused patch must not copy the base either"
     );
 }
@@ -384,13 +398,13 @@ fn a_refused_patch_neither_mutates_nor_copies_the_base() {
 fn an_evicted_handle_keeps_its_bytes_for_whoever_still_holds_them() {
     let mut registry = LiveCpuBufferRegistry::new();
     let mut old_epoch = buffer(14, 1);
-    Arc::make_mut(&mut old_epoch.bytes).fill(0x7e);
+    Arc::make_mut(shared_mut(&mut old_epoch.bytes)).fill(0x7e);
     registry
         .apply(LiveCpuBufferUpdate::Replace(old_epoch))
         .expect("the pre-resize buffer must be admitted");
 
     // A Present is planned against this handle at this size.
-    let queued = Arc::clone(&registry.get(14).unwrap().bytes);
+    let queued = Arc::clone(shared(&registry.get(14).unwrap().bytes));
 
     // The resize starts a new handle, and reconciliation drops the old one.
     registry
@@ -452,7 +466,7 @@ fn a_warmed_registry_neither_grows_nor_reallocates() {
 
     // One warmup pass, then the settled series the assertions describe.
     registry.apply(patch(2, 1)).expect("warmup patch");
-    let settled_allocation = Arc::as_ptr(&registry.get(21).unwrap().bytes);
+    let settled_allocation = Arc::as_ptr(shared(&registry.get(21).unwrap().bytes));
     let settled_len = registry.len();
     let settled_bytes = registry.total_bytes();
     let settled_splits = registry.cow_splits();
@@ -474,7 +488,7 @@ fn a_warmed_registry_neither_grows_nor_reallocates() {
         "a warmed registry must not accumulate bytes"
     );
     assert_eq!(
-        Arc::as_ptr(&registry.get(21).unwrap().bytes),
+        Arc::as_ptr(shared(&registry.get(21).unwrap().bytes)),
         settled_allocation,
         "a warmed registry must not reallocate the buffer it keeps patching"
     );
@@ -518,4 +532,66 @@ fn equal_generation_patch_changes_pixel_version_without_changing_old_lease() {
     assert_ne!(before.pixel_version, after.pixel_version);
     assert_eq!(&before.bytes[..4], &[0; 4]);
     assert_eq!(&after.bytes[..4], &[1, 2, 3, 255]);
+}
+
+#[test]
+fn an_applications_window_image_is_never_patched() {
+    let images = sophia_runtime::WindowImages::new(sophia_protocol::SurfaceId::new(1, 1), || ());
+    let mut storage = images.reserve(16, Box::new(())).ok().unwrap();
+    storage.bytes_mut().fill(7);
+    let mut custody = storage
+        .accept(sophia_runtime::WindowImageLayout {
+            frame: 1,
+            size: Size {
+                width: 2,
+                height: 2,
+            },
+            stride: 8,
+            format: 2,
+        })
+        .ok()
+        .unwrap();
+    let image = custody
+        .reference(
+            sophia_runtime::EngineInstance::next().unwrap(),
+            sophia_runtime::WindowImageDamage {
+                rect: Rect {
+                    x: 0,
+                    y: 0,
+                    width: 2,
+                    height: 2,
+                },
+                since: None,
+            },
+        )
+        .unwrap();
+    let mut registry = LiveCpuBufferRegistry::new();
+    registry
+        .apply(LiveCpuBufferUpdate::Replace(LiveCpuBufferSource {
+            bytes: LiveCpuPixelStorage::Window(image),
+            ..buffer(7, 1)
+        }))
+        .unwrap();
+    let error = registry
+        .apply(LiveCpuBufferUpdate::Patch(LiveCpuBufferPatch {
+            handle: 7,
+            size: Size {
+                width: 2,
+                height: 2,
+            },
+            stride: 8,
+            format: u32::from_le_bytes(*b"XR24"),
+            generation: 2,
+            rect: Rect {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 2,
+            },
+            bytes: vec![1; 16].into(),
+        }))
+        .unwrap_err();
+    assert_eq!(error, LiveCpuBufferRegistryError::PatchMetadataMismatch);
+    let stored = registry.get(7).unwrap();
+    assert_eq!((stored.generation, &stored.bytes[..]), (1, &[7; 16][..]));
 }

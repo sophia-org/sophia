@@ -204,7 +204,7 @@ fn test_cpu_buffer(handle: u64, bytes: [u8; 8]) -> sophia_backend_live::LiveCpuB
         stride: 8,
         format: X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888,
         generation: 1,
-        bytes: Arc::new(bytes.to_vec()),
+        bytes: Arc::new(bytes.to_vec()).into(),
     }
 }
 
@@ -537,6 +537,7 @@ fn duplicate_software_present_fails_before_renderer_registration() {
     };
     let submission = sophia_backend_live::LiveProductionSoftwarePresentSubmission {
         superseded: false,
+        window_image: None,
         candidate: pixels.key(),
         source_size: Size {
             width: geometry.width,

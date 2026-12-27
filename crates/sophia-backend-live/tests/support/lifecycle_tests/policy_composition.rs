@@ -584,7 +584,7 @@ fn a_partly_covered_tab_regains_its_target_after_the_window_leaves() {
             size,
             stride: 64,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
-            bytes: std::sync::Arc::new(vec![40; 16 * 16 * 4]),
+            bytes: std::sync::Arc::new(vec![40; 16 * 16 * 4]).into(),
         })])
         .unwrap();
     let transaction = SurfaceTransaction {

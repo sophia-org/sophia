@@ -325,7 +325,7 @@ impl LiveProductionVisualRuntime {
             let outcome = self
                 .presentation_feedback
                 .reject_skip_at_last_display(submission.transaction)?;
-            self.route_present_feedback(outcome);
+            self.route_software_rejection(submission, outcome);
             rejected = rejected.saturating_add(1);
             self.present_rejections = self.present_rejections.saturating_add(1);
         }

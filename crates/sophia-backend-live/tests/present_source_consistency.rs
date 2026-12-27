@@ -233,7 +233,8 @@ fn parked_present_released_after_a_late_admission() -> (
             bytes: Arc::new(vec![
                 0xff;
                 (SIZE.width as usize) * (SIZE.height as usize) * 4
-            ]),
+            ])
+            .into(),
         })])
         .unwrap();
 

@@ -441,20 +441,27 @@ impl LiveProductionCpuScene {
                     let Some(buffer) = self.buffers.get(handle) else {
                         continue;
                     };
-                    elements.push(LiveCpuCompositionElementRef::Layer(
-                        LiveCpuCompositionLayerRef {
-                            geometry: committed.geometry,
-                            buffer: LiveCpuBufferSourceRef {
-                                pixel_version: None,
-                                handle: buffer.handle,
-                                size: buffer.size,
-                                stride: buffer.stride,
-                                format: buffer.format,
-                                generation: buffer.generation,
-                                bytes: &buffer.bytes,
-                            },
+                    let layer = LiveCpuCompositionLayerRef {
+                        geometry: committed.content.drawn_at(committed.geometry),
+                        buffer: LiveCpuBufferSourceRef {
+                            pixel_version: None,
+                            handle: buffer.handle,
+                            size: buffer.size,
+                            stride: buffer.stride,
+                            format: buffer.format,
+                            generation: buffer.generation,
+                            bytes: &buffer.bytes,
                         },
-                    ));
+                    };
+                    elements.push(if committed.content.is_clipped_to_surface() {
+                        LiveCpuCompositionElementRef::ScaledLayer {
+                            layer,
+                            clip: committed.geometry,
+                            opacity_millis: 1_000,
+                        }
+                    } else {
+                        LiveCpuCompositionElementRef::Layer(layer)
+                    });
                 }
                 CompositorDisplayCommand::PresentationStamp(_) => {}
                 CompositorDisplayCommand::SurfaceInstance(instance) => {
@@ -924,7 +931,8 @@ impl LiveProductionCpuScene {
                     bytes: std::sync::Arc::new(vec![
                         marker_byte;
                         marker_stride.saturating_mul(marker_height)
-                    ]),
+                    ])
+                    .into(),
                 },
             };
             let report = compose_live_cpu_frame(output.size, &[marker])

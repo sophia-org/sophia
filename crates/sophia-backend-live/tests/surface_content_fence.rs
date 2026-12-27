@@ -128,7 +128,8 @@ fn production_group_matches_cpu_updates_to_every_content_variant() {
                     bytes: Arc::new(vec![
                         0;
                         usize::try_from(size.width * size.height * 4).unwrap()
-                    ]),
+                    ])
+                    .into(),
                 }),
             ));
     }
@@ -152,7 +153,7 @@ fn production_group_rejects_every_mismatched_cpu_update_owner_field() {
             stride: 4,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 1,
-            bytes: Arc::new(vec![0; 4]),
+            bytes: Arc::new(vec![0; 4]).into(),
         }),
     );
     let malformed = [
@@ -209,7 +210,7 @@ fn in_flight_present_defers_only_later_work_for_the_same_surface() {
                 stride: 4,
                 format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
                 generation: 2,
-                bytes: Arc::new(vec![1, 2, 3, 4]),
+                bytes: Arc::new(vec![1, 2, 3, 4]).into(),
             }),
         ));
     later_firefox.validate().unwrap();

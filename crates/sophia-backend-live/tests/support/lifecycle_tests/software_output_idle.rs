@@ -82,6 +82,7 @@ impl Fixture {
                 &outputs(),
                 vec![LiveProductionSoftwarePresentSubmission {
                     superseded: false,
+                    window_image: None,
                     candidate,
                     source_size: Size {
                         width: 16,

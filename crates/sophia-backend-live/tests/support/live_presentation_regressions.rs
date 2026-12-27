@@ -373,6 +373,7 @@ fn a_bound_software_frame_blocks_publication() {
                 scene_generation: 1,
                 sources: Vec::new(),
             },
+            drawn: Default::default(),
             frames: BTreeMap::from([(output, frame)]),
             clock_output: output,
             output_cohort: TransactionPresentationCohort::new(
@@ -695,7 +696,8 @@ fn chrome_follows_the_displayed_view_while_a_present_is_in_flight() {
                     0xff;
                     usize::try_from(geometry.width * geometry.height * 4)
                         .unwrap()
-                ]),
+                ])
+                .into(),
             }),
         )
     };
@@ -939,7 +941,8 @@ fn the_software_frame_frames_only_the_authorised_surfaces() {
                     0xff;
                     usize::try_from(geometry.width * geometry.height * 4)
                         .unwrap()
-                ]),
+                ])
+                .into(),
             }),
         )
     };

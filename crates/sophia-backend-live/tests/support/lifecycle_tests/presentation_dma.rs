@@ -451,13 +451,14 @@ fn an_x_software_present_beside_a_dma_present_draws_what_it_committed() {
                 size,
                 stride: 64,
                 format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
-                bytes: std::sync::Arc::new(vec![9; 16 * 16 * 4]),
+                bytes: std::sync::Arc::new(vec![9; 16 * 16 * 4]).into(),
             }),
         )],
         removed_surfaces: vec![],
         present_submissions: vec![],
         software_present_submissions: vec![LiveProductionSoftwarePresentSubmission {
             superseded: false,
+            window_image: None,
             candidate: software,
             source_size: size,
             transaction: transaction.transaction,
@@ -480,5 +481,42 @@ fn an_x_software_present_beside_a_dma_present_draws_what_it_committed() {
         .unwrap();
     assert_eq!(retired.len(), 1);
     assert_eq!(retired[0].candidate, software);
+    scene.target.teardown();
+}
+
+/// Both flip paths share the outputs. Neither takes the other's end.
+#[test]
+fn a_window_image_waits_behind_a_dma_present_in_flight_and_each_ends_once() {
+    let (mut scene, candidate) = dma_present_in_flight();
+    let mut app = super::super::window_images::App::new(72);
+    let place = rect(32, 0, 16, 16);
+    let engine = sophia_runtime::EngineInstance::next().unwrap();
+    let image = app.draw(engine, (16, 16), 9).unwrap();
+    let id = image.id();
+    let at = WindowImagePlacement {
+        place,
+        density_millis: 1_000,
+        namespace: sophia_protocol::NamespaceId::from_raw(1),
+    };
+    let group = WindowImageGroups::default().again(image, at).unwrap();
+    assert_eq!(
+        software_present_beside(&mut scene, candidate, group, place),
+        Some(9)
+    );
+    let mut outcomes = Vec::new();
+    scene.runtime.drain_window_images_into(&mut outcomes);
+    assert!(outcomes.is_empty(), "the DMA flip was not the window's");
+    flip_both(&mut scene);
+    scene.runtime.drain_window_images_into(&mut outcomes);
+    assert!(
+        matches!(outcomes[..], [WindowImageOutcome::Shown { image, .. }] if image == id),
+        "{outcomes:?}"
+    );
+    let mut feedback = Vec::new();
+    scene
+        .runtime
+        .drain_present_feedback_into(&mut feedback)
+        .unwrap();
+    assert!(feedback.is_empty(), "X hears nothing of a window image");
     scene.target.teardown();
 }

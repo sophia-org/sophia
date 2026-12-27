@@ -31,7 +31,7 @@ pub struct LiveCpuBufferSource {
     pub stride: u32,
     pub format: u32,
     pub generation: u64,
-    pub bytes: Arc<Vec<u8>>,
+    pub bytes: LiveCpuPixelStorage,
 }
 
 /// Immutable CPU pixels retained by an owned renderer-composition frame.
@@ -64,7 +64,7 @@ impl From<LiveCpuBufferSource> for LiveSharedCpuBufferSource {
             stride: buffer.stride,
             format: buffer.format,
             generation: buffer.generation,
-            bytes: buffer.bytes.into(),
+            bytes: buffer.bytes,
         }
     }
 }

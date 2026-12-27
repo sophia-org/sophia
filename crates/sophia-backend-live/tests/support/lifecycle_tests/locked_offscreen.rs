@@ -291,7 +291,7 @@ fn a_scene_that_is_not_whole_yields_no_frame() {
                         stride: 480,
                         format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
                         generation: 2,
-                        bytes: std::sync::Arc::new(vec![40; 480 * 80]),
+                        bytes: std::sync::Arc::new(vec![40; 480 * 80]).into(),
                     })])
                     .unwrap();
             }),

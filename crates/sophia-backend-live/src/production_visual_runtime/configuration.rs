@@ -54,6 +54,7 @@ impl LiveProductionVisualRuntime {
             software_presents_unframed: VecDeque::new(),
             retired_software_presents: VecDeque::with_capacity(PRESENT_FEEDBACK_CAPACITY),
             retired_software_presents_overflowed: false,
+            window_image_outcomes: Vec::new(),
             displayed_surfaces: BTreeMap::new(),
             source_availability: crate::LiveSourceAvailability::default(),
             pending_renderer_handoff: None,

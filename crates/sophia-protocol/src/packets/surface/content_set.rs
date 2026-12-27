@@ -149,6 +149,7 @@ impl std::error::Error for SurfaceContentSetError {}
 pub struct SurfaceContentSet {
     logical_extent: Size,
     variants: Vec<SurfaceContentVariant>,
+    clipped: bool,
 }
 
 impl SurfaceContentSet {
@@ -219,7 +220,34 @@ impl SurfaceContentSet {
         Ok(Self {
             logical_extent,
             variants,
+            clipped: false,
         })
+    }
+
+    /// The content keeps its own size, whatever size its surface has: a
+    /// smaller surface cuts it off, a larger one is not filled by it.
+    pub fn clipped_to_surface(mut self) -> Self {
+        self.clipped = true;
+        self
+    }
+
+    pub const fn is_clipped_to_surface(&self) -> bool {
+        self.clipped
+    }
+
+    /// Where the content is drawn when its surface is at `surface`. Only the
+    /// part within `surface` may be seen.
+    pub const fn drawn_at(&self, surface: Rect) -> Rect {
+        if self.clipped {
+            Rect {
+                x: surface.x,
+                y: surface.y,
+                width: self.logical_extent.width,
+                height: self.logical_extent.height,
+            }
+        } else {
+            surface
+        }
     }
 
     /// The one-variant normalization every current producer uses: a single

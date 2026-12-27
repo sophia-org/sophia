@@ -529,7 +529,7 @@ fn an_admitted_window_composes_its_pixels_and_an_unmapped_one_does_not() {
                 stride: 8,
                 format: X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888,
                 generation: 1,
-                bytes: std::sync::Arc::new(marker.to_vec()),
+                bytes: std::sync::Arc::new(marker.to_vec()).into(),
             },
         )])
         .unwrap();

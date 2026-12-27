@@ -217,7 +217,7 @@ fn provisional_extended_topology_composes_each_head_from_one_committed_scene() {
             stride: 640 * 4,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 1,
-            bytes: Arc::new(vec![0x7f; 640 * 480 * 4]),
+            bytes: Arc::new(vec![0x7f; 640 * 480 * 4]).into(),
         })])
         .unwrap();
 

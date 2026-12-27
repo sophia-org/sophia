@@ -328,7 +328,7 @@ fn recent_cpu_update_residency_bridges_patch_gaps_and_remains_bounded() {
             stride: 8,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 1,
-            bytes: Arc::new(vec![0; 8]),
+            bytes: Arc::new(vec![0; 8]).into(),
         })],
     )
     .unwrap();
@@ -369,7 +369,7 @@ fn recent_cpu_update_residency_bridges_patch_gaps_and_remains_bounded() {
                 stride: 8,
                 format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
                 generation: 1,
-                bytes: Arc::new(vec![0; 8]),
+                bytes: Arc::new(vec![0; 8]).into(),
             })],
         )
         .unwrap();
@@ -443,13 +443,14 @@ fn software_present_during_seat_lifetime(suspended: bool) {
                     stride: 8,
                     format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
                     generation: 1,
-                    bytes: Arc::new(vec![0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0xff]),
+                    bytes: Arc::new(vec![0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0xff]).into(),
                 }),
             )],
             removed_surfaces: Vec::new(),
             present_submissions: Vec::new(),
             software_present_submissions: vec![LiveProductionSoftwarePresentSubmission {
                 superseded: false,
+                window_image: None,
                 candidate: surface_transaction.key(),
                 source_size: size,
                 transaction,
@@ -639,6 +640,7 @@ fn gpu_owner_batch_registers_its_separate_software_present_group() {
                 present_submissions: Vec::new(),
                 software_present_submissions: vec![LiveProductionSoftwarePresentSubmission {
                     superseded: false,
+                    window_image: None,
                     candidate: cpu_candidate.key(),
                     source_size: size,
                     transaction: cpu_transaction,
@@ -1000,13 +1002,14 @@ fn a_focused_popup_does_not_unfocus_the_window_it_belongs_to() {
                     stride: 32,
                     format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
                     generation: 1,
-                    bytes: Arc::new(vec![0xff; 8 * 8 * 4]),
+                    bytes: Arc::new(vec![0xff; 8 * 8 * 4]).into(),
                 }),
             )],
             removed_surfaces: Vec::new(),
             present_submissions: Vec::new(),
             software_present_submissions: vec![LiveProductionSoftwarePresentSubmission {
                 superseded: false,
+                window_image: None,
                 candidate: surface_transaction.key(),
                 source_size: Size {
                     width: geometry.width,

@@ -44,15 +44,27 @@ impl LiveProductionVisualRuntime {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let frames =
             self.software_preview_recovery_frames(native, failure.output, failure.frame)?;
-        let queued = native.queue_preview_present_replacement(
-            failure,
-            None,
-            vec![(failure.output, frames)],
-        )?;
+        let root = self.software_present_frame_owners.get(&failure.frame);
+        let batch = vec![(failure.output, frames)];
+        // The previews are gone from this frame, and maybe the surface with them.
+        let drawn = root
+            .and_then(|root| self.software_present_frames_bound.get(root))
+            .map(|binding| window_images::drawn_surfaces(&batch, &binding.submissions));
+        let queued = native.queue_preview_present_replacement(failure, None, batch)?;
         let new = *queued
             .get(&failure.output)
             .ok_or("software preview recovery admitted no frame")?;
         self.replace_software_preview_frame(failure.output, failure.frame, new)?;
+        if let Some(binding) = self
+            .software_present_frame_owners
+            .get(&new)
+            .and_then(|root| self.software_present_frames_bound.get_mut(root))
+        {
+            binding
+                .drawn
+                .retain(|(output, _)| *output != failure.output);
+            binding.drawn.extend(drawn.into_iter().flatten());
+        }
         Ok(())
     }
 

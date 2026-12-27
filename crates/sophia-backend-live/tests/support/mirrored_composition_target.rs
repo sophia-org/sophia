@@ -56,6 +56,8 @@ pub(super) struct MirroredTarget {
     pub(super) frame_service_available: bool,
     pub(super) retirements: Option<LiveProductionPageFlipTracker>,
     pub(super) completion_inputs: VecDeque<(OutputId, usize)>,
+    /// The refresh the displays are at, for those that count them.
+    pub(super) refresh: Option<u64>,
     pub(super) images: BTreeMap<LiveRendererImageId, LiveRendererImageCustody<Vec<u8>, ()>>,
 }
 
@@ -130,6 +132,7 @@ impl MirroredTarget {
             frame_service_available: true,
             retirements: None,
             completion_inputs: VecDeque::new(),
+            refresh: None,
             images: BTreeMap::new(),
         }
     }
@@ -282,7 +285,18 @@ impl MirroredTarget {
             self.groups.get_mut(&output).unwrap(),
             self.cohorts.get_mut(&(output, frame.raw())),
             crate::MirrorCompletionWitness {
-                clock: None,
+                // Each display counts for itself, so siblings differ.
+                clock: self.refresh.map(|refresh| {
+                    crate::LiveNativePresentClockSample {
+                        source: crate::LiveNativePresentClockSource {
+                            owner: 1,
+                            incarnation: index as u64 + 1,
+                        },
+                        ust_usec: self.serial * 1000,
+                        msc: refresh + 1_000 * sibling as u64,
+                    }
+                    .into()
+                }),
                 expected: self.owner.frame(
                     output,
                     head.target.head,

@@ -151,7 +151,8 @@ impl ProductionSessionCoordinator {
     /// Engine owns placement, so a move needs no client transaction. A place
     /// of another size is refused unless the committed pixels already span it:
     /// the old rectangle stays whole until the client commits pixels for the
-    /// new one, and a client may commit them before its layout does. The
+    /// new one, and a client may commit them before its layout does. Content
+    /// that is clipped to its surface goes to any place at once. The
     /// caller must not move a surface whose prepared commit is outstanding,
     /// because that commit settles only against the exact state it was
     /// prepared from.
@@ -168,7 +169,8 @@ impl ProductionSessionCoordinator {
             state.surface == surface
                 && state.geometry != place
                 && ((state.geometry.width, state.geometry.height) == (size.width, size.height)
-                    || state.content.logical_extent() == size)
+                    || state.content.logical_extent() == size
+                    || state.content.is_clipped_to_surface())
         }) else {
             return false;
         };
@@ -234,9 +236,13 @@ impl ProductionSessionCoordinator {
                     variant
                 })
                 .collect();
+            let clipped = rebased.content.is_clipped_to_surface();
             rebased.content =
                 sophia_protocol::SurfaceContentSet::new(rebased.content.logical_extent(), variants)
                     .expect("replacing valid damage with the full raster remains valid");
+            if clipped {
+                rebased.content = rebased.content.clipped_to_surface();
+            }
         }
         let mut prepared = self.engine.prepare_surface_transactions(
             rebased.transaction,

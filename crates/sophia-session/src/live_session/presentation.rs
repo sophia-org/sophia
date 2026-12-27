@@ -556,6 +556,7 @@ fn production_software_present_submission(
     .ok_or("software Present CPU buffer has no known extent")?;
     Ok(sophia_backend_live::LiveProductionSoftwarePresentSubmission {
         superseded,
+        window_image: None,
         candidate: candidate.key(),
         source_size,
         transaction: submission.transaction,
@@ -626,7 +627,7 @@ fn renderer_cpu_buffer_update(
                     generation: buffer.generation,
                     // A refcount bump. The authority's snapshot and the registry's copy
                     // share one allocation until one of them writes.
-                    bytes: std::sync::Arc::clone(&buffer.bytes),
+                    bytes: std::sync::Arc::clone(&buffer.bytes).into(),
                 },
             )
         }

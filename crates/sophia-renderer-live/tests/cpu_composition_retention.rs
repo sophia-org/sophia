@@ -62,7 +62,7 @@ fn production_scene_reuses_a_retired_frame_while_latest_pixels_are_shared() {
             stride: 4,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 1,
-            bytes: Arc::new(vec![0x11; 4]),
+            bytes: Arc::new(vec![0x11; 4]).into(),
         })])
         .unwrap();
     let first = scene
@@ -85,7 +85,7 @@ fn production_scene_reuses_a_retired_frame_while_latest_pixels_are_shared() {
             stride: 4,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 2,
-            bytes: Arc::new(vec![0x22; 4]),
+            bytes: Arc::new(vec![0x22; 4]).into(),
         })])
         .unwrap();
     let second = scene
@@ -109,7 +109,7 @@ fn production_scene_reuses_a_retired_frame_while_latest_pixels_are_shared() {
             stride: 4,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 3,
-            bytes: Arc::new(vec![0x33; 4]),
+            bytes: Arc::new(vec![0x33; 4]).into(),
         })])
         .unwrap();
     let third = scene
@@ -351,7 +351,7 @@ fn gpu_only_updates_reuse_cpu_pixels_but_source_transitions_repaint() {
             stride: 8,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 3,
-            bytes: Arc::new(vec![0x55; 8]),
+            bytes: Arc::new(vec![0x55; 8]).into(),
         })])
         .unwrap();
     state.committed_generation = 3;
@@ -375,7 +375,7 @@ fn gpu_only_updates_reuse_cpu_pixels_but_source_transitions_repaint() {
             stride: 8,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 4,
-            bytes: Arc::new(vec![0x77; 8]),
+            bytes: Arc::new(vec![0x77; 8]).into(),
         })])
         .unwrap();
     let uploaded = scene

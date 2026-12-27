@@ -130,7 +130,7 @@ fn shared_cpu_patch_application_keeps_generations_and_releases_payload() {
             stride: 8,
             format: u32::from_le_bytes(*b"XR24"),
             generation: 1,
-            bytes: Arc::new(vec![0; 16]),
+            bytes: Arc::new(vec![0; 16]).into(),
         };
         registry
             .apply(LiveCpuBufferUpdate::Replace(base.clone()))

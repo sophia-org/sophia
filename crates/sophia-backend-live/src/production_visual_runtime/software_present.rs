@@ -15,6 +15,8 @@ pub(super) struct LiveProductionSoftwarePresentFrame {
 
 pub(super) struct LiveProductionSoftwarePresentBinding {
     pub source_set: compositor_graphics::LiveProductionRetainedCompositionSourceSet,
+    /// Which submitted surfaces each output's frame draws.
+    pub drawn: BTreeSet<(OutputId, SurfaceId)>,
     pub frames: BTreeMap<OutputId, LiveProductionNativeFrameId>,
     pub clock_output: OutputId,
     pub output_cohort: sophia_engine::TransactionPresentationCohort,
@@ -54,6 +56,13 @@ impl LiveProductionVisualRuntime {
             let outcome = self
                 .presentation_feedback
                 .complete_copy(submission.transaction, 0, 0)?;
+            if let Some(image) = submission.window_image {
+                // Nothing reached a screen.
+                self.window_image_outcomes
+                    .push(WindowImageOutcome::Discarded(image));
+                self.finish_surface_content_owner(submission.candidate)?;
+                continue;
+            }
             self.route_present_feedback(outcome);
             if self.retired_software_presents.len() == PRESENT_FEEDBACK_CAPACITY {
                 self.retired_software_presents_overflowed = true;
@@ -157,6 +166,7 @@ impl LiveProductionVisualRuntime {
         if !output_cohort.is_required(output) {
             return Err("software Present cohort omitted its selected clock output".into());
         }
+        let drawn = window_images::drawn_surfaces(&batches, &waiting.submissions);
         let frames = native_scanout.queue_software_batch(batches)?;
         let output_count = frames.len();
         let root = frames
@@ -185,6 +195,7 @@ impl LiveProductionVisualRuntime {
             root,
             LiveProductionSoftwarePresentBinding {
                 source_set: waiting.source_set,
+                drawn,
                 frames,
                 clock_output: output,
                 output_cohort,
@@ -299,6 +310,23 @@ impl LiveProductionVisualRuntime {
                 evidence.ust,
                 evidence.msc,
             )?;
+            if let Some(image) = submission.window_image {
+                let drawn = binding
+                    .drawn
+                    .iter()
+                    .any(|(_, surface)| *surface == submission.surface);
+                self.window_image_outcomes.push(if drawn {
+                    WindowImageOutcome::Shown {
+                        image,
+                        time_usec: evidence.ust,
+                        refresh_count: window_images::refresh_count(evidence),
+                    }
+                } else {
+                    WindowImageOutcome::Discarded(image)
+                });
+                self.finish_surface_content_owner(submission.candidate)?;
+                continue;
+            }
             outcome.clocks = clocks.clone();
             self.route_present_feedback(outcome);
             if self.retired_software_presents.len() == PRESENT_FEEDBACK_CAPACITY {
@@ -342,7 +370,7 @@ impl LiveProductionVisualRuntime {
                 .presentation_feedback
                 .reject_skip_at_last_display(submission.transaction)
             {
-                self.route_present_feedback(outcome);
+                self.route_software_rejection(&submission, outcome);
                 rejected = rejected.saturating_add(1);
                 self.present_rejections = self.present_rejections.saturating_add(1);
             }

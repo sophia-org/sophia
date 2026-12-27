@@ -10,6 +10,8 @@ pub enum LiveCpuPixelStorage {
     Content(sophia_runtime::ContentCpuResourceLease),
     /// A lock provider's image, shared with Session's custody.
     Bytes(Arc<[u8]>),
+    /// An application's window image. The last clone gone releases it.
+    Window(sophia_runtime::WindowImageRef),
     /// Immutable lock backing, including a retained validated sealed mapping.
     Lock(sophia_runtime::SharedPixels),
     /// A combined frame job's validated pixels, shared by every occurrence
@@ -24,7 +26,7 @@ impl LiveCpuPixelStorage {
         match self {
             Self::Content(lease) => lease.pixel_version(),
             Self::Lock(pixels) => pixels.pixel_version(),
-            Self::Shared(_) | Self::Bytes(_) => None,
+            Self::Shared(_) | Self::Bytes(_) | Self::Window(_) => None,
             #[cfg(feature = "experimental-combined-frame-job")]
             Self::Validated(_) => None,
         }
@@ -70,6 +72,7 @@ impl core::ops::Deref for LiveCpuPixelStorage {
             Self::Shared(bytes) => bytes,
             Self::Content(lease) => lease.bytes(),
             Self::Bytes(bytes) => bytes,
+            Self::Window(image) => image.bytes(),
             Self::Lock(pixels) => pixels,
             #[cfg(feature = "experimental-combined-frame-job")]
             Self::Validated(pixels) => pixels.bytes(),

@@ -157,6 +157,8 @@ impl LiveProductionVisualRuntime {
                 self.settle_unframed_software_presents_without_native()?;
             }
         }
+        let removed = authority_batch_removed_surfaces(&batch);
+        self.release_removed_cpu_buffers(scene, &removed, staged_cpu_buffer_handles);
         // The change is recorded now, so no later cycle will see it. A Present
         // may be parked or rejected, may draw only some outputs, or may wait
         // behind one composed before the change. Native service repaints once

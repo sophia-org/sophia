@@ -409,23 +409,27 @@ pub fn output_scene_snapshot_from_committed_in_view(
         .iter()
         .filter_map(|state| {
             let own = intersect_rect(state.geometry, logical_viewport);
-            let shown = displayed_surfaces.contains(&state.surface) && !own.is_empty();
+            let drawn = state.content.drawn_at(state.geometry);
+            let seen = intersect_rect(own, drawn);
+            let displayed = displayed_surfaces.contains(&state.surface);
+            // Also where its content ends before the surface does.
+            if displayed && !own.is_empty() && !state.damage.is_empty() {
+                logical_damage.rects.push(own);
+            }
+            let shown = displayed && !seen.is_empty();
             if !shown && !instance_sources.contains(&state.surface) {
                 return None;
             }
             let clip = if shown {
                 visible_surfaces.insert(state.surface);
-                if !state.damage.is_empty() {
-                    logical_damage.rects.push(own);
-                }
-                own
+                seen
             } else {
-                state.geometry
+                intersect_rect(state.geometry, drawn)
             };
             Some(OutputSceneSurface {
                 surface: state.surface,
                 committed_generation: state.committed_generation,
-                geometry: state.geometry,
+                geometry: drawn,
                 clip,
                 opacity_millis: 1_000,
                 content: state.content.clone(),

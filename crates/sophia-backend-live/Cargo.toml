@@ -13,7 +13,7 @@ sophia-engine = { path = "../sophia-engine" }
 sophia-protocol = { path = "../sophia-protocol" }
 sophia-renderer-live = { path = "../sophia-renderer-live" }
 # Already reached through sophia-renderer-live; named only for the combined frame job.
-sophia-runtime = { path = "../sophia-runtime", optional = true }
+sophia-runtime = { path = "../sophia-runtime" }
 sophia-drm-out-fence = { path = "../sophia-drm-out-fence", optional = true }
 sophia-seat-device = { path = "../sophia-seat-device", optional = true }
 sophia-drm-clock = { path = "../sophia-drm-clock", optional = true }
@@ -41,7 +41,7 @@ experimental-panel-overlay-probe = ["libdrm-events", "gbm-probe"]
 default = []
 experimental-shell-capture = ["gbm-probe", "sophia-renderer-live/experimental-shell-capture"]
 # Validator-to-renderer frame handoff; default off until its owner join is measured.
-experimental-combined-frame-job = ["dep:sophia-runtime", "sophia-runtime/experimental-combined-frame-job", "sophia-renderer-live/experimental-combined-frame-job", "sophia-engine/experimental-combined-frame-job"]
+experimental-combined-frame-job = ["sophia-runtime/experimental-combined-frame-job", "sophia-renderer-live/experimental-combined-frame-job", "sophia-engine/experimental-combined-frame-job"]
 # Deterministic cross-crate owner fixtures; never enabled by native-session.
 test-support = ["gbm-probe", "libdrm-events"]
 # Gate 4 C3b: the diagnostic combined witness's read-only head identity. Default off.

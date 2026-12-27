@@ -3,8 +3,10 @@ use std::sync::Arc;
 
 use sophia_protocol::{Rect, Size};
 
-use crate::LiveCpuBufferSource;
+use crate::{LiveCpuBufferSource, LiveCpuPixelStorage};
 
+/// The registry refuses a larger buffer.
+pub const LIVE_CPU_BUFFER_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const LIVE_CPU_PATCH_BATCH_MAX_RECTS: usize = 32;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -287,14 +289,18 @@ fn apply_patch_region(
     let row_bytes = width
         .checked_mul(4)
         .ok_or(LiveCpuBufferRegistryError::InvalidPatchBounds)?;
+    // An application's window image is never written.
+    let LiveCpuPixelStorage::Shared(bytes) = &mut buffer.bytes else {
+        return Err(LiveCpuBufferRegistryError::PatchMetadataMismatch);
+    };
     // After validation, never before: a patch that is going to be refused must
     // leave the base untouched, and splitting it would be a mutation. A batch
     // splits on its first region and writes the rest into the copy, which is
     // what keeps the batch one logical write.
-    if Arc::strong_count(&buffer.bytes) > 1 {
+    if Arc::strong_count(bytes) > 1 {
         *splits = splits.saturating_add(1);
     }
-    let target_bytes = Arc::make_mut(&mut buffer.bytes);
+    let target_bytes = Arc::make_mut(bytes);
     for row in 0..height {
         let source = row
             .checked_mul(row_bytes)
@@ -334,6 +340,6 @@ fn valid_buffer(buffer: &LiveCpuBufferSource) -> bool {
     width > 0
         && height > 0
         && stride >= row_bytes
-        && byte_len <= 64 * 1024 * 1024
+        && byte_len <= LIVE_CPU_BUFFER_MAX_BYTES
         && buffer.bytes.len() == byte_len
 }

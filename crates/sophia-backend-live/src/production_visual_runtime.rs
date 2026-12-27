@@ -92,6 +92,7 @@ mod session_notice;
 pub use session_notice::{LiveSessionNotice, PresentedSessionNotice, SessionNoticeCoverage};
 mod software_present;
 mod translation;
+mod window_images;
 pub use compositor_graphics::{
     LivePresentSampling, live_present_head_composition_sources, live_surface_routes_to_output,
     live_surfaces_owned_by_output,
@@ -100,6 +101,9 @@ pub use native::*;
 pub use ownership::*;
 pub use present::live_present_head_frames_capture_image;
 pub use service::*;
+pub use window_images::{
+    WINDOW_IMAGE_TRANSACTIONS, WindowImageGroups, WindowImageOutcome, WindowImagePlacement,
+};
 
 fn trace_live_head_composition_plan(plan: &sophia_engine::HeadCompositionPlan) {
     let exact = plan
@@ -450,6 +454,7 @@ pub struct LiveProductionVisualRuntime {
     software_presents_unframed: VecDeque<Vec<LiveProductionSoftwarePresentSubmission>>,
     retired_software_presents: VecDeque<LiveProductionRetiredSoftwarePresent>,
     retired_software_presents_overflowed: bool,
+    window_image_outcomes: Vec<WindowImageOutcome>,
     displayed_surfaces: BTreeMap<SurfaceId, LiveDisplayedSurface>,
     /// Retained surfaces with no drawable source on some outputs (t306).
     source_availability: crate::LiveSourceAvailability,
@@ -743,7 +748,13 @@ fn record_recent_cpu_buffer_updates(
     recent: &mut VecDeque<u64>,
     updates: &[crate::LiveCpuBufferUpdate],
 ) {
-    for handle in updates.iter().map(crate::LiveCpuBufferUpdate::handle) {
+    // A window image comes with the commit that holds it. Listed here it
+    // would outlive its window until other buffers push it out.
+    for handle in updates
+        .iter()
+        .filter(|update| !window_images::is_window_image(update))
+        .map(crate::LiveCpuBufferUpdate::handle)
+    {
         if let Some(index) = recent.iter().position(|candidate| *candidate == handle) {
             recent.remove(index);
         }

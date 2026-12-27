@@ -30,6 +30,8 @@ mod software_output_idle;
 mod tests;
 #[path = "topology_shell.rs"]
 mod topology_shell;
+#[path = "window_images.rs"]
+mod window_images;
 
 impl IntegrationTarget for MirroredTarget {
     fn queued(&self) -> &crate::DeferredNativeCompositions {

@@ -52,7 +52,7 @@ fn upload(scene: &mut LiveProductionCpuScene, generation: u64, value: u8, produc
         stride: 16,
         format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
         generation,
-        bytes: Arc::new(vec![value; 16]),
+        bytes: Arc::new(vec![value; 16]).into(),
     })];
     if production {
         scene.apply_production_updates(updates).unwrap();

@@ -55,6 +55,9 @@ pub struct LiveProductionSoftwarePresentSubmission {
     /// Admission withdrew this group before intake. Settle its fences and
     /// feedback without installing its CPU pixels or claiming a frame.
     pub superseded: bool,
+    /// Set for a native window's image. It ends in a window image outcome and
+    /// has no X Present feedback.
+    pub window_image: Option<sophia_runtime::WindowImageId>,
     pub candidate: SurfaceTransactionKey,
     pub source_size: Size,
     pub transaction: TransactionId,
@@ -139,7 +142,7 @@ impl LiveProductionCpuProgress {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct LiveProductionAuthorityBatch {
     /// Ordered atomic transaction groups carried by this bounded intake
     /// envelope. Resource registrations remain envelope-scoped because DRI3

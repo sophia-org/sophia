@@ -96,6 +96,26 @@ stopped or disconnected neighbour. Preserve failures and missing results.
    Record each blocked live test. A host without a proved pixel path must
    still refuse images. A software run proves no physical presentation.
 
+## Limits of the first version
+
+A window image takes the software Present path to the screen, so there is
+one way to a flip and not two. That sets these limits:
+
+- Presented waits for every output that got a frame with the image. A slow
+  or stuck output holds back a window that is only on another one. Before
+  windows on several displays count as supported, a window must wait for its
+  own outputs and no longer than a set time for any of them.
+- The image is copied to the GPU for each frame that needs it. An image of
+  more than 64 MiB is refused.
+- An image keeps its size when its window gets another one. The window cuts
+  it off or shows what is behind it until the application draws anew. A
+  preview still scales the whole older image into its place.
+- The refresh count is zero on a display that has no counter.
+
+Two private images are enough for a new frame at each refresh: an application
+that draws at each Presented did so for 120 refreshes on a simulated device.
+No real display has shown it yet.
+
 ## First real workflow, a passphrase prompt as a demo
 
 Approved on 2026-12-26 by niltempus, as the Mini's Codex passed it on. After the

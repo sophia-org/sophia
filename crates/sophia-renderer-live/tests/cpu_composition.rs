@@ -32,7 +32,7 @@ fn shared_cpu_source_moves_pixels_once_and_clones_the_arc() {
         stride: 8,
         format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
         generation: 11,
-        bytes,
+        bytes: bytes.into(),
     }
     .into();
 
@@ -139,7 +139,7 @@ fn cpu_composition_blits_clipped_xrgb_layers() {
         stride: 8,
         format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
         generation: 1,
-        bytes: Arc::new(vec![0xff; 16]),
+        bytes: Arc::new(vec![0xff; 16]).into(),
     };
     let report = compose_live_cpu_frame(
         Size {
@@ -531,7 +531,7 @@ fn production_scene_composes_only_the_visible_surface_order() {
             stride: 8,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 1,
-            bytes: Arc::new(vec![0x55; 16]),
+            bytes: Arc::new(vec![0x55; 16]).into(),
         })])
         .unwrap();
     scene.reconcile_buffer_residency(&[1]);
@@ -663,7 +663,7 @@ fn production_scene_reconfiguration_preserves_buffers_and_invalidates_frames() {
             stride: 4,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 1,
-            bytes: Arc::new(vec![0xff; 4]),
+            bytes: Arc::new(vec![0xff; 4]).into(),
         })])
         .unwrap();
     scene
@@ -1066,7 +1066,7 @@ fn production_scene_uses_snapshot_damage_for_changed_surface_only() {
                 stride: 8,
                 format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
                 generation: 1,
-                bytes: Arc::new(vec![0x11; 8]),
+                bytes: Arc::new(vec![0x11; 8]).into(),
             }),
             LiveCpuBufferUpdate::Replace(LiveCpuBufferSource {
                 pixel_version: None,
@@ -1078,7 +1078,7 @@ fn production_scene_uses_snapshot_damage_for_changed_surface_only() {
                 stride: 8,
                 format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
                 generation: 1,
-                bytes: Arc::new(vec![0x22; 8]),
+                bytes: Arc::new(vec![0x22; 8]).into(),
             }),
         ])
         .unwrap();
@@ -1098,7 +1098,7 @@ fn production_scene_uses_snapshot_damage_for_changed_surface_only() {
             stride: 8,
             format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
             generation: 2,
-            bytes: Arc::new(vec![0x33; 8]),
+            bytes: Arc::new(vec![0x33; 8]).into(),
         })])
         .unwrap();
     let report = scene
