@@ -303,6 +303,23 @@ share of a pass is decided on it.
 Stage 3. The [application plan](wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md)
 owns its scope.
 
+**Closed on 2026-12-26, without images and without a screen.** The evidence comes
+in pieces, on Linux, FreeBSD 15.2, macOS 27.2.1 and PureDarwin 25.5.0:
+
+- The C and the Rust client drive the real 9P core and window files through a
+  whole window. The test supplies the admission, the image producer and the
+  input.
+- The way from routed input to an application's thread is tested by itself.
+- A real program started by Session's host launch logs in and opens `app-v1`. A
+  wrong grant is refused, and its access ends when it exits.
+
+No single test joins the three, and none ran in an installed desktop. Not proved
+here: Session's owner loop, a window with committed content, a size from the
+window manager, and a protected recipe off Linux. Those that a desktop needs are
+with [t469](#t469), and display timing is with [t466](#t466). The shared pixel
+memory of [t444](#t444), once a prerequisite here, is now one of [t469](#t469). What only images
+need stays listed below, without a task of its own.
+
 **Relaxed by niltempus on 2026-12-26**, after cancelling [t463](#t463). t379 ends
 without images. No host has a proved pixel path for applications today, so
 each one, Linux included, runs the rest and is shown to refuse images. The
@@ -330,8 +347,6 @@ niltempus's words.
 - NetBSD and OpenBSD join when their guests exist (t451). For DragonFly and
   Redox no design choice shuts them out, and each gap is written down.
 - A host without a proved pixel path runs all the rest, and refuses images.
-- PureDarwin cannot start a 9P server yet, for want of a wake pair; that is
-  with [t447](#t447).
 - A Sophia display on another host is not implied.
 
 **Done on 2026-12-26, behind the test-only producer:** labels, focus, keys, the
@@ -377,8 +392,10 @@ the program could not start before its exec hook was written. This is the host
 launch, without a protected launcher: grants for further recipients are refused
 off Linux.
 
-Left: the login on PureDarwin. Its exec hook passes there, and the 9P server
-cannot start for want of a wake pair, which is with [t447](#t447).
+PureDarwin 25.5.0 passed the same test 25 of 25 times, with the wake pair that
+it lacked ([t447](#t447)). With its default of 256 descriptors a Session there
+runs out of them before it reaches 64 launches; that is [t478](#t478).
+
 Calling `WindowInputs` from
 Session's owner loop moved to [t469](#t469): Session routes input only to a
 surface with committed content, and a native window has none without an image.
@@ -561,10 +578,10 @@ cannot be reused. Redox has no `SOCK_SEQPACKET` and a stream there may
 merge messages with their descriptors, so t378's question about stream
 sockets needs framing rules.
 
-On PureDarwin 25.5.0 there is no `pipe2`, so `wake_pair` and `Server::new`
-return `Unsupported` until the host layer can provide and test a nonblocking
-wake pair with both ends close-on-exec from creation. That is a prerequisite
-for the headless 9P run of [t379](#t379).
+On PureDarwin 25.5.0 there is no `pipe2`. Since 2026-12-26 `wake_pair` opens a
+private FIFO there, twice, nonblocking and close-on-exec from creation, and
+removes its name before it returns. Its poll need not report that the last writer
+has gone, so an owner keeps both ends and wakes with a byte, as both users do.
 
 Run on macOS by the Mini on 2026-12-26, C SDK `4be5e9d20`
 (`~/.local/state/sophia-mini-crunch/sdk-portable-b9b79178e/t256-wire-mac.tar.gz`):
@@ -580,6 +597,16 @@ t443 are in `~/.local/state/t331/t379/9p-core-portability-design.md`.
 Exit: each piece has its own tests on Linux and one other host, and no
 Sophia crate outside the host layer names an operating system for these
 three things.
+
+### t478
+
+Beside the path. A Session with the default limit of 256 descriptors cannot hold
+its 64 launch registrations: on PureDarwin the test of that bound stops with
+EMFILE, and passes with 2,048. Either Session raises its own soft limit when it
+starts, as far as the hard limit allows, or it states a bound that fits the
+limit it finds. Refusing a launch must stay a clean refusal in both cases.
+
+Exit: the test of the bound passes with each host's default limits.
 
 ## Connections
 
