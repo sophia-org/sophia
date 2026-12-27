@@ -159,3 +159,6 @@ inline-tests crates/sophia-session/src/shell_component_connections/combined_row/
 # A window producer compiled for tests alone, so that no build can open a window
 # before images exist. Test bodies are in tests/support/windows.rs.
 inline-tests crates/sophia-9p-authority/src/windows.rs
+
+# External coordinator fixture that holds the private publication lock.
+inline-tests crates/sophia-launch-authentication/src/service.rs
