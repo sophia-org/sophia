@@ -289,32 +289,3 @@ interoperability evidence, not live command or recovery acceptance.
 
 The [t254 investigation](notes/investigations/t75i0gx8-define-bounded-administrative-file-records-before-migrating-control.md)
 records implementation progress and remaining gates.
-
-## Agent files
-
-These two exist only when the desktop profile has a valid
-[`agent-access`](configuration.md#agent-access) entry. They are read-only text outside the
-version 1 line grammar, and are not listed in `api`.
-
-`agent` says how things are now:
-
-```text
-state on
-since 2026-12-27T14:03:11Z
-until 2026-12-27T14:18:11Z
-apps colour
-client 4711 /usr/bin/sophia
-last 2026-12-27T14:03:20Z connected client=4711 program=/usr/bin/sophia
-```
-
-While access is off, `state off` stands alone or is followed by `ended` with the time and the
-reason. A `barred` line says that a listed application changed, and that access stays off
-until the next login. `client none` means that no agent is connected. Later versions may add
-lines, so ignore unknown ones.
-
-`agent-log` keeps the last 256 lines of this login. The first line, `older N`, counts
-those that are gone. It records switching on and off, connections, refusals, launches,
-windows, and the kind and outcome of each input event. Refusals get one line a second,
-and `refused more=N unrecorded=M` counts the others. It never records which key or where
-a click was. Open a file again to read it anew. The file ends with the login. The
-session log keeps the same lines, without the names of programs and applications.

@@ -1472,7 +1472,7 @@ focus, and start a listed application. Session guarantees:
 - It reaches no screen contents, clipboard, X window, command or administration.
 
 Nothing on the screen says that access is on. The [`agent` and `agent-log`
-files](sophia-admin-files.md#agent-files) do. A panel may show them.
+files](scripting.md#what-an-agent-did) do. A panel may show them.
 
 Know these limits before switching it on:
 
