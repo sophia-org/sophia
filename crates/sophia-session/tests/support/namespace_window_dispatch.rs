@@ -83,7 +83,9 @@ fn start(
 }
 
 /// A client library's own program, built elsewhere: it logs in, asks for a
-/// window twice, is refused each time, and ends well.
+/// window twice, is refused each time, and ends well. The SDK's peers want their
+/// login channel on standard input. A program that finds it by itself is started
+/// as it is, with the argument in SOPHIA_APPLICATION_PEER_ARGUMENT.
 #[test]
 #[ignore = "requires SOPHIA_APPLICATION_PEER, a separately built SDK client"]
 fn a_separate_client_library_logs_in_and_is_refused_a_window() {
@@ -91,16 +93,19 @@ fn a_separate_client_library_logs_in_and_is_refused_a_window() {
     let mut f = Fixture::new();
     let deadline = Instant::now() + LIMIT;
     let bootstrap = Bootstrap::build("client-library", "-DSOPHIA_TEST_EXTERNAL_PEER");
-    let launch = ProcessLaunchSpec::new(&bootstrap.0)
-        .arg(&peer)
-        .arg("unused")
-        .arg("unused")
-        .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
-                .unwrap()
-                .path(ProtectionPath::read_only(&peer))
-                .unwrap(),
-        );
+    let launch = match std::env::var_os("SOPHIA_APPLICATION_PEER_ARGUMENT") {
+        Some(argument) => ProcessLaunchSpec::new(&peer).arg(argument),
+        None => ProcessLaunchSpec::new(&bootstrap.0)
+            .arg(&peer)
+            .arg("unused")
+            .arg("unused"),
+    }
+    .protection_domain(
+        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+            .unwrap()
+            .path(ProtectionPath::read_only(&peer))
+            .unwrap(),
+    );
     let (mut running, reference) = start(&mut f, launch, deadline);
     let (links, linked) = std::sync::mpsc::channel();
     let windows = ApplicationWindows {

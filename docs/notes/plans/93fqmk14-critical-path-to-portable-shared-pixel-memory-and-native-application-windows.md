@@ -341,9 +341,12 @@ Both client libraries exist as private candidates. On Linux each was launched by
 a native recipe, logged in and was refused a window, twice. A program that does
 nothing fails that test.
 
-Left: a fault found in both libraries, which end the connection when a window
-goes while its files are being opened; and each library logging in on the other
-three hosts, as far as the host can serve it. Calling `WindowInputs` from
+Both ended the connection when a window went while its files were being opened.
+That is fixed: only that file fails to open. The demo of [t469](#t469) finds its
+login channel by itself and passes the same launch.
+
+Left: each library logging in on the other three hosts, as far as the host can
+serve it. Calling `WindowInputs` from
 Session's owner loop moved to [t469](#t469): Session routes input only to a
 surface with committed content, and a native window has none without an image.
 
