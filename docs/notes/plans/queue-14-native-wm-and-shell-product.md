@@ -237,8 +237,10 @@ parent, on top, focused, moved, closed, focus back. The control, the same dialog
 In that run the session for the child window ended during its start
 ([t517](queue-13-authority-and-lifecycle-hardening.md#t517)). A second run, on a quiet machine, passed. A delayed Kitty child
 opened on its parent's monitor after the focus had moved to the other monitor. With another workspace shown, it stayed out of
-view and stood beside its parent afterwards. The control, the child expected on the wrong monitor, was refused. Still open, and enough in a guest: the
-dialog while its parent scrolls, is maximized or is fullscreen, a dialog resized by hand, and sibling and nested dialogs.
+view and stood beside its parent afterwards. The control, the child expected on the wrong monitor, was refused. This closes t041.
+No installed run covered a dialog while its parent scrolls, is maximized or is fullscreen, or sibling and nested dialogs.
+That is policy without a monitor in it, and Hagia tests it in `tests/support/dialog_placement.nim`. A dialog resized by hand
+was not run either.
 
 ## t042
 

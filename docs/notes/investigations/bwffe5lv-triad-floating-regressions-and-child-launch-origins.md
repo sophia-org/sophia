@@ -2,7 +2,7 @@
 id: bwffe5lv
 date: 2026-09-11
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, policy, session]
 ---
 # Triad floating regressions and child launch origins
@@ -75,7 +75,7 @@ commit containing this note; the release package manifest records both exact
 source commits and binary hashes. Physical acceptance and t078 remain separate pending
 gates. No live-session installation or reload has been performed for this scope.
 
-## Installed acceptance still required
+## Installed acceptance
 
 Use the signed packaged pair in a new installed session. From Kitty on the large
 left monitor, launch a new child Kitty with a delay, switch to the right monitor
@@ -89,6 +89,9 @@ Exercise a real parented dialog while scrolling, maximizing/fullscreening its
 parent, moving/resizing the dialog manually, and closing sibling/nested dialogs.
 Verify geometry, stacking and focus on both outputs. Preserve the separate t078
 pointer-focus/reload acceptance record; offline tests do not close either gate.
+
+**2026-12-27.** The child window and the dialog passed on the two real monitors. The [t041 plan](../plans/queue-14-native-wm-and-shell-product.md#t041)
+has the results, and names the dialog cases that rest on Hagia's tests.
 
 ## Connections
 
