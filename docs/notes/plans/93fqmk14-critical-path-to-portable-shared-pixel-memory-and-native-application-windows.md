@@ -350,8 +350,10 @@ ran one whole window through the served files: create, label, keymap, focus, key
 button, resize, close and retire. Every pixel it drew in software was right. This
 passed on Linux, FreeBSD, macOS and PureDarwin; a program that does nothing fails.
 
-Left: the verified login on the other three hosts. The launch path that performs
-it is built for Linux only. Calling `WindowInputs` from
+Left: the verified login on the other three hosts. Its challenge and verdict
+code now runs on macOS, where 122 tests of `sophia-factotum` and
+`sophia-linux-peer` passed. The part of Session that owns the login builds on
+Linux only, and PureDarwin still has no wake pair for the relay. Calling `WindowInputs` from
 Session's owner loop moved to [t469](#t469): Session routes input only to a
 surface with committed content, and a native window has none without an image.
 
@@ -438,6 +440,12 @@ the SDK pin does not move, [t379](#t379) stays without images and
 change of the contract. The plan and isolated measurements can start now and
 hold up no other task.
 
+Coalesced wakeups, measured on Crunch on 2026-12-26 with one thread that sends
+and reads in turn: a write saved is worth about 0.3 microseconds. With the 7 to
+8 needless writes for each image that were counted, that is about 2.5
+microseconds an image by calculation. It is not worth a second state word, so it
+is not built.
+
 Exit: both paths and the wakeups are measured by the plan's fixed method, with
 the security property of each path stated, and the result is put to niltempus.
 
@@ -449,6 +457,11 @@ doing all this work for fun, lol. of course i want to get into my live session".
 ordinary native window on the installed desktop is a task of its own. The work,
 the open pixel path decision and the acceptance are in
 [its plan](rqyvas44-run-a-native-application-window-on-the-installed-crunch-desktop.md#t469).
+
+**First on the path since 2026-12-26.** niltempus, as the Mini's Codex passed it
+on: "make the production pixel path a priority". The chain from Create to the
+first frame shown is built next, ahead of optional work. It runs behind test
+admission until niltempus decides on Linux. The priority itself admits no host.
 
 ### t446
 
