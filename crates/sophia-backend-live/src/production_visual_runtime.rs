@@ -455,6 +455,7 @@ pub struct LiveProductionVisualRuntime {
     retired_software_presents: VecDeque<LiveProductionRetiredSoftwarePresent>,
     retired_software_presents_overflowed: bool,
     window_image_outcomes: Vec<WindowImageOutcome>,
+    native_retirements: u64,
     displayed_surfaces: BTreeMap<SurfaceId, LiveDisplayedSurface>,
     /// Retained surfaces with no drawable source on some outputs (t306).
     source_availability: crate::LiveSourceAvailability,

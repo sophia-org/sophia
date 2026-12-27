@@ -190,8 +190,22 @@ impl LiveApplicationLaunches {
         if let Some(images) = images {
             images.take(&mut turn, windows);
             batches.extend(turn.batches);
-            images.settle(runtime, windows);
-            images.submit(windows, layout, batches, may_be_shown);
+            let screens = match &runtime {
+                Some(runtime) if images.has_windows() => window_images::Screens {
+                    viewports: runtime.logical_viewports(),
+                    retirements: runtime.native_retirements(),
+                },
+                _ => window_images::Screens::default(),
+            };
+            images.settle(runtime, layout, windows);
+            images.submit(
+                windows,
+                layout,
+                batches,
+                &screens,
+                Instant::now(),
+                may_be_shown,
+            );
         }
     }
 

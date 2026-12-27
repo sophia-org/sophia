@@ -26,6 +26,38 @@ pub(super) struct WindowImageFlow {
     outcomes: Vec<WindowImageOutcome>,
     /// Windows whose used image has to be submitted once more.
     again: BTreeSet<SurfaceId>,
+    /// The last submission of each window.
+    submitted: BTreeMap<SurfaceId, Submitted>,
+}
+
+/// How long a discarded image waits on a still screen, where no frame leaves
+/// an output. It may have been discarded with no frame of its own, as when the
+/// outputs were changed.
+const STILL_SCREEN: Duration = Duration::from_secs(1);
+
+struct Submitted {
+    at: Instant,
+    candidate: sophia_protocol::SurfaceTransactionKey,
+    /// `Screens::retirements` at that time.
+    retirements: u64,
+}
+
+/// What the renderer has on its outputs now.
+#[derive(Default)]
+pub(super) struct Screens {
+    /// Each output's part of the root.
+    pub(super) viewports: Vec<(sophia_protocol::OutputId, Rect)>,
+    /// Counts the frames that have left an output.
+    pub(super) retirements: u64,
+}
+
+impl Screens {
+    fn meet(&self, place: Rect) -> bool {
+        let place = [place];
+        self.viewports.iter().any(|(_, screen)| {
+            !sophia_protocol::region_algebra::intersect(&[*screen], &place).is_empty()
+        })
+    }
 }
 
 impl WindowImageFlow {
@@ -37,7 +69,12 @@ impl WindowImageFlow {
             held: BTreeMap::new(),
             outcomes: Vec::new(),
             again: BTreeSet::new(),
+            submitted: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn has_windows(&self) -> bool {
+        !self.windows.is_empty()
     }
 
     /// Takes in what the applications did, before the turn's batches go on.
@@ -63,8 +100,9 @@ impl WindowImageFlow {
             let _ = self.groups.closed(*surface);
             self.windows.remove(surface);
             self.again.remove(surface);
-            self.held
-                .retain(|_, group| submits(group) != Some(*surface));
+            self.submitted.remove(surface);
+            // What is held stays until the layout lets go of it: its batch may
+            // still wait before this one, and must not go on without pixels.
         }
     }
 
@@ -72,6 +110,7 @@ impl WindowImageFlow {
     pub(super) fn settle(
         &mut self,
         runtime: Option<&mut LiveProductionVisualRuntime>,
+        layout: &mut PersistentLiveLayout,
         native: &NativeWindows,
     ) {
         if let Some(runtime) = runtime {
@@ -94,6 +133,9 @@ impl WindowImageFlow {
                 }
                 WindowImageOutcome::Discarded(image) => {
                     if self.is_current(image) {
+                        if let Some(submitted) = self.submitted.get(&image.window) {
+                            layout.reject_window_image(submitted.candidate);
+                        }
                         self.again.insert(image.window);
                     }
                 }
@@ -101,12 +143,17 @@ impl WindowImageFlow {
         }
     }
 
-    /// Submits the next image of each window that `may_be_shown`.
+    /// Submits the next image of each window that `may_be_shown` and has a
+    /// place on `screens`. One that was discarded waits until another frame
+    /// has left an output, so it cannot keep the owner loop busy by itself, or
+    /// for `STILL_SCREEN`, so it cannot wait for ever.
     pub(super) fn submit(
         &mut self,
         native: &mut NativeWindows,
         layout: &mut PersistentLiveLayout,
         batches: &mut VecDeque<AuthorityObservedTransactionBatch>,
+        screens: &Screens,
+        now: Instant,
         mut may_be_shown: impl FnMut(&PersistentLiveLayout, SurfaceId) -> bool,
     ) {
         // The layout may give up what it held back. No frame had the image.
@@ -121,12 +168,29 @@ impl WindowImageFlow {
             }
             known
         });
-        self.again.extend(dropped);
+        for window in dropped {
+            if self.windows.contains(&window) {
+                self.submitted.remove(&window);
+                self.again.insert(window);
+            }
+        }
         for window in self.windows.clone() {
             let Some(at) = native.placement(window) else {
                 continue; // The layout has not placed it.
             };
-            if !may_be_shown(layout, window) {
+            let layer = layout.layers.get(&window);
+            // Admission itself waits for the first image.
+            if layer.is_some_and(|layer| !screens.meet(layer.geometry))
+                || !may_be_shown(layout, window)
+            {
+                continue;
+            }
+            let retirements = screens.retirements;
+            if self.again.contains(&window)
+                && let Some(submitted) = self.submitted.get(&window)
+                && submitted.retirements == retirements
+                && now.duration_since(submitted.at) < STILL_SCREEN
+            {
                 continue;
             }
             let at = WindowImagePlacement {
@@ -147,6 +211,15 @@ impl WindowImageFlow {
             };
             match group {
                 Ok(group) => {
+                    if let Some(submission) = group.software_present_submissions.first() {
+                        let candidate = submission.candidate;
+                        let submitted = Submitted {
+                            at: now,
+                            candidate,
+                            retirements,
+                        };
+                        self.submitted.insert(window, submitted);
+                    }
                     if let Some(batch) = self.divide(group, native, layout) {
                         batches.push_back(batch);
                     }
@@ -225,3 +298,6 @@ fn refuse(queue: &mut WindowImageQueue, native: &NativeWindows, image: &WindowIm
     queue.shown(id);
     native.presented(id.window, id.frame, NOT_SHOWN);
 }
+
+#[path = "../../tests/support/live_session/window_images.rs"]
+mod tests;

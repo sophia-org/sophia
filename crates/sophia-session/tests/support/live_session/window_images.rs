@@ -1,0 +1,621 @@
+//! Window images between an application and the layout, with the owner loop's
+//! order of steps. What the renderer did with an image is supplied.
+#![cfg(test)]
+use super::*;
+use crate::namespace_launch::ApplicationLink;
+use crate::namespace_launch::image_service::{ImageCommand, ImageLink};
+use crate::namespace_launch::images::ImageEvent;
+use sophia_9p::{
+    ConnectionId, Errno, Fid, ReadOutcome, authentication::Attempt, export::AttachContext,
+};
+use sophia_9p_authority::windows::{ImagePath, WindowConnection};
+use sophia_protocol::application_files::WindowName;
+use sophia_protocol::{
+    ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
+    NamespaceCapabilities, NamespaceContext, NamespaceProfile, OutputId,
+};
+use sophia_runtime::authenticated_files::{FileAuthentication, FileAuthenticationFactory};
+use sophia_runtime::{
+    EngineInstance, WindowImageCustody, WindowImageDamage, WindowImageLayout, WindowImages,
+};
+use std::sync::mpsc::Sender;
+
+const WINDOW: SurfaceId = SurfaceId::new(71, 1);
+const PLACE: Rect = rect(10, 20, 64, 48);
+const SMALLER: Rect = rect(30, 40, 32, 24);
+const SCREEN: Rect = rect(0, 0, 200, 100);
+
+const fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+fn size(place: Rect) -> Size {
+    Size {
+        width: place.width,
+        height: place.height,
+    }
+}
+
+fn admission() -> ClientAdmissionContext {
+    let namespace = NamespaceContext::new(
+        NamespaceId::from_raw(3),
+        NamespaceProfile::Confined,
+        NamespaceCapabilities::NONE,
+    );
+    let provenance = ClientAuthProvenance::new(ClientAuthenticationMethod::PeerCredentials, 1);
+    let id = ClientAdmissionId::from_raw(1);
+    ClientAdmissionContext::new(id, namespace.unwrap(), provenance.unwrap()).unwrap()
+}
+
+struct Desk {
+    layout: PersistentLiveLayout,
+    native: NativeWindows,
+    flow: WindowImageFlow,
+    batches: VecDeque<AuthorityObservedTransactionBatch>,
+    controls: SessionControlQueue,
+    screens: Screens,
+    now: Instant,
+    may_be_shown: bool,
+    transactions: u64,
+    // The application's side.
+    name: WindowName,
+    events: Sender<(ClientAdmissionContext, ImageEvent)>,
+    told: Receiver<ImageCommand>,
+    engine: EngineInstance,
+    images: WindowImages,
+    kept: Vec<WindowImageCustody>,
+}
+
+impl Desk {
+    /// A window that is open and has no place yet.
+    fn new() -> Self {
+        let engine = EngineInstance::next().unwrap();
+        let mut native = NativeWindows::default();
+        let (stream, _application) = std::os::unix::net::UnixStream::pair().unwrap();
+        let notify = Box::new(|| {});
+        let (connection, input) =
+            WindowConnection::adopt(stream, ImagePath::Unproved, Box::new(NoLogin), notify)
+                .unwrap();
+        let (images, events, told) = ImageLink::pair(connection.wake());
+        native.connect(ApplicationLink {
+            input,
+            images: Some(images),
+        });
+        let mut desk = Self {
+            layout: PersistentLiveLayout::default(),
+            native,
+            flow: WindowImageFlow::new(engine),
+            batches: VecDeque::new(),
+            controls: SessionControlQueue::default(),
+            screens: Screens {
+                viewports: vec![(OutputId::from_raw(1), SCREEN)],
+                retirements: 0,
+            },
+            now: Instant::now(),
+            may_be_shown: true,
+            transactions: 0,
+            name: WindowName::from_raw(1).unwrap(),
+            events,
+            told,
+            engine,
+            images: WindowImages::new(WINDOW, || {}),
+            kept: Vec::new(),
+        };
+        desk.tell(ImageEvent::Opened(desk.name, WINDOW));
+        desk.turn();
+        assert!(desk.run().is_empty());
+        desk
+    }
+
+    /// A window whose first image is on the screen.
+    fn shown() -> Self {
+        let mut desk = Self::new();
+        desk.place(PLACE);
+        desk.draw(1, PLACE);
+        desk.turn();
+        assert!(desk.run().is_empty());
+        desk.place(PLACE);
+        let group = desk.one();
+        desk.show(&group);
+        desk.told();
+        desk
+    }
+
+    fn tell(&self, event: ImageEvent) {
+        self.events.send((admission(), event)).unwrap();
+    }
+
+    /// The application has an image accepted.
+    fn draw(&mut self, frame: u64, place: Rect) {
+        let bytes = usize::try_from(place.width * place.height * 4).unwrap();
+        let mut storage = self.images.reserve(bytes, Box::new(())).ok().unwrap();
+        storage.bytes_mut().fill(frame as u8);
+        let layout = WindowImageLayout {
+            frame,
+            size: size(place),
+            stride: place.width as u32 * 4,
+            format: 2,
+        };
+        let mut custody = storage.accept(layout).ok().unwrap();
+        let damage = WindowImageDamage {
+            rect: rect(0, 0, place.width, place.height),
+            since: frame.checked_sub(1).filter(|frame| *frame > 0),
+        };
+        let image = custody.reference(self.engine, damage).unwrap();
+        self.kept.push(custody);
+        self.tell(ImageEvent::Accepted(self.name, image));
+    }
+
+    /// The native applications' turn in the owner loop. Gives the images that
+    /// were submitted in it.
+    fn turn(&mut self) -> usize {
+        let before = self.batches.len();
+        let mut turn = self.native.turn(PLACE);
+        self.flow.take(&mut turn, &self.native);
+        self.batches.extend(turn.batches);
+        self.flow.settle(None, &mut self.layout, &self.native);
+        let shown = self.may_be_shown;
+        self.flow.submit(
+            &mut self.native,
+            &mut self.layout,
+            &mut self.batches,
+            &self.screens,
+            self.now,
+            |_, _| shown,
+        );
+        let new = self.batches.iter().skip(before);
+        new.map(|batch| batch.software_present_submissions.len())
+            .sum()
+    }
+
+    /// The authority's part of the owner loop, for all that waits and for what
+    /// the layout has let go since. Gives the groups with an image.
+    fn run(&mut self) -> Vec<LiveProductionAuthorityGroup> {
+        self.transactions += 1;
+        let last = TransactionId::from_raw(self.transactions);
+        self.batches.push_back(wm_update_coordinator_batch(last));
+        let mut submitted = Vec::new();
+        while let Some(batch) = self.batches.pop_front() {
+            self.layout.begin_authority_run();
+            self.layout.observe_authority_batch(&batch);
+            self.layout.resolve_pending();
+            let (batch, released) = self.layout.projected_batch(&batch);
+            let mut production =
+                production_authority_batch(&batch, &released, &self.layout).unwrap();
+            self.flow.join(&mut production.groups);
+            submitted.extend(production.groups);
+        }
+        submitted.retain(|group| submits(group).is_some());
+        for group in &submitted {
+            // Without these it would go to X, or to the renderer with no pixels.
+            assert!(group.software_present_submissions[0].window_image.is_some());
+            assert_eq!(group.cpu_buffer_updates.len(), 1);
+            assert_eq!(group.transactions.len(), 1);
+        }
+        submitted
+    }
+
+    fn one(&mut self) -> LiveProductionAuthorityGroup {
+        let mut groups = self.run();
+        assert_eq!(groups.len(), 1);
+        groups.pop().unwrap()
+    }
+
+    /// The policy gives the window a place, and the application hears of it.
+    fn place(&mut self, geometry: Rect) {
+        self.transactions += 1;
+        let transaction = TransactionId::from_raw(self.transactions);
+        let mut layer = self.layout.layers.get(&WINDOW).cloned();
+        let layer = layer.get_or_insert_with(|| LayerSnapshot {
+            input_region: None,
+            translation: None,
+            output: None,
+            surface: WINDOW,
+            authority_local_id: None,
+            namespace: None,
+            stack_rank: 0,
+            geometry,
+            source: BufferSource::None,
+            source_size: size(geometry),
+            damage: Region::empty(),
+            opacity: 1.0,
+            crop: None,
+            transform: Transform::IDENTITY,
+            generation: 1,
+            resize_sync: ResizeSyncCapability::ImplicitOnly,
+        });
+        layer.geometry = geometry;
+        let proposal = LiveWmProposal {
+            transaction,
+            layers: vec![layer.clone()],
+            requested_sizes: BTreeMap::from([(WINDOW, size(geometry))]),
+            presentation_states: BTreeMap::new(),
+            configure_deliveries: 0,
+            focus: None,
+            timeout: Duration::from_secs(60),
+            update: WmTransactionUpdate {
+                commit: TransactionCommit {
+                    transaction,
+                    outcome: TransactionOutcome::Committed,
+                    applied_surfaces: vec![WINDOW],
+                },
+            },
+            moved_surfaces: 0,
+            source: None,
+            policy_settlement: None,
+        };
+        let admitting = matches!(
+            self.layout.admissions.state(WINDOW),
+            sophia_engine::SurfacePresentationAdmissionState::PolicyPending
+        );
+        self.layout.stage(proposal, &mut self.controls).unwrap();
+        let command = if admitting {
+            assert!(
+                self.layout
+                    .acknowledge_admission_control(transaction, WINDOW)
+            );
+            AuthorityControlCommand::AdmitSurface {
+                transaction,
+                surface: WINDOW,
+                geometry,
+            }
+        } else {
+            AuthorityControlCommand::ConfigureSurface {
+                transaction,
+                surface: WINDOW,
+                geometry,
+            }
+        };
+        let client = self.layout.client_routes.client_for_surface(WINDOW);
+        let route = AuthorityClientControlCommand {
+            client: client.unwrap(),
+            command,
+        };
+        let outcome = self.native.control(route).acknowledgement.outcome;
+        assert_eq!(outcome, sophia_protocol::AuthorityControlOutcome::Delivered);
+        self.layout.resolve_pending();
+        // Policy has answered for the window.
+        self.layout.unmanaged_surfaces.remove(&WINDOW);
+    }
+
+    /// Every output of the group's frame has flipped, and one drew the window.
+    fn show(&mut self, group: &LiveProductionAuthorityGroup) {
+        let submission = &group.software_present_submissions[0];
+        self.screens.retirements += 1;
+        // As `record_native_software_present_retirement` does.
+        self.layout
+            .complete_visual_commit(submission.candidate, submission.source_size);
+        self.layout
+            .complete_admission_retirement(submission.candidate);
+        self.flow.outcomes.push(WindowImageOutcome::Shown {
+            image: submission.window_image.unwrap(),
+            time_usec: 5,
+            refresh_count: 7,
+        });
+        self.turn();
+    }
+
+    fn discard(&mut self, group: &LiveProductionAuthorityGroup) {
+        let image = group.software_present_submissions[0].window_image.unwrap();
+        self.flow
+            .outcomes
+            .push(WindowImageOutcome::Discarded(image));
+    }
+
+    /// What the application was told of its frames since the last call.
+    fn told(&mut self) -> Vec<(u64, PresentedResult)> {
+        let told = self.told.try_iter();
+        told.filter_map(|command| match command {
+            ImageCommand::Presented { frame, result, .. } => Some((frame, result)),
+            _ => None,
+        })
+        .collect()
+    }
+
+    fn is_managed(&self) -> bool {
+        !self.layout.surface_requires_admission(WINDOW)
+    }
+}
+
+const SHOWN: PresentedResult = PresentedResult::Shown {
+    time_usec: 5,
+    refresh_count: 7,
+};
+
+/// The frame that a group shows, read from its pixels.
+fn frame(group: &LiveProductionAuthorityGroup) -> u64 {
+    let sophia_backend_live::LiveCpuBufferUpdate::Replace(buffer) =
+        &group.cpu_buffer_updates[0].update
+    else {
+        panic!("a whole image");
+    };
+    buffer.bytes[0].into()
+}
+
+fn transaction(group: &LiveProductionAuthorityGroup) -> TransactionId {
+    group.transaction
+}
+
+#[test]
+fn the_first_image_waits_for_the_layout_and_ends_the_admission_when_it_is_shown() {
+    let mut desk = Desk::new();
+    desk.draw(1, PLACE);
+    assert_eq!(desk.turn(), 0, "it has no place yet");
+    desk.place(PLACE);
+    assert_eq!(desk.turn(), 1);
+    assert!(desk.run().is_empty(), "the layout holds it");
+    for _ in 0..3 {
+        assert_eq!(desk.turn(), 0, "a held image is not submitted again");
+        assert!(desk.run().is_empty());
+    }
+    desk.place(PLACE);
+    let group = desk.one();
+    assert_eq!(frame(&group), 1);
+    assert_eq!(group.transactions[0].target_geometry, PLACE);
+    assert!(!group.software_present_submissions[0].superseded);
+    assert!(desk.flow.held.is_empty());
+    assert!(!desk.is_managed(), "until it is on the screen");
+    assert_eq!(desk.told(), []);
+    desk.show(&group);
+    assert!(desk.is_managed());
+    assert_eq!(desk.told(), [(1, SHOWN)]);
+    // From now on an image passes the layout in one run.
+    desk.draw(2, PLACE);
+    assert_eq!(desk.turn(), 1);
+    assert_eq!(frame(&desk.one()), 2);
+}
+
+#[test]
+fn a_first_image_that_no_frame_showed_comes_again_and_ends_the_admission() {
+    let mut desk = Desk::new();
+    desk.place(PLACE);
+    desk.draw(1, PLACE);
+    desk.turn();
+    desk.run();
+    desk.place(PLACE);
+    let first = desk.one();
+    desk.screens.retirements += 1;
+    desk.discard(&first);
+    assert_eq!(desk.turn(), 1);
+    assert!(desk.run().is_empty(), "a new candidate for the layout");
+    desk.place(PLACE);
+    let second = desk.one();
+    assert_eq!(frame(&second), 1);
+    assert_ne!(transaction(&second), transaction(&first));
+    desk.show(&second);
+    assert!(desk.is_managed());
+    assert_eq!(desk.told(), [(1, SHOWN)], "told once");
+}
+
+#[test]
+fn a_superseded_image_keeps_its_name_and_comes_again() {
+    let mut desk = Desk::new();
+    desk.place(PLACE);
+    desk.draw(1, PLACE);
+    desk.turn();
+    assert!(desk.run().is_empty());
+    // What the layout does with an image that a later Present covers.
+    let mut group = desk.layout.pre_admission_groups.pop_front().unwrap();
+    group.superseded = true;
+    desk.layout.released_admission_groups.push_back(group);
+    let group = desk.one();
+    assert!(group.software_present_submissions[0].superseded);
+    assert_eq!(frame(&group), 1);
+    desk.discard(&group);
+    assert_eq!(desk.turn(), 0, "no frame has left an output since");
+    desk.screens.retirements += 1;
+    assert_eq!(desk.turn(), 1);
+    assert_eq!(desk.turn(), 0);
+    assert_eq!(desk.told(), []);
+}
+
+#[test]
+fn an_image_that_the_layout_drops_is_submitted_again() {
+    let mut desk = Desk::new();
+    desk.place(PLACE);
+    desk.draw(1, PLACE);
+    desk.turn();
+    assert!(desk.run().is_empty());
+    desk.layout.pre_admission_groups.clear();
+    // Nothing on the screen changes, so no frame may be waited for.
+    assert_eq!(desk.turn(), 1);
+    assert_eq!(desk.turn(), 0);
+    assert!(desk.run().is_empty());
+    desk.place(PLACE);
+    let group = desk.one();
+    assert_eq!(frame(&group), 1);
+    desk.show(&group);
+    assert_eq!(desk.told(), [(1, SHOWN)]);
+}
+
+#[test]
+fn a_window_that_is_resized_while_an_image_is_on_its_way_gets_its_new_size() {
+    let mut desk = Desk::shown();
+    desk.draw(2, PLACE);
+    assert_eq!(desk.turn(), 1);
+    desk.place(SMALLER);
+    desk.draw(3, SMALLER);
+    assert_eq!(desk.turn(), 0, "one image at a time");
+    let old = desk.one();
+    assert_eq!(
+        (frame(&old), old.transactions[0].target_geometry),
+        (2, PLACE)
+    );
+    desk.show(&old);
+    let new = desk.one();
+    assert_eq!(frame(&new), 3);
+    assert_eq!(new.transactions[0].target_geometry, SMALLER);
+    let committed = |desk: &Desk| desk.layout.layout_epochs.committed_size(WINDOW);
+    assert_eq!(committed(&desk), Some(size(PLACE)));
+    // Its first use reaches no screen, the second one does.
+    desk.screens.retirements += 1;
+    desk.discard(&new);
+    assert_eq!(desk.turn(), 1);
+    let again = desk.one();
+    assert_eq!(again.transactions[0].target_geometry, SMALLER);
+    desk.show(&again);
+    assert_eq!(committed(&desk), Some(size(SMALLER)));
+    assert!(!desk.layout.awaiting_visual_commits.surface_awaiting(WINDOW));
+    assert_eq!(desk.told(), [(2, SHOWN), (3, SHOWN)]);
+}
+
+#[test]
+fn a_closed_window_lets_no_image_go_on_without_its_pixels() {
+    // Its image waits in the owner loop, before the news of its end.
+    let mut desk = Desk::shown();
+    desk.draw(2, PLACE);
+    assert_eq!(desk.turn(), 1);
+    desk.tell(ImageEvent::Closed(desk.name, WINDOW));
+    assert_eq!(desk.turn(), 0);
+    let group = desk.one();
+    desk.discard(&group);
+    desk.screens.retirements += 1;
+    assert_eq!(desk.turn(), 0);
+    assert!(desk.flow.held.is_empty() && desk.flow.again.is_empty());
+    assert!(desk.flow.submitted.is_empty());
+    assert!(desk.run().is_empty());
+
+    // The layout holds its image.
+    let mut desk = Desk::new();
+    desk.place(PLACE);
+    desk.draw(1, PLACE);
+    desk.turn();
+    assert!(desk.run().is_empty());
+    desk.tell(ImageEvent::Closed(desk.name, WINDOW));
+    desk.turn();
+    assert!(desk.run().is_empty());
+    assert_eq!(desk.turn(), 0);
+    assert!(desk.flow.held.is_empty() && desk.flow.again.is_empty());
+    assert_eq!(desk.told(), [], "a closed window hears nothing");
+}
+
+#[test]
+fn a_hidden_window_submits_nothing_until_it_may_be_seen() {
+    let mut desk = Desk::shown();
+    desk.draw(2, PLACE);
+    assert_eq!(desk.turn(), 1);
+    let group = desk.one();
+    desk.discard(&group);
+    desk.may_be_shown = false;
+    for _ in 0..5 {
+        desk.screens.retirements += 1;
+        assert_eq!(desk.turn(), 0);
+    }
+    desk.may_be_shown = true;
+    assert_eq!(desk.turn(), 1);
+    assert_eq!(frame(&desk.one()), 2);
+}
+
+#[test]
+fn a_window_outside_every_output_submits_nothing_until_it_is_back() {
+    let mut desk = Desk::shown();
+    let place = |desk: &mut Desk, x| {
+        desk.layout.layers.get_mut(&WINDOW).unwrap().geometry.x = x;
+    };
+    desk.draw(2, PLACE);
+    for outside in [SCREEN.width, -PLACE.width] {
+        place(&mut desk, outside);
+        desk.screens.retirements += 1;
+        assert_eq!(desk.turn(), 0);
+    }
+    // One column of it is enough.
+    place(&mut desk, 1 - PLACE.width);
+    assert_eq!(desk.turn(), 1);
+}
+
+#[test]
+fn a_discarded_image_is_submitted_once_for_each_frame_that_leaves_an_output() {
+    let mut desk = Desk::shown();
+    desk.draw(2, PLACE);
+    desk.turn();
+    for _ in 0..4 {
+        let group = desk.one();
+        assert_eq!(frame(&group), 2);
+        desk.discard(&group);
+        for _ in 0..5 {
+            assert_eq!(desk.turn(), 0);
+        }
+        desk.screens.retirements += 1;
+        assert_eq!(desk.turn(), 1);
+    }
+    assert_eq!(desk.told(), []);
+}
+
+/// It was discarded without a flip, and nothing else moves: only time is left.
+#[test]
+fn a_discarded_image_on_a_still_screen_does_not_wait_for_ever() {
+    let mut desk = Desk::shown();
+    desk.draw(2, PLACE);
+    desk.turn();
+    for _ in 0..3 {
+        let group = desk.one();
+        desk.discard(&group);
+        assert_eq!(desk.turn(), 0);
+        desk.now += STILL_SCREEN - Duration::from_millis(1);
+        assert_eq!(desk.turn(), 0);
+        desk.now += Duration::from_millis(1);
+        assert_eq!(desk.turn(), 1);
+        assert_eq!(desk.turn(), 0, "once");
+    }
+    let group = desk.one();
+    assert_eq!(frame(&group), 2);
+    desk.show(&group);
+    assert_eq!(desk.told(), [(2, SHOWN)]);
+}
+
+/// No application logs in here, and nothing serves its connection.
+struct NoLogin;
+
+impl FileAuthenticationFactory for NoLogin {
+    fn create(
+        &mut self,
+        _: ConnectionId,
+        _: Instant,
+        _: sophia_9p::unix::Wake,
+    ) -> Result<Box<dyn FileAuthentication>, Errno> {
+        Ok(Box::new(Self))
+    }
+}
+
+impl FileAuthentication for NoLogin {
+    fn claims(&self, _: &AttachContext<'_>) -> Result<(), Errno> {
+        Err(Errno::EACCES)
+    }
+    fn begin(&mut self, _: Fid, _: Instant) -> Result<Attempt, Errno> {
+        Err(Errno::EACCES)
+    }
+    fn read(&mut self, _: Attempt, _: u64, _: u32, _: Instant) -> Result<ReadOutcome, Errno> {
+        Err(Errno::EACCES)
+    }
+    fn commit(&mut self, _: Attempt, _: Instant) -> Result<(), Errno> {
+        Err(Errno::EACCES)
+    }
+    fn check(&mut self, _: ConnectionId, _: Instant) -> Result<(), Errno> {
+        Err(Errno::EACCES)
+    }
+    fn release(&mut self, _: Attempt, _: Instant) {}
+    fn reset(&mut self, _: Instant) -> Result<(), Errno> {
+        Ok(())
+    }
+    fn close(&mut self, _: Instant) {}
+    fn poll(&mut self, _: Instant) -> Result<(), Errno> {
+        Ok(())
+    }
+    fn drained(&self) -> bool {
+        true
+    }
+    fn admitted(&self) -> bool {
+        false
+    }
+    fn admission_context(&self) -> Option<ClientAdmissionContext> {
+        None
+    }
+    fn wait(&self, _: Instant) -> Duration {
+        Duration::from_secs(1)
+    }
+}

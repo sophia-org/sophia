@@ -1,6 +1,7 @@
 //! A native window's image goes the way of a software Present: committed,
 //! composed, and ended by the retirement of the exact frames that carry it.
-//! Its end is reported here and not as X Present feedback.
+//! Its end is reported here and not as X Present feedback. The layout hears of
+//! the retirement as it does for X.
 use super::*;
 use sophia_engine::UsedWindowImage;
 use sophia_protocol::{
@@ -254,6 +255,12 @@ impl LiveProductionVisualRuntime {
     /// after each cycle, each native service and each change of outputs.
     pub fn drain_window_images_into(&mut self, outcomes: &mut Vec<WindowImageOutcome>) {
         outcomes.append(&mut self.window_image_outcomes);
+    }
+
+    /// Counts the frames that have left an output, of whatever content. An
+    /// image that was discarded waits for the next one.
+    pub fn native_retirements(&self) -> u64 {
+        self.native_retirements
     }
 
     /// Lets go of what removed surfaces held, once they are committed away. A

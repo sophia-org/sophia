@@ -231,7 +231,20 @@ impl Desk {
         }
         // Whatever happened, X hears nothing of a window image.
         assert!(self.runtime.present_feedback.is_empty());
-        assert!(self.runtime.retired_software_presents.is_empty());
+        // The layout is told of the exact candidate, once for each shown image.
+        let mut retired = Vec::new();
+        self.runtime
+            .drain_retired_software_presents_into(&mut retired)
+            .unwrap();
+        let retired = retired.iter().map(|retired| {
+            assert!(retired.candidate.transaction.raw() >= WINDOW_IMAGE_TRANSACTIONS);
+            retired.candidate.surface
+        });
+        let shown = outcomes.iter().filter_map(|outcome| match outcome {
+            WindowImageOutcome::Shown { image, .. } => Some(image.window),
+            WindowImageOutcome::Discarded(_) => None,
+        });
+        assert!(retired.eq(shown));
         outcomes
     }
 
@@ -443,6 +456,13 @@ fn a_discarded_image_is_shown_once_when_it_is_submitted_again() {
             }
             Cause::Hidden => desk.present(),
         };
+        // Session submits it again at the next retirement. Only a frame that
+        // reached its screen is one; for the others Session has a time limit.
+        assert_eq!(
+            desk.runtime.native_retirements() > 0,
+            cause == Cause::Hidden,
+            "{cause:?}"
+        );
         assert_eq!(outcomes, [WindowImageOutcome::Discarded(id)], "{cause:?}");
         assert_eq!(app.released(), 0, "{cause:?}: the use stands");
 

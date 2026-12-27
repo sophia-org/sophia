@@ -738,20 +738,37 @@ impl PersistentLiveLayout {
                     _ => None,
                 }
             });
-            let Some(candidate) = candidate else { continue; };
-            if !self.admissions.reject_retirement(candidate) {
-                continue;
+            if let Some(candidate) = candidate {
+                self.reject_admission_candidate(candidate);
             }
+        }
+    }
+
+    fn reject_admission_candidate(
+        &mut self,
+        candidate: sophia_protocol::SurfaceTransactionKey,
+    ) -> bool {
+        if !self.admissions.reject_retirement(candidate) {
+            return false;
+        }
+        self.awaiting_visual_commits.reject(candidate);
+        self.layout_epochs.reject_safe_observation(candidate);
+        crate::session_println!(
+            "sophia_live_visual_admission schema=1 status=retry_pixels transaction={} surface={}",
+            candidate.transaction.raw(),
+            candidate.surface.index(),
+        );
+        // A newer frame may already be quarantined. Give it a layout turn
+        // without replaying the skipped buffer or marking either presented.
+        self.constraint_relayout_required = true;
+        true
+    }
+
+    /// No frame showed this window image. It comes again as another candidate,
+    /// so neither an admission nor a resize may go on waiting for this one.
+    fn reject_window_image(&mut self, candidate: sophia_protocol::SurfaceTransactionKey) {
+        if !self.reject_admission_candidate(candidate) {
             self.awaiting_visual_commits.reject(candidate);
-            self.layout_epochs.reject_safe_observation(candidate);
-            crate::session_println!(
-                "sophia_live_visual_admission schema=1 status=retry_pixels transaction={} surface={}",
-                candidate.transaction.raw(),
-                candidate.surface.index(),
-            );
-            // A newer frame may already be quarantined. Give it a layout turn
-            // without replaying the skipped buffer or marking either presented.
-            self.constraint_relayout_required = true;
         }
     }
 

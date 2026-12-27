@@ -315,20 +315,21 @@ impl LiveProductionVisualRuntime {
                     .drawn
                     .iter()
                     .any(|(_, surface)| *surface == submission.surface);
-                self.window_image_outcomes.push(if drawn {
-                    WindowImageOutcome::Shown {
-                        image,
-                        time_usec: evidence.ust,
-                        refresh_count: window_images::refresh_count(evidence),
-                    }
-                } else {
-                    WindowImageOutcome::Discarded(image)
+                if !drawn {
+                    self.window_image_outcomes
+                        .push(WindowImageOutcome::Discarded(image));
+                    self.finish_surface_content_owner(submission.candidate)?;
+                    continue;
+                }
+                self.window_image_outcomes.push(WindowImageOutcome::Shown {
+                    image,
+                    time_usec: evidence.ust,
+                    refresh_count: window_images::refresh_count(evidence),
                 });
-                self.finish_surface_content_owner(submission.candidate)?;
-                continue;
+            } else {
+                outcome.clocks = clocks.clone();
+                self.route_present_feedback(outcome);
             }
-            outcome.clocks = clocks.clone();
-            self.route_present_feedback(outcome);
             if self.retired_software_presents.len() == PRESENT_FEEDBACK_CAPACITY {
                 self.retired_software_presents_overflowed = true;
             } else {

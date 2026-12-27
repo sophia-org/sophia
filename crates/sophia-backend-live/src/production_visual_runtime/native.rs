@@ -811,6 +811,7 @@ impl LiveProductionVisualRuntime {
             .replace_committed_surfaces(committed);
         native_scanout.retire_ready(selected_output, &mut output.runtime, draining)?;
         if let Some(retirement) = native_scanout.take_presentation_feedback(selected_output) {
+            self.native_retirements = self.native_retirements.wrapping_add(1);
             self.settle_shell_retirement_claims(selected_output, retirement.frame);
             // Any retirement on this output means a successor flip has taken
             // the plane, so a client buffer displayed directly before it is no
