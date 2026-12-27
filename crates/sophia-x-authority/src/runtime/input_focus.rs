@@ -182,6 +182,27 @@ impl XAuthorityRuntime {
     /// server acting, not a client naming a moment, so a request that was
     /// honest when it was sent still lands afterwards.
     pub(crate) fn revert_focus_if_unviewable(&mut self, namespace: NamespaceId) {
+        self.revert_focus(namespace, &[]);
+    }
+
+    /// The same before `leaving` and everything inside them are destroyed,
+    /// while the tree still says where the focus goes (t471). It goes past
+    /// every window that is about to go: the reversion happens once, and a
+    /// second one from a parent destroyed next would end at None. The private
+    /// path settles its focus inside the destruction and is not touched.
+    pub(crate) fn revert_focus_before_destruction(
+        &mut self,
+        namespace: NamespaceId,
+        leaving: &[crate::XResourceId],
+    ) {
+        #[cfg(unix)]
+        if self.private_focus_source.as_ref().is_some_and(|source| source.owns_focus(namespace)) {
+            return;
+        }
+        self.revert_focus(namespace, leaving);
+    }
+
+    fn revert_focus(&mut self, namespace: NamespaceId, leaving: &[crate::XResourceId]) {
         let (focus, revert_to) = self.input_focus(namespace);
         let old = crate::XFocusTarget::from_resource(focus);
         let crate::XFocusTarget::Window(window) = old else {
@@ -189,11 +210,14 @@ impl XAuthorityRuntime {
             // viewable, so there is nothing to revert from.
             return;
         };
-        if self.window_holds_focus_viewably(window) {
+        let ancestry = |candidate: crate::XResourceId| self.window_ancestry_chain(candidate);
+        let viewable = |candidate: crate::XResourceId| {
+            self.window_holds_focus_viewably(candidate)
+                && (leaving.is_empty() || !ancestry(candidate).iter().any(|above| leaving.contains(above)))
+        };
+        if viewable(window) {
             return;
         }
-        let ancestry = |candidate: crate::XResourceId| self.window_ancestry_chain(candidate);
-        let viewable = |candidate: crate::XResourceId| self.window_holds_focus_viewably(candidate);
         let chains = crate::XFocusChains {
             root: crate::XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1),
             pointer: crate::XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1),
@@ -201,9 +225,8 @@ impl XAuthorityRuntime {
         };
         let (new, new_revert_to) = crate::x_focus_reversion(revert_to, window, &chains, &viewable);
         // The events are computed here, while the window tree still holds the
-        // chain they are described over. A destroy removes the record before
-        // this runs, so its old focus stands alone, which is the honest
-        // reading of a window that no longer exists.
+        // chain they are described over. On the private path a destroy removes
+        // the record first, so its old focus stands alone.
         let events = crate::x_focus_transition_events(old, new, &chains);
         self.record_input_focus(namespace, new.to_resource(), new_revert_to);
         if !events.is_empty() {

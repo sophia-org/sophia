@@ -36,6 +36,7 @@ include!("x11_wire/pointer_grab_delivery_socket.rs");
 include!("x11_wire/passive_key_grab_socket.rs");
 include!("x11_wire/root_namespace_socket.rs");
 include!("x11_wire/key_grab_focus.rs");
+include!("x11_wire/focus_destruction.rs");
 include!("x11_wire/active_window_socket.rs");
 include!("x11_wire/render_picture_lifetime.rs");
 include!("x11_wire/render_clip_reset.rs");

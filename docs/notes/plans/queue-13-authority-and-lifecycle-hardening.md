@@ -2121,3 +2121,31 @@ does for a full completion cell. More places would only hide the fault.
 Done when a full store refuses the event before it is taken, the sender can
 send the same event again and it arrives once, and the test above passes under
 load without a rejected event.
+
+## t471
+
+A window that had the focus and was destroyed left the focus at None when its
+revert-to was Parent. No client hears a key then, and no passive grab fires,
+one on the root included, until something sets the focus again.
+
+The focus now moves before anything is destroyed, once, to the nearest
+viewable ancestor that stays, or to the root. This holds for the window alone,
+for a subtree, for DestroySubwindows and for the windows of a client that
+leaves. PointerRoot and None as revert-to were right and are unchanged.
+
+The Session covers a part of this on the desktop. When a window it had focused
+closes and the window manager names another, it sets the focus there, and with
+its own focus requests the revert-to is PointerRoot. This is from reading the
+code, not from a run. It does not cover a client that gives the focus to a
+window inside its toplevel, or to a second toplevel of its own, and then
+destroys that one: the Session's focus has not changed, so it sends nothing.
+
+Checked against Xvfb 21.1 with 24 cases. One differs, on purpose: when a client
+leaves and the focus window has a lower number than its parent, Xvfb frees it
+first, moves the focus to the parent, frees that, and ends at None. Here the
+focus goes to the ancestor that stays.
+
+Two things are left. The private path settles its focus inside the
+destruction, one window at a time, and still ends at None with Parent. And
+FocusOut and FocusIn come after DestroyNotify here, before it in Xvfb; their
+windows and details are the same.

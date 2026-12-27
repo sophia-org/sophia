@@ -29,6 +29,11 @@ impl XPrivateFocusRuntimeSource {
             )
     }
 
+    /// Whether the focus of `namespace` is the private owner's to settle.
+    pub(crate) fn owns_focus(&self, namespace: NamespaceId) -> bool {
+        self.routing.private_applied.get().is_some_and(|owner| owner.namespace == namespace)
+    }
+
     pub(crate) fn destroy_window(
         &self,
         runtime: &mut XAuthorityRuntime,

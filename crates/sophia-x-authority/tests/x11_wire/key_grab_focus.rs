@@ -26,7 +26,7 @@ mod key_grab_focus {
         _fixture: XtestFixture,
     }
 
-    fn request(client: &mut XtestClient, opcode: u8, data: u8, body: &[u32]) {
+    pub(super) fn request(client: &mut XtestClient, opcode: u8, data: u8, body: &[u32]) {
         let mut out = vec![opcode, data];
         push_u16(&mut out, client.order, 1 + body.len() as u16);
         for word in body {
@@ -36,7 +36,7 @@ mod key_grab_focus {
     }
 
     /// GrabKey for key 38 with any modifier, asynchronous.
-    fn grab(client: &mut XtestClient, window: u32) {
+    pub(super) fn grab(client: &mut XtestClient, window: u32) {
         let mut out = vec![33, 0];
         push_u16(&mut out, client.order, 4);
         push_u32(&mut out, client.order, window);
@@ -46,14 +46,14 @@ mod key_grab_focus {
         client.settle();
     }
 
-    fn focus(client: &mut XtestClient, window: u32, revert_to: u8) {
+    pub(super) fn focus(client: &mut XtestClient, window: u32, revert_to: u8) {
         request(client, 42, revert_to, &[window, 0]);
         client.settle();
     }
 
     /// The windows of the key presses queued ahead of a round trip's reply.
     /// An error is a fault of the test's own.
-    fn presses(client: &mut XtestClient) -> Vec<u32> {
+    pub(super) fn presses(client: &mut XtestClient) -> Vec<u32> {
         request(client, 43, 0, &[]);
         let mut heard = Vec::new();
         loop {
@@ -161,12 +161,6 @@ mod key_grab_focus {
         const DESTROY: u8 = 4;
         for ends in [UNMAP, DESTROY] {
             for (revert_to, expected) in [(2, "left"), (1, "right"), (0, "nobody")] {
-                // A destroyed focus window reverts to None here where the
-                // protocol names its parent: a fault of the reversion, not of
-                // the grab search (t471).
-                if (ends, revert_to) == (DESTROY, 2) {
-                    continue;
-                }
                 let mut scene = Scene::new();
                 let (left, child, right) = (scene.left, scene.child, scene.right);
                 scene.point(110);

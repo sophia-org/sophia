@@ -654,6 +654,7 @@ impl XAuthorityRuntime {
              order.push(next);
              pending.extend(self.windows.direct_children(namespace, next));
          }
+         self.revert_focus_before_destruction(namespace, &[window]);
          // Deepest first: a parent is destroyed only after its children.
          order.reverse();
 
@@ -744,8 +745,9 @@ impl XAuthorityRuntime {
              // Neither borrows a window, so neither is disturbed by one going.
              XGlxDrawableBacking::Pbuffer(_) | XGlxDrawableBacking::Pixmap { .. } => true,
          });
-         // Gone rather than merely unviewable, so the focus cannot stay. It
-         // used to reset to the root here and ignore revert_to entirely.
+         // Gone rather than merely unviewable, so the focus cannot stay. Only
+         // the private path and a window destroyed by itself still have it
+         // here; a subtree and a leaving client moved it before.
          if self.input_focus(namespace).0 == window {
              self.revert_focus_if_unviewable(namespace);
          }
@@ -835,6 +837,7 @@ impl XAuthorityRuntime {
              .filter(|record| record.kind == XResourceKind::Window)
              .map(|record| record.id)
              .collect();
+         self.revert_focus_before_destruction(namespace, &closing_windows);
          for window in closing_windows {
              let cleared = self.selections.clear_window_owner(
                  window,
