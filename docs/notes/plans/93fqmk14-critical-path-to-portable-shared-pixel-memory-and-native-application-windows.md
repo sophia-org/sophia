@@ -549,6 +549,11 @@ Two questions about the candidate are open:
 
 ### t461
 
+On the critical path since 2026-12-27, after [t481](rqyvas44-run-a-native-application-window-on-the-installed-crunch-desktop.md#t481).
+niltempus, as Mini's Codex passed it on: finish t469, then t466 and the choice of
+path, then t481, then this with the shell's optimizations kept, then
+[t492](#t492).
+
 Beside the path, after t444 and t379. This is step 7 of the contract's
 [migration](../../sophia-shared-pixel-memory.md#11-migration): the shell moves
 from its revision 10 ring to this contract, under the shell revision and the
@@ -558,6 +563,22 @@ Exit: the number of sources that the shell may have is decided and its limit
 is tested; the gate of step 7 is met, with the shell workload of t448 passing
 beside revision 10; and both SDKs speak the new revision. Removing the revision
 10 ring is step 8. It is not part of this task and has no task yet.
+
+### t492
+
+Added on 2026-12-27, step 8 of the contract's
+[migration](../../sophia-shared-pixel-memory.md#11-migration). The old ring goes
+only when all of this is shown:
+
+- the shell runs on the shared contract and t461's exit is met;
+- [revision 13 frame transactions](../../sophia-frame-transactions-wire.md) have a
+  replacement there, with their cases passing;
+- the shell workload (t448) is no slower than on the old ring, measured by the
+  frozen method;
+- no supported client, SDK release or installed desktop still asks for it.
+
+Exit: the old ring's code, records and tests are gone from Sophia and both SDKs, a
+client that asks for it gets a clear refusal, and the full check passes.
 
 ### t447
 

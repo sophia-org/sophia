@@ -2499,3 +2499,90 @@ ends it as now. A launch that never became ready still fails at once.
 Tests: a program that takes a moment after its disconnect exits with its own
 status; one that never exits is ended when the time is over; neither can use a
 grant or connect again in between.
+
+## t493
+
+A change of 64 by 64 pixels in a window sends the whole image to the graphics
+card. At 2560x1440 that is 14.7 MB for 16 KB of change.
+
+Every new CPU image gets a new pixel version. The renderer's texture cache knows
+only "same version" or "other version", and for another version it uploads
+everything.
+
+| Path | What is known about the change | Where it is lost |
+| --- | --- | --- |
+| Native window | Engine gives the changed rectangle against the image used before, or none if that is not certain: `sophia-engine/src/window_image_queue.rs:111` | `sophia-backend-live/src/production_visual_runtime/window_images.rs`, `group`: the rectangle goes into the surface's content, while the pixels go to the registry as `Replace` without it |
+| X window | The X side sends `PatchBatch`, up to 32 rectangles: `sophia-x-authority/src/software/presentation.rs`, `finish_presentation` | `sophia-renderer-live/src/cpu_buffer_registry.rs`, `apply_patch_batch`: it writes the patches into its copy, then gives the whole buffer a new version |
+| Both | nothing any more | `sophia-renderer-native-egl/src/gl/cpu_cache.rs`, `draw_cached_cpu_layer`: the `tex_sub_image_2d` there always has the full width and height |
+
+**Most of this has been written.** `f57bdec7c` and `f82b85320` on
+`cpu/retained-cpu-texture-patches` (2026-11-27) do it for X windows. They stayed
+out, because the saving on a real desktop was 0.69% and the limit was 5%. That
+test changed 64x16 in a window of 512x512, a 1 MiB image at 30 frames a second.
+The image here is fourteen times as large, at twice the rate. The result stands
+for its workload and does not answer this one.
+
+Take that change over to today's tree, and add native windows:
+
+- A pixel version carries the version it was made from and the rectangle that
+  covers every change since. The registry sets both, only after it has checked the patch.
+- For a native image the registry does the same when the buffer has the same
+  size, stride and format, and holds exactly the image that Engine's rectangle
+  counts from. Otherwise there is no rectangle.
+- The renderer updates a texture only if it holds exactly that earlier version in
+  the same size and format. In every other case it uploads the whole image: first
+  image, new size, skipped version, second output with an older texture, lost
+  texture, a rectangle outside the image.
+
+Several rectangles become the one that covers them. Two far corners then upload
+nearly everything, as today.
+
+An application that reports too small a change sees old pixels of its own
+window. It sees nobody else's: the texture must hold its own earlier image.
+
+This does not remove two other whole copies:
+
+- **Native windows: the private copy at acceptance**,
+  `sophia-runtime/src/window_image_copy.rs`. The contract allows a copy of the
+  damage alone, with conditions of its own. That is [t494](#t494).
+- **X windows: the registry's copy-on-write**, `apply_patch_region`, whenever a frame
+  still reads the buffer. `cow_splits` counts it.
+
+**Against niri this alone will probably not do for `small`.** In the t466 trial of
+2026-12-27, one block, unscored, a small change cost snapshot 1575 us, direct 890 us and
+niri 410 us per image. Direct already has no private copy, so about 685 us of
+snapshot is that copy, and it stays. Only the copy of the damage alone removes it.
+
+Hosts: the renderer uses desktop OpenGL, where the call and `UNPACK_ROW_LENGTH` belong
+to the core, so no host needs its own branch. OpenGL ES 2 lacks the row length. A
+renderer without it uploads the whole image, which is always correct.
+
+Tests, each compared pixel by pixel with a full upload:
+
+- native and X: change 64x64 at a corner, in the middle and at the last row and column,
+  and check that the bytes uploaded are those of the rectangle;
+- two changes between two frames, and a frame that was never drawn: whole upload or both changes;
+- native: superseded, withdrawn and refused images, a new size, a new connection;
+- X: replacement, change of format, a window behind another that comes to the front;
+- two outputs that draw at different times;
+- a context failure in between: the next upload is whole;
+- a rectangle that is empty, negative or too large, and one that would overflow;
+- `UNPACK_ROW_LENGTH` is back at zero afterwards, also after an error.
+
+Measure before it lands: t466's runner without a screen, `small` and `fresh` at
+1920x1080 and 2560x1440, before and after. `fresh` must not get slower. The runner
+has to pass the fixture's rectangle on, which it does not do today.
+
+## t494
+
+At acceptance Session copies the whole image of a native window into private
+memory, even for a change of 64 by 64 pixels. In the unscored t466 trial of
+2026-12-27 that was about 685 us of 1575 us per image at 2560x1440.
+
+Copy only the changed rectangle when the reused private image holds exactly the
+frame it counts from, under the conditions of the
+[contract](../../sophia-shared-pixel-memory.md). In every other case copy the
+whole image. An application that understates its change harms only its own window.
+
+Needs [t493](#t493) to be worth its cost. Both come before the scored t466 run,
+or its `small` series would have to be repeated.
