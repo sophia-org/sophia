@@ -71,18 +71,18 @@ impl Desktop {
         let (transactions, observed) = mpsc::sync_channel(128);
         let (stop, stopped) = mpsc::sync_channel(1);
         let config = XServerFrontendConfig::new(&socket, NamespaceId::from_raw(460)).unwrap();
+        // Bound here, so that it listens before the application starts, which
+        // does not try twice.
+        let frontend = XServerFrontend::bind(config).unwrap();
         let server = std::thread::spawn(move || {
-            run_x_server_frontend_routed_until_stopped(config, transactions, broker, stopped)
-                .unwrap()
+            run_bound_x_server_frontend_routed_until_stopped(
+                frontend,
+                transactions,
+                broker,
+                stopped,
+            )
+            .unwrap()
         });
-        let deadline = Instant::now() + STEP;
-        while !socket.exists() {
-            assert!(
-                Instant::now() < deadline,
-                "the X server never bound its socket"
-            );
-            std::thread::sleep(Duration::from_millis(2));
-        }
         let application = Command::new(&program)
             .env_clear()
             .env("DISPLAY", &socket)
