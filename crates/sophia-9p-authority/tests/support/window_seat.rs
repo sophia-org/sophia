@@ -331,7 +331,7 @@ fn the_next_window_has_the_focus_only_after_the_last_acknowledgement() {
     let (mut export, mut peer) = producer();
     let names = [1, 2].map(|request| peer.window(&mut export, request));
     for (fid, name) in (2..).zip(names) {
-        peer.events(&mut export, fid, name).unwrap();
+        peer.sized(&mut export, fid, name);
     }
     assert!(export.publish_keymap(peer.id, Arc::from(&b"map"[..])));
     let mut seat = WindowSeat::<WindowName>::default();
@@ -375,8 +375,8 @@ fn a_window_that_never_finishes_loses_its_turn_at_the_deadline() {
     for (reads, acks) in [(0, 0), (1, 0), (1, 1), (2, 1)] {
         let (mut export, mut peer) = producer();
         let [a, b] = [1, 2].map(|request| peer.window(&mut export, request));
-        peer.events(&mut export, 2, a).unwrap();
-        peer.events(&mut export, 3, b).unwrap();
+        peer.sized(&mut export, 2, a);
+        peer.sized(&mut export, 3, b);
         assert!(export.publish_keymap(peer.id, Arc::from(&b"map"[..])));
         let mut seat = WindowSeat::<WindowName>::default();
         seat.focus(Some(a));

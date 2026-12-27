@@ -68,7 +68,7 @@ impl Desk {
     fn new() -> Self {
         let (mut export, mut peer) = producer();
         let name = peer.window(&mut export, 1);
-        peer.events(&mut export, EVENTS_FID, name).unwrap();
+        peer.sized(&mut export, EVENTS_FID, name);
         assert!(export.publish_keymap(peer.id, Arc::from(&b"map one"[..])));
         Self { export, peer, name }
     }
@@ -195,7 +195,7 @@ fn a_keyboard_lease_runs_from_focus_to_unfocus_and_is_never_reused() {
     assert_eq!(
         desk.record(),
         WindowEvent::Focus {
-            serial: 1,
+            serial: 2,
             lease: 1,
             time: 70,
             keymap: 1,
@@ -204,7 +204,7 @@ fn a_keyboard_lease_runs_from_focus_to_unfocus_and_is_never_reused() {
         },
         "with the time of the call, not of the read"
     );
-    desk.ack(1).unwrap();
+    desk.ack(2).unwrap();
     desk.inputs(&[key(30, true), repeat(30), key(30, false), key(31, true)]);
     desk.export.layout(id, name, 2).unwrap();
     desk.unfocus().unwrap();
@@ -325,7 +325,7 @@ fn between_two_transitions_stand_the_last_position_and_the_sum_of_the_scroll() {
     assert_eq!(
         desk.record(),
         WindowEvent::Input {
-            serial: 2,
+            serial: 3,
             lease: 1,
             time: 33,
             input: motion(3)
@@ -639,4 +639,41 @@ fn no_focus_comes_before_a_keymap_and_a_read_of_it_waits() {
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].1.as_ref().unwrap()[4..8], [1, 0, 0, 0]);
     export.focus(peer.id, name, NONE, 0).unwrap();
+}
+
+/// Session sends sizes and input on two ways, and either may be here first.
+#[test]
+fn the_first_event_of_a_window_is_its_size_whatever_came_before_it() {
+    let (mut export, mut peer) = producer();
+    let name = peer.window(&mut export, 1);
+    peer.events(&mut export, EVENTS_FID, name).unwrap();
+    assert!(export.publish_keymap(peer.id, Arc::from(&b"map"[..])));
+    let mut desk = Desk { export, peer, name };
+    // One read waits already, and is not answered with any of these.
+    let body = Peer::read_body(EVENTS_FID);
+    desk.peer.send(&mut desk.export, 7, 116, &body);
+    desk.focus().unwrap();
+    desk.inputs(&[key(30, true), ENTER, motion(1)]);
+    assert!(desk.export.request_close(desk.peer.id, name));
+    assert!(desk.peer.replies(&mut desk.export).is_empty());
+    desk.size(10);
+    desk.size(20);
+    let replies = desk.peer.replies(&mut desk.export);
+    assert_eq!(replies.len(), 1);
+    let first = WindowEvent::decode(&replies[0].1.as_ref().unwrap()[4..]).unwrap();
+    assert!(matches!(first, WindowEvent::Configure { serial: 1, .. }));
+    assert_eq!(desk.answer(first), Said::Size(20));
+    // A later size keeps its place.
+    desk.size(30);
+    assert_eq!(
+        desk.all(),
+        [
+            Said::Focus(1, 1),
+            Said::Input(1, key(30, true)),
+            Said::Input(2, ENTER),
+            Said::Input(2, motion(1)),
+            Said::Close,
+            Said::Size(30),
+        ]
+    );
 }

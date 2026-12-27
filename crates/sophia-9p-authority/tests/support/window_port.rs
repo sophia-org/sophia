@@ -21,7 +21,7 @@ impl Both {
         let (mut export, mut peer) = producer();
         let names = [1, 2].map(|request| peer.window(&mut export, request));
         for (fid, name) in (2..).zip(names) {
-            peer.events(&mut export, fid, name).unwrap();
+            peer.sized(&mut export, fid, name);
         }
         assert!(export.publish_keymap(peer.id, Arc::from(&b"map"[..])));
         let notified = Arc::new(AtomicUsize::new(0));

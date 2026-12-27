@@ -18,7 +18,7 @@ impl App {
     fn new() -> (Self, WindowLink) {
         let (mut export, mut peer) = producer();
         let name = peer.window(&mut export, 1);
-        peer.events(&mut export, 2, name).unwrap();
+        peer.sized(&mut export, 2, name);
         assert!(export.publish_keymap(peer.id, Arc::from(&b"map"[..])));
         let (link, port) = link(Box::new(|| {}), Box::new(|| {}));
         let app = Self {

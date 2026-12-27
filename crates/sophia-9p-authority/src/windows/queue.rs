@@ -31,6 +31,8 @@ pub(super) struct EventQueue {
     /// Not sent yet, so with serial zero. Between two transitions stand at most
     /// one motion and then one scroll.
     waiting: VecDeque<WindowEvent>,
+    /// The window has had a size. Until then nothing is read.
+    sized: bool,
     leases: u64,
     keyboard: Option<Lease>,
     pointer: Option<Lease>,
@@ -89,7 +91,9 @@ impl EventQueue {
             && !self.sent.is_some_and(|sent| sent.ends_focus)
     }
 
-    /// A size that was not sent is replaced where it stands.
+    /// A size that was not sent is replaced where it stands. The first one goes
+    /// before all else: Session sends sizes and input on separate ways, so
+    /// input may be here already.
     pub(super) fn configure(&mut self, size: WindowEvent) {
         let unsent = self
             .waiting
@@ -97,8 +101,10 @@ impl EventQueue {
             .find(|event| matches!(event, WindowEvent::Configure { .. }));
         match unsent {
             Some(unsent) => *unsent = size,
+            None if !self.sized => self.waiting.push_front(size),
             None => self.waiting.push_back(size),
         }
+        self.sized = true;
     }
 
     pub(super) fn request_close(&mut self) {
@@ -289,6 +295,9 @@ impl EventQueue {
         }
         // Nothing is outstanding: with nothing owed, reading is enough.
         self.recover();
+        if !self.sized {
+            return None;
+        }
         let mut event = self.waiting.pop_front()?;
         let next = self.serial + 1;
         match &mut event {

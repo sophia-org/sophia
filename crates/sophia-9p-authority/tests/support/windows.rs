@@ -236,6 +236,15 @@ impl Peer {
         }
     }
 
+    /// Opens `events` of a window, gives it its first size and answers that.
+    fn sized(&mut self, export: &mut WindowExport, fid: u32, name: WindowName) {
+        self.events(export, fid, name).unwrap();
+        assert!(export.configure(self.id, name, (640, 480), 120));
+        let first = self.event(export, fid);
+        assert!(matches!(first, WindowEvent::Configure { serial: 1, .. }));
+        self.ack(export, fid, 1).unwrap();
+    }
+
     /// The names that `windows/` lists.
     fn listed(&mut self, export: &mut WindowExport) -> Vec<Vec<u8>> {
         self.walk(export, 90, &[b"windows"]).unwrap();
