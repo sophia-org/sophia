@@ -103,6 +103,7 @@ compatibility scope.
 [path plan](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379)
 says. Create stays refused, so in the exit below the window is
 opened by the test-only producer, and no client shows or opens one by itself.
+Closed that day; the path plan lists what is proved and what is not.
 
 Exit, from that design's acceptance section: a real independent client
 creates content, responds to routed input, resizes, disconnects and

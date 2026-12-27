@@ -22,6 +22,9 @@ modifier state on key and button records and separate unacknowledged
 motion and scroll cells. See the [input decisions](../investigations/ks8kqzcr-how-puredarwin-applications-would-reach-sophia.md#t379)
 for the focus boundary and outstanding measurements.
 
+t379 closed on 2026-12-26 with [a smaller exit](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379).
+What follows is the whole design's, and t469 carries it on.
+
 The exit is the design's own. A real independent client creates content,
 responds to routed input, resizes, disconnects and reconnects through the
 production owners. Negative controls establish namespace exclusion,
