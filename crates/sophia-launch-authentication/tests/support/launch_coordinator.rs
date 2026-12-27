@@ -211,6 +211,54 @@ fn role_reservations_share_one_factotum_registration_bound() {
     );
 }
 
+/// Holds the launch counter as another thread does while it takes a number,
+/// and lets go of it only when the caller has had time to ask.
+fn busy(pool: &crate::grants::Pool) -> JoinHandle<()> {
+    let (held, ready) = mpsc::sync_channel(1);
+    let next = pool.next.clone();
+    let holder = std::thread::spawn(move || {
+        let _next = next.lock().unwrap();
+        held.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+    });
+    ready.recv().unwrap();
+    holder
+}
+
+#[test]
+fn a_busy_launch_counter_refuses_neither_a_launch_nor_a_grant() {
+    let service = LaunchService::default();
+    let mut coordinator = LaunchCoordinator::new(service.clone(), namespaces());
+    let mut agent = Agent::new();
+    assert!(service.publish(Some(agent.ingress.clone())));
+    agent.until(&mut coordinator, LaunchCoordinator::ready);
+    coordinator.configure_issuers(2).unwrap();
+    let audiences = sophia_factotum::launch::Audiences::new(&[2]).unwrap();
+    let (issuer, _reservation, context) = coordinator
+        .reserve_issuer(policy(1), audiences, Instant::now())
+        .unwrap();
+    agent.until(&mut coordinator, |c| {
+        c.phase(issuer.registration()) == Some(Phase::Ready)
+    });
+
+    let holder = busy(&context.pool);
+    let launch = coordinator.reserve(policy(2), Instant::now());
+    let launch = launch.expect("a launch waits for its number");
+    holder.join().unwrap();
+    agent.until(&mut coordinator, |c| c.phase(launch) == Some(Phase::Ready));
+
+    let holder = busy(&context.pool);
+    let grant = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(5);
+        let grant = context.pool.reserve(&context.ingress, 3, 1, end);
+        grant.map(|grant| grant.id.get())
+    });
+    agent.until(&mut coordinator, |_| grant.is_finished());
+    let grant = grant.join().unwrap();
+    holder.join().unwrap();
+    assert!(grant.is_some(), "a grant waits for its number");
+}
+
 #[test]
 fn initialization_timeout_does_not_retry_or_publish_an_unverified_book() {
     let service = LaunchService::default();

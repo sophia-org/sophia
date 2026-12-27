@@ -5,13 +5,13 @@ use sophia_9p::{Errno, ReadOutcome, export::Export};
 use sophia_factotum::launch::relay;
 use sophia_runtime::provision::{GrantRelay, Recipient};
 use std::num::NonZeroU64;
-use std::sync::{Mutex, atomic::AtomicUsize};
+use std::sync::{Mutex, MutexGuard, atomic::AtomicUsize};
 
 #[derive(Clone)]
 pub struct Pool {
     pub maximum: usize,
     count: Arc<AtomicUsize>,
-    pub next: Arc<Mutex<u64>>,
+    pub(crate) next: Arc<Mutex<u64>>,
 }
 impl Pool {
     pub fn new(maximum: usize, next: u64) -> Self {
@@ -20,6 +20,15 @@ impl Pool {
             count: Arc::new(AtomicUsize::new(0)),
             next: Arc::new(Mutex::new(next)),
         }
+    }
+    /// The next launch number, for as long as its command is not queued.
+    /// Session's owner loop waits here too. Whoever holds it may only do what
+    /// does not block: no exchange with Factotum and no other shared lock.
+    pub(crate) fn next(&self) -> MutexGuard<'_, u64> {
+        // A panic leaves the count as it was or one number further.
+        self.next
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
     pub fn reserve(
         &self,
@@ -34,10 +43,11 @@ impl Pool {
             })
             .ok()?;
         let charge = Charge(self.count.clone());
+        let audiences = Audiences::new(&[4, 5]).ok()?;
         // Factotum consumes strictly increasing generations. Allocation and
         // nonblocking enqueue are one critical section shared with launches.
         let (id, ticket) = {
-            let mut next = self.next.try_lock().ok()?;
+            let mut next = self.next();
             let id = NonZeroU64::new(*next)?;
             *next = next.checked_add(1)?;
             let delegation = Delegation {
@@ -52,7 +62,7 @@ impl Pool {
                 .submit(
                     Command::ReserveAudiences {
                         delegation,
-                        audiences: Audiences::new(&[4, 5]).ok()?,
+                        audiences,
                     },
                     Instant::now(),
                     deadline,

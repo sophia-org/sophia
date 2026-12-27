@@ -2216,3 +2216,18 @@ Checked with two X clients in two namespaces behind the live session's own
 injection policy and pointer scene: motion, key, click, drag, and a click after
 a drag, with the focus on the window and on the root, for confined and shared
 groups in each role.
+
+## t479
+
+A launch, and a grant of an issuer, waits for its number instead of being
+refused as if Session were full. Session and the issuers' workers take their
+numbers from one counter, and a counter that was only busy for a moment
+counted as no capacity. A full session is still refused, and cleanly.
+
+Taking a number and queueing its command stay one step, because the login
+owner accepts numbers only in rising order. Nothing in that step blocks: a
+worker counts, puts one command in a bounded queue without waiting and rings
+the owner. So Session's owner loop waits for no more than that. A test holds
+the counter from another thread, once for a launch and once for a grant.
+
+Seen once, in a session test run of 2026-12-26 beside another build.

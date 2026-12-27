@@ -196,11 +196,7 @@ impl LaunchBook {
         {
             return Err(Error::Capacity);
         }
-        let mut guard = self
-            .pool
-            .as_ref()
-            .map(|p| p.next.try_lock().map_err(|_| Error::Capacity))
-            .transpose()?;
+        let mut guard = self.pool.as_ref().map(grants::Pool::next);
         let next = guard.as_deref_mut().unwrap_or(&mut self.next);
         let generation = *next;
         *next = next.checked_add(1).ok_or(Error::Capacity)?;
