@@ -205,67 +205,48 @@ Session launches it like any other native application, through the same recipe.
 
 ## Test the demo with sophia-agent on Crunch
 
-niltempus wants the installed release to include and enable
-`sophia-agent` for testing `sophia-focus-demo` in the live session.
-Make the tool available at login. Start with no active grant.
-Keep this item open until the agent can exercise that one window
-and niltempus can stop it.
+niltempus wants an agent to test `sophia-focus-demo` in the live session. Make
+the tool available at login, and start with access off. Keep this item open
+until an agent has used that window there and niltempus has stopped it.
 
-**Current gap.** The [installed launcher](../../agent-context.md#disposable-development)
-starts a disposable desktop. Its native trial uses the second window
-of the older `surface-v1` protocol. The [one-window grant](../../sophia-operator-security.md#window-input-approval)
-can name a single target there. Ordinary login issues no operator
-grants. There is no way today to bind that grant to a live `app-v1`
-window. Installing the script alone cannot pass this check.
-
-The missing part is t472, owned by the Crunch lead session. It comes after
-Session routes live input to a native window and before the installed test. It
-is built and refused, allowed and stopped on a disposable desktop first. Having
-it built approves no run in the live session.
+**Decided on 2026-12-27.** Sophia draws nothing for this: no prompt, code or
+notice. This replaces the earlier plan here, which asked for an approval on a
+trusted surface before each run and a visible notice during it. The desktop
+profile lists a key chord and the applications. The chord is the approval.
+[Access by key chord](../../sophia-operator-security.md#access-by-key-chord)
+states what Session guarantees and what it cannot. It is slice 1 of t472.
 
 ### Approval for a live run
 
-This approval remains open. Before each run, niltempus must name the
-installed session, the demo window, the agent, the actions permitted
-and when access ends. Show the target, allowed actions and expiry on a
-trusted surface. Wait for local approval. Keep a visible activity notice
-and a local stop control outside the agent's reach for the whole run.
-Never carry approval over to the next run or login.
+Pressing the chord in the session approves access to the listed applications
+until it ends, 15 minutes by default. No approval carries over to a next access
+or login. The chord, Pause, lock, logout, a VT switch, a change of the outputs
+and the time limit end it. A loss of focus ends nothing: input to a window
+without the focus is refused.
 
-Session must bind the grant to the approved seat, session generation,
-application admission, namespace and exact window instance. A title,
-command name or current focus cannot select the target. Recheck the
-binding and focus at delivery. Allow only the approved synthetic actions
-and the demo's own test results. Never give the agent desktop input,
-screen capture, clipboard access or arbitrary typing as a substitute.
-Exclude the greeter, lock, authentication prompts and real signing tools
-even if one takes focus during the test.
-
-End access on local stop, expiry, loss of focus, a change of target,
-retirement, disconnect, lock or logout. Drop pending actions. Release
-held input only within its original grant where still safe. Never send
-it to the next window. If the notice, stop control or target checks are
-unavailable, refuse the run.
+List only the demo at first. The list never holds a terminal, a real
+authentication prompt or a signing tool. The agent gets keys, clicks, motion and
+the start of listed applications. It gets no other desktop input, no screen
+capture and no clipboard. Installing the release and adding the entry
+to the profile stay niltempus's separate approvals.
 
 ### Evidence required
 
-1. On a disposable desktop, check both the allowed path and refusal
-   controls first. Use a second harmless test window. A request for it,
-   a stale window or an expired grant must change neither window.
-2. In the approved installed session, verify the release and agent build,
-   then check that the demo starts with DEMO visible and access off.
-   Approve one bounded sequence of Space, Backspace and a click on
-   Add mark. Check the tile count after each action and match the
-   presented frame to the demo's report. A driver reply alone cannot
-   show what the application drew.
-3. Stop during a sequence. Check that later actions have no effect.
-   Repeat with a focus handoff to the harmless window. Reopen the
-   demo and confirm that the old grant cannot reach it. Use simulated
-   protected targets for refusal tests. Never exercise a real prompt.
-4. Record the build, approved scope, counts, stop reason and verdict.
-   Keep raw input and screen contents out of the record. Software input
-   proves only the software path. Keep the physical keyboard, layout,
-   pointer and display checks on niltempus's attended list.
+1. In a disposable guest with the ordinary greeter, start with access off and check
+   that an agent is refused. Switch it on with the emulated keyboard. The
+   agent starts the demo, then sends Space, Backspace and a click on Add mark.
+   Check one, no and one tile on the screen after each and match them with the
+   demo's own report. A driver reply alone cannot show what was drawn.
+2. Close the demo with Escape and reopen it. The old window name reaches nothing.
+   Input to an application that is not listed is refused as an unknown window.
+3. End access by the chord, Pause, lock, a VT switch, the time limit and logout. After
+   each, the old connection is dead and nothing stays held.
+4. In the installed session, niltempus presses the chord and the agent repeats step 1.
+   They stop it once with Pause. Reopen the demo within the same login and
+   check that the old name is dead.
+5. Record the build, counts, reasons and verdict. Keep raw input and screen
+   contents out. The guest's emulated keyboard proves only the software path. The
+   physical keyboard, layout, pointer and display stay on niltempus's attended list.
 
 ## Installed acceptance on Crunch
 
@@ -284,7 +265,7 @@ selects the release for the next login.
 | Type, change layout and click | Check the keymap, active group, modifier mask and pointer coordinates. Transfer focus with a key held. The next window gets no stray release and a silent former owner cannot hold it forever. |
 | Resize and close | Check the new bounds, the first complete image at that size and one retirement. A late old frame cannot replace the new size. |
 | Disconnect and reconnect | Verify fresh admission, no old window, no replay and no access to another client's files. Check retained charges through the last reader. |
-| Exercise the demo with sophia-agent | Require the [single-window checks](#test-the-demo-with-sophia-agent-on-crunch) and a verified stop. A disposable run alone leaves this row open. |
+| Exercise the demo with sophia-agent | Require the [agent checks](#evidence-required) and a verified stop. A disposable run alone leaves this row open. |
 | Leave the desktop idle | Check for unexpected frames or wakeups. Keep the panel, launcher and input responsive during the run. |
 
 Record a result for every row and each SDK. Keep the task open on a

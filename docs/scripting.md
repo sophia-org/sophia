@@ -129,6 +129,28 @@ window titles, read clipboard contents, capture pixels, or subscribe to
 application activity. General process execution and synthetic input are also
 outside the first command scope.
 
+### An agent's input
+
+While the person has switched [agent access](configuration.md#agent-access) on, one program
+can use the listed applications through `sophia agent`. It reads one JSON request from
+each line of stdin and writes one answer to each line of stdout:
+
+```sh
+printf '%s\n' '{"op":"windows"}' | sophia agent
+```
+
+| Request | What it does |
+| --- | --- |
+| `{"op":"windows"}` | Lists the open windows with `id`, `application`, `width` and `height` |
+| `{"op":"launch","application":"NAME"}` | Starts a listed application. `ok` does not say that its window is open. |
+| `{"op":"key","window":"ID","key":"escape"}` | Presses and releases one key |
+| `{"op":"click","window":"ID","x":10,"y":20}` | Clicks the left button at a place in the window |
+
+An answer has `"ok":true`, or `"ok":false` with `error`. `ok` for input says that Session
+delivered it, not what the application did. Input needs the window to have the focus. After `busy`, wait until
+the person pauses. Never repeat a request whose answer did not come. The command ends when
+access ends. It uses the [driver files](sophia-driver-files.md#a-host-programs-grant).
+
 ## Scripts In Other Languages
 
 [`examples/scripting`](../examples/scripting/README.md) holds the same small

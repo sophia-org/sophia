@@ -24,6 +24,10 @@ The [desktop approval](#desktop-approval) reaches the disposable
 installation for [frame reads](#reading-a-disposable-desktop-frame)
 and [input with or without frames](#acting-on-a-disposable-desktop).
 
+**One exception since 2026-12-27.** An ordinary login can let one agent into
+listed applications by a [key chord](#access-by-key-chord). That access is no
+operator grant and shows no notice. Everything else on this page is unchanged.
+
 ## Disposable agent bridge
 
 The [launcher](../tools/disposable_agent.py) creates a **new isolated
@@ -1437,6 +1441,43 @@ keyboard also withdraws that Assistant's standing consent while idle.
 Pause otherwise keeps its usual meaning. Other local activity interrupts
 access and leaves consent intact. The named stop operation also works
 while idle.
+
+### Access by key chord
+
+**Changed rule.** Every other access on this page needs an enrolled principal, a
+review on a trusted surface and a visible notice. The owner decided on
+2026-12-27 that this mode needs none of them. It is off unless the
+[desktop profile](configuration.md#agent-access) lists a chord and applications,
+which Session reads at login only.
+
+Pressing the chord lets **one program of the same user** into the windows of the
+listed native applications. It can send keys, clicks and motion to a window that has the
+focus, and start a listed application. Session guarantees:
+
+- Each window has its own name, which is never used again. Any other window, the
+  lock screen, the shell and other applications do not exist for the agent.
+- The chord counts only on a keyboard that the kernel does not report as virtual.
+  An agent's own input never reaches it. Pause on any keyboard ends access.
+- The chord, Pause, lock, logout, a VT switch, a change of the outputs and the time
+  limit end access. Held keys and buttons are released in their own window first. The
+  next access is a new one, and an old connection or window name has no part in it.
+- The person goes first. Their input releases what the agent holds and drops what it
+  still waits to do. An agent's press waits while the person holds a key in
+  that window. An application starts only after 2 seconds without their input.
+- It reaches no screen contents, clipboard, X window, command or administration.
+
+Nothing on the screen says that access is on. The [`agent` and `agent-log`
+files](sophia-admin-files.md#agent-files) do. A panel may show them.
+
+Know these limits before switching it on:
+
+- The connection proves the user and the host namespace, not which program it is.
+  While access is on, any program of the user can take the one place. The log names
+  the program that did.
+- Session cannot tell an event which was injected into a real keyboard's device file
+  from a key press. A program needs access to the input devices for that.
+- Input can do whatever the application can. List only applications in which a wrong
+  key does no harm. Never list a terminal, a password prompt or a signing tool.
 
 ### Local confirmation
 
@@ -3816,6 +3857,7 @@ required observations for the target, separate from the
 | Interrupt with a command pending, transfer a stream outside custody or lose the relay while a copy survives. | No later effect or disclosure under the ended grant. |
 | Stop an idle Assistant, interrupt persistence, restart or restore a stale policy. | No automatic access or revival of withdrawn consent. |
 | Attempt remote-only entry as an agent, lose the human holder, attach a head or take over locally. | Only a freshly verified human can enter. Every head stays covered until authorized local takeover ends remote access. |
+| Switch [access by key chord](#access-by-key-chord) on, use it, and end it in each way. Reopen the application and switch it on again. | Only listed windows react. After each end the old connection and window names reach nothing, and nothing stays held. |
 
 The [remote control model](../validation/tla/OperatorRemoteControl.tla)
 covers authority transitions under [bounded assumptions](../validation/tla/README.md).

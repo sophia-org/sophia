@@ -575,6 +575,36 @@ inherited values cannot enable or redirect Session's service. Changing this
 permission requires a new Session. See [WM inspection](sophia-wm-inspection.md)
 for disclosure, reader limits and loss/revocation behavior.
 
+## Agent access
+
+One agent can use listed applications while the person has switched access on. Add the
+entry to the `session` block of the desktop profile, beside `control "host-admin"`:
+
+```kdl
+session {
+    control "host-admin"
+    agent-access chord="Super+F12" minutes=15 {
+        application "colour"
+    }
+}
+```
+
+- `chord` is one key with Super, Ctrl or Alt. It switches access on, and off again.
+  Pause also ends it. The chord must not be bound to anything else, and none of its
+  modifiers may be bound alone.
+- `minutes` is 1 to 60, by default 15. Then access ends by itself.
+- `application` names 1 to 16 registered applications. Each needs a recipe
+  with `profile="native"` in the core config, and that recipe must start nothing that
+  is not listed here.
+
+Access is off without the entry, and off after each login. A wrong entry leaves it off, and the
+session log gives the reason after `sophia_agent schema=1 unavailable`. Session reads
+the entry at login only. A profile reload changes nothing here.
+
+The agent runs [`sophia agent`](scripting.md#an-agents-input). Read
+[what it can reach](sophia-operator-security.md#access-by-key-chord) before you list an
+application.
+
 ## Discovery
 
 Each domain resolves exactly one source at startup:
