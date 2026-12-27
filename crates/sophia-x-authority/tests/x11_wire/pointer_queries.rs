@@ -15,7 +15,7 @@ mod pointer_queries {
         pub(super) controls: mpsc::SyncSender<AuthorityClientControlCommand>,
         pub(super) acks: mpsc::Receiver<AuthorityClientControlAck>,
         pub(super) owners: std::collections::BTreeMap<SurfaceId, AuthorityClientId>,
-        deliveries: mpsc::Receiver<AuthorityClientInputDelivery>,
+        pub(super) deliveries: mpsc::Receiver<AuthorityClientInputDelivery>,
         pub(super) transactions: mpsc::Receiver<AuthorityObservedTransactionBatch>,
         stop: mpsc::SyncSender<XServerFrontendServiceCommand>,
         server: Option<std::thread::JoinHandle<()>>,
@@ -147,7 +147,7 @@ mod pointer_queries {
             }
         }
 
-        fn send(
+        pub(super) fn send(
             &mut self,
             surface: SurfaceId,
             kind: InputEventKind,

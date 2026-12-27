@@ -1,3 +1,31 @@
+/// How long a client's first unselected key waits for a selection.
+#[cfg(unix)]
+const X11_KEY_STARTUP_WAIT: Duration = Duration::from_millis(500);
+
+/// The most events held behind that key. One more ends the wait.
+#[cfg(unix)]
+const X11_KEY_STARTUP_HELD: usize = 1024;
+
+/// The one wait of a connection for its key selections.
+#[cfg(unix)]
+#[derive(Default)]
+struct X11KeyStartupWait {
+    /// Set by the first key that nobody selected, and never moved.
+    deadline: Option<std::time::Instant>,
+    /// What came behind that key, in order. It is taken off the client's queue
+    /// because a full queue disconnects the client.
+    held: std::collections::VecDeque<X11ReceivedInputEvent>,
+}
+
+#[cfg(unix)]
+impl X11KeyStartupWait {
+    fn over(&mut self) -> bool {
+        let now = std::time::Instant::now();
+        now >= *self.deadline.get_or_insert(now + X11_KEY_STARTUP_WAIT)
+            || self.held.len() >= X11_KEY_STARTUP_HELD
+    }
+}
+
 /// Where one key goes for this writer's client: the selections as they are
 /// now, the focus, and a grab the key is delivered under.
 #[cfg(unix)]
@@ -16,6 +44,7 @@ struct X11KeyTargetRequest<'a> {
     focused_surface_window: &'a AtomicU64,
     core_event_selections: &'a Mutex<XCoreEventSelectionState>,
     input_authority: Option<&'a Arc<Mutex<crate::XInputAuthorityState>>>,
+    startup_wait: &'a mut X11KeyStartupWait,
 }
 
 #[cfg(unix)]
@@ -39,9 +68,9 @@ const fn xi_key_event_type(pressed: bool) -> u16 {
 /// Resolves the target, or `None` when the writer is to stop.
 ///
 /// A mapped GL client can expose its first frame before its event loop
-/// installs its key selections. Keep physical keys boundedly pending across
-/// that startup race instead of writing core events which the client has not
-/// selected and will ignore.
+/// installs its key selections. The first key waits across that startup race.
+/// It happens once for a connection: many clients never select keys, and their
+/// other events stand behind the key.
 #[cfg(unix)]
 fn x11_key_target(
     request: X11KeyTargetRequest<'_>,
@@ -59,6 +88,7 @@ fn x11_key_target(
         focused_surface_window,
         core_event_selections,
         input_authority,
+        startup_wait,
     } = request;
     let key = match event {
         XAuthorityInputEvent::Key(key) => Some(key),
@@ -68,7 +98,6 @@ fn x11_key_target(
     // and a client holding one is owed only that half (XTS Xlib11 KeyPress 3).
     let pressed = key.is_none_or(|key| key.pressed);
     let grab = grab_target.filter(|_| key.is_some());
-    let keyboard_deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         if writer_stop.load(Ordering::Acquire) || !receiver.delivery_active(client, delivery) {
             return Ok(None);
@@ -162,7 +191,7 @@ fn x11_key_target(
         if x11_keyboard_route_ready(
             key.is_some(),
             decided,
-            std::time::Instant::now() >= keyboard_deadline,
+            key.is_some() && !decided && startup_wait.over(),
         ) {
             let core = |delivery| match delivery {
                 Some(XKeyDelivery::Window(window)) => Some(window),
@@ -180,7 +209,11 @@ fn x11_key_target(
                 },
             }));
         }
-        std::thread::sleep(Duration::from_millis(5));
+        match receiver.receive_with_wait(client, writer_stop, Some(Duration::from_millis(5))) {
+            Ok(event) => startup_wait.held.push_back(event),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Ok(None),
+        }
     }
 }
 

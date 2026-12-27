@@ -65,6 +65,7 @@ fn spawn_x11_input_event_writer(
         let mut pointer_sent_to = None;
         // Whether that is a window of another client (t487).
         let mut pointer_elsewhere = false;
+        let mut startup_wait = X11KeyStartupWait::default();
         while !writer_stop.load(Ordering::Acquire) {
             let (
                 event,
@@ -80,7 +81,9 @@ fn spawn_x11_input_event_writer(
                 pointer_left_for,
                 delivery,
             ) =
-                match receiver.receive(client, &writer_stop) {
+                match startup_wait.held.pop_front()
+                    .map_or_else(|| receiver.receive(client, &writer_stop), Ok)
+                {
                     Ok(event) => event,
                     Err(RecvTimeoutError::Timeout) => continue,
                     Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -156,6 +159,7 @@ fn spawn_x11_input_event_writer(
                 focused_surface_window: &focused_surface_window,
                 core_event_selections: &core_event_selections,
                 input_authority: input_authority.as_ref(),
+                startup_wait: &mut startup_wait,
             })?
             else {
                 return Ok(());
