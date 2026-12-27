@@ -5,14 +5,10 @@ use sophia_9p_client::{
 };
 use sophia_protocol::{
     OutputId,
-    namespace_view::NAMESPACE_DIRECTORY_ENV,
     output_capture::{OUTPUT_CAPTURE_RECORD_LEN, OutputCaptureFrameInfo},
     output_capture_request::{OutputCaptureRequest, OutputCaptureState, OutputCaptureStatus},
 };
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -117,11 +113,24 @@ pub fn run(args: &[String], mut report: impl FnMut(&str)) -> Result<String> {
     ))
 }
 
+#[cfg(not(target_os = "linux"))]
+fn authenticate(
+    _path: &str,
+    _interface: &[u8],
+    _deadline: Instant,
+) -> Result<sophia_launch_client::Authenticated> {
+    Err("output probes require the Linux SDK namespace client".into())
+}
+
+#[cfg(target_os = "linux")]
 fn authenticate(
     path: &str,
     interface: &[u8],
     deadline: Instant,
 ) -> Result<sophia_launch_client::Authenticated> {
+    use sophia_protocol::namespace_view::NAMESPACE_DIRECTORY_ENV;
+    use std::path::Path;
+
     let directory =
         std::env::var_os(NAMESPACE_DIRECTORY_ENV).ok_or("admitted namespace required")?;
     let names = sophia_namespace_client::Namespace::open(Path::new(&directory))?;
