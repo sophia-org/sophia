@@ -424,16 +424,20 @@
                     let authorized_scope = scope.is_some_and(|scope| lease.scope.covers(scope))
                         && owner.is_some_and(|owner| owner.client_id == lease.admission
                             && owner.auth_provenance.session_generation == lease.authority_session_epoch)
-                        && lease.identity.control_epoch == state.control_epoch()
-                        && lease.initiating_device.is_none_or(|device| device == event.device);
+                        && lease.identity.control_epoch == state.control_epoch();
+                    let same_device = lease.initiating_device.is_none_or(|device| device == event.device);
                     let pinned = input_output.is_some_and(|output| match lease.binding() {
                         sophia_engine::ApplicationRouteLeaseBinding::Bound { output: bound, .. } => bound == output,
                         sophia_engine::ApplicationRouteLeaseBinding::AwaitingPresentation { .. } =>
                             state.pin_output(lease.identity, output).is_ok(),
                     });
-                    if !authorized_scope || !pinned {
+                    if !authorized_scope || !same_device || !pinned {
                         report.pointer_lease_rejections += 1;
-                        record_application_lease_refusal(if !pinned { "output" } else { "outside_scope" });
+                        record_application_lease_refusal(match (pinned, authorized_scope) {
+                            (false, _) => "output",
+                            (true, false) => "outside_scope",
+                            (true, true) => "device",
+                        });
                         if let Some(sender) = route_lease_release_sender {
                             if let Some(held) = pending_lease_input.as_deref_mut() {
                                 cancel_application_lease(state, client_routes, sender, held, lease.identity, now_msec)?;
