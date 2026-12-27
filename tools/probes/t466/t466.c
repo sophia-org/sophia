@@ -8,10 +8,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef _Atomic uint64_t generation_word;
+/* Not uint64_t: the constant below speaks of this type. */
+typedef _Atomic unsigned long long generation_word;
 _Static_assert(sizeof(generation_word) == 8, "eight byte generation");
 /* A runtime question needs libatomic with GCC. */
-_Static_assert(sizeof(long long) == 8 && ATOMIC_LLONG_LOCK_FREE == 2, "lock-free generation");
+_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "lock-free generation");
 
 struct loan {
     struct t466_offer offer;
