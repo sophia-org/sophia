@@ -236,7 +236,7 @@ with a new lease. A key never arrives outside a lease.
 The modifier mask uses the bits of the
 [text trial](native-text-files.md#routing-and-retirement): 0 Shift,
 1 Control, 2 Alt, 3 Logo, 4 Caps Lock. It adds bit 5 Num Lock and
-bit 6 Level 3. Bit 7 is reserved. Focus states the mask in effect
+bit 6 Level 3 and bit 7 Level 5. Focus states the mask in effect
 when the lease starts. Every key and button record states the mask in
 effect after that transition, in bits 8 to 15 of the header flags. A
 shift-click is therefore right even when Shift was pressed before the
@@ -579,7 +579,8 @@ What the requirement needs from this contract:
 - The application knows which layout is active. That is the group.
 - A change to the configuration is a new keymap generation, which the
   application reads once.
-- Third and fourth level symbols work. That is the Level 3 bit.
+- Every level of a layout works. That is the Level 3 bit and, for layouts
+  such as the German Neo, the Level 5 bit.
 - Dead keys and compose sequences are not in an XKB keymap. An
   application that maps keys itself needs the compose table for its
   locale, as libxkbcommon applications do.
@@ -598,8 +599,10 @@ kind number remain a proposal.
 
 **Modifier bits beyond five.** Bit 5 is Num Lock and
 bit 6 is Level 3, the AltGr level that most European layouts need.
-Bit 7 stays reserved. Without Num Lock an application cannot map the
-keypad. Without Level 3 it cannot map AltGr symbols.
+Bit 7 is Level 5. niltempus said on 2026-12-26 that different languages
+and layouts must work, and Neo needs that level. Without Num Lock an
+application cannot map the keypad. Without Level 3 it cannot map AltGr
+symbols.
 
 **The label under `Full` with an empty title.** The
 class, as the X authority does, and no label when both are empty. One

@@ -321,5 +321,4 @@ fn encoders_refuse_zero_identities_and_names_come_from_nonzero_numbers() {
     assert!(key(0, 767, true, true).encode().is_err());
     assert!(key(1, 768, true, true).encode().is_err());
     assert!(key(1, 767, false, true).encode().is_err());
-    assert_eq!(WindowModifiers::new(0x80), None);
 }

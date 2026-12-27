@@ -516,7 +516,7 @@ two-second deadline. Measure these limits and record sizes. The
 
 Support different languages and alternative keyboard layouts. Report
 the active XKB group in Focus and send a Layout transition on change.
-Modifier bit 5 is Num Lock, bit 6 is Level 3 and bit 7 stays reserved.
+Modifier bit 5 is Num Lock, bit 6 is Level 3 and bit 7 is Level 5.
 
 Use the [frozen measurement method](#measurement-method-frozen-2026-12-24)
 from `acd684483` on crunch first, then on x13. Disposable Sophia and
@@ -694,8 +694,8 @@ starts with Caps Lock and Num Lock off whatever the desktop has, and a
 layout or lock key used in the lock is forgotten at unlock.
 
 Open decisions include which layout and lock changes survive unlock,
-how to indicate Caps Lock, whether Level 3 also invokes Alt shortcuts,
-Level 5 representation and whether synthetic input changes seat state.
+how to indicate Caps Lock, whether Level 3 also invokes Alt shortcuts
+and whether synthetic input changes seat state.
 Keep the current unlock boundary and emergency bindings pending review.
 
 ## t384

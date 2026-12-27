@@ -16,12 +16,15 @@ use xkbcommon::xkb;
 
 /// The highest evdev key code a native key record can carry.
 const LAST_KEYCODE: u32 = 767;
+/// Where the XKB data puts Level 5. The library has no name for it.
+const LEVEL_5: &str = "Mod3";
 
 /// What a key maps with, beside the keymap itself.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SeatKeySnapshot {
     /// The mask of `docs/native-application-files.md#focus`: bit 0 Shift,
-    /// 1 Control, 2 Alt, 3 Logo, 4 Caps Lock, 5 Num Lock, 6 Level 3.
+    /// 1 Control, 2 Alt, 3 Logo, 4 Caps Lock, 5 Num Lock, 6 Level 3,
+    /// 7 Level 5.
     pub modifiers: u8,
     /// The index of the active layout among the keymap's groups.
     pub group: u32,
@@ -85,6 +88,7 @@ impl SeatKeyboard {
             xkb::MOD_NAME_CAPS,
             xkb::MOD_NAME_NUM,
             xkb::MOD_NAME_ISO_LEVEL3_SHIFT,
+            LEVEL_5,
         ];
         let active = |name| {
             self.state

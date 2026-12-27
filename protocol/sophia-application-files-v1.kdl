@@ -85,7 +85,7 @@ protocol "sophia_application_files_v1" status="draft" version=1 byte-order="litt
         field "lease" type="u64" offset=16 nonzero=#true
         field "time" type="u64" offset=24
         field "keymap_generation" type="u32" offset=32 nonzero=#true
-        field "modifiers" type="u32" offset=36 mask=0x7f
+        field "modifiers" type="u32" offset=36 mask=0xff
         field "group" type="u32" offset=40
         field "reserved" type="bytes" offset=44 size=4 value=0
     }
@@ -112,11 +112,11 @@ protocol "sophia_application_files_v1" status="draft" version=1 byte-order="litt
         field "reserved" type="bytes" offset=36 size=12 value=0
     }
 
-    // Bits 8 to 14 of the flags are the modifiers after a key or a button, and
+    // Bits 8 to 15 of the flags are the modifiers after a key or a button, and
     // bit 0 marks a key repeat. x and y are in window-local logical pixels, and
     // in 120ths of a step for a scroll.
     record "KeyPress" file="events" writer="session" kind=4 body=1 state=1 size=48 {
-        field "flags" type="u16" offset=6 mask=0x7f01
+        field "flags" type="u16" offset=6 mask=0xff01
         field "serial" type="u64" offset=8 nonzero=#true
         field "lease" type="u64" offset=16 nonzero=#true
         field "time" type="u64" offset=24
@@ -127,7 +127,7 @@ protocol "sophia_application_files_v1" status="draft" version=1 byte-order="litt
         field "reserved" type="bytes" offset=40 size=8 value=0
     }
     record "KeyRelease" file="events" writer="session" kind=4 body=1 state=0 size=48 {
-        field "flags" type="u16" offset=6 mask=0x7f00
+        field "flags" type="u16" offset=6 mask=0xff00
         field "serial" type="u64" offset=8 nonzero=#true
         field "lease" type="u64" offset=16 nonzero=#true
         field "time" type="u64" offset=24
@@ -138,7 +138,7 @@ protocol "sophia_application_files_v1" status="draft" version=1 byte-order="litt
         field "reserved" type="bytes" offset=40 size=8 value=0
     }
     record "Button" file="events" writer="session" kind=4 body=2 size=48 {
-        field "flags" type="u16" offset=6 mask=0x7f00
+        field "flags" type="u16" offset=6 mask=0xff00
         field "serial" type="u64" offset=8 nonzero=#true
         field "lease" type="u64" offset=16 nonzero=#true
         field "time" type="u64" offset=24

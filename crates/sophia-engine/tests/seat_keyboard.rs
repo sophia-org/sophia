@@ -18,6 +18,7 @@ const CONTROL_ON: u8 = 1 << 1;
 const CAPS_ON: u8 = 1 << 4;
 const NUM_ON: u8 = 1 << 5;
 const LEVEL_3: u8 = 1 << 6;
+const LEVEL_5: u8 = 1 << 7;
 
 fn one() -> DeviceId {
     DeviceId::from_raw(1)
@@ -56,7 +57,9 @@ fn symbol(text: &str, at: SeatKeySnapshot, key: u32) -> String {
         xkb::KEYMAP_COMPILE_NO_FLAGS,
     )
     .unwrap();
-    let names = ["Shift", "Control", "Mod1", "Mod4", "Lock", "Mod2", "Mod5"];
+    let names = [
+        "Shift", "Control", "Mod1", "Mod4", "Lock", "Mod2", "Mod5", "Mod3",
+    ];
     let mask = (0..).zip(names).fold(0, |mask, (bit, name)| {
         mask | u32::from(at.modifiers >> bit & 1) << keymap.mod_get_index(name)
     });
@@ -88,6 +91,27 @@ fn both_layouts_and_level_three_reach_an_application() {
     release(&mut seat, LEFT_SHIFT);
     assert_eq!(toggle_layout(&mut seat).group, 0);
     assert_eq!(seat.keymap_text(), text, "a layout change is no new keymap");
+}
+
+#[test]
+fn a_layout_with_a_fifth_level_reaches_an_application() {
+    const N: u32 = 36;
+    const LESS: u32 = 86;
+    let mut seat = SeatKeyboard::new("evdev", "pc105", "us,de", ",neo", "grp:alt_shift_toggle");
+    let seat = seat.as_mut().unwrap();
+    let text = seat.keymap_text();
+    let neo = toggle_layout(seat);
+    assert_eq!(symbol(&text, neo, N), "n");
+    let level_3 = press(seat, CAPS);
+    assert_eq!(level_3.modifiers, LEVEL_3);
+    assert_eq!(symbol(&text, level_3, N), "(");
+    release(seat, CAPS);
+    let level_5 = press(seat, LESS);
+    assert_eq!(level_5.modifiers, LEVEL_5);
+    assert_eq!(symbol(&text, level_5, N), "4");
+    let both = press(seat, CAPS);
+    assert_eq!(both.modifiers, LEVEL_3 | LEVEL_5);
+    assert_eq!(symbol(&text, both, N), "\u{2115}");
 }
 
 #[test]

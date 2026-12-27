@@ -109,7 +109,7 @@ pub enum CancelScope {
 }
 
 /// The modifiers in effect: 0 Shift, 1 Control, 2 Alt, 3 Logo, 4 Caps Lock,
-/// 5 Num Lock, 6 Level 3. Bit 7 is reserved and never set.
+/// 5 Num Lock, 6 Level 3, 7 Level 5.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WindowModifiers(u8);
 
@@ -117,8 +117,8 @@ impl WindowModifiers {
     /// No modifier at all.
     pub const NONE: Self = Self(0);
 
-    pub fn new(bits: u8) -> Option<Self> {
-        (bits & 0x80 == 0).then_some(Self(bits))
+    pub const fn new(bits: u8) -> Self {
+        Self(bits)
     }
 
     pub fn bits(self) -> u8 {
@@ -229,10 +229,9 @@ impl WindowInput {
             6 => Self::Leave,
             _ => return Err(BinaryCodecError::InvalidRecord("input kind")),
         };
-        // Whatever this kind does not carry must be zero, bit 7 of the
-        // modifiers included.
+        // Whatever this kind does not carry must be zero.
         let whole = input.parts() == (flags, kind, state, code, x, y);
-        if !whole || modifiers.0 & 0x80 != 0 || !input.is_valid() {
+        if !whole || !input.is_valid() {
             return Err(BinaryCodecError::InvalidRecord("input"));
         }
         Ok(input)
@@ -567,7 +566,7 @@ impl WindowEvent {
                 keymap: nonzero("keymap", body.u32()?)?,
                 modifiers: u8::try_from(body.u32()?)
                     .ok()
-                    .and_then(WindowModifiers::new)
+                    .map(WindowModifiers::new)
                     .ok_or(BinaryCodecError::InvalidRecord("modifiers"))?,
                 group: body.u32()?,
             },

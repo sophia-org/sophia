@@ -188,7 +188,7 @@ fn said(record: WindowEvent) -> (u64, Said) {
 fn a_keyboard_lease_runs_from_focus_to_unfocus_and_is_never_reused() {
     let mut desk = Desk::new();
     desk.export.set_time(70);
-    let modifiers = WindowModifiers::new(0x41).unwrap();
+    let modifiers = WindowModifiers::new(0xc1);
     let (id, name) = (desk.peer.id, desk.name);
     desk.export.focus(id, name, modifiers, 1).unwrap();
     desk.export.set_time(90);
