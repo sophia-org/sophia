@@ -1920,16 +1920,43 @@ rows above and were not run to their end.
 Today the router sends the key to the owner's writer, and to others by their
 core selections; each writer then does its own walk
 (`connection/writers/key_target.rs`). The decision needs all selections at
-once, so it belongs in the router. Not measured: key releases, grabs with
-two clients, and clients in different namespaces. The last must stay
-separate whatever Xvfb does.
+once, so it belongs in the router.
 
-First steps:
+Key releases, grabs and namespaces were measured the same way at bc5eddbae,
+each case with the focus on a, b, c and PointerRoot and with the pointer in c,
+b, a and outside.
 
-1. Measure those three, the first two on Xvfb.
-2. Say where the router reads every client's selections and under which
-   lock, and what the startup allowance waits for when another client has
-   selected.
+A release follows the rule above by itself, whatever its press did: with core
+press on b for client 1 and core release on a for client 2, Xvfb gives each
+client its half. Sophia has the same faults for releases as for presses. When
+the owner selects no key at all, a client that selected XI2 hears nothing, and
+the key is held up.
+
+With a grab, only the client that grabs hears the key in Xvfb. In Sophia:
+
+| Case | Xvfb | Sophia |
+| --- | --- | --- |
+| Passive grab, core or XI2; another client selects core releases | the grabbing client only | the other client hears the release |
+| Client 1 holds the keyboard; client 2 has a passive grab on the key | client 1 | client 2 |
+| Client 1 has a passive grab on the key; client 2 holds the keyboard | client 2 | client 1 |
+| Passive grabs of client 1 on c and client 2 on a | client 2, the outer window | client 1, the owner |
+| A core and an XI2 passive grab on one window | both accepted, XI2 hears | the second is refused with BadAccess |
+| Owner events, client 2 grabs on a and selects on a, focus on b | the grab's own kind | the kind client 2 selected |
+
+Two faults do not need a second client. With the focus PointerRoot and the
+pointer over the root window, nobody hears a key: not a client that selected on
+the root, nor one that holds the keyboard. And a passive grab on a window that
+is neither on the way to the focus nor on the way from the focus to the
+pointer still takes the key.
+
+Clients in different namespaces are already separate. Keys sent in one
+namespace reached no client of the other, with selections and with every kind
+of grab, on a client's own window and on the root, in both directions. Selecting on the
+other client's window was refused with BadAccess. This must stay so.
+
+First step: say where the router reads every client's selections and grabs and
+under which lock, and what the startup allowance waits for when another client
+has selected.
 
 Done when a test with two independent clients gives Xvfb's answer in every
 case above, no key waits when some client selected it, and no client hears a
