@@ -127,6 +127,7 @@ impl XServerFrontendRouteRegistry {
                 (route.admission == Some(release.admission)).then_some(*client)
             });
         if let Some(client) = client {
+            self.release_held_buttons(&release, client)?;
             self.input_authority
                 .lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
@@ -255,10 +256,7 @@ impl XServerFrontendRouteRegistry {
                 | InputEventKind::PointerAxis { .. }
         ) {
             if let Ok(mut memory) = self.last_pointer_route.lock() {
-                memory.insert(
-                    surface_route.namespace,
-                    XPointerRouteMemory { seat: route.request.seat, device: route.request.device },
-                );
+                memory.insert(surface_route.namespace, XPointerRouteMemory::of(&route.request));
             }
             self.seat_pointer_in(&route, Some(surface_route.namespace))?;
             let at = route.request.local_position;
@@ -283,6 +281,20 @@ impl XServerFrontendRouteRegistry {
             .pointer_state
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+        // The release that the client has had already is nobody's, in whatever
+        // namespace the pointer is by now (t488).
+        if let InputEventKind::PointerButton { button, pressed } = route.request.kind
+            && let Some(physical) = crate::XCorePointerMapper::peek_evdev_button(button)
+        {
+            let ended = pointers
+                .iter_mut()
+                .filter(|((_, seat), _)| *seat == route.request.seat)
+                .fold(false, |ended, (_, pointer)| pointer.take_early_end(physical) | ended);
+            if ended && !pressed {
+                drop(pointers);
+                return self.send_input_delivery(client, route.delivery, AuthorityInputDeliveryOutcome::Flushed);
+            }
+        }
         let pointer = pointers
             .entry((surface_route.namespace, route.request.seat))
             .or_insert_with(crate::XCorePointerMapper::new);

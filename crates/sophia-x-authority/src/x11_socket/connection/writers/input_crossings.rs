@@ -184,6 +184,10 @@ fn write_x11_pointer_departure<W: std::io::Write>(
     else {
         return Ok(());
     };
+    // It was told already, with the releases of a lease that ended (t488).
+    if previous == write.to {
+        return Ok(());
+    }
     let mut records = Vec::new();
     if let Some(authority) = write.input_authority {
         let authority = authority
@@ -234,4 +238,26 @@ fn write_x11_pointer_departure<W: std::io::Write>(
     stream
         .flush()
         .map_err(|error| x11_peer_write_error("failed to flush X11 leave event", error))
+}
+
+impl XCoreEventSelectionState {
+    /// The point one pixel outside `window`, border included, by the edge that
+    /// is nearest to `inside`. Both are relative to the window.
+    fn nearest_point_outside(&self, window: XResourceId, inside: (i16, i16)) -> (i16, i16) {
+        let (x, y) = (i32::from(inside.0), i32::from(inside.1));
+        let border = i32::from(self.border_width(window));
+        let left = (x, (-1 - border, y));
+        let (_, (x, y)) = self.geometries.get(&window).map_or(left, |geometry| {
+            [
+                left,
+                (geometry.width - 1 - x, (geometry.width + border, y)),
+                (y, (x, -1 - border)),
+                (geometry.height - 1 - y, (x, geometry.height + border)),
+            ]
+            .into_iter()
+            .min_by_key(|(distance, _)| *distance)
+            .unwrap_or(left)
+        });
+        (clamp_engine_i16(x), clamp_engine_i16(y))
+    }
 }

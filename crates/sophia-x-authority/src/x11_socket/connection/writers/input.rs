@@ -65,6 +65,8 @@ fn spawn_x11_input_event_writer(
         let mut pointer_sent_to = None;
         // Whether that is a window of another client (t487).
         let mut pointer_elsewhere = false;
+        // The window it was in when it was told that the pointer left.
+        let mut pointer_left_from = None;
         let mut startup_wait = X11KeyStartupWait::default();
         while !writer_stop.load(Ordering::Acquire) {
             let (
@@ -134,9 +136,16 @@ fn spawn_x11_input_event_writer(
                     Err(error) if error.client_disconnect => return Ok(()),
                     written => written?,
                 }
-                pointer_sent_to = Some(to);
+                if pointer_sent_to != Some(to) {
+                    pointer_left_from = pointer_sent_to.replace(to);
+                }
                 pointer_elsewhere = to != root;
-                continue;
+                // A release that comes with it belongs to the window it left (t488).
+                if !matches!(event, XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
+                    kind: XAuthorityPointerEventKind::Button { .. }, ..
+                })) {
+                    continue;
+                }
             }
             let keyboard_wait_started = std::time::Instant::now();
             let Some(X11KeyTarget {
@@ -278,7 +287,11 @@ fn spawn_x11_input_event_writer(
                     // as far as this table can see: what it left is told by
                     // the crossing events, and nothing under the surface
                     // hears the motion.
-                    let event_window = if foreign_grab.is_none() && selections.surface_contains(surface_window, pointer.event_x, pointer.event_y) {
+                    let left_from = pointer_left_for.filter(|_| foreign_grab.is_none())
+                        .map(|_| pointer_left_from.unwrap_or(surface_window));
+                    let event_window = if let Some(window) = left_from {
+                        window
+                    } else if foreign_grab.is_none() && selections.surface_contains(surface_window, pointer.event_x, pointer.event_y) {
                         selections.pointer_event_target(surface_window, pointer.event_x, pointer.event_y)
                     } else {
                         XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1)
@@ -299,6 +312,7 @@ fn spawn_x11_input_event_writer(
                         )
                         .filter(|target| {
                             foreign_grab.is_none()
+                                && pointer_left_for.is_none()
                                 && within_propagation_stop(&event_ancestry, propagation_stop, *target)
                         });
                     // Under a grab of this client's the grab window takes
@@ -443,9 +457,9 @@ fn spawn_x11_input_event_writer(
             // The window the pointer is in, this table's view: the crossing
             // events are the moves of this, not of the window the event is
             // reported on.
-            let pointer_window = pointer_event_ancestry
+            let pointer_window = pointer_left_for.or(pointer_event_ancestry
                 .as_ref()
-                .and_then(|ancestry| ancestry.first().copied());
+                .and_then(|ancestry| ancestry.first().copied()));
             if std::env::var_os("SOPHIA_X11_AUTHORITY_TRACE").is_some()
                 && let XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
                     kind:
@@ -857,11 +871,7 @@ fn spawn_x11_input_event_writer(
                         })?
                         .observe_pointer(
                             surface_window,
-                            pointer_event_ancestry
-                                .as_ref()
-                                .and_then(|ancestry| ancestry.first())
-                                .copied()
-                                .unwrap_or(delivered_window),
+                            pointer_window.unwrap_or(delivered_window),
                             root_x,
                             root_y,
                             event_x,

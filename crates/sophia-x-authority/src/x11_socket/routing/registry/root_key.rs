@@ -103,7 +103,7 @@ impl XServerFrontendRouteRegistry {
         self.last_pointer_route
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .insert(namespace, XPointerRouteMemory { seat, device: route.request.device });
+            .insert(namespace, XPointerRouteMemory::of(&route.request));
         let modifiers = self
             .xkb_worker
             .request(XkbWorkerCommand::Modifiers { seat })?

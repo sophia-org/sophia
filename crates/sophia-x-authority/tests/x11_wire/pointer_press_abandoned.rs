@@ -57,3 +57,25 @@ fn a_second_release_after_the_lease_ended_is_delivered_wherever_it_is_routed() {
     s.f.route_physical(s1, RELEASE, (10, 10), (10, 10), None);
     assert_eq!(s.dst.pointer_events(1), vec![(5, 10, 10)]);
 }
+
+/// A drag that ended for its client where its lease did is over: the button
+/// goes up over another namespace's window, which never heard the press (t488).
+#[test]
+fn the_release_after_a_drag_that_ended_with_its_lease_is_nobodys() {
+    let mut s = Scene::new(Duration::from_secs(30));
+    let (w, sw, t1, s1) = (s.w, s.sw, s.t1, s.s1);
+    s.src.select(w, POINTER_SELECTION);
+    s.dst.select(t1, POINTER_SELECTION);
+    let lease = s.f.press_with_lease(sw, (10, 10));
+    s.f.release_lease(&lease);
+    assert_eq!(s.src.pointer_events(2), vec![(4, 10, 10), (5, -1, 10)]);
+
+    s.f.route_physical(s1, RELEASE, (310, 10), (10, 10), None);
+    assert_eq!(s.dst.pointer_events(0), vec![]);
+    // The next click there is whole.
+    for kind in [PRESS, RELEASE] {
+        s.f.route_physical(s1, kind, (310, 10), (10, 10), None);
+    }
+    assert_eq!(s.dst.pointer_events(2), vec![(4, 310, 10), (5, 310, 10)]);
+    assert_eq!(s.src.pointer_events(0), vec![]);
+}

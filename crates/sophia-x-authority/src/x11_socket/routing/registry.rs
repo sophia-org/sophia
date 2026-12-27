@@ -1,9 +1,25 @@
-/// The seat and device the pointer last arrived on in a namespace.
+/// The seat and device the pointer last arrived on in a namespace, and where.
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
 struct XPointerRouteMemory {
     seat: SeatId,
     device: sophia_protocol::DeviceId,
+    surface: SurfaceId,
+    global: sophia_protocol::Point,
+    local: sophia_protocol::Point,
+}
+
+#[cfg(unix)]
+impl XPointerRouteMemory {
+    const fn of(request: &sophia_protocol::RoutedInputRequest) -> Self {
+        Self {
+            seat: request.seat,
+            device: request.device,
+            surface: request.target_surface,
+            global: request.global_position,
+            local: request.local_position,
+        }
+    }
 }
 
 /// Tells a test that a sender has stopped, and waits to be told to go on.

@@ -17,6 +17,7 @@ mod pointer_queries {
         pub(super) owners: std::collections::BTreeMap<SurfaceId, AuthorityClientId>,
         pub(super) deliveries: mpsc::Receiver<AuthorityClientInputDelivery>,
         pub(super) transactions: mpsc::Receiver<AuthorityObservedTransactionBatch>,
+        lease_releases: mpsc::SyncSender<sophia_protocol::AuthorityRouteLeaseRelease>,
         stop: mpsc::SyncSender<XServerFrontendServiceCommand>,
         server: Option<std::thread::JoinHandle<()>>,
         clients: u32,
@@ -65,6 +66,7 @@ mod pointer_queries {
             }
             let input = broker.routed_input_sender();
             let controls = broker.control_sender();
+            let lease_releases = broker.route_lease_release_sender();
             let (stop, stopped) = mpsc::sync_channel(1);
             let mut config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(986))
                 .unwrap()
@@ -98,6 +100,7 @@ mod pointer_queries {
                 owners: Default::default(),
                 deliveries,
                 transactions,
+                lease_releases,
                 stop,
                 server: Some(server),
                 clients: 0,
@@ -608,5 +611,6 @@ mod pointer_queries {
         assert_eq!(grabber.query(X_SETUP_DEFAULT_ROOT), (0, [0; 4], 0));
     }
     include!("pointer_grab_lifecycle.rs");
+    include!("lease_release_buttons.rs");
     include!("xi_virtual_source_routing.rs");
 }

@@ -125,6 +125,162 @@ impl XServerFrontendRouteRegistry {
         self.route_pointer_to_root(namespace, event, &[])
     }
 
+    /// Session ends a lease while a button is down, because the pointer went
+    /// where the lease does not reach: the bar, the empty desktop, a native
+    /// window, another namespace. The real release will not come here, so the
+    /// client that holds the grab gets one for each button now (t488).
+    ///
+    /// The point is just outside the window that the pointer was last in, by
+    /// its nearest edge, and the client hears first that the pointer left. At
+    /// the last point inside, the release would click what is there.
+    ///
+    /// Only the implicit grab ends so. The holder of an explicit one may be
+    /// the source of a drag, which would drop on the release: nothing changes
+    /// for it. Without a grab or that window no client is owed a release, but
+    /// the buttons are up all the same.
+    fn release_held_buttons(
+        &self,
+        release: &AuthorityRouteLeaseRelease,
+        client: AuthorityClientId,
+    ) -> Result<(), XServerFrontendRouteError> {
+        // The evdev codes of the buttons that a device can press.
+        const BUTTONS: std::ops::RangeInclusive<u32> = 272..=276;
+        let namespace = release.admission.namespace.id;
+        let seat = release.identity.seat;
+        let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+        let (grab, confines, mapping, query) = {
+            let authority = self
+                .input_authority
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+            let grab = authority.pointer_grab(namespace);
+            // The buttons are those of another lease's grab.
+            if authority.explicit_pointer_grab(namespace).is_some() || grab.is_some_and(|grab| {
+                grab.route_lease
+                    .map_or(grab.owner != client.raw(), |lease| lease != release.identity)
+            }) {
+                return Ok(());
+            }
+            (
+                grab,
+                authority.pointer_grab_confines(namespace),
+                authority.pointer_mapping(namespace),
+                authority.pointer_query_state(namespace),
+            )
+        };
+        let last = self
+            .last_pointer_route
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .get(&namespace)
+            .copied();
+        let owed = match grab.zip(last) {
+            Some((grab, last)) => self
+                .surfaces
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                .get(&last.surface)
+                .map(|surface| (grab, last, *surface)),
+            None => None,
+        };
+        let (outside, (root_x, root_y)) = match owed {
+            None => ((0, 0), query.position.map_or((0, 0), |at| (at.root_x, at.root_y))),
+            Some((_, last, surface)) => {
+                let inside = (clamp_input_coordinate(last.local.x), clamp_input_coordinate(last.local.y));
+                let outside = match self.window_table(surface.client)? {
+                    Some(selections) => selections
+                        .lock()
+                        .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                        .nearest_point_outside(surface.window, inside),
+                    None => (-1, inside.1),
+                };
+                let shifted = |global: f64, inside: i16, outside: i16| {
+                    clamp_input_coordinate(global + f64::from(outside) - f64::from(inside))
+                };
+                let root = (
+                    shifted(last.global.x, inside.0, outside.0),
+                    shifted(last.global.y, inside.1, outside.1),
+                );
+                (outside, root)
+            }
+        };
+        let modifiers = self
+            .xkb_worker
+            .request(XkbWorkerCommand::Modifiers { seat })?
+            .map_or(0, |(_, state, _)| state);
+        for evdev in BUTTONS {
+            let pointer = {
+                let mut pointers = self
+                    .pointer_state
+                    .lock()
+                    .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+                let Some(pointer) = pointers.get_mut(&(namespace, seat)).filter(|pointer| {
+                    crate::XCorePointerMapper::peek_evdev_button(evdev)
+                        .is_some_and(|physical| pointer.button_is_pressed(physical))
+                }) else {
+                    continue;
+                };
+                let Some(mapped) = pointer.map_evdev_button_mapped(mapping, evdev, false) else {
+                    continue;
+                };
+                pointer.end_button_early(mapped.physical);
+                let mut authority = self
+                    .input_authority
+                    .lock()
+                    .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+                authority.observe_routed_button(namespace, mapped.physical, false, None);
+                let Some(button) = mapped.logical else {
+                    continue;
+                };
+                authority.release_button(namespace, button, pointer.state() == 0);
+                let pointer = XAuthorityPointerEvent {
+                    kind: XAuthorityPointerEventKind::Button { button, pressed: false },
+                    surface: crate::ROOT_POINTER_SURFACE,
+                    root_x,
+                    root_y,
+                    event_x: root_x,
+                    event_y: root_y,
+                    state: modifiers | mapped.state_before,
+                    time_msec: query.last_time_msec,
+                };
+                authority.observe_query_input(namespace, root, XAuthorityInputEvent::Pointer(pointer));
+                authority.observe_pointer_window(namespace, root);
+                pointer
+            };
+            let Some((grab, last, surface)) = owed else {
+                continue;
+            };
+            let holder = AuthorityClientId::from_raw(grab.owner);
+            let route = XAuthorityClientInputEvent {
+                client: holder,
+                event: XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
+                    surface: last.surface,
+                    event_x: outside.0,
+                    event_y: outside.1,
+                    ..pointer
+                }),
+                target_window: Some(if holder == surface.client { surface.window } else { grab.window }),
+                xi_event_type: None,
+                xi_event_window: None,
+                xi_emulated_button_type: None,
+                xi_emulated_button_window: None,
+                xi_pointer_crossing_mask: 0,
+                grab_crossing: None,
+                grab_target: confines.then(|| grab.target()),
+                propagation_stop: None,
+                pointer_left_for: Some(root),
+                delivery: None,
+            };
+            if let Err(error) = self.route_input(route) {
+                tracing::warn!(
+                    "sophia_x11_input_route status=release_rejected reason={error:?} client={} content=redacted",
+                    holder.raw()
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Sends the move from `left` to `to` to the clients that selected a
     /// crossing on its way and are not among `told`.
     fn tell_of_departure(

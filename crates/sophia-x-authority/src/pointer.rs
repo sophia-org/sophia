@@ -103,6 +103,8 @@ pub struct XCorePointerMapper {
     // Core event state cannot represent side buttons 8 and 9. Native grab
     // retirement needs the complete supported button set as well.
     held_buttons: u16,
+    // Released for the client before the device did, when its lease ended.
+    ended_early: u16,
     horizontal_scroll_v120: i32,
     vertical_scroll_v120: i32,
 }
@@ -148,11 +150,23 @@ impl XCorePointerMapper {
         self.held_buttons == 0
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) const fn button_is_pressed(self, button: u8) -> bool {
         button > 0
             && button <= X_POINTER_BUTTON_COUNT
             && self.held_buttons & (1u16 << (button - 1)) != 0
+    }
+
+    /// The physical release of this button is still to come and is nobody's.
+    pub(crate) const fn end_button_early(&mut self, button: u8) {
+        self.ended_early |= 1u16 << (button - 1);
+    }
+
+    /// Whether that was so. Its release or its next press settles it.
+    pub(crate) const fn take_early_end(&mut self, button: u8) -> bool {
+        let bit = 1u16 << (button - 1);
+        let early = self.ended_early & bit != 0;
+        self.ended_early &= !bit;
+        early
     }
 
     pub const fn horizontal_scroll_position_v120(self) -> i32 {
