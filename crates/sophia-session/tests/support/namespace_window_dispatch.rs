@@ -9,47 +9,46 @@ use sophia_protocol::application_files::{AppReply, AppRequest, CreateRefusal};
 
 const LIMIT: Duration = Duration::from_secs(10);
 
+/// Moves the login channel to standard input, where the test programs want it.
 struct Bootstrap(PathBuf);
+impl Bootstrap {
+    fn build(name: &str, define: &str) -> Self {
+        let executable = std::env::current_exe().unwrap();
+        let path = executable.with_file_name(format!("{name}-bootstrap-{}", std::process::id()));
+        let status = std::process::Command::new("/usr/bin/cc")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", define])
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/support/lock_rust_bootstrap.c"
+            ))
+            .arg("-o")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        Self(path)
+    }
+}
 impl Drop for Bootstrap {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
 }
 
-#[test]
-fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revocation() {
-    let mut f = Fixture::new();
+/// Starts `launch` with a native recipe and waits until it runs. The reference
+/// names its application endpoint.
+fn start(
+    f: &mut Fixture,
+    launch: ProcessLaunchSpec,
+    deadline: Instant,
+) -> (RunningNamespaceClient, ServiceReference) {
     std::fs::write(
         f.root.join("recipe"),
         "namespace-recipe 1\nmount application roles/application\n",
     )
     .unwrap();
-    let executable = std::env::current_exe().unwrap();
-    let bootstrap = Bootstrap(
-        executable.with_file_name(format!("recipe-window-bootstrap-{}", std::process::id())),
-    );
-    let status = std::process::Command::new("/usr/bin/cc")
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"])
-        .arg(
-            "-DSOPHIA_TEST_CHILD=\"namespace_launch::tests::window_dispatch::recipe_window_child\"",
-        )
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/support/lock_rust_bootstrap.c"
-        ))
-        .arg("-o")
-        .arg(&bootstrap.0)
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let reports = f.root.join("reports");
-    std::fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&reports)
-        .unwrap();
-    let report = reports.join("progress");
     let mut request = f.request();
     let mut policy = request.recipe.policy().clone();
     policy.profile = NamespaceRecipeProfile::Native;
@@ -61,7 +60,87 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
     endpoint.audience = 8;
     let reference = endpoint.service.clone();
     request.approved.insert("application".into(), endpoint);
-    request.launch = ProcessLaunchSpec::new(&bootstrap.0)
+    request.launch = launch;
+    let mut pending = f
+        .service
+        .start(
+            request,
+            &mut f.auth.coordinator,
+            f.wake.notifier(),
+            Instant::now(),
+        )
+        .unwrap();
+    loop {
+        assert!(Instant::now() < deadline, "application startup deadline");
+        f.auth.tick();
+        if let Some(running) = pending
+            .poll(&mut f.auth.coordinator, f.wake.notifier(), Instant::now())
+            .unwrap()
+        {
+            return (running, reference);
+        }
+    }
+}
+
+/// A client library's own program, built elsewhere: it logs in, asks for a
+/// window twice, is refused each time, and ends well.
+#[test]
+#[ignore = "requires SOPHIA_APPLICATION_PEER, a separately built SDK client"]
+fn a_separate_client_library_logs_in_and_is_refused_a_window() {
+    let peer = PathBuf::from(std::env::var_os("SOPHIA_APPLICATION_PEER").unwrap());
+    let mut f = Fixture::new();
+    let deadline = Instant::now() + LIMIT;
+    let bootstrap = Bootstrap::build("client-library", "-DSOPHIA_TEST_EXTERNAL_PEER");
+    let launch = ProcessLaunchSpec::new(&bootstrap.0)
+        .arg(&peer)
+        .arg("unused")
+        .arg("unused")
+        .protection_domain(
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                .unwrap()
+                .path(ProtectionPath::read_only(&peer))
+                .unwrap(),
+        );
+    let (mut running, reference) = start(&mut f, launch, deadline);
+    let (links, linked) = std::sync::mpsc::channel();
+    let windows = ApplicationWindows {
+        images: ImagePath::Unproved,
+        links,
+    };
+    running
+        .serve_application(&reference, windows, f.wake.notifier())
+        .unwrap();
+    loop {
+        assert!(Instant::now() < deadline, "the client ends");
+        f.auth.tick();
+        let supervisor = running.supervisor.as_mut().unwrap();
+        supervisor.poll().unwrap();
+        if let Some(status) = supervisor.take_exit_status() {
+            assert!(status.success(), "{status:?}");
+            break;
+        }
+    }
+    let mut link = linked.try_recv().expect("the client logged in");
+    drop(running);
+    assert_eq!(link.notice(), Err(LinkEnded));
+    f.reclaimed();
+}
+
+#[test]
+fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revocation() {
+    let mut f = Fixture::new();
+    let executable = std::env::current_exe().unwrap();
+    let bootstrap = Bootstrap::build(
+        "recipe-window",
+        "-DSOPHIA_TEST_CHILD=\"namespace_launch::tests::window_dispatch::recipe_window_child\"",
+    );
+    let reports = f.root.join("reports");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&reports)
+        .unwrap();
+    let report = reports.join("progress");
+    let launch = ProcessLaunchSpec::new(&bootstrap.0)
         .arg(&executable)
         .arg("unused")
         .arg(&report)
@@ -73,26 +152,8 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
                 .path(ProtectionPath::read_write(&reports))
                 .unwrap(),
         );
-    let mut pending = f
-        .service
-        .start(
-            request,
-            &mut f.auth.coordinator,
-            f.wake.notifier(),
-            Instant::now(),
-        )
-        .unwrap();
     let deadline = Instant::now() + LIMIT;
-    let mut running = loop {
-        assert!(Instant::now() < deadline, "application startup deadline");
-        f.auth.tick();
-        if let Some(running) = pending
-            .poll(&mut f.auth.coordinator, f.wake.notifier(), Instant::now())
-            .unwrap()
-        {
-            break running;
-        }
-    };
+    let (mut running, reference) = start(&mut f, launch, deadline);
     let (links, linked) = std::sync::mpsc::channel();
     let windows = ApplicationWindows {
         images: ImagePath::Unproved,
