@@ -86,7 +86,7 @@ impl AssistantKey {
         let p = &intent.policy;
         if !intent.valid_personal_request()
             || p.key != self.public_key()
-            || p.profile != OperatorProfile::Assistant
+            || !p.offered_by_login()
             || !matches!(intent.channel, Channel::Launch { .. })
         {
             return Err(denied());
@@ -149,8 +149,7 @@ impl AssistantSigner {
         if key.public_key() != policy.key
             || !matches!(source, EnrollmentSource::Launch { .. })
             || !source.supports(policy.principal)
-            || policy.profile != OperatorProfile::Assistant
-            || !policy.eligible(Desktop::Personal)
+            || !policy.offered_by_login()
             || startup.session == 0
             || startup.last_attempt == u64::MAX
             || startup.seat == [0; 32]
@@ -217,14 +216,19 @@ impl AssistantSigner {
         if purpose == Purpose::Admit && self.credential.is_none() {
             return Err(denied());
         }
-        let mut request = [0; 104];
-        if let Err(e) = receive_record(&wire, &mut request, control, deadline) {
+        let names_window = purpose == Purpose::Admit && self.policy.demo().is_some();
+        let mut request = [0; 104 + WindowInput::BYTES];
+        let size = if names_window { request.len() } else { 104 };
+        if let Err(e) = receive_record(&wire, &mut request[..size], control, deadline) {
             if e.kind() == io::ErrorKind::TimedOut {
                 self.wire = Some(wire);
             }
             return Err(e);
         }
-        let mut bytes = request.as_slice();
+        let (mut bytes, window) = request.split_at(104);
+        let window = names_window
+            .then(|| WindowInput::decode(window).ok_or_else(denied))
+            .transpose()?;
         let launch = u64::from_le_bytes(read(&mut bytes)?);
         let attempt = u64::from_le_bytes(read(&mut bytes)?);
         let epoch = u64::from_le_bytes(read(&mut bytes)?);
@@ -267,7 +271,7 @@ impl AssistantSigner {
             lock_epoch: epoch,
             desktop: Desktop::Personal,
             policy,
-            window: None,
+            window,
             lease_ms,
             channel: Channel::Launch {
                 principal,

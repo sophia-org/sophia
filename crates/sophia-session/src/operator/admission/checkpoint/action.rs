@@ -12,14 +12,21 @@ fn number(wire: &mut UnixStream) -> io::Result<u64> {
 fn request(wire: &mut UnixStream, op: u8) -> io::Result<Statement> {
     let lease_ms = number(wire)?;
     // The local launch record has 92 fixed bytes before the catalog length.
-    let mut bytes = vec![0; 96];
+    // The demo permission has its steps after the tag in byte 82.
+    let mut fixed = 96;
+    let mut bytes = vec![0; fixed];
     wire.read_exact(&mut bytes)?;
-    let n = u32::from_le_bytes(read(&mut &bytes[92..])?) as usize;
+    if bytes[82] == DEMO_TAG {
+        fixed += DemoSteps::BYTES;
+        bytes.resize(fixed, 0);
+        wire.read_exact(&mut bytes[96..])?;
+    }
+    let n = u32::from_le_bytes(read(&mut &bytes[fixed - 4..])?) as usize;
     if n > ADMIN_CATALOG_MAX_BYTES {
         return Err(denied());
     }
-    bytes.resize(96 + n, 0);
-    wire.read_exact(&mut bytes[96..])?;
+    bytes.resize(fixed + n, 0);
+    wire.read_exact(&mut bytes[fixed..])?;
     let mut record = bytes.as_slice();
     let (policy, source, generation) = decode_record(&mut record)?;
     let EnrollmentSource::Launch {
@@ -31,7 +38,7 @@ fn request(wire: &mut UnixStream, op: u8) -> io::Result<Statement> {
         return Err(denied());
     };
     if !record.is_empty()
-        || policy.profile != OperatorProfile::Assistant
+        || !policy.offered_by_login()
         || policy
             .commands
             .commands
@@ -57,6 +64,13 @@ fn request(wire: &mut UnixStream, op: u8) -> io::Result<Statement> {
         (2, 1..) => (Purpose::Admit, generation),
         _ => return Err(denied()),
     };
+    let window = if purpose == Purpose::Admit && policy.demo().is_some() {
+        let mut facts = [0; WindowInput::BYTES];
+        wire.read_exact(&mut facts)?;
+        Some(WindowInput::decode(&facts).ok_or_else(denied)?)
+    } else {
+        None
+    };
     let statement = Statement {
         purpose,
         seat,
@@ -67,7 +81,7 @@ fn request(wire: &mut UnixStream, op: u8) -> io::Result<Statement> {
         lease_ms,
         desktop: Desktop::Personal,
         policy,
-        window: None,
+        window,
         channel: Channel::Launch {
             principal,
             namespace: 2,
@@ -81,7 +95,7 @@ fn request(wire: &mut UnixStream, op: u8) -> io::Result<Statement> {
     Ok(statement)
 }
 
-fn continues(last: &Statement, next: &Statement) -> bool {
+pub(super) fn continues(last: &Statement, next: &Statement) -> bool {
     last.seat == next.seat
         && last.session == next.session
         && last.channel == next.channel
@@ -92,6 +106,7 @@ fn continues(last: &Statement, next: &Statement) -> bool {
         && last.policy.expires_unix == next.policy.expires_unix
         && last.policy.commands.commands == next.policy.commands.commands
         && last.policy.inspection.is_some() == next.policy.inspection.is_some()
+        && last.policy.window_access == next.policy.window_access
         && (last.policy.consent == next.policy.consent
             || next.policy.consent == AssistantConsent::AskEveryTime)
 }
@@ -140,11 +155,16 @@ pub fn run_assistant_client(
                 pending = s.purpose == Purpose::Admit;
                 last = Some(s);
             }
-            (1, b'C' | b'V', 1) if pending => {
+            (1, b'C' | b'V' | b'I', 1) if pending => {
                 pending = false;
                 let s = last.as_ref().ok_or_else(denied)?;
                 let commands = !s.policy.commands.commands.is_empty();
-                if (tag[0] == b'C') != commands {
+                let expected = match s.policy.demo() {
+                    Some(_) => b'I',
+                    None if commands => b'C',
+                    None => b'V',
+                };
+                if tag[0] != expected {
                     return Err(denied());
                 }
                 let first = UnixStream::from(reply.descriptors[0].take().ok_or_else(denied)?);

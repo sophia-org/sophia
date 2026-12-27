@@ -79,6 +79,14 @@ trait OperatorHost {
         _seat: &mut crate::operator::AuthenticatedSeat,
         _scene: Option<crate::operator::DriverScene<'_>>,
     ) {}
+    /// The approved steps in a native window. Without a desktop they end.
+    fn demo_turn(
+        &mut self,
+        _seat: &mut crate::operator::AuthenticatedSeat,
+        _windows: &crate::namespace_launch::native_windows::NativeWindows,
+        _desktop: Option<&demo_window::DemoDesktop<'_>>,
+        _input: &FrontendInput,
+    ) {}
     fn service(
         &mut self,
         seat: &mut crate::operator::AuthenticatedSeat,

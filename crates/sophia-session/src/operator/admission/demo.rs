@@ -129,11 +129,6 @@ impl DemoInput {
         }
     }
 
-    /// When the owner has to turn this again, even if nothing happens.
-    pub fn deadline(&self, service: &DriverService) -> Option<Instant> {
-        self.ends.into_iter().chain(service.deadline()).min()
-    }
-
     /// At most one step. False is final, and whatever the driver still held was
     /// sent up before. Without a scene, as on physical input or a lock, it ends.
     /// The scene comes with the part of its screen that no notice covers.

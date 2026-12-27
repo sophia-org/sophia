@@ -68,6 +68,19 @@ pub struct Policy {
 }
 
 impl Policy {
+    /// What a personal login may offer to its agent, and nothing wider.
+    pub(super) fn offered_by_login(&self) -> bool {
+        self.eligible(Desktop::Personal)
+            && (self.profile == OperatorProfile::Assistant || self.demo().is_some())
+    }
+
+    pub(crate) fn demo(&self) -> Option<DemoSteps> {
+        match self.window_access {
+            Some(WindowAccess::Demo(steps)) => Some(steps),
+            _ => None,
+        }
+    }
+
     // A changed service generation always needs a new enrollment. Only the
     // counters come from Session. Even a standing Assistant goes back to asking.
     pub(super) fn refreshed(
@@ -75,8 +88,7 @@ impl Policy {
         catalog: u64,
         inspection: Option<NonZeroU64>,
     ) -> io::Result<Self> {
-        if self.profile != OperatorProfile::Assistant
-            || !self.eligible(Desktop::Personal)
+        if !self.offered_by_login()
             || self.inspection.is_some() != inspection.is_some()
             || (catalog == self.commands.generation && inspection == self.inspection)
         {

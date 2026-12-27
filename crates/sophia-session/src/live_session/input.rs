@@ -39,6 +39,11 @@ trait RoutedInputIngress {
 
     /// The seat's state after the key event `serial`, for native windows.
     fn keyboard(&self, _serial: u64, _state: sophia_engine::SeatKeySnapshot) {}
+
+    /// Whether a native window takes an event now that nobody at the seat made.
+    fn accepts(&self, _surface: SurfaceId) -> bool {
+        false
+    }
 }
 
 impl RoutedInputIngress for FrontendInput {
@@ -55,6 +60,10 @@ impl RoutedInputIngress for FrontendInput {
 
     fn keyboard(&self, serial: u64, state: sophia_engine::SeatKeySnapshot) {
         FrontendInput::keyboard(self, serial, state);
+    }
+
+    fn accepts(&self, surface: SurfaceId) -> bool {
+        FrontendInput::accepts(self, surface)
     }
 }
 
@@ -345,6 +354,7 @@ fn advance_application_input_security_epoch(
 
 struct PhysicalInputRoutingContext<'a> {
     control: &'a mut LiveControlState,
+    native_windows: &'a crate::namespace_launch::native_windows::NativeWindows,
     /// Set while the session lock holds the seat; every event then goes to
     /// the lock router and none of the fields below routes anything.
     session_lock: Option<&'a mut crate::session_lock_input::SessionLockInput>,
@@ -425,17 +435,19 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     if let Some(owner) = &mut context.control.locked {
         owner.preempt(&mut context.control.operator_keys, &mut events);
     }
-    preempt_operator_batch(
-        context.control.operator.as_mut(),
-        &mut context.control.operator_keys,
-        &mut events,
+    preempt_agent(
+        context.control,
+        context.native_windows,
+        context.input_sender,
         context.shortcuts.as_deref().filter(|_| context.session_lock.is_none()),
+        &mut events,
     );
     if context.session_lock.is_some() && let Some(operator) = context.control.operator.as_mut() {
         operator.cancel_button(crate::diagnostics::assistant::Stage::SeatChanged);
     }
     let PhysicalInputRoutingContext {
         control: _,
+        native_windows: _,
         session_lock,
         policy_presentation,
         focus,
@@ -545,6 +557,23 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         frame_interval,
         policy_presentation,
     )
+}
+
+/// Before any of these events is routed. What an agent still holds in a window
+/// comes up first.
+fn preempt_agent(
+    control: &mut LiveControlState,
+    windows: &crate::namespace_launch::native_windows::NativeWindows,
+    input: &FrontendInput,
+    shortcuts: Option<&WmShortcutRouter>,
+    events: &mut Vec<sophia_protocol::InputEventPacket>,
+) {
+    preempt_operator_batch(control.operator.as_mut(), &mut control.operator_keys, events, shortcuts);
+    if !events.is_empty()
+        && let (Some(host), Some(operator)) = (&mut control.operator_host, &mut control.operator)
+    {
+        host.demo_turn(operator, windows, None, input);
+    }
 }
 
 #[cfg(any(test, feature = "operator-trial", feature = "remote-login"))]

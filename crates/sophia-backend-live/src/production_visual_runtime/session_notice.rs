@@ -56,6 +56,11 @@ impl LiveSessionNotice {
         Some(notice)
     }
 
+    /// How much of a screen's top so many lines cover.
+    pub const fn height(lines: usize) -> i32 {
+        lines as i32 * LINE + 2 * PAD
+    }
+
     fn node(&self, output: OutputId, row: u16) -> CompositorNodeId {
         match self.lock {
             Some(epoch) => CompositorNodeId::SessionLockNotice {
@@ -75,7 +80,7 @@ impl LiveSessionNotice {
     }
 
     fn fits(&self, viewport: Rect) -> bool {
-        viewport.height >= self.lines.len() as i32 * LINE + 2 * PAD
+        viewport.height >= Self::height(self.lines.len())
             && self
                 .lines
                 .iter()
@@ -97,7 +102,7 @@ impl LiveSessionNotice {
                 opacity: 255,
                 color: FILL,
                 geometry: Rect {
-                    height: self.lines.len() as i32 * LINE + 2 * PAD,
+                    height: Self::height(self.lines.len()),
                     ..viewport
                 },
             }));

@@ -100,8 +100,7 @@ impl SessionHandoff {
             return Err(denied());
         };
         if self.assistant_key(agent) != Some(initial.key)
-            || initial.profile != OperatorProfile::Assistant
-            || !initial.eligible(Desktop::Personal)
+            || !initial.offered_by_login()
             || !matches!(source, EnrollmentSource::Launch { .. })
             || !source.supports(initial.principal)
             || !owner::quiet(&instructions)
@@ -134,6 +133,10 @@ impl SessionHandoff {
 }
 
 impl AssistantProgram {
+    pub(crate) fn demo(&self) -> Option<DemoSteps> {
+        self.initial.demo()
+    }
+
     pub(crate) fn check_seat(&self, seat: &mut AuthenticatedSeat) -> io::Result<()> {
         match seat.record(self.initial.principal) {
             Some(r)
@@ -178,6 +181,7 @@ impl AssistantProgram {
         lock: &SessionLockState,
         catalog: &ControlCatalog,
         inspection: Option<NonZeroU64>,
+        offer: &mut dyn FnMut() -> Option<WindowInput>,
     ) -> io::Result<()> {
         let principal = self.initial.principal;
         if self.button && !self.waiting {
@@ -203,6 +207,12 @@ impl AssistantProgram {
                 }
                 Some(_) => 2,
             };
+            // Nobody is asked about a window that is not there.
+            if kind == 2 && self.demo().is_some() && offer().is_none() {
+                seat.report_assistant(AssistantStage::WindowUnavailable);
+                seat.cancel_button(AssistantStage::WindowUnavailable);
+                return Ok(());
+            }
             if seat.request_button(kind) {
                 control::send(&self.instructions, &[kind])?;
                 self.waiting = true;
@@ -269,6 +279,16 @@ impl AssistantProgram {
         encode_record(&mut bytes, &policy, source, generation)?;
         let request = if generation == 0 {
             Request::Enroll(policy)
+        } else if policy.demo().is_some() {
+            let Some(window) = offer() else {
+                seat.report_assistant(AssistantStage::WindowUnavailable);
+                return Ok(());
+            };
+            Request::Drive {
+                principal,
+                lease_ms,
+                window,
+            }
         } else {
             Request::Admit {
                 principal,

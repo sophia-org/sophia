@@ -26,6 +26,56 @@ pub struct WindowInput {
 }
 
 impl WindowInput {
+    pub(super) const BYTES: usize = 6 * 8 + 16;
+
+    /// The facts of one use, from Session to the signer and to the agent.
+    pub(super) fn encode(self) -> [u8; Self::BYTES] {
+        let mut bytes = [0; Self::BYTES];
+        let numbers = [
+            self.application_session.get(),
+            self.seat.raw(),
+            self.namespace.raw(),
+            self.driver.raw(),
+            self.driver_namespace.raw(),
+            self.demo.map_or(0, ClientAdmissionId::raw),
+        ];
+        for (to, number) in bytes.chunks_exact_mut(8).zip(numbers) {
+            to.copy_from_slice(&number.to_le_bytes());
+        }
+        bytes[48..].copy_from_slice(self.window.name().as_bytes());
+        bytes
+    }
+
+    /// Only what `binding` refuses if it is not valid.
+    pub(super) fn decode(bytes: &[u8]) -> Option<Self> {
+        let (numbers, name) = bytes.split_at_checked(48)?;
+        let number =
+            |i: usize| u64::from_le_bytes(std::array::from_fn(|byte| numbers[8 * i + byte]));
+        Some(Self {
+            application_session: NonZeroU64::new(number(0))?,
+            seat: SeatId::from_raw(number(1)),
+            window: Window::parse(name)?,
+            namespace: NamespaceId::from_raw(number(2)),
+            driver: ClientAdmissionId::from_raw(number(3)),
+            driver_namespace: NamespaceId::from_raw(number(4)),
+            demo: Some(ClientAdmissionId::from_raw(number(5))),
+        })
+    }
+
+    /// The same facts in the owner's question.
+    pub(super) fn reviewed(facts: &serde_json::Value) -> Option<Self> {
+        let number = |name: &str| facts[name].as_u64();
+        Some(Self {
+            application_session: NonZeroU64::new(number("application_session")?)?,
+            seat: SeatId::from_raw(number("seat")?),
+            window: Window::parse(facts["target"].as_str()?.as_bytes())?,
+            namespace: NamespaceId::from_raw(number("namespace")?),
+            driver: ClientAdmissionId::from_raw(number("driver")?),
+            driver_namespace: NamespaceId::from_raw(number("driver_namespace")?),
+            demo: Some(ClientAdmissionId::from_raw(number("application")?)),
+        })
+    }
+
     fn current(
         self,
         windows: &DriverService,

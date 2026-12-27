@@ -35,6 +35,7 @@ fn run_launcher(launcher: &str) {
     let requester = match launcher {
         "manager::action_manager" => "SOPHIA_ASSISTANT_ACTION_PEER",
         "manager::takeover_manager" => "SOPHIA_ASSISTANT_TAKEOVER_PEER",
+        "manager::demo_manager" => "SOPHIA_ASSISTANT_DEMO_PEER",
         _ if focus => "SOPHIA_ASSISTANT_FOCUS_PEER",
         _ => "SOPHIA_ASSISTANT_REQUESTER_PEER",
     };
@@ -105,6 +106,8 @@ fn run_launcher(launcher: &str) {
     );
 }
 
+#[path = "operator_registered_demo.rs"]
+mod demo;
 #[cfg(feature = "assistant-login")]
 #[path = "operator_manager.rs"]
 mod manager;
@@ -422,6 +425,11 @@ fn missed_reviews(
 #[test]
 #[ignore = "private seat started by registered_launcher"]
 fn registered_session() {
+    match std::env::var("TEST_ACTION").as_deref() {
+        Ok("demo") => return demo::session(false),
+        Ok("demo-again") => return demo::session(true),
+        _ => (),
+    }
     if std::env::var("TEST_FOCUS").as_deref() != Ok("1") {
         return session(None);
     }

@@ -21,6 +21,16 @@ struct Selection {
     inspection: bool,
     #[serde(default = "ask")]
     consent: String,
+    demo: Option<Demo>,
+}
+
+/// Instead of commands and inspection, these steps in this application.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Demo {
+    recipe: String,
+    size: (i32, i32),
+    click: (i32, i32),
 }
 
 fn ask() -> String {
@@ -33,6 +43,7 @@ pub(crate) struct AssistantSelection {
     selection: Selection,
     key: [u8; 32],
     consent: AssistantConsent,
+    demo: Option<DemoSteps>,
 }
 
 impl CheckpointCustodian {
@@ -94,7 +105,7 @@ impl CheckpointScope {
         if s.version != 1
             || s.owner != self.owner
             || s.authority != self.authority
-            || (s.commands.is_empty() && !s.inspection)
+            || (s.commands.is_empty() && !s.inspection) != s.demo.is_some()
             || !display::reviewable_commands(&s.commands)
             || s.commands.windows(2).any(|pair| pair[0] >= pair[1])
             || s.commands
@@ -108,6 +119,14 @@ impl CheckpointScope {
             "AlwaysAllowWhileUnlocked" => AssistantConsent::AlwaysAllowWhileUnlocked,
             _ => return Err(denied()),
         };
+        let demo = match &s.demo {
+            Some(demo) => Some(DemoSteps {
+                recipe: RecipeName::new(&demo.recipe).ok_or_else(denied)?,
+                size: demo.size,
+                click: demo.click,
+            }),
+            None => None,
+        };
         Instant::now()
             .checked_add(remaining(s.expires_unix)?)
             .ok_or_else(denied)?;
@@ -116,6 +135,7 @@ impl CheckpointScope {
             selection: s,
             key,
             consent,
+            demo,
         })
     }
 }
@@ -152,7 +172,11 @@ impl AssistantSelection {
             principal: self.principal(),
             key: self.key,
             expires_unix: s.expires_unix,
-            profile: OperatorProfile::Assistant,
+            profile: if self.demo.is_some() {
+                OperatorProfile::Isolated
+            } else {
+                OperatorProfile::Assistant
+            },
             consent: self.consent,
             commands: ControlCatalog {
                 generation: catalog,
@@ -167,7 +191,7 @@ impl AssistantSelection {
                     .collect(),
             },
             inspection,
-            window_access: None,
+            window_access: self.demo.map(WindowAccess::Demo),
             desktop_access: None,
         };
         if !policy.eligible(Desktop::Personal) {

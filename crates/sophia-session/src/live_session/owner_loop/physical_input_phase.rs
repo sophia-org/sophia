@@ -52,6 +52,7 @@ macro_rules! drain_physical_input {
                 poller,
                 PhysicalInputRoutingContext {
                     control: scripting,
+                    native_windows: application_launches.native_windows(),
                     session_lock: session_lock_input.as_mut(),
                     policy_presentation,
                     focus: &focus,

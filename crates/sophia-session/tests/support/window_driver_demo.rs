@@ -9,6 +9,9 @@ use sophia_protocol::application_files::{WindowInput, WindowModifiers};
 use sophia_protocol::{AuthorityRoutedInputMode, NamespaceId, Rect};
 use std::sync::{Arc, Mutex};
 
+#[path = "demo_window.rs"]
+pub(in crate::live_session) mod owner_loop;
+
 const LIMIT: Duration = Duration::from_secs(10);
 const WINDOW: u8 = 1;
 const NUM_LOCK: u8 = 1 << 5;
@@ -28,6 +31,7 @@ struct Run {
     desktop: Desktop,
     service: DriverService,
     demo: DemoInput,
+    bound: sophia_9p_authority::driver::Window,
     steps: DemoSteps,
     lease: Arc<Mutex<bool>>,
     pipe: Pipeline,
@@ -53,6 +57,10 @@ fn answer(pipe: &mut Pipeline, service: &mut DriverService) -> Reply {
 
 impl Run {
     fn new() -> Self {
+        Self::at((30, 60))
+    }
+
+    fn at(click: (i32, i32)) -> Self {
         let desktop = Desktop::new(4);
         let mut service = DriverService::new(SEAT, DEVICE, 1, 2, LIMIT).unwrap();
         service.set_active(true);
@@ -92,12 +100,13 @@ impl Run {
         let steps = DemoSteps {
             recipe: RecipeName::new("demo").unwrap(),
             size: (100, 100),
-            click: (30, 60),
+            click,
         };
         let mut window = WindowSeat::default();
         window.focus(Some(WINDOW));
         window.take();
         Self {
+            bound,
             demo: DemoInput::new(grant, bound, desktop.target, SEAT, steps),
             clear: Rect {
                 x: 0,
@@ -313,15 +322,15 @@ fn a_click_under_the_notice_or_against_a_grab_is_refused() {
 #[test]
 fn the_grant_ends_one_second_after_the_last_step() {
     let mut run = Run::after(5);
-    let lease = run.demo.deadline(&run.service).unwrap();
     run.write(run.steps.records()[5]);
     let before = Instant::now();
     assert!(run.turn());
-    let ends = run.demo.deadline(&run.service).unwrap();
+    let after = Instant::now();
     let second = Duration::from_secs(1);
-    assert!(ends < lease && ends >= before + second && ends <= Instant::now() + second);
     assert_eq!(run.result(), [1, 0], "the last result can be read");
-    assert!(run.turn());
-    std::thread::sleep(ends.saturating_duration_since(Instant::now()));
+    std::thread::sleep(Duration::from_millis(700));
+    let live = run.turn();
+    assert!(live || before.elapsed() >= second, "too early");
+    std::thread::sleep((after + second).saturating_duration_since(Instant::now()));
     run.ends();
 }

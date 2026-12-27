@@ -602,6 +602,19 @@ pub(in crate::live_session) fn opened(
     (native, kept)
 }
 
+#[test]
+fn an_application_with_two_windows_has_no_only_one() {
+    let mut desk = Desk::new();
+    let only = desk.native.only("demo").unwrap();
+    assert_eq!(only.application, admission());
+    assert!(desk.native.only("other").is_none());
+    let second = SurfaceId::new(72, 1);
+    let opened = ImageEvent::Opened(WindowName::from_raw(2).unwrap(), second);
+    desk.events.send((admission(), opened)).unwrap();
+    desk.native.turn(PLACE);
+    assert!(desk.native.only("demo").is_none());
+}
+
 struct NoLogin;
 
 impl FileAuthenticationFactory for NoLogin {

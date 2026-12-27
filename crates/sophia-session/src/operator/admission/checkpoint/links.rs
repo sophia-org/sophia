@@ -151,7 +151,7 @@ pub(crate) struct Exchange {
     pub(in crate::operator::admission) signer: AssistantLink,
     pub(super) intent: Vec<u8>,
     agent: UnixStream,
-    request: [u8; 104],
+    request: Vec<u8>,
     buffer: [u8; MAX_PROOF_BYTES],
     used: usize,
     stage: Stage,
@@ -198,7 +198,7 @@ impl Exchange {
         wire: &UnixStream,
         s: &Statement,
     ) -> io::Result<Box<Self>> {
-        if s.policy.profile != OperatorProfile::Assistant
+        if !s.policy.offered_by_login()
             || !s.valid_personal_request()
             || !matches!(s.channel, Channel::Launch { .. })
             || sockopt::socket_domain(wire)? != AddressFamily::UNIX
@@ -218,7 +218,7 @@ impl Exchange {
             agent: wire.try_clone()?,
             intent: Vec::new(),
             signer: signers.swap_remove(index),
-            request: [0; 104],
+            request: Vec::new(),
             buffer: [0; MAX_PROOF_BYTES],
             used: 0,
             stage: Stage::Ready,
@@ -248,11 +248,14 @@ impl Exchange {
         ] {
             bytes.extend(n.to_le_bytes());
         }
+        // Only the last five counters are common to both recipients.
+        self.request = [&bytes[counters..], &binding, &nonce].concat();
+        // Both know from their own copy of the policy whether a window follows.
+        if let Some(window) = s.window {
+            bytes.extend(window.encode());
+            self.request.extend(window.encode());
+        }
         send_once(&self.agent, &bytes)?;
-        // Only the middle five counters are common to both recipients.
-        self.request[..40].copy_from_slice(&bytes[counters..]);
-        self.request[40..72].copy_from_slice(&binding);
-        self.request[72..].copy_from_slice(&nonce);
         self.stage = Stage::Digest;
         Ok(())
     }

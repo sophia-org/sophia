@@ -121,6 +121,23 @@ impl NativeWindows {
         })
     }
 
+    /// The only open window of the only application from this recipe. None if
+    /// there is another of either, so that nobody has to choose.
+    pub fn only(&self, recipe: &str) -> Option<Target> {
+        let mut clients = self.clients.values().filter(|c| *c.recipe == *recipe);
+        let (client, None) = (clients.next()?, clients.next()) else {
+            return None;
+        };
+        let mut windows = client.windows.iter();
+        let ((&surface, window), None) = (windows.next()?, windows.next()) else {
+            return None;
+        };
+        Some(Target {
+            application: window.admission,
+            surface,
+        })
+    }
+
     /// `preferred` is where a new window asks to be. The policy decides.
     pub fn turn(&mut self, preferred: Rect) -> NativeTurn {
         let mut turn = NativeTurn::default();

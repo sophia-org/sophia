@@ -31,6 +31,7 @@
     #[cfg(feature = "remote-login")]
     include!("remote_turn.rs");
     include!("operator_turn.rs");
+    include!("demo_turn.rs");
     // Control's session operations raise the same requests as the bindings.
     let control_requests = scripting.take_session_requests();
     profile_reload_requested |= control_requests.reload_profile;

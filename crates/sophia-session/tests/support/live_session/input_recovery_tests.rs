@@ -179,3 +179,91 @@ fn input_recovery_seat_revoke_cancels_unresolved_key_and_pointer_before_handoff(
         2
     );
 }
+
+/// Notes each stop, with whether there was a desktop to go on with.
+struct AgentHost(Arc<Mutex<Vec<bool>>>);
+
+impl OperatorHost for AgentHost {
+    fn validate(&self, _: &PersistentXtermSessionConfig) -> Result<(), Box<dyn std::error::Error>> {
+        unreachable!()
+    }
+
+    fn connect(
+        &mut self,
+        _: &mut crate::launch_authentication::LaunchCoordinator,
+        _: sophia_protocol::NamespaceId,
+        _: &Arc<Mutex<NamespaceRegistry>>,
+        _: sophia_wake::Notifier,
+        _: &std::path::Path,
+    ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>> {
+        unreachable!()
+    }
+
+    fn demo_turn(
+        &mut self,
+        _: &mut crate::operator::AuthenticatedSeat,
+        _: &crate::namespace_launch::native_windows::NativeWindows,
+        desktop: Option<&demo_window::DemoDesktop<'_>>,
+        _: &FrontendInput,
+    ) {
+        self.0.lock().unwrap().push(desktop.is_some());
+    }
+
+    fn service(
+        &mut self,
+        _: &mut crate::operator::AuthenticatedSeat,
+        _: &crate::session_lock::SessionLockState,
+        _: &sophia_protocol::ControlCatalog,
+        _: &LivePublicPolicyState,
+        _: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
+    ) {
+        unreachable!()
+    }
+}
+
+#[test]
+fn the_seats_own_input_stops_an_agent_before_it_is_routed() {
+    let (acks, _acks) = sync_channel(SESSION_CONTROL_CAPACITY);
+    let (deliveries, _deliveries) = std::sync::mpsc::channel();
+    let broker = XServerFrontendRouteBroker::with_control_and_input_delivery_senders(
+        NonZeroUsize::new(4).unwrap(),
+        acks,
+        deliveries,
+    );
+    let input = FrontendInput::new(broker.routed_input_sender());
+    let mut config =
+        super::session_config_tests::isolated_session_config(&["--no-config".into()]).unwrap();
+    let mut control = LiveControlState::start(&mut config);
+    let launches = super::lock_provider_factotum::Fixture::new();
+    let desktop = crate::operator::Desktop::Personal;
+    let seat = crate::operator::AuthenticatedSeat::new(desktop, &launches.coordinator);
+    control.operator = Some(seat.unwrap());
+    let stops = Arc::new(Mutex::new(Vec::new()));
+    control.operator_host = Some(Box::new(AgentHost(stops.clone())));
+    let mut stop = |mut events: Vec<_>| {
+        let count = events.len();
+        preempt_agent(&mut control, &Default::default(), &input, None, &mut events);
+        assert_eq!(events.len(), count, "all of it is still to be routed");
+        std::mem::take(&mut *stops.lock().unwrap())
+    };
+    assert!(stop(Vec::new()).is_empty());
+    let event = |kind| sophia_protocol::InputEventPacket {
+        seat: SeatId::from_raw(1),
+        device: sophia_protocol::DeviceId::from_raw(1),
+        serial: 1,
+        kind,
+        time_msec: 1,
+        global_position: None,
+        target_surface: None,
+        local_position: None,
+    };
+    for kind in [
+        sophia_protocol::InputEventKind::Key {
+            keycode: 57,
+            pressed: true,
+        },
+        sophia_protocol::InputEventKind::PointerMotion,
+    ] {
+        assert_eq!(stop(vec![event(kind)]), [false], "{kind:?}");
+    }
+}

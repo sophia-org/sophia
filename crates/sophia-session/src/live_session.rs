@@ -192,6 +192,7 @@ include!("live_session/input.rs");
 include!("live_session/input_capacity.rs");
 include!("live_session/client_keys.rs");
 include!("live_session/policy.rs");
+mod demo_window;
 mod window_allocation;
 mod window_images;
 include!("live_session/presentation.rs");
@@ -219,6 +220,8 @@ const SESSION_POINTER_DEVICE_RAW: u64 = 2;
 /// The device synthetic XTEST input is attributed to. Never the keyboard or
 /// pointer above: evidence must be able to say which events a hand produced.
 const SESSION_XTEST_DEVICE_RAW: u64 = 3;
+/// The approved steps of an agent in a demo window.
+const SESSION_DEMO_DEVICE_RAW: u64 = 4;
 const PRIMARY_INPUT_PROOF_SCRIPT: &str = r#"printf 'type %s then Return: ' "$1"; IFS= read -r line; umask 077; printf '%s' "$line" > "$2"; printf '\nreceived:%s\n' "$line"; sleep 300"#;
 const SECONDARY_POINTER_WITNESS_SCRIPT: &str = r#"saved=$(stty -g); stty raw -echo; printf '\033[?1000h\033[?1006hPointer witness: click here\r\n'; dd bs=1 count=1 >/dev/null 2>&1; printf '\033[?1000l\033[?1006l'; stty "$saved"; printf 'Pointer input received\n'; sleep 300"#;
 static NEXT_SESSION_GENERATION: AtomicU64 = AtomicU64::new(1);

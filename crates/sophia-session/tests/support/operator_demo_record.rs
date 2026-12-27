@@ -2,14 +2,13 @@
 #![cfg(test)]
 use super::*;
 
-#[test]
-fn a_saved_demo_enrollment_returns_as_the_demo_and_nothing_wider() {
+fn policy() -> Policy {
     let steps = DemoSteps {
         recipe: RecipeName::new("demo").unwrap(),
         size: (540, 352),
         click: (410, 260),
     };
-    let policy = Policy {
+    Policy {
         principal: Principal::ConfinedAgent(NonZeroU64::MIN),
         key: [7; 32],
         expires_unix: u64::from(u32::MAX),
@@ -22,7 +21,12 @@ fn a_saved_demo_enrollment_returns_as_the_demo_and_nothing_wider() {
         inspection: None,
         window_access: Some(WindowAccess::Demo(steps)),
         desktop_access: None,
-    };
+    }
+}
+
+#[test]
+fn a_saved_demo_enrollment_returns_as_the_demo_and_nothing_wider() {
+    let policy = policy();
     let source = EnrollmentSource::Launch {
         principal: 77,
         namespace: 2,
@@ -77,4 +81,49 @@ fn a_saved_demo_enrollment_returns_as_the_demo_and_nothing_wider() {
         changed.splice(range, vec![0; put]);
         assert!(restore(&changed).is_err(), "{what}");
     }
+}
+
+#[cfg(feature = "assistant-login")]
+#[test]
+fn an_agent_goes_on_only_with_the_target_that_it_knows() {
+    let first = Statement {
+        purpose: Purpose::Enroll,
+        seat: [1; 32],
+        session: 1,
+        attempt: 1,
+        credential: 1,
+        lock_epoch: 0,
+        desktop: Desktop::Personal,
+        policy: policy(),
+        channel: Channel::Launch {
+            principal: 77,
+            namespace: 2,
+            launch: 1,
+            audience: 2,
+        },
+        lease_ms: 0,
+        window: None,
+    };
+    let mut next = first.clone();
+    next.attempt = 2;
+    assert!(action::continues(&first, &next));
+    let mut steps = next.policy.demo().unwrap();
+    steps.click.0 += 1;
+    next.policy.window_access = Some(WindowAccess::Demo(steps));
+    assert!(!action::continues(&first, &next));
+}
+
+#[test]
+fn a_login_offers_only_an_assistant_or_the_demo() {
+    let mut policy = policy();
+    assert!(policy.offered_by_login());
+    policy.window_access = None;
+    policy.commands.commands = vec![sophia_protocol::ControlCommand {
+        owner: sophia_protocol::ControlOwner::Policy,
+        name: "focus-next".into(),
+    }];
+    policy.profile = OperatorProfile::Assistant;
+    assert!(policy.offered_by_login());
+    policy.profile = OperatorProfile::Operator;
+    assert!(policy.eligible(Desktop::Personal) && !policy.offered_by_login());
 }

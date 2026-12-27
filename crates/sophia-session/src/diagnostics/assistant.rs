@@ -22,6 +22,7 @@ pub(crate) enum Stage {
     RequestRejected,
     Requested,
     InspectionUnavailable,
+    WindowUnavailable,
     WaitingForOwner,
     BeginRefused,
     ProofStarted,

@@ -21,7 +21,7 @@ SIZE = 8192
 LOGIN = 330  # Session itself stops after five minutes.
 # Outcomes which end the check. Report no other text from the file.
 FAILURES = """HoldTooShort HoldTooLong HoldStale HoldExpired AuthorityUnavailable SeatChanged SessionStopping
-RequestRejected InspectionUnavailable BeginRefused Refused Expired Cancelled InputInterrupted DisplayUnavailable
+RequestRejected InspectionUnavailable WindowUnavailable BeginRefused Refused Expired Cancelled InputInterrupted DisplayUnavailable
 ClientCommandUnconfirmed ClientInspectionFailed ClientFocusUnconfirmed ClientExited Unavailable Limit""".split()
 HOLD = "Hold plain F9. Release at the cue or after two seconds, whichever comes first."
 

@@ -40,6 +40,12 @@ fn takeover_executables() {
 }
 
 #[test]
+#[ignore = "requires the standalone Assistant signer and demo agent"]
+fn demo_executables() {
+    run_launcher("manager::demo_manager");
+}
+
+#[test]
 #[ignore = "child of the disposable manager"]
 fn login_parent() {
     if std::env::var_os("TEST_MASKED").is_some() {
@@ -119,7 +125,14 @@ fn takeover_manager() {
     run_manager(true, Requester::Takeover);
 }
 
+#[test]
+#[ignore = "demo agent in a disposable root"]
+fn demo_manager() {
+    run_manager(true, Requester::Demo);
+}
+
 enum Requester {
+    Demo,
     Fixture,
     Action,
     Focus,
@@ -132,7 +145,8 @@ fn run_manager(button: bool, client: Requester) {
         client,
         Requester::Focus | Requester::Withdrawal | Requester::Takeover
     );
-    let action = !matches!(client, Requester::Fixture);
+    let demo = matches!(client, Requester::Demo);
+    let action = !demo && !matches!(client, Requester::Fixture);
     let _roots = presenter::roots();
     let public = isolated::provision();
     let mut hash = Sha256::new();
@@ -151,6 +165,12 @@ fn run_manager(button: bool, client: Requester) {
     let mut chosen = selection::selection(public);
     chosen["inspection"] = serde_json::json!(focus);
     chosen["consent"] = serde_json::json!("AlwaysAllowWhileUnlocked");
+    if demo {
+        chosen["commands"] = serde_json::json!([]);
+        chosen["consent"] = serde_json::json!("AskEveryTime");
+        chosen["demo"] =
+            serde_json::json!({"recipe": "demo", "size": [100, 100], "click": [30, 60]});
+    }
     let _selection = selection::stored(&serde_json::to_vec(&chosen).unwrap());
     let keyboard = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
     let resume = if button {
@@ -159,7 +179,9 @@ fn run_manager(button: bool, client: Requester) {
         "--resume"
     };
     // Action clients also restart with an enrolled, unchanged catalog.
-    let rounds: &[(&str, &str)] = if matches!(client, Requester::Takeover) {
+    let rounds: &[(&str, &str)] = if demo {
+        &[("--create", "demo"), (resume, "demo-again")]
+    } else if matches!(client, Requester::Takeover) {
         &[
             ("--create", "1"),
             (resume, "takeover"),

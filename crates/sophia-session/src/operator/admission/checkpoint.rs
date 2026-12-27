@@ -55,6 +55,7 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"SOPHOP02";
+const DEMO_TAG: u8 = 14;
 const LIMIT: usize = 64 + MAX_ENROLLED * (ADMIN_CATALOG_MAX_BYTES + 128) + MAX_RETIRED * 41;
 
 fn protected(file: &File) -> io::Result<()> {
@@ -644,7 +645,7 @@ fn encode_record(
         (OperatorProfile::Isolated, Some(WindowAccess::Input), None) => 4,
         (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle), None) => 5,
         (OperatorProfile::Isolated, Some(WindowAccess::ActivateToggle), None) => 6,
-        (OperatorProfile::Isolated, Some(WindowAccess::Demo(_)), None) => 14,
+        (OperatorProfile::Isolated, Some(WindowAccess::Demo(_)), None) => DEMO_TAG,
         (OperatorProfile::Isolated, None, None) => 1,
         (OperatorProfile::Assistant, None, None) => 2,
         (OperatorProfile::Operator, None, None) => 3,
@@ -690,7 +691,7 @@ fn decode_record(bytes: &mut &[u8]) -> io::Result<(Policy, EnrollmentSource, u64
         [3] => (OperatorProfile::Operator, None, None),
         [12] => window(WindowAccess::CopyFromWindow),
         [13] => window(WindowAccess::PasteToWindow),
-        [14] => window(WindowAccess::Demo(
+        [DEMO_TAG] => window(WindowAccess::Demo(
             DemoSteps::decode(read(bytes)?).ok_or_else(denied)?,
         )),
         [4] => window(WindowAccess::Input),

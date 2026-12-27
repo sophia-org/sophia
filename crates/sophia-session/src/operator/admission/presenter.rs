@@ -319,11 +319,16 @@ impl OwnerReview<'_> {
         lease_ms: u64,
     ) -> io::Result<Statement> {
         if self.purpose != purpose
-            || policy.profile != OperatorProfile::Assistant
+            || !policy.offered_by_login()
             || !matches!(channel, Channel::Launch { .. })
         {
             return Err(denied());
         }
+        let window = if purpose == Purpose::Admit && policy.demo().is_some() {
+            Some(WindowInput::reviewed(&self.question.facts["demo_steps"]).ok_or_else(denied)?)
+        } else {
+            None
+        };
         let startup = self.presenter.startup.ok_or_else(denied)?;
         Ok(Statement {
             purpose,
@@ -334,7 +339,7 @@ impl OwnerReview<'_> {
             lock_epoch: self.epoch,
             desktop: Desktop::Personal,
             policy,
-            window: None,
+            window,
             lease_ms,
             channel,
         })

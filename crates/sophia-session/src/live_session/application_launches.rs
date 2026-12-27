@@ -167,6 +167,10 @@ impl LiveApplicationLaunches {
         });
     }
 
+    pub(super) const fn native_windows(&self) -> &NativeWindows {
+        &self.windows.windows
+    }
+
     /// Session is ending, and so are the connections of the native applications.
     pub(super) fn close_windows(&mut self) {
         self.windows.windows.close();

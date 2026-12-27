@@ -16,7 +16,7 @@ mod native_text;
 #[path = "two_output_xtest.rs"]
 mod two_output_xtest;
 #[path = "window_driver.rs"]
-mod window_driver;
+pub(in crate::live_session) mod window_driver;
 #[path = "xtest_namespaces.rs"]
 mod xtest_namespaces;
 #[cfg(all(feature = "operator-trial", feature = "remote-login"))]

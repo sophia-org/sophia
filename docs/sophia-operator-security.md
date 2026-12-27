@@ -1235,7 +1235,7 @@ writer custody and keep the file stable during the read. Never take a
 path or descriptor from the requesting client.
 
 The file contains one UTF-8 JSON object of at most 4,096 bytes. Reject
-duplicate or unknown fields. All fields except the last two are required.
+duplicate or unknown fields. All fields except the last three are required.
 
 | Field | Meaning |
 | --- | --- |
@@ -1248,13 +1248,21 @@ duplicate or unknown fields. All fields except the last two are required.
 | `commands` | Sorted array of distinct WM policy action names. Exclude Session operations. |
 | `inspection` | Boolean permission to read window layout, focus and changes. Defaults to false. |
 | `consent` | `AskEveryTime` by default. Only an explicit `AlwaysAllowWhileUnlocked` requests standing consent. |
+| `demo` | The target of the [demo permission](#demo-approval), absent by default |
 
 Use nonzero unsigned 64-bit integers for all identities and assignments.
 The agent ID and launch principal belong to separate identity spaces.
 The launcher must bind the launch tuple to the selected executable and
 its own protection domain and preserve that meaning across restarts.
-Require at least one command or inspection. This selection cannot
-authorize a window driver, desktop input, frames, launch or clipboard.
+Require at least one command or inspection, or else `demo`. This selection
+cannot authorize any other window driver, desktop input, frames, launch or
+clipboard.
+
+The `demo` object has exactly three fields. `recipe` names the launch recipe of
+the application. `size` is the window's width and height, and `click` a position
+inside it, each an array of two integers. It needs an empty `commands` array, no
+inspection and `AskEveryTime`.
+
 Personal admission reserves nine of the 24 display lines for the
 decision. Select at most 15 commands of up to 124 ASCII bytes each to
 leave room for the command marker. Every head must still fit the review.
@@ -1976,7 +1984,8 @@ This variant is the only window permission that a personal desktop admits. It
 covers one fixed sequence in one native window: Space, Backspace and one left
 click, each down and up. It requires a confined agent from a local launch, the
 Isolated profile, ask-every-time consent, an empty action list and no
-inspection. The lease is at most 60 seconds. No login offers it yet.
+inspection. The lease is at most 60 seconds. A personal login offers it only if
+its [protected selection](#choosing-a-local-assistant) names the target.
 
 The enrollment itself names the target: the recipe, the window's size and the
 click position. Session cannot choose them. It adds only the window and its
@@ -2013,6 +2022,16 @@ modifier other than Caps Lock and Num Lock is down. Anything else ends the grant
 as do physical input and a lock. The grant also ends one second after the last
 step, which leaves the driver time to read its result. What the driver holds then
 comes up in the same turn, before that input is routed.
+
+Session offers a window for review only while exactly one application from the
+recipe runs and has exactly one window. Otherwise it drops the request before
+the owner is asked. A saved enrollment only lets the agent ask. Every use needs
+its own proof, review and local gesture.
+
+The [demo agent](../crates/sophia-session/examples/assistant_demo.rs) writes the
+approved records and stops at the first that was not applied. The personal login
+exists only on Linux. FreeBSD, OpenBSD, NetBSD, DragonFly, macOS and Redox have
+none, so nothing there can grant this permission.
 
 #### Clipboard approval
 
@@ -3019,6 +3038,13 @@ to the signer.
 | 0–39 | Launch, attempt, lock epoch, catalog and inspection as above |
 | 40–71 | Statement digest |
 | 72–103 | Factotum nonce |
+
+For an admission of the [demo permission](#demo-approval) both records end with
+64 more bytes that name the window. Six little-endian `u64` values give the
+application session, seat, application namespace, driver, driver namespace and
+application. The 16 ASCII bytes of the window name follow. The agent and the
+signer know from their own policy whether to expect them. The recipe, size and
+steps are not among them, because each side takes those from its own policy.
 
 The first launch generation binds the channel. Attempt numbers must
 increase. The signer and presenter both refuse a decreasing lock epoch.

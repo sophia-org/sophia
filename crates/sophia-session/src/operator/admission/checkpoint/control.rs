@@ -219,7 +219,7 @@ impl CheckpointCustodian {
             }
             None => self.restored_policy(principal, source)?,
         };
-        if policy.profile != OperatorProfile::Assistant || Instant::now() >= deadline {
+        if !policy.offered_by_login() || Instant::now() >= deadline {
             return Err(denied());
         }
         let mut bytes = MAGIC.to_vec();
@@ -448,8 +448,7 @@ impl AssistantKey {
             || !matches!(source, EnrollmentSource::Launch { .. })
             || !source.supports(policy.principal)
             || policy.key != self.public_key()
-            || policy.profile != OperatorProfile::Assistant
-            || !policy.eligible(Desktop::Personal)
+            || !policy.offered_by_login()
             || !owner::quiet(&control)
         {
             return Err(denied());

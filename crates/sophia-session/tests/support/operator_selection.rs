@@ -237,6 +237,50 @@ fn selection_child() {
         assert!(refused(&without(field)), "missing {field}");
     }
 
+    // The demo permission replaces commands and inspection. All of its target
+    // comes from this file.
+    let mut demo = good.clone();
+    demo["commands"] = json!([]);
+    demo["demo"] = json!({"recipe": "demo", "size": [540, 352], "click": [410, 260]});
+    let steps = DemoSteps {
+        recipe: RecipeName::new("demo").unwrap(),
+        size: (540, 352),
+        click: (410, 260),
+    };
+    let resolved = |value: &Value| {
+        read(&serde_json::to_vec(value).unwrap()).and_then(|chosen| chosen.resolve(5, None))
+    };
+    let (policy, _) = resolved(&demo).unwrap();
+    assert!(policy.window_access == Some(WindowAccess::Demo(steps)));
+    assert!(
+        policy.profile == OperatorProfile::Isolated
+            && policy.consent == AssistantConsent::AskEveryTime
+            && policy.commands.commands.is_empty()
+            && policy.inspection.is_none()
+            && policy.desktop_access.is_none()
+    );
+    for (name, path, value) in [
+        ("with a command", "/commands", json!(["focus next"])),
+        ("standing", "/consent", json!("AlwaysAllowWhileUnlocked")),
+        ("a recipe name", "/demo/recipe", json!("Demo")),
+        ("no recipe", "/demo/recipe", json!("")),
+        ("a click outside", "/demo/click", json!([540, 0])),
+        ("half a size", "/demo/size", json!([540])),
+        ("no target", "/demo", json!({})),
+        ("nothing", "/demo", Value::Null),
+    ] {
+        let mut changed = demo.clone();
+        changed["consent"] = json!("AskEveryTime");
+        *changed.pointer_mut(path).unwrap() = value;
+        assert!(resolved(&changed).is_err(), "demo {name}");
+    }
+    let mut extra = demo.clone();
+    extra["inspection"] = json!(true);
+    assert!(resolved(&extra).is_err(), "demo with inspection");
+    let mut extra = demo.clone();
+    extra["demo"]["steps"] = json!([]);
+    assert!(resolved(&extra).is_err(), "demo with steps of its own");
+
     // The scope must be the one the file names, on a personal desktop.
     for other in [
         selection_scope(2, 1, Desktop::Personal),

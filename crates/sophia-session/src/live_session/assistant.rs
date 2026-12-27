@@ -1,14 +1,16 @@
 //! Startup entry for a protected launcher. Ordinary login never calls this.
+use super::demo_window::{DemoDesktop, DemoWindow};
 use super::*;
 use crate::diagnostics::assistant::{Recorder, Stage, record_login};
 use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, WorkerAuthority};
+use crate::namespace_launch::native_windows::NativeWindows;
 use crate::operator::{
     AssistantProgram, AuthenticatedSeat, Desktop, EnrollmentSource, Indicator, OwnerEvent,
-    RequestKey, SessionHandoff,
+    RequestKey, SessionHandoff, WindowGrant,
 };
 use crate::session_lock::SessionLockState;
 use sophia_backend_live::PresentedSessionNotice;
-use sophia_protocol::ControlCatalog;
+use sophia_protocol::{ClientAuthenticationMethod, ControlCatalog};
 use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
     inspection::OperatorInspectionSource,
@@ -81,11 +83,11 @@ impl OperatorHost for PersonalHost {
         &mut self,
         launches: &mut LaunchCoordinator,
         namespace: sophia_protocol::NamespaceId,
-        _registry: &Arc<Mutex<NamespaceRegistry>>,
+        registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
         bubblewrap: &std::path::Path,
     ) -> ResultBox<AuthenticatedSeat> {
-        let (mut seat, agent) = Agent::connect(
+        let (mut seat, mut agent) = Agent::connect(
             self.handoff.take().ok_or("missing private handoff")?,
             launches,
             namespace.raw(),
@@ -98,6 +100,14 @@ impl OperatorHost for PersonalHost {
         if let Some(status) = self.status.take() {
             seat.record_assistant(status)?;
         }
+        if let Some(steps) = agent.program.demo() {
+            let driver = registry
+                .lock()
+                .map_err(|_| "Sophia namespace registry lock was poisoned")?
+                .admit(namespace, ClientAuthenticationMethod::PeerCredentials)?;
+            let seat = SeatId::from_raw(SESSION_SEAT_RAW);
+            agent.demo = Some(DemoWindow::new(seat, driver, steps.recipe)?);
+        }
         self.agent = Some(agent);
         Ok(seat)
     }
@@ -105,10 +115,23 @@ impl OperatorHost for PersonalHost {
     fn unavailable(&mut self) {
         if let Some(agent) = &mut self.agent {
             agent.indicator = None;
+            agent.approved = None;
             // Never save an instruction for unlock or the return of a head.
             if agent.program.next_instruction().is_err() {
                 agent.disable();
             }
+        }
+    }
+
+    fn demo_turn(
+        &mut self,
+        seat: &mut AuthenticatedSeat,
+        windows: &NativeWindows,
+        desktop: Option<&DemoDesktop<'_>>,
+        input: &FrontendInput,
+    ) {
+        if let Some(agent) = &mut self.agent {
+            agent.demo_turn(seat, windows, desktop, input);
         }
     }
 
@@ -134,11 +157,14 @@ impl OperatorHost for PersonalHost {
 }
 
 pub(super) struct Agent {
-    program: AssistantProgram,
+    pub(super) program: AssistantProgram,
     pub(super) supervisor: ProcessSupervisor,
     worker: WorkerAuthority,
     wire: UnixStream,
     indicator: Option<Box<Indicator>>,
+    pub(super) demo: Option<DemoWindow>,
+    /// Until the owner loop opens it, in the same turn.
+    approved: Option<WindowGrant>,
     wake: sophia_wake::Notifier,
     disabled: bool,
 }
@@ -193,6 +219,8 @@ impl Agent {
                 worker,
                 wire,
                 indicator: None,
+                demo: None,
+                approved: None,
                 wake,
                 disabled: false,
             },
@@ -202,7 +230,31 @@ impl Agent {
     fn disable(&mut self) {
         self.disabled = true;
         self.indicator = None;
+        self.approved = None;
         let _ = self.wire.shutdown(std::net::Shutdown::Both);
+    }
+
+    /// The approved steps, up to the end of the approval.
+    pub(super) fn demo_turn(
+        &mut self,
+        seat: &mut AuthenticatedSeat,
+        windows: &NativeWindows,
+        desktop: Option<&DemoDesktop<'_>>,
+        input: &impl RoutedInputIngress,
+    ) {
+        let Some(demo) = &mut self.demo else { return };
+        let grant = self.approved.take();
+        let active = grant.is_some() || demo.running.is_some();
+        if let Some(grant) = grant {
+            // Without its stream the agent can do nothing, and the notice goes.
+            let _ = demo
+                .open(grant, windows)
+                .and_then(|stream| operator_launch::send_stream(&self.wire, b'I', stream));
+        }
+        if !demo.turn(windows, desktop, input) && active {
+            self.indicator = None;
+            seat.interrupt();
+        }
     }
 
     pub(super) fn turn(
@@ -237,6 +289,7 @@ impl Agent {
                 lock,
                 catalog,
                 generation,
+                &mut || self.demo.as_mut()?.offer(),
             );
         }
         // An overlapping instruction must not outlive the current grant.
@@ -249,9 +302,10 @@ impl Agent {
                 Err(io::ErrorKind::PermissionDenied.into())
             })?
         {
-            if streams.input.is_some() || streams.desktop.is_some() {
+            if streams.input.is_some() != self.demo.is_some() || streams.desktop.is_some() {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
+            self.approved = streams.input;
             self.indicator = Some(indicator);
             seat.set_owner_wake(self.wake.clone());
             for (tag, stream) in [(b'C', streams.commands), (b'V', streams.inspection)] {
