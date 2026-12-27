@@ -729,6 +729,8 @@ impl AuthenticatedSeat {
         }
         let p = self.pending.take().ok_or_else(denied)?;
         let policy = p.statement.policy;
+        // The desktop's service runs whether or not this policy may use it.
+        let inspection = inspection.filter(|_| policy.inspection.is_some());
         let record = self.record(policy.principal).ok_or_else(denied)?;
         if record.generation != approved.credential
             || record.policy != policy

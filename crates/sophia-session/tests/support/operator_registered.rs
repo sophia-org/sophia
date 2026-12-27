@@ -311,6 +311,13 @@ enum Miss {
     AtIndicator,
 }
 
+fn inspection_service() -> sophia_runtime::inspection::InspectionService {
+    let mut service = sophia_runtime::inspection::InspectionService::private().unwrap();
+    service.fence(9, None).unwrap();
+    publish_focus(&service, 0);
+    service
+}
+
 // Keep the real button manager, signer and requester connected between holds.
 fn missed_reviews(
     seat: &mut AuthenticatedSeat,
@@ -532,12 +539,9 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
         seat.set_request_key(key).unwrap();
         owner::review::check_button_routing(&mut seat, false);
     }
-    let inspection = focus.then(|| {
-        let mut service = sophia_runtime::inspection::InspectionService::private().unwrap();
-        service.fence(9, None).unwrap();
-        publish_focus(&service, 0);
-        service
-    });
+    let inspection = focus.then(inspection_service);
+    // Session runs the service in every login with an agent, wanted or not.
+    let unwanted = inspection.is_none().then(inspection_service);
     let deadline = if inspection.is_some() {
         deadline + Duration::from_secs(41)
     } else {
@@ -585,7 +589,9 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
             None
         };
         let prompt = shown.is_some();
-        let source = inspection.as_ref().and_then(|s| s.operator_source());
+        let service = inspection.as_ref().or(unwanted.as_ref());
+        let source = service.and_then(|s| s.operator_source());
+        assert!(source.is_some());
         agent
             .turn(&mut seat, &lock, &catalog, shown, source)
             .unwrap();

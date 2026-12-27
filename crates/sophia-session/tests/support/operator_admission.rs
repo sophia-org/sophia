@@ -8,6 +8,8 @@ mod demo;
 #[cfg(feature = "operator-trial")]
 #[path = "operator_enrollment.rs"]
 mod enrollment;
+#[path = "operator_inspection.rs"]
+mod inspection;
 #[path = "operator_owner.rs"]
 mod owner;
 #[path = "operator_presentation.rs"]

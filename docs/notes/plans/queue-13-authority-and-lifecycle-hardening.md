@@ -2334,6 +2334,23 @@ of the same namespace.
 In a guest with the policy of the daily desktop, 17 to 19 of 72 quick clicks were
 wrong before and none after.
 
+## t486
+
+A login's agent without window inspection never got its grant. The owner saw the
+review and the notice, and then the login said that the assistant is unavailable.
+
+Session runs its private inspection service in every login with an agent. The
+grant compared that service with the policy, so a service that nobody had asked
+for counted as a mismatch. Nothing was ever granted too widely.
+
+A policy without inspection now leaves the service alone: its agent gets no
+inspection stream. A policy with inspection still needs the service, of exactly
+the generation that the owner approved.
+
+The login tests had started the service only for the focus agent, which has
+inspection. They start it for every agent now, as Session does. Found on
+2026-12-27 in a guest with the whole login.
+
 ## t487
 
 When the pointer goes from a window of one X client to a window of another, the
