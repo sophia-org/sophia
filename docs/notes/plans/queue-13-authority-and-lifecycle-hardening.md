@@ -1135,12 +1135,18 @@ WM's checker the policy fragment alone, and would have to hand it the
 
 ## t525
 
+**Also covers since 2026-12-27:**
+
+- [t526](#t526): the config check
+
 Split from t435 on 2026-12-27, without a date. A person who has not
 enabled the control socket learns only from the live session log that a bind
 was left out or a reload refused. A visible notice belongs to the shell and
 needs a word in the shell contract. Until that is decided, the contract stays as it is.
 
 ## t526
+
+**Merged into t525 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 Split from t435 on 2026-12-27. `sophia config check` cannot tell that a
 bind names an unknown policy action. The preflight in
@@ -1615,6 +1621,8 @@ small; the return types are the reason to do this.
 
 ## t439
 
+**Merged into t458 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 `sophia x-authority-vkcube-admission-smoke` fails on Crunch's render
 node, six runs of six, on master `d4dad2fee` and on the t436 merge
 alike (2026-12-26). vkcube sends one ChangeProperty with atom 0, the X
@@ -1650,6 +1658,11 @@ the child should end without a panic so that a real one stands out. If
 it does not, the parent is passing without checking what it claims to.
 
 ## t441
+
+**Also covers since 2026-12-27:**
+
+- [t456](#t456): freeing large images
+- [t462](#t462): copying whole images
 
 Found while fixing t437 on 2026-12-26: other requests loop over a list
 the client supplies while holding the runtime lock, and stall every
@@ -1833,6 +1846,8 @@ part of the exit moved to t459.
 
 ## t456
 
+**Merged into t441 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 Found on 2026-12-26 by the review of t437. Dropping the last reference to
 a large image gives its memory back to the kernel, and that takes time in
 proportion to its size. Two places still do it while the runtime is
@@ -1850,6 +1865,8 @@ result. If it matters, one way to hand images to be dropped outside the
 lock should serve both.
 
 ## t457
+
+**Merged into t458 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 The X authority test
 `cross_namespace_executor_installs_property_and_notifies_requestor`
@@ -1882,6 +1899,13 @@ hang names itself, but do not count that as the fix: first settle whether
 the test or the authority loses the request.
 
 ## t458
+
+**Also covers since 2026-12-27:**
+
+- [t439](#t439): the vkcube admission smoke
+- [t457](#t457): the clipboard test that hangs; the authority may lose a request
+- [t477](#t477): a bwrap process that stayed behind
+- [t508](#t508): tests that fail on a busy disk
 
 From t194: five more tests failed under load, listed in its text. Look at each with the rule that is decided here.
 
@@ -1964,6 +1988,8 @@ Done when those tests pass for DMA-BUF with the same pixels as the shared
 memory path, and a run with a real GPU shows it.
 
 ## t462
+
+**Merged into t441 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 Found on 2026-12-26 while measuring part three of t437. Two ordinary
 requests copy whole images while they hold the runtime lock, and every
@@ -2370,6 +2396,8 @@ groups in each role.
 
 ## t477
 
+**Merged into t458 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 Seen once on 2026-12-26: a native session and CLI test run in
 `~/dev/sophia-ledger`, started at 21:22, left a `bwrap` process behind. It had
 started at 21:26:28 to run `/usr/bin/sleep 30` with `--die-with-parent`. At
@@ -2741,6 +2769,10 @@ cases, and nothing withdraws an image today. Settle it before anything does.
 
 ## t495
 
+**Also covers since 2026-12-27:**
+
+- [t496](#t496): the input guard
+
 Retiring a used Assistant login refuses when the login was cut off and left its
 X socket in `/tmp/.X11-unix`. Recognise a socket that this installation made and
 that nobody listens on, name it, and go on. Any other socket still refuses.
@@ -2749,6 +2781,8 @@ If the Assistant login is deleted after [t472](rqyvas44-run-a-native-application
 close this as dropped.
 
 ## t496
+
+**Merged into t495 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 The Assistant login's input guard gives up after 3 seconds. On a busy host,
 opening the devices took up to 5.7 seconds on 2026-12-27, and one login ended
@@ -2905,6 +2939,10 @@ FreeBSD was only checked by a cross build.
 
 ## t507
 
+**Also covers since 2026-12-27:**
+
+- [t511](#t511): Return without a match, and capitals
+
 Session gives a launcher five seconds to release a closed opening, and then replaces
 it (t505). That time starts only once the launcher has been sent the close. If the
 launcher reads nothing and its outgoing queue is full, the close waits in Session and
@@ -2916,6 +2954,8 @@ close a limit too, and let it end in the same replacement. A test can fill the q
 as the tests for a deferred opening do.
 
 ## t508
+
+**Merged into t458 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 Two groups of tests can fail when the disk is busy. Each was seen once on 2026-12-27,
 and every repeat on a quiet disk passed:
@@ -2955,6 +2995,10 @@ guest: the old size came back 4.0 s after the refusal, and other window manager 
 
 ## t510
 
+**Also covers since 2026-12-27:**
+
+- [t512](#t512): measuring the passes
+
 An observer's capture copies the whole picture on Session's owner loop: `presented` in
 `crates/sophia-session/src/live_session/application_launches/capture/backend.rs` makes a new
 buffer from the frame's pixels. That is 14.7 MB for a 2560x1440 screen and 33 MB for a 4K one,
@@ -2966,6 +3010,8 @@ what an image holds must count until its last reader is done. Measure the longes
 of the owner before and after.
 
 ## t511
+
+**Merged into t507 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 Two faults in the launcher, both seen in a guest on 2026-12-27:
 
@@ -2987,6 +3033,8 @@ Matching is bemenu's own, in the repository `sophia-org/bemenu`. It already has
 the default there.
 
 ## t512
+
+**Merged into t510 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 The owner loop composes a frame for each picture that an agent asks for. The pixels are copied
 on another thread. The passes were measured on 2026-12-27 in a guest, one run per size, with a debug

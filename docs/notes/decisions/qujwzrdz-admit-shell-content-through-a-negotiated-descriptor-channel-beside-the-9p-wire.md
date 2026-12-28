@@ -209,6 +209,9 @@ already holds, which is the existing rule for GPU grants.
 
 #### t336: measure the shell copy path and its power cost
 
+**Cancelled on 2026-12-27** by niltempus. It is about the older pixel path of the shell, which t492 removes. t461 and
+t466 measure the new one.
+
 Record on the installed desktop, per frame and per component for Lom, Bemenu and
 Provlita, the readback time where one exists, the bytes copied through the
 socket and the store, the texture upload time and the Session passes. On the x13

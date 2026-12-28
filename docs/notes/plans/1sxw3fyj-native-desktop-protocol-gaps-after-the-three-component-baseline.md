@@ -38,6 +38,11 @@ payloads t046, general text t111. Native acceptance is separate.
 
 ## t110
 
+**Also covers since 2026-12-27:**
+
+- [t112](#t112): accessibility semantics
+- [t113](#t113): desktop services
+
 **Idle observation and inhibition.** Owner: Session/input authority. Specify
 bounded subscriptions/inhibitors with explicit grants, clock semantics, seat
 scope, expiry, revocation, disconnect and suspend/resume. Expose idle transitions,
@@ -80,6 +85,8 @@ production IME or expand t320's injection authority.
 
 ## t112
 
+**Merged into t110 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 **Native accessibility boundary.** Owner: Session authorization and client
 semantic disclosure/input owners. Specify opt-in semantics and permitted
 actions, distinguishing standard accessibility adapters from Sophia wire.
@@ -91,6 +98,8 @@ denial, stale semantics/actions, replacement and bounded updates. No screen
 reader product required. Text/IME interoperation uses its declared contract.
 
 ## t113
+
+**Merged into t110 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 **Confined desktop-service integration.** Owner: Session/portal admission and
 service-specific adapters. Specify access to existing audio, network,

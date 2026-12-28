@@ -594,6 +594,8 @@ client that asks for it gets a clear refusal, and the full check passes.
 
 ### t447
 
+**Merged into t256 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 Beside the path, with t256. Extract the smallest pieces that can be
 tested alone behind host interfaces: peer metadata, identity and
 lifetime of a directly spawned process, and the socket wait. Connection
@@ -674,6 +676,8 @@ commit that brings their files back, as `fd99ce7e7` does for t448.
 
 ### t451
 
+**Merged into t256 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 Asked for by niltempus on 2026-12-26. Hagia at `69ada4c93` with C SDK
 `331c4aa5a` builds for NetBSD and OpenBSD: Hagia and its 30 test
 programs, and the SDK's 81 file tests. Nothing has run on either
@@ -685,6 +689,8 @@ uses reads a clock number that NetBSD does not have (reported upstream
 by someone else), so the first log line may fail there.
 
 ### t460
+
+**Merged into t256 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 Beside the path. Build and test the X authority on FreeBSD first, then on
 macOS and PureDarwin with Codex.

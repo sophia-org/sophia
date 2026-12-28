@@ -111,6 +111,8 @@ Candidates:
 
 ### t377
 
+**Merged into t256 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 On 2026-12-23 niltempus deferred promotion until after t364.
 Keep this row a candidate pending a separate promotion decision.
 
@@ -125,6 +127,8 @@ tests, the producer ring's reader cannot write or resize it, and Linux
 behavior is unchanged.
 
 ### t378
+
+**Merged into t256 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 PureDarwin and Redox. Find a source policy for shared memory and an answer
 for peer identity, with probes on each running system. Decide whether the

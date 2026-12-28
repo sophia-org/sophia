@@ -35,6 +35,13 @@ build before anything is removed. Status and order live only in
 
 ## t371
 
+**Also covers since 2026-12-27:**
+
+- [t372](#t372): unused proof modes
+- [t373](#t373): input code without a caller
+- [t374](#t374): experimental features
+- [t375](#t375): operator security and output planning
+
 Split the owner loop into phases with their own state.
 
 `run_session_loop_inner` in
@@ -55,6 +62,8 @@ local macro. Phase order, early exits and cleanup keep their current behavior
 under the existing Session tests and the QEMU lock and session scenarios.
 
 ## t372
+
+**Merged into t371 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 Retire built-in proof modes that nothing uses.
 
@@ -86,6 +95,8 @@ options listed above are still to do.
 
 ## t373
 
+**Merged into t371 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 Decide where unwired input code belongs.
 
 - `private_input` has 4,112 lines. Only tests and the
@@ -100,6 +111,8 @@ outside the production crate. Conformance coverage survives any move.
 
 ## t374
 
+**Merged into t371 on 2026-12-27** by decision of niltempus. The description below stays valid.
+
 Give each experimental build an end date.
 
 About 1,800 lines sit behind `experimental-shell-capture` and about 1,760
@@ -111,6 +124,8 @@ Exit: each feature is accepted into the normal build, removed, or tied to an
 open task that states what would settle it.
 
 ## t375
+
+**Merged into t371 on 2026-12-27** by decision of niltempus. The description below stays valid.
 
 Decide whether operator security and output planning should leave Session.
 

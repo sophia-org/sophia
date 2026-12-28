@@ -202,6 +202,9 @@ are the next evidence gate.
 
 ## t334: measure and skip unchanged shell frames
 
+**Cancelled on 2026-12-27** by niltempus. It is about the older pixel path of the shell, which t492 removes. t461 and
+t466 measure the new one.
+
 Measure how often each production shell component submits a frame whose
 pixels are identical to the previous one, on the installed desktop, using
 the existing per-role diagnostics and no new client code. If the rate is
@@ -226,6 +229,9 @@ whole-frame duplicate check would add work on these panel workloads. The
 other shell components and ordinary installed desktop remain open.
 
 ## t335: damage update for retained shell resources
+
+**Cancelled on 2026-12-27** by niltempus. It is about the older pixel path of the shell, which t492 removes. t461 and
+t466 measure the new one.
 
 Specify a damage update for a retained shell resource: a sub-rectangle write
 into a retained resource that keeps presented pixels immutable, through a

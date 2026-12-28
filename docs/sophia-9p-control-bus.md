@@ -1,5 +1,18 @@
 # Sophia public interfaces over 9P2000.L
 
+t256: **Also covers since 2026-12-27:**
+
+- [t377](notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t377): descriptor side
+  channels on FreeBSD
+- [t378](notes/investigations/xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md#t378): shared memory
+  and peer identity on PureDarwin and Redox
+- [t447](notes/plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t447):
+  host interfaces, each tested alone
+- [t451](notes/plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t451):
+  NetBSD and OpenBSD guests
+- [t460](notes/plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t460):
+  the X authority on FreeBSD, macOS and PureDarwin
+
 **Role:** accepted architectural direction and open interface design.
 
 **Status:** niltempus accepted this direction on 2026-09-25 and reaffirmed public
