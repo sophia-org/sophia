@@ -2868,6 +2868,7 @@ chord as t472, where the config decides how far it goes. The parts:
   `sophia passphrase` for gpg-agent. Both passed in guests with stand-ins. The real gpg-agent and pinentry have not run.
 - **F5, before F3.** Pinentry started by Session with a recipe that keeps it from agents.
 - **F3.** Keys and clicks to X windows, such as a terminal or a browser.
+  Left as it is: an X program is not told when a native window takes the focus, so it may look focused meanwhile.
 - **F4.** X menus, popups, scrolling and drags.
 
 ## t498
