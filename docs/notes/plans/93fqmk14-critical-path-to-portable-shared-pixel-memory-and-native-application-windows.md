@@ -144,6 +144,10 @@ items are each decided, and both SDK owners agree it can be implemented.
 
 ### t444
 
+**2026-12-27:** the state below is old. The byte contract is frozen and in both SDK pins, and the receiver reads shell
+sources with the code of the SDK (8c286f514). Left: the release proof on Linux, the result of three hosts and the list
+of duplicates.
+
 **State on 2026-12-26:** protection of the source holds in the draft tests. The
 whole copy does not yet meet its limit, so Linux is not qualified.
 

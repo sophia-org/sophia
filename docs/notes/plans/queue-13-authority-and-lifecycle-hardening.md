@@ -911,6 +911,10 @@ reused range.
 
 ## t433
 
+**Closed on 2026-12-27** at `e24e66331`, by reading. The pinned Rust SDK carries the fix: the clock of the test moves
+only to the next retry, and at least one retry must happen (ec4800f27). It passed in the full check, and no later
+failure is recorded.
+
 The Rust SDK test
 `snapshot_open_retries_do_not_extend_the_original_deadline`
 (`crates/sophia-wm-client/tests/session.rs`) fails now and then. It
@@ -1589,6 +1593,9 @@ had any. Its cause is not known.
 
 ## t438
 
+**2026-12-27:** still so. The value read after the unmap also decides whether a trigger reports a failure, so a failed
+trigger can be missed.
+
 `sophia-xshmfence` declares two functions of `libxshmfence` with the
 wrong return types: `xshmfence_trigger` as returning nothing, where it
 returns `int`, and `xshmfence_unmap_shm` as returning `int`, where it
@@ -1683,6 +1690,9 @@ writes to its segment, then copies from the pixmap without a Present in
 between, and the copy must show the new bytes if X.Org's does.
 
 ## t449
+
+To decide without waiting for a recurrence: may the close of one client end the service for all clients? The line that
+does it is still there.
 
 Seen once on 2026-12-26, during the XTS Xlib3 run for t420, on the host
 built from `475f87ff`: the Sophia host ended with "X11 dispatch ended
@@ -1869,6 +1879,8 @@ hang names itself, but do not count that as the fix: first settle whether
 the test or the authority loses the request.
 
 ## t458
+
+From t194: five more tests failed under load, listed in its text. Look at each with the rule that is decided here.
 
 The private runner charges each step against a time allowance and refuses
 a step once it is used up. The time is read from the wall clock, so a step

@@ -9,6 +9,9 @@ tags: [validation, tooling]
 
 ## t194
 
+**Merged into t458 on 2026-12-27.** The first pattern, the prepared runner, is explained and its test is fixed
+(904169073). Nobody has shown that the other five have one cause.
+
 The scope is fixed to the six failure patterns left open in the
 [September inventory](#t194-history-moved-from-the-task-queue-2026-10-13)
 and the original hang from t228. File a new task for a different failure.

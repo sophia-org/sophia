@@ -146,6 +146,9 @@ No port is admitted by this task.
 
 ## t424
 
+**Closed on 2026-12-27** at `e24e66331`, by reading. The pinned C SDK includes `fcntl.h` on every host in
+`src/image_producer/offers.c` (ec4800f27). No installation on macOS at this pin is recorded here.
+
 On 2026-12-26 the Mini found that installing the C SDK on macOS stops at
 `src/image_producer/offers.c:151`. That line calls `fcntl` with
 `F_DUPFD_CLOEXEC`, but the file includes `fcntl.h` only under
