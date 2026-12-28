@@ -517,3 +517,43 @@ fn a_list_brings_nothing_of_the_whole_desktop() {
     let refused = settings(&root, entry, &marked, &["x"]).unwrap_err();
     assert!(refused.starts_with("recipe-never"), "{refused}");
 }
+
+/// The desktop shows another window beside it all the while.
+#[test]
+fn a_press_and_a_motion_need_the_focus_and_a_release_does_not() {
+    let (mut login, _kept) = login("pointer-focus", LONG);
+    login.chord();
+    let mut agent = login.connect().unwrap();
+    login.rested(&mut agent);
+    let window = login.windows(&mut agent).remove(0);
+    let file = login.input_of(&mut agent, &window).unwrap();
+    let send = |login: &mut Login, agent: &mut Agent, kind, pressed| {
+        let mut record = press(if kind == 2 { 272 } else { 0 }, pressed);
+        (record[2], record[8], record[12]) = (kind, 5, 6);
+        agent.pipe.write(file, 0, &record).unwrap();
+        assert!(matches!(login.answer(&mut agent.pipe), Reply::Write(16)));
+        let result = login.result(agent, file);
+        std::thread::sleep(PACED);
+        (result == 0, login.sent())
+    };
+    let motion = InputEventKind::PointerMotion;
+    let [down, up] = [true, false].map(|pressed| InputEventKind::PointerButton {
+        button: 272,
+        pressed,
+    });
+    let target = login.desktop.target.surface;
+    for _ in 0..2 {
+        login.focus(target);
+        assert_eq!(send(&mut login, &mut agent, 3, false), (true, vec![motion]));
+        assert_eq!(send(&mut login, &mut agent, 2, true), (true, vec![down]));
+        assert_eq!(send(&mut login, &mut agent, 2, false), (true, vec![up]));
+        // A drag that loses the focus: the button comes up and stays up.
+        assert_eq!(send(&mut login, &mut agent, 2, true), (true, vec![down]));
+        login.focus(login.desktop.other.surface);
+        login.turn();
+        assert_eq!(login.sent(), [up]);
+        assert_eq!(send(&mut login, &mut agent, 3, false), (false, vec![]));
+        assert_eq!(send(&mut login, &mut agent, 2, true), (false, vec![]));
+        assert_eq!(send(&mut login, &mut agent, 2, false).1, []);
+    }
+}

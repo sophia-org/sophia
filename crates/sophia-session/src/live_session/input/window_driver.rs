@@ -162,6 +162,15 @@ impl Presented for DriverScene<'_> {
         if self.pointer_grab.is_some_and(|s| s != target.surface) {
             return None;
         }
+        // A program with the whole desktop has the focus as its limit, as for keys.
+        // What it holds comes up in any case.
+        let release = matches!(request.kind, InputEventKind::PointerButton { pressed: false, .. });
+        if self.shared_groups
+            && !release
+            && self.focused.focused_surface(request.seat) != Some(target.surface)
+        {
+            return None;
+        }
         let layer = self.layer(target)?;
         let local = request.local_position;
         let global = Point {

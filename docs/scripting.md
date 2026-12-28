@@ -147,6 +147,10 @@ printf '%s\n' '{"op":"windows"}' | sophia agent
 | `{"op":"key","window":"ID","key":"escape"}` | Presses and releases one key |
 | `{"op":"click","window":"ID","x":10,"y":20}` | Clicks the left button at a place in the window |
 
+`key` and `click` reach only the window that has the focus. For any other the answer is
+`not focused or not shown`. Without `reach="desktop"` an agent has no action that moves the
+focus, so there it can use only the window that the person has chosen.
+
 With [`reach="desktop"`](configuration.md#the-whole-desktop) there are three more:
 
 | Request | What it does |
