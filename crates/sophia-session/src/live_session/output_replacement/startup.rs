@@ -78,7 +78,7 @@ pub(in crate::live_session) fn wait_for_startup_output(
                     // refused TEST/layout may drop this unstarted owner here;
                     // once rendering starts, NativeRetirement owns disposal.
                     match sophia_backend_live::LiveProductionNativeScanout::from_resolved_replacement(
-                        prepared.native, mapping, cursor.clone(),
+                        prepared.native, mapping, cursor.clone(), &Default::default(),
                     ).and_then(|native| {
                         crate::live_session::output_startup_activation::prepare(&native, &prepared.realization)
                             .and_then(|activation| {

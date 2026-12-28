@@ -670,6 +670,10 @@ When a monitor returns, Sophia keeps the output that is active now. A window
 manager that wants to restore the earlier one selects the returned output in its
 next proposal.
 
+A monitor that returns to its connector has the output identity it had before in
+this session, with a newer generation. A survivor keeps both. A window manager
+can tell from this which monitor went and which one came.
+
 ## Observability and Acceptance
 
 Reduced evidence must make the architecture distinguishable from output-level

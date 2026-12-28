@@ -329,6 +329,7 @@ impl LiveProductionNativeScanout {
         replacement: LiveResolvedOutputReplacement,
         mapping: sophia_protocol::OutputHeadMapping,
         cursor: sophia_engine::CursorAsset,
+        numbers: &BTreeMap<String, OutputId>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         for card in &replacement.admitted {
             card.validate_current(&card.seat)?;
@@ -339,6 +340,7 @@ impl LiveProductionNativeScanout {
             &replacement.grouping,
             mapping,
             &replacement.requests,
+            numbers,
         )?;
         for group in &mut native.groups {
             group.session.set_hardware_cursor_asset(cursor.clone())?;

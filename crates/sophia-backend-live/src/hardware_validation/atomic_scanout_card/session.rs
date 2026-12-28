@@ -846,7 +846,11 @@ impl RealAtomicScanoutSelectionSet {
         self,
         authority: LibdrmBackendFdAuthority,
     ) -> RealAtomicScanoutPageFlipSessionSetResult {
-        self.into_page_flip_sessions_with_mirroring(authority, &NativeMirrorGrouping::none())
+        self.into_page_flip_sessions_with_mirroring(
+            authority,
+            &NativeMirrorGrouping::none(),
+            &BTreeMap::new(),
+        )
     }
 
     /// Builds sessions, giving every connector in a mirror group one logical output.
@@ -854,10 +858,13 @@ impl RealAtomicScanoutSelectionSet {
     /// Slots stay per connector because each head has its own page flip to intake;
     /// only the output identity is shared. That is what makes a mirror group one
     /// `SnapshotOutput` to policy while remaining N heads to the kernel.
+    ///
+    /// `numbers` are the outputs that connectors had before in this session.
     pub fn into_page_flip_sessions_with_mirroring(
         self,
         authority: LibdrmBackendFdAuthority,
         grouping: &NativeMirrorGrouping,
+        numbers: &BTreeMap<String, OutputId>,
     ) -> RealAtomicScanoutPageFlipSessionSetResult {
         if self.status != RealAtomicScanoutSelectionSetStatus::SelectedAll {
             return RealAtomicScanoutPageFlipSessionSetResult {
@@ -870,7 +877,7 @@ impl RealAtomicScanoutSelectionSet {
         let mut sessions = Vec::new();
         let mut head_records = Vec::new();
         let mut allocator = sophia_engine::RenderHeadAllocator::new();
-        let mut next_output = 1u64;
+        let mut used = std::collections::BTreeSet::new();
         let mut next_slot = 1u16;
         // Logical outputs already handed to a mirror group, so its later members
         // join it instead of taking a fresh identity.
@@ -914,8 +921,8 @@ impl RealAtomicScanoutSelectionSet {
                 let output = match group.and_then(|group| group_outputs.get(&group).copied()) {
                     Some(output) => output,
                     None => {
-                        let output = OutputId::from_raw(next_output);
-                        next_output = next_output.saturating_add(1);
+                        let output = crate::connector_output(numbers, &used, &connector_key);
+                        used.insert(output);
                         if let Some(group) = group {
                             group_outputs.insert(group, output);
                         }
@@ -968,7 +975,7 @@ impl RealAtomicScanoutSelectionSet {
                 cursor_asset: sophia_engine::x11_core_left_ptr_cursor(1),
             });
         }
-        let output_count = usize::try_from(next_output.saturating_sub(1)).unwrap_or(usize::MAX);
+        let output_count = used.len();
         RealAtomicScanoutPageFlipSessionSetResult {
             status: RealAtomicScanoutPageFlipSessionSetStatus::Ready,
             sessions,

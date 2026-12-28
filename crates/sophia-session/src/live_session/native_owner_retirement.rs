@@ -2,6 +2,7 @@
 //! Completion means worker join AND established resource disposition, not None.
 
 use sophia_backend_live::LiveProductionNativeScanout;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 /// Restores from a retained handoff and takes it only once the restore
@@ -115,6 +116,7 @@ pub(super) trait RetirementOwner {
     fn request_shutdown(&self);
     fn poll_shutdown(&self) -> Result<bool, Box<dyn std::error::Error>>;
     fn disposition(&self) -> Result<(), Box<dyn std::error::Error>>;
+    fn connector_outputs(&self) -> Vec<(String, sophia_protocol::OutputId)>;
 }
 
 impl RetirementOwner for LiveProductionNativeScanout {
@@ -129,6 +131,9 @@ impl RetirementOwner for LiveProductionNativeScanout {
     }
     fn disposition(&self) -> Result<(), Box<dyn std::error::Error>> {
         Ok(self.validate_retirement_disposition()?)
+    }
+    fn connector_outputs(&self) -> Vec<(String, sophia_protocol::OutputId)> {
+        LiveProductionNativeScanout::connector_outputs(self)
     }
 }
 
@@ -183,6 +188,8 @@ pub(super) struct NativeRetirement<O = LiveProductionNativeScanout> {
     latest: Option<u64>,
     pending: Option<Retiring<O>>,
     completed: Option<CompletedNativeOwner>,
+    /// The output each connector had. A monitor that returns has it again.
+    pub outputs: BTreeMap<String, sophia_protocol::OutputId>,
 }
 
 impl<O> Default for NativeRetirement<O> {
@@ -191,6 +198,7 @@ impl<O> Default for NativeRetirement<O> {
             latest: None,
             pending: None,
             completed: None,
+            outputs: BTreeMap::new(),
         }
     }
 }
@@ -227,6 +235,7 @@ impl<O: RetirementOwner> NativeRetirement<O> {
             return Ok(());
         };
         self.admit(owner)?;
+        self.outputs.extend(owner.connector_outputs());
         self.pending = Some(Retiring {
             owner: live.take().expect("owner checked"),
             mode,

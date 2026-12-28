@@ -1,5 +1,6 @@
 use sophia_engine::RenderHeadId;
 use sophia_protocol::OutputId;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Private mapping from one minted head to the physical facts behind it.
 ///
@@ -127,4 +128,24 @@ impl LiveProductionNativeHeadTable {
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
     }
+}
+
+/// The output a connector had before, or one that no connector had.
+pub fn connector_output(
+    numbers: &BTreeMap<String, OutputId>,
+    used: &BTreeSet<OutputId>,
+    connector: &str,
+) -> OutputId {
+    numbers
+        .get(connector)
+        .filter(|output| !used.contains(output))
+        .copied()
+        .unwrap_or_else(|| {
+            let last = numbers
+                .values()
+                .chain(used)
+                .map(|output| output.raw())
+                .max();
+            OutputId::from_raw(last.unwrap_or(0).saturating_add(1))
+        })
 }

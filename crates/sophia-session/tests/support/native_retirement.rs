@@ -9,6 +9,7 @@ struct Owner {
     failed: Rc<Cell<bool>>,
     requested: Rc<Cell<usize>>,
     bytes: Arc<Vec<u8>>,
+    outputs: Vec<(String, sophia_protocol::OutputId)>,
 }
 
 impl RetirementOwner for Owner {
@@ -30,6 +31,9 @@ impl RetirementOwner for Owner {
         }
         Ok(())
     }
+    fn connector_outputs(&self) -> Vec<(String, sophia_protocol::OutputId)> {
+        self.outputs.clone()
+    }
 }
 
 fn owner(id: u64) -> Owner {
@@ -40,7 +44,31 @@ fn owner(id: u64) -> Owner {
         failed: Rc::new(Cell::new(false)),
         requested: Rc::new(Cell::new(0)),
         bytes: Arc::new(vec![42; 4096]),
+        outputs: Vec::new(),
     }
+}
+
+#[test]
+fn a_connector_keeps_its_output_after_the_owner_that_drove_it() {
+    let output = sophia_protocol::OutputId::from_raw;
+    let mut state = NativeRetirement::default();
+    for (id, connectors) in [(1, vec![("DP-1", 1), ("DP-2", 2)]), (2, vec![("DP-2", 2)])] {
+        let mut value = owner(id);
+        value.outputs = connectors
+            .into_iter()
+            .map(|(connector, number)| (connector.into(), output(number)))
+            .collect();
+        value.joined.set(true);
+        value.disposed.set(true);
+        state
+            .begin(&mut Some(value), RetirementMode::Drained, "unplug")
+            .unwrap();
+        state.finish_completed().unwrap();
+    }
+    assert_eq!(
+        state.outputs,
+        [("DP-1".into(), output(1)), ("DP-2".into(), output(2))].into()
+    );
 }
 
 #[test]

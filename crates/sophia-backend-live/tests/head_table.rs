@@ -84,3 +84,31 @@ fn head_table_removal_forgets_the_physical_mapping() {
     assert_eq!(table.crtc_to_head(0, 71), None);
     assert_eq!(table.remove(RenderHeadId::from_raw(1)), None);
 }
+
+#[test]
+fn a_connector_has_the_output_it_had_before() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let resolve = |known: &[(&str, u64)], connectors: &[&str]| {
+        let known = known
+            .iter()
+            .map(|(connector, output)| ((*connector).into(), OutputId::from_raw(*output)))
+            .collect::<BTreeMap<String, _>>();
+        let mut used = BTreeSet::new();
+        connectors
+            .iter()
+            .map(|connector| {
+                let output = sophia_backend_live::connector_output(&known, &used, connector);
+                assert!(used.insert(output), "each output once");
+                output.raw()
+            })
+            .collect::<Vec<_>>()
+    };
+    let both = [("DP-1", 1), ("DP-2", 2)];
+    assert_eq!(resolve(&[], &["DP-1", "DP-2"]), [1, 2], "login");
+    assert_eq!(resolve(&both, &["DP-2"]), [2], "the first one is gone");
+    assert_eq!(resolve(&both, &["DP-1", "DP-2"]), [1, 2], "it is back");
+    assert_eq!(resolve(&both, &["DP-0", "DP-2"]), [3, 2], "a new one");
+    // Two monitors that showed the same picture become separate.
+    let mirrored = [("DP-1", 1), ("DP-2", 1), ("DP-3", 2)];
+    assert_eq!(resolve(&mirrored, &["DP-1", "DP-2", "DP-3"]), [1, 3, 2]);
+}

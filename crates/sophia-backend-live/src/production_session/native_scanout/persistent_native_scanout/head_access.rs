@@ -140,6 +140,18 @@ impl LiveProductionNativeScanout {
             self.head_index_for_head(record.head)
         }
 
+        /// The logical output of each connector. Reads nothing from the device.
+        pub fn connector_outputs(&self) -> Vec<(String, OutputId)> {
+            self.heads
+                .iter()
+                .filter(|head| head.enabled)
+                .filter_map(|head| {
+                    let record = self.head_table.head(head.head)?;
+                    Some((record.connector_name.clone(), head.output.id))
+                })
+                .collect()
+        }
+
         /// Every head driving a logical output, in head order.
         pub fn head_indices(&self, output: OutputId) -> Vec<usize> {
             self.head_indices_iter(output).collect()

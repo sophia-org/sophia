@@ -255,6 +255,7 @@
                 &config.cursor_resolution.asset,
                 output_recovery,
                 &silent_monitors,
+                &native_retirement.outputs,
             ),
             None => output_replacement::RuntimeOutputReplacement::Refused(
                 output_replacement::RuntimeOutputRefusal::new("seat", &std::io::Error::other(

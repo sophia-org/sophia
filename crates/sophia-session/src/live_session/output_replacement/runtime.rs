@@ -89,6 +89,7 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
     cursor: &sophia_engine::CursorAsset,
     recovery: OutputRecovery,
     silent: &SilentMonitors,
+    outputs: &std::collections::BTreeMap<String, sophia_protocol::OutputId>,
 ) -> RuntimeOutputReplacement {
     if recovery == OutputRecovery::Exhausted {
         return RuntimeOutputReplacement::Waiting;
@@ -124,6 +125,7 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
                 native,
                 mapping,
                 cursor.clone(),
+                outputs,
             ) {
                 Ok(native) => match crate::live_session::output_startup_activation::prepare(
                     &native,

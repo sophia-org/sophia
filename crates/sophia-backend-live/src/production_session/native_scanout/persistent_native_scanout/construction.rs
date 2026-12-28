@@ -155,6 +155,7 @@ impl LiveProductionNativeScanout {
             grouping,
             initial_mapping,
             &BTreeMap::new(),
+            &BTreeMap::new(),
         )
     }
 
@@ -164,11 +165,12 @@ impl LiveProductionNativeScanout {
         grouping: &crate::NativeMirrorGrouping,
         initial_mapping: sophia_protocol::OutputHeadMapping,
         initial_settings: &BTreeMap<String, LiveNativeOutputRequest>,
+        numbers: &BTreeMap<String, OutputId>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let authority = crate::RealAtomicScanoutSmokeConfig::default_primary_output()
             .ok_or("persistent native scanout config is invalid")?
             .authority;
-        let mut sessions = selection.into_page_flip_sessions_with_mirroring(authority, grouping);
+        let mut sessions = selection.into_page_flip_sessions_with_mirroring(authority, grouping, numbers);
         if sessions.status != crate::RealAtomicScanoutPageFlipSessionSetStatus::Ready {
             return Err(format!(
                 "persistent native scanout could not open all KMS outputs: {:?}",
