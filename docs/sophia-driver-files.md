@@ -105,7 +105,7 @@ namespace. Everything above applies, with these differences:
   `failed` does not say that nothing happened. `not-listed` is the answer for every window
   outside `inject`, whether it exists or not.
 - An X window is there only as that page says. What is told about it begins with `x11`, never with
-  what the program says of itself. It takes keys only, and `close` answers `not-listed`. `applied`
+  what the program says of itself. A click there waits while a program has the person's pointer, such as for a menu; keys go on. `applied`
   says that the event was handed to the X server, not that the program has it. While the X server's
   queue is full, a press waits and a release does not.
 - With `act`, a line in `windows` ends in ` focused` for the window that has the focus.

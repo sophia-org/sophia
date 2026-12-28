@@ -67,7 +67,7 @@ impl AgentAccess {
         // Only of windows that it sees. A name of any other gives one answer.
         let window = |name: &str| {
             let mut windows = on.windows.iter();
-            let (surface, _) = windows.find(|(_, (_, of))| !of.x11 && of.window.name() == name)?;
+            let (surface, _) = windows.find(|(_, (_, of))| of.window.name() == name)?;
             Some(*surface)
         };
         let act = match asked.split_once(' ') {

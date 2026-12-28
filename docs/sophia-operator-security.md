@@ -1511,9 +1511,10 @@ ends access. It adds:
   keep an X group out of actions and pictures;
 - X windows, but only if the config has a working [`passphrase`](configuration.md#a-passphrase-prompt)
   entry. The agent sees the main windows, except those of a kept group or of an unknown one. It
-  sees no dialogs or menus, and no key goes to a dialog that has the focus. That is no protection,
-  since the type of a window is the program's own word. Only the mark keeps a prompt out. The agent
-  can send keys to the one that has the focus, and nothing else;
+  sees no dialogs or menus, and no key or click goes to a dialog that has the focus. That is no
+  protection, since the type of a window is the program's own word. Only the mark keeps a prompt
+  out. The agent can type into the one that has the focus, click in it with the left button, and
+  close each by its name;
 - the start of every application registered at login, as the person's own shortcut
   starts it. One without a recipe runs unconfined. One whose recipe has
   `capture-output` is not among them;
@@ -1541,8 +1542,9 @@ Session guarantees:
 - The lock screen, the greeter and the shell get no input from it and cannot be closed by it.
 - Without `passphrase` in the config no X window has a name for the agent or gets input from it.
   With it, a key goes only to the X window that has the focus, or to a program of the same X group
-  that has grabbed the keyboard. No other group gets it. An X window cannot be closed by name.
-- A key that the agent holds in an X window comes up when its input ends, also at a lock and
+  that has grabbed the keyboard. No other group gets it. A click goes only to a place where the
+  screen shows that window, and none is sent while a program has the person's pointer.
+- A key or button that the agent holds in an X window comes up when its input ends, also at a lock and
   when the X server's queue is full.
 
 Know these limits as well:

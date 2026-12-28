@@ -237,6 +237,8 @@ struct On {
     paced: Option<Instant>,
     /// The window in which the agent has something down.
     holding: Option<SurfaceId>,
+    /// Where on the screen the X window begins that the agent's pointer was in last.
+    corner: Point,
     /// The window with the focus, as of the last turn that knew it.
     focused: Option<SurfaceId>,
     /// When the last agent left.
@@ -438,6 +440,7 @@ impl AgentAccess {
             logged: 0,
             paced: None,
             holding: None,
+            corner: Point::default(),
             focused: None,
             left: None,
             acting: None,

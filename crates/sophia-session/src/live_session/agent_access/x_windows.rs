@@ -36,18 +36,20 @@ impl XWindows<'_> {
 }
 
 /// Into the X server's queue. If that is full a press waits, and a release goes
-/// past it, so that the key does not stay down meanwhile.
+/// past it, so that nothing stays down meanwhile.
 pub(super) fn send(
     input: &impl RoutedInputIngress,
     route: AuthorityRoutedInput,
 ) -> std::io::Result<()> {
-    let InputEventKind::Key { pressed, .. } = route.request.kind else {
-        return Err(std::io::ErrorKind::Unsupported.into());
-    };
+    let release = matches!(
+        route.request.kind,
+        InputEventKind::Key { pressed: false, .. }
+            | InputEventKind::PointerButton { pressed: false, .. }
+    );
     match input.try_send(route) {
         Ok(()) => Ok(()),
-        Err(TrySendError::Full(release)) if !pressed => {
-            input.release_synthetic(&release);
+        Err(TrySendError::Full(route)) if release => {
+            input.release_synthetic(&route);
             Ok(())
         }
         Err(TrySendError::Full(_)) => Err(std::io::ErrorKind::WouldBlock.into()),

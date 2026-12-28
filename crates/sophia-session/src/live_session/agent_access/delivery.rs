@@ -14,6 +14,18 @@ impl Shared {
     }
 }
 
+/// X tells a client of a button where the pointer is on the screen too. A
+/// release at another place would end a drag there.
+fn on_screen(route: &mut AuthorityRoutedInput, corner: Point) {
+    let request = &mut route.request;
+    if !matches!(request.kind, InputEventKind::Key { .. }) {
+        request.global_position = Point {
+            x: corner.x + request.local_position.x,
+            y: corner.y + request.local_position.y,
+        };
+    }
+}
+
 impl On {
     pub(super) fn dismiss(&mut self) {
         self.holding = None;
@@ -85,8 +97,9 @@ impl On {
         let seat = self.service.seat();
         for (target, shared) in self.windows.values() {
             while let Some(owed) = self.service.next_event(shared.window) {
-                let owed = Self::route(seat, *target, started, owed);
+                let mut owed = Self::route(seat, *target, started, owed);
                 if shared.x11 {
+                    on_screen(&mut owed, self.corner);
                     input.release_synthetic(&owed);
                 } else {
                     // Taken by the native window, which was there a moment ago.
@@ -119,14 +132,10 @@ impl On {
         };
         // Even a motion would end a drag of the person's in another window. While
         // the agent holds something they do not, since their input ends that.
-        let free = |desktop: &DemoDesktop<'_>| desktop.leases.lease(seat).is_none();
-        let accepts = self.holding.is_some()
-            || if x11 {
-                desktop.is_some_and(free)
-            } else {
-                input.accepts(target.surface)
-            };
-        let mut held = self.holding;
+        let free = desktop.is_some_and(|desktop| desktop.leases.lease(seat).is_none());
+        let accepts = self.holding.is_some() || x11 || input.accepts(target.surface);
+        let place = scene.place(target);
+        let (mut held, mut corner) = (self.holding, self.corner);
         let decided = self.service.commit_native(&scene, window, target, |event| {
             let button_or_key = match event.kind {
                 InputEventKind::Key { pressed, .. }
@@ -138,8 +147,20 @@ impl On {
             if button_or_key != Some(false) && (!accepts || second) {
                 return Err(std::io::ErrorKind::WouldBlock.into());
             }
-            let route = Self::route(seat, target, started, event);
+            let mut route = Self::route(seat, target, started, event);
             if x11 {
+                // A key is no part of a drag, and Escape closes a menu that has the pointer.
+                let key = matches!(event.kind, InputEventKind::Key { .. });
+                if !key && button_or_key != Some(false) && held.is_none() && !free {
+                    return Err(std::io::ErrorKind::WouldBlock.into());
+                }
+                if let Some(place) = place.filter(|_| !key) {
+                    corner = Point {
+                        x: place.x.into(),
+                        y: place.y.into(),
+                    };
+                }
+                on_screen(&mut route, corner);
                 x_windows::send(input, route)?;
             } else {
                 // Taken by the native window, which was there a moment ago.
@@ -150,7 +171,7 @@ impl On {
             }
             Ok(())
         });
-        self.holding = held;
+        (self.holding, self.corner) = (held, corner);
         if decided.is_some() {
             self.paced = Some(Instant::now());
         }

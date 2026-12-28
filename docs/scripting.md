@@ -160,7 +160,7 @@ With [`reach="desktop"`](configuration.md#the-whole-desktop) there are three mor
 | `{"op":"capture","screen":"DP-1","file":"PATH"}` | Takes a picture of one screen |
 
 X windows are listed only if the config also has a [`passphrase`](configuration.md#the-whole-desktop)
-entry. Each has the `application` `x11`, takes `key` and neither `click` nor `close`.
+entry. Each has the `application` `x11`.
 
 There, the window with the focus has `"focused":true` in `windows`. No action takes a window's
 name: name a focus action and look again until the right one has the focus. No window has the

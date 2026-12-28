@@ -39,8 +39,7 @@ With reach="desktop" in the config also:
   {{"op":"close","window":"ID"}}                    asks the window to close
   {{"op":"capture","screen":"DP-1","file":"PATH"}}  a picture without the pointer. No
       screen: the focused one. No file: PNG in base64 as "png". PATH must be new.
-X windows are listed as "x11" only if the config also has a passphrase entry. They
-take keys, and neither click nor close.
+X windows are listed as "x11" only if the config also has a passphrase entry.
 Input reaches a window only while it has the focus. Never repeat a request whose
 answer did not come."#
         );
