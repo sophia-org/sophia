@@ -3,7 +3,7 @@
 //! effects or restoration of physical outputs.
 use super::super::{
     LiveOutputTopologyExecutionPhase as Execution, NativeOutputCancellationRequest as Request,
-    cancel_output_topology_execution,
+    cancel_output_topology_execution, given_up_record,
 };
 use sophia_backend_live::LiveProductionNativeTopologyPreparationPhase as Native;
 use std::cell::RefCell;
@@ -168,4 +168,17 @@ fn only_the_wait_before_a_change_leaves_the_monitors_as_they_were() {
     ] {
         assert!(!phase.changes_nothing_yet(), "{phase:?}");
     }
+}
+
+#[test]
+fn a_change_given_up_reaches_the_log_without_its_reason() {
+    let line = given_up_record(
+        sophia_protocol::TransactionId::from_raw(7),
+        "Virtual-2 late",
+    );
+    assert!(line.contains("transaction=7") && line.contains("Virtual-2"));
+    assert_eq!(
+        crate::diagnostics::reduced_record(&line).as_deref(),
+        Some("sophia_live_output_topology schema=1 status=given_up transaction=7")
+    );
 }

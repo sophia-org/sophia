@@ -21,8 +21,5 @@
     retain_execution = false;
     output_recovery = output_replacement::OutputRecovery::default();
     output_topology_owner.rebuild_owed = Some("silent_monitor");
-    tracing::warn!(
-        "sophia_live_output_authority schema=2 status=rollback_abandoned transaction={} reason={reason:?} published=false",
-        transaction.raw(),
-    );
+    crate::session_println!("{}", given_up_record(transaction, &reason));
 }

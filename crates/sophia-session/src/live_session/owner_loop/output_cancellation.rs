@@ -70,6 +70,14 @@ impl LiveOutputTopologyExecutionPhase {
     }
 }
 
+/// The one line about a change that a silent monitor held up.
+fn given_up_record(transaction: TransactionId, reason: &str) -> String {
+    format!(
+        "sophia_live_output_topology schema=1 status=given_up transaction={} reason={reason:?}",
+        transaction.raw(),
+    )
+}
+
 /// Tells the X frontend the published topology again if it has the candidate.
 fn restore_frontend_output_topology(
     execution: &LiveOutputTopologyExecution,
