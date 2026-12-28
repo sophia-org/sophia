@@ -114,7 +114,7 @@ t280-t283 are planning candidates outside the current release.
 
 ## t531
 
-Wishes for later: what a WM and a shell can show about windows, and how changes are animated. Nothing here is a fault.
+Wishes for later: what a WM and a shell can show about windows, and how changes are animated.
 Take a part out as a task of its own when someone needs it.
 
 - [t280](#t280): attention state of windows
@@ -125,3 +125,8 @@ Take a part out as a task of its own when someone needs it.
 - [t286](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t286): animated WM presentations
 - [t287](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t287): animated shell placements
 - [t288](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t288): window motion beyond translation
+
+One small known gap also waits here. A top-level X window that a program maps and never draws in stays
+invisible. An X server shows its
+background. The authority waits for the first draw on purpose, so a cure would show the background only
+if no draw comes within a short time.
