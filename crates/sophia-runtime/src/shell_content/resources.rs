@@ -56,6 +56,8 @@ struct Transfer {
 }
 
 mod backing;
+#[cfg(feature = "experimental-panel-loan")]
+pub use backing::SheetKey;
 #[cfg(any(
     test,
     feature = "test-support",
@@ -417,10 +419,18 @@ impl ContentResourceStore {
         resource: ContentResourceId,
         make: impl FnOnce(ContentResourceBegin) -> ContentResourceLease,
     ) {
-        let transfer = self
-            .transfers
-            .remove(&resource)
-            .expect("checked CPU transfer");
+        let (transaction, bytes) = self.install(resource, make);
+        self.status(transaction, resource, 2, ContentReason::None, bytes);
+    }
+
+    // Move reserved credits to the accepted generation. The caller owns
+    // the single admission response (ResourceStatus or prepaid SS1R).
+    fn install(
+        &mut self,
+        resource: ContentResourceId,
+        make: impl FnOnce(ContentResourceBegin) -> ContentResourceLease,
+    ) -> (TransactionId, u64) {
+        let transfer = self.transfers.remove(&resource).expect("checked transfer");
         let bytes = transfer.layout.total_bytes;
         self.usage.staging -= bytes;
         self.usage.reserved_resident -= bytes;
@@ -441,13 +451,7 @@ impl ContentResourceStore {
                 capture_evicted: true,
             },
         );
-        self.status(
-            transfer.transaction,
-            resource,
-            2,
-            ContentReason::None,
-            bytes,
-        );
+        (transfer.transaction, bytes)
     }
 
     pub fn cancel(

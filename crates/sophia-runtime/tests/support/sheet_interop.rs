@@ -45,12 +45,33 @@ fn sheet_sdk_settles_three_offers_in_order() {
     serve(&["--offers"]);
 }
 
+#[test]
+#[ignore = "requires the disposable SDK candidate peer"]
+fn sheet_sdk_presents_and_retires_two_copies() {
+    serve(&["--candidate"]);
+}
+
+#[test]
+#[ignore = "requires the disposable Lom role peer"]
+fn sheet_lom_redraws_after_first_presentation() {
+    serve_peer(&["--candidate"], true);
+}
+
 fn serve(args: &[&str]) {
+    serve_peer(args, false);
+}
+
+fn serve_peer(args: &[&str], redraw: bool) {
+    let executable = if redraw {
+        "SOPHIA_PANEL_LOM_PEER"
+    } else {
+        "SOPHIA_PANEL_SHEET_PEER"
+    };
     let (mut s, mut epochs) = base();
     s.prepare_panel_listener().unwrap();
     let path = s.socket_path().with_file_name("t533.sheet");
     let mut child = Child(
-        Command::new(std::env::var_os("SOPHIA_PANEL_SHEET_PEER").unwrap())
+        Command::new(std::env::var_os(executable).unwrap())
             .env_clear()
             .arg(s.socket_path())
             .args(args)
@@ -160,9 +181,12 @@ fn serve(args: &[&str]) {
             if n == 1 {
                 assert!(s.request_panel_redraw(&epochs, &binding).unwrap());
             }
-            s.release_panel_sheet(&epochs, &binding, token, outcome)
+            s.release_panel_sheet(&mut epochs, &binding, token, outcome)
                 .unwrap();
         }
+    }
+    if args == ["--candidate"] {
+        present_copies(&mut s, &mut epochs, &binding, &pid, start, until, redraw);
     }
     while !exited(&s, &pid, until) {
         s.service_owner_turn(&mut epochs).unwrap();
@@ -171,4 +195,170 @@ fn serve(args: &[&str]) {
     s.disconnect(&mut epochs).unwrap();
     epochs.collect();
     assert_eq!(epochs.reserved_bytes(), 0);
+}
+
+fn present_copies(
+    s: &mut ShellComponentTransport,
+    epochs: &mut ContentEpochRegistry,
+    binding: &crate::shell_transport::PanelSheetBinding,
+    pid: &OwnedFd,
+    start: Instant,
+    until: Instant,
+    redraw: bool,
+) {
+    use crate::shell_transport::wire::ContentWant;
+    let destination = |generation| ContentResourceId { id: 1, generation };
+    let placement = binding.snapshot();
+    let grant = s.content_grant().unwrap();
+    let output = placement.output;
+    let allocations = std::slice::from_ref(placement);
+    let context = crate::ContentCandidateContext {
+        output,
+        facts_generation: TOPOLOGY,
+        interaction_generation: 1,
+        allocations,
+    };
+    let mut shown = None;
+    for n in 1..=2 {
+        let token = loop {
+            assert!(!exited(s, pid, until), "peer quit before copy {n}");
+            s.service_owner_turn(epochs).unwrap();
+            if let Some(token) = s.poll_panel_sheet(epochs, binding).unwrap() {
+                break token;
+            }
+        };
+        assert_eq!(
+            (token.number(), token.freshness()),
+            (n, u64::from(redraw && n == 2))
+        );
+        s.release_panel_sheet(epochs, binding, token, crate::SheetOutcome::Copied)
+            .unwrap();
+        let resource = destination(n);
+        assert!(
+            epochs
+                .resources(grant)
+                .unwrap()
+                .lease(grant, resource)
+                .expect("Copied must admit the destination before releasing the source")
+                .cpu_bytes()
+                .is_none()
+        );
+
+        let mut permitted = false;
+        loop {
+            assert!(!exited(s, pid, until), "peer quit before presentation {n}");
+            s.service_owner_turn(epochs).unwrap();
+            let ms = start.elapsed().as_millis() as u64;
+            s.service_content_demands(epochs, &[output], allocations)
+                .unwrap();
+            if let Some((id, d)) = s.next_content_demand(epochs) {
+                assert!(!permitted);
+                assert_eq!(id, tx(2 * n));
+                assert_eq!(
+                    (d.grant, d.output, d.allocation, d.demand_id, d.reason),
+                    (grant, output, placement.allocation, n, 1)
+                );
+                s.grant_content_demand(epochs, id, output, 70 + n, ms)
+                    .unwrap();
+                permitted = true;
+            }
+            s.service_content_candidates(epochs, &[context], ms)
+                .unwrap();
+            let Some(submission) = s.next_content_submission(epochs) else {
+                continue;
+            };
+            assert!(permitted);
+            assert_eq!(submission, (output, n));
+            let image = s.begin_content_submission(epochs, output, n, ms).unwrap();
+            assert_eq!(image.interaction_generation, 1);
+            assert_eq!(
+                image.placements,
+                [ContentPlacement {
+                    resource,
+                    surface_index: 0,
+                    destination_x_px: 0,
+                    destination_y_px: 0
+                }]
+            );
+            assert_eq!(image.surfaces.len(), 1);
+            let surface = &image.surfaces[0];
+            assert_eq!(
+                (
+                    surface.allocation,
+                    surface.scale_generation,
+                    surface.role,
+                    surface.edge,
+                    surface.reservation_extent
+                ),
+                (placement.allocation, placement.scale_generation, 1, 1, 24)
+            );
+            assert_eq!(
+                image.targets,
+                [ContentTarget {
+                    surface_index: 0,
+                    action_kind: 1,
+                    target_id: 7,
+                    target_generation: 1,
+                    action_id: 8,
+                    bounds_px: ContentPixelRect {
+                        x: 0,
+                        y: 0,
+                        width: 24,
+                        height: 24
+                    }
+                }]
+            );
+            let description = image.resource(resource).unwrap().description();
+            assert_eq!(
+                (
+                    description.grant,
+                    description.resource,
+                    description.width_px,
+                    description.height_px
+                ),
+                (grant, resource, 1920, 24)
+            );
+            // Supply presentation only. Keep the real bundle until its replacement is shown.
+            s.content_prepared(epochs, grant, output, n, 7, 8, ms)
+                .unwrap();
+            s.content_presented_at(epochs, grant, output, n, 100 + n, 7, 8, ms)
+                .unwrap();
+            shown = Some(image);
+            if redraw && n == 1 {
+                // Presented passes through the outbox. SS1N appends directly to the journal.
+                while s.output_pending() || s.outcome_ack_pending() {
+                    assert!(!exited(s, pid, until), "peer quit before Presented ack");
+                    s.service_owner_turn(epochs).unwrap();
+                }
+                assert!(s.request_panel_redraw(epochs, binding).unwrap());
+            }
+            break;
+        }
+    }
+
+    loop {
+        assert!(!exited(s, pid, until), "peer quit before retirement");
+        s.service_owner_turn(epochs).unwrap();
+        let Some((id, record)) = s.peek_content(ContentWant::Resource).unwrap() else {
+            continue;
+        };
+        assert_eq!(id, tx(6));
+        assert_eq!(
+            record,
+            ShellContentRecord::ResourceRetire(ContentResourceRetire {
+                grant,
+                resource: destination(1)
+            })
+        );
+        assert_eq!(
+            s.service_content_resources(epochs, start.elapsed().as_millis() as u64)
+                .unwrap(),
+            1
+        );
+        break;
+    }
+    let store = epochs.resources(grant).unwrap();
+    assert!(store.lease(grant, destination(1)).is_err());
+    assert!(store.lease(grant, destination(2)).is_ok());
+    drop(shown);
 }

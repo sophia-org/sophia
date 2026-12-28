@@ -45,6 +45,7 @@ pub(super) struct Channel {
     pub(super) record: [u8; 128],
     opened: bool,
     last: u64,
+    copied: u64,
     freshness: u64,
     pending: Option<Pending>,
 }
@@ -55,6 +56,7 @@ impl Channel {
             record,
             opened: false,
             last: 0,
+            copied: 0,
             freshness: 0,
             pending: None,
         }
@@ -133,8 +135,8 @@ impl ShellFiles {
         }
     }
 
-    fn finish_sheet(&mut self, token: SheetOffer, outcome: SheetOutcome) -> Result<(), Errno> {
-        let ch = self.sheet.as_mut().ok_or(Errno::ESTALE)?;
+    fn check_offer(&self, token: &SheetOffer, outcome: SheetOutcome) -> Result<u64, Errno> {
+        let ch = self.sheet.as_ref().ok_or(Errno::ESTALE)?;
         let p = ch.pending.as_ref().ok_or(Errno::ESTALE)?;
         if p.queued.is_some()
             || !Arc::ptr_eq(&p.id, &token.id)
@@ -142,10 +144,21 @@ impl ShellFiles {
         {
             return Err(Errno::ESTALE);
         }
+        Ok(ch.copied)
+    }
+
+    fn finish_sheet(&mut self, token: SheetOffer, outcome: SheetOutcome) -> Result<(), Errno> {
+        let generation = self.check_offer(&token, outcome)?;
+        let ch = self.sheet.as_mut().ok_or(Errno::ESTALE)?;
+        let p = ch.pending.as_ref().ok_or(Errno::ESTALE)?;
         self.journal.append_transfer_event(p.release, |seq| {
             ch.message(b"SS1R", seq, token.number, token.freshness, outcome as u64)
                 .to_vec()
         })?;
+        if outcome == SheetOutcome::Copied {
+            // copied <= last and this is the first receipt for last.
+            ch.copied = generation + 1;
+        }
         ch.pending = None;
         Ok(())
     }
@@ -210,19 +223,49 @@ impl ShellComponentTransport {
         Ok(None)
     }
 
+    /// Only a successful copy creates a lease. The unforgeable key is
+    /// returned to the renderer in the same owner turn, before further I/O.
+    /// On error the caller must stop the attachment without a retry.
     pub fn release_panel_sheet(
         &mut self,
-        epochs: &ContentEpochRegistry,
+        epochs: &mut ContentEpochRegistry,
         binding: &PanelSheetBinding,
         offer: SheetOffer,
         outcome: SheetOutcome,
-    ) -> Result<(), PanelStop> {
+    ) -> Result<Option<crate::SheetKey>, PanelStop> {
+        let grant = self.content_grant.ok_or(PanelStop::AllocationLost)?;
         let wire = self.sheet_wire(epochs, binding)?;
+        let key = if outcome == SheetOutcome::Copied {
+            let generation = wire
+                .export()
+                .check_offer(&offer, outcome)
+                .map_err(PanelStop::Transfer)?
+                .checked_add(1)
+                .ok_or(PanelStop::AllocationLost)?;
+            let store = epochs
+                .resources_mut(grant)
+                .ok_or(PanelStop::AllocationLost)?;
+            Some(
+                store
+                    .accept_sheet(
+                        TransactionId::from_raw(offer.number),
+                        generation,
+                        binding.snapshot(),
+                        binding.reader_wake(),
+                    )
+                    .map_err(|e| match e {
+                        crate::ContentStoreError::Budget => PanelStop::Transfer(Errno::ENOSPC),
+                        _ => PanelStop::AllocationLost,
+                    })?,
+            )
+        } else {
+            None
+        };
         wire.export_mut()
             .finish_sheet(offer, outcome)
             .map_err(PanelStop::Transfer)?;
         wire.image_publication_pending();
-        Ok(())
+        Ok(key)
     }
 
     /// False means retain the request until the first offer. The unlock

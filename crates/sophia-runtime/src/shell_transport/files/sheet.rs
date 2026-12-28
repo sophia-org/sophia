@@ -93,9 +93,16 @@ pub struct PanelSheetBinding {
     topology: u64,
     output: ContentOutputFactsEntry,
     snapshot: ContentAllocationSnapshot,
+    wake: Option<sophia_wake::Notifier>,
 }
 
 impl PanelSheetBinding {
+    pub fn notify_on_retirement(&mut self, wake: sophia_wake::Notifier) {
+        self.wake = Some(wake);
+    }
+    pub(in crate::shell_transport) fn reader_wake(&self) -> Option<sophia_wake::Notifier> {
+        self.wake.clone()
+    }
     pub fn snapshot(&self) -> &ContentAllocationSnapshot {
         &self.snapshot
     }
@@ -197,6 +204,7 @@ impl ShellComponentTransport {
             topology: store.facts_generation(),
             output: output.clone(),
             snapshot,
+            wake: None,
         })
     }
 

@@ -7,8 +7,8 @@ use sophia_renderer_native_egl::exchange::{
     capture::{Job, Picture, Receipt, Slot},
 };
 use sophia_runtime::{
-    ContentAllocationSnapshot, ContentEpochRegistry, PanelSheetBinding, PanelSheetLayout,
-    SheetOffer, SheetOutcome, ShellComponentTransport,
+    ContentAllocationSnapshot, ContentEpochRegistry, ContentResourceLease, PanelSheetBinding,
+    PanelSheetLayout, SheetKey, SheetOffer, SheetOutcome, ShellComponentTransport,
 };
 use std::{
     sync::{
@@ -226,7 +226,26 @@ struct Disposition<T> {
     frame: Option<Frame>,
 }
 
+/// The registry owns logical lifetime. This pair holds the physical picture
+/// without a second strong reference to the registry. A renderer reading
+/// outlives both by retaining its own fenced generation.
+struct Destination {
+    key: SheetKey,
+    frame: Frame,
+}
+
+impl Destination {
+    fn index(frame: &Frame) -> usize {
+        match frame.picture.job().slot {
+            Slot::A => 0,
+            Slot::B => 1,
+        }
+    }
+}
+
 pub struct Controller {
+    slots: [Option<Destination>; 2],
+    wake: sophia_wake::Notifier,
     retained: Arc<AtomicU64>,
     device: SheetRequest,
     opening: Opening,
@@ -245,8 +264,10 @@ impl Controller {
     ) -> std::result::Result<Self, Refusal> {
         let device = launch.request;
         let retained = launch.debit.retained.clone();
-        let (lane, opening) = launch.start(wake)?;
+        let (lane, opening) = launch.start(wake.clone())?;
         Ok(Self {
+            slots: [None, None],
+            wake,
             retained,
             device,
             opening,
@@ -281,9 +302,28 @@ impl Controller {
         self.stopped.get_or_insert(reason);
         self.copies.close();
         self.opening.stop();
+        self.slots = [None, None];
     }
-    pub fn shown(&mut self, frame: &Frame, now: Instant) {
-        self.copies.shown(frame, now);
+
+    pub fn bound(&self) -> bool {
+        self.binding.is_some()
+    }
+
+    /// Composition must resolve the actual candidate lease. Public resource
+    /// numbers or a previous lock epoch cannot select a destination.
+    pub fn resolve(&self, lease: &ContentResourceLease) -> Option<&Frame> {
+        self.slots
+            .iter()
+            .flatten()
+            .find(|d| d.key.matches(lease) && d.frame.visible())
+            .map(|d| &d.frame)
+    }
+
+    /// Called only on the native presentation of that exact candidate.
+    pub fn shown(&mut self, lease: &ContentResourceLease, now: Instant) {
+        if let Some(frame) = self.resolve(lease).cloned() {
+            self.copies.shown(&frame, now);
+        }
     }
 
     /// Called before any output submission, and on wake or deadline. Missing
@@ -295,7 +335,7 @@ impl Controller {
         device: &SheetRequest,
         placement: Option<Placement<'_>>,
         locked: bool,
-    ) -> Result<Option<Frame>> {
+    ) -> Result<()> {
         if let Some(reason) = self.stopped {
             return Err(reason);
         }
@@ -313,7 +353,12 @@ impl Controller {
         device: &SheetRequest,
         placement: Option<Placement<'_>>,
         locked: bool,
-    ) -> Result<Option<Frame>> {
+    ) -> Result<()> {
+        for entry in &mut self.slots {
+            if entry.as_ref().is_some_and(|d| !d.key.alive()) {
+                *entry = None;
+            }
+        }
         let old = self.device;
         if device.render_device != old.render_device
             || device.filesystem != old.filesystem
@@ -337,7 +382,7 @@ impl Controller {
                 return Err(UNKNOWN);
             }
             self.connect(wire, epochs, placement.ok_or("allocation_lost")?)?;
-            return Ok(None);
+            return Ok(());
         };
         if placement.is_some() {
             return Err("allocation_lost");
@@ -350,12 +395,28 @@ impl Controller {
             copies.timing.requested();
         }
         if let Some(result) = receipt {
-            wire.release_panel_sheet(epochs, binding, result.token, result.status)
+            if result
+                .frame
+                .as_ref()
+                .is_some_and(|f| self.slots[Destination::index(f)].is_some())
+            {
+                return Err(UNKNOWN);
+            }
+            let key = wire
+                .release_panel_sheet(epochs, binding, result.token, result.status)
                 .map_err(|e| e.label())?;
+            match (key, result.frame) {
+                (Some(key), Some(frame)) => {
+                    let index = Destination::index(&frame);
+                    self.slots[index] = Some(Destination { key, frame });
+                }
+                (None, None) => {}
+                _ => return Err(UNKNOWN),
+            }
             if let Some(reason) = copies.timing.expired(Instant::now()) {
                 return Err(reason);
             }
-            return Ok(result.frame);
+            return Ok(());
         }
         if copies.pending.is_none()
             && copies.lane.online()
@@ -372,7 +433,7 @@ impl Controller {
                 }
             }
         }
-        Ok(None)
+        Ok(())
     }
 
     fn connect(
@@ -411,13 +472,14 @@ impl Controller {
             .map_err(|e| e.label())?;
         wire.grant_content_allocation(epochs, p.request_id, p.snapshot.clone(), &[])
             .map_err(|_| "allocation_lost")?;
-        let (binding, actual, peer) = wire.take_panel_sheet(epochs).map_err(|e| e.label())?;
+        let (mut binding, actual, peer) = wire.take_panel_sheet(epochs).map_err(|e| e.label())?;
         if binding.snapshot() != p.snapshot
             || actual != layout
             || !request.reply(Endpoint::paired(peer, l))
         {
             return Err("sheet_refused");
         }
+        binding.notify_on_retirement(self.wake.clone());
         self.binding = Some(binding);
         Ok(())
     }
