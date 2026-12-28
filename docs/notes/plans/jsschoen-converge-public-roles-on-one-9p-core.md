@@ -1007,6 +1007,8 @@ untimed release checklist.
   a display during active work and check coverage before reuse.
 - [ ] Suspend and resume, verify visible recovery and replace Session.
   Confirm access requires fresh admission.
+  Found on 2026-12-28 by reading: Session takes no sleep notice and has no idle lock, so the machine sleeps and wakes
+  unlocked unless the person locked it. Decide a lock before sleep here.
 
 ##### Separate remote acceptance
 
