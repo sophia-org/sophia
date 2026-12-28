@@ -1,8 +1,9 @@
 //! The rollback gate: the blocking reverse apply runs only after candidate
 //! presentation ownership has settled. Pure; instants and owners are supplied.
 use super::super::{
-    OUTPUT_TOPOLOGY_ROLLBACK_QUIESCENCE_INTERVAL, OUTPUT_TOPOLOGY_ROLLBACK_QUIESCENCE_TIMEOUT,
-    OutputTopologyRollbackQuiescence, OutputTopologyRollbackStep,
+    LiveOutputTopologyExecutionPhase as Phase, OUTPUT_TOPOLOGY_ROLLBACK_QUIESCENCE_INTERVAL,
+    OUTPUT_TOPOLOGY_ROLLBACK_QUIESCENCE_TIMEOUT, OutputTopologyRollbackQuiescence,
+    OutputTopologyRollbackStep, StalledMonitorAnswer, stalled_monitor_answer,
 };
 use std::time::{Duration, Instant};
 
@@ -224,5 +225,56 @@ fn a_picture_reported_before_the_deadline_is_rolled_back_as_usual() {
     assert_eq!(
         turn(&mut wait, &mut owners, last).unwrap(),
         OutputTopologyRollbackStep::Effect("reverse_apply")
+    );
+}
+
+/// A change whose monitor gives no picture, from the rollback to its end. The
+/// page flip is overdue from `stall_at` on. Returns what ended it, and when.
+fn silent_change(rollback_at: Duration, stall_at: Duration) -> (StalledMonitorAnswer, Duration) {
+    let start = Instant::now();
+    let mut wait = OutputTopologyRollbackQuiescence::new(start + rollback_at);
+    let mut owners = Owners {
+        busy_turns: usize::MAX,
+        only_pictures_missing: true,
+        ..Owners::default()
+    };
+    let mut at = rollback_at;
+    loop {
+        if at >= stall_at {
+            let answer = stalled_monitor_answer(Some(Phase::RollingBack));
+            if answer != StalledMonitorAnswer::PhaseDecides {
+                return (answer, at);
+            }
+        }
+        if turn(&mut wait, &mut owners, start + at).unwrap() == OutputTopologyRollbackStep::Abandon
+        {
+            assert_eq!(owners.applies, 0);
+            return (stalled_monitor_answer(None), at);
+        }
+        at += Duration::from_millis(100);
+    }
+}
+
+#[test]
+fn a_page_flip_overdue_before_the_rollback_limit_leaves_the_end_to_the_limit() {
+    let begun = Duration::from_secs(9);
+    assert_eq!(
+        silent_change(begun, Duration::from_secs(10)),
+        (
+            StalledMonitorAnswer::LeaveOut,
+            begun + OUTPUT_TOPOLOGY_ROLLBACK_QUIESCENCE_TIMEOUT
+        )
+    );
+}
+
+#[test]
+fn a_rollback_limit_before_the_page_flip_is_overdue_ends_the_change_the_same_way() {
+    let begun = Duration::from_secs(1);
+    assert_eq!(
+        silent_change(begun, Duration::from_secs(10)),
+        (
+            StalledMonitorAnswer::LeaveOut,
+            begun + OUTPUT_TOPOLOGY_ROLLBACK_QUIESCENCE_TIMEOUT
+        )
     );
 }

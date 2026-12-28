@@ -3,7 +3,8 @@
 //! effects or restoration of physical outputs.
 use super::super::{
     LiveOutputTopologyExecutionPhase as Execution, NativeOutputCancellationRequest as Request,
-    cancel_output_topology_execution, given_up_record,
+    StalledMonitorAnswer, cancel_output_topology_execution, given_up_record,
+    stalled_monitor_answer,
 };
 use sophia_backend_live::LiveProductionNativeTopologyPreparationPhase as Native;
 use std::cell::RefCell;
@@ -155,19 +156,56 @@ fn unexpected_native_apply_abort_reports_never_settle_policy() {
 }
 
 #[test]
-fn only_the_wait_before_a_change_leaves_the_monitors_as_they_were() {
-    // A monitor that falls silent in this phase is left out after the wait.
-    // In every other one the change itself has to be given up first.
-    assert!(Execution::WaitingForQuiescence.changes_nothing_yet());
-    for phase in [
-        Execution::Preparing,
-        Execution::Applying,
-        Execution::AwaitingFirstPresentation,
-        Execution::Reconciling,
-        Execution::RollingBack,
-    ] {
-        assert!(!phase.changes_nothing_yet(), "{phase:?}");
-    }
+fn a_stall_without_a_change_leaves_the_monitor_out() {
+    assert_eq!(stalled_monitor_answer(None), StalledMonitorAnswer::LeaveOut);
+}
+
+#[test]
+fn a_stall_leaves_the_wait_before_a_change_to_its_own_limit() {
+    assert_eq!(
+        stalled_monitor_answer(Some(Execution::WaitingForQuiescence)),
+        StalledMonitorAnswer::PhaseDecides
+    );
+}
+
+#[test]
+fn a_stall_does_not_end_a_change_that_is_being_prepared() {
+    assert_eq!(
+        stalled_monitor_answer(Some(Execution::Preparing)),
+        StalledMonitorAnswer::PhaseDecides
+    );
+}
+
+#[test]
+fn a_stall_does_not_end_a_change_that_is_being_applied() {
+    assert_eq!(
+        stalled_monitor_answer(Some(Execution::Applying)),
+        StalledMonitorAnswer::PhaseDecides
+    );
+}
+
+#[test]
+fn a_stall_before_the_first_pictures_rolls_the_change_back() {
+    assert_eq!(
+        stalled_monitor_answer(Some(Execution::AwaitingFirstPresentation)),
+        StalledMonitorAnswer::RollBack
+    );
+}
+
+#[test]
+fn a_stall_does_not_undo_a_change_whose_pictures_were_shown() {
+    assert_eq!(
+        stalled_monitor_answer(Some(Execution::Reconciling)),
+        StalledMonitorAnswer::PhaseDecides
+    );
+}
+
+#[test]
+fn a_stall_leaves_a_rollback_to_its_own_limit() {
+    assert_eq!(
+        stalled_monitor_answer(Some(Execution::RollingBack)),
+        StalledMonitorAnswer::PhaseDecides
+    );
 }
 
 #[test]

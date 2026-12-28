@@ -62,11 +62,33 @@ where
     }
 }
 
-impl LiveOutputTopologyExecutionPhase {
-    /// Whether the monitors are still as before the change. The wait for their
-    /// last pictures has its own end.
-    const fn changes_nothing_yet(self) -> bool {
-        matches!(self, Self::WaitingForQuiescence)
+/// What an overdue page flip does to the session.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StalledMonitorAnswer {
+    /// The session goes on without the monitor.
+    LeaveOut,
+    /// The monitor change is rolled back.
+    RollBack,
+    /// The running phase of the change has its own end, which decides alone.
+    PhaseDecides,
+}
+
+/// Both places that see an overdue page flip ask here, so that it does not
+/// matter which of them sees it first.
+const fn stalled_monitor_answer(
+    change: Option<LiveOutputTopologyExecutionPhase>,
+) -> StalledMonitorAnswer {
+    use LiveOutputTopologyExecutionPhase as Phase;
+    match change {
+        None => StalledMonitorAnswer::LeaveOut,
+        Some(Phase::AwaitingFirstPresentation) => StalledMonitorAnswer::RollBack,
+        Some(
+            Phase::WaitingForQuiescence
+            | Phase::Preparing
+            | Phase::Applying
+            | Phase::Reconciling
+            | Phase::RollingBack,
+        ) => StalledMonitorAnswer::PhaseDecides,
     }
 }
 

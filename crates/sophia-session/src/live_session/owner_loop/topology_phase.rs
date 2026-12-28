@@ -107,15 +107,12 @@
     if let Some(stalled) = stalled_monitor.take()
         && let Some(native) = native_scanout.as_mut()
         && native.page_flip_stall() == Some(stalled)
-        // That wait ends by itself and the stall is seen again after it.
-        && !active_output_topology_preparation
-            .as_ref()
-            .is_some_and(|execution| execution.phase.changes_nothing_yet())
+        // During a monitor change the native service or the phase answers, and
+        // a stall that outlives the change is seen again after it.
+        && stalled_monitor_answer(
+            active_output_topology_preparation.as_ref().map(|execution| execution.phase),
+        ) == StalledMonitorAnswer::LeaveOut
     {
-        if active_output_topology_preparation.is_some() {
-            native.record_page_flip_stall("terminate_session");
-            return Err(stalled.into());
-        }
         if !silent_monitors.observe_stall(stalled, native) {
             return Err(stalled.into());
         }
