@@ -209,6 +209,7 @@ impl ReloadFixture {
             output_bounds: bounds.clone(),
             output_generations: BTreeMap::from([(output.id, 1)]),
             live_output_ids: BTreeSet::from([output.id]),
+            replaced_outputs: Default::default(),
             work_areas: bounds,
             session_operations,
             dropped_default_shortcuts: config.dropped_shortcuts.clone(),

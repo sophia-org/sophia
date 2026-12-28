@@ -1,12 +1,14 @@
 use super::super::{
     LiveOutputTopologyExecutionPhase, LiveOutputTopologyOwner, LiveOutputTopologyPhase,
-    LiveOutputTopologyQuarantine, LiveOutputTopologyRebuild,
-    begin_output_topology_first_presentation_rollback, hardware_output_snapshot_is_stale,
-    owner_loop_shell_presentation_available, schedule_topology_repaint,
+    LiveOutputTopologyQuarantine, LiveOutputTopologyRebuild, LivePolicyWaitEnd,
+    OUTPUT_TOPOLOGY_POLICY_TIMEOUT, begin_output_topology_first_presentation_rollback,
+    hardware_output_snapshot_is_stale, owner_loop_shell_presentation_available,
+    schedule_topology_repaint,
 };
 use crate::live_session::desktop_profile_reload_effects;
 use sophia_protocol::{OutputId, Size, TransactionId};
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 /// Rebuild with one head per output: the ordinary unmirrored desktop, and every
 /// case here except the group that loses a connector.
@@ -267,6 +269,90 @@ fn redundant_notice_cannot_bypass_pending_policy_settlement() {
     owner.mark_published(4, false).unwrap();
     assert_eq!(owner.phase, LiveOutputTopologyPhase::Published);
     assert!(owner.policy_settlement_pending);
+}
+
+#[test]
+fn the_wait_for_the_window_manager_ends_by_its_answer_its_end_or_the_time() {
+    let start = Instant::now();
+    let waiting = || {
+        let mut owner = owner();
+        owner.begin_rescan(1).unwrap();
+        observe_unmirrored(&mut owner, vec![output(1, 1920)]).unwrap();
+        owner.mark_published(3, true).unwrap();
+        owner
+    };
+    let mut deadline = None;
+    let mut owner = waiting();
+    // Serial 7 answered the monitors before.
+    assert_eq!(
+        owner.policy_wait_end(7, 7, true, &mut deadline, start),
+        None
+    );
+    assert_eq!(
+        owner.policy_wait_end(6, 7, true, &mut deadline, start),
+        None
+    );
+    let end = start + OUTPUT_TOPOLOGY_POLICY_TIMEOUT;
+    let before = end - Duration::from_millis(1);
+    assert_eq!(
+        owner.policy_wait_end(7, 7, true, &mut deadline, before),
+        None
+    );
+    assert_eq!(
+        owner.policy_wait_end(7, 7, true, &mut deadline, end),
+        Some(LivePolicyWaitEnd::Silent)
+    );
+    assert_eq!(
+        owner.policy_wait_end(7, 7, false, &mut None, start),
+        Some(LivePolicyWaitEnd::NoWindowManager)
+    );
+    assert_eq!(
+        owner.policy_wait_end(8, 7, true, &mut None, start),
+        Some(LivePolicyWaitEnd::Answered)
+    );
+    // However it ended, input returns after the presentation or its own time.
+    owner.mark_policy_committed(3).unwrap();
+    assert_eq!(owner.policy_wait_end(7, 7, false, &mut None, end), None);
+    assert!(owner.release_presentation_wait());
+    assert!(!owner.input_quarantined());
+}
+
+#[test]
+fn a_second_notice_in_any_phase_still_ends_with_input() {
+    for steps in 0..4 {
+        let mut owner = owner();
+        owner.begin_rescan(1).unwrap();
+        if steps > 0 {
+            observe_unmirrored(&mut owner, vec![output(1, 1920)]).unwrap();
+        }
+        if steps > 1 {
+            owner.mark_published(3, true).unwrap();
+        }
+        if steps > 2 {
+            owner.mark_policy_committed(3).unwrap();
+        }
+        owner.begin_rescan(2).unwrap();
+        let mut deadline = None;
+        let now = Instant::now();
+        assert_eq!(owner.policy_wait_end(9, 0, false, &mut deadline, now), None);
+        observe_unmirrored(&mut owner, vec![output(1, 1920), output(2, 1920)]).unwrap();
+        owner.mark_published(4, true).unwrap();
+        assert_eq!(owner.policy_wait_end(5, 5, true, &mut deadline, now), None);
+        assert_eq!(
+            owner.policy_wait_end(
+                5,
+                5,
+                true,
+                &mut deadline,
+                now + OUTPUT_TOPOLOGY_POLICY_TIMEOUT
+            ),
+            Some(LivePolicyWaitEnd::Silent),
+            "after {steps} steps"
+        );
+        owner.mark_policy_committed(4).unwrap();
+        assert!(owner.observe_presentation(5));
+        assert!(!owner.input_quarantined());
+    }
 }
 
 #[test]

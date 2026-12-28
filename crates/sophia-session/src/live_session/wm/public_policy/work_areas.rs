@@ -61,6 +61,7 @@ impl LiveWmSession {
             next_work_areas.insert(area.output, work);
         }
         let mut policy_changed = false;
+        let mut replaced_outputs = BTreeSet::new();
         if let Some(policy) = policy {
             let current = effective_capabilities;
             let mut assigned = BTreeSet::new();
@@ -77,8 +78,13 @@ impl LiveWmSession {
                         .map(|cap| cap.connector_key().to_owned())
                         .collect::<BTreeSet<_>>()
                 };
-                if before != after || connectors(current) != connectors(&policy.capabilities) {
+                let (old, new) = (connectors(current), connectors(&policy.capabilities));
+                if before != after || old != new {
                     policy_changed = true;
+                    // A mirror that lost one of its monitors is still the same.
+                    if before != after || old.is_disjoint(&new) {
+                        replaced_outputs.insert(*output);
+                    }
                     if public.live_output_ids.contains(output) {
                         let generation = next_generations
                             .get_mut(output)
@@ -180,7 +186,10 @@ impl LiveWmSession {
         // the retired output set is stale as soon as the owner accepts the new
         // topology; waiting until the next cycle would leave a click-through
         // window in which that response could still stage.
-        let scene = public.snapshot(layout, chrome_style)?;
+        public.replaced_outputs = replaced_outputs;
+        let scene = public.snapshot(layout, chrome_style);
+        public.replaced_outputs.clear();
+        let scene = scene?;
         if scene.generation > public.reducer.scene().generation {
             public.reducer.observe_scene(scene)?;
         }

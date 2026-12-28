@@ -181,6 +181,7 @@ impl LiveWmSession {
             output_policy_keys,
             output_policy_capabilities: None,
             live_output_ids,
+            replaced_outputs: BTreeSet::new(),
             work_areas,
             session_operations,
             operation_actions,

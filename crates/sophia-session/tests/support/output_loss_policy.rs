@@ -734,6 +734,53 @@ fn unplugged_behind_a_full_queue() -> (
     (fixture, layout, left, policy)
 }
 
+/// Both monitors go and the second returns alone, under the number of the
+/// first. Its window was never on that monitor, and a mirror that only lost a
+/// member keeps its own.
+#[test]
+fn a_reused_output_number_does_not_inherit_the_windows_of_another_monitor() {
+    use super::output_realization_policy::capability;
+    for (connector, key, stays) in [("DP-2", 2, false), ("DP-1", 1, true), ("DP-1", 2, false)] {
+        let (mut fixture, layout, [left, right]) = occupied_outputs();
+        let public = fixture.wm.public.as_mut().unwrap();
+        public.output_capabilities = vec![
+            capability(left, "DP-1"),
+            capability(left, "DP-3"),
+            capability(right, "DP-2"),
+        ];
+        public.output_policy_keys =
+            [("DP-1".into(), 1), ("DP-3".into(), 1), ("DP-2".into(), 2)].into();
+        let first = public.reducer.scene().surfaces[0].surface;
+        let policy = output_realization::OutputPolicyLayout {
+            bounds: wm_output_bounds(&[left]),
+            primary: left.id,
+            keys: [(connector.into(), key)].into(),
+            capabilities: vec![capability(left, connector)],
+            timings: BTreeMap::new(),
+        };
+        assert_eq!(
+            fixture
+                .wm
+                .update_output_work_areas_for_realization(&layout, &[left], &policy)
+                .unwrap(),
+            LiveWmRequestAdmission::Admitted
+        );
+        let public = fixture.wm.public.as_ref().unwrap();
+        // What the next request says, not only the scene of the change itself.
+        let next = public
+            .snapshot(&layout, fixture.wm.candidate_chrome_style())
+            .unwrap();
+        for scene in [public.reducer.scene(), &next] {
+            assert_eq!(scene.outputs[0].policy_key, Some(key), "{connector}");
+            assert_eq!(scene.outputs[0].focus, stays.then_some(first), "{connector} {key}");
+            assert_eq!(scene.surfaces[0].current_output, stays.then_some(left.id));
+            assert_eq!(scene.surfaces[1].current_output, None);
+            assert_eq!(scene.surfaces.len(), 2, "no window is lost");
+        }
+        assert_eq!(public.reducer.committed()[0].placements.len(), usize::from(stays));
+    }
+}
+
 /// The call the topology phase makes after an unplug (t031). A full queue
 /// refuses it without changing the WM's outputs, and the same call is admitted
 /// once there is room. So the refusal is an ordinary, recoverable result.

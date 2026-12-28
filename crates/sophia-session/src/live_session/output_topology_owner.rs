@@ -29,6 +29,29 @@ enum LiveOutputTopologyRebuild {
     TopologyChanged,
 }
 
+/// Why the wait for the window manager's layout of new outputs is over.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum LivePolicyWaitEnd {
+    Answered,
+    /// None runs, so nobody will answer.
+    NoWindowManager,
+    /// It runs and did not answer in time.
+    Silent,
+}
+
+impl LivePolicyWaitEnd {
+    const fn reason(self) -> &'static str {
+        match self {
+            Self::Answered => "policy_committed",
+            Self::NoWindowManager => "no_window_manager",
+            Self::Silent => "window_manager_silent",
+        }
+    }
+}
+
+/// How long input waits for that layout before the last one stays in force.
+const OUTPUT_TOPOLOGY_POLICY_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct LiveOutputTopologyOwner {
     phase: LiveOutputTopologyPhase,
@@ -325,6 +348,30 @@ impl LiveOutputTopologyOwner {
             LiveOutputTopologyPhase::Published
         };
         Ok(())
+    }
+
+    /// Whether the wait for the window manager's layout ends now. The first
+    /// look at a published topology starts its time; a `serial` at or below
+    /// the `baseline` answers an earlier one.
+    fn policy_wait_end(
+        &self,
+        serial: u64,
+        baseline: u64,
+        window_manager_runs: bool,
+        deadline: &mut Option<Instant>,
+        now: Instant,
+    ) -> Option<LivePolicyWaitEnd> {
+        if self.phase != LiveOutputTopologyPhase::Published {
+            return None;
+        }
+        if serial > baseline {
+            return Some(LivePolicyWaitEnd::Answered);
+        }
+        if !window_manager_runs {
+            return Some(LivePolicyWaitEnd::NoWindowManager);
+        }
+        (*deadline.get_or_insert(now + OUTPUT_TOPOLOGY_POLICY_TIMEOUT) <= now)
+            .then_some(LivePolicyWaitEnd::Silent)
     }
 
     fn mark_policy_committed(&mut self, presentation_baseline: usize) -> Result<(), &'static str> {

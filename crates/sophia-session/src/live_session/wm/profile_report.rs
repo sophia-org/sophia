@@ -9,6 +9,8 @@ struct ProfileReport {
     refused: Option<String>,
     /// Since when no window manager runs, and why.
     stopped: Option<String>,
+    /// Since when it owes the layout for changed monitors.
+    silent: Option<String>,
     revision: u64,
 }
 
@@ -56,11 +58,24 @@ impl ProfileReport {
     fn window_manager_stopped(&mut self, restarts: u32, error: &str) {
         let at = sophia_runtime::utc(std::time::SystemTime::now());
         self.stopped = Some(format!("{at} after {restarts} restarts: {}", one_line(error)));
+        self.silent = None;
         self.revision += 1;
     }
 
     fn window_manager_runs(&mut self) {
         if self.stopped.take().is_some() {
+            self.revision += 1;
+        }
+    }
+
+    fn window_manager_silent(&mut self) {
+        let at = sophia_runtime::utc(std::time::SystemTime::now());
+        self.silent = Some(format!("{at} no layout for the changed monitors"));
+        self.revision += 1;
+    }
+
+    fn window_manager_answered(&mut self) {
+        if self.silent.take().is_some() {
             self.revision += 1;
         }
     }
@@ -102,6 +117,9 @@ impl ProfileReport {
         }
         if let Some(stopped) = &self.stopped {
             lines.push(format!("no-window-manager {stopped}"));
+        }
+        if let Some(silent) = &self.silent {
+            lines.push(format!("window-manager-silent {silent}"));
         }
         lines.join("\n") + "\n"
     }

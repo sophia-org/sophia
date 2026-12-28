@@ -954,6 +954,7 @@ impl LiveWmSession {
     fn mark_committed(&mut self) {
         self.committed = self.committed.saturating_add(1);
         self.last_committed_at = Some(Instant::now());
+        self.profile_report.window_manager_answered();
     }
 }
 

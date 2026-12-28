@@ -556,6 +556,7 @@ pub fn reduced_record(line: &str) -> Option<String> {
                 | "session"
                 | "handoff"
                 | "degraded"
+                | "silent"
                 | "restarted"
                 | "restart_requested"
                 | "reload_requested"

@@ -193,13 +193,17 @@ left-out Super+K unknown policy action fcous
 left-out-sequence Super+W ... unknown policy action hnit
 reload-refused 2026-12-27T14:03:11Z shortcuts Super+L names the unknown policy action nope
 no-window-manager 2026-12-28T09:12:40Z after 3 restarts: public WM restarts are used up
+window-manager-silent 2026-12-28T09:20:05Z no layout for the changed monitors
 ```
 
 `complete` stands there when no bind was left out. After 64 lines,
 `left-out-more N` counts the others. `reload-refused` stays until a reload
 succeeds or the file again holds the active profile. `no-window-manager` stands
 there while Session has stopped restarting a window manager that kept failing;
-[`restart-wm`](configuration.md#without-a-window-manager) brings it back. The file is read-only text
+[`restart-wm`](configuration.md#without-a-window-manager) brings it back.
+`window-manager-silent` stands there when the monitors changed and the window
+manager gave no layout for them within 10 seconds: the windows stay where they
+were until its next layout. The file is read-only text
 outside the version 1 line grammar, and is not listed in `api`. Remote
 operators do not see it. Later versions may add lines, so ignore unknown ones.
 

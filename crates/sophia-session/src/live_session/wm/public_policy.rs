@@ -262,6 +262,9 @@ struct LivePublicPolicyState {
     /// presentation barrier. Keep its key join separate from published caps.
     output_policy_capabilities: Option<Vec<sophia_backend_live::LibdrmNativeOutputCapability>>,
     live_output_ids: BTreeSet<sophia_protocol::OutputId>,
+    /// Numbers that name another monitor than in the last scene, only while
+    /// the scene is advanced to say so.
+    replaced_outputs: BTreeSet<sophia_protocol::OutputId>,
     work_areas: BTreeMap<sophia_protocol::OutputId, Rect>,
     session_operations: Vec<sophia_protocol::PolicySessionOperation>,
     dropped_default_shortcuts: Vec<sophia_config::DesktopSessionShortcut>,

@@ -432,7 +432,8 @@
                 {
                     let admission = wm.update_output_work_areas_for_realization(&layout, &outputs, &policy_layout)?;
                     // A full queue keeps the update owed. Later passes retry it,
-                    // and input stays quarantined until the WM answers it.
+                    // and input stays quarantined until the WM answers it or
+                    // its time is over.
                     policy_required = admission != LiveWmRequestAdmission::Duplicate
                         || wm.has_current_relayout_request(&layout);
                     output_topology_policy_commit_baseline =
@@ -519,11 +520,16 @@
         }
     }
 
-    if output_topology_owner.phase == LiveOutputTopologyPhase::Published
-        && wm_session.as_ref().is_some_and(|wm| {
-            wm.topology_policy_commit_serial() > output_topology_policy_commit_baseline
-        })
-    {
+    if let Some(end) = output_topology_owner.policy_wait_end(
+        wm_session.as_ref().map_or(0, LiveWmSession::topology_policy_commit_serial),
+        output_topology_policy_commit_baseline,
+        wm_session.as_ref().is_some_and(|wm| !wm.degraded),
+        &mut topology_presentation_deadline,
+        Instant::now(),
+    ) {
+        if end == LivePolicyWaitEnd::Silent && let Some(wm) = wm_session.as_mut() {
+            wm.go_on_without_an_answer();
+        }
         let presentation_baseline = native_scanout
             .as_ref()
             .map_or(0, |native| native.retirements);
@@ -531,15 +537,17 @@
         if runtime.is_some() && native_scanout.is_some() {
             schedule_topology_repaint(scene, &mut primary_frame_pacer, Instant::now());
             tracing::info!(
-                "sophia_live_output_topology schema=2 status=repaint_scheduled transition={} presentation_baseline={presentation_baseline} reason=policy_committed",
+                "sophia_live_output_topology schema=2 status=repaint_scheduled transition={} presentation_baseline={presentation_baseline} reason={}",
                 output_topology_owner.transition,
+                end.reason(),
             );
         }
         topology_presentation_deadline =
             Some(Instant::now() + OUTPUT_TOPOLOGY_PRESENTATION_TIMEOUT);
         tracing::info!(
-            "sophia_live_output_topology schema=1 status=policy_committed transition={} presentation_baseline={presentation_baseline}",
+            "sophia_live_output_topology schema=1 status=policy_settled transition={} presentation_baseline={presentation_baseline} reason={}",
             output_topology_owner.transition,
+            end.reason(),
         );
     }
     if let Some(retirements) = native_scanout.as_ref().map(|native| native.retirements)

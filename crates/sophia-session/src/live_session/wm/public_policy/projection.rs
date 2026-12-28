@@ -231,7 +231,10 @@ impl LivePublicPolicyState {
                 // Retained windows outlive their display. Keep their geometry
                 // and state, but report no current assignment once that output
                 // is gone; the next policy cycle chooses where to place them.
-                if self.live_output_ids.contains(&projection.output) {
+                // Its number may already name another monitor.
+                if self.live_output_ids.contains(&projection.output)
+                    && !self.replaced_outputs.contains(&projection.output)
+                {
                     current_output.insert(placement.surface, projection.output);
                 }
                 committed_geometry.insert(placement.surface, placement.geometry);

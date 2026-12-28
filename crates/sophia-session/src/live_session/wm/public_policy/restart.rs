@@ -73,6 +73,13 @@ impl LiveWmSession {
         crate::session_eprintln!("Session: no window manager runs: {error}");
     }
 
+    /// The outputs changed and the window manager, which runs, did not say
+    /// where the windows go. They stay where they were until it does.
+    fn go_on_without_an_answer(&mut self) {
+        self.profile_report.window_manager_silent();
+        crate::session_eprintln!("sophia_live_wm schema=4 status=silent preserved_layout=true");
+    }
+
     /// What a key of the last accepted profile does while no window manager
     /// runs that would ask Session for it. Only what brings one back or ends
     /// the session; the others stay withheld.

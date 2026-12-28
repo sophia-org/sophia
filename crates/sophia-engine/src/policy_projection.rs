@@ -443,17 +443,33 @@ impl PolicyProjectionReducer {
             .iter()
             .map(|output| output.output)
             .collect::<BTreeSet<_>>();
+        // A number can come back for another monitor, with a new generation and
+        // no window reported there. Nothing of the old one belongs to it.
+        let kept = scene
+            .outputs
+            .iter()
+            .filter(|output| {
+                self.scene.outputs.iter().any(|before| {
+                    before.output == output.output && before.generation == output.generation
+                }) || scene
+                    .surfaces
+                    .iter()
+                    .any(|surface| surface.current_output == Some(output.output))
+            })
+            .map(|output| output.output)
+            .collect::<BTreeSet<_>>();
         let mut committed = BTreeMap::new();
         for output in &scene.outputs {
-            let mut projection =
-                self.committed
-                    .get(&output.output)
-                    .cloned()
-                    .unwrap_or(PolicyOutputProjection {
-                        output: output.output,
-                        placements: Vec::new(),
-                        focus: output.focus,
-                    });
+            let mut projection = self
+                .committed
+                .get(&output.output)
+                .filter(|_| kept.contains(&output.output))
+                .cloned()
+                .unwrap_or(PolicyOutputProjection {
+                    output: output.output,
+                    placements: Vec::new(),
+                    focus: output.focus,
+                });
             projection.placements.retain_mut(|placement| {
                 let Some(surface) = surfaces.get(&placement.surface) else {
                     return false;
@@ -499,16 +515,15 @@ impl PolicyProjectionReducer {
         );
         let tabs_before = self.tab_groups.len();
         self.tab_groups.retain(|g| {
-            output_ids.contains(&g.output) && g.members.iter().all(|s| surfaces.contains_key(s))
+            kept.contains(&g.output) && g.members.iter().all(|s| surfaces.contains_key(s))
         });
         self.revalidate_presentation_scene(&scene);
         self.scene = scene;
         self.committed = committed;
         let before = (self.indicators.len(), self.output_statuses.len());
-        self.indicators
-            .retain(|output, _| output_ids.contains(output));
+        self.indicators.retain(|output, _| kept.contains(output));
         self.output_statuses
-            .retain(|output, _| output_ids.contains(output));
+            .retain(|output, _| kept.contains(output));
         if tabs_before != self.tab_groups.len()
             || before != (self.indicators.len(), self.output_statuses.len())
         {
