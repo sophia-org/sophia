@@ -44,6 +44,8 @@ mod owned_ring;
 mod snapshots;
 mod submission;
 mod transaction;
+#[cfg(any(test, feature = "experimental-panel-transfer"))]
+pub(super) mod transfer;
 
 #[cfg(test)]
 #[path = "../../../tests/support/shell_image_inbound.rs"]
@@ -97,60 +99,10 @@ pub(in crate::shell_transport) enum Node {
     #[cfg(feature = "experimental-draw")]
     Draw,
     OwnedRing,
+    #[cfg(any(test, feature = "experimental-panel-transfer"))]
+    Trial,
     /// One pinned text line about this attach (t257).
     Status,
-}
-
-impl Node {
-    /// A stable logical offset for this node's qid within the component.
-    fn index(self) -> u64 {
-        match self {
-            Self::Root => 0,
-            Self::Api => 1,
-            Self::Limits => 2,
-            Self::Outputs => 3,
-            Self::Events => 4,
-            Self::Transaction => 5,
-            Self::Submit => 6,
-            Self::Ack => 7,
-            Self::Catalog => 13,
-            Self::Indicators => 14,
-            Self::Descriptors => 15,
-            Self::Tabs => 16,
-            Self::Shortcuts => 17,
-            Self::TransactionReuse => 18,
-            Self::ImageChannel => 19,
-            Self::ImageLimits => 20,
-            Self::ImageFormats => 21,
-            #[cfg(feature = "experimental-draw")]
-            Self::Draw => 22,
-            Self::OwnedRing => 23,
-            Self::FrameSubmit => 24,
-            Self::Status => 26,
-            #[cfg(all(
-                feature = "panel-control-ring",
-                target_os = "linux",
-                target_pointer_width = "64",
-                target_has_atomic = "64"
-            ))]
-            Self::RingBarrier => 25,
-        }
-    }
-
-    /// The object kind this node names, for the pinned snapshot feeds.
-    fn object_kind(self) -> Option<ShellFileKind> {
-        match self {
-            Self::Outputs => Some(ShellFileKind::Outputs),
-            Self::Catalog => Some(ShellFileKind::Catalog),
-            Self::Indicators => Some(ShellFileKind::Indicators),
-            Self::Descriptors => Some(ShellFileKind::Descriptors),
-            Self::Tabs => Some(ShellFileKind::Tabs),
-            Self::Shortcuts => Some(ShellFileKind::Shortcuts),
-            Self::ImageLimits => Some(ShellFileKind::ImageLimits),
-            Self::ImageFormats => Some(ShellFileKind::ImageFormats),
-            _ => None,
-        }
-    }
 }
 
 /// Logical qids reserved per epoch for the fixed nodes (root .. shortcuts).
@@ -316,6 +268,8 @@ pub(in crate::shell_transport) struct ShellFiles {
     inbound: VecDeque<Inbound>,
     #[cfg(feature = "experimental-draw")]
     draw: draw::DrawQueue,
+    #[cfg(any(test, feature = "experimental-panel-transfer"))]
+    trial: transfer::Pilot,
     owned: owned_ring::OwnedRingExport,
     /// The Begin, Chunk and End of the candidate being handed to the owner.
     candidate_parts: VecDeque<(TransactionId, ShellContentRecord)>,
@@ -408,6 +362,8 @@ impl ShellFiles {
             inbound: VecDeque::with_capacity(INBOUND_RECORDS),
             #[cfg(feature = "experimental-draw")]
             draw: draw::DrawQueue::default(),
+            #[cfg(any(test, feature = "experimental-panel-transfer"))]
+            trial: transfer::Pilot::new(role),
             owned: owned_ring::OwnedRingExport::new(),
             candidate_parts: VecDeque::with_capacity(3),
             native_candidate_parts: VecDeque::with_capacity(3),
@@ -430,6 +386,8 @@ impl ShellFiles {
 
     pub(in crate::shell_transport) fn revoke(&mut self) {
         self.revoked = true;
+        #[cfg(any(test, feature = "experimental-panel-transfer"))]
+        self.end_transfer();
         self.reset_owned_ring();
         #[cfg(feature = "experimental-draw")]
         {
@@ -677,6 +635,8 @@ impl Export for ShellFiles {
             }
         }
         let size = match (node, handle) {
+            #[cfg(any(test, feature = "experimental-panel-transfer"))]
+            (Node::Trial, _) => self.transfer_size(),
             (Node::Api, _) => self.api.len() as u64,
             (Node::Status, Some(Handle::Status(line))) => line.len() as u64,
             (Node::ImageChannel, Some(Handle::ImageDiscovery(discovery))) => {
@@ -721,6 +681,8 @@ impl Export for ShellFiles {
             qid_version: 0,
             permissions: match node {
                 Node::Root => 0o500,
+                #[cfg(any(test, feature = "experimental-panel-transfer"))]
+                Node::Trial => 0o600,
                 Node::Transaction | Node::TransactionReuse => 0o600,
                 Node::Submit | Node::Ack | Node::FrameSubmit => 0o200,
                 #[cfg(feature = "experimental-draw")]
@@ -735,6 +697,8 @@ impl Export for ShellFiles {
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<Handle, Errno> {
         let access = flags.access().ok_or(Errno::EINVAL)?;
         let valid = match node {
+            #[cfg(any(test, feature = "experimental-panel-transfer"))]
+            Node::Trial => self.disclose_transfer() && access == OpenAccess::ReadWrite,
             Node::Transaction | Node::TransactionReuse => access == OpenAccess::ReadWrite,
             Node::Submit | Node::Ack | Node::FrameSubmit => access == OpenAccess::Write,
             #[cfg(feature = "experimental-draw")]
@@ -763,6 +727,8 @@ impl Export for ShellFiles {
             }
             Node::Limits if self.limits.is_none() => Err(Errno::EAGAIN),
             Node::OwnedRing if !self.owned_disclosed() => Err(Errno::ENOENT),
+            #[cfg(any(test, feature = "experimental-panel-transfer"))]
+            Node::Trial => self.open_transfer(),
             Node::ImageChannel if self.image_disclosed() => Ok(Handle::ImageDiscovery(
                 self.image
                     .as_ref()
@@ -866,6 +832,8 @@ impl Export for ShellFiles {
                     _ => Err(Errno::EACCES),
                 }
             }
+            #[cfg(any(test, feature = "experimental-panel-transfer"))]
+            (Node::Trial, Handle::Plain) => self.read_transfer(offset, count),
             (Node::Api, _) => Ok(slice(&self.api, offset, count)),
             (Node::Status, Handle::Status(line)) => Ok(slice(line.as_bytes(), offset, count)),
             (Node::ImageChannel, Handle::ImageDiscovery(discovery)) => {
@@ -923,6 +891,10 @@ impl Export for ShellFiles {
                 .write(offset, data, Instant::now()),
             #[cfg(feature = "experimental-draw")]
             (Node::Draw, _) if offset == 0 => self.write_draw(data),
+            #[cfg(any(test, feature = "experimental-panel-transfer"))]
+            (Node::Trial, Handle::Plain) if offset == 0 => {
+                self.offer_transfer(data, Instant::now())
+            }
             (Node::OwnedRing, _) if offset == 0 => self.write_owned_ring(data),
             (Node::FrameSubmit, Handle::Plain) if offset == 0 => self.submit_frame_record(data),
             (Node::Submit, _) if offset == 0 => {
@@ -967,6 +939,10 @@ impl Export for ShellFiles {
     }
 
     fn release(&mut self, _node: Node, handle: Option<Handle>) {
+        #[cfg(any(test, feature = "experimental-panel-transfer"))]
+        if _node == Node::Trial && handle.is_some() {
+            self.end_transfer();
+        }
         #[cfg(all(
             feature = "panel-control-ring",
             target_os = "linux",

@@ -18,6 +18,8 @@ const MIB: u64 = 1024 * 1024;
 mod capture;
 mod fd_readiness;
 mod limits;
+#[cfg(feature = "experimental-panel-transfer")]
+mod panel;
 pub(crate) use fd_readiness::ComponentFdReadiness;
 use fd_readiness::FdRole;
 use limits::{record_reconnect_budget, role_limits};
@@ -81,6 +83,13 @@ impl std::fmt::Display for ComponentConnectionError {
 impl std::error::Error for ComponentConnectionError {}
 
 struct Connection {
+    #[cfg(feature = "experimental-panel-transfer")]
+    trial: Option<panel::Trial>,
+    // Keep one cause through replacement. A successor never inherits it.
+    #[cfg(feature = "experimental-panel-transfer")]
+    ended_trial: Option<(ContentGrant, &'static str)>,
+    #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+    release_monitor: Option<panel::ReleaseMonitor>,
     id: String,
     role: ShellComponentRole,
     transport: ShellComponentTransport,
@@ -331,6 +340,12 @@ impl ShellComponentConnections {
             readiness: Cell::new(None),
             limits: None,
             images: None,
+            #[cfg(feature = "experimental-panel-transfer")]
+            trial: None,
+            #[cfg(feature = "experimental-panel-transfer")]
+            ended_trial: None,
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            release_monitor: None,
             #[cfg(all(
                 feature = "experimental-combined-frame-job",
                 feature = "experimental-native-frame-transaction",
@@ -474,6 +489,10 @@ impl ShellComponentConnections {
                 return Err(error.into());
             }
         }
+        #[cfg(feature = "experimental-panel-transfer")]
+        {
+            connection.trial = None;
+        }
         connection.attempt = Some((grant, ComponentConnectionPhase::Reserved));
         Ok(ComponentConnectionKey { slot, grant })
     }
@@ -522,6 +541,19 @@ impl ShellComponentConnections {
         let capture = None;
         let connection = &mut self.connections[key.slot];
         let result = admission.and_then(|()| {
+            #[cfg(feature = "experimental-panel-transfer")]
+            if connection.trial.is_some() {
+                crate::session_eprintln!(
+                    "sophia_panel_trial schema=1 status=protected slot={} connection_epoch={} expected_pid={}",
+                    key.slot,key.grant.connection_epoch,evidence.peer_pid
+                );
+                return connection.transport.begin_panel_file_negotiation(
+                    &self.epochs,
+                    key.grant.connection_epoch,
+                    timeout,
+                    policy,
+                );
+            }
             if authenticated && matches!(policy, ShellContentAdmissionPolicy::Granted { .. }) {
                 images::configure(connection, capture)?;
             }
@@ -594,6 +626,14 @@ impl ShellComponentConnections {
             {
                 Ok(None) => {}
                 Ok(Some(welcome)) => {
+                    #[cfg(feature = "experimental-panel-transfer")]
+                    if let Err(error) = connection.arm_trial(ComponentConnectionKey { slot, grant })
+                    {
+                        let _ = connection.transport.disconnect(&mut self.epochs);
+                        connection.attempt = Some((grant, ComponentConnectionPhase::Revoked));
+                        *event = Some((ComponentConnectionKey { slot, grant }, Err(error)));
+                        continue;
+                    }
                     connection.attempt = Some((grant, ComponentConnectionPhase::Connected));
                     *event = Some((ComponentConnectionKey { slot, grant }, Ok(welcome)));
                 }
@@ -763,6 +803,10 @@ impl ShellComponentConnections {
             .zip(failures.iter_mut())
             .enumerate()
         {
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            if let Some(monitor) = &connection.release_monitor {
+                monitor.report();
+            }
             let readiness = connection.readiness.take();
             let Some((grant, phase)) = connection.attempt else {
                 continue;
@@ -779,6 +823,12 @@ impl ShellComponentConnections {
                     .service_owner_observed(&mut self.epochs, readiness)
                 {
                     *failure = Some((ComponentConnectionKey { slot, grant }, error));
+                }
+                #[cfg(feature = "experimental-panel-transfer")]
+                if failure.is_none()
+                    && let Err(error) = connection.trial_turn(key, &mut self.epochs)
+                {
+                    *failure = Some((key, error));
                 }
             }
             if let Err(error) = service(slot, connection, &mut self.epochs)
@@ -852,6 +902,14 @@ impl ShellComponentConnections {
         #[cfg(feature = "experimental-shell-capture")]
         if let Some(owner) = self.capture.as_mut() {
             owner.withdraw(key.slot, key.grant);
+        }
+        #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+        if let Some(trial) = &mut connection.trial {
+            trial.observe_backing(key);
+        }
+        #[cfg(feature = "experimental-panel-transfer")]
+        if let Some(reason) = connection.trial.as_ref().and_then(panel::Trial::end_reason) {
+            connection.ended_trial = Some((grant, reason));
         }
         let result = connection.transport.disconnect(&mut self.epochs);
         connection.attempt = Some((grant, ComponentConnectionPhase::Revoked));

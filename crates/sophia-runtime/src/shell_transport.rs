@@ -24,6 +24,10 @@ pub use native_launcher::control::{
     NativeLauncherActivationDecision, NativeLauncherActivationEligibility,
 };
 mod negotiation;
+#[cfg(feature = "experimental-panel-transfer")]
+mod negotiation_panel;
+#[path = "../tests/support/negotiation_panel.rs"]
+mod negotiation_panel_tests;
 mod negotiation_policy;
 mod negotiation_service;
 pub use legacy::ShellSessionTransport;
@@ -39,6 +43,8 @@ mod descriptor;
 mod descriptor_files;
 mod descriptor_state;
 mod files;
+#[cfg(feature = "experimental-panel-transfer")]
+pub use files::{PanelChannel, PanelFault, PanelOutput, PanelStop};
 #[cfg(feature = "experimental-native-frame-transaction")]
 mod frame_controls;
 #[cfg(feature = "experimental-native-frame-transaction")]
@@ -326,6 +332,8 @@ impl ShellComponentTransport {
         if let Some(peer) = self.endpoint.active_peer() {
             self.endpoint.release_peer(peer)?;
         }
+        #[cfg(feature = "experimental-resident-transfer")]
+        self.endpoint.restore_ordinary();
         Ok(())
     }
 

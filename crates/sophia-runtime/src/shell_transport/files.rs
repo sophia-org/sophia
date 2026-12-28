@@ -24,11 +24,17 @@ use crate::authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory};
 mod control;
 #[cfg(feature = "experimental-custody-dispatch")]
 mod custody_dispatch;
+#[cfg(feature = "experimental-panel-transfer")]
+mod panel;
+#[cfg(feature = "experimental-panel-transfer")]
+pub use panel::{PanelChannel, PanelFault, PanelOutput, PanelStop};
 mod export;
 mod image;
 mod readiness;
 pub use readiness::{ShellPollRole, ShellReadinessObservation, ShellReadinessSubscription};
 mod journal;
+#[path = "../../tests/support/panel_trial.rs"]
+mod panel_trial;
 
 pub(super) use export::{CandidateFamily, Inbound, NativeCandidatePart, ShellFiles};
 pub(super) use export::{ImageReadiness, ShellImageChannelConfig};
@@ -88,6 +94,10 @@ pub(super) fn role_bounds(profile: Option<ContentStoreProfile>) -> (&'static str
 }
 
 pub(super) struct ShellFileWire {
+    #[cfg(feature = "experimental-panel-transfer")]
+    panel: Option<panel::Owner>,
+    #[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
+    listener: Option<panel::listener::Pending>,
     image: Option<image::ImageService>,
     server: Server<AuthenticatedFiles<ShellFiles>>,
     #[cfg(all(
@@ -135,6 +145,10 @@ impl ShellFileWire {
             .map_err(|refused| io_error(refused.error))?;
         server.export_mut().files_mut().bind_connection(connection);
         let mut wire = Self {
+            #[cfg(feature = "experimental-panel-transfer")]
+            panel: None,
+            #[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
+            listener: None,
             image: None,
             server,
             #[cfg(all(
@@ -192,6 +206,13 @@ impl ShellFileWire {
                 .as_ref()
                 .map_or(Duration::MAX, |u| u.wait(now)),
         );
+        #[cfg(any(test, feature = "experimental-panel-transfer"))]
+        let wait = self
+            .export()
+            .transfer_interest()
+            .map_or(wait, |(_, until)| {
+                wait.min(until.saturating_duration_since(now))
+            });
         wait.min(
             self.image
                 .as_ref()
@@ -213,6 +234,20 @@ impl ShellFileWire {
         });
         if let Some(image) = &self.image {
             image.visit_poll_roles(&mut visit);
+        }
+        #[cfg(any(test, feature = "experimental-panel-transfer"))]
+        if let Some((fd, _)) = self.export().transfer_interest() {
+            visit(
+                ShellPollRole::ImageSocket,
+                rustix::event::PollFd::new(fd, rustix::event::PollFlags::IN),
+            );
+        }
+        #[cfg(feature = "experimental-panel-transfer")]
+        if let Some(owner) = &self.panel {
+            visit(
+                ShellPollRole::WireWake,
+                rustix::event::PollFd::new(&owner.work, rustix::event::PollFlags::IN),
+            );
         }
         // Append after wire/image descriptors; their subscription positions stay fixed.
         self.server

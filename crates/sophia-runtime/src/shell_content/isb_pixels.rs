@@ -123,7 +123,7 @@ impl CpuPixelValidation {
 
 /// `None` when a pixel in the unit is not premultiplied; otherwise whether every
 /// pixel the unit touched is opaque.
-fn valid_unit(pixels: &[u8], start: usize, end: usize) -> Option<bool> {
+pub(crate) fn valid_unit(pixels: &[u8], start: usize, end: usize) -> Option<bool> {
     // A budget may split a pixel. Only its alpha can be read beyond the unit;
     // colour components outside the unit must wait for a later step.
     let head_end = (start + (4 - start % 4) % 4).min(end);

@@ -1,0 +1,299 @@
+//! One output may retain both its destinations indefinitely. Only a
+//! request that actually went into the journal can occupy the stream.
+use super::*;
+use sophia_9p::ReadOutcome;
+use sophia_9p_client::records::Fid;
+use sophia_protocol::{
+    ContentReason, ShellContentRecord, shell_files::decode_shell_file_resource_status,
+};
+use std::io::Write;
+
+struct Panels {
+    f: Fixture,
+    client: Pipeline,
+    file: Fid,
+    tx: UnixStream,
+    engine: EngineInstance,
+    offset: u64,
+}
+impl Panels {
+    fn new() -> Self {
+        let (f, client, file, tx) = Fixture::active(560);
+        Self {
+            f,
+            client,
+            file,
+            tx,
+            engine: EngineInstance::next().unwrap(),
+            offset: 0,
+        }
+    }
+    fn offer(&mut self, index: usize, n: u64) {
+        self.submit(index, n, false);
+    }
+    fn submit(&mut self, index: usize, n: u64, one_pixel: bool) {
+        self.submit_version(index, n, n, one_pixel);
+    }
+    fn submit_version(&mut self, index: usize, n: u64, generation: u64, one_pixel: bool) {
+        let s = site(index);
+        let mut b = first();
+        for (offset, v) in [
+            (32, n),
+            (40, 9 + index as u64),
+            (48, generation),
+            (56, s.allocation[0]),
+            (72, s.output[0]),
+        ] {
+            b[offset..offset + 8].copy_from_slice(&v.to_le_bytes());
+        }
+        for (offset, v) in [
+            (96, s.size.width),
+            (104, s.size.width * 4),
+            (120, s.size.width),
+        ] {
+            b[offset..offset + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        if one_pixel {
+            b[120..124].copy_from_slice(&1u32.to_le_bytes());
+            b[124..128].copy_from_slice(&1u32.to_le_bytes());
+        }
+        self.client.write(self.file, 0, &b).unwrap();
+        assert!(matches!(self.f.reply(&mut self.client), Reply::Write(128)));
+    }
+    fn read(&mut self, n: u32) -> Vec<u8> {
+        let ReadOutcome::Ready(bytes) =
+            self.f.wire.export().journal().read(self.offset, n).unwrap()
+        else {
+            panic!("missing journal record at {}", self.offset)
+        };
+        assert_eq!(bytes.len(), n as usize);
+        self.offset += u64::from(n);
+        bytes
+    }
+    fn request(&mut self, n: u64, index: usize) {
+        let b = self.read(96);
+        assert_eq!(&b[..4], b"PT3Q");
+        assert_eq!(b[40..48], n.to_le_bytes());
+        assert_eq!(b[48..56], (9 + index as u64).to_le_bytes());
+        let size = site(index).size;
+        assert_eq!(
+            b[80..88],
+            ((size.width * size.height * 4) as u64).to_le_bytes()
+        );
+    }
+    fn terminal(&mut self, n: u64, status: u16, reason: ContentReason) {
+        let r = decode_shell_file_resource_status(&self.read(88)).unwrap();
+        assert_eq!(r.transaction.raw(), n);
+        let ShellContentRecord::ResourceStatus(s) = r.record else {
+            panic!()
+        };
+        assert_eq!((s.status, s.reason), (status, reason as u16));
+        let b = self.read(96);
+        assert_eq!(&b[..4], b"PT3R");
+        assert_eq!(b[40..48], n.to_le_bytes());
+        assert_eq!(b[88..96], (reason as u64).to_le_bytes());
+    }
+    fn deliver(&mut self, n: u64, index: usize, clock: Instant) -> usize {
+        let size = site(index).size;
+        let mut stream = self.tx.try_clone().unwrap();
+        let len = (size.width * size.height * 4) as usize;
+        let writer = std::thread::spawn(move || {
+            stream.set_write_timeout(Some(WAIT)).unwrap();
+            stream.write_all(&n.to_le_bytes()).unwrap();
+            stream.write_all(&(len as u64).to_le_bytes()).unwrap();
+            stream.write_all(&vec![n as u8; len]).unwrap();
+        });
+        let end = Instant::now() + WAIT;
+        loop {
+            assert!(Instant::now() < end);
+            match self.f.visit(TOPOLOGY, clock).unwrap() {
+                Some(Step::Complete) => break,
+                Some(Step::Progress | Step::Waiting) => std::thread::yield_now(),
+                other => panic!("unexpected transfer state {other:?}"),
+            }
+        }
+        writer.join().unwrap();
+        self.terminal(n, 2, ContentReason::None);
+        len
+    }
+    fn finish(&mut self, n: u64, index: usize, clock: Instant) -> crate::WindowImageRef {
+        let len = self.deliver(n, index, clock);
+        let p = self
+            .f
+            .wire
+            .export_mut()
+            .transfer_picture(index, self.engine)
+            .unwrap();
+        assert_eq!(p.bytes().len(), len);
+        assert!(p.bytes().iter().all(|&v| v == n as u8));
+        p
+    }
+    fn used(&mut self, index: usize, p: &crate::WindowImageRef) {
+        self.f.wire.export_mut().transfer_used(index, p).unwrap();
+    }
+    fn hold_first(&mut self) -> crate::WindowImageRef {
+        self.offer(0, 1);
+        self.request(1, 0);
+        let p = self.finish(1, 0, Instant::now());
+        self.used(0, &p);
+        drop(p);
+        self.offer(0, 2);
+        self.request(2, 0);
+        let next = self.finish(2, 0, Instant::now());
+        self.offer(0, 3);
+        assert_eq!(self.f.wire.export().journal().size(), self.offset);
+        next
+    }
+}
+
+#[test]
+fn the_other_panel_draws_while_the_display_still_uses_the_first_image() {
+    let mut p = Panels::new();
+    let next = p.hold_first();
+    let before = p.f.budget.used();
+    for n in 4..=7 {
+        p.offer(1, n);
+        p.request(n, 1);
+        let other = p.finish(n, 1, Instant::now());
+        p.used(1, &other);
+        assert_eq!(p.f.wire.export().journal().size(), p.offset);
+        assert_eq!(p.f.budget.used(), before);
+    }
+    let late = Instant::now() + Duration::from_secs(60);
+    assert_eq!(p.f.visit(TOPOLOGY, late), Ok(Some(Step::Waiting)));
+    p.used(0, &next);
+    drop(next);
+    assert_eq!(p.f.visit(TOPOLOGY, late), Ok(Some(Step::Progress)));
+    p.request(3, 0);
+    let image = p.finish(3, 0, late + Duration::from_millis(1900));
+    assert_eq!(image.layout().frame, 3);
+    assert_eq!(p.f.budget.used(), before);
+}
+
+#[test]
+fn giving_up_one_unsent_offer_leaves_the_other_request_in_step() {
+    let mut p = Panels::new();
+    let next = p.hold_first();
+    p.offer(1, 4);
+    p.request(4, 1);
+    let files = p.f.wire.export_mut();
+    assert_eq!(files.cancel_waiting(1, 4), Err(Errno::ESTALE));
+    files.cancel_waiting(0, 3).unwrap();
+    p.terminal(3, 4, ContentReason::Cancelled);
+    assert_eq!(
+        p.f.faults.as_ref().unwrap().try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    );
+    p.used(0, &next);
+    p.submit(0, 5, true);
+    assert_eq!(
+        p.f.wire.export_mut().cancel_waiting(0, 3),
+        Err(Errno::ESTALE)
+    );
+    assert_eq!(p.f.wire.export().journal().size(), p.offset);
+    let other = p.finish(4, 1, Instant::now());
+    p.used(1, &other);
+    assert_eq!(
+        p.f.visit(TOPOLOGY, Instant::now()),
+        Ok(Some(Step::Progress))
+    );
+    p.request(5, 0);
+    let image = p.finish(5, 0, Instant::now());
+    // Since tracks the preceding acceptance, even when repaint is full.
+    assert_eq!(image.damage().since, Some(2));
+    assert_eq!(
+        image.damage().rect,
+        sophia_protocol::Rect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 24
+        }
+    );
+    assert_eq!(p.f.wire.export().journal().size(), p.offset);
+}
+
+#[test]
+fn a_broken_issued_transfer_settles_the_waiting_output_once() {
+    let mut p = Panels::new();
+    let _next = p.hold_first();
+    p.offer(1, 4);
+    p.request(4, 1);
+    p.tx.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(p.f.visit(TOPOLOGY, Instant::now()), Ok(None));
+    p.terminal(4, 3, ContentReason::Incomplete);
+    p.terminal(3, 4, ContentReason::Cancelled);
+    assert_eq!(p.f.wire.export().journal().size(), p.offset);
+    assert!(!p.f.wire.export().disclose_transfer());
+    let retained = p.f.wire.export_mut().take_transfer_displayed(0).unwrap();
+    assert_eq!(retained.for_output(p.engine).unwrap().layout().frame, 1);
+}
+
+/// The ordinary outbox still owns an older release. Its tx can even
+/// coincide with the new offer's private sequence number.
+#[test]
+fn picture_three_settles_while_release_of_one_waits_for_the_outbox() {
+    use sophia_protocol::{ContentResourceId, ContentResourceRetire, TransactionId};
+    let (mut f, mut client, root) = Fixture::attach(2048);
+    let (rx, tx) = UnixStream::pair().unwrap();
+    f.store = Some(crate::ContentResourceStore::new(ContentLimits::prototype(GRANT)).unwrap());
+    f.grant(rx).unwrap();
+    let (_, file) = client.walk(root, &[b"pixel-trial"]).unwrap();
+    assert!(matches!(f.reply(&mut client),Reply::Walk(ref q) if q.len()==1));
+    client.lopen(file, 2).unwrap();
+    assert!(matches!(f.reply(&mut client), Reply::Lopen { .. }));
+    let mut p = Panels {
+        f,
+        client,
+        file,
+        tx,
+        engine: EngineInstance::next().unwrap(),
+        offset: 0,
+    };
+    let first = ContentResourceId {
+        id: 9,
+        generation: 1,
+    };
+    let mut old = None;
+    for (i, lane) in [0, 1, 0].into_iter().enumerate() {
+        let n = i as u64 + 1;
+        p.submit_version(lane, n, n.div_ceil(2), false);
+        assert_eq!(
+            p.f.visit(TOPOLOGY, Instant::now()).unwrap(),
+            Some(Step::Progress)
+        );
+        p.request(n, lane);
+        if n == 3 {
+            drop(old.take());
+            let store = p.f.store.as_mut().unwrap();
+            store.collect();
+            let event = store.pending_event().expect("release before status");
+            assert_eq!(event.transaction.raw(), 3);
+            assert!(
+                matches!(&event.record,ShellContentRecord::ResourceReleased(r) if r.resource==first)
+            );
+        }
+        p.deliver(n, lane, Instant::now());
+        if n == 1 {
+            let store = p.f.store.as_mut().unwrap();
+            old = Some(store.lease(GRANT, first).unwrap());
+            store
+                .retire(
+                    TransactionId::from_raw(3),
+                    &ContentResourceRetire {
+                        grant: GRANT,
+                        resource: first,
+                    },
+                )
+                .unwrap();
+            assert!(store.pending_event().is_none());
+        }
+    }
+    assert!(p.f.wire.export().disclose_transfer());
+    let store = p.f.store.as_mut().unwrap();
+    assert!(
+        matches!(store.take_event().unwrap().record,ShellContentRecord::ResourceReleased(r) if r.resource==first)
+    );
+    assert!(store.take_event().is_none());
+    store.confirm_isb_release(first).unwrap();
+}

@@ -1,0 +1,294 @@
+#![cfg(test)]
+//! Private negotiation controls. Literal values remain independent of
+//! the implementation, including in a build without the pilot.
+use super::*;
+use crate::{
+    ContentEpochRegistry, ContentStoreProfile, ProtectionBackendKind, ProtectionDomainRole,
+};
+use std::sync::atomic::{AtomicU64, Ordering};
+pub(super) const POLICY: ShellContentAdmissionPolicy = ShellContentAdmissionPolicy::Granted {
+    discrete_input: true,
+};
+const WAIT: Duration = Duration::from_secs(5);
+
+pub(super) fn base() -> (ShellComponentTransport, ContentEpochRegistry) {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "panel-hello-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let state =
+        ShellComponentTransport::bind_for_supervised_uid(path, rustix::process::geteuid().as_raw())
+            .unwrap();
+    (state, ContentEpochRegistry::new(64 << 20).unwrap())
+}
+pub(super) fn authorize(state: &mut ShellComponentTransport, pid: u32) {
+    state
+        .authorize_authenticated_peer(
+            &ProtectionDomainEvidence {
+                backend: ProtectionBackendKind::Bubblewrap,
+                supervisor_pid: std::process::id(),
+                peer_pid: pid,
+                roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
+            },
+            Box::new(crate::image_test_authority::Factory),
+        )
+        .unwrap();
+}
+pub(super) fn reserve(
+    state: &mut ShellComponentTransport,
+    epochs: &mut ContentEpochRegistry,
+    n: u64,
+    profile: ContentStoreProfile,
+) {
+    state
+        .reserve_content_with_profile(
+            epochs,
+            ContentLimits::prototype(ContentGrant {
+                connection_epoch: n,
+                content_grant_epoch: n,
+            }),
+            profile,
+        )
+        .unwrap();
+}
+fn offer(min: u16, max: u16, mask: u64) -> ShellV1ClientHello {
+    ShellV1ClientHello {
+        minimum_revision: min,
+        maximum_revision: max,
+        required_capabilities: mask,
+    }
+}
+#[test]
+fn ordinary_owner_never_selects_the_disposable_profile() {
+    let (mut s, mut epochs) = base();
+    authorize(&mut s, std::process::id());
+    reserve(&mut s, &mut epochs, 1, ContentStoreProfile::Legacy);
+    s.begin_file_negotiation(&epochs, 1, WAIT, POLICY).unwrap();
+    for input in [
+        offer(16, 16, 0x0200_0781),
+        offer(16, 16, 0x781),
+        offer(6, 6, 0x0200_0781),
+        offer(1, 16, 0x0200_0781),
+    ] {
+        assert!(s.select_negotiation(&mut epochs, 1, POLICY, input).is_err());
+    }
+    let (ok, _) = s
+        .select_negotiation(&mut epochs, 1, POLICY, offer(6, 6, 0x781))
+        .unwrap();
+    assert_eq!((ok.selected_revision, ok.capabilities), (6, 0x783));
+    s.disconnect(&mut epochs).unwrap();
+}
+
+#[cfg(feature = "experimental-panel-transfer")]
+#[test]
+fn one_exact_profile_then_a_fresh_ordinary_handshake() {
+    let (mut s, mut epochs) = base();
+    #[cfg(feature = "experimental-resident-transfer")]
+    if !prepare_if_supported(&mut s) {
+        return;
+    }
+    authorize(&mut s, std::process::id());
+    reserve(&mut s, &mut epochs, 1, ContentStoreProfile::Legacy);
+    s.begin_panel_file_negotiation(&epochs, 1, WAIT, POLICY)
+        .unwrap();
+    for i in 0..64 {
+        assert!(
+            s.select_negotiation(
+                &mut epochs,
+                1,
+                POLICY,
+                offer(16, 16, 0x0200_0781 ^ (1 << i))
+            )
+            .is_err(),
+            "bit {i}"
+        );
+    }
+    for (min, max) in [
+        (0, 16),
+        (6, 6),
+        (10, 10),
+        (13, 13),
+        (14, 14),
+        (15, 15),
+        (15, 16),
+        (16, 17),
+        (17, 17),
+    ] {
+        assert!(
+            s.select_negotiation(&mut epochs, 1, POLICY, offer(min, max, 0x0200_0781))
+                .is_err()
+        );
+    }
+    let (ok, limits) = s
+        .select_negotiation(&mut epochs, 1, POLICY, offer(16, 16, 0x0200_0781))
+        .unwrap();
+    assert_eq!((ok.selected_revision, ok.capabilities), (16, 0x0200_0783));
+    assert_eq!(limits.unwrap().grant.connection_epoch, 1);
+    assert!(s.image_config.is_none());
+    s.disconnect(&mut epochs).unwrap();
+    // Same supervisor, new connection. Rollback has its own configured
+    // r10 source and must never inherit the one-shot handshake.
+    authorize(&mut s, std::process::id());
+    reserve(&mut s, &mut epochs, 2, ContentStoreProfile::Legacy);
+    let (mut discovery, limits, formats, bounds) =
+        crate::shell_transport::owned_copy::wire_tests::config();
+    discovery.connection_epoch = 2;
+    s.configure_image_channel(discovery, limits, formats, bounds)
+        .unwrap();
+    assert!(
+        s.begin_panel_file_negotiation(&epochs, 2, WAIT, POLICY)
+            .is_err()
+    );
+    s.begin_file_negotiation(&epochs, 2, WAIT, POLICY).unwrap();
+    assert!(
+        s.select_negotiation(&mut epochs, 2, POLICY, offer(16, 16, 0x0200_0781))
+            .is_err()
+    );
+    let (rollback, _) = s
+        .select_negotiation(&mut epochs, 2, POLICY, offer(10, 10, 0x8781))
+        .unwrap();
+    assert_eq!(
+        (rollback.selected_revision, rollback.capabilities),
+        (10, 0x8783)
+    );
+}
+#[cfg(feature = "experimental-panel-transfer")]
+#[test]
+fn private_owner_needs_the_bar_reservation_and_authority_before_start() {
+    let (mut s, mut e) = base();
+    #[cfg(feature = "experimental-resident-transfer")]
+    if !prepare_if_supported(&mut s) {
+        return;
+    }
+    reserve(&mut s, &mut e, 1, ContentStoreProfile::Legacy);
+    assert!(s.begin_panel_file_negotiation(&e, 1, WAIT, POLICY).is_err());
+    authorize(&mut s, std::process::id());
+    for policy in [
+        ShellContentAdmissionPolicy::Denied,
+        ShellContentAdmissionPolicy::Unavailable,
+        ShellContentAdmissionPolicy::Granted {
+            discrete_input: false,
+        },
+    ] {
+        assert!(s.begin_panel_file_negotiation(&e, 1, WAIT, policy).is_err());
+    }
+    assert!(s.begin_panel_file_negotiation(&e, 2, WAIT, POLICY).is_err());
+    assert!(s.negotiation.is_none());
+    for profile in [
+        ContentStoreProfile::Edge,
+        ContentStoreProfile::PersistentCatalog,
+        ContentStoreProfile::NativeLauncher,
+    ] {
+        let (mut s, mut e) = base();
+        #[cfg(feature = "experimental-resident-transfer")]
+        s.prepare_panel_listener().unwrap();
+        authorize(&mut s, std::process::id());
+        reserve(&mut s, &mut e, 1, profile);
+        assert!(s.begin_panel_file_negotiation(&e, 1, WAIT, POLICY).is_err());
+        assert!(s.negotiation.is_none());
+    }
+}
+
+#[test]
+#[cfg(feature = "experimental-panel-transfer")]
+#[ignore = "requires SOPHIA_PANEL_HELLO, the private Rust SDK peer"]
+fn sdk_negotiates_only_the_one_selected_panel_connection() {
+    use std::io::{Read, Write};
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+    use std::process::{Child, Command, Stdio};
+    use std::time::Instant;
+
+    struct Guard(Child);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let (mut state, mut epochs) = base();
+    #[cfg(feature = "experimental-resident-transfer")]
+    state.prepare_panel_listener().unwrap();
+    let (mut response, writer) = UnixStream::pair().unwrap();
+    response.set_nonblocking(true).unwrap();
+    let mut child = Guard(
+        Command::new(std::env::var_os("SOPHIA_PANEL_HELLO").unwrap())
+            .env_clear()
+            .arg(state.socket_path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::from(OwnedFd::from(writer)))
+            .spawn()
+            .unwrap(),
+    );
+    authorize(&mut state, child.0.id());
+    reserve(&mut state, &mut epochs, 1, ContentStoreProfile::Legacy);
+    state
+        .begin_panel_file_negotiation(&epochs, 1, WAIT, POLICY)
+        .unwrap();
+    child.0.stdin.as_mut().unwrap().write_all(&[1]).unwrap();
+    let until = Instant::now() + WAIT;
+    let mut received = Vec::new();
+    let mut ready = false;
+    while received.len() < 6 {
+        assert!(Instant::now() < until, "incomplete hello {received:?}");
+        if ready {
+            state.service_owner_turn(&mut epochs).unwrap();
+        } else if let Some(w) = state.poll_negotiation(&mut epochs, 65536).unwrap() {
+            assert_eq!((w.selected_revision, w.capabilities), (16, 0x0200_0783));
+            assert_eq!(state.content_grant().unwrap().connection_epoch, 1);
+            ready = true;
+        }
+        let mut buf = [0; 8];
+        match response.read(&mut buf) {
+            Ok(0) => panic!("peer ended before its limits"),
+            Ok(n) => received.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::yield_now(),
+            Err(e) => panic!("{e}"),
+        }
+    }
+    assert!(ready);
+    assert_eq!(received, b"READY\n");
+    let wire = state.wire.as_ref().unwrap();
+    // Completing negotiation alone can disclose neither transfer file.
+    assert!(!wire.export().disclose_transfer());
+    assert!(state.image_config.is_none());
+    state.visit_poll_roles(|role, _| {
+        assert!(!matches!(
+            role,
+            crate::ShellPollRole::ImageSocket | crate::ShellPollRole::ImageListener
+        ))
+    });
+    child.0.stdin.as_mut().unwrap().write_all(&[2]).unwrap();
+    while child.0.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < until, "peer failed to end");
+        std::thread::yield_now();
+    }
+    assert!(child.0.wait().unwrap().success());
+    state.disconnect(&mut epochs).unwrap();
+    assert!(state.content_grant().is_none());
+    assert_eq!(epochs.reserved_bytes(), 0);
+}
+
+#[cfg(feature = "experimental-resident-transfer")]
+fn prepare_if_supported(s: &mut ShellComponentTransport) -> bool {
+    use std::os::fd::AsFd;
+    let (probe, _) = UnixStream::pair().unwrap();
+    if let Err(e) = sophia_linux_peer::byte_stream::restrict(probe.as_fd()) {
+        assert_eq!(
+            e.raw_os_error(),
+            Some(rustix::io::Errno::NOPROTOOPT.raw_os_error())
+        );
+        assert!(s.prepare_panel_listener().is_err());
+        assert!(std::env::var_os("SOPHIA_T533_REQUIRE_PASSRIGHTS").is_none());
+        eprintln!("SO_PASSRIGHTS unavailable, panel refused before listen");
+        return false;
+    }
+    s.prepare_panel_listener().unwrap();
+    true
+}
+
+#[cfg(feature = "experimental-resident-transfer")]
+#[path = "panel_byte_stream.rs"]
+mod byte_stream;

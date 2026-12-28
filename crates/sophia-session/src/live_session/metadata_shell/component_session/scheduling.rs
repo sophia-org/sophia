@@ -37,6 +37,84 @@ fn retry_delay(attempts: u32) -> Duration {
 }
 
 impl ShellComponentSession {
+    pub fn start(&mut self, slot: usize) -> Result<ComponentConnectionKey> {
+        if !self.available || self.stopping || self.revoked.len() != 0 {
+            return Err("component presentation unavailable or cleanup retained".into());
+        }
+        #[cfg(feature = "experimental-panel-transfer")]
+        if self.pilot_blocked(slot) {
+            return Err("panel rehearsal exhausted".into());
+        }
+        let previous = self.processes.attempt(slot);
+        if let Some(key) = previous
+            && (self.processes.phase(key)? != ComponentConnectionPhase::Revoked
+                || self.processes.process_retained(key))
+        {
+            return Err("component attempt still owned".into());
+        }
+        let plan = self.plans.get(slot).ok_or("unknown component selection")?;
+        if !plan.gpu.available() {
+            return Err("direct shell GPU access has no admitted render device".into());
+        }
+        #[cfg(feature = "experimental-panel-transfer")]
+        let trial = if let Some(pilot) = self.pilot.as_mut().filter(|p| p.selects(slot)) {
+            if let Err(reason) = self.processes.check_trial_launch(slot) {
+                pilot.fail(reason);
+                return Err(reason.into());
+            }
+            true
+        } else {
+            false
+        };
+        let result = self.processes.start(
+            slot,
+            |key, socket| {
+                let (spec, evidence) = plan.prepare(key, socket).map_err(|e| e.to_string())?;
+                #[cfg(feature = "experimental-panel-transfer")]
+                let spec = if trial {
+                    let mut spec = spec;
+                    spec.program = plan
+                        .selection()
+                        .executable
+                        .with_file_name("lom-panel-trial")
+                        .into_os_string();
+                    spec
+                } else {
+                    spec
+                };
+                self.launch_evidence[slot] = Some((key, evidence));
+                Ok(spec)
+            },
+            self.policy,
+        );
+        #[cfg(feature = "experimental-panel-transfer")]
+        let result = if trial {
+            result.and_then(|key| self.processes.select_trial(key))
+        } else {
+            result
+        };
+        #[cfg(feature = "experimental-resident-transfer")]
+        if trial && result.is_err() {
+            self.processes.cancel_panel_listener(slot);
+        }
+        #[cfg(feature = "experimental-panel-transfer")]
+        if let Some(pilot) = &mut self.pilot {
+            pilot.started(slot, result.as_ref().ok().copied(), Instant::now());
+        }
+        match result {
+            Ok(key) => Ok(key),
+            Err(error) => {
+                // A refused reservation leaves the already settled predecessor in the slot.
+                if let Some(key) = self.processes.attempt(slot)
+                    && Some(key) != previous
+                {
+                    self.revoked.record(key.grant)?;
+                }
+                Err(error.into())
+            }
+        }
+    }
+
     pub fn connected_roles(
         &self,
     ) -> [Option<(ComponentConnectionKey, ShellComponentRole)>; MAX_SHELL_COMPONENTS] {
@@ -100,9 +178,20 @@ impl ShellComponentSession {
         if !self.available || self.stopping || self.revoked.len() != 0 {
             return Ok(None);
         }
+        #[cfg(feature = "experimental-panel-transfer")]
+        {
+            self.service_pilot(now)?;
+            if self.revoked.len() != 0 {
+                return Ok(None);
+            }
+        }
         let count = self.plans.len();
         for offset in 0..count {
             let slot = (self.start_cursor + offset) % count;
+            #[cfg(feature = "experimental-panel-transfer")]
+            if self.pilot_blocked(slot) {
+                continue;
+            }
             if !self.plans[slot].gpu.available()
                 || !role_ready(self.plans[slot].selection().role)
                 || self.retry_at[slot].is_some_and(|deadline| now < deadline)

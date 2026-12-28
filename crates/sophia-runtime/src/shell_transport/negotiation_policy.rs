@@ -9,6 +9,10 @@ impl ShellComponentTransport {
         content_policy: ShellContentAdmissionPolicy,
         hello: ShellV1ClientHello,
     ) -> Result<(ShellV1ServerWelcome, Option<ContentLimits>), ShellTransportError> {
+        #[cfg(feature = "experimental-panel-transfer")]
+        if self.negotiation.as_ref().is_some_and(|n| n.panel) {
+            return self.select_panel_negotiation(epochs, connection_epoch, content_policy, hello);
+        }
         const SEALED: u64 = 1 << 13;
         const DMA: u64 = 1 << 14;
         const OWNED: u64 = crate::owned_ring_protocol::CAPABILITY;
@@ -186,7 +190,7 @@ impl ShellComponentTransport {
         Ok((welcome, limits))
     }
 
-    fn select_legacy_negotiation(
+    pub(super) fn select_legacy_negotiation(
         &mut self,
         epochs: &mut crate::ContentEpochRegistry,
         connection_epoch: u64,

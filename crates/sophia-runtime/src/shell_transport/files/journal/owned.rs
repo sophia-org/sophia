@@ -34,13 +34,35 @@ impl Journal {
         event: Event,
         publish: bool,
     ) -> Result<u64, Errno> {
+        self.append_local(reservation, publish, |journal| {
+            journal.owned_event_bytes(event)
+        })
+    }
+
+    #[cfg(any(test, feature = "experimental-panel-transfer"))]
+    pub(in crate::shell_transport) fn append_transfer_event(
+        &mut self,
+        reservation: JournalReservation,
+        encode: impl FnOnce(u64) -> Vec<u8>,
+    ) -> Result<u64, Errno> {
+        self.append_local(reservation, true, |journal| {
+            Ok(encode(journal.custody.next_sequence()))
+        })
+    }
+
+    fn append_local(
+        &mut self,
+        reservation: JournalReservation,
+        publish: bool,
+        encode: impl FnOnce(&Self) -> Result<Vec<u8>, Errno>,
+    ) -> Result<u64, Errno> {
         let slot = self
             .held
             .iter()
             .position(|slot| slot.is_some_and(|(held, _)| held == reservation))
             .ok_or(Errno::EINVAL)?;
         let held = self.held[slot].expect("reservation found").1;
-        let bytes = self.owned_event_bytes(event)?;
+        let bytes = encode(self)?;
         if bytes.len() != held {
             return Err(Errno::EINVAL);
         }

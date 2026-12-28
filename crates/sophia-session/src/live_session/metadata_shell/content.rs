@@ -198,6 +198,20 @@ impl LiveContentSession {
         crate::shell_component_connections::content_now_msec()
     }
 
+    #[cfg(feature = "experimental-panel-transfer")]
+    pub(super) fn shown_pictures(
+        &self,
+        grant: sophia_protocol::ContentGrant,
+    ) -> impl Iterator<Item = (ContentOutputId, u64, u64)> + '_ {
+        self.presented.iter().filter_map(move |(&output, picture)| {
+            (picture.grant == grant && !picture.allocations.is_empty()).then_some((
+                output,
+                picture.candidate_generation,
+                picture.presentation_epoch,
+            ))
+        })
+    }
+
     pub(super) fn has_presented_content(&self) -> bool {
         !self.presented.is_empty()
     }

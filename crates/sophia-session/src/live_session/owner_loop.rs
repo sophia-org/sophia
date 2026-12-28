@@ -949,6 +949,8 @@ fn run_session_loop_inner(
     macro_rules! pause_metadata_shell_presentation {
         ($reason:literal) => {{
             if let Some(components) = shell_components.as_mut() {
+                #[cfg(feature = "experimental-panel-transfer")]
+                components.note_panel_pause($reason);
                 components.set_presentation_available(false)?;
                 components.settle_revocations(runtime.as_mut())?;
             }

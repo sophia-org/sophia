@@ -46,6 +46,8 @@ impl ProtectedFiles for ShellFiles {
     fn reset_authenticated_root(&mut self, connection: ConnectionId) {
         if self.connection == Some(connection) {
             self.attached = false;
+            #[cfg(any(test, feature = "experimental-panel-transfer"))]
+            self.end_transfer();
         }
     }
 }

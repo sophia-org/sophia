@@ -142,6 +142,19 @@ impl ContentAllocationStore {
         &self.outputs
     }
 
+    /// The caller still checks that this is a panel on the expected output.
+    /// Borrow in place, so that an owner turn does not clone the catalogue.
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+    pub(crate) fn panel_allocation(
+        &self,
+        id: ContentAllocationId,
+    ) -> Option<&ContentAllocationSnapshot> {
+        if self.revoked {
+            return None;
+        }
+        self.active.get(&id)
+    }
+
     pub fn snapshots(&self) -> Vec<ContentAllocationSnapshot> {
         self.active.values().cloned().collect()
     }

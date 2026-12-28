@@ -28,6 +28,8 @@ pub(super) struct PendingNegotiation {
     pub(super) frame_transactions: bool,
     pub(super) frame_terminal_only: bool,
     pub(super) frame_lean: bool,
+    #[cfg(feature = "experimental-panel-transfer")]
+    pub(super) panel: bool,
 }
 
 pub(super) enum Stage {
@@ -157,6 +159,8 @@ impl ShellComponentTransport {
             frame_transactions: false,
             frame_terminal_only: false,
             frame_lean: false,
+            #[cfg(feature = "experimental-panel-transfer")]
+            panel: false,
         });
         Ok(())
     }

@@ -6,6 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 
+[features]
+experimental-resident-transfer = ["dep:linux-raw-sys"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+linux-raw-sys = { version = "0.12.1", default-features = false, features = ["std", "net", "io_uring"], optional = true }
+
 [dependencies]
 libc = "0.2"
 

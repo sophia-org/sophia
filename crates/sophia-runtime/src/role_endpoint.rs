@@ -109,6 +109,8 @@ pub struct RoleEndpoint {
     socket_path: PathBuf,
     role: PolicyRole,
     listener: UnixListener,
+    #[cfg(feature = "experimental-resident-transfer")]
+    ordinary: Option<(PathBuf, UnixListener)>,
     expected_uid: u32,
     expected_pid: Option<u32>,
     active_peer: Option<PolicyPeerIdentity>,
@@ -162,6 +164,8 @@ impl RoleEndpoint {
             socket_path,
             role,
             listener,
+            #[cfg(feature = "experimental-resident-transfer")]
+            ordinary: None,
             expected_uid,
             expected_pid: None,
             active_peer: None,
@@ -306,6 +310,11 @@ impl RoleEndpoint {
         stream: UnixStream,
         expected: PolicyPeerIdentity,
     ) -> Result<UnixStream, RoleEndpointError> {
+        #[cfg(feature = "experimental-resident-transfer")]
+        if self.ordinary.is_some() {
+            sophia_linux_peer::byte_stream::verify(stream.as_fd())
+                .map_err(|e| RoleEndpointError::Io(format!("panel descriptor policy: {e}")))?;
+        }
         let credentials = rustix::net::sockopt::socket_peercred(&stream)
             .map_err(|error| RoleEndpointError::Io(error.to_string()))?;
         let actual = PolicyPeerIdentity {
@@ -349,8 +358,15 @@ impl RoleEndpoint {
     }
 }
 
+#[cfg(feature = "experimental-resident-transfer")]
+mod panel;
+#[cfg(feature = "experimental-resident-transfer")]
+pub(crate) use panel::byte_listener;
+
 impl Drop for RoleEndpoint {
     fn drop(&mut self) {
+        #[cfg(feature = "experimental-resident-transfer")]
+        self.restore_ordinary();
         let _ = fs::remove_file(&self.socket_path);
         let _ = fs::remove_dir(&self.directory);
     }

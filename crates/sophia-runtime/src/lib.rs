@@ -58,6 +58,16 @@ mod role_endpoint;
 mod session;
 mod shared_pixels;
 pub use shared_pixels::{SharedPixels, SharedPixelsWatch};
+pub mod image_budget;
+#[cfg(any(
+    test,
+    feature = "test-support",
+    feature = "experimental-panel-transfer"
+))]
+pub mod private_transfer;
+#[cfg(test)]
+#[path = "../tests/support/private_transfer.rs"]
+mod private_transfer_tests;
 mod window_image;
 mod window_image_copy;
 pub use window_image::*;

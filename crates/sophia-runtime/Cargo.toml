@@ -11,6 +11,9 @@ observer-transport = ["sophia-file-authentication/observer-transport", "sophia-9
 panel-control-ring = ["sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 # Default-off SFT store, wire and explicit per-epoch owner negotiation.
 experimental-native-frame-transaction = []
+# Disposable, explicitly supplied panel channel. No negotiation or grant.
+experimental-panel-transfer = []
+experimental-resident-transfer = ["experimental-panel-transfer", "sophia-linux-peer/experimental-resident-transfer"]
 experimental-draw = ["dep:sophia-draw", "rustix/fs"]
 experimental-shell-capture = ["dep:sophia-renderer-image", "sophia-renderer-image/experimental-shell-capture", "rustix/fs"]
 # Opt-in shell-file control-turn observation; absent from default builds.

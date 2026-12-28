@@ -51,3 +51,52 @@ fn output_errors_are_not_swallowed() {
         io::ErrorKind::WriteZero
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn panel_evidence_with_installed_capture() {
+    use std::os::unix::fs::DirBuilderExt;
+
+    const TRIAL: &str = "sophia_panel_trial schema=1 status=start slot=0";
+    const STORAGE: &str = "sophia_panel_storage schema=1 status=arming pid=42";
+    const DISPOSAL: &str = "sophia_panel_disposal schema=1 status=disabled epoch=1 cause=unmap";
+    const CHILD: &str = "SOPHIA_TEST_PANEL_CAPTURE_CHILD";
+    // Capture installs a process-wide sink. Keep it out of the other tests
+    // and read the same stderr stream as the guest supervisor.
+    if std::env::var_os(CHILD).is_some() {
+        let dir = std::env::temp_dir().join(format!("sophia-stderr-{}", std::process::id()));
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let capture = sophia_session::diagnostics::Capture::start(&dir).unwrap();
+        for line in [
+            TRIAL,
+            STORAGE,
+            DISPOSAL,
+            "sophia_panel_unknown schema=1 ",
+            "sophia_panel_storage schema=10 ",
+        ] {
+            crate::session_stderr(line);
+        }
+        drop(capture);
+        std::fs::remove_dir_all(dir).unwrap();
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "session_output::tests::panel_evidence_with_installed_capture",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    let expected = if cfg!(feature = "experimental-panel-transfer")
+        && option_env!("SOPHIA_T533_DISPOSABLE") == Some("1")
+    {
+        format!("{TRIAL}\n{STORAGE}\n{DISPOSAL}\n")
+    } else {
+        String::new()
+    };
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), expected);
+}

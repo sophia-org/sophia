@@ -41,6 +41,12 @@ struct Transfer {
     layout: ContentResourceLayout,
     transaction: TransactionId,
     deadline: u64,
+    #[cfg(any(
+        test,
+        feature = "test-support",
+        feature = "experimental-panel-transfer"
+    ))]
+    panel: Option<std::sync::Weak<()>>,
     // A stopped worker retains its mapping and charge until completion.
     stopped: Option<(ContentReason, TransactionId)>,
     #[cfg(feature = "experimental-native-frame-transaction")]
@@ -50,6 +56,18 @@ struct Transfer {
 }
 
 mod backing;
+#[cfg(any(
+    test,
+    feature = "test-support",
+    feature = "experimental-panel-transfer"
+))]
+mod panel;
+#[cfg(any(
+    test,
+    feature = "test-support",
+    feature = "experimental-panel-transfer"
+))]
+pub use panel::{PanelReceiver, PanelUpload};
 #[cfg(feature = "experimental-native-frame-transaction")]
 mod frame;
 #[cfg(feature = "experimental-native-frame-transaction")]
@@ -319,6 +337,12 @@ impl ContentResourceStore {
                 layout,
                 transaction,
                 deadline,
+                #[cfg(any(
+                    test,
+                    feature = "test-support",
+                    feature = "experimental-panel-transfer"
+                ))]
+                panel: None,
                 stopped: None,
                 #[cfg(feature = "experimental-native-frame-transaction")]
                 frame: None,
@@ -350,6 +374,14 @@ impl ContentResourceStore {
             .transfers
             .get(&resource)
             .ok_or(ContentStoreError::Stale)?;
+        #[cfg(any(
+            test,
+            feature = "test-support",
+            feature = "experimental-panel-transfer"
+        ))]
+        if transfer.panel.is_some() {
+            return Err(ContentStoreError::Stale);
+        }
         let stopped = transfer.stopped;
         // A CPU validator cannot settle a renderer-owned source, even with an
         // identically sized mapping or a failure result.
@@ -374,10 +406,21 @@ impl ContentResourceStore {
                 return Err(ContentStoreError::Malformed);
             }
         };
+        self.accept_cpu(resource, |description| {
+            ContentResourceLease::cpu(description, pixels)
+        });
+        Ok(())
+    }
+
+    fn accept_cpu(
+        &mut self,
+        resource: ContentResourceId,
+        make: impl FnOnce(ContentResourceBegin) -> ContentResourceLease,
+    ) {
         let transfer = self
             .transfers
             .remove(&resource)
-            .expect("checked sealed transfer");
+            .expect("checked CPU transfer");
         let bytes = transfer.layout.total_bytes;
         self.usage.staging -= bytes;
         self.usage.reserved_resident -= bytes;
@@ -386,7 +429,7 @@ impl ContentResourceStore {
         self.accepted.insert(
             resource,
             Accepted {
-                pixels: ContentResourceLease::cpu(transfer.description, pixels),
+                pixels: make(transfer.description),
                 retiring: false,
                 transaction: transfer.transaction,
                 release_pending: false,
@@ -405,7 +448,6 @@ impl ContentResourceStore {
             ContentReason::None,
             bytes,
         );
-        Ok(())
     }
 
     pub fn cancel(
@@ -490,7 +532,19 @@ impl ContentResourceStore {
         let expired: Vec<_> = self
             .transfers
             .iter()
-            .filter(|(_, t)| now >= t.deadline)
+            .filter(|(_, t)| {
+                // The bounded stream owns its producer deadline, including
+                // draining buffered data after an owner scheduling delay.
+                #[cfg(any(
+                    test,
+                    feature = "test-support",
+                    feature = "experimental-panel-transfer"
+                ))]
+                if t.panel.is_some() {
+                    return false;
+                }
+                now >= t.deadline
+            })
             .map(|(key, _)| *key)
             .collect();
         for key in expired {
@@ -610,6 +664,12 @@ impl ContentResourceStore {
     }
 
     pub fn collect(&mut self) {
+        #[cfg(any(
+            test,
+            feature = "test-support",
+            feature = "experimental-panel-transfer"
+        ))]
+        self.collect_lost_panel_uploads();
         #[cfg(feature = "experimental-native-frame-transaction")]
         self.forget_released_intents();
         let ready: Vec<_> = self

@@ -20,6 +20,8 @@ use sophia_runtime::{
 use std::path::Path;
 
 mod policy;
+#[cfg(feature = "experimental-panel-transfer")]
+mod private_panel;
 mod scheduling;
 
 #[cfg(test)]
@@ -59,6 +61,8 @@ pub struct ShellComponentSession {
     policy: ShellContentAdmissionPolicy,
     available: bool,
     stopping: bool,
+    #[cfg(feature = "experimental-panel-transfer")]
+    pilot: Option<private_panel::Pilot>,
     retry_at: [Option<std::time::Instant>; MAX_SHELL_COMPONENTS],
     start_cursor: usize,
     last_schedule: Option<std::time::Instant>,
@@ -270,6 +274,8 @@ impl ShellComponentSession {
             portal_edge: None,
             available: false,
             stopping: false,
+            #[cfg(feature = "experimental-panel-transfer")]
+            pilot: private_panel::Pilot::configured(selections, policy),
             retry_at: std::array::from_fn(|_| None),
             start_cursor: 0,
             last_schedule: None,
@@ -500,44 +506,6 @@ impl ShellComponentSession {
         }
         Ok(())
     }
-    pub fn start(&mut self, slot: usize) -> Result<ComponentConnectionKey> {
-        if !self.available || self.stopping || self.revoked.len() != 0 {
-            return Err("component presentation unavailable or cleanup retained".into());
-        }
-        let previous = self.processes.attempt(slot);
-        if let Some(key) = previous
-            && (self.processes.phase(key)? != ComponentConnectionPhase::Revoked
-                || self.processes.process_retained(key))
-        {
-            return Err("component attempt still owned".into());
-        }
-        let plan = self.plans.get(slot).ok_or("unknown component selection")?;
-        if !plan.gpu.available() {
-            return Err("direct shell GPU access has no admitted render device".into());
-        }
-        let result = self.processes.start(
-            slot,
-            |key, socket| {
-                let (spec, evidence) = plan.prepare(key, socket).map_err(|e| e.to_string())?;
-                self.launch_evidence[slot] = Some((key, evidence));
-                Ok(spec)
-            },
-            self.policy,
-        );
-        match result {
-            Ok(key) => Ok(key),
-            Err(error) => {
-                // A refused reservation leaves the already settled predecessor in the slot.
-                if let Some(key) = self.processes.attempt(slot)
-                    && Some(key) != previous
-                {
-                    self.revoked.record(key.grant)?;
-                }
-                Err(error.into())
-            }
-        }
-    }
-
     /// One bounded process/negotiation visit. Services are constructed only for
     /// the actual successful role negotiation, not from an advertised profile.
     pub fn poll(&mut self, bytes: usize) -> Result<ComponentProcessVisit> {
@@ -731,6 +699,10 @@ impl ShellComponentSession {
             {
                 continue;
             }
+            #[cfg(feature = "experimental-panel-transfer")]
+            if self.fail_before_service(key)? {
+                continue;
+            }
             let role = self.plans[key.slot].selection().role;
             let reservation = self.plans[key.slot].selection().reservation;
             let limit = reservation.map_or(self.panel_limit, |p| p.max_thickness);
@@ -856,7 +828,15 @@ impl ShellComponentSession {
 
     pub fn authentication_wait(&self, now: std::time::Instant) -> std::time::Duration {
         // Pausing cancels authority but still owns pending spawn/reap work.
-        self.processes.authentication_wait(now)
+        let wait = self.processes.authentication_wait(now);
+        #[cfg(feature = "experimental-panel-transfer")]
+        if let Some(pilot) = &self.pilot
+            && self.available
+            && !self.stopping
+        {
+            return pilot.limit_wait(now, wait);
+        }
+        wait
     }
 
     /// Exact connected attempt plus current presentation permission is required

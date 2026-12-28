@@ -903,3 +903,7 @@ fn a_waiting_output_does_not_hide_another_outputs_complete_candidate() {
         "skipping did not consume the waiting owner"
     );
 }
+
+#[cfg(feature = "test-support")]
+#[path = "support/panel_resources.rs"]
+mod panel_resources;

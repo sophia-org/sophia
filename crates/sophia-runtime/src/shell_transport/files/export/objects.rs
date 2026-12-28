@@ -4,6 +4,60 @@
 //! publication sequence every one of them uses.
 use super::*;
 
+impl Node {
+    /// A stable logical offset for this node's qid within the component.
+    pub(super) fn index(self) -> u64 {
+        match self {
+            Self::Root => 0,
+            Self::Api => 1,
+            Self::Limits => 2,
+            Self::Outputs => 3,
+            Self::Events => 4,
+            Self::Transaction => 5,
+            Self::Submit => 6,
+            Self::Ack => 7,
+            Self::Catalog => 13,
+            Self::Indicators => 14,
+            Self::Descriptors => 15,
+            Self::Tabs => 16,
+            Self::Shortcuts => 17,
+            Self::TransactionReuse => 18,
+            Self::ImageChannel => 19,
+            Self::ImageLimits => 20,
+            Self::ImageFormats => 21,
+            #[cfg(feature = "experimental-draw")]
+            Self::Draw => 22,
+            Self::OwnedRing => 23,
+            Self::FrameSubmit => 24,
+            Self::Status => 26,
+            #[cfg(any(test, feature = "experimental-panel-transfer"))]
+            Self::Trial => 27,
+            #[cfg(all(
+                feature = "panel-control-ring",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Self::RingBarrier => 25,
+        }
+    }
+
+    /// The object kind this node names, for the pinned snapshot feeds.
+    pub(super) fn object_kind(self) -> Option<ShellFileKind> {
+        match self {
+            Self::Outputs => Some(ShellFileKind::Outputs),
+            Self::Catalog => Some(ShellFileKind::Catalog),
+            Self::Indicators => Some(ShellFileKind::Indicators),
+            Self::Descriptors => Some(ShellFileKind::Descriptors),
+            Self::Tabs => Some(ShellFileKind::Tabs),
+            Self::Shortcuts => Some(ShellFileKind::Shortcuts),
+            Self::ImageLimits => Some(ShellFileKind::ImageLimits),
+            Self::ImageFormats => Some(ShellFileKind::ImageFormats),
+            _ => None,
+        }
+    }
+}
+
 impl ShellFiles {
     pub(super) fn supports_descriptor_kind(&self, kind: ShellFileKind) -> bool {
         use sophia_protocol::*;
@@ -111,6 +165,10 @@ impl ShellFiles {
         #[cfg(feature = "experimental-draw")]
         if self.negotiated && self.content {
             entries.push((b"experimental-draw-v1", Node::Draw));
+        }
+        #[cfg(any(test, feature = "experimental-panel-transfer"))]
+        if self.disclose_transfer() {
+            entries.push((b"pixel-trial", Node::Trial));
         }
         if self.owned_disclosed() {
             entries.push((crate::owned_ring_protocol::CONTROL_FILE, Node::OwnedRing));

@@ -8,6 +8,8 @@
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+pub mod byte_stream;
 #[cfg(target_os = "macos")]
 mod darwin_fifo;
 #[cfg(target_os = "macos")]
@@ -16,6 +18,12 @@ mod exec_gate;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 mod exit_handle;
 mod pixel_source;
+#[cfg(feature = "experimental-resident-transfer")]
+mod resident_pixels;
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+pub use resident_pixels::PinFailure;
+#[cfg(feature = "experimental-resident-transfer")]
+pub use resident_pixels::{ResidentPixels, ResidentReserveError};
 mod producer_ring;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod rights;

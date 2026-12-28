@@ -4,15 +4,6 @@ use super::*;
 
 const MIB: u64 = 1024 * 1024;
 
-impl ImageBudget {
-    /// What the innermost total counts now.
-    pub(in crate::namespace_launch) fn used(&self) -> u64 {
-        self.0
-            .last()
-            .map_or(0, |total| total.used.load(Ordering::Relaxed))
-    }
-}
-
 #[test]
 fn a_charge_needs_room_in_every_total_and_leaves_nothing_behind() {
     let all = ImageBudget::new(10 * MIB);

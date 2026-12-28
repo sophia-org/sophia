@@ -141,7 +141,7 @@ impl Job<'_> {
                 }
                 unchecked += unit.len();
                 offset += unit.len();
-                valid &= self.finish(unit);
+                valid &= finish_pixels(self.layout.format, unit);
             }
         }
         fence(Ordering::Acquire);
@@ -193,21 +193,21 @@ impl Job<'_> {
             None => Err(WindowImageCopyCause::Outside),
         }
     }
-
-    /// Private bytes only. Whether they keep the format's rules.
-    fn finish(&self, unit: &mut [u8]) -> bool {
-        let (pixels, _) = unit.as_chunks_mut::<4>();
-        if self.layout.format == 2 {
-            for pixel in pixels {
-                pixel[3] = 255;
-            }
-            return true;
+}
+/// Check a whole number of private pixels. Both receivers use the same
+/// premultiplication check and convert opaque BGRX exactly once.
+pub(crate) fn finish_pixels(format: u32, unit: &mut [u8]) -> bool {
+    let (pixels, _) = unit.as_chunks_mut::<4>();
+    if format == 2 {
+        for pixel in pixels {
+            pixel[3] = 255;
         }
-        // No early end, so that it can be done for many pixels at once.
-        pixels.iter().fold(true, |valid, [b, g, r, a]| {
-            valid & (b <= a) & (g <= a) & (r <= a)
-        })
+        return true;
     }
+    // No early end, so that it can be done for many pixels at once.
+    pixels.iter().fold(true, |valid, [b, g, r, a]| {
+        valid & (b <= a) & (g <= a) & (r <= a)
+    })
 }
 
 /// What changed in one window since its last accepted image. The owner keeps
@@ -336,7 +336,7 @@ fn alike(a: WindowImageLayout, b: WindowImageLayout) -> bool {
     (a.size, a.stride, a.format) == (b.size, b.stride, b.format)
 }
 
-fn inside(rect: Rect, size: Size) -> bool {
+pub(crate) fn inside(rect: Rect, size: Size) -> bool {
     let within = |from: i32, length: i32, room: i32| {
         from >= 0 && length >= 0 && from.checked_add(length).is_some_and(|end| end <= room)
     };

@@ -114,6 +114,10 @@ impl ShellComponentTransport {
             .allocations_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
             .grant(request_id, snapshot, presented_parents)?;
+        #[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
+        if let Some(wire) = self.wire.as_mut() {
+            wire.join_panel_stream(epochs)?;
+        }
         self.flush_content_allocation_events(epochs)
     }
 

@@ -178,6 +178,42 @@ impl ShellComponentProcesses {
         }
         result
     }
+    /// Reject a known mismatch before spending an epoch or asking the
+    /// launch owner for a child. Selection still checks the reserved key.
+    #[cfg(feature = "experimental-panel-transfer")]
+    pub(crate) fn check_trial_launch(&mut self, slot: usize) -> Result<(), &'static str> {
+        self.connections.check_trial_profile(slot)?;
+        if self.slots[slot].authentication.is_none() {
+            return Err("no_fresh_authentication");
+        }
+        #[cfg(feature = "experimental-resident-transfer")]
+        self.connections.prepare_panel_listener(slot)?;
+        Ok(())
+    }
+
+    #[cfg(feature = "experimental-resident-transfer")]
+    pub(crate) fn cancel_panel_listener(&mut self, slot: usize) {
+        self.connections.cancel_panel_listener(slot);
+    }
+
+    #[cfg(feature = "experimental-panel-transfer")]
+    pub(crate) fn note_trial_pause(&mut self, key: ComponentConnectionKey, reason: &'static str) {
+        self.connections.note_trial_pause(key, reason);
+    }
+
+    #[cfg(feature = "experimental-panel-transfer")]
+    pub(crate) fn select_trial(
+        &mut self,
+        key: ComponentConnectionKey,
+    ) -> Result<ComponentConnectionKey, String> {
+        if self.slots[key.slot].authentication.is_some()
+            && self.connections.select_trial(key).is_ok()
+        {
+            return Ok(key);
+        }
+        self.request_stop(key)?;
+        Err("panel trial requires a fresh authenticated bar".into())
+    }
     /// Revoke connection authority first, then signal without blocking neighboring
     /// service. Errors retain the exact process and prevent replacement.
     pub fn request_stop(&mut self, key: ComponentConnectionKey) -> Result<(), String> {

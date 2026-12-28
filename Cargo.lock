@@ -1959,6 +1959,7 @@ name = "sophia-linux-peer"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "linux-raw-sys 0.12.1",
 ]
 
 [[package]]

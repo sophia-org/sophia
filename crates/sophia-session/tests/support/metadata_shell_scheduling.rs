@@ -9,11 +9,15 @@ use super::*;
 use std::time::{Duration, Instant};
 
 fn session(root: &Path) -> ShellComponentSession {
+    session_with_config(root, None)
+}
+
+fn session_with_config(root: &Path, config: Option<std::path::PathBuf>) -> ShellComponentSession {
     let selection = ShellComponentConfig {
         id: "bar".into(),
         role: ShellComponentRole::Bar,
         executable: "/nonexistent-sophia-component".into(),
-        config: None,
+        config,
         reservation: None,
         gpu: ShellGpuMode::Denied,
         transport: Default::default(),
@@ -148,5 +152,287 @@ fn a_healthy_tenure_starts_the_count_afresh() {
     assert_eq!(owner.failures[0], 1);
     assert_eq!(owner.entered_backoff, None);
     assert_eq!(owner.retry_at[0], Some(due + RETRY_BASE));
+    retire(owner, &root);
+}
+
+// An unsupported kernel spends the attempt even earlier. Exercise the
+// same ordinary retry and disabled control with no child to reap.
+#[cfg(feature = "experimental-panel-transfer")]
+fn refused_before_launch(owner: &mut ShellComponentSession, now: Instant) -> bool {
+    #[cfg(feature = "experimental-resident-transfer")]
+    {
+        use std::os::fd::AsFd;
+        let (probe, _) = std::os::unix::net::UnixStream::pair().unwrap();
+        if let Err(e) = sophia_linux_peer::byte_stream::restrict(probe.as_fd()) {
+            assert_eq!(
+                e.raw_os_error(),
+                Some(rustix::io::Errno::NOPROTOOPT.raw_os_error())
+            );
+            assert_eq!(
+                owner.start_next(now, |_| true).unwrap_err().to_string(),
+                "descriptor_policy"
+            );
+            assert!(owner.processes.attempt(0).is_none());
+            assert!(!owner.pilot.as_ref().unwrap().selects(0));
+            assert!(owner.start_next(now, |_| true).unwrap().is_none());
+            eprintln!("descriptor policy unavailable, trial spent before launch");
+            return true;
+        }
+    }
+    #[cfg(not(feature = "experimental-resident-transfer"))]
+    let _ = (owner, now);
+    false
+}
+
+#[cfg(feature = "experimental-panel-transfer")]
+#[test]
+fn private_panel_reaps_and_settles_before_one_replacement_and_never_after_shutdown() {
+    use super::super::private_panel::Pilot;
+    use crate::launch_authentication::LaunchCoordinator;
+    use crate::live_session::tests::lock_provider_factotum;
+
+    for mode in ["before", "before-control"] {
+        let root = std::env::temp_dir().join(format!("panel-{mode}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut owner = session(&root);
+        owner.pilot = Pilot::select(0, mode);
+        let namespaces = lock_provider_factotum::namespaces();
+        let mut launches = LaunchCoordinator::new(Default::default(), namespaces.clone());
+        owner
+            .authenticate(&launches, &mut namespaces.lock().unwrap())
+            .unwrap();
+        let wake = sophia_wake::Wake::new().unwrap();
+        let now = Instant::now();
+        let later = now + Duration::from_secs(20);
+        let first = if refused_before_launch(&mut owner, now) {
+            None
+        } else {
+            let first = owner.start_next(now, |_| true).unwrap().unwrap();
+            assert!(owner.process_retained(first));
+            assert!(owner.fail_before_service(first).unwrap());
+            assert!(!owner.fail_before_service(first).unwrap());
+            assert!(owner.start_next(later, |_| true).unwrap().is_none());
+            owner
+                .poll_authenticated(1024, &mut launches, wake.notifier())
+                .unwrap();
+            assert!(!owner.process_retained(first));
+            assert!(owner.start_next(later, |_| true).unwrap().is_none());
+            Some(first)
+        };
+        let mut runtime = LiveProductionVisualRuntime::new(
+            &[sophia_engine::HeadlessOutput {
+                id: sophia_protocol::OutputId::from_raw(1),
+                size: sophia_protocol::Size {
+                    width: 64,
+                    height: 64,
+                },
+                scale: 1,
+            }],
+            None,
+        )
+        .unwrap();
+        owner.settle_revocations(Some(&mut runtime)).unwrap();
+        let replacement = owner.start_next(later, |_| true).unwrap();
+        if mode == "before" {
+            let next = replacement.unwrap();
+            if let Some(first) = first {
+                assert_ne!(first.grant, next.grant);
+                assert!(!owner.fail_before_service(first).unwrap());
+            }
+            assert!(!owner.fail_before_service(next).unwrap());
+            assert!(
+                owner
+                    .processes
+                    .connections()
+                    .socket_path(0)
+                    .unwrap()
+                    .ends_with("shell.sock")
+            );
+            owner
+                .start_next(later + Duration::from_secs(11), |_| true)
+                .unwrap();
+            // Late evidence cannot kill the known panel.
+            assert!(!owner.pilot_blocked(0));
+            assert!(owner.process_retained(next));
+            assert_ne!(
+                owner.processes.phase(next).unwrap(),
+                ComponentConnectionPhase::Revoked
+            );
+            owner.stop(next).unwrap();
+            owner
+                .poll_authenticated(1024, &mut launches, wake.notifier())
+                .unwrap();
+            owner.settle_revocations(Some(&mut runtime)).unwrap();
+        } else {
+            assert!(replacement.is_none());
+            assert!(owner.start(0).is_err());
+        }
+        owner.request_shutdown().unwrap();
+        assert!(
+            owner
+                .start_next(later + Duration::from_secs(120), |_| true)
+                .unwrap()
+                .is_none()
+        );
+        retire(owner, &root);
+    }
+}
+
+#[cfg(feature = "experimental-panel-transfer")]
+#[test]
+fn private_panel_failed_rollback_launch_returns_to_normal_spacing() {
+    use super::super::private_panel::Pilot;
+    use crate::launch_authentication::LaunchCoordinator;
+    use crate::live_session::tests::lock_provider_factotum;
+
+    let root = std::env::temp_dir().join(format!("panel-retry-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("bar.kdl");
+    std::fs::write(&file, b"").unwrap();
+    let mut owner = session_with_config(&root, Some(file.clone()));
+    let namespaces = lock_provider_factotum::namespaces();
+    let mut launches = LaunchCoordinator::new(Default::default(), namespaces.clone());
+    owner
+        .authenticate(&launches, &mut namespaces.lock().unwrap())
+        .unwrap();
+    let wake = sophia_wake::Wake::new().unwrap();
+    std::fs::remove_file(&file).unwrap();
+    owner.pilot = Pilot::select(0, "before");
+    let now = Instant::now();
+    let mut runtime = LiveProductionVisualRuntime::new(
+        &[sophia_engine::HeadlessOutput {
+            id: sophia_protocol::OutputId::from_raw(1),
+            size: sophia_protocol::Size {
+                width: 64,
+                height: 64,
+            },
+            scale: 1,
+        }],
+        None,
+    )
+    .unwrap();
+    // The configured file disappears for both attempts, then returns.
+    for at in [now, now + RETRY_BASE] {
+        assert!(owner.start_next(at, |_| true).is_err());
+        owner.poll(1024).unwrap();
+        owner.settle_revocations(Some(&mut runtime)).unwrap();
+    }
+    assert!(!owner.pilot_blocked(0));
+    std::fs::write(&file, b"").unwrap();
+    assert!(
+        owner
+            .start_next(now + 2 * RETRY_BASE, |_| true)
+            .unwrap()
+            .is_none()
+    );
+    let next = owner
+        .start_next(now + 3 * RETRY_BASE, |_| true)
+        .unwrap()
+        .unwrap();
+    assert!(!owner.fail_before_service(next).unwrap());
+    owner.stop(next).unwrap();
+    owner
+        .poll_authenticated(1024, &mut launches, wake.notifier())
+        .unwrap();
+    retire(owner, &root);
+}
+
+#[cfg(feature = "experimental-panel-transfer")]
+#[test]
+fn private_panel_pause_during_trial_then_again_before_rollback_picture() {
+    use super::super::private_panel::Pilot;
+    use crate::launch_authentication::LaunchCoordinator;
+    use crate::live_session::tests::lock_provider_factotum;
+    let root = std::env::temp_dir().join(format!("panel-pause-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut owner = session(&root);
+    owner.pilot = Pilot::select(0, "after");
+    let mut runtime = LiveProductionVisualRuntime::new(
+        &[sophia_engine::HeadlessOutput {
+            id: sophia_protocol::OutputId::from_raw(1),
+            size: sophia_protocol::Size {
+                width: 64,
+                height: 64,
+            },
+            scale: 1,
+        }],
+        None,
+    )
+    .unwrap();
+    let namespaces = lock_provider_factotum::namespaces();
+    let mut launches = LaunchCoordinator::new(Default::default(), namespaces.clone());
+    owner
+        .authenticate(&launches, &mut namespaces.lock().unwrap())
+        .unwrap();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let mut at = Instant::now();
+    let mut grants = Vec::new();
+    let refused = refused_before_launch(&mut owner, at);
+    if refused {
+        at += Duration::from_secs(20);
+    }
+    for attempt in 0..3 {
+        let key = owner.start_next(at, |_| true).unwrap().unwrap();
+        assert!(!grants.contains(&key.grant));
+        grants.push(key.grant);
+        owner.note_panel_pause("topology_rebuild");
+        owner.set_presentation_available(false).unwrap();
+        assert_eq!(
+            owner.processes.connections().trial_cause(key),
+            (attempt == 0 && !refused).then_some("outputs_changed")
+        );
+        owner
+            .poll_authenticated(1024, &mut launches, wake.notifier())
+            .unwrap();
+        owner.settle_revocations(Some(&mut runtime)).unwrap();
+        at += Duration::from_secs(20);
+        assert!(owner.start_next(at, |_| true).unwrap().is_none());
+        owner.set_presentation_available(true).unwrap();
+    }
+    retire(owner, &root);
+}
+
+#[cfg(feature = "experimental-panel-transfer")]
+#[test]
+fn private_panel_missing_authentication_is_refused_before_reservation() {
+    use super::super::private_panel::Pilot;
+    let root = std::env::temp_dir().join(format!("panel-no-auth-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut owner = session(&root);
+    owner.pilot = Pilot::select(0, "observe");
+    let now = Instant::now();
+    let error = owner.start_next(now, |_| true).unwrap_err();
+    assert_eq!(error.to_string(), "no_fresh_authentication");
+    assert!(owner.processes.attempt(0).is_none());
+    assert!(!owner.pilot.as_ref().unwrap().selects(0));
+    assert!(owner.start_next(now, |_| true).unwrap().is_none());
+    retire(owner, &root);
+}
+
+#[cfg(all(
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+#[test]
+fn private_panel_refuses_lean_before_starting_a_trial_process() {
+    use super::super::private_panel::Pilot;
+    use crate::launch_authentication::LaunchCoordinator;
+    use crate::live_session::tests::lock_provider_factotum;
+    let root = std::env::temp_dir().join(format!("panel-lean-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut owner = session(&root);
+    owner.pilot = Pilot::select(0, "observe");
+    owner.processes.enable_lean_frame_transactions().unwrap();
+    let namespaces = lock_provider_factotum::namespaces();
+    let launches = LaunchCoordinator::new(Default::default(), namespaces.clone());
+    owner
+        .authenticate(&launches, &mut namespaces.lock().unwrap())
+        .unwrap();
+    let now = Instant::now();
+    let error = owner.start_next(now, |_| true).unwrap_err();
+    assert_eq!(error.to_string(), "frame_transactions");
+    assert!(owner.processes.attempt(0).is_none());
+    assert!(!owner.pilot.as_ref().unwrap().selects(0));
+    assert!(owner.start_next(now, |_| true).unwrap().is_none());
     retire(owner, &root);
 }

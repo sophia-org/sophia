@@ -1,0 +1,298 @@
+//! Single-use connection binding for the private, disposable panel pilot.
+//! No command from a shell selects this path. The ordinary replacement gets
+//! a new grant and returns through the unmodified image negotiation.
+use super::*;
+use sophia_runtime::{PanelFault, image_budget::ImageBudget, private_transfer::Step};
+use std::sync::mpsc::Receiver;
+use std::time::Instant;
+
+// A display lease can outlive its trial. Keep the observer on the
+// component through rollback, with the original epoch for attribution.
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+pub(super) struct ReleaseMonitor {
+    epoch: u64,
+    budget: ImageBudget,
+}
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+impl ReleaseMonitor {
+    pub(super) fn report(&self) {
+        if let Some(reason) = self.budget.take_disposal_fault() {
+            crate::session_eprintln!(
+                "sophia_panel_disposal schema=1 status=disabled epoch={} cause={reason}",
+                self.epoch
+            );
+        }
+    }
+}
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+impl Drop for ReleaseMonitor {
+    fn drop(&mut self) {
+        self.report();
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+fn registration_detail(result: Result<(), sophia_runtime::private_transfer::Failure>) -> String {
+    if let Err(sophia_runtime::private_transfer::Failure::Registration { stage, errno }) = result {
+        let code = errno.map_or_else(|| "none".to_owned(), |n| n.to_string());
+        return format!(" pin_stage={stage} pin_errno={code}");
+    }
+    String::new()
+}
+
+#[derive(Default)]
+pub(super) struct Trial {
+    cause: Option<&'static str>,
+    // Fallback only. A transfer failure or an earlier setup receipt
+    // collected by close wins over the reason for pausing presentation.
+    pause: Option<&'static str>,
+    reports: Option<Receiver<PanelFault>>,
+    request: Option<(u64, u64, Instant)>,
+    #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+    setup: Option<sophia_runtime::private_transfer::PanelSetup>,
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+impl Trial {
+    /// Setup can fail inside the allocation request, before the next
+    /// transfer turn. Consume the receipt there or on disconnect, once.
+    pub(super) fn observe_backing(&mut self, key: ComponentConnectionKey) {
+        let Some(r) = self.setup.as_ref().and_then(|s| s.result()) else {
+            return;
+        };
+        self.setup = None;
+        let status = match r.result {
+            Ok(()) => "locked",
+            Err(sophia_runtime::private_transfer::Failure::Budget) => "budget",
+            Err(sophia_runtime::private_transfer::Failure::Unbacked) => "unbacked",
+            Err(sophia_runtime::private_transfer::Failure::Registration { .. }) => "registration",
+            Err(_) => "refused",
+        };
+        if r.result.is_err() {
+            self.cause.get_or_insert(status);
+        }
+        let detail = registration_detail(r.result);
+        crate::session_eprintln!(
+            "sophia_panel_storage schema=1 status={status} epoch={} images={} extent={} required={} queue={} charged={}{detail}",
+            key.grant.connection_epoch,
+            r.images,
+            r.extent,
+            r.required,
+            r.queue,
+            r.charged
+        );
+    }
+}
+
+impl ShellComponentConnections {
+    pub(crate) fn check_trial_profile(&self, slot: usize) -> Result<(), &'static str> {
+        let c = self.connections.get(slot).ok_or("unknown_component")?;
+        if c.role != ShellComponentRole::Bar {
+            return Err("not_bar");
+        }
+        if self.frame_transactions {
+            return Err("frame_transactions");
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "experimental-resident-transfer")]
+    pub(crate) fn prepare_panel_listener(&mut self, slot: usize) -> Result<(), &'static str> {
+        self.check_trial_profile(slot)?;
+        self.connections[slot]
+            .transport
+            .prepare_panel_listener()
+            .map_err(|_| "descriptor_policy")
+    }
+
+    #[cfg(feature = "experimental-resident-transfer")]
+    pub(crate) fn cancel_panel_listener(&mut self, slot: usize) {
+        self.connections[slot].transport.cancel_panel_listener();
+    }
+
+    pub(crate) fn select_trial(
+        &mut self,
+        key: ComponentConnectionKey,
+    ) -> Result<(), ComponentConnectionError> {
+        self.require_phase(key, ComponentConnectionPhase::Reserved)?;
+        self.check_trial_profile(key.slot)
+            .map_err(|_| ComponentConnectionError::InvalidSelection)?;
+        let c = &mut self.connections[key.slot];
+        if c.images.is_some() || c.trial.is_some() {
+            return Err(ComponentConnectionError::InvalidSelection);
+        }
+        c.trial = Some(Trial::default());
+        Ok(())
+    }
+
+    // Only the authenticated attempt's published output facts count.
+    pub(crate) fn trial_facts(
+        &self,
+        key: ComponentConnectionKey,
+    ) -> Option<(u64, &[sophia_protocol::ContentOutputFactsEntry])> {
+        self.phase(key).ok()?;
+        self.connections[key.slot].trial.as_ref()?;
+        let store = self.epochs.allocations(key.grant)?;
+        Some((store.facts_generation(), store.outputs()))
+    }
+
+    pub(crate) fn note_trial_pause(&mut self, key: ComponentConnectionKey, reason: &'static str) {
+        if reason == "topology_rebuild"
+            && matches!(self.phase(key), Ok(phase) if phase != ComponentConnectionPhase::Revoked)
+            && let Some(trial) = self.connections[key.slot].trial.as_mut()
+        {
+            trial.pause.get_or_insert("outputs_changed");
+        }
+    }
+
+    pub(crate) fn trial_cause(&self, key: ComponentConnectionKey) -> Option<&'static str> {
+        let connection = self.connections.get(key.slot)?;
+        if let Some((grant, cause)) = connection.ended_trial
+            && grant == key.grant
+        {
+            return Some(cause);
+        }
+        self.phase(key).ok()?;
+        connection.trial.as_ref()?.cause
+    }
+}
+
+impl Trial {
+    fn observe_stop(&mut self, stop: sophia_runtime::PanelStop) -> &'static str {
+        let mut reason = stop.label();
+        if let Some(fault) = self.reports.as_ref().and_then(|r| r.try_recv().ok()) {
+            use sophia_runtime::private_transfer::Failure::*;
+            reason = match fault.cause {
+                Invalid => "invalid",
+                Budget => "budget",
+                Unbacked => "unbacked",
+                #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+                Registration { .. } => "registration",
+                Busy => "busy",
+                Stale => "stale",
+                Closed => "closed",
+                Deadline => "deadline",
+                Interrupted => "interrupted",
+                Incomplete => "incomplete",
+                WrongTransfer => "wrong_transfer",
+                Format => "format",
+                Link => "link",
+            };
+        }
+        self.cause.get_or_insert(reason);
+        reason
+    }
+
+    pub(super) fn end_reason(&self) -> Option<&'static str> {
+        self.cause.or(self.pause)
+    }
+}
+
+impl Connection {
+    /// Bind only after the protected hello. Facts and allocations
+    /// follow. No publication or legacy image listener precedes this.
+    pub(super) fn arm_trial(
+        &mut self,
+        key: ComponentConnectionKey,
+    ) -> Result<(), ShellTransportError> {
+        let Some(trial) = self.trial.as_mut() else {
+            return Ok(());
+        };
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = key;
+            trial.cause = Some("unsupported");
+            Err(ShellTransportError::UnsupportedRevision)
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            let budget = ImageBudget::new(64 * MIB);
+            #[cfg(not(feature = "experimental-resident-transfer"))]
+            let armed = self.transport.arm_panel_stream(budget, tx);
+            #[cfg(feature = "experimental-resident-transfer")]
+            let armed = {
+                self.release_monitor = Some(ReleaseMonitor {
+                    epoch: key.grant.connection_epoch,
+                    budget: budget.clone(),
+                });
+                let limit = rustix::process::getrlimit(rustix::process::Resource::Memlock);
+                let short = std::env::var("SOPHIA_T533_REHEARSAL").as_deref() == Ok("short");
+                crate::session_eprintln!(
+                    "sophia_panel_storage schema=1 status=arming epoch={} pid={} soft={} hard={} short={}",
+                    key.grant.connection_epoch,
+                    std::process::id(),
+                    limit.current.unwrap_or(u64::MAX),
+                    limit.maximum.unwrap_or(u64::MAX),
+                    u8::from(short)
+                );
+                self.transport
+                    .arm_resident_panel_stream(budget, tx, short)
+                    .map(|setup| trial.setup = Some(setup))
+            };
+            if let Err(error) = armed {
+                trial.cause = Some("listener");
+                return Err(error);
+            }
+            trial.reports = Some(rx);
+            crate::session_eprintln!(
+                "sophia_panel_trial schema=1 status=listener slot={} connection_epoch={} revision=16",
+                key.slot,
+                key.grant.connection_epoch
+            );
+            Ok(())
+        }
+    }
+
+    pub(super) fn trial_turn(
+        &mut self,
+        key: ComponentConnectionKey,
+        epochs: &mut ContentEpochRegistry,
+    ) -> Result<(), ShellTransportError> {
+        let Some(trial) = self.trial.as_mut() else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+        trial.observe_backing(key);
+        let step = self
+            .transport
+            .connection(epochs)
+            .service_panel_transfer(now, content_now_msec());
+        match step {
+            Ok(Some(Step::Progress)) if trial.request.is_none() => {
+                // Access to this identity means a matched protected stream
+                // and the actual registry were both checked before issue.
+                let (number, output, pid) = self
+                    .transport
+                    .panel_request()
+                    .ok_or(ShellTransportError::WrongContentGrant)?;
+                trial.request = Some((number, output, now));
+                crate::session_eprintln!(
+                    "sophia_panel_trial schema=1 status=request connection_epoch={} number={number} output={output} matched_pid={pid}",
+                    key.grant.connection_epoch
+                );
+            }
+            Ok(Some(Step::Complete)) => {
+                let (number, output, start) = trial
+                    .request
+                    .take()
+                    .ok_or(ShellTransportError::WrongContentGrant)?;
+                crate::session_eprintln!(
+                    "sophia_panel_trial schema=1 status=accepted connection_epoch={} number={number} output={output} request_us={}",
+                    key.grant.connection_epoch,
+                    start.elapsed().as_micros()
+                );
+            }
+            Ok(_) => {}
+            Err(stop) => {
+                let reason = trial.observe_stop(stop);
+                return Err(ShellTransportError::Io(reason.into()));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[path = "../../tests/support/private_panel_link.rs"]
+mod tests;

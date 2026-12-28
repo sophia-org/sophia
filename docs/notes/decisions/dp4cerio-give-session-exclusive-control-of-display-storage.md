@@ -1,0 +1,62 @@
+---
+id: dp4cerio
+date: 2026-12-27
+kind: adr
+status: accepted
+tags: [adr, 9p, rendering]
+---
+# Give Session exclusive control of display storage
+
+## Context
+
+A client can change the pages it draws into. The display must keep
+working if that client stops, sends an incomplete frame or exits.
+A snapshot protects a finished picture. It still leaves the question
+of how Session reads the source while taking that snapshot.
+
+## Decision
+
+Use one 9P pixel standard for shells, desktops and ordinary applications on
+every host. Keep control, permissions, configuration, frame metadata and
+feedback on authenticated 9P. Keep pixel bytes off 9P.
+
+The client draws in its own storage. Session chooses a bounded region in
+an unused private image. A local data channel delivers the requested bytes
+there. Only Session's trusted receiver can write that image. The client
+gets neither a handle nor a mapping of it. Session publishes an immutable
+reference to trusted display readers after checking the entire transfer.
+The last reader determines when those bytes can be reused.
+
+Keep all four guarantees. The evidence for each host must cover this
+ownership boundary and the path into it. A nonblocking operation alone
+proves none of them. A host without the evidence refuses the new path.
+Optimize within these rules.
+
+## Alternatives
+
+Reading client-writable pages for each snapshot still requires evidence
+about those pages. Direct composition also lets the producer change an
+image after acceptance. A private texture needs proof of when the upload
+has stopped reading the source. Keep these comparisons in t466. A list
+of reviewed binaries cannot establish the four properties for all clients.
+
+## Consequences
+
+Use the same grant, frame and release rules across roles. Give the
+transfer an explicit capability. The existing shared-memory records
+describe a handle and mapping. They cannot stand in for this transfer.
+Keep their published meanings and the current production defaults during
+migration. Retire the earlier ring only through t492.
+
+Prefer direct receipt into the final private allocation, two reusable
+destinations, damage tracking and existing frame transactions. Account
+for all sender, kernel and receiver work, including any hidden copies.
+
+## Acceptance and connections
+
+On 2026-12-27 niltempus approved this direction and explicitly required
+all four guarantees and isolation through ownership. This accepts the
+design direction only. The [t533 plan](../plans/xzv9dytc-keep-display-pixels-in-session-owned-storage.md)
+sets out the proposed contract change and evidence. The
+[current contract](../../sophia-shared-pixel-memory.md) remains in force.
+No host, release, publication, installation or live test is approved here.

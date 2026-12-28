@@ -1,0 +1,111 @@
+#![cfg(test)]
+use super::*;
+
+#[test]
+fn bar_selection_cannot_survive_its_grant_or_reach_another_role() {
+    let root = std::env::temp_dir().join(format!("trial-reservation-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let mut owner = ShellComponentConnections::new().unwrap();
+    let uid = rustix::process::geteuid().as_raw();
+    let bar = owner
+        .add("panel", ShellComponentRole::Bar, &root.join("p"), uid)
+        .unwrap();
+    let neighbour = owner
+        .add("dock", ShellComponentRole::Dock, &root.join("d"), uid)
+        .unwrap();
+    assert_eq!(owner.check_trial_profile(neighbour), Err("not_bar"));
+    assert_eq!(owner.check_trial_profile(bar), Ok(()));
+    let k = owner.reserve_attempt(bar).unwrap();
+    let dock = owner.reserve_attempt(neighbour).unwrap();
+    assert!(owner.connections[bar].trial.is_none());
+    assert_eq!(
+        owner.select_trial(dock),
+        Err(ComponentConnectionError::InvalidSelection)
+    );
+    owner.select_trial(k).unwrap();
+    assert_eq!(
+        owner.select_trial(k),
+        Err(ComponentConnectionError::InvalidSelection)
+    );
+    assert!(owner.connections[neighbour].trial.is_none());
+    assert!(owner.connections[bar].images.is_none());
+    assert!(!root.join("p/t533.sock").exists());
+    owner.close(k).unwrap();
+    let next = owner.reserve_attempt(bar).unwrap();
+    assert_ne!(k.grant, next.grant);
+    assert_eq!(
+        owner.select_trial(k),
+        Err(ComponentConnectionError::StaleAttempt)
+    );
+    assert!(owner.connections[bar].trial.is_none());
+    assert!(owner.trial_cause(k).is_none());
+    owner.close(next).unwrap();
+    owner.close(dock).unwrap();
+    drop(owner);
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+#[test]
+fn pin_diagnostic_distinguishes_policy_from_a_syscall_refusal() {
+    use sophia_runtime::private_transfer::Failure;
+    let registration =
+        |stage, errno| registration_detail(Err(Failure::Registration { stage, errno }));
+    assert_eq!(
+        registration("register_buffers", Some(12)),
+        " pin_stage=register_buffers pin_errno=12"
+    );
+    assert_eq!(
+        registration("policy_disabled", None),
+        " pin_stage=policy_disabled pin_errno=none"
+    );
+    assert!(registration_detail(Ok(())).is_empty());
+    assert!(registration_detail(Err(Failure::Budget)).is_empty());
+}
+
+#[test]
+fn only_a_topology_pause_records_output_loss_before_revocation() {
+    let root = std::env::temp_dir().join(format!("trial-pause-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let mut owner = ShellComponentConnections::new().unwrap();
+    let uid = rustix::process::geteuid().as_raw();
+    let bar = owner
+        .add("panel", ShellComponentRole::Bar, &root.join("p"), uid)
+        .unwrap();
+    for (pause, earlier, expected) in [
+        ("topology_rebuild", None, "outputs_changed"),
+        ("seat_release", None, "attempt_ended"),
+        ("native_unavailable", None, "attempt_ended"),
+        (
+            "topology_rebuild",
+            Some(sophia_runtime::PanelStop::AllocationLost),
+            "allocation_lost",
+        ),
+        (
+            "seat_release",
+            Some(sophia_runtime::PanelStop::OutputChange),
+            "outputs_changed",
+        ),
+    ] {
+        let key = owner.reserve_attempt(bar).unwrap();
+        owner.select_trial(key).unwrap();
+        if let Some(first) = earlier {
+            let trial = owner.connections[bar].trial.as_mut().unwrap();
+            assert_eq!(trial.observe_stop(first), expected);
+            trial.observe_stop(sophia_runtime::PanelStop::PeerClosed);
+        }
+        owner.note_trial_pause(key, pause);
+        owner.close(key).unwrap();
+        owner.note_trial_pause(key, "topology_rebuild");
+        owner.close(key).unwrap();
+        assert_eq!(owner.trial_cause(key).unwrap_or("attempt_ended"), expected);
+        let next = owner.reserve_attempt(bar).unwrap();
+        assert_ne!(key.grant, next.grant);
+        owner.note_trial_pause(key, "topology_rebuild");
+        assert_eq!(owner.trial_cause(key).unwrap_or("attempt_ended"), expected);
+        assert_eq!(owner.trial_cause(next), None);
+        owner.close(next).unwrap();
+    }
+    drop(owner);
+    std::fs::remove_dir(root).unwrap();
+}
