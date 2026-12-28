@@ -7,7 +7,7 @@ order live in the todo.txt-format files above. Start with the first open task in
 `+critical` by its `order:` value unless the user selects another scope.
 Candidates and deferred tasks require explicit promotion before implementation.
 
-- [Sophia 0.1: a usable everyday desktop](../plans/r01dsktp-sophia-0-1-a-usable-everyday-desktop.md) — what the first release is, and its critical path
+- [A stable everyday desktop](../plans/r01dsktp-a-stable-everyday-desktop.md) — what it needs, and its critical path
 - [Native protocol for ordinary application windows](../plans/wkiixyrn-design-the-native-protocol-for-ordinary-application-windows.md) — t379 design choices, proposed measurements and acceptance client.
 - [Qualify one shared ring transport for native 9P roles](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md) — t349–t351, upstream reuse, independent SDKs and automatic local selection.
 - [Shared lock and shell image descriptor custody](../plans/x6jp929h-review-shared-lock-and-shell-image-descriptor-custody.md) — t337 design review, source release, compatibility and measurement before implementation.

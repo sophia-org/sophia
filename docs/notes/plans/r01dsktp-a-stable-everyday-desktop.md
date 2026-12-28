@@ -2,27 +2,25 @@
 id: r01dsktp
 date: 2026-12-27
 kind: plan
-tags: [plan, milestone, release]
+tags: [plan, milestone]
 ---
-# Sophia 0.1: a usable everyday desktop
+# A stable everyday desktop
 
-This plan says what the first release is and in which order its parts come. The state of each task is in
-[todo.md](../../../todo.md), under the label `+release-0.1`. The [work-tracking contract](../../work-tracking.md) applies.
+Sophia goes on without a release. This plan says what niltempus's own desktop needs to be stable, and in which order.
+A public release would be a decision of its own. The state of each task is in [todo.md](../../../todo.md): the
+`+critical` and `+parallel` rows are current, the `+deferred` rows wait. The
+[work-tracking contract](../../work-tracking.md) applies.
 
-## What 0.1 is
+## What it has to do
 
 Decided by niltempus on 2026-12-27:
 
-- There is no public release for now. The goal is a stable everyday desktop for niltempus first. This plan keeps the
-  name 0.1 for that goal, and a public release is a decision of its own afterwards.
 - Someone can use Sophia with Hagia, Lom and Bemenu as the desktop they work on every day, on Linux, with X11
   applications.
 - It waits for the shared pixel path. Shells and applications use one way to hand over pixels, and the older pixel ring
   is gone.
 - Media keys work.
 - The screen can be shared in a video call ([t532](#t532)).
-
-The interfaces are not final in 0.1. The release notes must say so.
 
 ## Critical path
 
@@ -34,8 +32,8 @@ Each stage needs the one before it, except where the text says otherwise.
 | 2. Shared pixel path, built | t533, t461 | The whole shell runs on the shared contract in an isolated session, with the older ring as the comparison. |
 | 3. Shared pixel path, measured | t466 | The paths are compared on a real monitor. niltempus permits the run and gets the result. |
 | 4. Shared pixel path, in use | t444, t461, t492 | The contract's guarantees hold on Linux, both SDKs are released, every caller has moved, and the older ring is removed. |
-| 5. Release candidate | t101, t045 | One signed release holds all of it, and its packages, grants and rollback are checked. |
-| 6. Accepted on real hardware | t081, t297, t387 | The desktop, the lock, recovery, output changes and suspend pass on that exact release. |
+| 5. One build of everything | t101, t045 | One signed build holds all of it, and its packages, grants and rollback are checked. |
+| 6. Accepted on real hardware | t081, t297, t387 | The desktop, the lock, recovery, output changes and suspend pass on that exact build. |
 | 7. Record | t020, t021 | The evidence is reviewed and the result is recorded. |
 
 Stage 1 does not wait for the pixel path, and stages 2 to 4 do not wait for stage 1. Both must be finished before
@@ -45,7 +43,7 @@ Direction for the guarantees on Linux, approved by niltempus on 2026-12-27: pixe
 ([t533](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t533)). Until the
 guarantees hold there, Linux offers no pixel ring under the [contract](../../sophia-shared-pixel-memory.md).
 
-## Proposed for 0.1, not decided
+## Proposed, not decided
 
 - screenshots by key, with a choice of area and a copy to the clipboard
 - a wallpaper
@@ -54,17 +52,15 @@ guarantees hold there, Linux offers no pixel ring under the [contract](../../sop
 - notifications of X11 applications
 - the battery in the panel
 - locking when idle and before suspend
-- a guide with which someone else can install the desktop
 
-## Not in 0.1
+## Later
 
 macOS and FreeBSD, tray icons, animations (t531), HDR, variable refresh, warmer colors at
-night and switching between several shells. Input methods for Chinese, Japanese and Korean are missing, and the release
-notes must say so.
+night and switching between several shells. Input methods for Chinese, Japanese and Korean.
 
 ## What may join
 
-A new fault joins 0.1 only if it ends a session, loses data or breaks security. Everything else waits.
+A new fault joins the current work only if it ends a session, loses data or breaks security. Everything else waits.
 
 ## t532
 
