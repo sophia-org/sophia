@@ -1052,6 +1052,12 @@ the same weakness.
 
 ## t435
 
+**Closed on 2026-12-27.** An unknown policy action costs its bind at login, and a reload with one is refused. A window
+manager whose configuration is rejected every time ends after three restarts, and the error names the reason. In a
+guest the mistyped profile gave a desktop, and a profile that is always rejected ended with its reason after four
+starts. The build before looped at about 40 restarts a second. Giving up after the first layout has unit tests only.
+What is left: t525 to t528.
+
 Found by reading on 2026-12-26 and reproduced in a guest the same day.
 A desktop profile that binds a key to a policy action the WM does not
 register, such as a mistyped name, never reaches a desktop. The run

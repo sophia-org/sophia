@@ -322,8 +322,8 @@ A reload with an unknown policy action is refused, and the active profile stays.
 An unknown `session:` action is an error when the profile is read, at login as
 well. With [host scripting access](#host-scripting-access),
 `sophia msg session` shows what was left out and why the last reload was
-refused. The live session log names them too. The stored log keeps only how many
-binds were left out.
+refused. The live output of Session names them too, but a packaged login does
+not keep it. The stored log keeps only how many binds were left out.
 
 The shortcut section also admits chording shapes. They are installed as
 written, beside the ordinary chords:
