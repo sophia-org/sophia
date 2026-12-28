@@ -59,6 +59,9 @@ different order. Do not assume larger windows or additional threads are needed.
 
 ### t332 — Investigate bounded upload concurrency
 
+**Merged into t461 on 2026-12-27** by decision of niltempus. A scheduler of its own needs a measured queue bottleneck
+on the shared path first.
+
 Use t331's measured candidate as the baseline. Trace request dependencies and
 count owner turns, requests, syscalls and copied bytes for the existing panel
 and bulk workloads. Separate transport waits from repeated owner work.

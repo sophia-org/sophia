@@ -468,6 +468,8 @@ attaches exactly one handle, before such a host is admitted.
 
 ### t466
 
+From t102: the comparison starts from a matched baseline of CPU time, latency and bytes of the byte path.
+
 Added on 2026-12-26. The Mini's Codex reports that niltempus asked it directly
 for this plan and for its place on the critical path. Codex owns
 [the plan](oovhom2g-compare-orbital-style-pixel-transport-with-private-snapshots.md).
@@ -548,6 +550,9 @@ Two questions about the candidate are open:
   show that the lock keeps them.
 
 ### t461
+
+From t102 and t332: show parity of the shell with that baseline, and that offers of independent components progress
+side by side and fairly, without one waiting for the other.
 
 On the critical path since 2026-12-27, after [t481](rqyvas44-run-a-native-application-window-on-the-installed-crunch-desktop.md#t481).
 niltempus, as Mini's Codex passed it on: finish t469, then t466 and the choice of

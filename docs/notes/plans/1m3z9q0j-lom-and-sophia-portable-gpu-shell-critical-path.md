@@ -1148,6 +1148,9 @@ promotion only after both repositories agree on evidence.
 
 ### t102
 
+**Merged on 2026-12-27** by decision of niltempus: the matched baseline of CPU, latency and bytes is part of t466, the
+parity of the shell part of t461. The Lom side stays t016 there.
+
 Candidate only; paired with Lom t016. Measure the full CPU-byte path before
 promoting memfd or DMA-BUF transport. A promoted design must retain immutable
 acceptance, exact target pairing, synchronization, recipient isolation,

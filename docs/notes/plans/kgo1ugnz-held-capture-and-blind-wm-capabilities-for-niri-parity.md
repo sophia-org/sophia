@@ -63,6 +63,8 @@ not claimed by this plan.
   closed.
 
 <a id="t280"></a>
+**Merged into t531 on 2026-12-27** by decision of niltempus, as a wish for later. The description below stays valid.
+
 **t280: surface attention (bit 23), candidate.** Peer: hagia/h015.
 - The X authority parses WM_HINTS UrgencyHint and
   `_NET_WM_STATE_DEMANDS_ATTENTION` into one per-surface snapshot state bit.
@@ -70,6 +72,8 @@ not claimed by this plan.
 - Adds an Attention presentation region role, coloured by Engine.
 
 <a id="t281"></a>
+**Merged into t531 on 2026-12-27** by decision of niltempus, as a wish for later. The description below stays valid.
+
 **t281: opaque surface groups (bit 24), candidate.** Peer: hagia/h012.
 - One extension record per surface carries a per-connection-epoch keyed token
   of the reduced WM_CLASS class.
@@ -77,6 +81,8 @@ not claimed by this plan.
   stable across epochs.
 
 <a id="t282"></a>
+**Merged into t531 on 2026-12-27** by decision of niltempus, as a wish for later. The description below stays valid.
+
 **t282: compositor-drawn surface labels (bit 25), candidate.** Peer:
 hagia/h013.
 - A SurfaceLabel region references an instance target. Sophia fills it from
@@ -86,6 +92,8 @@ hagia/h013.
   never receives the text.
 
 <a id="t283"></a>
+**Merged into t531 on 2026-12-27** by decision of niltempus, as a wish for later. The description below stays valid.
+
 **t283: policy deadlines (bit 26), candidate.** Peer: hagia/h014.
 - One outstanding `{token, delay 1..60000 ms}` request per connection. It
   produces a Deadline cause when due, is replaced by a newer request, and is
@@ -103,3 +111,17 @@ t280-t283 are planning candidates outside the current release.
   routing that held capture builds on.
 - Evidence: development-evidence/niri-parity-01 (packages, root reviews,
   sign order).
+
+## t531
+
+Wishes for later: what a WM and a shell can show about windows, and how changes are animated. Nothing here is a fault.
+Take a part out as a task of its own when someone needs it.
+
+- [t280](#t280): attention state of windows
+- [t281](#t281): groups of windows of one application
+- [t282](#t282): window labels
+- [t283](#t283): a deadline for the WM
+- [t285](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t285): the transition primitive in Engine
+- [t286](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t286): animated WM presentations
+- [t287](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t287): animated shell placements
+- [t288](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t288): window motion beyond translation

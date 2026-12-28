@@ -48,6 +48,8 @@ reduced motion. This plan does not claim it.
 ## Task details
 
 <a id="t285"></a>
+**Merged into t531 on 2026-12-27** by decision of niltempus, as a wish for later. The description below stays valid.
+
 **t285: Engine transition primitive, candidate.** No contract change.
 - `TransitionSpec` is bounded: a spring (`damping_ratio_milli`,
   `stiffness`, `epsilon`) or an ease (`curve`, `duration_ms` up to 1000).
@@ -88,6 +90,8 @@ reduced motion. This plan does not claim it.
   with niri's.
 
 <a id="t286"></a>
+**Merged into t531 on 2026-12-27** by decision of niltempus, as a wish for later. The description below stays valid.
+
 **t286: WM presentation transitions (next WM capability bit), candidate.**
 Peers: hagia/h016, hagia/h017.
 - A presentation-level default `TransitionSpec`, with per-instance and
@@ -99,6 +103,8 @@ Peers: hagia/h016, hagia/h017.
   minor, Rust doc import, Sophia pins, then the implementation.
 
 <a id="t287"></a>
+**Merged into t531 on 2026-12-27** by decision of niltempus, as a wish for later. The description below stays valid.
+
 **t287: shell placement transitions (next shell capability bit),
 candidate.**
 - Content placement and popout enter, exit and move transitions: a panel
@@ -113,6 +119,8 @@ candidate.**
   only generic SDK conformance tests (rule 13).
 
 <a id="t288"></a>
+**Merged into t531 on 2026-12-27** by decision of niltempus, as a wish for later. The description below stays valid.
+
 **t288: WM layout transitions, later candidate.** These are EXTENSIONS
 beyond the current positional translation (bit 12), which already moves
 retained pixels between placements for WM camera and column motion. The new

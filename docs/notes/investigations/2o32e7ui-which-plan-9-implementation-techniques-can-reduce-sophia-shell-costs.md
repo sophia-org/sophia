@@ -266,6 +266,9 @@ the original file. Preserve that package and failed `panel23-1` stage too.
 
 ### t340 — Direct rustix socket wrappers
 
+**Cancelled on 2026-12-27** by niltempus. The local diagnostic does not justify a second socket implementation. Open
+it again if end-to-end data shows that the cost of the socket wrappers matters.
+
 Deferred at niltempus's request while higher-impact t331 work proceeds. The
 candidate replaces only the Rust pipeline's std socket wrappers with rustix
 recv/send, preserving every I/O attempt, byte/call budget, error class, partial
