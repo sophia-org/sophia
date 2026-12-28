@@ -276,6 +276,7 @@
                 focus: &focus,
                 seat,
                 session_controls: &mut session_controls,
+                logout_requested,
             },
             &mut committed_session_actions,
         )?;

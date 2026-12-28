@@ -585,6 +585,7 @@ struct SessionActionExecutionContext<'a> {
     focus: &'a InputFocusState,
     seat: SeatId,
     session_controls: &'a mut SessionControlQueue,
+    logout_requested: bool,
 }
 
 /// What committed session actions asked the session to do next.
@@ -598,6 +599,22 @@ pub(super) struct CommittedSessionActionRequests {
     pub reload_profile: bool,
     pub restart_wm: bool,
     pub open_launcher: bool,
+}
+
+/// A logout was asked for, by a binding or by control: nothing new starts.
+fn close_launches(launches: &mut SessionLaunchQueue, admission_started_at: &mut Option<Instant>) {
+    let (pending, admission) = launches.close();
+    *admission_started_at = None;
+    if pending != 0 {
+        crate::session_println!(
+            "sophia_session_app schema=2 status=cancelled source=logout pending={pending}"
+        );
+    }
+    if admission.is_some() {
+        crate::session_println!(
+            "sophia_session_app schema=2 status=cancelled source=logout admission=1"
+        );
+    }
 }
 
 fn execute_committed_session_actions(
@@ -618,7 +635,11 @@ fn execute_committed_session_actions(
         focus,
         seat,
         session_controls,
+        logout_requested,
     } = context;
+    if logout_requested {
+        close_launches(launches, launch_admission_started_at);
+    }
     if let Some(admission) =
         launches.complete_if_stable(admission_pipeline_idle, stable_admission_surface)
     {
@@ -657,7 +678,10 @@ fn execute_committed_session_actions(
     let mut requests = CommittedSessionActionRequests::default();
     while let Some((transaction, action, target)) = actions.pop_front() {
         if let WmSessionAction::LaunchApplication { application } = action {
-            if application == LAUNCHER_APPLICATION_ID && config.application_catalog.is_some() {
+            if application == LAUNCHER_APPLICATION_ID
+                && config.application_catalog.is_some()
+                && !launches.is_closed()
+            {
                 requests.open_launcher = true;
                 continue;
             }
@@ -700,6 +724,10 @@ fn execute_committed_session_actions(
                 ),
                 SessionLaunchQueueOutcome::RejectedCapacity => crate::session_eprintln!(
                     "sophia_session_app schema=2 status=rejected source=action transaction={} reason=capacity",
+                    transaction.raw(),
+                ),
+                SessionLaunchQueueOutcome::RejectedClosed => crate::session_eprintln!(
+                    "sophia_session_app schema=2 status=rejected source=action transaction={} reason=logout",
                     transaction.raw(),
                 ),
             }
@@ -746,19 +774,7 @@ fn execute_committed_session_actions(
             }
             WmSessionAction::Logout => {
                 requests.logout = true;
-                let cancelled = launches.cancel_pending();
-                let admission_cancelled = usize::from(launches.fail_current().is_some());
-                *launch_admission_started_at = None;
-                if cancelled != 0 {
-                    crate::session_println!(
-                        "sophia_session_app schema=2 status=cancelled source=logout pending={cancelled}"
-                    );
-                }
-                if admission_cancelled != 0 {
-                    crate::session_println!(
-                        "sophia_session_app schema=2 status=cancelled source=logout admission={admission_cancelled}"
-                    );
-                }
+                close_launches(launches, launch_admission_started_at);
             }
         }
         crate::session_println!(

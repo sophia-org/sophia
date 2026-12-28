@@ -234,6 +234,32 @@ fn timeout_and_logout_release_bounded_work() {
 }
 
 #[test]
+fn a_logout_ends_every_launch_and_refuses_new_ones() {
+    let mut queue = SessionLaunchQueue::default();
+    queue.enqueue_catalog(intent(1), 0);
+    queue.enqueue(intent(2), 0);
+    queue.enqueue(intent(3), 0);
+    queue.begin_next(true).unwrap();
+    assert!(queue.dispatch_catalog(intent(1).transaction));
+
+    let (pending, admission) = queue.close();
+    assert_eq!(pending, 2);
+    assert_eq!(admission.map(|admission| admission.intent), Some(intent(1)));
+    assert_eq!(queue.take_catalog_dispatch(), None);
+
+    for outcome in [
+        queue.enqueue(intent(4), 0),
+        queue.enqueue_catalog(intent(5), 0),
+        queue.enqueue_command(intent(6), command("late", None), 0),
+    ] {
+        assert_eq!(outcome, SessionLaunchQueueOutcome::RejectedClosed);
+    }
+    assert_eq!(queue.begin_next(true), None);
+    let (pending, admission) = queue.close();
+    assert!(pending == 0 && admission.is_none());
+}
+
+#[test]
 fn a_withdrawn_surface_releases_the_launch_that_was_waiting_for_it() {
     // When the layout coordinator gives up on a surface, the launch that owned
     // it cannot ever settle. Waiting out the remaining admission budget would

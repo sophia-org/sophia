@@ -66,10 +66,12 @@ impl SessionLaunchAdmission {
 pub enum SessionLaunchQueueOutcome {
     Queued { depth: usize },
     RejectedCapacity,
+    RejectedClosed,
 }
 
 #[derive(Debug, Default)]
 pub struct SessionLaunchQueue {
+    closed: bool,
     output_contexts: Vec<sophia_protocol::PolicyOutputLaunchContext>,
     pending: VecDeque<QueuedLaunch>,
     admitted_command: Option<Arc<SessionLaunchCommand>>,
@@ -154,6 +156,10 @@ impl SessionLaunchQueue {
         intent: SessionLaunchIntent,
         active_applications: usize,
     ) -> SessionLaunchQueueOutcome {
+        if self.closed {
+            self.rejected = self.rejected.saturating_add(1);
+            return SessionLaunchQueueOutcome::RejectedClosed;
+        }
         if active_applications.saturating_add(self.pending.len())
             >= SESSION_ACTION_APPLICATION_CAPACITY
         {
@@ -342,6 +348,17 @@ impl SessionLaunchQueue {
         let admission = self.take_admission()?;
         self.timed_out = self.timed_out.saturating_add(1);
         Some(admission)
+    }
+
+    /// From now on nothing starts, whoever asks. Returns how many launches
+    /// were waiting, and the one that was under way.
+    pub fn close(&mut self) -> (usize, Option<SessionLaunchAdmission>) {
+        self.closed = true;
+        (self.cancel_pending(), self.take_admission())
+    }
+
+    pub const fn is_closed(&self) -> bool {
+        self.closed
     }
 
     pub fn cancel_pending(&mut self) -> usize {
