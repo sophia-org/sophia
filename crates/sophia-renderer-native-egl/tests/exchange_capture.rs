@@ -559,3 +559,22 @@ fn owner_loss_during_another_copy_keeps_the_older_reader() {
     drop(last);
     assert_eq!(r.events.recv_timeout(LIMIT).unwrap(), "retired");
 }
+
+#[test]
+fn opening_does_not_reset_the_age_of_a_queued_offer() {
+    let mut rig = Rig::new();
+    let now = Instant::now();
+    assert!(!rig.lane.offer_since(JOB, now + LIMIT));
+    assert!(!rig.lane.offer_since(JOB, now - Duration::from_millis(500)));
+    assert!(rig.lane.available_for(Slot::A));
+    let arrived = Instant::now() - Duration::from_millis(100);
+    assert!(rig.lane.offer_since(JOB, arrived));
+    rig.step("look");
+    assert_eq!(
+        rig.lane.deadline(),
+        Some(arrived + Duration::from_millis(500))
+    );
+    rig.lane.withdraw();
+    rig.success();
+    assert_eq!(rig.completion(), Receipt::Withdrawn(JOB));
+}

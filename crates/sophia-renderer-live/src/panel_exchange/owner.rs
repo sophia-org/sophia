@@ -1,0 +1,434 @@
+//! Join a single authenticated r17 bar to the copy lane. The Session caller
+//! supplies current device evidence and decides whether to allow a launch.
+//! Only the worker can deliver a handle. No frame or owner call waits for it.
+use super::{Endpoint, Lane, Launch, Opening, Refusal, SheetRequest, timing::Timing};
+use sophia_renderer_native_egl::exchange::{
+    State,
+    capture::{Job, Picture, Receipt, Slot},
+};
+use sophia_runtime::{
+    ContentAllocationSnapshot, ContentEpochRegistry, PanelSheetBinding, PanelSheetLayout,
+    SheetOffer, SheetOutcome, ShellComponentTransport,
+};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::TryRecvError,
+    },
+    time::{Duration, Instant},
+};
+
+pub struct Placement<'a> {
+    pub request_id: u64,
+    pub snapshot: &'a ContentAllocationSnapshot,
+}
+
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub struct Statistics {
+    pub late: u64,
+    pub streak: u8,
+    pub longest_streak: u8,
+    pub copied: u64,
+    pub withdrawn: u64,
+    pub busy: u64,
+}
+
+/// This lease carries no plane or texture handle. The frame adapter must
+/// acquire its own reading under the current visibility check before sampling.
+#[derive(Clone)]
+pub struct Frame {
+    picture: Picture,
+    visible: Arc<AtomicBool>,
+}
+
+impl Frame {
+    pub fn serial(&self) -> u64 {
+        self.picture.job().serial
+    }
+    pub fn visible(&self) -> bool {
+        self.visible.load(Ordering::Acquire)
+    }
+}
+
+struct Flight<T> {
+    token: T,
+    job: Job,
+    withdrawn: bool,
+}
+
+struct Copies<T> {
+    lane: Lane,
+    timing: Timing,
+    pending: Option<Flight<T>>,
+    visibility: Arc<AtomicBool>,
+    stats: Statistics,
+}
+
+type Result<T> = std::result::Result<T, &'static str>;
+const UNKNOWN: &str = "copy_unknown";
+
+impl<T> Copies<T> {
+    fn new(lane: Lane, start: Instant) -> Self {
+        Self {
+            lane,
+            timing: Timing::new(start),
+            pending: None,
+            visibility: Arc::new(AtomicBool::new(true)),
+            stats: Statistics::default(),
+        }
+    }
+
+    fn lock(&mut self, locked: bool, now: Instant) {
+        if locked == self.timing.locked() {
+            return;
+        }
+        if locked {
+            self.timing.lock(now);
+            self.visibility.store(false, Ordering::Release);
+            if let Some(flight) = &mut self.pending {
+                flight.withdrawn = true;
+                self.lane.withdraw();
+            }
+        } else {
+            self.timing.unlock(now);
+            self.visibility = Arc::new(AtomicBool::new(true));
+        }
+    }
+
+    fn close(&mut self) {
+        self.visibility.store(false, Ordering::Release);
+        self.lane.stop();
+    }
+
+    fn shown(&mut self, frame: &Frame, now: Instant) {
+        if Arc::ptr_eq(&frame.visible, &self.visibility) && frame.visible() {
+            self.timing.shown(now);
+        }
+    }
+
+    fn outcome(&mut self, status: SheetOutcome) {
+        match status {
+            SheetOutcome::Copied => {
+                self.timing.timely();
+                self.stats.copied = self.stats.copied.saturating_add(1);
+                self.stats.streak = 0;
+            }
+            SheetOutcome::Late => {
+                self.timing.late();
+                self.stats.late = self.stats.late.saturating_add(1);
+                self.stats.streak = self.stats.streak.saturating_add(1);
+                self.stats.longest_streak = self.stats.longest_streak.max(self.stats.streak);
+            }
+            SheetOutcome::Withdrawn => {
+                self.stats.withdrawn = self.stats.withdrawn.saturating_add(1)
+            }
+        }
+    }
+
+    /// If no operation crossed the mailbox the source is immediately unused.
+    /// Do not wait for a busy destination or submit into a displayed slot.
+    fn submit(
+        &mut self,
+        token: T,
+        serial: u64,
+        received: Instant,
+    ) -> Result<Option<(T, SheetOutcome)>> {
+        if self.pending.is_some() || self.lane.unknown() {
+            return Err(UNKNOWN);
+        }
+        let status = if self.timing.locked() || self.timing.needs_redraw() {
+            SheetOutcome::Withdrawn
+        } else if received.elapsed() >= Duration::from_millis(500) {
+            SheetOutcome::Late
+        } else if let Some(slot) = [Slot::A, Slot::B]
+            .into_iter()
+            .find(|&slot| self.lane.available_for(slot))
+        {
+            let job = Job { serial, slot };
+            if self.lane.offer_since(job, received) {
+                self.pending = Some(Flight {
+                    job,
+                    token,
+                    withdrawn: false,
+                });
+                return Ok(None);
+            }
+            if self.lane.unknown() {
+                return Err(UNKNOWN);
+            }
+            SheetOutcome::Withdrawn
+        } else {
+            self.stats.busy = self.stats.busy.saturating_add(1);
+            SheetOutcome::Withdrawn
+        };
+        self.outcome(status);
+        Ok(Some((token, status)))
+    }
+
+    /// Timeouts win at equality. Always observe the lane even if the owner
+    /// slept through both deadlines, to quarantine an ambiguous completion.
+    fn collect(&mut self, now: Instant) -> Result<Option<Disposition<T>>> {
+        let show = self.timing.deadline();
+        let hard = self.lane.custody_deadline();
+        let answer = self.lane.visit(now);
+        let state = self.lane.clear_state(now);
+        if self.lane.unknown() || state == State::Unknown {
+            if let (Some(shown), Some(end)) = (show, hard)
+                && shown < end
+                && end <= now
+            {
+                return Err("first_shown");
+            }
+            return Err(UNKNOWN);
+        }
+        if let Some(reason) = self.timing.expired(now) {
+            return Err(reason);
+        }
+        if self.lane.refused() || state == State::Retired {
+            return Err("sheet_refused");
+        }
+        let Some(receipt) = answer else {
+            return Ok(None);
+        };
+        let flight = self.pending.take().ok_or(UNKNOWN)?;
+        let (job, status, picture) = match receipt {
+            Receipt::Copied(p) => (p.job(), SheetOutcome::Copied, Some(p)),
+            Receipt::Late(j) => (j, SheetOutcome::Late, None),
+            Receipt::Withdrawn(j) => (j, SheetOutcome::Withdrawn, None),
+        };
+        if job != flight.job {
+            return Err(UNKNOWN);
+        }
+        let status = if self.timing.locked() || flight.withdrawn {
+            SheetOutcome::Withdrawn
+        } else {
+            status
+        };
+        self.outcome(status);
+        let frame = picture
+            .filter(|_| status == SheetOutcome::Copied)
+            .map(|picture| Frame {
+                picture,
+                visible: self.visibility.clone(),
+            });
+        Ok(Some(Disposition {
+            token: flight.token,
+            status,
+            frame,
+        }))
+    }
+}
+
+struct Disposition<T> {
+    token: T,
+    status: SheetOutcome,
+    frame: Option<Frame>,
+}
+
+pub struct Controller {
+    retained: Arc<AtomicU64>,
+    device: SheetRequest,
+    opening: Opening,
+    binding: Option<PanelSheetBinding>,
+    copies: Copies<SheetOffer>,
+    stopped: Option<&'static str>,
+}
+
+impl Controller {
+    /// The caller keeps Record through retirement. The process claim is
+    /// spent by Launch::prepare before any of the allocations.
+    pub fn begin(
+        launch: Launch,
+        wake: sophia_wake::Notifier,
+        started: Instant,
+    ) -> std::result::Result<Self, Refusal> {
+        let device = launch.request;
+        let retained = launch.debit.retained.clone();
+        let (lane, opening) = launch.start(wake)?;
+        Ok(Self {
+            retained,
+            device,
+            opening,
+            binding: None,
+            copies: Copies::new(lane, started),
+            stopped: None,
+        })
+    }
+    pub fn deadline(&self) -> Option<Instant> {
+        if self.stopped.is_some() {
+            return None;
+        }
+        self.copies
+            .lane
+            .deadline()
+            .into_iter()
+            .chain(self.copies.timing.deadline())
+            .min()
+    }
+    pub fn statistics(&self) -> Statistics {
+        self.copies.stats
+    }
+    /// The two figures overlap until retirement. Never add them.
+    pub fn custody(&mut self) -> (u64, u64) {
+        self.copies.lane.clear_state(Instant::now());
+        (
+            self.copies.lane.held(),
+            self.retained.load(Ordering::Acquire),
+        )
+    }
+    pub fn stop(&mut self, reason: &'static str) {
+        self.stopped.get_or_insert(reason);
+        self.copies.close();
+        self.opening.stop();
+    }
+    pub fn shown(&mut self, frame: &Frame, now: Instant) {
+        self.copies.shown(frame, now);
+    }
+
+    /// Called before any output submission, and on wake or deadline. Missing
+    /// current authority must call stop instead. An error selects recovery.
+    pub fn turn(
+        &mut self,
+        wire: &mut ShellComponentTransport,
+        epochs: &mut ContentEpochRegistry,
+        device: &SheetRequest,
+        placement: Option<Placement<'_>>,
+        locked: bool,
+    ) -> Result<Option<Frame>> {
+        if let Some(reason) = self.stopped {
+            return Err(reason);
+        }
+        let turn = self.advance(wire, epochs, device, placement, locked);
+        if let Err(reason) = turn {
+            self.stop(reason);
+        }
+        turn
+    }
+
+    fn advance(
+        &mut self,
+        wire: &mut ShellComponentTransport,
+        epochs: &mut ContentEpochRegistry,
+        device: &SheetRequest,
+        placement: Option<Placement<'_>>,
+        locked: bool,
+    ) -> Result<Option<Frame>> {
+        let old = self.device;
+        if device.render_device != old.render_device
+            || device.filesystem != old.filesystem
+            || device.inode != old.inode
+            || device.width != old.width
+            || device.height != old.height
+            || device.reserved_bytes != old.reserved_bytes
+        {
+            return Err("device_changed");
+        }
+        if let Some(binding) = &self.binding {
+            wire.check_panel_sheet(epochs, binding)
+                .map_err(|e| e.label())?;
+        }
+        let now = Instant::now();
+        let copies = &mut self.copies;
+        copies.lock(locked, now);
+        let receipt = copies.collect(now)?;
+        let Some(binding) = &self.binding else {
+            if receipt.is_some() {
+                return Err(UNKNOWN);
+            }
+            self.connect(wire, epochs, placement.ok_or("allocation_lost")?)?;
+            return Ok(None);
+        };
+        if placement.is_some() {
+            return Err("allocation_lost");
+        }
+        if copies.timing.needs_redraw()
+            && wire
+                .request_panel_redraw(epochs, binding)
+                .map_err(|e| e.label())?
+        {
+            copies.timing.requested();
+        }
+        if let Some(result) = receipt {
+            wire.release_panel_sheet(epochs, binding, result.token, result.status)
+                .map_err(|e| e.label())?;
+            if let Some(reason) = copies.timing.expired(Instant::now()) {
+                return Err(reason);
+            }
+            return Ok(result.frame);
+        }
+        if copies.pending.is_none()
+            && copies.lane.online()
+            && let Some(offer) = wire
+                .poll_panel_sheet(epochs, binding)
+                .map_err(|e| e.label())?
+        {
+            let (number, received) = (offer.number(), offer.received());
+            if let Some((offer, status)) = copies.submit(offer, number, received)? {
+                wire.release_panel_sheet(epochs, binding, offer, status)
+                    .map_err(|e| e.label())?;
+                if let Some(reason) = copies.timing.expired(Instant::now()) {
+                    return Err(reason);
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn connect(
+        &mut self,
+        wire: &mut ShellComponentTransport,
+        epochs: &mut ContentEpochRegistry,
+        p: Placement<'_>,
+    ) -> Result<()> {
+        let lane = &mut self.copies.lane;
+        if lane.clear_state(Instant::now()) == State::Ready && !lane.proceed() {
+            return Err("sheet_refused");
+        }
+        let request = match self.opening.try_take() {
+            Ok(q) => q,
+            Err(TryRecvError::Empty) => return Ok(()),
+            Err(TryRecvError::Disconnected) => return Err("sheet_refused"),
+        };
+        let l = request.layout();
+        let d = self.device;
+        if !l.fits(d.reserved_bytes)
+            || l.width != d.width
+            || l.height != d.height
+            || (l.width, l.height) != (p.snapshot.pixel.width, p.snapshot.pixel.height)
+        {
+            return Err("sheet_layout");
+        }
+        let layout = PanelSheetLayout {
+            render_major: rustix::fs::major(d.render_device),
+            render_minor: rustix::fs::minor(d.render_device),
+            width: l.width,
+            height: l.height,
+            pitch: l.pitch,
+            bytes: l.bytes,
+        };
+        wire.stage_panel_sheet(epochs, layout)
+            .map_err(|e| e.label())?;
+        wire.grant_content_allocation(epochs, p.request_id, p.snapshot.clone(), &[])
+            .map_err(|_| "allocation_lost")?;
+        let (binding, actual, peer) = wire.take_panel_sheet(epochs).map_err(|e| e.label())?;
+        if binding.snapshot() != p.snapshot
+            || actual != layout
+            || !request.reply(Endpoint::paired(peer, l))
+        {
+            return Err("sheet_refused");
+        }
+        self.binding = Some(binding);
+        Ok(())
+    }
+}
+
+impl Drop for Controller {
+    fn drop(&mut self) {
+        self.stop("attempt_ended");
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/support/panel_exchange_owner.rs"]
+mod tests;

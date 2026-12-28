@@ -1,0 +1,209 @@
+use super::*;
+use sophia_renderer_native_egl::exchange::{
+    self, Clear, Layout, Observation, Uncertain,
+    capture::{self, Capture},
+};
+use sophia_wake::Wake;
+use std::sync::mpsc::{self, Receiver, Sender};
+
+const LIMIT: Duration = Duration::from_secs(2);
+
+struct Backend {
+    issued: Sender<Slot>,
+    finish: Receiver<Observation>,
+}
+impl Clear for Backend {
+    fn layout(&self) -> Layout {
+        Layout {
+            width: 32,
+            height: 32,
+            pitch: 128,
+            bytes: 4096,
+        }
+    }
+    fn initialize(&mut self) -> std::result::Result<u64, Uncertain> {
+        Ok(4096)
+    }
+    fn retire(self) -> std::result::Result<(), Uncertain> {
+        Ok(())
+    }
+}
+impl Capture for Backend {
+    fn writable(&mut self, _: Slot) -> std::result::Result<bool, Uncertain> {
+        Ok(true)
+    }
+    fn submit(&mut self, s: Slot) -> std::result::Result<(), Uncertain> {
+        self.issued.send(s).map_err(|_| Uncertain)
+    }
+    fn inspect_copy(&mut self) -> Observation {
+        self.finish
+            .recv_timeout(LIMIT)
+            .unwrap_or(Observation::Failed)
+    }
+}
+struct Rig {
+    c: Copies<u64>,
+    wake: Wake,
+    issued: Receiver<Slot>,
+    finish: Sender<Observation>,
+}
+impl Rig {
+    fn new() -> Self {
+        let wake = Wake::new().unwrap();
+        let (issue, issued) = mpsc::channel();
+        let (finish, done) = mpsc::channel();
+        let lane = capture::launch(wake.notifier(), |worker| {
+            exchange::launch(
+                wake.notifier(),
+                4096,
+                12288,
+                move || {
+                    Ok(Some(Backend {
+                        issued: issue,
+                        finish: done,
+                    }))
+                },
+                move |driver, stop| worker.run(driver, stop),
+            )
+        })
+        .unwrap();
+        let mut c = Copies::new(lane, Instant::now());
+        let until = Instant::now() + LIMIT;
+        assert!(wake.wait(Some(until)).unwrap());
+        wake.clear().unwrap();
+        assert!(c.lane.proceed());
+        while !c.lane.available() {
+            assert!(wake.wait(Some(until)).unwrap());
+            wake.clear().unwrap();
+            assert!(c.collect(Instant::now()).unwrap().is_none());
+        }
+        Self {
+            c,
+            wake,
+            issued,
+            finish,
+        }
+    }
+
+    fn submit(&mut self, number: u64, expected: Slot) {
+        assert!(
+            self.c
+                .submit(number, number, Instant::now())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(self.issued.recv_timeout(LIMIT).unwrap(), expected);
+        self.wake.clear().unwrap();
+    }
+    fn complete(&mut self) {
+        self.finish.send(Observation::Complete).unwrap();
+        assert!(self.wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+        self.wake.clear().unwrap();
+    }
+    fn frame(&mut self, n: u64, slot: Slot) -> Frame {
+        self.submit(n, slot);
+        self.complete();
+        let result = self.c.collect(Instant::now()).unwrap().unwrap();
+        assert_eq!(result.token, n);
+        assert_eq!(result.status, SheetOutcome::Copied);
+        result.frame.unwrap()
+    }
+}
+
+#[test]
+fn locking_after_the_fence_but_before_the_report_cannot_show_the_old_picture() {
+    let mut r = Rig::new();
+    let old = r.frame(1, Slot::A);
+    r.c.shown(&old, Instant::now());
+    assert!(r.c.timing.deadline().is_none());
+    let retained = old.clone();
+    r.c.outcome(SheetOutcome::Late);
+    r.submit(2, Slot::B);
+    r.complete();
+    r.c.lock(true, Instant::now());
+    assert!(!retained.visible());
+    r.c.lock(false, Instant::now());
+    let result = r.c.collect(Instant::now()).unwrap().unwrap();
+    assert_eq!((result.token, result.status), (2, SheetOutcome::Withdrawn));
+    assert!(result.frame.is_none());
+    assert_eq!(r.c.stats.streak, 1);
+    assert!(r.c.timing.needs_redraw());
+    r.c.timing.requested();
+    r.c.shown(&old, Instant::now());
+    assert!(r.c.timing.deadline().is_some());
+    let fresh = r.frame(3, Slot::B);
+    assert!(!old.visible());
+    assert!(fresh.visible());
+    assert_eq!(fresh.serial(), 3);
+    r.c.shown(&fresh, Instant::now());
+    assert!(r.c.timing.deadline().is_none());
+    assert_eq!(r.c.stats.streak, 0);
+    r.c.close();
+    assert!(!fresh.visible());
+}
+
+#[test]
+fn both_held_targets_return_unused_and_keep_the_debit_after_stop() {
+    let mut r = Rig::new();
+    let first = r.frame(1, Slot::A);
+    let last = r.frame(2, Slot::B);
+    assert_eq!(
+        r.c.submit(3, 3, Instant::now()).unwrap(),
+        Some((3, SheetOutcome::Withdrawn))
+    );
+    assert_eq!(r.c.stats.busy, 1);
+    assert!(r.issued.try_recv().is_err());
+    r.c.close();
+    assert!(!first.visible() && !last.visible());
+    drop(last);
+    let _ = r.c.lane.clear_state(Instant::now());
+    assert_eq!(r.c.lane.held(), 12288);
+    drop(first);
+    let end = Instant::now() + LIMIT;
+    while r.c.lane.clear_state(Instant::now()) != State::Retired {
+        assert!(r.wake.wait(Some(end)).unwrap());
+        r.wake.clear().unwrap();
+    }
+    assert_eq!(r.c.lane.held(), 0);
+}
+
+#[test]
+fn unknown_wins_over_a_queued_withdrawal_and_keeps_both_sides() {
+    for delta in [-1i32, 0, 1] {
+        let mut r = Rig::new();
+        r.submit(1, Slot::A);
+        let end = r.c.lane.custody_deadline().unwrap();
+        let shown = if delta < 0 {
+            end - Duration::from_millis(1)
+        } else {
+            end + Duration::from_millis(delta as u64)
+        };
+        r.c.timing = Timing::new(shown - Duration::from_secs(10));
+        r.complete();
+        let reason = r.c.collect(end + Duration::from_secs(1)).err().unwrap();
+        assert_eq!(reason, if delta < 0 { "first_shown" } else { UNKNOWN });
+        assert!(r.c.lane.unknown());
+        assert!(r.c.pending.is_some());
+        assert_eq!(r.c.stats, Statistics::default());
+        assert_eq!(r.c.lane.held(), 12288);
+    }
+}
+
+#[test]
+fn failed_fence_never_earns_a_release() {
+    let mut r = Rig::new();
+    r.submit(1, Slot::A);
+    r.finish.send(Observation::Failed).unwrap();
+    let end = Instant::now() + LIMIT;
+    loop {
+        assert!(r.wake.wait(Some(end)).unwrap());
+        r.wake.clear().unwrap();
+        match r.c.collect(Instant::now()) {
+            Ok(None) => continue,
+            Err(UNKNOWN) => break,
+            _ => panic!("failed query settled the source"),
+        }
+    }
+    assert!(r.c.pending.is_some());
+    assert_eq!(r.c.lane.held(), 12288);
+}

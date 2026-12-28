@@ -219,6 +219,18 @@ impl Lane {
         self.opening = Some(until);
         true
     }
+    pub fn online(&self) -> bool {
+        self.online && self.commands.is_some() && !self.unknown()
+    }
+    pub fn custody_deadline(&self) -> Option<Instant> {
+        if self.unknown() {
+            return None;
+        }
+        self.pending
+            .as_ref()
+            .map(|work| work.start + LIMIT)
+            .or_else(|| self.clear.deadline().or(self.opening))
+    }
     pub fn available(&self) -> bool {
         self.online
             && self.commands.is_some()
@@ -254,10 +266,21 @@ impl Lane {
 
     /// False means no transfer of custody. Answer the request synchronously.
     pub fn offer(&mut self, job: Job) -> bool {
+        self.offer_since(job, Instant::now())
+    }
+
+    /// Carry the age of a write through scheduling and queueing. The
+    /// transport supplies its local acceptance time, never a peer clock.
+    pub fn offer_since(&mut self, job: Job, start: Instant) -> bool {
+        if Instant::now()
+            .checked_duration_since(start)
+            .is_none_or(|age| age >= INTEREST)
+        {
+            return false;
+        }
         if !self.available_for(job.slot) || job.serial <= self.serial {
             return false;
         }
-        let start = Instant::now();
         let withdrawn = Arc::new(AtomicBool::new(false));
         let work = Work {
             job,
