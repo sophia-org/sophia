@@ -49,7 +49,7 @@ mod files;
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]
-pub use files::sheet::{PanelSheetBinding, PanelSheetLayout};
+pub use files::sheet::{PanelSheetBinding, PanelSheetLayout, SheetOffer, SheetOutcome};
 #[cfg(feature = "experimental-panel-transfer")]
 pub use files::{PanelChannel, PanelFault, PanelOutput, PanelStop};
 #[cfg(feature = "experimental-native-frame-transaction")]

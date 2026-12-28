@@ -39,6 +39,12 @@ fn sheet_sdk_lom_discovers_the_same_layout() {
     serve(&["--sheet"]);
 }
 
+#[test]
+#[ignore = "requires the disposable SDK offer peer"]
+fn sheet_sdk_settles_three_offers_in_order() {
+    serve(&["--offers"]);
+}
+
 fn serve(args: &[&str]) {
     let (mut s, mut epochs) = base();
     s.prepare_panel_listener().unwrap();
@@ -139,6 +145,25 @@ fn serve(args: &[&str]) {
         .unwrap(),
         1
     );
+    if args == ["--offers"] {
+        // Supplied copy outcomes. Only the transport and SDK are real.
+        use crate::SheetOutcome::{Copied, Late, Withdrawn};
+        for (n, freshness, outcome) in [(1, 0, Withdrawn), (2, 1, Copied), (3, 1, Late)] {
+            let token = loop {
+                assert!(!exited(&s, &pid, until), "peer quit before offer {n}");
+                s.service_owner_turn(&mut epochs).unwrap();
+                if let Some(token) = s.poll_panel_sheet(&epochs, &binding).unwrap() {
+                    break token;
+                }
+            };
+            assert_eq!((token.number(), token.freshness()), (n, freshness));
+            if n == 1 {
+                assert!(s.request_panel_redraw(&epochs, &binding).unwrap());
+            }
+            s.release_panel_sheet(&epochs, &binding, token, outcome)
+                .unwrap();
+        }
+    }
     while !exited(&s, &pid, until) {
         s.service_owner_turn(&mut epochs).unwrap();
     }

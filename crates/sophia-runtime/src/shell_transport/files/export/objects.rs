@@ -40,6 +40,13 @@ impl Node {
             ))]
             Self::Sheet => 28,
             #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Self::SheetOffer => 29,
+            #[cfg(all(
                 feature = "panel-control-ring",
                 target_os = "linux",
                 target_pointer_width = "64",
@@ -185,6 +192,7 @@ impl ShellFiles {
         ))]
         if self.has_sheet() {
             entries.push((b"sheet", Node::Sheet));
+            entries.push((b"sheet-offer", Node::SheetOffer));
         }
         if self.owned_disclosed() {
             entries.push((crate::owned_ring_protocol::CONTROL_FILE, Node::OwnedRing));

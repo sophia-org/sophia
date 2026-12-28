@@ -406,3 +406,6 @@ fn sheet_requires_the_full_last_pitch_and_the_exact_placement() {
         assert!(b.state.take_panel_sheet(&b.epochs).is_err());
     }
 }
+
+#[path = "sheet_offers.rs"]
+mod offers;

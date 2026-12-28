@@ -1,6 +1,7 @@
 //! One listener on the protected role. Accept only the first queued peer,
 //! before an allocation reply. Recheck authority on both sides of that reply.
 //! The worker still owns the layout, deadline and debit before any send.
+pub use super::export::sheet_offers::{SheetOffer, SheetOutcome};
 use super::{ContentStoreProfile, PanelStop, export::Node};
 use crate::{
     ContentAllocationSnapshot, ContentEpochRegistry, PolicyPeerIdentity, ShellComponentTransport,

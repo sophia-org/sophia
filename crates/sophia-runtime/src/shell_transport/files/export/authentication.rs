@@ -55,7 +55,7 @@ impl ProtectedFiles for ShellFiles {
                 target_has_atomic = "64"
             ))]
             {
-                self.sheet = None;
+                self.end_sheet();
             }
         }
     }

@@ -39,6 +39,13 @@ pub(in crate::shell_transport) use image::{
 };
 mod inbound;
 mod objects;
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+pub(in crate::shell_transport) mod sheet_offers;
 use objects::slice;
 mod owned_ring;
 mod snapshots;
@@ -108,6 +115,13 @@ pub(in crate::shell_transport) enum Node {
         target_has_atomic = "64"
     ))]
     Sheet,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    SheetOffer,
     /// One pinned text line about this attach (t257).
     Status,
 }
@@ -283,7 +297,7 @@ pub(in crate::shell_transport) struct ShellFiles {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    sheet: Option<Box<[u8; 128]>>,
+    sheet: Option<Box<sheet_offers::Channel>>,
     owned: owned_ring::OwnedRingExport,
     /// The Begin, Chunk and End of the candidate being handed to the owner.
     candidate_parts: VecDeque<(TransactionId, ShellContentRecord)>,
@@ -410,7 +424,7 @@ impl ShellFiles {
         {
             return Err(Errno::ESTALE);
         }
-        self.sheet = Some(Box::new(record));
+        self.sheet = Some(Box::new(sheet_offers::Channel::new(record)));
         Ok(())
     }
     #[cfg(all(
@@ -422,16 +436,6 @@ impl ShellFiles {
     pub(in crate::shell_transport) fn has_sheet(&self) -> bool {
         self.sheet.is_some()
     }
-    #[cfg(all(
-        feature = "experimental-panel-loan",
-        target_os = "linux",
-        target_pointer_width = "64",
-        target_has_atomic = "64"
-    ))]
-    pub(in crate::shell_transport) fn end_sheet(&mut self) {
-        self.sheet = None;
-    }
-
     pub(in crate::shell_transport) fn bind_connection(&mut self, connection: ConnectionId) {
         self.connection = Some(connection);
     }
@@ -456,7 +460,7 @@ impl ShellFiles {
             target_has_atomic = "64"
         ))]
         {
-            self.sheet = None;
+            self.end_sheet();
         }
         self.reset_owned_ring();
         #[cfg(feature = "experimental-draw")]
@@ -765,6 +769,13 @@ impl Export for ShellFiles {
                 #[cfg(feature = "experimental-draw")]
                 Node::Draw => 0o200,
                 Node::OwnedRing => 0o200,
+                #[cfg(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                Node::SheetOffer => 0o200,
                 _ => 0o400,
             },
             size,
@@ -781,6 +792,13 @@ impl Export for ShellFiles {
             #[cfg(feature = "experimental-draw")]
             Node::Draw => access == OpenAccess::Write,
             Node::OwnedRing => access == OpenAccess::Write,
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Node::SheetOffer => access == OpenAccess::Write,
             _ => access == OpenAccess::Read,
         };
         if !valid || flags.truncate() || flags.append() {
@@ -813,6 +831,13 @@ impl Export for ShellFiles {
                 target_has_atomic = "64"
             ))]
             Node::Sheet if self.sheet.is_none() => Err(Errno::ESTALE),
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Node::SheetOffer => self.open_sheet_writer(),
             Node::ImageChannel if self.image_disclosed() => Ok(Handle::ImageDiscovery(
                 self.image
                     .as_ref()
@@ -927,7 +952,7 @@ impl Export for ShellFiles {
             (Node::Sheet, Handle::Plain) => self
                 .sheet
                 .as_ref()
-                .map(|s| slice(s.as_slice(), offset, count))
+                .map(|s| slice(s.record.as_slice(), offset, count))
                 .ok_or(Errno::ESTALE),
             (Node::Api, _) => Ok(slice(&self.api, offset, count)),
             (Node::Status, Handle::Status(line)) => Ok(slice(line.as_bytes(), offset, count)),
@@ -990,6 +1015,13 @@ impl Export for ShellFiles {
             (Node::Trial, Handle::Plain) if offset == 0 => {
                 self.offer_transfer(data, Instant::now())
             }
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            (Node::SheetOffer, Handle::Plain) if offset == 0 => self.write_sheet_offer(data),
             (Node::OwnedRing, _) if offset == 0 => self.write_owned_ring(data),
             (Node::FrameSubmit, Handle::Plain) if offset == 0 => self.submit_frame_record(data),
             (Node::Submit, _) if offset == 0 => {
@@ -1037,15 +1069,15 @@ impl Export for ShellFiles {
         #[cfg(any(test, feature = "experimental-panel-transfer"))]
         if _node == Node::Trial && handle.is_some() {
             self.end_transfer();
-            #[cfg(all(
-                feature = "experimental-panel-loan",
-                target_os = "linux",
-                target_pointer_width = "64",
-                target_has_atomic = "64"
-            ))]
-            {
-                self.sheet = None;
-            }
+        }
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if _node == Node::SheetOffer && handle.is_some() {
+            self.end_sheet();
         }
         #[cfg(all(
             feature = "panel-control-ring",
