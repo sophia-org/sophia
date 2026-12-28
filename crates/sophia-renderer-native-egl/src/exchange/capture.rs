@@ -324,8 +324,19 @@ impl Lane {
                 self.opening = None;
             }
             Ok(Report::Online) => {
+                // Stop may race a final report. It never reopens the lane.
+                self.commands.as_ref()?;
+                // Started can have arrived after the first clear read. Take
+                // it before a new job can supersede either opening clock.
+                let until = self.opening;
+                if self.clear_state(Instant::now()) != State::Continued
+                    || until.is_none_or(|limit| Instant::now() >= limit)
+                {
+                    self.poison();
+                    return None;
+                }
                 self.opening = None;
-                self.online = self.commands.is_some();
+                self.online = true;
             }
             Ok(Report::Done(job, copied)) if self.pending() == Some(job) => {
                 // Use the observation time, even if the owner was descheduled
