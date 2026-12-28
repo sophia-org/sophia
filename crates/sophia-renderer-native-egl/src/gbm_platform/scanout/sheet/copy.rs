@@ -1,5 +1,5 @@
 //! Copy only from the retained source view, into two worker-private targets.
-//! No handoff, compositor import or authority to display a receipt here.
+//! One charged handoff before Online. No authority to display a receipt here.
 use super::*;
 use crate::exchange::{
     Observation,
@@ -22,6 +22,7 @@ pub fn start_native_copy<H: exchange::Reservation>(
     budget: CopyBudget,
     reservation: H,
     wake: sophia_wake::Notifier,
+    admit: impl FnOnce(Layout, Instant) -> Option<exchange::handoff::Endpoint> + Send + 'static,
 ) -> std::io::Result<Lane> {
     if !copy_check::funded(
         request.reserved_bytes,
@@ -37,11 +38,25 @@ pub fn start_native_copy<H: exchange::Reservation>(
             budget.total,
             reservation,
             wake,
-            move |sheet, stop| {
-                if stop.load(Ordering::Acquire) {
+            move |ready, stop| {
+                let Some(until) = worker.opening_deadline() else {
+                    worker.refuse();
+                    return Ok(());
+                };
+                let active = || !stop.load(Ordering::Acquire) && Instant::now() < until;
+                if !active() || !ready.0.sheet.prepare_targets(budget) || !active() {
+                    worker.refuse();
                     return Ok(());
                 }
-                if !sheet.prepare_targets(budget) {
+                let Some(endpoint) = admit(ready.0.sheet.layout(), until) else {
+                    worker.refuse();
+                    return Ok(());
+                };
+                let Some(sheet) = ready.lend(endpoint, stop, until) else {
+                    worker.refuse();
+                    return Ok(());
+                };
+                if !active() {
                     worker.refuse();
                     return Ok(());
                 }

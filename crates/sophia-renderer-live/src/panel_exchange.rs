@@ -1,6 +1,9 @@
 //! A single pre-funded capture attempt. Grant and device selection belong
 //! to Session. This adapter neither approves a login nor exports an image.
-pub use sophia_renderer_native_egl::{CopyBudget, SheetRequest};
+pub use sophia_renderer_native_egl::{
+    CopyBudget, SheetRequest,
+    exchange::{Layout, handoff::Endpoint},
+};
 use sophia_renderer_native_egl::{
     exchange::{Attempt, Reservation, capture::Lane},
     start_native_copy,
@@ -115,9 +118,20 @@ impl Launch {
         ))
     }
 
-    pub fn start(self, wake: sophia_wake::Notifier) -> Result<Lane, Refusal> {
-        start_native_copy(self.attempt, self.request, self.budget, self.debit, wake)
-            .map_err(|_| Refusal::Worker)
+    pub fn start(
+        self,
+        wake: sophia_wake::Notifier,
+        admit: impl FnOnce(Layout, std::time::Instant) -> Option<Endpoint> + Send + 'static,
+    ) -> Result<Lane, Refusal> {
+        start_native_copy(
+            self.attempt,
+            self.request,
+            self.budget,
+            self.debit,
+            wake,
+            admit,
+        )
+        .map_err(|_| Refusal::Worker)
     }
 }
 

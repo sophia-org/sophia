@@ -19,7 +19,7 @@ tracing.workspace = true
 default = []
 gbm-platform = ["dep:gbm"]
 experimental-shell-capture = ["gbm-platform", "sophia-renderer-image/experimental-shell-capture", "dep:sophia-wake"]
-experimental-panel-exchange = ["dep:sophia-wake", "rustix/mm", "rustix/event"]
+experimental-panel-exchange = ["dep:sophia-wake", "rustix/mm", "rustix/event", "rustix/net"]
 experimental-native-exchange = ["experimental-panel-exchange", "gbm-platform"]
 
 [dev-dependencies]

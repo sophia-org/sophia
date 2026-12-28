@@ -61,6 +61,7 @@ enum Report {
     Unknown,
 }
 pub struct Worker {
+    until: Arc<std::sync::OnceLock<Instant>>,
     readers: Arc<Readers>,
     commands: Receiver<Work>,
     reports: SyncSender<Report>,
@@ -68,6 +69,11 @@ pub struct Worker {
 }
 
 impl Worker {
+    /// Same absolute opening limit as the owner, including target setup.
+    pub fn opening_deadline(&self) -> Option<Instant> {
+        self.until.get().copied()
+    }
+
     fn report(&self, report: Report) -> bool {
         let sent = self.reports.try_send(report).is_ok();
         self.wake.notify();
@@ -146,6 +152,7 @@ fn execute(
 }
 
 pub struct Lane {
+    until: Arc<std::sync::OnceLock<Instant>>,
     readers: Arc<Readers>,
     clear: ClearOwner,
     commands: Option<SyncSender<Work>>,
@@ -167,13 +174,16 @@ pub fn launch(
     let (commands, receive) = mpsc::sync_channel(1);
     let (send, reports) = mpsc::sync_channel(2);
     let readers = Arc::new(Readers::new(wake.clone()));
+    let until = Arc::new(std::sync::OnceLock::new());
     let clear = start(Worker {
+        until: until.clone(),
         readers: readers.clone(),
         commands: receive,
         reports: send,
         wake,
     })?;
     Ok(Lane {
+        until,
         readers,
         clear,
         commands: Some(commands),
@@ -198,10 +208,15 @@ impl Lane {
         state
     }
     pub fn proceed(&mut self) -> bool {
-        if !self.clear.accept(Instant::now()) {
+        let now = Instant::now();
+        let until = now + LIMIT;
+        if self.clear.visit(now) != State::Ready
+            || self.until.set(until).is_err()
+            || !self.clear.accept(now)
+        {
             return false;
         }
-        self.opening = Some(Instant::now() + LIMIT);
+        self.opening = Some(until);
         true
     }
     pub fn available(&self) -> bool {

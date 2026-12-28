@@ -1,5 +1,5 @@
 //! Session-created storage. No producer file, re-import, readback, capture-pool
-//! insertion or descriptor send. The one writable mapping precedes lending.
+//! insertion or destination export. The one writable mapping precedes lending.
 use super::*;
 mod copy;
 use crate::exchange::{self, Clear, ClearOwner, Layout, Uncertain};
@@ -34,10 +34,31 @@ impl NativeSheet {
     }
 }
 
-// Only Fresh implements Clear. No access to this wrapper in the continuation.
+// Only Fresh implements Clear. The continuation receives a single borrow.
 struct Fresh<H> {
     sheet: NativeSheet,
     reservation: ManuallyDrop<H>,
+}
+
+struct Ready<'a, H>(&'a mut Fresh<H>);
+
+impl<'a, H: exchange::Reservation> Ready<'a, H> {
+    fn lend(
+        self,
+        endpoint: exchange::handoff::Endpoint,
+        stop: &AtomicBool,
+        until: Instant,
+    ) -> Option<&'a NativeSheet> {
+        let fresh = self.0;
+        let sheet = &fresh.sheet;
+        let source = sheet.allocation.buffer.plane_fds.as_ref()?[0].as_ref()?;
+        let loan = exchange::handoff::Loan {
+            source: source.as_fd(),
+            layout: sheet.layout,
+            reservation: &mut *fresh.reservation,
+        };
+        loan.deliver(endpoint, stop, until).then_some(sheet)
+    }
 }
 
 fn clear_native_sheet<H: Send + 'static>(
@@ -45,7 +66,7 @@ fn clear_native_sheet<H: Send + 'static>(
     total: u64,
     reservation: H,
     wake: sophia_wake::Notifier,
-    next: impl FnOnce(&mut NativeSheet, &AtomicBool) -> Result<(), Uncertain> + Send + 'static,
+    next: impl FnOnce(Ready<'_, H>, &AtomicBool) -> Result<(), Uncertain> + Send + 'static,
 ) -> std::io::Result<ClearOwner> {
     exchange::launch(
         wake,
@@ -73,7 +94,7 @@ fn clear_native_sheet<H: Send + 'static>(
                 reservation,
             }))
         },
-        move |fresh, stop| next(&mut fresh.sheet, stop),
+        move |fresh, stop| next(Ready(fresh), stop),
     )
 }
 

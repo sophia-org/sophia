@@ -292,6 +292,7 @@ fn stalled_setup_after_continued_has_a_separate_deadline() {
     let notifier = wake.notifier();
     let (event, events) = mpsc::channel();
     let (resume, gate) = mpsc::channel();
+    let (deadline, observed) = mpsc::channel();
     let mut lane = capture::launch(wake.notifier(), |worker| {
         exchange::launch(
             notifier,
@@ -305,6 +306,7 @@ fn stalled_setup_after_continued_has_a_separate_deadline() {
                 }))
             },
             move |driver, stop| {
+                deadline.send(worker.opening_deadline()).unwrap();
                 assert_eq!(driver.wait("opening"), Observation::Complete);
                 assert!(stop.load(std::sync::atomic::Ordering::Acquire));
                 worker.run(driver, stop)
@@ -314,9 +316,15 @@ fn stalled_setup_after_continued_has_a_separate_deadline() {
     .unwrap();
     assert!(wake.wait(Some(Instant::now() + LIMIT)).unwrap());
     wake.clear().unwrap();
+    let clearance = lane.deadline().unwrap();
     assert!(lane.proceed());
     assert_eq!(events.recv_timeout(LIMIT).unwrap(), "opening");
+    let opening = observed.recv_timeout(LIMIT).unwrap().unwrap();
+    // Until the owner takes Started it still enforces the clear deadline.
+    assert_eq!(lane.deadline(), Some(clearance));
+    assert!(clearance <= opening);
     assert_eq!(lane.clear_state(Instant::now()), State::Continued);
+    assert_eq!(lane.deadline(), Some(opening));
     assert!(lane.visit(lane.deadline().unwrap()).is_none());
     assert!(lane.unknown());
     assert!(!lane.offer(JOB));

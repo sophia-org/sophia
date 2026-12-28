@@ -296,3 +296,6 @@ pub mod capture;
 
 #[cfg(any(test, feature = "experimental-native-exchange"))]
 pub(crate) mod copy_check;
+
+#[cfg(any(test, feature = "experimental-native-exchange"))]
+pub mod handoff;
