@@ -381,3 +381,49 @@ fn an_x_window_is_closed_by_name_and_the_name_is_not_used_again() {
         "{lines:?}"
     );
 }
+
+/// Two X windows side by side, both shown whole.
+#[test]
+fn a_click_needs_the_focus_and_a_drag_that_loses_it_ends() {
+    let Scene {
+        mut login,
+        mut agent,
+        shared,
+        confined,
+        ..
+    } = scene("x-beside", true);
+    for (surface, x) in [(shared, 200), (confined, 300)] {
+        login.on_top(surface);
+        let layers = &mut login.desktop.head.layers;
+        let layer = layers.iter_mut().find(|l| l.surface == surface).unwrap();
+        layer.geometry.x = x;
+    }
+    let first = login.focused_x(&mut agent);
+    login.focus(confined);
+    let second = login.focused_x(&mut agent);
+    let [first, second] = [first, second].map(|w| login.input_of(&mut agent, &w).unwrap());
+    let motion = InputEventKind::PointerMotion;
+    for (surface, file, other, beside) in [
+        (shared, first, confined, second),
+        (confined, second, shared, first),
+    ] {
+        login.focus(surface);
+        for record in &click()[..2] {
+            assert_ne!(login.event(&mut agent, beside, record), 0);
+        }
+        assert_eq!(login.x_keys(), [vec![], vec![]]);
+        for record in click() {
+            assert_eq!(login.event(&mut agent, file, &record), 0);
+        }
+        let through = [motion, DOWN, UP].map(|kind| (surface, kind));
+        assert_eq!(login.x_keys(), [through.to_vec(), vec![]]);
+        // The button is down when the focus goes.
+        assert_eq!(login.event(&mut agent, file, &click()[1]), 0);
+        login.focus(other);
+        let [down, up] = [DOWN, UP].map(|kind| vec![(surface, kind)]);
+        assert_eq!(login.x_keys(), [down, up]);
+        assert_ne!(login.event(&mut agent, file, &click()[0]), 0);
+        login.turn();
+        assert_eq!(login.x_keys(), [vec![], vec![]]);
+    }
+}
