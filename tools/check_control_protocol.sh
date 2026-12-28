@@ -15,4 +15,6 @@ cargo test --offline -q -p sophia-cli --all-features --test msg
 if [ "${1-}" = --live-owner ]; then
     cargo test --offline -q -p sophia-runtime --test admin_process_recovery foreign_namespace_cannot_use_administrative_files -- --ignored
     cargo test --offline -q -p sophia-session --features native-session --lib live_control_tests::real_owner -- --ignored
+    cargo build --offline -q -p sophia-factotum
+    cargo test --offline -q -p sophia-cli --features native-session --test window_manager_stop -- --ignored
 fi

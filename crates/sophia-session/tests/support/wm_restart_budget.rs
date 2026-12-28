@@ -1,4 +1,5 @@
-//! What ends the restarts of a window manager whose configuration is rejected,
+//! What ends the restarts of a window manager that fails each time, what is left
+//! without one and how it comes back,
 //! and what a profile with unknown policy actions costs. The owner's real visits
 //! decide; a channel stands in for the process, so nothing is started.
 use super::*;
@@ -13,12 +14,22 @@ fn action(raw: u64, name: &str) -> sophia_protocol::PolicyActionRegistration {
     }
 }
 
+const SESSION_KEYS: [(u64, &str, Option<u16>); 5] = [
+    (11, "close-window", Some(3)),
+    (12, "logout", Some(4)),
+    (13, "reload-profile", Some(5)),
+    (14, "restart-wm", Some(6)),
+    (15, "focus", None),
+];
+
 struct Restarts {
     fixture: ReloadFixture,
     launches: crate::launch_authentication::LaunchCoordinator,
     wake: OwnerWake,
     layout: PersistentLiveLayout,
     _commands: Option<Commands>,
+    /// How long the last restart waits.
+    delay: Duration,
 }
 
 impl Restarts {
@@ -43,6 +54,7 @@ impl Restarts {
             wake: OwnerWake::new().unwrap(),
             layout: PersistentLiveLayout::default(),
             _commands: None,
+            delay: Duration::ZERO,
         }
     }
 
@@ -85,10 +97,8 @@ impl Restarts {
             .map_err(|error| error.to_string())?;
         if let Some(auth) = wm.authentication.as_mut() {
             let pending = auth.pending.as_ref().unwrap();
-            if matches!(
-                pending.command,
-                sophia_runtime::SupervisorCommand::StartProcess { .. }
-            ) {
+            if let sophia_runtime::SupervisorCommand::StartProcess { delay, .. } = pending.command {
+                self.delay = delay;
                 let epoch = pending.epoch;
                 auth.pending = None;
                 let public = wm.public.as_mut().unwrap();
@@ -108,13 +118,48 @@ impl Restarts {
         Ok(false)
     }
 
+    /// The window manager has run for so long since its configuration was accepted.
+    fn run_for(&mut self, tenure: Duration) {
+        let accepted_at = self.fixture.wm.accepted_at.as_mut().unwrap();
+        *accepted_at = accepted_at.checked_sub(tenure).unwrap();
+    }
+
+    /// Its last accepted configuration names Session's operations, and it then
+    /// fails until Session gives up.
+    fn stopped() -> Self {
+        let mut wm = Self::new(1);
+        let mut configuration = wm.fixture.configuration();
+        configuration.actions = SESSION_KEYS
+            .iter()
+            .map(|(raw, name, slot)| sophia_protocol::PolicyActionRegistration {
+                session_operation_slot: *slot,
+                ..action(*raw, name)
+            })
+            .collect();
+        wm.fixture.wm.public.as_mut().unwrap().accepted_configuration = Some(configuration);
+        for _ in 0..3 {
+            wm.configure(true);
+            assert!(wm.restart().unwrap());
+        }
+        wm.configure(true);
+        assert!(!wm.restart().unwrap());
+        assert!(wm.fixture.wm.degraded);
+        wm
+    }
+
+    fn key(&mut self, raw: u64) -> Option<WmSessionAction> {
+        let wm = &mut self.fixture.wm;
+        let pressed = wm.session_key_without_window_manager(WmActionId::from_raw(raw));
+        pressed.unwrap().map(|(_, action, _)| action)
+    }
+
     fn attempts(&self) -> u32 {
         self.fixture.wm.supervisor_state.restart_attempts
     }
 }
 
 #[test]
-fn a_rejected_configuration_counts_and_an_accepted_one_starts_the_count_over() {
+fn a_rejected_configuration_counts_and_a_healthy_run_starts_the_count_over() {
     let mut wm = Restarts::new(0);
     for attempts in 1..=2 {
         wm.configure(false);
@@ -122,7 +167,8 @@ fn a_rejected_configuration_counts_and_an_accepted_one_starts_the_count_over() {
         assert_eq!(wm.attempts(), attempts);
     }
     wm.configure(true);
-    assert_eq!(wm.attempts(), 0);
+    assert_eq!(wm.attempts(), 2);
+    wm.run_for(WM_HEALTHY_TENURE);
     // It crashes, and what comes after it is rejected: the crash is the first.
     assert!(wm.restart().unwrap());
     for attempts in 1..=3 {
@@ -200,6 +246,114 @@ fn giving_up_ends_in_the_same_two_ways_without_authentication() {
                 assert!(wm.fixture.wm.public.is_some());
             }
         }
+    }
+}
+
+#[test]
+fn one_that_is_accepted_and_crashes_each_time_is_restarted_slower_and_then_not_at_all() {
+    let mut wm = Restarts::new(1);
+    for delay in [0, 500, 1000] {
+        wm.configure(true);
+        wm.run_for(WM_HEALTHY_TENURE - Duration::from_secs(5));
+        assert!(wm.restart().unwrap());
+        assert_eq!(wm.delay, Duration::from_millis(delay));
+    }
+    wm.configure(true);
+    assert!(!wm.restart().unwrap());
+    let session = &mut wm.fixture.wm;
+    assert!(session.degraded && !session.force_transport_restart);
+    let text = session.profile_report.text();
+    assert!(text.starts_with("complete\nno-window-manager "), "{text}");
+    assert!(text.ends_with(" after 3 restarts: public WM restarts are used up\n"), "{text}");
+}
+
+#[test]
+fn crashes_a_healthy_run_apart_do_not_add_up() {
+    let mut wm = Restarts::new(1);
+    for _ in 0..8 {
+        wm.configure(true);
+        wm.run_for(WM_HEALTHY_TENURE);
+        assert!(wm.restart().unwrap());
+        assert_eq!((wm.attempts(), wm.delay), (1, Duration::ZERO));
+    }
+}
+
+#[test]
+fn restarts_that_somebody_asked_for_are_no_failures() {
+    let mut wm = Restarts::new(1);
+    for _ in 0..8 {
+        wm.configure(true);
+        wm.fixture.wm.request_deliberate_restart();
+        assert!(wm.restart().unwrap());
+        assert_eq!((wm.attempts(), wm.delay), (0, Duration::ZERO));
+    }
+    // The next one that nobody asked for is the first failure.
+    wm.configure(true);
+    assert!(wm.restart().unwrap());
+    assert_eq!(wm.attempts(), 1);
+}
+
+#[test]
+fn without_a_window_manager_two_keys_of_the_last_profile_still_work() {
+    let mut wm = Restarts::stopped();
+    assert_eq!(wm.key(12), Some(WmSessionAction::Logout));
+    assert_eq!(wm.key(14), Some(WmSessionAction::RestartWm));
+    for other in [11, 13, 15, 99] {
+        assert_eq!(wm.key(other), None);
+    }
+    // While one runs, it is the one to ask.
+    wm.fixture.wm.degraded = false;
+    assert_eq!((wm.key(12), wm.key(14)), (None, None));
+}
+
+#[test]
+fn a_window_manager_that_was_given_up_comes_back_with_a_fresh_count() {
+    let mut wm = Restarts::stopped();
+    let session = &mut wm.fixture.wm;
+    session.begin_control_restart(sophia_engine::HeadlessOutput::deterministic()).unwrap();
+    assert!(!session.degraded);
+    assert!(wm.restart().unwrap());
+    assert_eq!((wm.attempts(), wm.delay), (0, Duration::ZERO));
+    // Accepted, it is no longer reported missing.
+    assert!(wm.fixture.wm.profile_report.text().contains("no-window-manager"));
+    wm.configure(true);
+    assert_eq!(wm.fixture.wm.profile_report.text(), "complete\n");
+}
+
+#[test]
+fn one_that_dies_again_after_the_key_gets_the_same_restarts_and_the_same_end() {
+    let mut wm = Restarts::stopped();
+    for _ in 0..2 {
+        assert_eq!(wm.key(14), Some(WmSessionAction::RestartWm));
+        wm.fixture.wm.request_deliberate_restart();
+        assert!(wm.restart().unwrap());
+        assert_eq!(wm.delay, Duration::ZERO);
+        for delay in [0, 500, 1000] {
+            wm.configure(true);
+            // Meanwhile it is the window manager that a key goes to.
+            assert_eq!(wm.key(14), None);
+            assert!(wm.restart().unwrap());
+            assert_eq!(wm.delay, Duration::from_millis(delay));
+        }
+        wm.configure(true);
+        assert!(!wm.restart().unwrap());
+        assert!(wm.fixture.wm.degraded);
+        assert_eq!(wm.key(12), Some(WmSessionAction::Logout));
+    }
+}
+
+/// A full queue ends the session, and here nobody would empty it.
+#[test]
+fn requests_do_not_pile_up_without_a_window_manager() {
+    let mut wm = Restarts::stopped();
+    let output = sophia_engine::HeadlessOutput::deterministic();
+    for index in 1..=2 * WM_OWNER_REQUEST_CAPACITY as u32 {
+        let surface = SurfaceId::new(index, 1);
+        let session = &mut wm.fixture.wm;
+        let admission = session.enqueue_manage(surface, &wm.layout, output).unwrap();
+        assert_eq!(admission, LiveWmRequestAdmission::Admitted);
+        assert!(session.poll_public_restart(&mut wm.layout, output).unwrap().is_none());
+        assert_eq!(session.pending_request_count(), 0);
     }
 }
 

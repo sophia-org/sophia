@@ -736,7 +736,7 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
                 let mut config = isolated_session_config(&["--no-config".into()]).unwrap();
                 let mut controls = LiveControlState::start(&mut config);
                 controls.operator = Some(seat);
-                controls.signature = Some((1, 1, true));
+                controls.signature = Some((1, 1, true, false));
                 controls.service(
                     None,
                     &PersistentLiveLayout::default(),

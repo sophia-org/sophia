@@ -815,6 +815,21 @@ does not advertise chrome-policy ownership, so it uses `config.kdl`. A failed
 or restarting WM retains the last complete visual chrome and geometry until a
 replacement policy can relayout atomically.
 
+### Without a window manager
+
+Session restarts a window manager that ends: at once, then after 0.5 and after
+1 second. If it fails again within a minute of its last accepted configuration,
+Session stops. Before the first committed layout that ends the login, with the
+reason. Afterwards the desktop stays: windows keep their place, typing goes to
+the focused one, and the session lock works. Programs still start; their windows
+get a place when a window manager runs again.
+
+Until then the `restart-wm` and `logout` keys of the last accepted profile still
+work, and so do `sophia msg session restart-wm` and `logout`. All other keys that
+the window manager handles do nothing. `sophia msg session` says since when none
+runs and why. Someone who has bound neither key and has not enabled the control
+socket has no way to bring it back from within the session. Bind both.
+
 ### Available outputs at startup
 
 Output profiles default to `availability "strict"`: every named connector must

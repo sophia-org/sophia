@@ -50,16 +50,10 @@ impl LiveWmSession {
                         outcome,
                     })?;
                 if outcome == sophia_protocol::PolicyProjectionOutcome::Committed {
-                    // A client whose configuration is accepted works, so the
-                    // restart budget starts over: restarts that are hours
-                    // apart must not add up. Negotiating is not enough. One
-                    // that is rejected each time would restart without end.
-                    let (state, _) = update_supervisor(
-                        self.supervisor_state.clone(),
-                        SupervisorEvent::ProcessHealthy,
-                        self.restart_policy,
-                    );
-                    self.supervisor_state = state;
+                    // Not yet a reason to start the restart budget over: see
+                    // `restart_event`. A client may replace its configuration.
+                    self.accepted_at.get_or_insert_with(Instant::now);
+                    self.profile_report.window_manager_runs();
                 } else {
                     transport_failed = Some("invalid_configuration".to_owned());
                 }

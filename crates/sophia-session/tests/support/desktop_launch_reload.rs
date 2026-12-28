@@ -229,7 +229,7 @@ impl ReloadFixture {
             supervisor_state: sophia_runtime::SupervisorState::new(
                 SupervisedProcessKind::WindowManager,
             ),
-            restart_policy: RestartPolicy::default(),
+            restart_policy: WM_RESTART_POLICY,
             socket_path,
             public: Some(Box::new(public)),
             _shell_profile: Some(shell_profile),
@@ -268,6 +268,8 @@ impl ReloadFixture {
             max_queue_dwell: Duration::ZERO,
             restarts: 0,
             degraded: false,
+            accepted_at: None,
+            restart_asked: false,
             control_restart: None,
             control_lifetime: None,
             authentication: None,

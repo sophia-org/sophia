@@ -131,6 +131,10 @@ struct LiveWmSession {
     /// Counts rolled-back reloads, so a settled reload can say which way it went.
     desktop_reload_rollbacks: u64,
     profile_report: ProfileReport,
+    /// Since when this process has had an accepted configuration.
+    accepted_at: Option<Instant>,
+    /// Somebody asked for the next restart, so it is no failure.
+    restart_asked: bool,
     /// Why the last configuration was rejected, until the restart that it causes.
     configuration_rejection: Option<String>,
     _other_authority_fragments: Option<sophia_config::DesktopProfileFragments>,
@@ -360,7 +364,10 @@ impl LiveWmSession {
     /// checkpoint carries the windows across. Only the evidence differs, and
     /// it has to, because a restart nobody requested is a fault and a restart
     /// someone pressed a key for is not.
+    /// Also the way back from a session that went on without a window manager.
     pub(crate) fn request_deliberate_restart(&mut self) {
+        self.restart_asked = true;
+        self.degraded = false;
         self.request_transport_restart("wm_restart_requested", None);
     }
 

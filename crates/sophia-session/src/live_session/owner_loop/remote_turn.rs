@@ -5,7 +5,7 @@ if let Some(remote) = &mut scripting.remote {
             let wm = wm_session.as_ref()?;
             let policy = wm.public.as_ref()?;
             if logout_requested || config.lock_provider.is_some()
-                || !scripting.signature.is_some_and(|(_, _, ready)| ready)
+                || !scripting.signature.is_some_and(|(_, _, ready, _)| ready)
                 || policy.reducer.presentation_publication().is_some()
                 || (!remote.armed() && application_route_leases.leases().next().is_some())
             {

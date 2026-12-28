@@ -185,11 +185,14 @@ ended, the command ends at its next request. It uses the
 left-out Super+K unknown policy action fcous
 left-out-sequence Super+W ... unknown policy action hnit
 reload-refused 2026-12-27T14:03:11Z shortcuts Super+L names the unknown policy action nope
+no-window-manager 2026-12-28T09:12:40Z after 3 restarts: public WM restarts are used up
 ```
 
 `complete` stands there when no bind was left out. After 64 lines,
 `left-out-more N` counts the others. `reload-refused` stays until a reload
-succeeds or the file again holds the active profile. The file is read-only text
+succeeds or the file again holds the active profile. `no-window-manager` stands
+there while Session has stopped restarting a window manager that kept failing;
+[`restart-wm`](configuration.md#without-a-window-manager) brings it back. The file is read-only text
 outside the version 1 line grammar, and is not listed in `api`. Remote
 operators do not see it. Later versions may add lines, so ignore unknown ones.
 

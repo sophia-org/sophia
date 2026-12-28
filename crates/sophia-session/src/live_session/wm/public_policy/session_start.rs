@@ -244,6 +244,8 @@ impl LiveWmSession {
             max_queue_dwell: Duration::ZERO,
             restarts: 0,
             degraded: false,
+            accepted_at: None,
+            restart_asked: false,
             control_restart: None,
             control_lifetime: None,
         };

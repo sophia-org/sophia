@@ -7,6 +7,8 @@ struct ProfileReport {
     shortcuts: Option<sophia_config::DesktopShortcutCandidate>,
     /// Why the last reload was refused, and when.
     refused: Option<String>,
+    /// Since when no window manager runs, and why.
+    stopped: Option<String>,
     revision: u64,
 }
 
@@ -51,6 +53,18 @@ impl ProfileReport {
         self.revision += 1;
     }
 
+    fn window_manager_stopped(&mut self, restarts: u32, error: &str) {
+        let at = sophia_runtime::utc(std::time::SystemTime::now());
+        self.stopped = Some(format!("{at} after {restarts} restarts: {}", one_line(error)));
+        self.revision += 1;
+    }
+
+    fn window_manager_runs(&mut self) {
+        if self.stopped.take().is_some() {
+            self.revision += 1;
+        }
+    }
+
     /// The profile in the file is the one in effect.
     fn unchanged(&mut self) {
         if self.refused.take().is_some() {
@@ -85,6 +99,9 @@ impl ProfileReport {
         }
         if let Some(refused) = &self.refused {
             lines.push(format!("reload-refused {refused}"));
+        }
+        if let Some(stopped) = &self.stopped {
+            lines.push(format!("no-window-manager {stopped}"));
         }
         lines.join("\n") + "\n"
     }

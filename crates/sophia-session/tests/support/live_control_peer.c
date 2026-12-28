@@ -19,7 +19,7 @@
 
 static struct sophia_ws *session;
 static uint64_t deadline;
-static int recovery, delegated, move_window;
+static int recovery, delegated, crash, move_window;
 static struct sophia_9p_client role_wire, relay_wire;
 static void *role_storage, *relay_storage;
 
@@ -183,11 +183,12 @@ static void cycle(uint16_t expected_outcome) {
   assert(!sophia_wf_snapshot_output_decode(r->sections[0].rows,
                                          r->sections[0].bytes, &snapshot_output));
   assert(snapshot_output.output == request.outputs[0]);
-  uint8_t placements[2 * SOPHIA_WF_PROJECTION_PLACEMENT_BYTES];
+  uint8_t placements[8 * SOPHIA_WF_PROJECTION_PLACEMENT_BYTES];
   for (i = 0; i < r->section_count; ++i) {
     if (r->sections[i].kind != 2) continue;
-    assert(delegated && r->sections[i].count == 2);
-    for (unsigned j = 0; j < 2; ++j) {
+    assert(crash ? r->sections[i].count <= 8
+                 : delegated && r->sections[i].count == 2);
+    for (unsigned j = 0; j < r->sections[i].count; ++j) {
       struct sophia_wf_snapshot_surface s;
       struct sophia_wf_projection_placement p = {0};
       assert(!sophia_wf_snapshot_surface_decode(
@@ -196,8 +197,8 @@ static void cycle(uint16_t expected_outcome) {
       p.surface_index = s.surface_index;
       p.surface_generation = s.surface_generation;
       p.state_generation = s.state_generation;
-      p.x = s.x + move_window;
-      p.y = s.y;
+      p.x = crash ? 200 : s.x + move_window;
+      p.y = crash ? 100 : s.y;
       p.width = s.width;
       p.height = s.height;
       p.transform = 1;
@@ -221,11 +222,18 @@ static void cycle(uint16_t expected_outcome) {
   reply.sections[0] = (struct sophia_wf_section){1, 1, row, sizeof(row)};
   if (output.placement_count) {
     reply.section_count = 2;
-    reply.sections[1] = (struct sophia_wf_section){2, 2, placements, sizeof(placements)};
+    reply.sections[1] = (struct sophia_wf_section){
+        2, output.placement_count, placements,
+        output.placement_count * SOPHIA_WF_PROJECTION_PLACEMENT_BYTES};
   }
   assert(!sophia_ws_snapshot_release(session));
   submit(&reply);
   r = event(SOPHIA_WF_PROJECTION_OUTCOME);
+  if (crash) { /* Programs come and go under it, so an answer may be stale. */
+    assert(r->value.projection_outcome.transaction == transaction);
+    assert(!sophia_ws_consume(session));
+    return;
+  }
   assert(r->value.projection_outcome.transaction == transaction &&
          r->value.projection_outcome.request_id == request.request_id &&
          (expected_outcome == 2
@@ -234,6 +242,16 @@ static void cycle(uint16_t expected_outcome) {
          r->value.projection_outcome.outcome == expected_outcome &&
          !r->value.projection_outcome.expect_session_operation);
   assert(!sophia_ws_consume(session));
+}
+
+/* The checkpoint file holds one byte for each start. */
+static long starts(void) {
+  FILE *file = fopen(getenv("SOPHIA_WM_POLICY_CHECKPOINT"), "ab");
+  long count;
+  assert(file && fputc('.', file) == '.' && !fflush(file));
+  count = ftell(file);
+  assert(count > 0 && !fclose(file));
+  return count;
 }
 
 int main(int argc, char **argv) {
@@ -247,7 +265,8 @@ int main(int argc, char **argv) {
   int fd;
   delegated = argc == 2 && !strcmp(argv[1], "--operator");
   recovery = argc == 2 && !strcmp(argv[1], "--recovery");
-  assert(argc == 1 || recovery || delegated);
+  crash = argc == 2 && !strcmp(argv[1], "--crash");
+  assert(argc == 1 || recovery || delegated || crash);
   assert(socket_path && !getenv("SOPHIA_WM_SOCKET") && !getenv("SOPHIA_CONTROL_SOCKET"));
   assert(strlen(socket_path) < sizeof(address.sun_path));
   address.sun_family = AF_UNIX;
@@ -278,6 +297,10 @@ int main(int argc, char **argv) {
     cycle(3); /* Refused after local takeover. */
     cycle(3); /* Refused after catalog invalidation. */
     return 0;
+  }
+  if (crash && starts() <= 4) {
+    cycle(1); /* Accepted, with a committed layout. */
+    abort();
   }
   for (;;)
     cycle(1);

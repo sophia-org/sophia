@@ -44,6 +44,8 @@ pub use capture::{
     recording, reduced_record,
 };
 pub use commands::{Inspection, Marker, Retention, SessionRecord, Store};
+#[cfg(feature = "native-session")]
+pub(crate) use failure::WM_STOPPED;
 pub use failure::failure_code;
 pub use session_failure::{
     SessionFailurePhase, SessionRunStage, SettledSessionFailure, session_failure_record,

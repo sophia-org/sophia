@@ -367,6 +367,9 @@ pub fn failure_code(error: &(dyn std::error::Error + 'static)) -> &'static str {
         .map_or("unclassified", |(_, code)| *code)
 }
 
+/// Session gave up restarting the window manager and went on without one.
+pub(crate) const WM_STOPPED: &str = "wm_stopped";
+
 pub(super) fn approved_failure_code(value: &str) -> bool {
     if super::wm_geometry::CODES.contains(&value) {
         return true;
@@ -376,6 +379,7 @@ pub(super) fn approved_failure_code(value: &str) -> bool {
         || super::output_profile::CODES.contains(&value)
         || value == PAGE_FLIP_HARD_STALL
         || value == FIRST_PICTURE_TIMEOUT
+        || value == WM_STOPPED
         || value == "unclassified"
         || RENDERER_CODES.iter().any(|(_, code)| *code == value)
         || INVARIANT_CODES.iter().any(|(_, code)| *code == value)

@@ -47,6 +47,8 @@ impl LiveWmSession {
             self.request_deliberate_restart();
             return Ok(epoch);
         }
+        self.degraded = false;
+        self.accepted_at = None;
         let epoch = public.next_connection_epoch;
         public.next_connection_epoch = epoch.checked_add(1).ok_or("WM epoch exhausted")?;
         public.fence_inspection(0, self.supervisor.peer_id());
@@ -64,7 +66,7 @@ impl LiveWmSession {
         let native_presentation_capable = public.native_presentation_capable;
         let (state, command) = update_supervisor(
             self.supervisor_state.clone(),
-            SupervisorEvent::ProcessExited,
+            SupervisorEvent::StartRequested,
             self.restart_policy,
         );
         self.supervisor_state = state;
@@ -104,7 +106,7 @@ impl LiveWmSession {
                 Ok(epoch)
             }
             Err(error) => {
-                self.degraded = true;
+                self.go_on_without_window_manager(&error.to_string());
                 Err(error.to_string())
             }
         }
@@ -123,7 +125,7 @@ impl LiveWmSession {
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.control_restart.take();
-                self.degraded = true;
+                self.go_on_without_window_manager("the restart did not finish");
                 return;
             }
         };
@@ -140,7 +142,7 @@ impl LiveWmSession {
                     update_supervisor(self.supervisor_state.clone(), started, self.restart_policy);
                 self.supervisor_state = state;
                 if public.reducer.connect(result.epoch).is_err() {
-                    self.degraded = true;
+                    self.go_on_without_window_manager("the restart has no connection epoch");
                     return;
                 }
                 public.worker = Some(worker);
@@ -154,20 +156,11 @@ impl LiveWmSession {
                 public.negotiated = false;
                 public.selected_capabilities = 0;
                 if let Ok(mut origins) = public.launch_origins.lock() { origins.set_epoch(0); }
-                public.cycle_submitted = false;
                 public.transport_ready = false;
-                public.in_flight_request = None;
-                public.in_flight_source = None;
-                public.staged = None;
-                public.prepared = None;
-                public.pending_operation = None;
-                public.expected_operation_slot = None;
-                public.deferred_command = None;
+                public.forget_requests();
                 public.transport_unavailable = false;
                 public.fence_inspection(result.epoch, self.supervisor.peer_id());
                 public.actions.clear();
-                public.queue.clear();
-                public.pending_dirty_outputs.clear();
                 layout.rearm_manage_settlements();
                 public.queue.push_back(LivePublicPolicyCause {
                     source: LiveWmProposalSource::Relayout,
@@ -180,7 +173,7 @@ impl LiveWmSession {
                 );
             }
             Err(error) => {
-                self.degraded = true;
+                self.go_on_without_window_manager(&error);
                 crate::session_eprintln!(
                     "sophia_control schema=1 status=restart_failed preserved_layout=true reason={error}"
                 );

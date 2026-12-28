@@ -93,6 +93,7 @@ are case-sensitive and never interpreted as shell text. Entries are unique by
 `(owner, name)` and sorted by owner then ASCII name bytes. Policy entries
 complete at policy commit; session entries complete at session settlement and
 name `logout`, `reload-profile` or `restart-wm` when the session offers them.
+While Session has stopped restarting the WM it offers `logout` and `restart-wm` alone.
 An invocation absent from the catalog is `rejected`. Session-operation binding slots and launch
 bindings must not be advertised as policy commands to bypass owner routing.
 

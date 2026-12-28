@@ -158,6 +158,9 @@ impl LiveWmSession {
                 // The old process has been reaped before the restart transaction
                 // is installed; only now may its spawning thread go away.
                 auth.lease.take();
+                if matches!(pending.command, sophia_runtime::SupervisorCommand::GiveUp { .. }) {
+                    return Err(RESTARTS_USED_UP.into());
+                }
                 pending.startup = Some(Startup::new(
                     pending
                         .supervisor
@@ -225,10 +228,7 @@ impl LiveWmSession {
                 } else if self.committed == 0 {
                     return Err(error.into());
                 } else {
-                    self.degraded = true;
-                    tracing::error!(
-                        "sophia_live_wm schema=4 status=degraded reason=authenticated_restart_failed preserved_layout=true error={error}"
-                    );
+                    self.go_on_without_window_manager(&error);
                 }
             }
         }

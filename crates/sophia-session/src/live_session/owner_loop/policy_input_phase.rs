@@ -30,6 +30,18 @@ macro_rules! dispatch_physical_policy_inputs {
                     physical_policy_inputs.hold(input);
                     break;
                 }
+                let pressed = match input {
+                    PhysicalPolicyInput::Action(action) => Some(action),
+                    PhysicalPolicyInput::ChordAction(chorded) => Some(chorded.action),
+                    _ => None,
+                };
+                if let Some(action) = pressed
+                    && let Some(wm) = wm_session.as_mut()
+                    && let Some(session_action) = wm.session_key_without_window_manager(action)?
+                {
+                    committed_session_actions.push_back(session_action);
+                    continue;
+                }
                 let action = match input {
                     PhysicalPolicyInput::Chord(event) => {
                         let Some(wm) = wm_session.as_mut() else { continue };

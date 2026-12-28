@@ -1,3 +1,18 @@
+/// Restarts after 0, 0.5 and 1 s; the failure after the third gives up.
+const WM_RESTART_POLICY: RestartPolicy = RestartPolicy {
+    max_attempts: 3,
+    initial_backoff: Duration::from_millis(500),
+    max_backoff: Duration::from_secs(1),
+};
+
+/// How long a window manager runs with an accepted configuration before its
+/// failures count from the first again, so that failures hours apart do not add
+/// up. As for the shell's components. Accepting alone is not enough: one that
+/// is accepted and crashes each time would restart without end.
+const WM_HEALTHY_TENURE: Duration = Duration::from_secs(60);
+
+const RESTARTS_USED_UP: &str = "public WM restarts are used up";
+
 /// With the reason why there was a restart at all, if it was the configuration.
 fn restart_failure(error: &str, rejection: Option<&str>) -> String {
     match rejection {
@@ -6,7 +21,84 @@ fn restart_failure(error: &str, rejection: Option<&str>) -> String {
     }
 }
 
+impl LivePublicPolicyState {
+    /// Nothing that was asked of a window manager is asked of the next one.
+    fn forget_requests(&mut self) {
+        self.cycle_submitted = false;
+        self.in_flight_request = None;
+        self.in_flight_source = None;
+        self.staged = None;
+        self.prepared = None;
+        self.pending_operation = None;
+        self.expected_operation_slot = None;
+        self.deferred_command = None;
+        self.queue.clear();
+        self.pending_dirty_outputs.clear();
+    }
+}
+
+type CommittedSessionAction = (TransactionId, WmSessionAction, Option<SurfaceId>);
+
 impl LiveWmSession {
+    /// What this end of the process is to the restart budget.
+    fn restart_event(&mut self) -> SupervisorEvent {
+        let healthy = self.accepted_at.take().is_some_and(|at| at.elapsed() >= WM_HEALTHY_TENURE);
+        if std::mem::take(&mut self.restart_asked) {
+            return SupervisorEvent::StartRequested;
+        }
+        if healthy {
+            let (state, _) = update_supervisor(
+                self.supervisor_state.clone(), SupervisorEvent::ProcessHealthy, self.restart_policy,
+            );
+            self.supervisor_state = state;
+        }
+        SupervisorEvent::ProcessExited
+    }
+
+    /// Windows, focus and input stay as they are, and nobody starts a window
+    /// manager until somebody asks for it.
+    fn go_on_without_window_manager(&mut self, error: &str) {
+        self.degraded = true;
+        self.force_transport_restart = false;
+        if let Some(public) = self.public.as_mut() {
+            public.forget_requests();
+        }
+        let restarts = self.supervisor_state.restart_attempts;
+        self.profile_report.window_manager_stopped(restarts, error);
+        crate::session_eprintln!(
+            "sophia_live_wm schema=4 status=degraded failure_code={} restarts={restarts} preserved_layout=true",
+            crate::diagnostics::WM_STOPPED,
+        );
+        // No `sophia_` record, so the stored log keeps none of the names.
+        crate::session_eprintln!("Session: no window manager runs: {error}");
+    }
+
+    /// What a key of the last accepted profile does while no window manager
+    /// runs that would ask Session for it. Only what brings one back or ends
+    /// the session; the others stay withheld.
+    fn session_key_without_window_manager(
+        &mut self,
+        action: WmActionId,
+    ) -> Result<Option<CommittedSessionAction>, Box<dyn std::error::Error>> {
+        let Some(public) = self.public.as_mut().filter(|_| self.degraded) else {
+            return Ok(None);
+        };
+        let slot = public.accepted_configuration.as_ref().and_then(|configuration| {
+            configuration.actions.iter().find(|known| known.action == action)?.session_operation_slot
+        });
+        let session_action = public
+            .session_operations
+            .iter()
+            .find(|operation| Some(operation.slot) == slot)
+            .and_then(|operation| public.operation_actions.get(&operation.token).copied());
+        match session_action {
+            Some(session_action @ (WmSessionAction::RestartWm | WmSessionAction::Logout)) => {
+                Ok(Some((public.mint_transaction()?, session_action, None)))
+            }
+            _ => Ok(None),
+        }
+    }
+
     /// The supervisor while the next `poll_public_restart` reaches its
     /// ordinary reap with no restart, proof or authentication in progress.
     fn steady_supervisor(&self) -> Option<&ProcessSupervisor> {
@@ -31,6 +123,11 @@ impl LiveWmSession {
             return Ok(None);
         }
         if self.degraded {
+            // Nobody answers these, and a full queue ends the session. A new
+            // window manager is asked for everything again.
+            if let Some(public) = self.public.as_mut() {
+                public.queue.clear();
+            }
             return Ok(None);
         }
         self.poll_public_proof_restart()?;
@@ -118,9 +215,10 @@ impl LiveWmSession {
             .checked_add(1)
             .ok_or("public WM connection epoch exhausted")?;
         let mut transport = bind_public_policy_transport(&public.directory, public.profile_key, public.wm_transport)?;
+        let event = self.restart_event();
         let (state, command) = update_supervisor(
             self.supervisor_state.clone(),
-            SupervisorEvent::ProcessExited,
+            event,
             self.restart_policy,
         );
         self.supervisor_state = state;
@@ -137,7 +235,7 @@ impl LiveWmSession {
             return Ok(None);
         }
         let started = self.supervisor.apply(command).map_err(|error| format!("{error:?}"));
-        let started = match started.and_then(|started| started.ok_or_else(|| "public WM restarts are used up".into())) {
+        let started = match started.and_then(|started| started.ok_or_else(|| RESTARTS_USED_UP.into())) {
             Ok(started) => started,
             Err(error) => {
                 let error = restart_failure(&error, rejection.as_deref());
@@ -150,12 +248,8 @@ impl LiveWmSession {
                 if self.committed == 0 {
                     return Err(error.into());
                 }
-                self.degraded = true;
                 self.public = Some(public);
-                crate::session_println!(
-                    "sophia_live_wm schema=4 status=degraded adapter={} reason=restart_failed preserved_layout=true error={error}",
-                    self.policy_wire_name(),
-                );
+                self.go_on_without_window_manager(&error);
                 return Ok(None);
             }
         };
@@ -195,20 +289,11 @@ impl LiveWmSession {
         public.presentation_withdrawal_pending = true;
         public.configured = false;
         public.negotiated = false;
-        public.cycle_submitted = false;
         public.transport_ready = false;
-        public.in_flight_request = None;
-        public.in_flight_source = None;
-        public.staged = None;
-        public.prepared = None;
-        public.pending_operation = None;
-        public.expected_operation_slot = None;
-        public.deferred_command = None;
+        public.forget_requests();
         public.transport_unavailable = false;
         public.fence_inspection(next_epoch, self.supervisor.peer_id());
         public.actions.clear();
-        public.queue.clear();
-        public.pending_dirty_outputs.clear();
         // The restarted policy has answered nothing. Its predecessor's settled
         // answers do not bind it, and the epoch key alone would not release them
         // until the first commit of the new connection.

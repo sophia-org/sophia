@@ -530,7 +530,7 @@ impl PreparedPublicPolicyLaunch {
             profile_key.is_some(),
         )?;
         let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::WindowManager, spec);
-        let restart_policy = RestartPolicy::default();
+        let restart_policy = WM_RESTART_POLICY;
         let mut supervisor_state =
             sophia_runtime::SupervisorState::new(SupervisedProcessKind::WindowManager);
         let (state, command) = update_supervisor(

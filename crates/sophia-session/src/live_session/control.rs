@@ -115,7 +115,7 @@ struct LiveControlState {
     agent_entry: Option<Result<sophia_config::AgentAccessConfig, String>>,
     service: Option<sophia_runtime::ControlService>,
     catalog: std::sync::Arc<sophia_protocol::ControlCatalog>,
-    signature: Option<(u64, u64, bool)>,
+    signature: Option<(u64, u64, bool, bool)>,
     next: Option<sophia_runtime::ControlTicket>,
     restarting: Option<(sophia_runtime::ControlTicket, u64, usize)>,
     /// A dispatched `reload-profile`, settled by the reload owner's outcome.
@@ -455,6 +455,8 @@ impl LiveControlState {
             && !wm.degraded
             && !replacement_pending
             && !public.transport_unavailable;
+        // Without a window manager Session still restarts one and logs out.
+        let stopped = wm.degraded;
         #[cfg(feature = "operator-trial")]
         if !ready && let Some(owner) = &mut self.locked {
             owner.stop();
@@ -463,6 +465,7 @@ impl LiveControlState {
             public.connection_epoch,
             public.control_catalog_serial,
             ready,
+            stopped,
         );
         if self.signature.as_ref() != Some(&signature) {
             let Some(generation) = self.catalog.generation.checked_add(1) else {
@@ -483,10 +486,11 @@ impl LiveControlState {
             } else {
                 Vec::new()
             };
-            if ready {
+            if ready || stopped {
                 commands.extend(
                     sophia_protocol::CONTROL_SESSION_OPERATIONS
                         .iter()
+                        .filter(|name| ready || **name != "reload-profile")
                         .map(|name| ControlCommand {
                             owner: ControlOwner::Session,
                             name: (*name).to_owned(),
@@ -572,7 +576,11 @@ impl LiveControlState {
             ticket.finish(O::Stale);
             return;
         }
-        if !ready {
+        let served = ready
+            || (stopped
+                && ticket.command.owner == ControlOwner::Session
+                && ticket.command.name != "reload-profile");
+        if !served {
             ticket.finish(O::Unavailable);
             return;
         }
@@ -619,13 +627,15 @@ impl LiveControlState {
                     return;
                 }
                 // A lifecycle barrier follows already queued policy work.
-                if layout.pending.is_some()
-                    || public.in_flight_request.is_some()
-                    || !public.queue.is_empty()
-                    || public.output_effect_dispatched
-                    || public.output_topology_effect_pending()
-                    || !public.ordinary_policy_settlement_idle()
-                    || !public.control_tickets.is_empty()
+                // Without a window manager there is none that could end.
+                if !stopped
+                    && (layout.pending.is_some()
+                        || public.in_flight_request.is_some()
+                        || !public.queue.is_empty()
+                        || public.output_effect_dispatched
+                        || public.output_topology_effect_pending()
+                        || !public.ordinary_policy_settlement_idle()
+                        || !public.control_tickets.is_empty())
                 {
                     self.next = Some(ticket);
                     return;
