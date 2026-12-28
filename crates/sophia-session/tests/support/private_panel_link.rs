@@ -142,3 +142,7 @@ fn panel_default_lean_permissions_stay_with_the_fresh_recovery() {
     drop(owner);
     std::fs::remove_dir(root).unwrap();
 }
+
+#[cfg(all(target_os = "linux", feature = "experimental-panel-default"))]
+#[path = "private_panel_wire.rs"]
+mod wire;
