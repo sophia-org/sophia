@@ -2832,6 +2832,9 @@ Dropped with t495 if the Assistant login goes.
 
 ## t497
 
+**Pause done on 2026-12-28** at `e7f30b41d`: an agent waits while the person uses the desktop and for `quiet-seconds` after
+it, and has to read `windows` again before it goes on. Passed in a guest with injected keys. Left: F3 and F4, the X windows.
+
 Rule by niltempus, 2026-12-27, for the point left from t388: when the person uses the mouse or the keyboard, the agent
 pauses, and it goes on when the person has stopped. Access itself does not end by that. The key, Pause, the time
 limit, the lock and logout end it as today.
