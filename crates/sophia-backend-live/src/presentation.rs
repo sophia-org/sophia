@@ -163,6 +163,18 @@ pub fn try_clone_mixed_frame(
                 format: *format,
                 placement: *placement,
             }),
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            LiveOwnedMixedCompositionLayer::Panel { frame, placement } => {
+                Ok(LiveOwnedMixedCompositionLayer::Panel {
+                    frame: frame.clone(),
+                    placement: *placement,
+                })
+            }
             LiveOwnedMixedCompositionLayer::Snapshot {
                 snapshot,
                 placement,

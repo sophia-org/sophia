@@ -67,7 +67,12 @@ where
     ) -> Result<NativeGbmOwnedScanoutBufferExportReport, LiveMixedCompositionError> {
         *snapshot = None;
         self.export_owned_mixed_frame_with_modifiers_and_frame_slot(
-            target, frame, request, Some((set, frame_slot)), None, Some((snapshot, reservation)),
+            target,
+            frame,
+            request,
+            Some((set, frame_slot)),
+            None,
+            Some((snapshot, reservation)),
         )
     }
 
@@ -97,7 +102,10 @@ where
         request: LiveCompositionOutputRequest<'_>,
         frame_slot: Option<(sophia_renderer_native_egl::NativeFrameTargetSetId, usize)>,
         repaint: Option<&sophia_renderer_native_egl::NativeCompositionRepaintTable>,
-        snapshot: Option<(&mut Option<sophia_renderer_native_egl::NativeCompositionSnapshot>, sophia_renderer_native_egl::SnapshotReservation)>,
+        snapshot: Option<(
+            &mut Option<sophia_renderer_native_egl::NativeCompositionSnapshot>,
+            sophia_renderer_native_egl::SnapshotReservation,
+        )>,
     ) -> Result<NativeGbmOwnedScanoutBufferExportReport, LiveMixedCompositionError> {
         if !request.is_valid() {
             return Err(LiveMixedCompositionError::InvalidOutput);
@@ -142,68 +150,88 @@ where
                     )
                 })?;
         }
-        // Only the managed-capture arm can drop a layer; without that feature
-        // clippy sees a filter_map that never filters.
+        // Ordinary layers always survive. A revoked panel must not
+        // start a new read through a previously queued frame.
         #[cfg_attr(
-            not(feature = "experimental-shell-capture"),
+            not(any(
+                feature = "experimental-shell-capture",
+                feature = "experimental-panel-loan"
+            )),
             allow(clippy::unnecessary_filter_map)
         )]
         let layers = frame
             .layers
             .iter()
-            .filter_map(|layer| Some(match layer {
-                LiveOwnedMixedCompositionLayer::Cpu { buffer, placement } => {
-                    LiveMixedCompositionLayer::Cpu {
-                        buffer: LiveCpuBufferSourceRef {
-                            pixel_version: buffer.pixel_version,
-                            handle: buffer.handle,
-                            size: buffer.size,
-                            stride: buffer.stride,
-                            format: buffer.format,
-                            generation: buffer.generation,
-                            bytes: buffer.bytes.as_slice(),
-                        },
+            .filter_map(|layer| {
+                Some(match layer {
+                    #[cfg(all(
+                        feature = "experimental-panel-loan",
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    LiveOwnedMixedCompositionLayer::Panel { frame, placement } => {
+                        if !frame.visible() {
+                            return None;
+                        }
+                        LiveMixedCompositionLayer::Panel {
+                            frame,
+                            placement: *placement,
+                        }
+                    }
+                    LiveOwnedMixedCompositionLayer::Cpu { buffer, placement } => {
+                        LiveMixedCompositionLayer::Cpu {
+                            buffer: LiveCpuBufferSourceRef {
+                                pixel_version: buffer.pixel_version,
+                                handle: buffer.handle,
+                                size: buffer.size,
+                                stride: buffer.stride,
+                                format: buffer.format,
+                                generation: buffer.generation,
+                                bytes: buffer.bytes.as_slice(),
+                            },
+                            placement: *placement,
+                        }
+                    }
+                    LiveOwnedMixedCompositionLayer::DmaBuf {
+                        image_id,
+                        placement,
+                        ..
+                    } => LiveMixedCompositionLayer::RendererImage {
+                        image_id: *image_id,
                         placement: *placement,
-                    }
-                }
-                LiveOwnedMixedCompositionLayer::DmaBuf {
-                    image_id,
-                    placement,
-                    ..
-                } => LiveMixedCompositionLayer::RendererImage {
-                    image_id: *image_id,
-                    placement: *placement,
-                },
-                LiveOwnedMixedCompositionLayer::RendererImage {
-                    image_id,
-                    placement,
-                    ..
-                } => LiveMixedCompositionLayer::RendererImage {
-                    image_id: *image_id,
-                    placement: *placement,
-                },
-                LiveOwnedMixedCompositionLayer::Snapshot {
-                    snapshot,
-                    placement,
-                } => LiveMixedCompositionLayer::Snapshot {
-                    snapshot,
-                    placement: *placement,
-                },
-                #[cfg(feature = "experimental-shell-capture")]
-                LiveOwnedMixedCompositionLayer::ManagedCapture { lease, placement } => {
-                    let image_id = self.inner.managed_shell_capture_image(lease)?;
-                    LiveMixedCompositionLayer::RendererImage {
-                        image_id: LiveRendererImageId::from_raw(image_id.raw()),
+                    },
+                    LiveOwnedMixedCompositionLayer::RendererImage {
+                        image_id,
+                        placement,
+                        ..
+                    } => LiveMixedCompositionLayer::RendererImage {
+                        image_id: *image_id,
                         placement: *placement,
+                    },
+                    LiveOwnedMixedCompositionLayer::Snapshot {
+                        snapshot,
+                        placement,
+                    } => LiveMixedCompositionLayer::Snapshot {
+                        snapshot,
+                        placement: *placement,
+                    },
+                    #[cfg(feature = "experimental-shell-capture")]
+                    LiveOwnedMixedCompositionLayer::ManagedCapture { lease, placement } => {
+                        let image_id = self.inner.managed_shell_capture_image(lease)?;
+                        LiveMixedCompositionLayer::RendererImage {
+                            image_id: LiveRendererImageId::from_raw(image_id.raw()),
+                            placement: *placement,
+                        }
                     }
-                }
-                LiveOwnedMixedCompositionLayer::Solid { geometry, color } => {
-                    LiveMixedCompositionLayer::Solid {
-                        geometry: *geometry,
-                        color: *color,
+                    LiveOwnedMixedCompositionLayer::Solid { geometry, color } => {
+                        LiveMixedCompositionLayer::Solid {
+                            geometry: *geometry,
+                            color: *color,
+                        }
                     }
-                }
-            }))
+                })
+            })
             .collect::<Vec<_>>();
         self.export_mixed_owned_scanout_buffer_with_modifiers_and_trace(
             target,

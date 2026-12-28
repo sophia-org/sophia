@@ -336,11 +336,32 @@ impl LiveProductionVisualRuntime {
         plans
             .iter()
             .map(|plan| {
-                let mut frame = sophia_renderer_live::lower_head_composition_plan_with_caches(
+                #[cfg(not(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                )))]
+                use sophia_renderer_live::lower_head_composition_plan_with_caches as lower;
+                #[cfg(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                use sophia_renderer_live::lower_head_with_panel as lower;
+                let mut frame = lower(
                     plan,
                     sources,
                     &mut self.indicator_strip_cache.borrow_mut(),
                     &mut self.text_cache.borrow_mut(),
+                    #[cfg(all(
+                        feature = "experimental-panel-loan",
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    &self.panel_sources,
                 )?;
                 self.attach_frame_damage_history(&mut frame, plan, committed, prepared)?;
                 Ok(crate::LiveProductionHeadCompositionFrame {

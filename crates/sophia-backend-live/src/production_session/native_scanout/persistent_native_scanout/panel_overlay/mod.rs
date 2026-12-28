@@ -303,6 +303,13 @@ impl LiveProductionNativeScanout {
                         Layer::Cpu { .. } => "cpu",
                         Layer::DmaBuf { .. } => "dmabuf",
                         Layer::RendererImage { .. } => "image",
+                        #[cfg(all(
+                            feature = "experimental-panel-loan",
+                            target_os = "linux",
+                            target_pointer_width = "64",
+                            target_has_atomic = "64"
+                        ))]
+                        Layer::Panel { .. } => "private_panel",
                         Layer::Snapshot { .. } => "snapshot",
                         #[cfg(feature = "experimental-shell-capture")]
                         Layer::ManagedCapture { .. } => "capture",

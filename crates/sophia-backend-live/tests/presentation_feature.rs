@@ -241,6 +241,13 @@ fn full_state_composition_keeps_retained_surface_before_current_damage() {
             | LiveOwnedMixedCompositionLayer::Cpu { placement, .. } => placement.target.x,
             #[cfg(feature = "experimental-shell-capture")]
             LiveOwnedMixedCompositionLayer::ManagedCapture { placement, .. } => placement.target.x,
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            LiveOwnedMixedCompositionLayer::Panel { placement, .. } => placement.target.x,
             LiveOwnedMixedCompositionLayer::Solid { geometry, .. } => geometry.x,
         })
         .collect::<Vec<_>>();

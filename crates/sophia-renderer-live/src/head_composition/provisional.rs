@@ -21,6 +21,14 @@ use sophia_protocol::Size;
 /// Why a metadata lowering cannot be bound: ineligibility, not a fault.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LiveProvisionalDecline {
+    /// Private panel sampling requires its own output completion.
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    PrivatePanel,
     /// A text raster not already cached; rasterizing it is pixel work.
     ColdTextRaster,
     /// An indicator strip raster not already cached.

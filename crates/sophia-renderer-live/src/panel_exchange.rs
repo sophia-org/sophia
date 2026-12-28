@@ -157,4 +157,4 @@ mod timing;
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]
-pub use owner::{Controller, Frame, Placement, Statistics};
+pub use owner::{Controller, Frame, PanelSources, Placement, Statistics};

@@ -247,8 +247,32 @@ impl Destination {
     }
 }
 
+/// A read-only snapshot for the compositor owner. It cannot keep the
+/// controller, a resource or a destination alive across retirement.
+#[derive(Clone, Default)]
+pub struct PanelSources {
+    slots: [Option<std::sync::Weak<Destination>>; 2],
+}
+
+impl PanelSources {
+    pub(crate) fn resolve(&self, lease: &ContentResourceLease) -> Option<Frame> {
+        self.slots
+            .iter()
+            .flatten()
+            .filter_map(std::sync::Weak::upgrade)
+            .find(|d| d.key.matches(lease) && d.frame.visible())
+            .map(|d| d.frame.clone())
+    }
+}
+
+impl std::fmt::Debug for Frame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Frame").field(&self.serial()).finish()
+    }
+}
+
 pub struct Controller {
-    slots: [Option<Destination>; 2],
+    slots: [Option<Arc<Destination>>; 2],
     wake: sophia_wake::Notifier,
     retained: Arc<AtomicU64>,
     device: SheetRequest,
@@ -307,6 +331,15 @@ impl Controller {
         self.copies.close();
         self.opening.stop();
         self.slots = [None, None];
+    }
+
+    pub fn sources(&self) -> PanelSources {
+        PanelSources {
+            slots: self
+                .slots
+                .each_ref()
+                .map(|s| s.as_ref().map(Arc::downgrade)),
+        }
     }
 
     pub fn bound(&self) -> bool {
@@ -412,7 +445,7 @@ impl Controller {
             match (key, result.frame) {
                 (Some(key), Some(frame)) => {
                     let index = Destination::index(&frame);
-                    self.slots[index] = Some(Destination { key, frame });
+                    self.slots[index] = Some(Arc::new(Destination { key, frame }));
                 }
                 (None, None) => {}
                 _ => return Err(UNKNOWN),

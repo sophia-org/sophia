@@ -429,6 +429,13 @@ pub struct LiveShellContentFrame {
 }
 
 pub struct LiveProductionVisualRuntime {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    panel_sources: sophia_renderer_live::panel_exchange::PanelSources,
     image_reads: sophia_renderer_live::LiveRendererImageReads,
     /// A revoked native seat must not acquire headless presentation semantics
     /// while final authority removals are drained.

@@ -195,6 +195,13 @@ impl LiveProductionVisualRuntime {
                 }),
                 #[cfg(feature = "experimental-shell-capture")]
                 LiveOwnedMixedCompositionLayer::ManagedCapture { .. } => None,
+                #[cfg(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                LiveOwnedMixedCompositionLayer::Panel { .. } => None,
                 LiveOwnedMixedCompositionLayer::Cpu { .. }
                 | LiveOwnedMixedCompositionLayer::RendererImage { .. }
                 | LiveOwnedMixedCompositionLayer::Snapshot { .. }

@@ -227,6 +227,11 @@ impl ContentResourceLease {
         }))
     }
 
+    #[cfg(feature = "experimental-panel-loan")]
+    pub fn is_panel_sheet(&self) -> bool {
+        matches!(self.0, Backing::Sheet(..))
+    }
+
     pub fn cpu_bytes(&self) -> Option<&[u8]> {
         match &self.0 {
             #[cfg(feature = "experimental-panel-loan")]

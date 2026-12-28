@@ -39,6 +39,7 @@ experimental-sustained-panel = ["experimental-panel-overlay-flip","dep:sophia-dr
 experimental-panel-overlay-flip = ["experimental-panel-overlay-probe", "seat-control"]
 experimental-panel-overlay-probe = ["libdrm-events", "gbm-probe"]
 default = []
+experimental-panel-loan = ["gbm-probe", "sophia-renderer-live/experimental-panel-loan"]
 experimental-shell-capture = ["gbm-probe", "sophia-renderer-live/experimental-shell-capture"]
 # Validator-to-renderer frame handoff; default off until its owner join is measured.
 experimental-combined-frame-job = ["sophia-runtime/experimental-combined-frame-job", "sophia-renderer-live/experimental-combined-frame-job", "sophia-engine/experimental-combined-frame-job"]

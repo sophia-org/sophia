@@ -179,8 +179,40 @@ pub fn lower_head_composition_plan_with_caches(
         plan,
         sources,
         Rasters::Fill {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            panel: None,
             indicator: indicator_cache,
             text: text_cache,
+        },
+    )
+}
+
+/// Resolve the current panel only on a normal composition of the active output.
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+pub fn lower_head_with_panel(
+    plan: &HeadCompositionPlan,
+    sources: &[LiveOwnedHeadCompositionSource],
+    indicator: &mut crate::IndicatorStripRasterCache,
+    text: &mut crate::CompositorTextRasterCache,
+    panel: &crate::panel_exchange::PanelSources,
+) -> Result<LiveOwnedMixedCompositionFrame, LiveHeadCompositionLoweringError> {
+    lower_with(
+        plan,
+        sources,
+        Rasters::Fill {
+            indicator,
+            text,
+            panel: Some(panel),
         },
     )
 }
@@ -190,6 +222,13 @@ enum Rasters<'a> {
     /// Ordinary lowering: a miss rasterizes and fills the cache, and a
     /// translucent rect gets a fresh solid buffer.
     Fill {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        panel: Option<&'a crate::panel_exchange::PanelSources>,
         indicator: &'a mut crate::IndicatorStripRasterCache,
         text: &'a mut crate::CompositorTextRasterCache,
     },
@@ -393,6 +432,43 @@ fn lower_with(
                         && peek.record(layers.len(), &content.image, placement, handle)?
                     {
                         // A placeholder: no layer until the job binds it.
+                        continue;
+                    }
+                    #[cfg(all(
+                        feature = "experimental-panel-loan",
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    if let sophia_engine::CompositorImageSource::Shell(resource) =
+                        &content.image.resource
+                        && resource.is_panel_sheet()
+                    {
+                        // A provisional topology, locked screen or abandoned
+                        // role has no usable old panel. Never stretch or
+                        // reinterpret the resource as a CPU or capture image.
+                        let frame = match &mut rasters {
+                            Rasters::Fill { panel, .. } => panel.and_then(|p| p.resolve(resource)),
+                            #[cfg(feature = "experimental-combined-frame-job")]
+                            Rasters::Peek(peek) => {
+                                peek.decline(LiveProvisionalDecline::PrivatePanel);
+                                None
+                            }
+                        };
+                        if let Some(frame) = frame {
+                            let size = frame
+                                .view()
+                                .ok_or(LiveHeadCompositionLoweringError::UnavailableContentImage)?
+                                .size();
+                            if i32::try_from(size.0).ok() != Some(content.image.size_px.width)
+                                || i32::try_from(size.1).ok() != Some(content.image.size_px.height)
+                            {
+                                return Err(
+                                    LiveHeadCompositionLoweringError::UnavailableContentImage,
+                                );
+                            }
+                            layers.push(LiveOwnedMixedCompositionLayer::Panel { frame, placement });
+                        }
                         continue;
                     }
                     match crate::LiveCpuPixelStorage::try_from(content.image.resource.clone()) {

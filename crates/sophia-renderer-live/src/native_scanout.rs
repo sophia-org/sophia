@@ -214,6 +214,16 @@ pub struct LiveCompositionPlacement {
 
 #[derive(Clone, Copy, Debug)]
 pub enum LiveMixedCompositionLayer<'a> {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Panel {
+        frame: &'a crate::panel_exchange::Frame,
+        placement: LiveCompositionPlacement,
+    },
     Cpu {
         buffer: LiveCpuBufferSourceRef<'a>,
         placement: LiveCompositionPlacement,
@@ -239,6 +249,16 @@ pub enum LiveMixedCompositionLayer<'a> {
 
 #[derive(Debug)]
 pub enum LiveOwnedMixedCompositionLayer {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Panel {
+        frame: crate::panel_exchange::Frame,
+        placement: LiveCompositionPlacement,
+    },
     Cpu {
         buffer: crate::LiveSharedCpuBufferSource,
         placement: LiveCompositionPlacement,

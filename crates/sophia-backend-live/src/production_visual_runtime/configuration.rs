@@ -1,4 +1,17 @@
 impl LiveProductionVisualRuntime {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub fn set_panel_sources(
+        &mut self,
+        sources: sophia_renderer_live::panel_exchange::PanelSources,
+    ) {
+        self.panel_sources = sources;
+    }
+
     pub const fn focused_surface(&self) -> Option<SurfaceId> {
         self.focused_surface
     }
@@ -35,6 +48,13 @@ impl LiveProductionVisualRuntime {
             })
             .collect();
         Ok(Self {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            panel_sources: Default::default(),
             image_reads,
             native_suspended: false,
             silent_scanouts: Vec::new(),

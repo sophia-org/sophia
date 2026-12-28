@@ -207,3 +207,51 @@ fn failed_fence_never_earns_a_release() {
     assert!(r.c.pending.is_some());
     assert_eq!(r.c.lane.held(), 12288);
 }
+
+#[test]
+fn even_a_full_output_private_picture_cannot_be_scanned_out() {
+    use crate::{
+        LiveCompositionPlacement, LiveDirectScanoutRefusal, LiveOwnedMixedCompositionFrame,
+        LiveOwnedMixedCompositionLayer,
+    };
+    use sophia_engine::{DirectScanoutVerdict, HeadSamplingClass};
+    use sophia_protocol::{Rect, Size, Transform};
+    let mut r = Rig::new();
+    let frame = r.frame(1, Slot::A);
+    let placement = LiveCompositionPlacement {
+        target: Rect {
+            x: 0,
+            y: 0,
+            width: 32,
+            height: 32,
+        },
+        clip: None,
+        transform: Transform::IDENTITY,
+        alpha: 1.0,
+        sampling: HeadSamplingClass::Exact,
+    };
+    let queued = LiveOwnedMixedCompositionFrame {
+        layers: vec![LiveOwnedMixedCompositionLayer::Panel {
+            frame: frame.clone(),
+            placement,
+        }],
+        direct_scanout: DirectScanoutVerdict::Eligible,
+        ..Default::default()
+    };
+    assert!(matches!(
+        queued.direct_scanout_buffer(Size {
+            width: 32,
+            height: 32
+        }),
+        Err(LiveDirectScanoutRefusal::LayerNotDmaBuf)
+    ));
+    drop(frame);
+    r.c.lock(true, Instant::now());
+    let LiveOwnedMixedCompositionLayer::Panel { frame, .. } = &queued.layers[0] else {
+        panic!()
+    };
+    assert!(!frame.visible());
+    assert!(!r.c.lane.available_for(Slot::A));
+    drop(queued);
+    assert!(r.c.lane.available_for(Slot::A));
+}

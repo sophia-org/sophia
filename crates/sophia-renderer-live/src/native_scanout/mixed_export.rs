@@ -30,14 +30,56 @@ where
         trace: Option<LiveCompositionTrace>,
         frame_slot: Option<(sophia_renderer_native_egl::NativeFrameTargetSetId, usize)>,
         repaint: Option<&sophia_renderer_native_egl::NativeCompositionRepaintTable>,
-        snapshot: Option<(&mut Option<sophia_renderer_native_egl::NativeCompositionSnapshot>, sophia_renderer_native_egl::SnapshotReservation)>,
+        snapshot: Option<(
+            &mut Option<sophia_renderer_native_egl::NativeCompositionSnapshot>,
+            sophia_renderer_native_egl::SnapshotReservation,
+        )>,
     ) -> Result<NativeGbmOwnedScanoutBufferExportReport, LiveMixedCompositionError> {
         if !request.is_valid() || !target.is_valid_scanout_target() {
             return Err(LiveMixedCompositionError::InvalidOutput);
         }
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let panel = {
+            let mut views = layers.iter().filter_map(|layer| match layer {
+                LiveMixedCompositionLayer::Panel { frame, .. } => Some(frame),
+                _ => None,
+            });
+            let first = views.next();
+            if views.next().is_some() || (first.is_some() && snapshot.is_some()) {
+                return Err(LiveMixedCompositionError::InvalidLayer);
+            }
+            first
+                .map(|f| f.view().ok_or(LiveMixedCompositionError::InvalidLayer))
+                .transpose()?
+        };
         let native_layers = layers
             .iter()
             .map(|layer| match layer {
+                #[cfg(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                LiveMixedCompositionLayer::Panel { placement, .. } => {
+                    validate_placement(*placement)?;
+                    Ok(sophia_renderer_native_egl::NativeCompositionLayer::Panel(
+                        sophia_renderer_native_egl::NativePanelCompositionLayer {
+                            view: panel
+                                .as_ref()
+                                .ok_or(LiveMixedCompositionError::InvalidLayer)?,
+                            target: native_rect(placement.target),
+                            clip: placement.clip.map(native_rect),
+                            alpha: placement.alpha,
+                            sampling: native_sampling(placement.sampling),
+                        },
+                    ))
+                }
                 LiveMixedCompositionLayer::Cpu { buffer, placement } => {
                     validate_placement(*placement)?;
                     if buffer.size.width <= 0
@@ -176,10 +218,20 @@ where
         let report = if let Some((snapshot, reservation)) = snapshot {
             *snapshot = None;
             let result = match frame_slot {
-                Some((set, slot)) => self.inner.export_composed_with_reserved_snapshot_in_frame_slot(
-                    set, slot, native_frame, request, reservation,
+                Some((set, slot)) => self
+                    .inner
+                    .export_composed_with_reserved_snapshot_in_frame_slot(
+                        set,
+                        slot,
+                        native_frame,
+                        request,
+                        reservation,
+                    ),
+                None => self.inner.export_composed_with_reserved_snapshot(
+                    native_frame,
+                    request,
+                    reservation,
                 ),
-                None => self.inner.export_composed_with_reserved_snapshot(native_frame, request, reservation),
             };
             let (report, image) = result.map_err(|detail| {
                 LiveMixedCompositionError::Renderer(
@@ -190,17 +242,17 @@ where
             report
         } else {
             match frame_slot {
-            Some((set, frame_slot)) => self
-                .inner
-                .export_composed_owned_scanout_buffer_in_frame_slot(
-                    set,
-                    frame_slot,
-                    native_frame,
-                    request,
-                ),
-            None => self
-                .inner
-                .export_composed_owned_scanout_buffer(native_frame, request),
+                Some((set, frame_slot)) => self
+                    .inner
+                    .export_composed_owned_scanout_buffer_in_frame_slot(
+                        set,
+                        frame_slot,
+                        native_frame,
+                        request,
+                    ),
+                None => self
+                    .inner
+                    .export_composed_owned_scanout_buffer(native_frame, request),
             }
         };
         Ok(reduced_native_owned_scanout_buffer_export_report(report))
