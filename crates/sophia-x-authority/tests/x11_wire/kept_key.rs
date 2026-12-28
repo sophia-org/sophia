@@ -3,7 +3,7 @@
 
 #[cfg(unix)]
 mod kept_key {
-    use super::held_keyboard::hold_core;
+    use super::held_keyboard::{hold_core, hold_xi};
     use super::key_grab_focus::{focus, request};
     use super::xtest_admission_socket::{XtestClient, XtestFixture};
     use super::xtest_root_key::{ROOT, grab_key, heard};
@@ -92,6 +92,28 @@ mod kept_key {
                 fixture.session_key(surface, keycode, true, origin);
             }
             assert_eq!(hear([&mut one, &mut two], 3)[0], [(2, here); 3], "{origin:?}");
+        }
+    }
+
+    /// A prompt that holds the keyboard takes what a program sends to a window
+    /// of its own group. From a window of another group it gets nothing.
+    #[test]
+    fn a_keyboard_grab_takes_no_programs_key_from_another_group() {
+        for hold in [hold_core, hold_xi] {
+            for apart in [true, false] {
+                let mut fixture = XtestFixture::second_client_apart(apart);
+                let (mut terminal, mut prompt) = (fixture.connect(), fixture.connect());
+                let (_, surface) = fixture.focused_surface(&mut terminal);
+                let field = window(&mut prompt, ROOT);
+                assert_eq!(hold(&mut prompt, field), 0);
+                for pressed in [true, false] {
+                    fixture.session_key(surface, A, pressed, AuthorityRoutedInputOrigin::Synthetic);
+                }
+                let [typed, taken] = hear([&mut terminal, &mut prompt], 2).map(|keys| keys.len());
+                std::thread::sleep(Duration::from_millis(50));
+                assert!(heard(&mut terminal).is_empty() && heard(&mut prompt).is_empty());
+                assert_eq!([typed, taken], if apart { [2, 0] } else { [0, 2] });
+            }
         }
     }
 }

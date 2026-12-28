@@ -9,6 +9,8 @@ use sophia_runtime::ControlTicket;
 
 #[path = "agent_picture.rs"]
 mod picture;
+#[path = "agent_x_windows.rs"]
+mod x_windows;
 
 const WHOLE: &str = "agent-access chord=\"Super+F12\" reach=\"desktop\"";
 /// Longer than the pace of an agent's requests.
@@ -80,7 +82,7 @@ fn with_policy<'a>(name: &'a str, policy: &str) -> (Login, impl Sized + use<'a>)
     let record = login.service.agent_record().unwrap().clone();
     let groups = settings.never_groups.iter();
     let groups = groups.map(|id| NamespaceId::from_raw(group(*id))).collect();
-    login.access = AgentAccess::new(settings, groups, driver, record);
+    login.access = AgentAccess::new(settings, groups, Default::default(), driver, record);
     login.applications = applications;
     login.person(vec![InputEventKind::DeviceAdded {
         keyboard: true,

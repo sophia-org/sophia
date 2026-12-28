@@ -44,6 +44,10 @@ trait RoutedInputIngress {
     fn accepts(&self, _surface: SurfaceId) -> bool {
         false
     }
+
+    /// Brings up in an X window what synthetic input holds there. It needs no
+    /// room in a queue and works after a lock too.
+    fn release_synthetic(&self, _route: &AuthorityRoutedInput) {}
 }
 
 impl RoutedInputIngress for FrontendInput {
@@ -64,6 +68,10 @@ impl RoutedInputIngress for FrontendInput {
 
     fn accepts(&self, surface: SurfaceId) -> bool {
         FrontendInput::accepts(self, surface)
+    }
+
+    fn release_synthetic(&self, route: &AuthorityRoutedInput) {
+        self.frontend_sender().release_synthetic(route);
     }
 }
 

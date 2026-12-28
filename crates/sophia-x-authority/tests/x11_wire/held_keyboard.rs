@@ -19,7 +19,7 @@ mod held_keyboard {
     }
 
     /// XIGrabDevice of the master keyboard for KeyPress and KeyRelease.
-    fn hold_xi(client: &mut XtestClient, window: u32) -> u8 {
+    pub(super) fn hold_xi(client: &mut XtestClient, window: u32) -> u8 {
         let body = [window, 0, 0, 3 | (1 << 16) | (1 << 24), 1 << 16, (1 << 2) | (1 << 3)];
         request(client, X_INPUT_MAJOR_OPCODE, X_INPUT_GRAB_DEVICE_MINOR_OPCODE, &body);
         read_x_reply(&mut client.stream, client.order)[8]

@@ -155,6 +155,9 @@ With [`reach="desktop"`](configuration.md#the-whole-desktop) there are three mor
 | `{"op":"close","window":"ID"}` | Asks one listed window to close, as the person's shortcut does |
 | `{"op":"capture","screen":"DP-1","file":"PATH"}` | Takes a picture of one screen |
 
+X windows are listed only if the config also has a [`passphrase`](configuration.md#the-whole-desktop)
+entry. Each has the `application` `x11`, takes `key` and neither `click` nor `close`.
+
 There, the window with the focus has `"focused":true` in `windows`. No action takes a window's
 name: name a focus action and look again until the right one has the focus. No window has the
 mark while the focus is on one that the agent cannot see. `ok` says that the window manager
@@ -228,7 +231,8 @@ last 2026-12-27T14:03:20Z connected client=4711 program=/usr/bin/sophia
 With `reach="desktop"` the first line is `state on reach desktop`, and `apps` has every
 application that the agent may start.
 
-The line `paused` stands there while the agent waits for the person.
+The line `paused` stands there while the agent waits for the person. While access to the whole
+desktop is on, `x11 not shared` with the reason says that the agent sees no X window.
 
 While access is off, `state off` stands alone or is followed by `ended` with the time and the
 reason. A `barred` line says that a listed application changed, and that access stays off

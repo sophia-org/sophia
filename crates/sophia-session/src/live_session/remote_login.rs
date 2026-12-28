@@ -388,6 +388,7 @@ impl Active {
                             head: self.projection.as_ref().ok_or_else(denied)?,
                             keyboard_grab: None,
                             pointer_grab: None,
+                            shared_groups: false,
                         },
                         frame.as_ref(),
                     )

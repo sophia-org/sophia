@@ -2,6 +2,7 @@
 //! the real socket, and the seat's input path.
 use super::*;
 use crate::live_session::SessionApplicationSpec;
+use crate::live_session::agent_access::x_windows::XWindows;
 use crate::live_session::agent_access::{AgentAccess, AgentSettings};
 use sophia_config::namespace_policy::{
     NamespacePolicyConfig, NamespaceRecipeConfig, NamespaceRecipeProfile,
@@ -98,6 +99,9 @@ const ENTRY: &str = "agent-access chord=\"Super+F12\" { application \"focus-demo
 const DEMO: (&str, &str, NamespaceRecipeProfile) =
     ("focus-demo", "demo", NamespaceRecipeProfile::Native);
 
+/// X windows from this number on are not the window manager's.
+const MENUS: u32 = 900;
+
 struct Login {
     // Before its directory.
     service: ControlService,
@@ -144,6 +148,7 @@ fn login(name: &str, lasts: Duration) -> (Login, impl Sized) {
     let mut login = Login {
         access: AgentAccess::new(
             settings,
+            Default::default(),
             Default::default(),
             driver,
             service.agent_record().unwrap().clone(),
@@ -208,12 +213,17 @@ impl Login {
             viewports: &self.viewports,
             leases: &self.leases,
         };
+        let x_windows = XWindows {
+            routes: &self.desktop.layout.client_routes,
+            managed: &|surface| surface.index() < MENUS,
+        };
         let service = Some(&self.service);
         self.access.turn(
             service,
             ends,
             &self.applications,
             &self.windows,
+            &x_windows,
             Some(&desktop),
             &self.input,
         );

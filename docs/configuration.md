@@ -699,8 +699,15 @@ native window, and take a picture of a screen. That includes terminals. **Who ca
 account can do.** An application that Session starts
 without a recipe has the rights of your account, also to capture or send input. An agent
 cannot start one whose recipe has `capture-output`, since its picture could show a window
-that is kept from the agent. X windows get no input from an agent. An `application` beside
+that is kept from the agent. An `application` beside
 `reach` is refused, because it would look like a limit.
+
+**With a working [`passphrase`](#a-passphrase-prompt) entry in the same config, `reach="desktop"`
+also covers X windows**, such as browsers and X terminals. The agent then sees each one that the
+window manager manages as `x11`, and can type into the one that has the focus. It cannot click in
+an X window or close one. Without that entry the usual prompt of gpg-agent is an X window like any
+other, so the agent sees no X window, and `sophia msg agent` says so. A change of the entry needs a
+new login.
 
 Keep a passphrase prompt or a signing tool out with a mark on its recipe in the core config:
 

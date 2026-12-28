@@ -50,6 +50,13 @@ impl PassphrasePrompts {
         }
     }
 
+    /// Whether the config gives gpg-agent a prompt that is kept from agents.
+    pub(super) fn configured(config: &PersistentXtermSessionConfig) -> bool {
+        let entry = config.session_profile.candidate().passphrase.as_ref();
+        let policy = &config.core_config_state.active().session.namespace_policy;
+        entry.is_some_and(|entry| chosen(entry, &config.applications.applications, policy).is_ok())
+    }
+
     pub(super) fn start(config: &PersistentXtermSessionConfig) -> Option<Self> {
         let entry = config.session_profile.candidate().passphrase.as_ref()?;
         let policy = &config.core_config_state.active().session.namespace_policy;

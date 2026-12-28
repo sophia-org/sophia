@@ -26,7 +26,15 @@
             })
         });
         let windows = application_launches.native_windows();
-        agent.turn(service.as_ref(), ends, &config.applications.applications, windows, desktop.as_ref(), input_sender);
+        let x_windows = agent_access::x_windows::XWindows {
+            routes: &layout.client_routes,
+            managed: &|surface| {
+                let toplevel = sophia_protocol::LayoutNodeKind::Toplevel;
+                layout.is_policy_managed(surface)
+                    && layout.layout_facts(surface).is_some_and(|facts| facts.kind == toplevel)
+            },
+        };
+        agent.turn(service.as_ref(), ends, &config.applications.applications, windows, &x_windows, desktop.as_ref(), input_sender);
         // Whatever ends access has done so in the line above.
         agent.act(focus.focused_surface(seat), windows, &layout.client_routes, |act| {
             let public = ControlSignature::for_agent(*signature, wm_session.as_mut())?;

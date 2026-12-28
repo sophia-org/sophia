@@ -1509,6 +1509,9 @@ ends access. It adds:
 - every native window of the login, terminals included, except those of a recipe
   with [`agent-access="never"`](configuration.md#the-whole-desktop), which can also
   keep an X group out of actions and pictures;
+- X windows, but only if the config has a working [`passphrase`](configuration.md#a-passphrase-prompt)
+  entry. The agent sees those that the window manager manages, except those of a kept group or of
+  an unknown one. It can send keys to the one that has the focus, and nothing else;
 - the start of every application registered at login, as the person's own shortcut
   starts it. One without a recipe runs unconfined. One whose recipe has
   `capture-output` is not among them;
@@ -1533,8 +1536,12 @@ Session guarantees:
 - A picture goes only to the process that has the agent's connection, once, as memory that
   nobody can change afterwards. Session writes none to disk. One that was not taken goes
   after 2 seconds, or with the access.
-- The lock screen, the greeter, the shell and X windows get no input from it and
-  cannot be closed by it.
+- The lock screen, the greeter and the shell get no input from it and cannot be closed by it.
+- Without `passphrase` in the config no X window has a name for the agent or gets input from it.
+  With it, a key goes only to the X window that has the focus, or to a program of the same X group
+  that has grabbed the keyboard. No other group gets it. An X window cannot be closed by name.
+- A key that the agent holds in an X window comes up when its input ends, also at a lock and
+  when the X server's queue is full.
 
 Know these limits as well:
 
@@ -1542,9 +1549,15 @@ Know these limits as well:
   pause and the time limit do not bound what a command started.
 - The window manager's actions work on the focused window, whatever it is. They can
   move the focus from or onto an X window, and can move or resize one. That includes a
-  passphrase prompt that is an X program without the mark, such as today's pinentry. The
-  agent cannot type or click in it. But your next keys go to the window that has the focus.
+  passphrase prompt that is an X program without the mark. Your next keys go to the window that
+  has the focus.
   **Type a passphrase only after access is off.**
+- **`passphrase` covers gpg-agent's prompt and no other.** With it the agent can type into any
+  other X window that asks for a password: a prompt of another program, `sudo` in a terminal, the
+  login page in a browser. The agent can also use whatever you are logged in to in that browser.
+  Session does not know what a window asks for.
+- Programs of one X group can read each other's windows and keys. What the agent types into an X
+  window is no secret from the other programs of its group.
 - **A picture shows everything that is on that screen**: X windows, terminals, mail and web
   pages. A picture can show a passphrase prompt that is an X program without the mark, such
   as today's pinentry, and whatever can be read in it. This is one more reason to type a

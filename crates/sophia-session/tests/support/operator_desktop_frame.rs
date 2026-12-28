@@ -203,6 +203,7 @@ impl State {
             committed: ctx.runtime.committed_surfaces(),
             keyboard_grab: None,
             pointer_grab: None,
+            shared_groups: false,
         };
         self.turn(control, Some(scene), None, interrupt)?;
         Ok(self.interrupted)

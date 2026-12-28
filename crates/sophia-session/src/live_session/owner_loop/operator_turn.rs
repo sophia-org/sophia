@@ -16,6 +16,7 @@ if let (Some(host), Some(operator)) = (&mut scripting.operator_host, &mut script
             head,
             keyboard_grab: None,
             pointer_grab: None,
+            shared_groups: false,
         })
     });
     #[cfg(feature = "operator-trial")]

@@ -271,6 +271,7 @@ impl Desktop {
             head: &self.head,
             keyboard_grab: None,
             pointer_grab: None,
+            shared_groups: false,
         }
     }
 }

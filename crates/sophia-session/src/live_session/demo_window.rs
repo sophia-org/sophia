@@ -35,6 +35,7 @@ impl DemoDesktop<'_> {
             // Native windows have none, and an X client's cannot hold their keys.
             keyboard_grab: None,
             pointer_grab: self.leases.lease(seat).map(|lease| lease.target_surface),
+            shared_groups: true,
         })
     }
 

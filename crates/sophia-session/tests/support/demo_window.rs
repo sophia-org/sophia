@@ -23,6 +23,10 @@ const SCREEN: Rect = Rect {
 struct Input {
     accepts: Cell<bool>,
     sent: RefCell<Vec<AuthorityRoutedInput>>,
+    /// The X server's queue takes nothing more.
+    full: Cell<bool>,
+    /// Brought up past that queue.
+    released: RefCell<Vec<AuthorityRoutedInput>>,
 }
 
 impl RoutedInputIngress for Input {
@@ -30,6 +34,9 @@ impl RoutedInputIngress for Input {
         &self,
         route: AuthorityRoutedInput,
     ) -> Result<(), std::sync::mpsc::TrySendError<AuthorityRoutedInput>> {
+        if self.full.get() {
+            return Err(std::sync::mpsc::TrySendError::Full(route));
+        }
         self.sent.borrow_mut().push(route);
         Ok(())
     }
@@ -40,6 +47,10 @@ impl RoutedInputIngress for Input {
 
     fn accepts(&self, _: SurfaceId) -> bool {
         self.accepts.get()
+    }
+
+    fn release_synthetic(&self, route: &AuthorityRoutedInput) {
+        self.released.borrow_mut().push(route.clone());
     }
 }
 

@@ -21,6 +21,9 @@ pub struct DriverScene<'a> {
     pub head: &'a LivePresentedInputProjection,
     pub keyboard_grab: Option<SurfaceId>,
     pub pointer_grab: Option<SurfaceId>,
+    /// Also the windows of an X group that applications share. Only for a host
+    /// program with the whole desktop: a signed grant names one confined window.
+    pub shared_groups: bool,
 }
 
 impl DriverScene<'_> {
@@ -109,7 +112,8 @@ impl DriverScene<'_> {
             || head.epoch == 0
             || !head.output.is_valid()
             || head.presented_keyboard != PresentedKeyboardScope::None
-            || target.application.namespace.profile != NamespaceProfile::Confined
+            || !(self.shared_groups
+                || target.application.namespace.profile == NamespaceProfile::Confined)
             || self.routes.admission_for_surface(target.surface) != Some(target.application)
             || !self.committed.iter().any(|c| c.surface == target.surface)
             || !sophia_engine::scene_contains_input_surface(&head.layers, target.surface)

@@ -532,9 +532,15 @@ impl DriverService {
     }
 
     pub fn register(&mut self, target: Target) -> Result<Window, Errno> {
+        if target.application.namespace.profile != NamespaceProfile::Confined {
+            return Err(Errno::EINVAL);
+        }
+        self.insert(target)
+    }
+
+    fn insert(&mut self, target: Target) -> Result<Window, Errno> {
         let f = self.0.export_mut();
         if !target.application.is_valid()
-            || target.application.namespace.profile != NamespaceProfile::Confined
             || target.application.auth_provenance.session_generation != f.session
             || !target.surface.is_valid()
             || f.windows.values().any(|t| t.surface == target.surface)
@@ -568,6 +574,14 @@ impl DriverService {
     /// The application frontend must participate in every commit.
     pub fn register_native(&mut self, target: Target) -> Result<Window, Errno> {
         let window = self.register(target)?;
+        self.0.export_mut().native.insert(window);
+        Ok(window)
+    }
+
+    /// A window of any X group, for a host program alone. Its frontend
+    /// participates in every commit as a native one's does.
+    pub fn register_shared(&mut self, target: Target) -> Result<Window, Errno> {
+        let window = self.insert(target)?;
         self.0.export_mut().native.insert(window);
         Ok(window)
     }

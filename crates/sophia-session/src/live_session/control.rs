@@ -248,16 +248,18 @@ impl LiveControlState {
         };
         let kept = settings.never_groups.iter();
         let kept = kept.map(|group| groups.get(&sophia_protocol::AuthorityListenerId(*group)).copied());
-        let Some(kept) = kept.collect() else {
+        let Some(kept) = kept.collect::<Option<BTreeSet<_>>>() else {
             crate::session_eprintln!("sophia_agent schema=1 unavailable reason=no-x-group");
             return Ok(());
         };
+        let open = groups.values().filter(|group| settings.x11 && !kept.contains(group));
+        let open = open.copied().collect();
         let mut registry = registry.lock().map_err(|_| "Sophia namespace registry lock was poisoned")?;
         let namespace =
             registry.create_namespace(NamespaceProfile::ClassicShared, NamespaceCapabilities::NONE);
         let driver =
             registry.admit(namespace.id, sophia_protocol::ClientAuthenticationMethod::PeerCredentials)?;
-        self.agent = Some(agent_access::AgentAccess::new(settings, kept, driver, record.clone()));
+        self.agent = Some(agent_access::AgentAccess::new(settings, kept, open, driver, record.clone()));
         Ok(())
     }
 

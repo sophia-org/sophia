@@ -21,9 +21,12 @@ use sophia_runtime::{AgentArrival, AgentProcess, AgentRecord, ControlService, ut
 use std::time::SystemTime;
 
 mod act;
+mod delivery;
 mod pause;
 pub(super) use act::{Act, Handed};
 pub(super) mod picture;
+pub(super) mod x_windows;
+use x_windows::XWindows;
 
 const DEVICE: DeviceId = DeviceId::from_raw(SESSION_DEMO_DEVICE_RAW);
 /// How long an event may wait, such as while the person holds a key.
@@ -47,6 +50,8 @@ pub(super) struct AgentSettings {
     pub(super) quiet: Duration,
     /// Every native window, every registered application, and `act`.
     desktop: bool,
+    /// And X windows, since the config has a prompt that is kept from agents.
+    pub(super) x11: bool,
     /// With the whole desktop, the recipes that are kept from an agent.
     never: std::collections::BTreeSet<String>,
     /// And the X groups of such recipes.
@@ -74,6 +79,10 @@ impl AgentSettings {
                 &config.applications.applications,
                 &config.core_config_state.active().session.namespace_policy,
             )
+            .map(|settings| Self {
+                x11: settings.desktop && passphrase::PassphrasePrompts::configured(config),
+                ..settings
+            })
         }))
     }
 
@@ -172,6 +181,7 @@ impl AgentSettings {
         };
         Ok(Self {
             desktop: entry.desktop,
+            x11: false,
             never,
             never_groups,
             modifiers: entry.chord.modifiers.bits(),
@@ -210,6 +220,8 @@ struct Shared {
     size: Option<(i32, i32)>,
     /// Shown only with the whole desktop, where an agent can move the focus.
     focused: bool,
+    /// Its input goes through the X server's queue.
+    x11: bool,
 }
 
 /// From one chord to the end of access.
@@ -260,6 +272,8 @@ pub(super) struct AgentAccess {
     interrupted: bool,
     /// The namespaces of the X groups that are kept from agents.
     kept_groups: std::collections::BTreeSet<sophia_protocol::NamespaceId>,
+    /// And of those whose windows an agent sees.
+    open_groups: std::collections::BTreeSet<sophia_protocol::NamespaceId>,
     /// Every window of this login that is kept from agents, also closed ones.
     marked: std::collections::BTreeSet<SurfaceId>,
     /// How many pictures were ready.
@@ -276,6 +290,7 @@ impl AgentAccess {
     pub(super) fn new(
         settings: AgentSettings,
         kept_groups: std::collections::BTreeSet<sophia_protocol::NamespaceId>,
+        open_groups: std::collections::BTreeSet<sophia_protocol::NamespaceId>,
         driver: ClientAdmissionContext,
         record: AgentRecord,
     ) -> Self {
@@ -283,6 +298,7 @@ impl AgentAccess {
             chord: AgentChord::new(settings.modifiers, settings.keycode),
             settings,
             kept_groups,
+            open_groups,
             driver,
             record,
             started: Instant::now(),
@@ -379,6 +395,9 @@ impl AgentAccess {
         }
         if self.on.as_ref().is_some_and(|on| on.paused) {
             text += "paused\n";
+        }
+        if self.on.is_some() && self.settings.desktop && !self.settings.x11 {
+            text += "x11 not shared, the config has no working passphrase entry\n";
         }
         text += &format!("apps {}\n", names.join(" "));
         text += &match self.on.as_ref().and_then(|on| on.agent.as_ref()) {
@@ -511,6 +530,7 @@ impl AgentAccess {
         ends: Option<&str>,
         applications: &BTreeMap<String, SessionApplicationSpec>,
         windows: &NativeWindows,
+        x_windows: &XWindows<'_>,
         desktop: Option<&DemoDesktop<'_>>,
         input: &impl RoutedInputIngress,
     ) {
@@ -544,7 +564,7 @@ impl AgentAccess {
         }
         if let Some(mut on) = self.on.take() {
             let served = on.service.turn();
-            self.share(&mut on, windows, desktop);
+            self.share(&mut on, windows, x_windows, desktop);
             on.follow(desktop);
             on.deliver(self.started, desktop, input);
             on.release(self.started, input);
@@ -616,32 +636,39 @@ impl AgentAccess {
     }
 
     /// Windows that opened or closed, and where the open ones are.
-    fn share(&mut self, on: &mut On, windows: &NativeWindows, desktop: Option<&DemoDesktop<'_>>) {
+    fn share(
+        &mut self,
+        on: &mut On,
+        windows: &NativeWindows,
+        x_windows: &XWindows<'_>,
+        desktop: Option<&DemoDesktop<'_>>,
+    ) {
         let AgentSettings {
             recipes,
             never,
             desktop: whole,
             ..
         } = &self.settings;
-        let open: BTreeMap<_, _> = windows
-            .targets()
-            .filter_map(|(recipe, target)| {
-                if never.contains(recipe) {
-                    return None;
-                }
-                let mut names = recipes.iter().filter(|(_, listed)| *listed == recipe);
-                let first = names.next().map(|(name, _)| name.clone());
-                // Such as one of a developer launch, which has no name but this.
-                let mut name = first.or_else(|| whole.then(|| recipe.to_owned()))?;
-                for (other, _) in names {
-                    name = format!("{name},{other}");
-                }
-                Some((target.surface, (target, name)))
-            })
-            .collect();
+        let native = windows.targets().filter_map(|(recipe, target)| {
+            if never.contains(recipe) {
+                return None;
+            }
+            let mut names = recipes.iter().filter(|(_, listed)| *listed == recipe);
+            let first = names.next().map(|(name, _)| name.clone());
+            // Such as one of a developer launch, which has no name but this.
+            let mut name = first.or_else(|| whole.then(|| recipe.to_owned()))?;
+            for (other, _) in names {
+                name = format!("{name},{other}");
+            }
+            Some((target.surface, (target, name, false)))
+        });
+        let x11 = x_windows.targets(&self.open_groups);
+        let x11 = x11.map(|target| (target.surface, (target, x_windows::NAME.to_owned(), true)));
+        // By surface, and a native window stays one.
+        let open: BTreeMap<_, _> = x11.chain(native).collect();
         let mut lines = Vec::new();
         on.windows.retain(|surface, (target, shared)| {
-            let same = open.get(surface).is_some_and(|(now, _)| now == target);
+            let same = open.get(surface).is_some_and(|(now, ..)| now == target);
             if !same {
                 on.service.retire(shared.window);
                 on.holding.take_if(|held| held == surface);
@@ -653,11 +680,16 @@ impl AgentAccess {
             }
             same
         });
-        for (surface, (target, name)) in open {
+        for (surface, (target, name, x11)) in open {
             if on.windows.contains_key(&surface) {
                 continue;
             }
-            let Ok(window) = on.service.register_native(target) else {
+            let registered = if x11 {
+                on.service.register_shared(target)
+            } else {
+                on.service.register_native(target)
+            };
+            let Ok(window) = registered else {
                 continue;
             };
             if let Some(agent) = &on.agent {
@@ -669,6 +701,7 @@ impl AgentAccess {
                 name,
                 size: None,
                 focused: false,
+                x11,
             };
             let _ = on.service.describe(window, shared.about());
             on.windows.insert(surface, (target, shared));
@@ -842,145 +875,5 @@ impl AgentAccess {
         };
         let next = self.rested().map_or(next, |at| next.min(at));
         Some(next.saturating_duration_since(now))
-    }
-}
-
-impl Shared {
-    fn about(&self) -> String {
-        let mut about = match self.size {
-            Some((width, height)) => format!("{} {width} {height}", self.name),
-            None => self.name.clone(),
-        };
-        if self.focused {
-            about += " focused";
-        }
-        about
-    }
-}
-
-impl On {
-    fn dismiss(&mut self) {
-        self.holding = None;
-        self.picture = None;
-        if let Some(acting) = self.acting.take() {
-            acting.cancel();
-        }
-        if let Some(agent) = &self.agent {
-            let _ = self.service.close_grant(agent.grant);
-        }
-    }
-
-    /// The last agent has only just left. The next one waits at the door.
-    fn rests(&self) -> bool {
-        self.agent.is_none() && self.left.is_some_and(|left| left.elapsed() < NEXT)
-    }
-
-    /// A window that loses the focus forgets what is down in it.
-    fn follow(&mut self, desktop: Option<&DemoDesktop<'_>>) {
-        let Some(desktop) = desktop else { return };
-        let now = desktop.focused.focused_surface(self.service.seat());
-        let before = std::mem::replace(&mut self.focused, now);
-        if before != now
-            && let Some((_, old)) = before.and_then(|old| self.windows.get(&old))
-        {
-            self.service.focus_lost(old.window);
-            self.holding = None;
-        }
-    }
-
-    /// What the agent holds in any window, and what it still waits to do.
-    fn let_go(&mut self) {
-        self.holding = None;
-        for (_, shared) in self.windows.values() {
-            self.service.focus_lost(shared.window);
-        }
-    }
-
-    fn send(
-        seat: SeatId,
-        target: Target,
-        started: Instant,
-        input: &impl RoutedInputIngress,
-        event: Transition,
-    ) {
-        // Taken by the native window, which was there a moment ago.
-        let _ = input.try_send(AuthorityRoutedInput {
-            request: RoutedInputRequest {
-                // Those of the seat's own events start at 1.
-                serial: 0,
-                seat,
-                device: DEVICE,
-                time_msec: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-                target_surface: target.surface,
-                global_position: Point::default(),
-                local_position: Point {
-                    x: event.x.into(),
-                    y: event.y.into(),
-                },
-                kind: event.kind,
-            },
-            route_lease: None,
-            delivery: None,
-            mode: AuthorityRoutedInputMode::Deliver,
-            origin: AuthorityRoutedInputOrigin::Synthetic,
-            seat_layout: None,
-        });
-    }
-
-    fn release(&mut self, started: Instant, input: &impl RoutedInputIngress) {
-        let seat = self.service.seat();
-        for (target, shared) in self.windows.values() {
-            while let Some(owed) = self.service.next_event(shared.window) {
-                Self::send(seat, *target, started, input, owed);
-            }
-        }
-    }
-
-    /// At most one event in a turn.
-    fn deliver(
-        &mut self,
-        started: Instant,
-        desktop: Option<&DemoDesktop<'_>>,
-        input: &impl RoutedInputIngress,
-    ) {
-        let seat = self.service.seat();
-        let paced = self.paced.is_none_or(|at| at.elapsed() >= PACE);
-        let waiting = self.service.pending_window().filter(|_| paced);
-        let mut windows = self.windows.values();
-        let Some((target, window)) = waiting.and_then(|window| {
-            let (target, _) = windows.find(|(_, shared)| shared.window == window)?;
-            Some((*target, window))
-        }) else {
-            return;
-        };
-        // Without a scene the event waits, and expires.
-        let Some(scene) = desktop.and_then(|desktop| desktop.driver(seat, target.surface)) else {
-            return;
-        };
-        // Even a motion would end a drag of the person's in another window. While
-        // the agent holds something they do not, since their input ends that.
-        let accepts = self.holding.is_some() || input.accepts(target.surface);
-        let mut held = self.holding;
-        let decided = self.service.commit_native(&scene, window, target, |event| {
-            let button_or_key = match event.kind {
-                InputEventKind::Key { pressed, .. }
-                | InputEventKind::PointerButton { pressed, .. } => Some(pressed),
-                _ => None,
-            };
-            // A second press waits as well. A release never does.
-            let second = held.is_some() && button_or_key == Some(true);
-            if button_or_key != Some(false) && (!accepts || second) {
-                return Err(std::io::ErrorKind::WouldBlock.into());
-            }
-            if let Some(pressed) = button_or_key {
-                held = pressed.then_some(target.surface);
-            }
-            Self::send(seat, target, started, input, event);
-            Ok(())
-        });
-        self.holding = held;
-        if decided.is_some() {
-            self.paced = Some(Instant::now());
-        }
     }
 }
