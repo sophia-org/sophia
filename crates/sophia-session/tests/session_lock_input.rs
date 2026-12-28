@@ -468,3 +468,56 @@ fn a_departed_keyboard_leaves_no_shift_in_the_lock() {
     seat.tap(ENTER);
     assert_eq!(seat.secret().as_deref(), Some("a"));
 }
+
+/// A key that starts a command is not part of the secret: neither the text nor
+/// the edits nor the devices named for it show that it was pressed.
+#[test]
+fn a_command_key_leaves_the_secret_as_it_was() {
+    const MUTE: u32 = 113;
+    const VOLUME: u32 = 115;
+    let type_secret = |seat: &mut Seat, command: bool| {
+        for key in [A, B, BACKSPACE, B] {
+            seat.tap(key);
+            if command {
+                assert_eq!(seat.tap(MUTE), SessionLockKeyOutcome::Consumed);
+            }
+        }
+        seat.tap(ENTER);
+        (
+            seat.secret(),
+            seat.lock.take_edits(),
+            seat.lock.take_chords(),
+        )
+    };
+    let mut seat = Seat::new();
+    seat.lock.set_command_keys(vec![MUTE]);
+    let marked = type_secret(&mut seat, true);
+    assert_eq!(seat.lock.take_commands(), [MUTE; 4]);
+    assert!(seat.lock.take_commands().is_empty());
+    assert_eq!(marked, type_secret(&mut Seat::new(), false));
+    assert_eq!(marked.0.as_deref(), Some("ab"));
+
+    // The press alone names no device, and an unmarked key starts nothing.
+    let mut seat = Seat::new();
+    seat.lock.set_command_keys(vec![MUTE]);
+    seat.tap(MUTE);
+    assert!(seat.lock.take_unreported_held_devices().is_empty());
+    seat.tap(VOLUME);
+    assert_eq!(seat.lock.take_commands(), [MUTE]);
+}
+
+#[test]
+fn a_command_key_does_nothing_with_a_modifier() {
+    const MUTE: u32 = 113;
+    const LEFT_SUPER: u32 = 125;
+    for modifier in [LEFT_SHIFT, LEFT_CTRL, LEFT_ALT, LEFT_SUPER] {
+        let mut seat = Seat::new();
+        seat.lock.set_command_keys(vec![MUTE]);
+        seat.key(modifier, true);
+        assert_eq!(seat.tap(MUTE), SessionLockKeyOutcome::Consumed);
+        assert!(seat.lock.take_commands().is_empty(), "{modifier}");
+        seat.key(modifier, false);
+        seat.tap(MUTE);
+        assert_eq!(seat.lock.take_commands(), [MUTE], "{modifier}");
+    }
+}

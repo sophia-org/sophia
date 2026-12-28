@@ -394,8 +394,22 @@ bind "XF86ScreenSaver" "session:lock"
 ```
 
 If a program is missing, its key does nothing. One press is one step: holding
-the key does not repeat it. Like every bind, these do not work while the
-session is locked.
+the key does not repeat it.
+
+While the session is locked, a bind works only if the profile marks it
+`while-locked=#true`:
+
+```kdl
+bind "XF86AudioMute" while-locked=#true { exec "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+```
+
+The mark is refused on anything but the volume, mute, microphone and
+brightness keys starting a command: with a modifier, on another key, or with
+another target, the profile is invalid. Such a key is taken before the lock
+program and never passed to it, its command is the one registered when the
+session was locked, it gets no input, and no window of it is shown until the
+person unlocks. Pressing the key again does nothing while its command still
+runs. A marked microphone key can also turn the microphone on.
 
 When a key press or modifier release selects the configured Session lock,
 it takes precedence over an open application launcher or shortcut reference.

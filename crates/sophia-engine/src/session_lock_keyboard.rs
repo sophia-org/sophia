@@ -126,6 +126,20 @@ impl SessionLockKeyboard {
         self.reset_composition();
     }
 
+    /// The modifiers in effect now.
+    pub fn modifiers(&self) -> SessionLockModifiers {
+        let active = |name| {
+            self.seat
+                .state()
+                .mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE)
+        };
+        SessionLockModifiers::default()
+            .with(SessionLockModifiers::SHIFT, active(xkb::MOD_NAME_SHIFT))
+            .with(SessionLockModifiers::CONTROL, active(xkb::MOD_NAME_CTRL))
+            .with(SessionLockModifiers::ALT, active(xkb::MOD_NAME_ALT))
+            .with(SessionLockModifiers::SUPER, active(xkb::MOD_NAME_LOGO))
+    }
+
     /// Feeds one evdev key. Every key updates the keymap state, so modifiers
     /// stay true across keys a session recognizer consumed; only a key with
     /// `edit` set can edit the secret or fire a chord. Committed text is
@@ -143,16 +157,7 @@ impl SessionLockKeyboard {
         if !pressed || !edit {
             return SessionLockKey::Ignored;
         }
-        let active = |name| {
-            self.seat
-                .state()
-                .mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE)
-        };
-        let modifiers = SessionLockModifiers::default()
-            .with(SessionLockModifiers::SHIFT, active(xkb::MOD_NAME_SHIFT))
-            .with(SessionLockModifiers::CONTROL, active(xkb::MOD_NAME_CTRL))
-            .with(SessionLockModifiers::ALT, active(xkb::MOD_NAME_ALT))
-            .with(SessionLockModifiers::SUPER, active(xkb::MOD_NAME_LOGO));
+        let modifiers = self.modifiers();
         let keysym = self.seat.state().key_get_one_sym(key).raw();
         if modifiers.bits() & !SessionLockModifiers::SHIFT.bits() != 0 {
             // A command chord never reaches the secret.

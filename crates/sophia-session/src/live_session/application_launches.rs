@@ -24,6 +24,8 @@ pub(super) struct LiveApplicationLaunches {
     captures: Option<capture::SessionCaptures>,
     windows: NativeApplications,
     logout: Option<crate::session_shutdown::LogoutWait>,
+    /// What marked keys start under the current lock.
+    pub(super) locked: super::locked_commands::LockedCommands,
     registry: Option<Arc<Mutex<NamespaceRegistry>>>,
 }
 
@@ -438,6 +440,7 @@ impl LiveApplicationLaunches {
         Ok(Self {
             registry: Some(registry),
             logout: None,
+            locked: Default::default(),
             captures: None,
             windows: NativeApplications {
                 links: Some(links),

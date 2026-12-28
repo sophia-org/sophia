@@ -127,6 +127,9 @@ pub struct SessionLockInput {
     /// it names devices, never keys, and changes no routing.
     held_devices: Vec<DeviceId>,
     held_reported: usize,
+    /// Keys that start a command. The keyboard and the secret never see them.
+    command_keys: Vec<u32>,
+    commands: Vec<u32>,
 }
 
 /// The bound on devices a lock records as held.
@@ -142,6 +145,8 @@ impl SessionLockInput {
             submitted: false,
             held_devices: Vec::new(),
             held_reported: 0,
+            command_keys: Vec::new(),
+            commands: Vec::new(),
         })
     }
 
@@ -171,7 +176,13 @@ impl SessionLockInput {
                 == EmergencyChordAction::Triggered)
                 .then_some(SessionLockKeyOutcome::EmergencyExit)
         });
-        // The keymap sees every key; only an unclaimed one edits.
+        if self.command_keys.contains(&keycode) {
+            if pressed && outcome.is_none() && self.keyboard.modifiers().bits() == 0 {
+                self.commands.push(keycode);
+            }
+            return outcome.unwrap_or(SessionLockKeyOutcome::Consumed);
+        }
+        // The keymap sees every other key; only an unclaimed one edits.
         let secret = &mut self.secret;
         let mut fitted = true;
         let key = self
@@ -244,6 +255,16 @@ impl SessionLockInput {
 
     pub fn take_chords(&mut self) -> Vec<u16> {
         std::mem::take(&mut self.chords)
+    }
+
+    /// The keys that start a command under this lock, fixed when it begins.
+    pub fn set_command_keys(&mut self, keys: Vec<u32>) {
+        self.command_keys = keys;
+    }
+
+    /// The command keys pressed since the last call.
+    pub fn take_commands(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.commands)
     }
 
     /// The submitted secret, once per submission, for the authenticator.

@@ -139,6 +139,7 @@ mod lock_activity_proof;
 mod lock_authenticator;
 mod lock_focus;
 mod lock_provider;
+mod locked_commands;
 mod native_retirement;
 mod native_session_evidence;
 mod output_realization;

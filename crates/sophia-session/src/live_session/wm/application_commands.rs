@@ -63,6 +63,10 @@ impl SessionCommandRegistry {
         self
     }
 
+    fn named(&self, name: &str) -> Option<std::sync::Arc<SessionApplicationSpec>> {
+        self.commands.get(name).map(|(_, command)| std::sync::Arc::clone(command))
+    }
+
     fn action(&self, name: &str) -> Option<WmActionId> {
         self.commands.get(name).map(|(action, _)| *action)
     }

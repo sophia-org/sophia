@@ -103,6 +103,11 @@ macro_rules! take_seat_for_lock {
                     let mut input = input;
                     input.set_chords(lock_chords.clone());
                     input.select_group(launcher_keyboard.locked_layout());
+                    application_launches.locked = locked_commands::LockedCommands::new(
+                        &config.shortcut_profile_candidate,
+                        |name| wm_session.as_ref().and_then(|wm| wm.command_registry.named(name)),
+                    );
+                    input.set_command_keys(application_launches.locked.keys());
                     session_lock_input = Some(input);
                     started = Some((epoch, revoked));
                 }
@@ -474,6 +479,29 @@ macro_rules! service_session_lock {
                     crate::session_lock_input::SessionLockEdit::Clear => lock_entry!(Clear, empty_after),
                     crate::session_lock_input::SessionLockEdit::Submit => lock_entry!(Submit, empty_after),
                 }
+            }
+            for key in input.take_commands() {
+                if logout_requested || session_quiescence.is_some() {
+                    continue;
+                }
+                let commands = std::mem::take(&mut application_launches.locked);
+                commands.start(key, secondary_children, |command| {
+                    ApplicationLaunchTurn {
+                        applications: application_launches,
+                        authentication: authenticated_launches,
+                        wake: owner_wake.notifier(),
+                    }
+                    .spawn_registered(
+                        config,
+                        xauthority,
+                        command,
+                        crate::diagnostics::application::LaunchContext {
+                            source: crate::diagnostics::application::LaunchSource::Shortcut,
+                            transaction: None,
+                        },
+                    )
+                });
+                application_launches.locked = commands;
             }
             for chord in input.take_chords() {
                 if let (Some(provider), Some(epoch)) =

@@ -200,6 +200,8 @@ mod output_fallback_tests;
 #[path = "live_session/output_readback_tests.rs"]
 mod output_readback_tests;
 
+#[path = "live_session/locked_command_tests.rs"]
+mod locked_command_tests;
 #[path = "live_session/output_environment_tests.rs"]
 mod output_environment_tests;
 #[path = "live_session/output_rollback_quiescence_tests.rs"]
