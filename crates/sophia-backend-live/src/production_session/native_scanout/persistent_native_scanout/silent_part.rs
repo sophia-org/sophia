@@ -116,7 +116,7 @@ pub(super) fn may_set_aside(silent_cards: &[u64], occupied: &[u64], another_work
 }
 
 impl LiveProductionNativeScanout {
-    fn head_is_unreported(&self, index: usize) -> bool {
+    pub(super) fn head_is_unreported(&self, index: usize) -> bool {
         let head = &self.heads[index];
         head.submitted_sequence.is_some() || head.scanout_custody.submitted().is_some()
     }

@@ -579,6 +579,30 @@ impl LiveProductionVisualRuntime {
         Ok(())
     }
 
+    /// One look at an owner that another one will replace. It serves on while
+    /// a picture is late, then stops, and has left once only silent monitors
+    /// owe a report. Nothing here waits.
+    pub fn leave_native_scanout(
+        &mut self,
+        native_scanout: &mut LiveProductionNativeScanout,
+    ) -> Result<LiveNativeLeave, Box<dyn std::error::Error>> {
+        if !native_scanout.stop_for_replacement() {
+            return Ok(LiveNativeLeave::Serving);
+        }
+        for output in native_scanout.outputs() {
+            native_scanout.cancel_prepared_output(output.id);
+        }
+        native_scanout.pump_native_completions()?;
+        self.retire_native_scanout_for_drain(native_scanout)?;
+        Ok(
+            if native_scanout.has_left(self.native_scanout_in_flight()) {
+                LiveNativeLeave::Left
+            } else {
+                LiveNativeLeave::Stopping
+            },
+        )
+    }
+
     fn drain_native_scanout_until(
         &mut self,
         native_scanout: &mut LiveProductionNativeScanout,

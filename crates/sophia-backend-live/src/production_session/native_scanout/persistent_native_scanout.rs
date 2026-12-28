@@ -25,6 +25,8 @@ pub use discovery::{
 mod completion_wait;
 mod cursor_fence;
 mod head_completion;
+mod leaving;
+pub use leaving::LiveNativeLeave;
 mod head_selection;
 mod native_facts;
 #[path = "../../../tests/support/native_head_fixture.rs"]
@@ -223,6 +225,7 @@ pub struct LiveProductionNativeScanout {
     /// Candidate and rollback owners for one live output-topology effect.
     /// Ordinary frame scheduling is quarantined while this is present.
     output_topology_preparation: Option<LiveProductionNativeTopologyPreparation>,
+    leaving: leaving::NativeLeaving,
     /// Cleanup owners may outnumber physical heads when candidate and
     /// rollback pools are cancelled together, so they cannot share the
     /// ordinary one-slot-per-head cleanup ledger.
@@ -766,6 +769,10 @@ mod retirement_order_tests;
 #[cfg(test)]
 #[path = "../../../tests/support/native_completion_wait.rs"]
 mod completion_wait_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/support/native_leaving.rs"]
+mod leaving_tests;
 
 #[cfg(test)]
 #[path = "../../../tests/support/silent_scanout_admission.rs"]

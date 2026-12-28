@@ -22,6 +22,7 @@ OwnerHeldWork {
         || output_topology_retry_at.is_some_and(|at| at <= Instant::now())
         || pending_hardware_output_publication.is_some()
         || output_topology_owner.monitor_notice_pending
+        || output_topology_owner.rebuild_owed.is_some()
         // Waiting without a native owner has no local presentation work.
         // Ordinary maintenance still polls notices and serves control, while
         // retirement above independently requests service until it finishes.

@@ -945,9 +945,14 @@ number of silent monitors that may still show something other than the cover. Th
 the cover with their first new picture. `sophia msg session` names the monitor.
 
 In a running session, a monitor whose picture is not on the screen after 10 seconds is
-left out in the same way; until then input, the lock and the other monitors go on. The
-rebuild that follows holds them up: up to 2 seconds for the old pictures and up to 2
-seconds for the new ones. The session ends with `page_flip_hard_stall` if no other
+left out in the same way; until then input, the lock and the other monitors go on.
+
+Before the monitors are set up again, Sophia waits for the pictures it still has on the way.
+The owner loop goes on meanwhile, so the lock, programs and `sophia msg` answer. If a
+picture is more than half a second late, the other monitors keep drawing until it is there, for
+10 seconds at most. For a changed profile and a silent monitor, input goes on until the
+drawing stops; a plug event takes it at once. The new monitors then have up to 2 seconds
+for their first pictures, and these still hold everything up. The session ends with `page_flip_hard_stall` if no other
 monitor answers, if a monitor change is still being applied, or if the silent monitor
 cannot be left behind.
 

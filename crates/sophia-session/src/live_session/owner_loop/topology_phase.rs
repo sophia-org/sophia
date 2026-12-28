@@ -107,7 +107,7 @@
             return Err(stalled.into());
         }
         output_recovery = output_replacement::OutputRecovery::default();
-        schedule_output_topology_rebuild!(@same_budget "silent_monitor", false);
+        output_topology_owner.rebuild_owed = Some("silent_monitor");
     }
     if let Some(wm) = wm_session.as_mut() {
         wm.profile_report.silent_monitors(silent_monitors.since());
@@ -146,6 +146,18 @@
         }
     }
 
+    // Under a policy candidate the owner must not stop: its first frames are
+    // what ends the candidate.
+    if active_output_topology_preparation.is_none()
+        && seat_state == sophia_backend_live::LiveSeatState::Active
+        && session_quiescence.is_none()
+        && let Some(reason) = output_topology_owner.rebuild_owed
+        && native_scanout.as_mut().is_none_or(|native| native.stop_for_replacement())
+    {
+        output_topology_owner.rebuild_owed = None;
+        schedule_output_topology_rebuild!(@same_budget reason, false);
+    }
+
     // Only a hotplug quarantine is this path's to consume. Arming the retry on
     // a policy quarantine is what let a rescan tear down the scanout a
     // candidate was mid-apply on, and release the quarantine it was holding.
@@ -157,6 +169,10 @@
         // An expired deadline must neither open an off-seat device nor keep
         // owner_held_work spinning. Seat enable schedules a fresh series.
         output_topology_retry_at = None;
+        // A seat release and the end of the session drain it themselves.
+        if let Some(native) = native_scanout.as_mut() {
+            native.stay();
+        }
     }
     let retry_due = output_topology_retry_at.is_some_and(|deadline| Instant::now() >= deadline);
     let rebuild_requested = retry_due
@@ -164,6 +180,16 @@
         && hotplug_quarantined
         && probe_allowed
         && runtime.is_some();
+    // The old owner is asked once per turn whether it has left. Its retry stays
+    // due meanwhile. A failed look goes on to the forced detach below.
+    let rebuild_requested = rebuild_requested
+        && match (runtime.as_mut(), native_scanout.as_mut()) {
+            (Some(runtime), Some(native)) => runtime
+                .leave_native_scanout(native)
+                .inspect_err(|error| tracing::warn!(%error, "native owner failed while it stopped"))
+                .map_or(true, |leave| leave == sophia_backend_live::LiveNativeLeave::Left),
+            _ => true,
+        };
     // A deferred notice starts a new series. Hardware refusals eventually stop
     // retrying. A genuinely unavailable output instead keeps a slow probe so
     // a runtime-suspended GPU can discover a return without an HPD event.
@@ -188,6 +214,7 @@
         // enter this branch; its monitor notice waits for rollback/settlement.
         debug_assert!(active_output_topology_preparation.is_none());
         output_topology_retry_at = None;
+        output_topology_owner.rebuild_owed = None;
         if let Some(wm) = wm_session.as_mut() {
             wm.abandon_unstarted_output_topology_for_rebuild()?;
         }
@@ -200,7 +227,8 @@
             match runtime.suspend_native_scanout_with_feedback(
                 native,
                 &outputs,
-                Duration::from_secs(2),
+                // It has left. This is one more look after a failed one.
+                Duration::from_millis(5),
                 metadata_shell::component_session::ShellComponentSession::before_detach(shell_components.as_mut()),
             ) {
                 Ok(report) => {

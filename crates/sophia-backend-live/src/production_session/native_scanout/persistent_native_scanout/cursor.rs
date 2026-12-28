@@ -508,7 +508,10 @@ impl LiveProductionNativeScanout {
     /// side effect here keeps pointer traffic from entering a blocking atomic
     /// ioctl ahead of ready Present completions or primary submissions.
     pub(crate) fn service_idle_atomic_cursors(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.deferred_cursor_asset.is_some() || self.cursor_fallback_pending {
+        if self.deferred_cursor_asset.is_some()
+            || self.cursor_fallback_pending
+            || self.leaving.stopped()
+        {
             return Ok(());
         }
         // With no pending atomic cursor, every per-output service would be a

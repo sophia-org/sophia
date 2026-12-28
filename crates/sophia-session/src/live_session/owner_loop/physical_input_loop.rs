@@ -5,7 +5,7 @@ macro_rules! schedule_output_topology_rebuild {
         silent_monitors.clear();
         schedule_output_topology_rebuild!(@same_budget $reason, $security_epoch_already_advanced);
     }};
-    (@same_budget $reason:literal, $security_epoch_already_advanced:expr) => {{
+    (@same_budget $reason:expr, $security_epoch_already_advanced:expr) => {{
         let notice_sequence = output_topology_owner.next_notice_sequence()?;
         let advance_security_epoch =
             output_topology_owner.begin_rescan(notice_sequence)?;

@@ -486,6 +486,7 @@ impl LiveProductionNativeScanout {
             output_cohorts: BTreeMap::new(),
             deferred_mirror_generations: composition_queue::DeferredNativeCompositions::default(),
             output_topology_preparation: None,
+            leaving: Default::default(),
             output_topology_cleanup: Vec::new(),
             head_table,
             native_frame_owner,

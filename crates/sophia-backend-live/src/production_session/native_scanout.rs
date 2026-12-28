@@ -39,7 +39,7 @@ pub use persistent_native_scanout::{
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
 pub use persistent_native_scanout::{
     LIVE_PRODUCTION_FIRST_PICTURE_LIMIT, LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL,
-    LiveFirstPictureTimeout, LiveNativeCardSubscription, LiveNativeCompletionWait,
+    LiveFirstPictureTimeout, LiveNativeCardSubscription, LiveNativeCompletionWait, LiveNativeLeave,
     LiveNativeOutputRequest, LiveNativeQuietCard, LiveOutputAllocationContext,
     LiveOutputAllocationFormatPreference, LiveOutputAllocationPreference, LiveOutputCaptureTarget,
     LiveOutputCaptureValidity, LivePageFlipHardStall, LivePersistentRenderMetrics,

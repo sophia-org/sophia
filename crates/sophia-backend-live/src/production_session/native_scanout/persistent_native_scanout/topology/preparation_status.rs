@@ -113,12 +113,16 @@ impl LiveProductionNativeScanout {
             })
     }
 
+    /// Nothing is submitted for a topology that is being changed, nor by an
+    /// owner that stops for the next one.
     pub fn output_topology_allows_frame_service(&self) -> bool {
-        self.output_topology_preparation
-            .as_ref()
-            .is_none_or(|state| {
-                state.phase == LiveProductionNativeTopologyPreparationPhase::FirstFramesQueued
-            })
+        !self.leaving.stopped()
+            && self
+                .output_topology_preparation
+                .as_ref()
+                .is_none_or(|state| {
+                    state.phase == LiveProductionNativeTopologyPreparationPhase::FirstFramesQueued
+                })
     }
 
     pub fn output_topology_cleanup_pending(&self) -> bool {

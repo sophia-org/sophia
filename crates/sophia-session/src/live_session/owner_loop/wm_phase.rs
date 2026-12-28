@@ -940,7 +940,9 @@
         }
     }
     if profile_output_rebuild_requested {
-        schedule_output_topology_rebuild!("profile_reload", false);
+        output_recovery = output_replacement::OutputRecovery::default();
+        silent_monitors.clear();
+        output_topology_owner.rebuild_owed = Some("profile_reload");
     }
     synchronize_wm_pointer_epoch!();
     if let Some(runtime) = runtime.as_mut() {
