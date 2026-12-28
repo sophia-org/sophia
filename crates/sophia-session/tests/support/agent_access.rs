@@ -9,6 +9,7 @@ use sophia_config::namespace_policy::{
 use sophia_protocol::{InputEventPacket, NamespaceProfile};
 use sophia_runtime::ControlService;
 use std::collections::BTreeMap;
+use std::os::fd::AsFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
@@ -606,7 +607,12 @@ fn nothing_starts_once_access_is_about_to_end() {
                     "time" => std::thread::sleep(
                         (lasts + Duration::from_millis(50)).saturating_sub(begun.elapsed()),
                     ),
-                    "disconnected" => drop(agent),
+                    "disconnected" => {
+                        // A parallel test can fork with a copy of the descriptor before exec.
+                        let copy = agent.pipe.as_fd().try_clone_to_owned().unwrap();
+                        let copy = std::os::unix::net::UnixStream::from(copy);
+                        copy.shutdown(std::net::Shutdown::Both).unwrap();
+                    }
                     _ => {}
                 }
                 let mut started = 0;
