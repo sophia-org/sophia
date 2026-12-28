@@ -53,6 +53,9 @@ pub trait Clear {
     fn layout(&self) -> Layout;
     fn submit_clear(&mut self) -> Result<u64, Uncertain>;
     fn inspect(&mut self) -> Observation;
+    /// Return the reservation only after confirmed cleanup. On error the
+    /// implementation retains both the debit and all unresolved objects.
+    fn retire(self) -> Result<(), Uncertain>;
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -159,12 +162,12 @@ impl ClearOwner {
     }
 }
 
-/// The factory builds the device and its charge on the worker. A None result
+/// The factory builds the device and its charge on the worker. An Ok(None) result
 /// certifies that no use was submitted and setup has released its reservation.
 pub fn launch<D: Clear + 'static>(
     wake: Notifier,
     reserved: u64,
-    allocate: impl FnOnce() -> Option<D> + Send + 'static,
+    allocate: impl FnOnce() -> Result<Option<D>, Uncertain> + Send + 'static,
     next: impl FnOnce(&mut D, &AtomicBool) -> Result<(), Uncertain> + Send + 'static,
 ) -> io::Result<ClearOwner> {
     if reserved == 0 || reserved > MAX_BYTES {
@@ -192,17 +195,30 @@ pub fn launch<D: Clear + 'static>(
                 exit.0.notify();
                 delivered
             };
-            let Some(sheet) = allocate() else {
-                publish(Event::Retired);
-                return;
+            let retired = |result: Result<(), Uncertain>| {
+                publish(if result.is_ok() {
+                    Event::Retired
+                } else {
+                    Event::Unknown
+                });
+            };
+            let sheet = match allocate() {
+                Ok(Some(sheet)) => sheet,
+                Ok(None) => {
+                    retired(Ok(()));
+                    return;
+                }
+                Err(error) => {
+                    retired(Err(error));
+                    return;
+                }
             };
             let layout = sheet.layout();
             if !layout.fits(reserved)
                 || Instant::now() >= until
                 || !matches!(receive.try_recv(), Err(TryRecvError::Empty))
             {
-                drop(sheet);
-                publish(Event::Retired);
+                retired(sheet.retire());
                 return;
             }
             // Once submission begins, even unwinding cannot free uncertain storage.
@@ -243,8 +259,7 @@ pub fn launch<D: Clear + 'static>(
                 return;
             }
             // A panic or uncertainty in the continuation keeps its owner.
-            drop(ManuallyDrop::into_inner(sheet));
-            publish(Event::Retired);
+            retired(ManuallyDrop::into_inner(sheet).retire());
         })?;
     Ok(ClearOwner {
         stopped,

@@ -3,6 +3,7 @@
 use super::*;
 use crate::exchange::{self, Clear, ClearOwner, Layout, Observation, Uncertain};
 use glow::HasContext;
+use std::mem::ManuallyDrop;
 use std::{rc::Rc, sync::atomic::AtomicBool};
 
 /// Internal renderer facts. Session must bind the selected render node and
@@ -22,7 +23,7 @@ pub struct SheetRequest {
 pub struct NativeSheet {
     allocation: NativeCaptureAllocation,
     layout: Layout,
-    _display: NativeGbmRenderedScanoutContext<OwnedFd>,
+    display: ManuallyDrop<WorkerDisplay>,
 }
 
 impl NativeSheet {
@@ -35,7 +36,7 @@ impl NativeSheet {
 struct Fresh<H> {
     sheet: NativeSheet,
     fence: Option<khronos_egl::Sync>,
-    _reservation: H,
+    reservation: ManuallyDrop<H>,
 }
 
 pub fn clear_native_sheet<H: Send + 'static>(
@@ -49,17 +50,62 @@ pub fn clear_native_sheet<H: Send + 'static>(
         wake,
         request.reserved_bytes,
         move || {
-            Some(Fresh {
-                sheet: allocate(device, request)?,
+            let Some(display) = open(device, request) else {
+                return Ok(None);
+            };
+            // Before creating any resource that might survive a failed cleanup,
+            // keep the guard and display until a successful, explicit return.
+            let reservation = ManuallyDrop::new(reservation);
+            let display = ManuallyDrop::new(display);
+            let Some((allocation, layout)) = allocate(&display, request) else {
+                retire(display, reservation)?;
+                return Ok(None);
+            };
+            Ok(Some(Fresh {
+                sheet: NativeSheet {
+                    allocation,
+                    layout,
+                    display,
+                },
                 fence: None,
-                _reservation: reservation,
-            })
+                reservation,
+            }))
         },
         move |fresh, stop| next(&mut fresh.sheet, stop),
     )
 }
 
-fn allocate(device: OwnedFd, request: SheetRequest) -> Option<NativeSheet> {
+struct WorkerDisplay {
+    egl: khronos_egl::DynamicInstance<khronos_egl::EGL1_5>,
+    display: khronos_egl::Display,
+    gbm_device: gbm::Device<OwnedFd>,
+    accounting: Rc<NativeCaptureAllocationAccounting>,
+}
+
+fn retire<H>(
+    worker: ManuallyDrop<WorkerDisplay>,
+    reservation: ManuallyDrop<H>,
+) -> Result<(), Uncertain> {
+    // After dropping every allocation and context, check the owner's recorded
+    // result AND this private display's teardown. No retry in a destructor.
+    let clean = !worker.accounting.cleanup_failed.get()
+        && worker.accounting.count.get() == 0
+        && worker.accounting.graveyard.borrow().is_empty();
+    let detached = worker
+        .egl
+        .make_current(worker.display, None, None, None)
+        .is_ok();
+    let ended = worker.egl.terminate(worker.display).is_ok();
+    if !(clean && detached && ended) {
+        return Err(Uncertain);
+    }
+    drop(ManuallyDrop::into_inner(worker));
+    drop(ManuallyDrop::into_inner(reservation));
+    Ok(())
+}
+
+fn open(device: OwnedFd, request: SheetRequest) -> Option<WorkerDisplay> {
+    use gbm::AsRaw as _;
     let stat = rustix::fs::fstat(&device).ok()?;
     let SheetRequest {
         render_device,
@@ -83,18 +129,44 @@ fn allocate(device: OwnedFd, request: SheetRequest) -> Option<NativeSheet> {
     }
     // New GBM device, display and context, all worker-local. Never borrow the
     // frame renderer's current context or one of its reusable allocations.
-    let display = NativeGbmRenderedScanoutContext::from_backend_device_result(Ok(device)).context?;
+    let gbm_device = gbm::Device::new(device).ok()?;
+    // SAFETY: this is a worker-private GBM device kept through termination.
+    let egl =
+        unsafe { khronos_egl::DynamicInstance::<khronos_egl::EGL1_5>::load_required() }.ok()?;
+    let display = unsafe {
+        egl.get_platform_display(
+            EGL_PLATFORM_GBM_KHR,
+            gbm_device.as_raw() as khronos_egl::NativeDisplayType,
+            &[khronos_egl::ATTRIB_NONE],
+        )
+    }
+    .ok()?;
+    egl.initialize(display).ok()?;
+    Some(WorkerDisplay {
+        egl,
+        display,
+        gbm_device,
+        accounting: Rc::default(),
+    })
+}
+
+fn allocate(
+    display: &WorkerDisplay,
+    request: SheetRequest,
+) -> Option<(NativeCaptureAllocation, Layout)> {
+    let SheetRequest {
+        width,
+        height,
+        reserved_bytes,
+        ..
+    } = request;
     let format = gbm::Format::Xrgb8888;
     let attrs = xrgb_window_config_attributes();
     let config = choose_scanout_config_for_format(&display.egl, display.display, attrs, format)?;
-    let accounting = display.capture_reuse.accounting.clone();
-    let execution = NativeCaptureExecution::new(
-        display.display,
-        config,
-        display.capture_reuse.source_budget.clone(),
-        accounting.clone(),
-    )
-    .ok()?;
+    let accounting = display.accounting.clone();
+    let execution =
+        NativeCaptureExecution::new(display.display, config, Rc::default(), accounting.clone())
+            .ok()?;
     let key = NativeCaptureAllocationKey {
         width,
         height,
@@ -131,14 +203,19 @@ fn allocate(device: OwnedFd, request: SheetRequest) -> Option<NativeSheet> {
     {
         return None;
     }
-    Some(NativeSheet {
-        allocation,
-        layout,
-        _display: display,
-    })
+    Some((allocation, layout))
 }
 
 impl<H> Clear for Fresh<H> {
+    fn retire(self) -> Result<(), Uncertain> {
+        let NativeSheet {
+            allocation,
+            display,
+            ..
+        } = self.sheet;
+        drop(allocation);
+        retire(display, self.reservation)
+    }
     fn layout(&self) -> Layout {
         self.sheet.layout
     }

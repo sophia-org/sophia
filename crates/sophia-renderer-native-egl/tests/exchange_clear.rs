@@ -34,6 +34,10 @@ impl Sheet {
     }
 }
 impl Clear for Sheet {
+    fn retire(self) -> Result<(), Uncertain> {
+        drop(self);
+        Ok(())
+    }
     fn layout(&self) -> Layout {
         layout()
     }
@@ -74,13 +78,13 @@ fn start(coverage: u64) -> Fixture {
         wake.notifier(),
         BYTES,
         move || {
-            Some(Sheet {
+            Ok(Some(Sheet {
                 pixels: Rc::new(vec![0xab; BYTES as usize]),
                 polls,
                 stages,
                 coverage,
                 teardown,
-            })
+            }))
         },
         |s, _| {
             assert!(s.pixels.iter().all(|b| *b == 0));
@@ -230,13 +234,13 @@ fn stop_after_ack_reaches_the_same_continuation_before_retirement() {
         wake.notifier(),
         BYTES,
         move || {
-            Some(Sheet {
+            Ok(Some(Sheet {
                 pixels: Rc::new(vec![0xab; BYTES as usize]),
                 polls,
                 stages,
                 coverage: BYTES,
                 teardown,
-            })
+            }))
         },
         move |s, stop| {
             s.stage("continuation");
@@ -263,4 +267,51 @@ fn stop_after_ack_reaches_the_same_continuation_before_retirement() {
     assert!(wake.wait(Some(Instant::now() + LIMIT)).unwrap());
     assert_eq!(owner.visit(Instant::now()), State::Retired);
     assert_eq!(owner.held(), 0);
+}
+
+struct RefusingCleanup(Sender<()>);
+impl Drop for RefusingCleanup {
+    fn drop(&mut self) {
+        let _ = self.0.send(());
+    }
+}
+impl Clear for RefusingCleanup {
+    fn retire(self) -> Result<(), Uncertain> {
+        std::mem::forget(self);
+        Err(Uncertain)
+    }
+    fn layout(&self) -> Layout {
+        layout()
+    }
+    fn submit_clear(&mut self) -> Result<u64, Uncertain> {
+        Ok(BYTES)
+    }
+    fn inspect(&mut self) -> Observation {
+        Observation::Complete
+    }
+}
+
+#[test]
+fn failed_teardown_cannot_return_the_reservation() {
+    let wake = Wake::new().unwrap();
+    let (release, seen) = mpsc::channel();
+    let mut owner = launch(
+        wake.notifier(),
+        BYTES,
+        move || Ok(Some(RefusingCleanup(release))),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert!(wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    wake.clear().unwrap();
+    assert_eq!(owner.visit(Instant::now()), State::Ready);
+    owner.stop();
+    assert!(wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    assert_eq!(
+        owner.visit(Instant::now()),
+        State::Unknown,
+        "failed teardown reported retirement"
+    );
+    assert_eq!(owner.held(), BYTES);
+    assert!(matches!(seen.try_recv(), Err(mpsc::TryRecvError::Empty)));
 }
