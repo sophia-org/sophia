@@ -26,6 +26,10 @@ pub fn reduced_record(line: &str) -> Option<String> {
     if super::renderer_handoff::record(name) {
         return super::renderer_handoff::reduce(name, fields);
     }
+    #[cfg(feature = "experimental-panel-transfer")]
+    if panel::family(name) {
+        return panel::reduce(name, fields);
+    }
     let mut result = name.to_owned();
     for field in fields {
         let Some((key, value)) = field.split_once('=') else {

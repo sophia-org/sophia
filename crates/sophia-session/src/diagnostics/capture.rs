@@ -17,6 +17,8 @@ mod budget;
 mod journal_worker;
 #[cfg(feature = "native-session")]
 mod journal_writer;
+#[cfg(feature = "experimental-panel-transfer")]
+mod panel;
 
 use budget::{Admission, NAME_SEGMENT_SHARE, SegmentBudget, budget_name};
 
@@ -159,6 +161,8 @@ pub(super) const NOTABLE: &str = "notable.log";
 fn notable_record(line: &str) -> bool {
     let mut words = line.split(' ');
     match words.next() {
+        #[cfg(feature = "experimental-panel-transfer")]
+        Some(name) if panel::family(name) => true,
         Some("sophia_native_launcher" | "sophia_catalog_launch") => true,
         Some("sophia_shell_component") => words
             .find_map(|word| word.strip_prefix("status="))

@@ -243,3 +243,36 @@ fn only_sparse_failures_and_launches_are_notable() {
         assert!(!super::super::notable_record(line), "{line}");
     }
 }
+
+#[cfg(feature = "experimental-panel-transfer")]
+#[test]
+fn panel_record_survives_in_events_and_notable_without_stderr() {
+    let (_temp, dir, mut writer) = Temp::open();
+    let _lock = writer.lock(&dir).unwrap();
+    let (mut budget, mut seq) = (SegmentBudget::default(), 0);
+    let lines = [
+        "sophia_panel_trial schema=1 status=start transport=session_owned slot=0 connection_epoch=1 content_grant_epoch=2",
+        "sophia_panel_storage schema=1 status=locked epoch=1 images=2 extent=184320 required=589824 queue=212992 charged=589824",
+        "sophia_panel_trial schema=1 status=cause slot=0 stage=Trial cause=outputs_changed next=Rollback connection_epoch=1",
+        "sophia_panel_trial schema=1 status=rollback transport=ordinary slot=0 connection_epoch=3 content_grant_epoch=4",
+    ];
+    for line in lines {
+        let reduced = super::super::reduced_record(line).unwrap();
+        append_line(&mut writer, &dir, &mut budget, &mut seq, &reduced);
+    }
+    writer.flush(&dir).unwrap();
+    let events = String::from_utf8(
+        decode_segment(&dir.read_bytes("events.0.v1", SEGMENT_LIMIT).unwrap()).unwrap(),
+    )
+    .unwrap();
+    let notable = dir
+        .read(super::super::NOTABLE, super::super::METADATA_LIMIT)
+        .unwrap();
+    for actual in [events, notable] {
+        let bodies: Vec<_> = actual
+            .lines()
+            .map(|l| l.splitn(4, '\t').nth(3).unwrap())
+            .collect();
+        assert_eq!(bodies, lines);
+    }
+}
