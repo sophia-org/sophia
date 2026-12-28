@@ -147,6 +147,10 @@ where
                     last_detail = NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor;
                 }
                 #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                Err(detail @ NativeGbmScanoutBufferExportDetail::PanelReadPending) => {
+                    return Err(detail);
+                }
+                #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
                 Err(NativeGbmScanoutBufferExportDetail::RendererImageTransferBusy) => {
                     return Err(NativeGbmScanoutBufferExportDetail::RendererImageTransferBusy);
                 }
@@ -287,6 +291,18 @@ where
                         generation,
                     });
                     return Ok(buffer);
+                }
+                #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                Err(detail @ NativeGbmScanoutBufferExportDetail::PanelReadPending) => {
+                    // Revocation during a first draw can still leave a real fence to poll.
+                    self.composition_target = Some(PersistentCompositionTarget {
+                        target,
+                        surface,
+                        import_cache,
+                        preferred_modifiers: reduced,
+                        generation,
+                    });
+                    return Err(detail);
                 }
                 Ok(_) => {
                     self.destroy_persistent_composition_target(PersistentCompositionTarget {

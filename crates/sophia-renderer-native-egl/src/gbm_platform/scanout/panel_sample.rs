@@ -36,7 +36,7 @@ fn intersects(
 fn ready(prior: Option<Observation>, sample: bool) -> Result<(), Detail> {
     match prior {
         Some(Observation::Failed) => Err(Detail::InvalidRendererImageId),
-        Some(Observation::Pending) if sample => Err(Detail::RendererImageTransferBusy),
+        Some(Observation::Pending) if sample => Err(Detail::PanelReadPending),
         _ => Ok(()),
     }
 }
@@ -65,7 +65,7 @@ impl NativePanelCompositionLayer<'_> {
             return Ok(());
         }
         if !self.view.visible() {
-            return Err(Detail::InvalidRendererImageId);
+            return Err(Detail::PanelReadPending);
         }
         pipeline
             .draw_texture_layer(
@@ -107,13 +107,28 @@ pub(super) fn compose(
     passes: &[Option<GlCompositionRect>],
     draw: impl FnOnce(&PersistentXrgb8888GlPipeline, Option<&Texture<'_>>) -> Result<(), Detail>,
 ) -> Result<(), Detail> {
+    if frame
+        .layers
+        .iter()
+        .any(|layer| matches!(layer, NativeCompositionLayer::Panel(panel) if !panel.view.visible()))
+    {
+        return Err(Detail::PanelReadPending);
+    }
     let view = selected(frame, passes);
-    ready(reads.observe(egl, display, target), view.is_some())?;
+    let prior = reads.observe(egl, display, target);
+    if prior == Some(Observation::Failed) {
+        tracing::error!("lost panel read during composition");
+        if view.is_some() {
+            return Err(Detail::PanelReadPending);
+        }
+    } else {
+        ready(prior, view.is_some())?;
+    }
     let Some(view) = view else {
         return draw(&target.pipeline, None);
     };
     if !view.visible() {
-        return Err(Detail::InvalidRendererImageId);
+        return Err(Detail::PanelReadPending);
     }
     let result = reads.issue(
         egl,
@@ -121,10 +136,13 @@ pub(super) fn compose(
         target,
         Some(view.picture()),
         |pipeline, sample| {
-            if !view.visible() {
-                return Err(Uncertain);
-            }
-            let plane = view.plane(sample).ok_or(Uncertain)?;
+            let Some(plane) = view.plane(sample) else {
+                return if view.visible() {
+                    Err(Uncertain)
+                } else {
+                    Ok(())
+                };
+            };
             if !plane.is_valid()
                 || (plane.width, plane.height) != view.size()
                 || plane.format != 0x3432_5258
@@ -143,18 +161,19 @@ pub(super) fn compose(
             // The GL sibling retains storage after the temporary EGLImage is destroyed.
             egl.destroy_image(display, image).map_err(|_| Uncertain)?;
             let texture = texture.map_err(|_| Uncertain)?;
-            draw(pipeline, Some(&texture)).map_err(|_| Uncertain)?;
+            // A revoked later pass still owes proof for every earlier sample.
+            match draw(pipeline, Some(&texture)) {
+                Ok(()) | Err(Detail::PanelReadPending) => (),
+                Err(_) => return Err(Uncertain),
+            }
             drop(texture);
             pipeline.validate_composition().map_err(|_| Uncertain)?;
-            if !view.visible() {
-                return Err(Uncertain);
-            }
             Ok(())
         },
     );
     match result {
-        Ok(Some(Observation::Pending | Observation::Complete)) => Ok(()),
-        Ok(None) => Err(Detail::RendererImageTransferBusy),
+        Ok(Some(Observation::Pending | Observation::Complete)) if view.visible() => Ok(()),
+        Ok(_) => Err(Detail::PanelReadPending),
         _ => Err(Detail::InvalidRendererImageId),
     }
 }

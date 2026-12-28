@@ -150,13 +150,10 @@ where
                     )
                 })?;
         }
-        // Ordinary layers always survive. A revoked panel must not
-        // start a new read through a previously queued frame.
+        // Keep the layer through validation: silently omitting it would publish
+        // a different image under the queued frame's identity.
         #[cfg_attr(
-            not(any(
-                feature = "experimental-shell-capture",
-                feature = "experimental-panel-loan"
-            )),
+            not(feature = "experimental-shell-capture"),
             allow(clippy::unnecessary_filter_map)
         )]
         let layers = frame
@@ -171,9 +168,6 @@ where
                         target_has_atomic = "64"
                     ))]
                     LiveOwnedMixedCompositionLayer::Panel { frame, placement } => {
-                        if !frame.visible() {
-                            return None;
-                        }
                         LiveMixedCompositionLayer::Panel {
                             frame,
                             placement: *placement,

@@ -339,6 +339,13 @@ impl NativeGbmRendererWorkerCore {
             claim,
             result_receiver,
             next_request_id: 1,
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            panel_expected: None,
             in_flight: None,
             discarded_release: None,
             combined_release: CombinedReleaseCell::Free,
@@ -371,6 +378,13 @@ pub(super) struct NativeGbmRendererWorker {
     output: LiveRendererWorkerOutputKey,
     result_receiver: Receiver<WorkerResult>,
     next_request_id: u64,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(super) panel_expected: Option<crate::LiveNativeFrameIdentity>,
     in_flight: Option<InFlightRequest>,
     discarded_release: Option<DiscardedWorkerLease>,
     /// Never shares a slot with `discarded_release` (FALLBACK.md step 1).
@@ -541,6 +555,38 @@ impl NativeGbmRendererWorker {
         let request_id = LiveRendererWorkerRequestId(self.next_request_id);
         self.next_request_id = next_request_id;
         let correlation = frame_correlation(&frame, Some(request_id));
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let panel = match &frame {
+            PendingRenderedFrame::Mixed(mixed, _) => mixed.layers.iter().find_map(|layer| {
+                if let sophia_renderer_live::LiveOwnedMixedCompositionLayer::Panel {
+                    frame, ..
+                } = layer
+                {
+                    Some(Box::new(frame.publication_check()) as Box<dyn Fn() -> bool + Send + Sync>)
+                } else {
+                    None
+                }
+            }),
+            _ => None,
+        };
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(current) = &panel
+            && (correlation.native.is_none()
+                || correlation.native != self.panel_expected
+                || !current())
+        {
+            return Err(LiveRendererScanoutBufferExportDetail::PanelReadPending);
+        }
         let command = WorkerCommand::Render {
             capture: reservation,
             output: self.output,
@@ -560,6 +606,13 @@ impl NativeGbmRendererWorker {
                 }
             })?;
         self.in_flight = Some(InFlightRequest {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            panel,
             capture,
             request_id,
             correlation,
@@ -657,6 +710,21 @@ impl NativeGbmRendererWorker {
                     self.release_discarded_result(&result);
                     return WorkerPoll::Failed(
                         LiveRendererScanoutBufferExportDetail::WorkerDisconnected,
+                    );
+                }
+                #[cfg(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                if let Some(current) = &in_flight.panel
+                    && matches!(result.outcome, WorkerOutcome::Exported { .. })
+                    && (result.correlation.native != self.panel_expected || !current())
+                {
+                    self.release_discarded_result(&result);
+                    return WorkerPoll::Failed(
+                        LiveRendererScanoutBufferExportDetail::PanelReadPending,
                     );
                 }
                 if stalled.is_some() {
@@ -788,6 +856,13 @@ pub(super) enum WorkerPoll {
 }
 
 struct InFlightRequest {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    panel: Option<Box<dyn Fn() -> bool + Send + Sync>>,
     capture: bool,
     request_id: LiveRendererWorkerRequestId,
     correlation: LiveRendererFrameCorrelation,

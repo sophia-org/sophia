@@ -39,6 +39,11 @@ impl Capture for Backend {
 }
 
 fn picture() -> (Lane, Picture) {
+    let (lane, picture, _) = picture_with_wake();
+    (lane, picture)
+}
+
+fn picture_with_wake() -> (Lane, Picture, Wake) {
     let wake = Wake::new().unwrap();
     let mut lane = capture::launch(wake.notifier(), |worker| {
         use std::{
@@ -81,13 +86,14 @@ fn picture() -> (Lane, Picture) {
     loop {
         wait();
         if let Some(Receipt::Copied(p)) = lane.visit(Instant::now()) {
-            return (lane, p);
+            return (lane, p, wake);
         }
     }
 }
 
 const KEY: (u8, u8) = (1, 2);
 struct Fake {
+    now: Cell<Instant>,
     key: (u8, u8),
     current: Cell<Option<(u8, u8)>>,
     status: Cell<Option<egl::Int>>,
@@ -99,6 +105,7 @@ struct Fake {
 impl Fake {
     fn new(fault: &'static str) -> Self {
         Self {
+            now: Cell::new(Instant::now()),
             key: KEY,
             current: Cell::new(Some(KEY)),
             status: Cell::new(Some(egl::TIMEOUT_EXPIRED)),
@@ -120,6 +127,9 @@ impl Fake {
     }
 }
 impl Api<(u8, u8), u8> for Fake {
+    fn now(&self) -> Instant {
+        self.now.get()
+    }
     fn current(&self) -> Option<(u8, u8)> {
         self.current.get()
     }
@@ -338,4 +348,36 @@ fn disjoint_passes_skip_and_two_hits_share_one_typed_read() {
     api.status.set(Some(egl::CONDITION_SATISFIED));
     assert_eq!(reads.observe(&api, KEY), Some(Observation::Complete));
     assert!(lane.available_for(Slot::A));
+}
+
+#[test]
+fn silent_output_expires_at_two_seconds_and_never_accepts_late_proof() {
+    for status in [egl::TIMEOUT_EXPIRED, egl::CONDITION_SATISFIED] {
+        let (mut lane, picture, wake) = picture_with_wake();
+        let api = Fake::new("");
+        let mut reads = Reads::default();
+        let issued = api.now();
+        assert_eq!(
+            reads
+                .issue(&api, KEY, Some(&picture), |_| api.draw())
+                .unwrap(),
+            Some(Observation::Pending)
+        );
+        api.now.set(issued + Duration::from_millis(1999));
+        assert_eq!(reads.observe(&api, KEY), Some(Observation::Pending));
+        assert!(!lane.unknown());
+        wake.clear().unwrap();
+        api.status.set(Some(status));
+        api.now.set(issued + Duration::from_secs(2));
+        assert_eq!(reads.observe(&api, KEY), Some(Observation::Failed));
+        assert_eq!(reads.observe(&api, KEY), None);
+        assert_eq!(api.destroys.get(), 1);
+        assert!(lane.unknown());
+        assert!(wake.wait(Some(Instant::now())).unwrap());
+        drop(picture);
+        lane.visit(Instant::now());
+        assert!(lane.unknown());
+        assert!(!lane.available_for(Slot::A));
+        assert_eq!(lane.held(), 12288);
+    }
 }

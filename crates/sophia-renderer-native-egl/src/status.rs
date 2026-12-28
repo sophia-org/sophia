@@ -84,12 +84,16 @@ pub enum NativeGbmScanoutBufferExportDetail {
     /// Every image bridge is still behind a GPU completion; a later attempt
     /// may succeed without anything being freed. Not a bounds refusal.
     RendererImageTransferBusy,
+    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+    PanelReadPending,
 }
 
 #[cfg(feature = "gbm-platform")]
 impl NativeGbmScanoutBufferExportDetail {
     pub const fn status(self) -> NativeGbmScanoutBufferExportStatus {
         match self {
+            #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+            Self::PanelReadPending => NativeGbmScanoutBufferExportStatus::Degraded,
             Self::Exported => NativeGbmScanoutBufferExportStatus::Exported,
             Self::InvalidTarget => NativeGbmScanoutBufferExportStatus::InvalidTarget,
             Self::BackendDeviceUnavailable

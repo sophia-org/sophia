@@ -276,6 +276,8 @@ pub enum LiveRendererScanoutBufferExportDetail {
     RetainedBufferMissing,
     /// Every image bridge is still behind a GPU completion (transient).
     RendererImageTransferBusy,
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-exchange"))]
+    PanelReadPending,
     /// A client's image could not be imported. The renderer itself is well.
     ClientImageRefused,
 }

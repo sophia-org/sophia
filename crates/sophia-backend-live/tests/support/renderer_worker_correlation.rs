@@ -772,3 +772,52 @@ fn preview_withdrawal_cannot_consume_a_newer_worker_result() {
         WorkerCommand::Release { .. }
     ));
 }
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn held_panel_result_crossing_lock_releases_exact_slot_without_publication() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    for revoke in [true, false] {
+        let (mut facade, commands, results) = correlated_facade();
+        let id = crate::NativeFrameOwner::new().frame(
+            sophia_protocol::OutputId::from_raw(7),
+            sophia_engine::RenderHeadId::from_raw(17),
+            1,
+            1,
+        );
+        let (correlation, _) = submit_owned_job(&mut facade, &commands, native_job(id));
+        let visible = Arc::new(AtomicBool::new(true));
+        let check = visible.clone();
+        facade.panel_expected = Some(id);
+        facade.in_flight.as_mut().unwrap().panel =
+            Some(Box::new(move || check.load(Ordering::Acquire)));
+        results
+            .send(correlated_result(correlation, exported_outcome()))
+            .unwrap();
+        if revoke {
+            visible.store(false, Ordering::Release);
+        } else {
+            // Mirror and topology turns carry no singleton authorization.
+            facade.panel_expected = None;
+        }
+        assert!(matches!(
+            facade.poll(),
+            super::WorkerPoll::Failed(
+                super::LiveRendererScanoutBufferExportDetail::PanelReadPending
+            )
+        ));
+        assert!(
+            matches!(commands.try_recv(), Ok(WorkerCommand::Release { output, lease_id, .. }) if output == facade.output && lease_id == super::LiveRendererWorkerLeaseId(1))
+        );
+        assert!(matches!(facade.poll(), super::WorkerPoll::Idle));
+        assert!(!facade.quarantined);
+    }
+}

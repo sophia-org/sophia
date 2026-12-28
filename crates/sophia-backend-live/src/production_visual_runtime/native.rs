@@ -941,6 +941,12 @@ pub(super) fn check_frame_service_submission(
         | S::ScanoutExportPending
         | S::AlreadyInFlight
         | S::CleanupPending => Ok(()),
+        #[cfg(all(feature = "experimental-panel-loan", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
+        S::ScanoutExportFailed
+            if recovering && detail == Some(crate::LiveRendererScanoutBufferExportDetail::PanelReadPending) =>
+        {
+            Ok(())
+        }
         S::ScanoutExportFailed
             if recovering
                 && matches!(

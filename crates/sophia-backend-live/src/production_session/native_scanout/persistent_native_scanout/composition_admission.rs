@@ -37,6 +37,24 @@ pub(crate) fn prepare_native_composition_batch(
             let state = outputs
                 .get(output)
                 .ok_or("composition batch targets an unknown output")?;
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            if (outputs.len() != 1 || state.targets.len() != 1)
+                && frames.iter().any(|head| {
+                    head.frame.layers.iter().any(|layer| {
+                        matches!(
+                            layer,
+                            sophia_renderer_live::LiveOwnedMixedCompositionLayer::Panel { .. }
+                        )
+                    })
+                })
+            {
+                return Err("private panel requires a single active output and head");
+            }
             if !state.available {
                 return Err("composition output is unavailable");
             }

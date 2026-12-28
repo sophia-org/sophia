@@ -13,6 +13,18 @@ impl<R: RenderDeviceDiscoveryBackend> NativeGbmRenderedScanoutBufferDiscoveryExp
         Ok(())
     }
 
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn expect_panel_frame(&mut self, expected: Option<crate::LiveNativeFrameIdentity>) {
+        if let Some(worker) = &mut self.worker {
+            worker.panel_expected = expected;
+        }
+    }
+
     pub const fn worker_enabled(&self) -> bool {
         self.worker.is_some()
     }

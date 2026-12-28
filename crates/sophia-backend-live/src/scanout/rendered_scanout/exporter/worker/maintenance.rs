@@ -149,6 +149,15 @@ impl NativeGbmRendererWorker {
                     return Ok(true);
                 }
                 WorkerPoll::Deferred(_) => return Ok(true),
+                #[cfg(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                WorkerPoll::Failed(LiveRendererScanoutBufferExportDetail::PanelReadPending) => {
+                    return Ok(true);
+                }
                 WorkerPoll::Failed(detail) => return Err(detail),
                 WorkerPoll::HardStalled(_) | WorkerPoll::Stalled { .. } => {
                     return Err(LiveRendererScanoutBufferExportDetail::WorkerStalled);

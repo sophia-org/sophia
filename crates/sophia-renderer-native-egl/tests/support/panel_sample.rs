@@ -1,6 +1,6 @@
 use super::*;
 use crate::exchange::Observation::{Complete, Failed, Pending};
-use NativeGbmScanoutBufferExportDetail::{InvalidRendererImageId, RendererImageTransferBusy};
+use NativeGbmScanoutBufferExportDetail::{InvalidRendererImageId, PanelReadPending};
 
 fn rect(x: i32, y: i32, width: i32, height: i32) -> GlCompositionRect {
     GlCompositionRect {
@@ -37,7 +37,7 @@ fn damage_and_clip_must_meet_the_panel_on_screen() {
 
 #[test]
 fn prior_pending_only_blocks_a_new_sample() {
-    assert_eq!(ready(Some(Pending), true), Err(RendererImageTransferBusy));
+    assert_eq!(ready(Some(Pending), true), Err(PanelReadPending));
     assert_eq!(ready(Some(Pending), false), Ok(()));
     assert_eq!(ready(Some(Complete), true), Ok(()));
     assert_eq!(ready(None, true), Ok(()));

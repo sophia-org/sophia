@@ -554,3 +554,49 @@ fn a_full_store_takes_the_preview_before_the_present() {
         }
     }
 }
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn panel_pending_replans_only_the_unsubmitted_present_and_keeps_the_last_scanout() {
+    let mut scene = settled_windows(&[outputs()[0]]);
+    let output = scene.output;
+    let before = scene.runtime.committed_surfaces().to_vec();
+    let tx = admit_at(&mut scene, 912, rect(0, 0, 16, 16));
+    let frame = scene
+        .runtime
+        .present_scheduler
+        .unsubmitted_frame(output)
+        .unwrap();
+    assert!(
+        check_frame_service_submission(
+            Status::ScanoutExportFailed,
+            Some(Detail::PanelReadPending),
+            false
+        )
+        .is_err()
+    );
+    fail(&mut scene, output, Detail::PanelReadPending, None);
+    recover(&mut scene);
+    assert_eq!(scene.runtime.committed_surfaces(), before);
+    assert_eq!(
+        scene.runtime.present_scheduler.in_flight_transaction(),
+        Some(tx)
+    );
+    assert_ne!(
+        scene
+            .runtime
+            .present_scheduler
+            .unsubmitted_frame(output)
+            .unwrap(),
+        frame
+    );
+    scene.target.install(output).unwrap();
+    scene.target.prepare(output);
+    settle_submitted(&mut scene, output);
+    assert_eq!(flip_on(&mut scene, output).unwrap().transaction, tx);
+}

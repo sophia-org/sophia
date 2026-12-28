@@ -53,6 +53,9 @@ impl PanelReads {
 }
 
 trait Api<K, S> {
+    fn now(&self) -> std::time::Instant {
+        std::time::Instant::now()
+    }
     fn current(&self) -> Option<K>;
     fn create(&self, key: K) -> Result<S, Uncertain>;
     fn wait(&self, key: K, sync: S, flags: egl::Int, timeout: egl::Time) -> Option<egl::Int>;
@@ -101,6 +104,7 @@ struct Pending<K, S: Copy> {
     key: K,
     sync: Rc<Cell<Option<S>>>,
     reading: Reading<Fence<S>>,
+    until: std::time::Instant,
 }
 
 struct Reads<K, S: Copy>(Vec<Pending<K, S>>);
@@ -127,6 +131,7 @@ impl<K: Copy + Eq, S: Copy> Reads<K, S> {
             return Err(Uncertain);
         }
         let sync = Rc::new(Cell::new(None));
+        let until = api.now() + std::time::Duration::from_secs(2);
         let reading = picture.sample(|sample| {
             draw(&sample)?;
             if api.current() != Some(key) {
@@ -135,7 +140,12 @@ impl<K: Copy + Eq, S: Copy> Reads<K, S> {
             sync.set(Some(api.create(key)?));
             Ok(Fence(sync.clone()))
         })?;
-        let pending = Pending { key, sync, reading };
+        let pending = Pending {
+            key,
+            sync,
+            reading,
+            until,
+        };
         Ok(Some(self.poll(api, pending, egl::SYNC_FLUSH_COMMANDS_BIT)))
     }
 
@@ -161,16 +171,22 @@ impl<K: Copy + Eq, S: Copy> Reads<K, S> {
         if api.current() != Some(p.key) {
             return Observation::Failed;
         }
-        match copy_check::completed(api.wait(p.key, sync, flags, 0)) {
-            Observation::Pending => {
+        // Never promote a signal first observed after the custody deadline.
+        let observed = if api.now() < p.until {
+            copy_check::completed(api.wait(p.key, sync, flags, 0))
+        } else {
+            Observation::Failed
+        };
+        match observed {
+            Observation::Pending if api.now() < p.until => {
                 self.0.push(p);
                 Observation::Pending
             }
-            Observation::Complete if api.destroy(p.key, sync) => {
+            Observation::Complete if api.destroy(p.key, sync) && api.now() < p.until => {
                 p.sync.set(None);
                 p.reading.observe()
             }
-            Observation::Failed => {
+            Observation::Failed | Observation::Pending => {
                 let _ = api.destroy(p.key, sync);
                 Observation::Failed
             }

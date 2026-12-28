@@ -54,7 +54,13 @@ where
                 return Err(LiveMixedCompositionError::InvalidLayer);
             }
             first
-                .map(|f| f.view().ok_or(LiveMixedCompositionError::InvalidLayer))
+                .map(|f| {
+                    frame_slot.and_then(|_| f.resolved_view()).ok_or(
+                        LiveMixedCompositionError::Renderer(
+                            LiveRendererScanoutBufferExportDetail::PanelReadPending,
+                        ),
+                    )
+                })
                 .transpose()?
         };
         let native_layers = layers

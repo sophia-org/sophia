@@ -630,7 +630,7 @@ where
                 NativeCompositionLayer::Panel(layer) => {
                     let (w, h) = layer.view.size();
                     w == 0 || h == 0 || layer.target.width <= 0 || layer.target.height <= 0
-                        || !layer.alpha.is_finite() || !layer.view.visible()
+                        || !layer.alpha.is_finite()
                 }
                 NativeCompositionLayer::RendererImage(layer) => {
                     !layer.image_id.is_valid()

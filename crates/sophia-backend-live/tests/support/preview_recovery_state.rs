@@ -107,3 +107,43 @@ fn detach_removes_started_recovery_before_a_long_suspend_or_rollback() {
     assert_eq!(recovery_blocks(&failures, f.output, now + Duration::from_secs(30)), Ok(false));
     assert!(begin_recoveries(&mut failures, now + Duration::from_secs(30)).is_empty());
 }
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn panel_replan_preserves_retirement_and_waits_for_a_bounded_turn() {
+    use crate::LiveRendererScanoutBufferExportDetail as D;
+    let output = OutputId::from_raw(2);
+    let frame = LiveProductionNativeFrameId::from_raw(10);
+    let content = LiveProductionScanoutContent::RetainedMixed {
+        frame,
+        requires_retirement: true,
+        logical_content_checksum: Some(5),
+        nonzero_rgb_pixels: 1,
+    };
+    assert!(
+        LivePreviewFrameFailure::for_frame(
+            None,
+            output,
+            content,
+            Some(D::RendererImageTransferBusy)
+        )
+        .is_none()
+    );
+    let f = LivePreviewFrameFailure::for_frame(None, output, content, Some(D::PanelReadPending))
+        .unwrap();
+    assert_eq!(f.cause, LiveFrameFailureCause::PanelReadPending);
+    assert!(f.required_retirement);
+    assert_eq!(f.frame, frame);
+    let mut failures = BTreeMap::new();
+    record_failure(&mut failures, f).unwrap();
+    assert!(begin_recoveries(&mut failures, f.recorded_at + Duration::from_millis(3)).is_empty());
+    assert_eq!(recovery_blocks(&failures, output, f.recorded_at), Ok(true));
+    let due = begin_recoveries(&mut failures, f.recorded_at + Duration::from_millis(4));
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].frame, frame);
+}

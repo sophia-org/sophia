@@ -39,12 +39,31 @@ pub struct Statistics {
 #[derive(Clone)]
 pub struct Frame {
     picture: Picture,
+    destination: std::sync::Weak<Destination>,
     visible: Visibility,
 }
 
 impl Frame {
     pub fn view(&self) -> Option<PanelView> {
         self.picture.panel_view(&self.visible)
+    }
+
+    pub(crate) fn resolved_view(&self) -> Option<PanelView> {
+        let destination = self.destination.upgrade()?;
+        if !destination.key.alive() {
+            return None;
+        }
+        destination.frame.view()
+    }
+
+    /// Recheck the resolved slot and exact logical key without prolonging either.
+    pub fn publication_check(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let destination = self.destination.clone();
+        move || {
+            destination
+                .upgrade()
+                .is_some_and(|d| d.key.alive() && d.frame.view().is_some())
+        }
     }
 
     pub fn serial(&self) -> u64 {
@@ -214,6 +233,7 @@ impl<T> Copies<T> {
             .filter(|_| status == SheetOutcome::Copied)
             .map(|picture| Frame {
                 picture,
+                destination: Default::default(),
                 visible: self.visibility.clone(),
             });
         Ok(Some(Disposition {
@@ -260,8 +280,11 @@ impl PanelSources {
             .iter()
             .flatten()
             .filter_map(std::sync::Weak::upgrade)
-            .find(|d| d.key.matches(lease) && d.frame.visible())
-            .map(|d| d.frame.clone())
+            .find(|d| d.key.matches(lease) && d.frame.view().is_some())
+            .map(|d| Frame {
+                destination: Arc::downgrade(&d),
+                ..d.frame.clone()
+            })
     }
 }
 

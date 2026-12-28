@@ -37,6 +37,28 @@ impl LiveProductionNativeScanout {
             self.retire_ready_and_retry_cleanup(output, runtime)?;
             return Ok(runtime.run_tick(input)?);
         }
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let panel_expected = {
+            let head = &self.heads[index];
+            let content = if self.exporters[index].worker_in_flight() {
+                head.rendering_content
+            } else {
+                head.pending_content
+            };
+            content
+                .filter(|_| {
+                    head.enabled
+                        && self.enabled_head_count() == 1
+                        && self.logical_outputs.len() == 1
+                        && !self.output_topology_preparation_active()
+                })
+                .map(|c| self.native_frame_identity(index, output, c.frame()))
+        };
         self.arm_singleton_retirement(index, output, runtime);
         self.prepare_layout_probe_turn(index);
         let group = self.heads[index].group;
@@ -72,10 +94,25 @@ impl LiveProductionNativeScanout {
                 groups[group].session.card().property_identity(),
                 head.target_generation,
             );
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            exporter.expect_panel_frame(panel_expected);
             let report = runtime
                 .run_tick_with_native_gbm_rendered_primary_plane_scanout_exporter_with(
                     input, &device, exporter,
-                )?;
+                );
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            exporter.expect_panel_frame(None);
+            let report = report?;
             let exported_nonzero = exporter.cpu_frame_export_attempts() > export_attempts_before
                 && head.pending_nonzero_pixel_bytes > 0;
             // Whether the submission this tick produced -- if it produced

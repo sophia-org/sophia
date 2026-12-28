@@ -5,6 +5,13 @@ use super::*;
 /// What a failed, unsubmitted frame gives up so that the next one can be drawn.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LiveFrameFailureCause {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    PanelReadPending,
     Preview {
         owner_epoch: u64,
         publication: u64,
@@ -66,6 +73,26 @@ impl LivePreviewFrameFailure {
         content: LiveProductionScanoutContent,
         detail: Option<crate::LiveRendererScanoutBufferExportDetail>,
     ) -> Option<Self> {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(detail @ crate::LiveRendererScanoutBufferExportDetail::PanelReadPending) =
+            detail
+            && !matches!(content, LiveProductionScanoutContent::Cpu { .. })
+        {
+            return Some(Self {
+                output,
+                frame: content.frame(),
+                cause: LiveFrameFailureCause::PanelReadPending,
+                required_retirement: content.requires_retirement(),
+                detail,
+                recorded_at: Instant::now(),
+                recovery_started_at: None,
+            });
+        }
         preview.or_else(|| Self::presented_image(output, content, detail))
     }
 
@@ -198,6 +225,20 @@ impl LiveProductionNativeScanout {
         detail: Option<crate::LiveRendererScanoutBufferExportDetail>,
     ) -> Option<LivePreviewFrameFailure> {
         let head = &self.heads[index];
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if detail == Some(crate::LiveRendererScanoutBufferExportDetail::PanelReadPending) {
+            let content = if worker_owned {
+                head.rendering_content?
+            } else {
+                head.pending_content?
+            };
+            return LivePreviewFrameFailure::for_frame(None, head.output.id, content, detail);
+        }
         let (content, rendered) = if worker_owned {
             (head.rendering_content?, head.output_frames.rendering()?)
         } else {
@@ -351,15 +392,24 @@ fn begin_recoveries(
     failures: &mut BTreeMap<OutputId, LivePreviewFrameFailure>,
     now: Instant,
 ) -> Vec<LivePreviewFrameFailure> {
-    failures
-        .values_mut()
-        .map(|failure| {
-            // Owner scheduling before the first attempt is not a hung worker.
-            // Subsequent attempts retain this deadline, including mirror waits.
-            failure.recovery_started_at.get_or_insert(now);
-            *failure
-        })
-        .collect()
+    let due = failures.values_mut();
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let due = due.filter(|failure| {
+        failure.cause != LiveFrameFailureCause::PanelReadPending
+            || now.saturating_duration_since(failure.recorded_at) >= Duration::from_millis(4)
+    });
+    due.map(|failure| {
+        // Owner scheduling before the first attempt is not a hung worker.
+        // Subsequent attempts retain this deadline, including mirror waits.
+        failure.recovery_started_at.get_or_insert(now);
+        *failure
+    })
+    .collect()
 }
 
 fn recovery_blocks(
