@@ -28,10 +28,8 @@
         let windows = application_launches.native_windows();
         agent.turn(service.as_ref(), ends, &config.applications.applications, windows, desktop.as_ref(), input_sender);
         // Whatever ends access has done so in the line above.
-        let ready = signature.is_some_and(|(.., ready)| ready);
         agent.act(focus.focused_surface(seat), windows, &layout.client_routes, |act| {
-            let public = wm_session.as_mut().and_then(|wm| wm.public.as_mut());
-            let public = public.filter(|_| ready).ok_or("no window manager")?;
+            let public = ControlSignature::for_agent(*signature, wm_session.as_mut())?;
             match act {
                 agent_access::Act::Policy(name) => {
                     if public.named_action(name).is_none() {

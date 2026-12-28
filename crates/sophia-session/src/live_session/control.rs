@@ -97,6 +97,49 @@ trait OperatorHost {
     );
 }
 
+/// What the catalog was made from.
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct ControlSignature {
+    connection_epoch: u64,
+    catalog_serial: u64,
+    /// A window manager runs and takes commands.
+    ready: bool,
+    /// None runs, and none is started until somebody asks.
+    stopped: bool,
+}
+
+impl ControlSignature {
+    fn of(wm: &LiveWmSession) -> Option<Self> {
+        let public = wm.public.as_ref()?;
+        Some(Self {
+            connection_epoch: public.connection_epoch,
+            catalog_serial: public.control_catalog_serial,
+            ready: public.configured
+                && !wm.degraded
+                && !Self::replacement_pending(wm)
+                && !public.transport_unavailable,
+            // Without a window manager Session still restarts one and logs out.
+            stopped: wm.degraded,
+        })
+    }
+
+    fn replacement_pending(wm: &LiveWmSession) -> bool {
+        wm.control_restart.is_some()
+            || wm.authenticated_restart_pending()
+            || (wm.authentication.is_some() && wm.force_transport_restart)
+    }
+
+    /// The window manager that an agent's window action goes to.
+    fn for_agent(
+        this: Option<Self>,
+        wm: Option<&mut LiveWmSession>,
+    ) -> Result<&mut LivePublicPolicyState, &'static str> {
+        wm.filter(|_| this.is_some_and(|signature| signature.ready))
+            .and_then(|wm| wm.public.as_deref_mut())
+            .ok_or("no window manager")
+    }
+}
+
 struct LiveControlState {
     #[cfg(feature = "remote-login")]
     remote: Option<Box<remote_login::Owner>>,
@@ -116,7 +159,7 @@ struct LiveControlState {
     agent_entry: Option<Result<sophia_config::AgentAccessConfig, String>>,
     service: Option<sophia_runtime::ControlService>,
     catalog: std::sync::Arc<sophia_protocol::ControlCatalog>,
-    signature: Option<(u64, u64, bool, bool)>,
+    signature: Option<ControlSignature>,
     next: Option<sophia_runtime::ControlTicket>,
     restarting: Option<(sophia_runtime::ControlTicket, u64, usize)>,
     /// A dispatched `reload-profile`, settled by the reload owner's outcome.
@@ -446,29 +489,17 @@ impl LiveControlState {
             self.profile_revision = Some(wm.profile_report.revision);
             service.set_profile(wm.profile_report.text());
         }
-        let replacement_pending = wm.control_restart.is_some()
-            || wm.authenticated_restart_pending()
-            || (wm.authentication.is_some() && wm.force_transport_restart);
-        let Some(public) = wm.public.as_mut() else {
+        let signature = ControlSignature::of(wm);
+        let replacement_pending = ControlSignature::replacement_pending(wm);
+        let (Some(signature), Some(public)) = (signature, wm.public.as_mut()) else {
             self.operator_policy_unavailable();
             return;
         };
-        let ready = public.configured
-            && !wm.degraded
-            && !replacement_pending
-            && !public.transport_unavailable;
-        // Without a window manager Session still restarts one and logs out.
-        let stopped = wm.degraded;
+        let ControlSignature { ready, stopped, .. } = signature;
         #[cfg(feature = "operator-trial")]
         if !ready && let Some(owner) = &mut self.locked {
             owner.stop();
         }
-        let signature = (
-            public.connection_epoch,
-            public.control_catalog_serial,
-            ready,
-            stopped,
-        );
         if self.signature.as_ref() != Some(&signature) {
             let Some(generation) = self.catalog.generation.checked_add(1) else {
                 self.service.take();

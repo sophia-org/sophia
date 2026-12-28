@@ -436,3 +436,22 @@ fn a_login_leaves_out_the_unknown_bind_and_a_reload_with_one_is_refused() {
     assert!(text.starts_with(left_out), "{text}");
     assert!(text.ends_with(&format!(" window-manager {refused}")), "{text}");
 }
+
+#[test]
+fn an_agents_window_action_needs_a_window_manager_that_runs() {
+    let mut wm = Restarts::new(1);
+    wm.configure(true);
+    wm.fixture.settle(true);
+    let runs = &mut wm.fixture.wm;
+    let signature = ControlSignature::of(runs);
+    assert!(ControlSignature::for_agent(signature, Some(runs)).is_ok());
+
+    let refused = Some("no window manager");
+    let missing = ControlSignature::for_agent(signature, None);
+    assert_eq!(missing.err(), refused);
+    let mut wm = Restarts::stopped();
+    let stopped = &mut wm.fixture.wm;
+    let signature = ControlSignature::of(stopped);
+    let stopped = ControlSignature::for_agent(signature, Some(stopped));
+    assert_eq!(stopped.err(), refused);
+}
