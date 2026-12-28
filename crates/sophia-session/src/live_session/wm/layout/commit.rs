@@ -228,6 +228,7 @@ impl PersistentLiveLayout {
         self.retirement_focus
             .retain(|surface, _| Some(*surface) == pending.focus);
         if let Some(surface) = pending.focus {
+            self.lock_focus.committed(pending.source, surface);
             match self.admissions.state(surface) {
                 sophia_engine::SurfacePresentationAdmissionState::AwaitingRetirement {
                     visual_candidate,

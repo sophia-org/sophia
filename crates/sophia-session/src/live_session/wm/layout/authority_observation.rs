@@ -57,6 +57,9 @@ impl PersistentLiveLayout {
                 .insert(presentation.surface, presentation.role);
             // Mapped state is not part of `SurfaceLayoutFacts`, so a map or unmap
             // is its own re-arm: policy is being shown a different surface set.
+            if !presentation.mapped {
+                self.lock_focus.shown_anew(presentation.surface);
+            }
             let mapped_changed = if presentation.mapped {
                 self.mapped_surfaces.insert(presentation.surface)
             } else {

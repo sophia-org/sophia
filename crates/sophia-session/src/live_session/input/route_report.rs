@@ -5,6 +5,8 @@ pub(super) struct PhysicalInputRouteReport {
     /// What a full ingress queue cost this pass. Non-zero means the endpoint
     /// epoch must close, which is the barrier that replaces the records lost.
     pub(super) ingress_saturation: RoutedInputIngressSaturation,
+    /// A key or a button went down on the unlocked desktop.
+    pub(super) pressed: bool,
     pub(super) events: usize,
     pub(super) wm_actions: Vec<WmActionId>,
     pub(super) policy_inputs: Vec<PhysicalPolicyInput>,

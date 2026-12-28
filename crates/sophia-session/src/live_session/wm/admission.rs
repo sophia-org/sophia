@@ -792,6 +792,7 @@ impl PersistentLiveLayout {
         withdrawn_surfaces: &mut BTreeSet<SurfaceId>,
     ) {
         for intent in &batch.presentation_intents {
+            self.lock_focus.shown_anew(intent.surface);
             let facts = sophia_engine::SurfaceLayoutFacts::from(*intent);
             let changed = if self.bypass_policy_admission {
                 match intent.kind {

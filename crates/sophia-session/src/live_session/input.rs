@@ -466,7 +466,14 @@ fn route_physical_input<P: NonBlockingInputPoller>(
             now_msec,
         );
     }
-    route_input_events_with_launcher(
+    let pressed = events.iter().any(|event| {
+        matches!(
+            event.kind,
+            sophia_protocol::InputEventKind::Key { pressed: true, .. }
+                | sophia_protocol::InputEventKind::PointerButton { pressed: true, .. }
+        )
+    });
+    let mut report = route_input_events_with_launcher(
         events,
         focus,
         committed_surfaces,
@@ -511,7 +518,9 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         motion_held_since,
         frame_interval,
         policy_presentation,
-    )
+    )?;
+    report.pressed = pressed;
+    Ok(report)
 }
 
 /// Before any of these events is routed. What an agent still holds in a window

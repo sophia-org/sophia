@@ -75,6 +75,9 @@
             plan.cap(wait, R::Service);
         }
     }
+    if let Some(wait) = layout.lock_focus.wait(now) {
+        plan.cap(wait, R::Service);
+    }
     if let Some(deadline) = authenticated_launches.relay_deadline() {
         plan.cap(deadline.saturating_duration_since(now), R::ShellAuthentication);
     }

@@ -512,8 +512,48 @@ macro_rules! service_runtime_deadline_key_drain {
     }};
 }
 
+/// Nobody has the keyboard until a focus is chosen anew.
+macro_rules! release_keyboard {
+    () => {{
+        if let Some(surface) = applied_client_focus.or_else(|| focus.focused_surface(seat)) {
+            flush_client_keys!(surface, "clear_focus");
+            if let Some(client) = layout.client_routes.client_for_surface(surface) {
+                let transaction = TransactionId::from_raw(next_focus_control_transaction);
+                next_focus_control_transaction = next_focus_control_transaction
+                    .checked_add(1)
+                    .ok_or("focus control transaction exhausted")?;
+                session_controls.enqueue(
+                    AuthorityClientControlCommand {
+                        client,
+                        command: AuthorityControlCommand::ClearFocus { transaction, surface },
+                    },
+                    Instant::now(),
+                )?;
+            }
+        }
+        focus.clear_focus(seat);
+        applied_client_focus = None;
+        if let Some(public) = wm_session.as_ref().and_then(|wm| wm.public.as_ref())
+            && let Ok(mut origins) = public.launch_origins.lock() {
+            origins.focused(None);
+        }
+        keyboard_focus_handoff = KeyboardFocusHandoffState::default();
+        deferred_physical_key_timings.clear();
+        crate::session_println!("sophia_live_session_focus schema=1 status=cleared reason=lock_focus");
+    }};
+}
+
 macro_rules! reconcile_pending_wm_focus {
     ($runtime:expr) => {{
+        if let Some((_, surface)) = layout.focus_to_apply
+            && layout.lock_focus.withhold(surface)
+        {
+            layout.focus_to_apply = None;
+            // Under the lock the window that had the keyboard keeps it.
+            if !session_lock.holds_input() {
+                release_keyboard!();
+            }
+        }
         if let Some((transaction, surface)) = layout.focus_to_apply {
             let decision = focus.focus_surface(seat, surface, $runtime.committed_surfaces());
             layout.focus_to_apply =

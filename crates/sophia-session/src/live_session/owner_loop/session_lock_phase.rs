@@ -82,6 +82,7 @@ macro_rules! take_seat_for_lock {
                     if let Some(shell) = metadata_shell.as_mut() {
                         shell.revoke_pending_actions();
                     }
+                    layout.begin_lock_focus(focus.focused_surface(seat));
                     keyboard_focus_handoff = KeyboardFocusHandoffState::default();
                     deferred_physical_key_timings.clear();
                     flush_all_client_keys!("session_lock");
@@ -372,7 +373,9 @@ macro_rules! service_session_lock {
                     );
                 }
             }
-            crate::session_lock::SessionLockPhase::Unlocking { epoch } if applied => {
+            crate::session_lock::SessionLockPhase::Unlocking { epoch }
+                if layout.lock_focus.settled(applied_client_focus, Instant::now()) && applied =>
+            {
                 // The cover goes only once input can return with it.
                 let cleared = runtime.as_mut().map_or(Ok(true), |runtime| {
                     runtime.set_session_lock(None, &scene, native_scanout.as_mut())
@@ -386,6 +389,9 @@ macro_rules! service_session_lock {
                     );
                     begin_session_lock!("unlock_repaint_failed");
                 } else if session_lock.observe_unlocked(applied) {
+                    if layout.lock_focus.unlocked() {
+                        release_keyboard!();
+                    }
                     portal_fence.unblock();
                     // Start a fresh desktop interval; never import the lock's
                     // pressed keys, compose state or lock-toggle changes.
@@ -522,6 +528,16 @@ macro_rules! service_session_lock {
                     // seat moves to a fresh epoch before the desktop returns.
                     let revoked = advance_application_epoch!()?;
                     session_lock_input_epoch = application_route_leases.control_epoch();
+                    // Ask as a click does. An unlock never fails over this.
+                    if let Some(surface) = layout.lock_focus.wanted(focus.focused_surface(seat))
+                        && let Some(wm) = wm_session.as_mut()
+                        && matches!(
+                            wm.enqueue_focus(surface, &layout, output),
+                            Ok(LiveWmRequestAdmission::Admitted)
+                        )
+                    {
+                        layout.lock_focus.asked(Instant::now());
+                    }
                     crate::session_println!(
                         "sophia_live_session_lock schema=1 status=unlocking epoch={} input_epoch={} revoked_leases={revoked}",
                         epoch.raw(),

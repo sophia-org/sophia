@@ -3,6 +3,9 @@
 macro_rules! dispatch_physical_policy_inputs {
     ($report:expr) => {{
         let report = $report;
+            if report.pressed {
+                layout.lock_focus.pressed();
+            }
             physical_policy_inputs.synchronize(wm_session.as_ref().and_then(|wm| wm.public.as_ref().map(|p| p.connection_epoch)));
             if report.presentation_capacity_exceeded
                 && let Some(public) = wm_session.as_mut().and_then(|wm| wm.public.as_mut()) {
@@ -60,12 +63,16 @@ macro_rules! dispatch_physical_policy_inputs {
                         continue;
                     }
                     PhysicalPolicyInput::Hover(observation) => {
+                        if !layout.lock_focus.hover(observation) {
+                            continue;
+                        }
                         if let Some(wm) = wm_session.as_mut() {
                             wm.enqueue_pointer_focus(observation);
                         }
                         continue;
                     }
                     PhysicalPolicyInput::ClickFocus(surface) => {
+                        layout.lock_focus.end();
                         // A SESSION WITHOUT A WM HAS NO FOCUS TO CHANGE. The
                         // hover arm above already reads the absence that way
                         // and continues; this arm made it fatal, which killed

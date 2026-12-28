@@ -150,6 +150,7 @@ struct PersistentLiveLayout {
     manage_settlements: BTreeMap<SurfaceId, LiveManageSettlement>,
     pending: Option<PendingLiveWmLayout>,
     focus_to_apply: Option<(TransactionId, SurfaceId)>,
+    lock_focus: lock_focus::LockFocus,
     retirement_focus:
         BTreeMap<SurfaceId, (sophia_protocol::SurfaceTransactionKey, TransactionId)>,
     bypass_policy_admission: bool,

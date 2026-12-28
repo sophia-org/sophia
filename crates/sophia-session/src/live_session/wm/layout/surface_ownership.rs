@@ -1,4 +1,17 @@
 impl PersistentLiveLayout {
+    /// A lock begins: what is not on the screen now is new afterwards.
+    fn begin_lock_focus(&mut self, focused: Option<SurfaceId>) {
+        let hidden = self
+            .authority_surface_facts
+            .keys()
+            .chain(self.planning_surfaces.keys())
+            .chain(self.presentation_roles.keys())
+            .filter(|surface| !self.mapped_surfaces.contains(*surface))
+            .copied()
+            .collect::<Vec<_>>();
+        self.lock_focus.lock(focused, hidden);
+    }
+
     fn active_output_reservations(&self) -> Vec<sophia_protocol::SurfaceOutputReservations> {
         self.output_reservations.active_reservations()
     }
@@ -36,6 +49,7 @@ impl PersistentLiveLayout {
             self.admissions.remove(*surface);
             self.admission_retries.remove(surface);
             self.manage_settlements.remove(surface);
+            self.lock_focus.removed(*surface);
         }
         self.unmanaged_surfaces
             .retain(|surface| !removed_surfaces.contains(surface));

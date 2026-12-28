@@ -273,7 +273,7 @@ fn initial_session_focus_candidate(
     committed_surfaces
         .iter()
         .map(|committed| committed.surface)
-        .find(|surface| layout.input_eligible(*surface))
+        .find(|surface| layout.input_eligible(*surface) && !layout.lock_focus.withholds(*surface))
 }
 
 fn reconcile_initial_session_focus(

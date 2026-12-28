@@ -68,6 +68,7 @@ fn route_input_events_with_launcher(
         keys_suppressed_no_focus: 0,
         keys_suppressed_stale_focus: 0,
         shortcut_uncertain_presses: 0,
+        pressed: false,
         keys_routed: 0,
         key_targets: Vec::new(),
         routed_key_presses: Vec::new(),

@@ -137,6 +137,7 @@ fn planning_layers_for(
         .collect()
 }
 
+include!("wm_session_tests/lock_focus.rs");
 include!("wm_session_tests/snapshot_visibility.rs");
 
 #[test]
