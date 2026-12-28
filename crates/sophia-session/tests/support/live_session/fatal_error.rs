@@ -38,9 +38,15 @@ fn a_settled_error_keeps_the_code_of_the_original() {
         head: sophia_engine::RenderHeadId::from_raw(1),
         retirements: 8,
     };
+    let late = sophia_backend_live::LiveFirstPictureTimeout {
+        head: sophia_engine::RenderHeadId::from_raw(1),
+        limit: std::time::Duration::from_secs(10),
+        cleanup: Some("renderer abort failed: still at work".to_owned()),
+    };
     let renderer = sophia_renderer_live::LiveRendererScanoutBufferExportDetail::WorkerStalled;
-    let originals: [(Box<dyn std::error::Error>, &str); 5] = [
+    let originals: [(Box<dyn std::error::Error>, &str); 6] = [
         (stalled.into(), "page_flip_hard_stall"),
+        (late.into(), "first_picture_timeout"),
         (renderer.into(), "renderer_worker_stalled"),
         (
             SessionCompletionFailure::NoCommittedLayout.into(),

@@ -138,6 +138,7 @@ const PREVIEW_REFUSAL_CODES: &[&str] = &[
 ];
 
 const PAGE_FLIP_HARD_STALL: &str = "page_flip_hard_stall";
+const FIRST_PICTURE_TIMEOUT: &str = "first_picture_timeout";
 
 const INVARIANT_CODES: &[(&str, &str)] = &[
     (
@@ -355,6 +356,10 @@ pub fn failure_code(error: &(dyn std::error::Error + 'static)) -> &'static str {
     if error.is::<sophia_backend_live::LivePageFlipHardStall>() {
         return PAGE_FLIP_HARD_STALL;
     }
+    #[cfg(feature = "native-session")]
+    if error.is::<sophia_backend_live::LiveFirstPictureTimeout>() {
+        return FIRST_PICTURE_TIMEOUT;
+    }
     let message = error.to_string();
     INVARIANT_CODES
         .iter()
@@ -370,6 +375,7 @@ pub(super) fn approved_failure_code(value: &str) -> bool {
         || super::recovery::CODES.contains(&value)
         || super::output_profile::CODES.contains(&value)
         || value == PAGE_FLIP_HARD_STALL
+        || value == FIRST_PICTURE_TIMEOUT
         || value == "unclassified"
         || RENDERER_CODES.iter().any(|(_, code)| *code == value)
         || INVARIANT_CODES.iter().any(|(_, code)| *code == value)

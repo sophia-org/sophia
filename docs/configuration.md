@@ -831,6 +831,11 @@ Invalid profiles still refuse. Startup resolves admitted connectors before
 constructing renderers, so excluded outputs cannot consume the selected heads'
 CRTCs or planes.
 
+At login each monitor has 10 seconds to get its first picture. If one takes
+longer, a `strict` login ends and its failure record says `first_picture_timeout`;
+an `adaptive` login begins the recovery below. When a running session rebuilds its
+monitors, the limit is 2 seconds.
+
 Runtime hotplug, seat return and recovery use the same resolution. With no usable
 head, Session keeps applications, WM state, retained images and lock cover while
 waiting. After the initial 250/1,000/4,000 ms settling series, it probes admitted

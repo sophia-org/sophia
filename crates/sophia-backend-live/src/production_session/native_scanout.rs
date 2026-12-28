@@ -38,7 +38,8 @@ pub use persistent_native_scanout::{
 
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
 pub use persistent_native_scanout::{
-    LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL, LiveNativeCardSubscription, LiveNativeCompletionWait,
+    LIVE_PRODUCTION_FIRST_PICTURE_LIMIT, LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL,
+    LiveFirstPictureTimeout, LiveNativeCardSubscription, LiveNativeCompletionWait,
     LiveNativeOutputRequest, LiveNativeQuietCard, LiveOutputAllocationContext,
     LiveOutputAllocationFormatPreference, LiveOutputAllocationPreference, LiveOutputCaptureTarget,
     LiveOutputCaptureValidity, LivePageFlipHardStall, LivePersistentRenderMetrics,
@@ -61,7 +62,8 @@ pub use persistent_native_scanout::{
     LiveProductionRetainedSceneQueueStatus, LiveProductionRetiredLayoutWitness,
     LiveProductionScanoutContent, LiveProductionSemanticStartupBarrier,
     LiveRenderDeviceNodeIdentity, advance_live_production_renderer_content,
-    finish_live_production_native_initialization, live_production_mirror_head_work_frame,
+    finish_live_production_native_initialization, live_production_initialization_error,
+    live_production_mirror_head_work_frame, live_production_poll_within,
     live_production_retained_frame_requirement, live_production_scanout_is_stable_present,
     live_topology_frame_renderer_image_requirements, native_short_service,
     plan_live_production_native_topology, project_live_production_published_topology,
@@ -84,7 +86,9 @@ pub use persistent_native_scanout::{
 };
 
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
-pub(crate) use persistent_native_scanout::LiveProductionNativeRetirementContent;
+pub(crate) use persistent_native_scanout::{
+    LIVE_PRODUCTION_REBUILD_PICTURE_LIMIT, LiveProductionNativeRetirementContent,
+};
 
 #[cfg(all(test, feature = "libdrm-events", feature = "gbm-probe"))]
 pub(crate) use persistent_native_scanout::{

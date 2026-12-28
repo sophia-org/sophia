@@ -471,6 +471,7 @@ impl LiveProductionNativeScanout {
             callback_rejected: 0,
             callback_queue_saturated: 0,
             nonzero_exports: 0,
+            first_picture_limit: LIVE_PRODUCTION_FIRST_PICTURE_LIMIT,
             exporters,
             image_import_devices: Vec::new(),
             render_devices: render_devices::LiveRenderDeviceState::new(),

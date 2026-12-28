@@ -2,7 +2,7 @@ use crate::LiveProductionNativeFrameId;
 use sophia_engine::RenderHeadId;
 use sophia_protocol::{OutputId, TransactionId};
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL: Duration = Duration::from_millis(500);
 
@@ -27,6 +27,81 @@ impl std::fmt::Display for LivePageFlipHardStall {
 
 impl std::error::Error for LivePageFlipHardStall {}
 
+/// How long a login waits for a monitor's first picture: as long as the
+/// renderer worker waits for a late frame.
+pub const LIVE_PRODUCTION_FIRST_PICTURE_LIMIT: Duration = crate::LIVE_RENDERER_WORKER_STALL_ABANDON;
+
+/// The same wait when a running session rebuilds its monitors. It holds the
+/// owner loop, so neither input nor the lock is served meanwhile.
+pub(crate) const LIVE_PRODUCTION_REBUILD_PICTURE_LIMIT: Duration = Duration::from_secs(2);
+
+/// A monitor's renderer did not finish its first picture within the limit.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LiveFirstPictureTimeout {
+    pub head: RenderHeadId,
+    pub limit: Duration,
+    /// What went wrong while the start was undone, if anything did.
+    pub cleanup: Option<String>,
+}
+
+impl std::fmt::Display for LiveFirstPictureTimeout {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "the first picture of head {} was not ready within {} ms",
+            self.head.raw(),
+            self.limit.as_millis(),
+        )?;
+        self.cleanup
+            .as_ref()
+            .map_or(Ok(()), |cleanup| write!(formatter, "; {cleanup}"))
+    }
+}
+
+impl std::error::Error for LiveFirstPictureTimeout {}
+
+/// Adds a failed cleanup to an initialization error. A first picture that came
+/// too late keeps its type, because the failure code is read from it.
+pub fn live_production_initialization_error(
+    error: Box<dyn std::error::Error>,
+    stage: &str,
+    cleanup: &str,
+) -> Box<dyn std::error::Error> {
+    match error.downcast::<LiveFirstPictureTimeout>() {
+        Ok(mut timeout) => {
+            let cleanup = format!("{stage} failed: {cleanup}");
+            timeout.cleanup = Some(match timeout.cleanup.take() {
+                Some(earlier) => format!("{earlier}; {cleanup}"),
+                None => cleanup,
+            });
+            timeout
+        }
+        Err(error) => {
+            format!("native output initialization failed: {error}; {stage} failed: {cleanup}")
+                .into()
+        }
+    }
+}
+
+/// Repeats `poll` until it reports completion or `limit` has passed since the
+/// first call. A completion found by the last poll counts, however late.
+pub fn live_production_poll_within<E>(
+    limit: Duration,
+    mut now: impl FnMut() -> Instant,
+    mut poll: impl FnMut() -> Result<bool, E>,
+) -> Result<bool, E> {
+    let started = now();
+    loop {
+        if poll()? {
+            return Ok(true);
+        }
+        if now().saturating_duration_since(started) >= limit {
+            return Ok(false);
+        }
+        std::thread::yield_now();
+    }
+}
+
 /// Settles an initialization transaction after its fallible KMS work.
 ///
 /// Once at least one physical head exists, a failed initialization may already
@@ -47,10 +122,11 @@ pub fn finish_live_production_native_initialization(
     }
     match rollback() {
         Ok(()) => Err(error),
-        Err(rollback) => Err(format!(
-            "native output initialization failed: {error}; rollback failed: {rollback}"
-        )
-        .into()),
+        Err(rollback) => Err(live_production_initialization_error(
+            error,
+            "rollback",
+            &rollback.to_string(),
+        )),
     }
 }
 

@@ -73,36 +73,37 @@ impl LiveProductionNativeScanout {
             workers.insert(self.heads[index].head);
         }
 
-        let deadline = Instant::now() + Duration::from_secs(2);
         let mut prepared =
             BTreeMap::<sophia_engine::RenderHeadId, LiveProductionPreparedTopologyHead>::new();
-        loop {
-            for index in indices.iter().copied() {
-                let head = self.heads[index].head;
-                if prepared.contains_key(&head) {
-                    continue;
-                }
-                let selection = self.heads[index].selection;
-                let vrr_enabled = topology_vrr_enabled(self.heads[index].vrr);
-                match self.prepare_output_topology_head(head, selection, vrr_enabled) {
-                    Ok(Some(owner)) => {
+        let limit = self.first_picture_limit;
+        let ready =
+            live_production_poll_within(limit, Instant::now, || {
+                for index in indices.iter().copied() {
+                    let head = self.heads[index].head;
+                    if prepared.contains_key(&head) {
+                        continue;
+                    }
+                    let selection = self.heads[index].selection;
+                    let vrr_enabled = topology_vrr_enabled(self.heads[index].vrr);
+                    if let Some(owner) =
+                        self.prepare_output_topology_head(head, selection, vrr_enabled)?
+                    {
                         prepared.insert(head, owner);
                     }
-                    Ok(None) => {}
-                    Err(error) => {
-                        self.cancel_semantic_startup_resources(group, prepared);
-                        return Err(error);
-                    }
                 }
-            }
-            if prepared.len() == indices.len() {
-                break;
-            }
-            if Instant::now() >= deadline {
-                self.cancel_semantic_startup_resources(group, prepared);
-                return Err("semantic multi-head startup renderer deadline expired".into());
-            }
-            std::thread::yield_now();
+                Ok::<_, Box<dyn std::error::Error>>(prepared.len() == indices.len())
+            });
+        let failure: Option<Box<dyn std::error::Error>> = match ready {
+            Ok(true) => None,
+            Ok(false) => required
+                .iter()
+                .find(|head| !prepared.contains_key(head))
+                .map(|head| LiveFirstPictureTimeout { head: *head, limit, cleanup: None }.into()),
+            Err(error) => Some(error),
+        };
+        if let Some(error) = failure {
+            self.cancel_semantic_startup_resources(group, prepared);
+            return Err(error);
         }
 
         let prepared_heads = prepared.keys().copied().collect::<BTreeSet<_>>();
@@ -122,20 +123,19 @@ impl LiveProductionNativeScanout {
                 crate::LibdrmNativeAtomicTopologyChange::Enabled(owner.atomic_head())
             })
             .collect::<Vec<_>>();
-        loop {
-            match self.submit_session_topology(group, &changes)? {
-                crate::NativeTopologySubmitOutcome::Accepted => break,
-                crate::NativeTopologySubmitOutcome::Busy if Instant::now() < deadline => {
-                    std::thread::yield_now();
-                }
-                outcome => {
-                    self.cancel_semantic_startup_resources(group, prepared);
-                    return Err(format!(
-                        "semantic multi-head startup atomic commit failed: {outcome:?}"
-                    )
-                    .into());
-                }
-            }
+        // The commit has a limit of its own, whatever the pictures took.
+        let mut outcome = crate::NativeTopologySubmitOutcome::Busy;
+        live_production_poll_within(Duration::from_secs(2), Instant::now, || {
+            outcome = self.submit_session_topology(group, &changes)?;
+            Ok::<_, Box<dyn std::error::Error>>(
+                outcome != crate::NativeTopologySubmitOutcome::Busy,
+            )
+        })?;
+        if outcome != crate::NativeTopologySubmitOutcome::Accepted {
+            self.cancel_semantic_startup_resources(group, prepared);
+            return Err(
+                format!("semantic multi-head startup atomic commit failed: {outcome:?}").into(),
+            );
         }
 
         let mut adoption_errors = Vec::new();

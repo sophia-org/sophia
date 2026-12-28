@@ -12,10 +12,11 @@ impl LiveProductionNativeScanout {
             Err(error) => {
                 let error = match self.abort_semantic_startup_head_work(output) {
                     Ok(()) => error,
-                    Err(abort) => {
-                        format!("semantic startup failed: {error}; renderer abort failed: {abort}")
-                            .into()
-                    }
+                    Err(abort) => live_production_initialization_error(
+                        error,
+                        "renderer abort",
+                        &abort.to_string(),
+                    ),
                 };
                 finish_live_production_native_initialization(Err(error), has_head, || {
                     self.release_displayed_output(output, runtime)

@@ -662,3 +662,61 @@ fn live_runtime_assembly_retains_failed_rendered_scanout_cleanup_for_retry() {
 
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(feature = "gbm-probe")]
+#[test]
+fn the_start_waits_for_a_late_first_picture_and_gives_up_on_a_missing_one() {
+    use sophia_backend_live::{LIVE_PRODUCTION_FIRST_PICTURE_LIMIT, live_production_poll_within};
+    use std::{cell::Cell, time::Duration};
+
+    let started = std::time::Instant::now();
+    // Each poll takes 100 ms of the test's own clock.
+    let wait = |ready_after: Duration| {
+        let elapsed = Cell::new(Duration::ZERO);
+        let ready = live_production_poll_within(
+            LIVE_PRODUCTION_FIRST_PICTURE_LIMIT,
+            || started + elapsed.get(),
+            || {
+                elapsed.set(elapsed.get() + Duration::from_millis(100));
+                Ok::<_, ()>(elapsed.get() >= ready_after)
+            },
+        )
+        .unwrap();
+        (ready, elapsed.get())
+    };
+    // The start that ended a login on real monitors took 2437 ms.
+    assert_eq!(
+        wait(Duration::from_millis(2437)),
+        (true, Duration::from_millis(2500))
+    );
+    let limit = Duration::from_secs(10);
+    assert_eq!(wait(limit), (true, limit));
+    assert_eq!(wait(Duration::MAX), (false, limit));
+    assert_eq!(
+        live_production_poll_within(limit, || started, || Err::<bool, _>("failed")),
+        Err("failed"),
+        "a renderer that failed is not waited for"
+    );
+}
+
+#[cfg(feature = "gbm-probe")]
+#[test]
+fn a_late_first_picture_keeps_its_type_through_a_failed_cleanup() {
+    use sophia_backend_live::{LiveFirstPictureTimeout, live_production_initialization_error};
+
+    let late = LiveFirstPictureTimeout {
+        head: RenderHeadId::from_raw(2),
+        limit: std::time::Duration::from_secs(10),
+        cleanup: None,
+    };
+    let error =
+        live_production_initialization_error(late.into(), "renderer abort", "still at work");
+    let settled =
+        finish_live_production_native_initialization(Err(error), true, || Err("held".into()))
+            .unwrap_err();
+    assert!(settled.is::<LiveFirstPictureTimeout>());
+    assert_eq!(
+        settled.to_string(),
+        "the first picture of head 2 was not ready within 10000 ms; renderer abort failed: still at work; rollback failed: held"
+    );
+}

@@ -3238,6 +3238,13 @@ To decide: whether one monitor that does not answer may end the login at all. Ot
 using that monitor and keep the session, its programs and the other monitor. [t517](#t517) is the same question for the
 first picture of a login. Both need one rule.
 
+Decided by niltempus on 2026-12-27, for t517 and t518: Sophia waits up to 10 seconds for a monitor, at login and while
+running. Then it goes on with the monitors that work, and ends the login only if none does.
+
+The wait must not hold the owner loop. Today a rebuild in a running session (hotplug, recovery) does: it waits up to
+2 seconds for the first picture of each output, and meanwhile serves no input, no lock and no other monitor. When the
+wait here no longer holds the loop, the rebuild gets the 10 seconds too.
+
 ## t519
 
 A quick press on another client of the same namespace can go to the first client or lose its lease.

@@ -54,6 +54,7 @@ impl NativeTopologyTarget for LiveProductionNativeScanout {
         output: OutputId,
         frames: Vec<LiveProductionHeadCompositionFrame>,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        self.first_picture_limit = crate::LIVE_PRODUCTION_REBUILD_PICTURE_LIMIT;
         outputs.initialize_native_head_composition(self, output, frames)?;
         Ok(())
     }
