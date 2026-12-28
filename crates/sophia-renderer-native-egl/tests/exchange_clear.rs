@@ -41,16 +41,14 @@ impl Clear for Sheet {
     fn layout(&self) -> Layout {
         layout()
     }
-    fn initialize(&mut self) -> Result<Initialization, Uncertain> {
+    fn initialize(&mut self) -> Result<u64, Uncertain> {
         Rc::get_mut(&mut self.pixels).unwrap()[..self.coverage as usize].fill(0);
-        self.stage("submitted");
-        Ok(Initialization::Submitted(self.coverage))
-    }
-    fn inspect(&mut self) -> Observation {
-        self.stage("look");
-        self.polls
-            .recv_timeout(LIMIT)
-            .unwrap_or(Observation::Failed)
+        self.stage("initializing");
+        if self.polls.recv_timeout(2 * LIMIT) == Ok(Observation::Complete) {
+            Ok(self.coverage)
+        } else {
+            Err(Uncertain)
+        }
     }
 }
 impl Drop for Sheet {
@@ -77,6 +75,7 @@ fn start(coverage: u64) -> Fixture {
     let owner = launch(
         wake.notifier(),
         BYTES,
+        BYTES,
         move || {
             Ok(Some(Sheet {
                 pixels: Rc::new(vec![0xab; BYTES as usize]),
@@ -94,7 +93,7 @@ fn start(coverage: u64) -> Fixture {
     )
     .unwrap();
     let (name, worker) = events.recv_timeout(LIMIT).unwrap();
-    assert_eq!(name, "submitted");
+    assert_eq!(name, "initializing");
     assert_ne!(thread::current().id(), worker);
     Fixture {
         owner,
@@ -127,9 +126,8 @@ fn clear_rejects_a_row_only_result_and_keeps_the_debit() {
     assert!(!f.owner.accept(Instant::now()));
 }
 #[test]
-fn failed_clear_query_is_unknown_without_a_loan_or_teardown() {
+fn failed_initialization_is_unknown_without_a_loan_or_teardown() {
     let mut f = start(BYTES);
-    f.event("look");
     f.answer.send(Observation::Failed).unwrap();
     assert_eq!(f.outcome(), State::Unknown);
     assert_eq!(f.owner.held(), BYTES);
@@ -137,15 +135,12 @@ fn failed_clear_query_is_unknown_without_a_loan_or_teardown() {
     assert!(f.events.recv_timeout(LIMIT).is_err());
 }
 #[test]
-fn stalled_look_and_teardown_never_join_the_owner_or_frames() {
+fn stalled_initialization_and_teardown_never_join_the_owner_or_frames() {
     let mut f = start(BYTES);
-    f.event("look");
     let frame = thread::spawn(thread::current).join().unwrap().id();
     assert_ne!(f.worker, frame);
     assert_eq!(f.owner.visit(Instant::now()), State::Pending);
     assert!(!f.owner.accept(Instant::now()));
-    f.answer.send(Observation::Pending).unwrap();
-    f.event("look");
     assert_eq!(f.owner.visit(Instant::now()), State::Pending);
     f.answer.send(Observation::Complete).unwrap();
     assert_eq!(f.outcome(), State::Ready);
@@ -160,7 +155,6 @@ fn stalled_look_and_teardown_never_join_the_owner_or_frames() {
 #[test]
 fn exact_result_after_stop_only_retires_its_own_clear() {
     let mut f = start(BYTES);
-    f.event("look");
     let cutoff = f.owner.deadline().unwrap();
     assert_eq!(f.owner.visit(cutoff), State::Unknown);
     assert!(f.owner.deadline().is_none());
@@ -206,7 +200,6 @@ fn layout_is_checked_including_tail_and_lower_cap() {
 #[test]
 fn one_wake_can_carry_ready_and_retirement() {
     let mut f = start(BYTES);
-    f.event("look");
     f.answer.send(Observation::Complete).unwrap();
     assert!(f.wake.wait(Some(Instant::now() + LIMIT)).unwrap());
     f.owner.stop();
@@ -233,6 +226,7 @@ fn stop_after_ack_reaches_the_same_continuation_before_retirement() {
     let mut owner = launch(
         wake.notifier(),
         BYTES,
+        BYTES,
         move || {
             Ok(Some(Sheet {
                 pixels: Rc::new(vec![0xab; BYTES as usize]),
@@ -254,7 +248,7 @@ fn stop_after_ack_reaches_the_same_continuation_before_retirement() {
     assert!(wake.wait(Some(Instant::now() + LIMIT)).unwrap());
     wake.clear().unwrap();
     assert!(owner.accept(Instant::now()));
-    for expected in ["submitted", "look", "continuation"] {
+    for expected in ["initializing", "continuation"] {
         assert_eq!(events.recv_timeout(LIMIT).unwrap().0, expected);
     }
     assert_eq!(owner.visit(Instant::now()), State::Continued);
@@ -283,11 +277,8 @@ impl Clear for RefusingCleanup {
     fn layout(&self) -> Layout {
         layout()
     }
-    fn initialize(&mut self) -> Result<Initialization, Uncertain> {
-        Ok(Initialization::Submitted(BYTES))
-    }
-    fn inspect(&mut self) -> Observation {
-        Observation::Complete
+    fn initialize(&mut self) -> Result<u64, Uncertain> {
+        Ok(BYTES)
     }
 }
 
@@ -297,6 +288,7 @@ fn failed_teardown_cannot_return_the_reservation() {
     let (release, seen) = mpsc::channel();
     let mut owner = launch(
         wake.notifier(),
+        BYTES,
         BYTES,
         move || Ok(Some(RefusingCleanup(release))),
         |_, _| Ok(()),
@@ -314,4 +306,20 @@ fn failed_teardown_cannot_return_the_reservation() {
     );
     assert_eq!(owner.held(), BYTES);
     assert!(matches!(seen.try_recv(), Err(mpsc::TryRecvError::Empty)));
+}
+
+#[test]
+fn initialization_returning_after_two_seconds_never_continues() {
+    let mut f = start(BYTES);
+    let at = f.owner.deadline().unwrap();
+    thread::sleep(at.saturating_duration_since(Instant::now()) + Duration::from_millis(1));
+    assert_eq!(f.owner.visit(Instant::now()), State::Unknown);
+    assert_eq!(f.owner.held(), BYTES);
+    f.answer.send(Observation::Complete).unwrap();
+    f.event("dropping");
+    f.close.send(()).unwrap();
+    f.event("dropped");
+    assert_eq!(f.outcome(), State::Retired);
+    assert_eq!(f.owner.held(), 0);
+    assert!(!f.owner.accept(Instant::now()));
 }

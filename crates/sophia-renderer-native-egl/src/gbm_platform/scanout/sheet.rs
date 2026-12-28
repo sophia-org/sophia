@@ -2,7 +2,7 @@
 //! insertion or descriptor send. The one writable mapping precedes lending.
 use super::*;
 mod copy;
-use crate::exchange::{self, Clear, ClearOwner, Initialization, Layout, Uncertain};
+use crate::exchange::{self, Clear, ClearOwner, Layout, Uncertain};
 pub use copy::{CopyBudget, start_native_copy};
 use std::mem::ManuallyDrop;
 use std::{rc::Rc, sync::atomic::AtomicBool};
@@ -40,8 +40,9 @@ struct Fresh<H> {
     reservation: ManuallyDrop<H>,
 }
 
-pub fn clear_native_sheet<H: Send + 'static>(
+fn clear_native_sheet<H: Send + 'static>(
     request: SheetRequest,
+    total: u64,
     reservation: H,
     wake: sophia_wake::Notifier,
     next: impl FnOnce(&mut NativeSheet, &AtomicBool) -> Result<(), Uncertain> + Send + 'static,
@@ -49,6 +50,7 @@ pub fn clear_native_sheet<H: Send + 'static>(
     exchange::launch(
         wake,
         request.reserved_bytes,
+        total,
         move || {
             let Some(display) = open(request) else {
                 return Ok(None);
@@ -247,7 +249,7 @@ impl<H> Clear for Fresh<H> {
     fn layout(&self) -> Layout {
         self.sheet.layout
     }
-    fn initialize(&mut self) -> Result<Initialization, Uncertain> {
+    fn initialize(&mut self) -> Result<u64, Uncertain> {
         let a = &self.sheet.allocation;
         let fd = a
             .buffer
@@ -265,6 +267,6 @@ impl<H> Clear for Fresh<H> {
         }?;
         // Initialization needs no GL clear submission. The exporter bracket, full write and
         // successful unmap are the entire proof of this initialization.
-        Ok(Initialization::Complete(bytes))
+        Ok(bytes)
     }
 }

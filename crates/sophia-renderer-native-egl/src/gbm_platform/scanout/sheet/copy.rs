@@ -16,32 +16,44 @@ pub struct CopyBudget {
     pub total: u64,
 }
 
-pub fn start_native_copy<H: Send + 'static>(
+pub fn start_native_copy<H: exchange::Reservation>(
     request: SheetRequest,
     budget: CopyBudget,
     reservation: H,
     wake: sophia_wake::Notifier,
 ) -> std::io::Result<Lane> {
-    if copy_check::ceiling(0, request.reserved_bytes, budget.total) != Some(request.reserved_bytes)
-        || copy_check::ceiling(0, budget.per_target, budget.total).is_none()
-    {
+    if !copy_check::funded(
+        request.reserved_bytes,
+        budget.per_target,
+        budget.total,
+        &reservation,
+    ) {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
     capture::launch(wake.clone(), move |worker| {
-        clear_native_sheet(request, reservation, wake, move |sheet, stop| {
-            if stop.load(Ordering::Acquire) || !sheet.prepare_targets(budget) {
-                // No copy commands issued. Refuse without announcing Online.
-                return Ok(());
-            }
-            worker.run(
-                &mut Copies {
-                    sheet,
-                    bound: None,
-                    fence: None,
-                },
-                stop,
-            )
-        })
+        clear_native_sheet(
+            request,
+            budget.total,
+            reservation,
+            wake,
+            move |sheet, stop| {
+                if stop.load(Ordering::Acquire) {
+                    return Ok(());
+                }
+                if !sheet.prepare_targets(budget) {
+                    worker.refuse();
+                    return Ok(());
+                }
+                worker.run(
+                    &mut Copies {
+                        sheet,
+                        bound: None,
+                        fence: None,
+                    },
+                    stop,
+                )
+            },
+        )
     })
 }
 

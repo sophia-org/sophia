@@ -40,3 +40,19 @@ fn actual_bytes_cannot_consume_a_neighbours_limit() {
     assert_eq!(ceiling(CAP, CAP, 3 * CAP + 1), None);
     assert_eq!(ceiling(u64::MAX, CAP, 3 * CAP), None);
 }
+
+#[test]
+fn reservation_must_match_the_whole_set_before_start() {
+    struct Debit(u64);
+    impl crate::exchange::Reservation for Debit {
+        fn bytes(&self) -> u64 {
+            self.0
+        }
+    }
+    let cap = 4 * 1024 * 1024;
+    for bytes in [cap, 3 * cap - 1, 3 * cap + 1] {
+        assert!(!funded(cap, cap, 3 * cap, &Debit(bytes)));
+    }
+    assert!(funded(cap, cap, 3 * cap, &Debit(3 * cap)));
+    assert!(!funded(cap + 1, cap, 3 * cap, &Debit(3 * cap)));
+}

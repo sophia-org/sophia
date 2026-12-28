@@ -47,19 +47,16 @@ pub enum Observation {
 #[derive(Debug)]
 pub struct Uncertain;
 
-pub enum Initialization {
-    Complete(u64),
-    Submitted(u64),
+/// The guard is the caller's actual debit and lives on the worker.
+pub trait Reservation: Send + 'static {
+    fn bytes(&self) -> u64;
 }
 
-/// Worker-local, including allocation, any exact fence and the backing's debit.
+/// Worker-local allocation and debit. Initialization is synchronous here.
 /// A failed call may already have submitted work. All three stay together.
 pub trait Clear {
     fn layout(&self) -> Layout;
-    fn initialize(&mut self) -> Result<Initialization, Uncertain>;
-    fn inspect(&mut self) -> Observation {
-        Observation::Failed
-    }
+    fn initialize(&mut self) -> Result<u64, Uncertain>;
     /// Return the reservation only after confirmed cleanup. On error the
     /// implementation retains both the debit and all unresolved objects.
     fn retire(self) -> Result<(), Uncertain>;
@@ -173,11 +170,16 @@ impl ClearOwner {
 /// certifies that no use was submitted and setup has released its reservation.
 pub fn launch<D: Clear + 'static>(
     wake: Notifier,
+    source_limit: u64,
     reserved: u64,
     allocate: impl FnOnce() -> Result<Option<D>, Uncertain> + Send + 'static,
     next: impl FnOnce(&mut D, &AtomicBool) -> Result<(), Uncertain> + Send + 'static,
 ) -> io::Result<ClearOwner> {
-    if reserved == 0 || reserved > MAX_BYTES {
+    if source_limit == 0
+        || source_limit > MAX_BYTES
+        || reserved < source_limit
+        || reserved > 3 * MAX_BYTES
+    {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let until = Instant::now() + LIMIT;
@@ -221,7 +223,7 @@ pub fn launch<D: Clear + 'static>(
                 }
             };
             let layout = sheet.layout();
-            if !layout.fits(reserved)
+            if !layout.fits(source_limit)
                 || Instant::now() >= until
                 || !matches!(receive.try_recv(), Err(TryRecvError::Empty))
             {
@@ -231,29 +233,9 @@ pub fn launch<D: Clear + 'static>(
             // Once submission begins, even unwinding cannot free uncertain storage.
             // This single attempt has no queue of abandoned operations.
             let mut sheet = ManuallyDrop::new(sheet);
-            let asynchronously = match sheet.initialize() {
-                Ok(Initialization::Complete(bytes)) if bytes == layout.bytes => false,
-                Ok(Initialization::Submitted(bytes)) if bytes == layout.bytes => true,
-                _ => {
-                    publish(Event::Unknown);
-                    return;
-                }
-            };
-            if asynchronously {
-                loop {
-                    if Instant::now() >= until {
-                        publish(Event::Unknown);
-                        return;
-                    }
-                    match sheet.inspect() {
-                        Observation::Pending => thread::sleep(PROBE),
-                        Observation::Failed => {
-                            publish(Event::Unknown);
-                            return;
-                        }
-                        Observation::Complete => break,
-                    }
-                }
+            if !matches!(sheet.initialize(), Ok(bytes) if bytes == layout.bytes) {
+                publish(Event::Unknown);
+                return;
             }
             let proceed = Instant::now() < until
                 && matches!(receive.try_recv(), Err(TryRecvError::Empty))

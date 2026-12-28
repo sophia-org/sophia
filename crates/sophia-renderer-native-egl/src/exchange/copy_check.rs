@@ -17,6 +17,17 @@ pub(crate) fn completed(status: Option<khronos_egl::Int>) -> Observation {
     }
 }
 
+pub(crate) fn funded(
+    source: u64,
+    target: u64,
+    total: u64,
+    guard: &impl super::Reservation,
+) -> bool {
+    guard.bytes() == total
+        && ceiling(0, source, total) == Some(source)
+        && ceiling(0, target, total).is_some()
+}
+
 pub(crate) fn ceiling(bytes: u64, reserved: u64, total: u64) -> Option<u64> {
     if reserved == 0 || reserved > 4194304 || total > 12582912 {
         return None;

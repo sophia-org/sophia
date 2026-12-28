@@ -51,6 +51,7 @@ struct Work {
     withdrawn: Arc<AtomicBool>,
 }
 enum Report {
+    Refused,
     Online,
     Done(Job, bool),
     Unknown,
@@ -66,6 +67,12 @@ impl Worker {
         let sent = self.reports.try_send(report).is_ok();
         self.wake.notify();
         sent
+    }
+
+    /// No copy has been accepted. Announce refusal before closing the
+    /// mailbox, independently of how long driver teardown takes.
+    pub fn refuse(self) {
+        self.report(Report::Refused);
     }
 
     /// Run only in the clear continuation, borrowing its non-Send driver.
@@ -130,6 +137,7 @@ pub struct Lane {
     reports: Receiver<Report>,
     opening: Option<Instant>,
     online: bool,
+    refused: bool,
     unknown: bool,
     expired: bool,
     serial: u64,
@@ -154,6 +162,7 @@ pub fn launch(
         reports,
         opening: None,
         online: false,
+        refused: false,
         unknown: false,
         expired: false,
         serial: 0,
@@ -179,6 +188,11 @@ impl Lane {
     }
     pub fn available(&self) -> bool {
         self.online && self.commands.is_some() && self.pending.is_none()
+    }
+    /// A refused setup can still have an unresolved cleanup. Inspect the
+    /// clear owner for the independent lifetime of its reservation.
+    pub fn refused(&self) -> bool {
+        self.refused
     }
     pub fn unknown(&self) -> bool {
         self.unknown
@@ -261,6 +275,11 @@ impl Lane {
         }
         self.clear_state(now);
         match self.reports.try_recv() {
+            Ok(Report::Refused) if !self.online && self.pending.is_none() => {
+                self.refused = true;
+                self.commands = None;
+                self.opening = None;
+            }
             Ok(Report::Online) => {
                 self.opening = None;
                 self.online = self.commands.is_some();

@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", feature = "experimental-panel-exchange"))]
 use sophia_renderer_native_egl::exchange::{
-    self, Clear, Initialization, Layout, Observation, State, Uncertain,
+    self, Clear, Layout, Observation, State, Uncertain,
     capture::{self, Capture, Job, Lane, Receipt, Slot},
 };
 use sophia_wake::Wake;
@@ -40,8 +40,8 @@ impl Clear for Driver {
             bytes: 4096,
         }
     }
-    fn initialize(&mut self) -> Result<Initialization, Uncertain> {
-        Ok(Initialization::Complete(4096))
+    fn initialize(&mut self) -> Result<u64, Uncertain> {
+        Ok(4096)
     }
 
     fn retire(self) -> Result<(), Uncertain> {
@@ -87,6 +87,7 @@ impl Rig {
             exchange::launch(
                 notifier,
                 4096,
+                12288,
                 move || {
                     let id = thread::current().id();
                     send.send(id).unwrap();
@@ -211,7 +212,7 @@ fn stuck_look_submit_and_fence_leave_other_threads_free() {
         assert_eq!(unknown - cutoff, Duration::from_millis(1500));
         assert!(r.lane.visit(unknown).is_none());
         assert!(r.lane.unknown());
-        assert_eq!(r.lane.held(), 4096);
+        assert_eq!(r.lane.held(), 12288);
         assert_eq!(r.lane.pending(), Some(JOB));
         assert_eq!(r.lane.deadline(), None);
         r.success();
@@ -262,7 +263,7 @@ fn copy_query_error_poison_has_no_release() {
         r.wake.clear().unwrap();
         assert!(r.lane.visit(Instant::now()).is_none());
     }
-    assert_eq!(r.lane.held(), 4096);
+    assert_eq!(r.lane.held(), 12288);
     assert_eq!(r.lane.pending(), Some(JOB));
     assert!(!r.lane.available());
 }
@@ -293,6 +294,7 @@ fn stalled_setup_after_continued_has_a_separate_deadline() {
         exchange::launch(
             notifier,
             4096,
+            12288,
             move || {
                 Ok(Some(Driver {
                     owner: Rc::new(thread::current().id()),
@@ -316,7 +318,7 @@ fn stalled_setup_after_continued_has_a_separate_deadline() {
     assert!(lane.visit(lane.deadline().unwrap()).is_none());
     assert!(lane.unknown());
     assert!(!lane.offer(JOB));
-    assert_eq!(lane.held(), 4096);
+    assert_eq!(lane.held(), 12288);
     resume.send(Observation::Complete).unwrap();
     assert_eq!(events.recv_timeout(LIMIT).unwrap(), "retired");
     assert!(lane.visit(Instant::now()).is_none());
@@ -357,4 +359,60 @@ fn receipt_at_unknown_deadline_returns_custody_but_never_reopens_capture() {
         serial: 2,
         slot: Slot::B
     }));
+}
+
+fn refusal_before_teardown(full: bool) {
+    let wake = Wake::new().unwrap();
+    let notifier = wake.notifier();
+    let (event, events) = mpsc::channel();
+    let (resume, gate) = mpsc::channel();
+    let mut lane = capture::launch(wake.notifier(), |worker| {
+        exchange::launch(
+            notifier,
+            4096,
+            12288,
+            move || {
+                Ok(Some(Driver {
+                    owner: Rc::new(thread::current().id()),
+                    event,
+                    gate,
+                }))
+            },
+            move |driver, _| {
+                worker.refuse();
+                assert_eq!(driver.wait("refused"), Observation::Complete);
+                Ok(())
+            },
+        )
+    })
+    .unwrap();
+    if full {
+        assert_eq!(lane.held(), 12288, "target reservations missing");
+    }
+    assert!(wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    wake.clear().unwrap();
+    assert!(lane.proceed());
+    assert_eq!(events.recv_timeout(LIMIT).unwrap(), "refused");
+    assert!(lane.visit(Instant::now()).is_none());
+    assert!(lane.refused());
+    assert!(lane.visit(Instant::now()).is_none());
+    assert!(!lane.unknown(), "ordinary refusal poisoned capture");
+    assert_eq!(lane.held(), 12288);
+    assert!(!lane.available());
+    resume.send(Observation::Complete).unwrap();
+    assert_eq!(events.recv_timeout(LIMIT).unwrap(), "retired");
+    let until = Instant::now() + LIMIT;
+    while lane.clear_state(Instant::now()) != State::Retired {
+        assert!(wake.wait(Some(until)).unwrap());
+        wake.clear().unwrap();
+    }
+    assert_eq!(lane.held(), 0);
+}
+#[test]
+fn target_refusal_is_known_during_teardown() {
+    refusal_before_teardown(false);
+}
+#[test]
+fn target_reservation_counts_from_start_through_retirement() {
+    refusal_before_teardown(true);
 }
