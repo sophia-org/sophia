@@ -612,6 +612,26 @@ fn x11_focus_surface_records(
             time_msec,
         } => {
             context.time_msec = time_msec;
+            // While another namespace had the focus, this one kept the window
+            // it had last, and this client was told that it lost it. So it is
+            // owed the FocusIn alone, the counterpart of that FocusOut.
+            // shortcut: a client that sets its own focus while away marks it
+            // as told and gets no FocusIn, until the runtime keeps what was told.
+            let root = u64::from(X_SETUP_DEFAULT_ROOT);
+            let range = !u64::from(X_SETUP_DEFAULT_RESOURCE_ID_MASK);
+            if previous.is_none()
+                && previous_routed.local.raw() == root
+                && previous_authority.local.raw() != root
+                && previous_authority.local.raw() & range == window.local.raw() & range
+            {
+                return Ok(x11_selected_focus_records(
+                    &context,
+                    window,
+                    true,
+                    crate::X_FOCUS_DETAIL_NONLINEAR,
+                    crate::X_FOCUS_MODE_NORMAL,
+                ));
+            }
             // The detail depends on where the focus actually came from, which
             // is a server-wide fact. A connection's own projection only knows
             // the focus it held itself, so a client seeing the focus arrive

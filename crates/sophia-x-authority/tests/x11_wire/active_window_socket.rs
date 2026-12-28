@@ -12,7 +12,7 @@ mod active_window_socket {
     use super::*;
     use std::io::Write;
 
-    fn intern(client: &mut XtestClient, name: &str) -> u32 {
+    pub(super) fn intern(client: &mut XtestClient, name: &str) -> u32 {
         client
             .stream
             .write_all(&intern_atom_request(client.order, false, name))
@@ -22,7 +22,7 @@ mod active_window_socket {
         u32::from_le_bytes([reply[8], reply[9], reply[10], reply[11]])
     }
 
-    fn active_window(client: &mut XtestClient, property: u32) -> Option<u32> {
+    pub(super) fn active_window(client: &mut XtestClient, property: u32) -> Option<u32> {
         client
             .stream
             .write_all(&get_property_request(client.order, false, X_SETUP_DEFAULT_ROOT, property, 0, 0, 1))

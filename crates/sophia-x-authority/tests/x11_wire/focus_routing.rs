@@ -279,3 +279,133 @@ fn xi_select_focus_request(byte_order: XByteOrder, window: u32) -> Vec<u8> {
     push_u32(&mut request, byte_order, (1 << 9) | (1 << 10));
     request
 }
+
+/// A program that is not told of its focus drops its keys, as winit does. The
+/// namespace of the other window makes no difference to what it is told, and
+/// it learns nothing of that window.
+#[cfg(unix)]
+mod focus_between_namespaces {
+    use super::active_window_socket::{active_window, intern};
+    use super::xtest_admission_socket::{XtestClient, XtestFixture};
+    use super::*;
+    use std::io::Write;
+
+    /// GetInputFocus, and the focus events before its reply: the core code or
+    /// the XI2 event plus 100, and the window.
+    fn focus(client: &mut XtestClient) -> (Vec<(u16, u32)>, u32) {
+        client.stream.write_all(&[43, 0, 1, 0]).unwrap();
+        let mut events = Vec::new();
+        loop {
+            let record = read_x_reply(&mut client.stream, client.order);
+            let long = |at: usize| read_u32(client.order, &record[at..at + 4]);
+            match record[0] & 0x7f {
+                1 => return (events, long(8)),
+                35 => events.push((100 + read_u16(client.order, &record[8..10]), long(24))),
+                code => events.push((code.into(), long(4))),
+            }
+        }
+    }
+
+    fn told_in(window: u32) -> Vec<(u16, u32)> {
+        vec![(9, window), (109, window)]
+    }
+
+    fn told_out(window: u32) -> Vec<(u16, u32)> {
+        vec![(10, window), (110, window)]
+    }
+
+    /// A client's window with core and XI2 focus events.
+    fn window(fixture: &mut XtestFixture, client: &mut XtestClient) -> (u32, SurfaceId) {
+        let (window, surface) = fixture.surface(client);
+        client.stream.write_all(&xi_select_focus_request(client.order, window)).unwrap();
+        client.barrier();
+        (window, surface)
+    }
+
+    #[test]
+    fn a_window_is_told_once_when_the_focus_goes_and_when_it_comes_back() {
+        for apart in [false, true] {
+            let mut fixture = XtestFixture::second_client_apart(apart);
+            let (mut one, mut two) = (fixture.connect(), fixture.connect());
+            let (a, a_surface) = window(&mut fixture, &mut one);
+            let (b, b_surface) = window(&mut fixture, &mut two);
+            fixture.focus(a_surface);
+            assert_eq!(focus(&mut one), (told_in(a), a));
+            for turn in 0..2 {
+                fixture.focus(b_surface);
+                let (events, holder) = focus(&mut one);
+                assert_eq!(events, told_out(a), "apart {apart}, turn {turn}");
+                assert_eq!(holder, if apart { a } else { b }, "nothing of another namespace");
+                assert_eq!(focus(&mut two), (told_in(b), b), "apart {apart}, turn {turn}");
+                fixture.focus(a_surface);
+                assert_eq!(focus(&mut one), (told_in(a), a), "apart {apart}, turn {turn}");
+                assert_eq!(focus(&mut two).0, told_out(b), "apart {apart}, turn {turn}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_is_told_when_the_focus_comes_back_from_nowhere() {
+        for apart in [false, true] {
+            let mut fixture = XtestFixture::second_client_apart(apart);
+            let (mut one, mut two) = (fixture.connect(), fixture.connect());
+            let (a, a_surface) = window(&mut fixture, &mut one);
+            let (b, b_surface) = window(&mut fixture, &mut two);
+            fixture.focus(a_surface);
+            assert_eq!(focus(&mut one).0, told_in(a));
+            fixture.clear_focus(a_surface);
+            assert_eq!(focus(&mut one), (told_out(a), X_SETUP_DEFAULT_ROOT));
+            fixture.focus(a_surface);
+            assert_eq!(focus(&mut one), (told_in(a), a));
+            // The other client's window has it when it goes.
+            fixture.focus(b_surface);
+            assert_eq!(focus(&mut two).0, told_in(b));
+            fixture.clear_focus(b_surface);
+            assert_eq!(focus(&mut two).0, told_out(b));
+            assert_eq!(focus(&mut one).0, told_out(a));
+            fixture.focus(a_surface);
+            assert_eq!(focus(&mut one), (told_in(a), a), "apart {apart}");
+        }
+    }
+
+    #[test]
+    fn the_window_that_lost_the_focus_is_not_told_again_when_a_sibling_gets_it() {
+        for apart in [false, true] {
+            let mut fixture = XtestFixture::second_client_apart(apart);
+            let (mut one, mut two) = (fixture.connect(), fixture.connect());
+            let (a, a_surface) = window(&mut fixture, &mut one);
+            let (sibling, sibling_surface) = window(&mut fixture, &mut one);
+            let (_, b_surface) = window(&mut fixture, &mut two);
+            fixture.focus(a_surface);
+            fixture.focus(b_surface);
+            focus(&mut one);
+            fixture.focus(sibling_surface);
+            assert_eq!(focus(&mut one), (told_in(sibling), sibling), "apart {apart}, not {a}");
+        }
+    }
+
+    #[test]
+    fn each_root_names_only_a_window_of_its_own_namespace() {
+        let mut fixture = XtestFixture::second_client_apart(true);
+        let (mut one, mut two) = (fixture.connect(), fixture.connect());
+        let (a, a_surface) = fixture.focused_surface(&mut one);
+        let (b, b_surface) = fixture.surface(&mut two);
+        let property = [&mut one, &mut two].map(|client| intern(client, "_NET_ACTIVE_WINDOW"));
+        assert_eq!(active_window(&mut two, property[1]), Some(0));
+        fixture.focus(b_surface);
+        focus(&mut one);
+        focus(&mut two);
+        // The first keeps its own last window: that another has it is not said.
+        assert_eq!(active_window(&mut one, property[0]), Some(a));
+        assert_eq!(active_window(&mut two, property[1]), Some(b));
+        fixture.focus(a_surface);
+        focus(&mut one);
+        focus(&mut two);
+        assert_eq!(active_window(&mut one, property[0]), Some(a));
+        assert_eq!(active_window(&mut two, property[1]), Some(b));
+        fixture.clear_focus(a_surface);
+        focus(&mut one);
+        assert_eq!(active_window(&mut one, property[0]), Some(0));
+        assert_eq!(active_window(&mut two, property[1]), Some(b));
+    }
+}

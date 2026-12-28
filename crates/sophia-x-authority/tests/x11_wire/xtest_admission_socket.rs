@@ -139,6 +139,7 @@ mod xtest_admission_socket {
         server: Option<std::thread::JoinHandle<()>>,
         clients: u32,
         serial: u64,
+        owners: Vec<(SurfaceId, AuthorityClientId)>,
     }
 
     impl XtestFixture {
@@ -220,7 +221,7 @@ mod xtest_admission_socket {
                 run_x_server_frontend_routed_until_stopped(config, tx, broker, stopped).unwrap()
             });
             wait_for_socket(&path);
-            Self { path, input, controls, acks, transactions, stop, server: Some(server), clients: 0, serial: 0 }
+            Self { path, input, controls, acks, transactions, stop, server: Some(server), clients: 0, serial: 0, owners: Vec::new() }
         }
 
         pub(super) fn connect(&mut self) -> XtestClient {
@@ -238,6 +239,16 @@ mod xtest_admission_socket {
         }
 
         pub(super) fn focused_surface(&mut self, client: &mut XtestClient) -> (u32, SurfaceId) {
+            let (window, surface) = self.surface(client);
+            self.focus(surface);
+            // The focus was on the root, so descending into this toplevel
+            // is an ancestor move rather than a nonlinear one.
+            assert_core_focus_event(&mut client.stream, true, window, X_FOCUS_DETAIL_ANCESTOR);
+            (window, surface)
+        }
+
+        /// The same without the focus.
+        pub(super) fn surface(&mut self, client: &mut XtestClient) -> (u32, SurfaceId) {
             let window = client.next;
             client.next += 2;
             client.stream
@@ -264,21 +275,27 @@ mod xtest_admission_socket {
                     break (batch.client.unwrap(), transaction.surface);
                 }
             };
-            self.controls
-                .send(AuthorityClientControlCommand {
-                    client: owner,
-                    command: AuthorityControlCommand::FocusSurface {
-                        transaction: TransactionId::from_raw(100),
-                        surface,
-                    },
-                })
-                .unwrap();
+            self.owners.push((surface, owner));
+            (window, surface)
+        }
+
+        /// The seat's focus goes to a surface of this fixture, as Session moves it.
+        pub(super) fn focus(&self, surface: SurfaceId) {
+            let transaction = TransactionId::from_raw(100);
+            self.control(surface, AuthorityControlCommand::FocusSurface { transaction, surface });
+        }
+
+        /// Nobody has the focus, as under the lock or on an empty workspace.
+        pub(super) fn clear_focus(&self, surface: SurfaceId) {
+            let transaction = TransactionId::from_raw(100);
+            self.control(surface, AuthorityControlCommand::ClearFocus { transaction, surface });
+        }
+
+        fn control(&self, surface: SurfaceId, command: AuthorityControlCommand) {
+            let (_, client) = *self.owners.iter().find(|(owned, _)| *owned == surface).unwrap();
+            self.controls.send(AuthorityClientControlCommand { client, command }).unwrap();
             let ack = self.acks.recv_timeout(Duration::from_secs(1)).unwrap();
             assert_eq!(ack.acknowledgement.outcome, AuthorityControlOutcome::Delivered);
-            // The focus was on the root, so descending into this toplevel
-            // is an ancestor move rather than a nonlinear one.
-            assert_core_focus_event(&mut client.stream, true, window, X_FOCUS_DETAIL_ANCESTOR);
-            (window, surface)
         }
 
         /// A key as Session sends it to the surface it has chosen.
