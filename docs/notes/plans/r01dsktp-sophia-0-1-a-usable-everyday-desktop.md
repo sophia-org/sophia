@@ -18,7 +18,7 @@ Decided by niltempus on 2026-12-27:
 - It waits for the shared pixel path. Shells and applications use one way to hand over pixels, and the older pixel ring
   is gone.
 - Media keys work.
-- The screen can be shared in a video call.
+- The screen can be shared in a video call ([t532](#t532)).
 
 The interfaces are not final in 0.1. The release notes must say so.
 
@@ -62,3 +62,19 @@ notes must say so.
 ## What may join
 
 A new fault joins 0.1 only if it ends a session, loses data or breaks security. Everything else waits.
+
+## t532
+
+Added on 2026-12-27 by niltempus. In an ordinary X11 browser, a person can share a whole screen or one window in a video
+call.
+
+Known so far: two capture programs got correct answers to their requests for the pointer (t353). Whether they, or a
+browser, also get the picture is not shown.
+
+- A program sees other windows only after the person has allowed it. Sophia itself draws no prompt, so the permission
+  comes from the profile, a key or a separate program. Which one is still to be decided.
+- Nothing can be captured while the session is locked, and locking ends a running share.
+- The person can end a share at any time.
+
+Exit: a browser shares a screen and a single window in a guest, with the right picture and pointer. Without permission it
+gets nothing of other windows. The CPU cost at 2560x1440 is measured, and one real call works on the installed desktop.
