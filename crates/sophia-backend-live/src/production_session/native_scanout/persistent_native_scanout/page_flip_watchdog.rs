@@ -1,23 +1,43 @@
 impl LiveProductionNativeScanout {
         /// The stalled head's index and how long its flip has been outstanding.
+        /// A head the session already goes on without is not named again.
         ///
         /// The index rather than the output alone, because attributing a stall
         /// needs the head's own history and the output cannot reach it: a mirror
         /// group's heads share an output.
         pub fn page_flip_hard_stall(&self) -> Option<(usize, Duration)> {
-            self.heads.iter().enumerate().find_map(|(index, head)| {
-                let age = head.submitted_at.map(|submitted| submitted.elapsed());
-                (reduce_live_production_page_flip_watchdog(
-                    age,
-                    LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL,
-                ) == LiveProductionPageFlipWatchdogStatus::HardStall)
-                    .then_some((index, age.unwrap_or_default()))
-            })
+            self.heads
+                .iter()
+                .enumerate()
+                .find_map(|(index, head)| head.overdue_age().map(|age| (index, age)))
         }
 
-        pub fn ensure_page_flip_progress(&self) -> Result<(), Box<dyn std::error::Error>> {
+        pub fn page_flip_stall(&self) -> Option<LivePageFlipHardStall> {
+            let (index, _) = self.page_flip_hard_stall()?;
+            let head = &self.heads[index];
+            Some(LivePageFlipHardStall { head: head.head, retirements: head.retirements })
+        }
+
+        /// Records the stalled head and says whether the session can go on
+        /// without it: only while another monitor answers.
+        pub fn go_on_without_stalled_head(&mut self) -> bool {
+            let Some((index, _)) = self.page_flip_hard_stall() else {
+                return true;
+            };
+            let another = any_monitor_answers(self.heads.iter().map(|head| {
+                    (head.enabled, head.submitted_at.map(|submitted| submitted.elapsed()))
+                }),
+            );
+            self.record_page_flip_stall(if another { "leave_monitor_out" } else { "terminate_session" });
+            if another {
+                self.heads[index].left_out_since = self.heads[index].submitted_at;
+            }
+            another
+        }
+
+        pub fn record_page_flip_stall(&self, action: &str) {
             let Some((index, age)) = self.page_flip_hard_stall() else {
-                return Ok(());
+                return;
             };
             let head = &self.heads[index];
             // Its own record rather than another `sophia_live_native_page_flip`
@@ -73,7 +93,7 @@ impl LiveProductionNativeScanout {
                 cumulative.rejected_callbacks,
             );
             tracing::error!(
-                "sophia_live_native_page_flip_stall schema=3 status=hard_stall output={} head={} index={} group={} age_ms={} generation={} submissions={} retirements={} callbacks={} ever_retired={} callback_serial={} in_flight_ticks={} submitted_sequence={} peer_age_ms=[{}] completion_mode={:?} completion_fence={:?} completion_ledger_pending={} out_fence_retirements={} late_page_flip_events={} completion_fence_errors={} poller_pending={} poller_routes={} poller_last_read={:?} poller_last_decoded={} poller_last_rejected={} poller_read_calls={} poller_would_block_reads={} poller_read_failures={} poller_decoded_total={} poller_rejected_total={} poller_emitted_total={} action=terminate_session",
+                "sophia_live_native_page_flip_stall schema=3 status=hard_stall output={} head={} index={} group={} age_ms={} generation={} submissions={} retirements={} callbacks={} ever_retired={} callback_serial={} in_flight_ticks={} submitted_sequence={} peer_age_ms=[{}] completion_mode={:?} completion_fence={:?} completion_ledger_pending={} out_fence_retirements={} late_page_flip_events={} completion_fence_errors={} poller_pending={} poller_routes={} poller_last_read={:?} poller_last_decoded={} poller_last_rejected={} poller_read_calls={} poller_would_block_reads={} poller_read_failures={} poller_decoded_total={} poller_rejected_total={} poller_emitted_total={} action={action}",
                 head.output.id.raw(),
                 head.head.raw(),
                 index,
@@ -108,10 +128,5 @@ impl LiveProductionNativeScanout {
                 cumulative.rejected_callbacks,
                 cumulative.emitted_callbacks,
             );
-            Err(LivePageFlipHardStall {
-                head: head.head,
-                retirements: head.retirements,
-            }
-            .into())
         }
 }

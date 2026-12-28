@@ -824,3 +824,21 @@ fn removing_the_last_gpu_surface_still_admits_cpu_composition() {
     assert!(!preserve);
     assert!(!reduce_live_production_frame_defer(false, true, preserve));
 }
+
+#[test]
+fn the_session_goes_on_only_while_another_enabled_monitor_answers() {
+    use sophia_backend_live::any_monitor_answers;
+    let overdue = Some(LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL);
+    let waiting = Some(LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL - Duration::from_millis(1));
+    assert!(any_monitor_answers([(true, overdue), (true, None)]));
+    assert!(any_monitor_answers([(true, waiting), (true, overdue)]));
+    assert!(!any_monitor_answers([(true, overdue)]), "the only one");
+    assert!(
+        !any_monitor_answers([(true, overdue), (false, None)]),
+        "off"
+    );
+    assert!(
+        !any_monitor_answers([(true, overdue), (true, overdue)]),
+        "both"
+    );
+}

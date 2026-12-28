@@ -3370,6 +3370,14 @@ First part, 2026-12-27: the limit for a page flip is 10 seconds instead of 500 m
 turn, so by reading nothing is held up; a guest with a held screen has still to show that. A commit that only moves the
 cursor keeps its 500 ms. Left: the rebuild, and going on without the monitor.
 
+Second part, 2026-12-28: a login, a rebuild and a running session go on without a silent monitor while another one works.
+What its last picture uses is kept until that picture is reported. Left: a rebuild still holds the owner loop, up to 2
+seconds for the old pictures and up to 2 seconds for the new ones.
+
+Not measured: if the last picture of a silent monitor is never reported, closing its card at logout may wait in the
+kernel for that picture. By reading the kernel source, one such wait is limited to 10 seconds, but several can follow
+each other. No run with a really silent monitor was made.
+
 ## t519
 
 A quick press on another client of the same namespace can go to the first client or lose its lease.

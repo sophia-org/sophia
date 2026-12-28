@@ -1,6 +1,23 @@
 use super::*;
 
 impl LiveProductionNativeHead {
+    /// Whether the session already goes on without this head's overdue frame.
+    pub(super) fn left_out(&self) -> bool {
+        self.submitted_at.is_some() && self.submitted_at == self.left_out_since
+    }
+
+    /// The age of a page flip that is out for too long, until the session
+    /// goes on without it.
+    pub(super) fn overdue_age(&self) -> Option<Duration> {
+        let age = self.submitted_at?.elapsed();
+        (!self.left_out()
+            && reduce_live_production_page_flip_watchdog(
+                Some(age),
+                LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL,
+            ) == LiveProductionPageFlipWatchdogStatus::HardStall)
+            .then_some(age)
+    }
+
     pub(super) fn needs_fence_recheck(&self) -> bool {
         self.pending_callback.is_none()
             && self.completion_mode == LiveProductionKmsCompletionMode::PageFlipPreferred

@@ -433,6 +433,8 @@ pub struct LiveProductionNativeHead {
     pub output: sophia_engine::HeadlessOutput,
     pub target_generation: u64,
     pub submitted_at: Option<Instant>,
+    /// The `submitted_at` of the overdue frame the session goes on without.
+    pub left_out_since: Option<Instant>,
     /// Clock incarnation retained by this exact KMS submission, never rebound.
     pub submitted_clock_source: Option<crate::LiveNativePresentClockSource>,
     pub submitted_ust_usec: Option<u64>,

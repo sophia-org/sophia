@@ -106,6 +106,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
     ))]
     let mut witness_capture_open = false;
     let mut next_quiet_card = None;
+    let mut stalled_monitor = None;
     'session: loop {
         // A wait can excuse at most the first native service through the next pass.
         let previous_quiet_card = next_quiet_card.take();

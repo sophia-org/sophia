@@ -59,6 +59,7 @@ pub(super) fn head_for(
         output,
         target_generation: 1,
         submitted_at: None,
+        left_out_since: None,
         submitted_clock_source: None,
         submitted_ust_usec: None,
         pending_nonzero_pixel_bytes: 0,

@@ -950,9 +950,10 @@ snapshots and physical head identities remain inside the backend; WM policy
 does not participate in the transfer.
 
 An accepted page flip has a 10 second hard watchdog. The owner loop goes on
-meanwhile, with input, the lock and the other monitors. Crossing it terminates the
-graphical session and restores the display manager instead of retaining an
-unbounded black or frozen seat.
+meanwhile, with input, the lock and the other monitors. Crossing it leaves the
+monitor out and rebuilds the others. If no other monitor answers, or a monitor
+change is still being applied, it terminates the graphical session and restores the
+display manager instead of retaining an unbounded black or frozen seat.
 Multi-output GPU groups must eventually share this same worker service rather
 than multiplying native owner threads.
 

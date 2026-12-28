@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 /// How long a submitted frame may take to reach the screen. The owner loop goes
-/// on meanwhile: this is checked on each turn and never waited for.
+/// on meanwhile: this is checked on each turn and never waited for. After it the
+/// session goes on without the monitor, or ends if no other one answers.
 pub const LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL: Duration = Duration::from_secs(10);
 
 /// How long a cursor-only commit may take. It carries no picture.
@@ -474,6 +475,16 @@ impl LiveProductionMirrorGroupLifecycle {
                 .all(|head| self.displayed.get(head) == Some(&newest))
         })
     }
+}
+
+/// Whether an enabled monitor has no overdue page flip. Each head is given as
+/// enabled and the age of its outstanding flip.
+pub fn any_monitor_answers(heads: impl IntoIterator<Item = (bool, Option<Duration>)>) -> bool {
+    heads.into_iter().any(|(enabled, age)| {
+        enabled
+            && reduce_live_production_page_flip_watchdog(age, LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL)
+                != LiveProductionPageFlipWatchdogStatus::HardStall
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

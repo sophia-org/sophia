@@ -237,7 +237,7 @@ impl LiveProductionNativeScanout {
                 owner.session.card().as_fd(),
                 self.heads
                     .iter()
-                    .filter(|head| head.group == group)
+                    .filter(|head| head.group == group && !head.left_out())
                     .filter_map(|head| head.submitted_at),
                 owner
                     .session

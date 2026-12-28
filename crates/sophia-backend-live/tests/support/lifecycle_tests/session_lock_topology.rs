@@ -355,3 +355,40 @@ fn a_silent_monitor_shows_a_cover_only_if_both_its_pictures_are_covers() {
     assert!(!only_covers(output, new, None), "nothing is known");
     target.teardown();
 }
+
+#[test]
+fn a_locked_session_that_goes_on_without_a_silent_monitor_shows_only_covered_frames() {
+    let (outputs, mut runtime, scene, mut target) = desktop();
+    assert!(draws_an_application(&output_list(&runtime, outputs[0].id)));
+    runtime
+        .set_session_lock_on::<MirroredTarget>(Some(cover(7)), &scene, None)
+        .unwrap();
+    queue_all(&runtime, &scene, &mut target, &outputs);
+    // The second monitor never reports its cover.
+    retire_all(&mut target, &outputs[..1]);
+    assert_eq!(runtime.presented_session_lock_on(&target), None);
+
+    for lit in [&outputs[..1], &outputs[..]] {
+        target.teardown();
+        runtime.suspend_revoked_native_scanout(&outputs).unwrap();
+        assert_eq!(runtime.session_lock(), Some(cover(7)), "kept with no owner");
+        target = MirroredTarget::new(lit);
+        let prepared =
+            LiveProductionOutputRuntimeSet::new(lit, runtime.committed_surfaces(), None).unwrap();
+        runtime
+            .resume_prepared_outputs_on(&mut target, prepared, &scene)
+            .unwrap();
+        assert_eq!(runtime.presented_session_lock_on(&target), None);
+        assert_first_frames_covered(&runtime, &scene, &target, 7);
+        for output in lit {
+            assert!(!draws_an_application(&output_list(&runtime, output.id)));
+        }
+        // The very first frame each head shows is a covered one.
+        retire_all(&mut target, lit);
+        assert_eq!(
+            runtime.presented_session_lock_on(&target),
+            sophia_engine::SessionLockEpoch::from_raw(7)
+        );
+    }
+    target.teardown();
+}

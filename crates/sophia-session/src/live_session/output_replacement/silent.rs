@@ -1,8 +1,10 @@
 use super::*;
-use sophia_backend_live::{LiveFirstPictureTimeout, LiveProductionNativeScanout};
+use sophia_backend_live::{
+    LiveFirstPictureTimeout, LivePageFlipHardStall, LiveProductionNativeScanout,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Connected monitors that gave no picture in time. The others are chosen as if
+/// Connected monitors that gave no picture in time, or whose page flip is overdue. The others are chosen as if
 /// these were not there. Whatever starts a new recovery series clears the list:
 /// a topology notice, a seat return, a changed profile. Only a monitor whose
 /// last picture is still unreported stays on it.
@@ -15,6 +17,8 @@ pub(in crate::live_session) struct SilentMonitors {
     /// What those parts still use of their cards.
     pub occupied: Vec<sophia_backend_live::LiveSilentRoute>,
     first: Option<LiveFirstPictureTimeout>,
+    /// The overdue page flip that asked for the rebuild now under way.
+    stalled: Option<LivePageFlipHardStall>,
 }
 
 impl SilentMonitors {
@@ -27,22 +31,52 @@ impl SilentMonitors {
         let Some(late) = error.downcast_ref::<LiveFirstPictureTimeout>() else {
             return false;
         };
-        let capabilities = native
-            .and_then(|native| native.output_capabilities().ok())
-            .unwrap_or_default();
-        let mut noted = false;
-        for capability in &capabilities {
-            if capability
-                .head()
-                .is_some_and(|head| late.heads.contains(&head))
-            {
-                let connector = capability.connector_key();
-                tracing::warn!(connector, error = %late, "monitor left out: no first picture");
-                self.note(connector.to_owned(), late);
-                noted = true;
-            }
+        let connectors = native.map_or_else(Vec::new, |native| connectors_of(native, &late.heads));
+        for connector in &connectors {
+            tracing::warn!(connector, error = %late, "monitor left out: no first picture");
+            self.note(connector.clone(), late);
         }
-        noted
+        !connectors.is_empty()
+    }
+
+    /// Whether the session goes on without the monitor of an overdue page flip,
+    /// which is then noted. The others stay on the list: only an event brings
+    /// one back.
+    pub fn observe_stall(
+        &mut self,
+        stalled: LivePageFlipHardStall,
+        native: &mut LiveProductionNativeScanout,
+    ) -> bool {
+        let connectors = connectors_of(native, &[stalled.head]);
+        if connectors.is_empty() {
+            native.record_page_flip_stall("terminate_session");
+            return false;
+        }
+        if !native.go_on_without_stalled_head() {
+            return false;
+        }
+        self.note_stall(stalled, connectors);
+        true
+    }
+
+    fn note_stall(&mut self, stalled: LivePageFlipHardStall, connectors: Vec<String>) {
+        for connector in connectors {
+            tracing::warn!(connector, error = %stalled, "monitor left out: page flip overdue");
+            self.connectors.entry(connector).or_insert_with(now);
+        }
+        self.stalled = Some(stalled);
+    }
+
+    /// The error of a rebuild whose old owner cannot be left behind: the
+    /// overdue page flip that asked for it, if one did.
+    pub fn ends_rebuild(&self, held: Box<dyn Error>) -> Box<dyn Error> {
+        match self.stalled {
+            Some(stalled) => {
+                tracing::error!(%held, "the silent monitor cannot be left behind");
+                stalled.into()
+            }
+            None => held,
+        }
     }
 
     fn note(&mut self, connector: String, late: &LiveFirstPictureTimeout) {
@@ -65,6 +99,7 @@ impl SilentMonitors {
         self.connectors
             .retain(|connector, _| self.aside.contains(connector));
         self.first = None;
+        self.stalled = None;
     }
 
     pub fn since(&self) -> &BTreeMap<String, String> {
@@ -134,6 +169,19 @@ pub(in crate::live_session) fn unreported_at_end<'a>(
             connectors.join(","),
         )
     })
+}
+
+fn connectors_of(
+    native: &LiveProductionNativeScanout,
+    heads: &[sophia_engine::RenderHeadId],
+) -> Vec<String> {
+    native
+        .output_capabilities()
+        .unwrap_or_default()
+        .iter()
+        .filter(|capability| capability.head().is_some_and(|head| heads.contains(&head)))
+        .map(|capability| capability.connector_key().to_owned())
+        .collect()
 }
 
 fn now() -> String {

@@ -261,6 +261,8 @@ pub struct LiveProductionNativeServiceReport {
     pub retired_software_presents: Vec<LiveProductionRetiredSoftwarePresent>,
     pub discarded_presents: Vec<LiveProductionDiscardedPresent>,
     pub effects: Vec<OutputFrameServiceEffect>,
+    /// A monitor whose frame is overdue after everything reported was read.
+    pub stalled: Option<crate::LivePageFlipHardStall>,
 }
 
 pub const fn reduce_output_native_frame_phase(
@@ -434,7 +436,7 @@ impl LiveProductionVisualRuntime {
         // Close the arrival race at the hard-stall boundary without adding a
         // second DRM read to ordinary service cycles. A head that crossed the
         // deadline gets one final card-scoped collect-and-retire pass; only an
-        // outstanding request still lacking both proofs may terminate.
+        // outstanding request still lacking both proofs is reported.
         if native_scanout.page_flip_hard_stall().is_some() {
             native_scanout.pump_native_completions()?;
             self.service_translation_frames(native_scanout, scene)?;
@@ -444,7 +446,6 @@ impl LiveProductionVisualRuntime {
         }
         let mut retired_software_presents = Vec::new();
         self.drain_retired_software_presents_into(&mut retired_software_presents)?;
-        native_scanout.ensure_page_flip_progress()?;
         native_scanout.service_idle_atomic_cursors()?;
         Ok(LiveProductionNativeServiceReport {
             ticks,
@@ -452,6 +453,7 @@ impl LiveProductionVisualRuntime {
             retired_software_presents,
             discarded_presents: std::mem::take(&mut self.discarded_presents),
             effects,
+            stalled: native_scanout.page_flip_stall(),
         })
     }
 }

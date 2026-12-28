@@ -200,6 +200,38 @@ fn a_monitor_with_a_part_aside_stays_out_until_the_part_is_gone_and_something_ha
 }
 
 #[test]
+fn an_overdue_page_flip_leaves_its_monitor_out_until_an_event_and_names_a_failed_rebuild() {
+    let probes = two_probes();
+    let stalled = LivePageFlipHardStall {
+        head: sophia_engine::RenderHeadId::from_raw(1),
+        retirements: 551,
+    };
+    let code = |silent: &SilentMonitors| {
+        crate::diagnostics::failure_code(silent.ends_rebuild("held".into()).as_ref())
+    };
+    for availability in BOTH {
+        let profile = two_named(availability);
+        let mut silent = SilentMonitors::default();
+        assert_ne!(code(&silent), "page_flip_hard_stall");
+        silent.note_stall(stalled, vec![FIRST.to_owned()]);
+        assert_eq!(lit(&choose(&silent, &probes, &profile).unwrap()), [SECOND]);
+        assert_eq!(silent.since().keys().collect::<Vec<_>>(), [FIRST]);
+        assert_eq!(code(&silent), "page_flip_hard_stall");
+
+        // Reported while the old owner drained: still out, nothing happened.
+        silent.hold_aside(std::iter::empty());
+        assert_eq!(lit(&choose(&silent, &probes, &profile).unwrap()), [SECOND]);
+
+        silent.clear();
+        assert_eq!(
+            lit(&choose(&silent, &probes, &profile).unwrap()),
+            [FIRST, SECOND]
+        );
+        assert_ne!(code(&silent), "page_flip_hard_stall");
+    }
+}
+
+#[test]
 fn a_login_that_ends_with_a_silent_monitor_says_so_once_and_stores_no_connector() {
     assert_eq!(unreported_at_end(std::iter::empty()), None);
     let line = unreported_at_end([FIRST, SECOND].into_iter()).unwrap();

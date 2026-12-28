@@ -901,6 +901,7 @@
                     ))]
                     crate::shell_component_connections::combined_row::witness::native_end(witness_iteration, "authority", served.is_ok());
                     let service = served?;
+                    stalled_monitor = service.stalled;
                     last_native_frame_service = Instant::now();
                     record_discarded_presents(&service.discarded_presents);
                     if let Some(retired) = service.retired_present {

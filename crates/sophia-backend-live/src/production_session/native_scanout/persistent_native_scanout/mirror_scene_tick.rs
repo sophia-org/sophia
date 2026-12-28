@@ -17,10 +17,6 @@ impl LiveProductionNativeScanout {
             )
             .into());
         }
-        // Check stalls only after consuming callbacks that may have arrived
-        // at the deadline. Drain-only retirement deliberately omits this
-        // scheduler watchdog and relies on its outer bounded timeout.
-        self.ensure_page_flip_progress()?;
         // Publish a completed join before the fallible Engine tick. A tick
         // failure must not erase the already-retired callback evidence.
         // Waiting is published later because this tick may start a new group.
@@ -580,12 +576,14 @@ pending_before={pending_before:?} rendering_before={rendering_before:?} exporter
                 }
             }
         }
-        if self
-            .output_lifecycles
-            .get(&output)
-            .is_some_and(|lifecycle| {
-                lifecycle.active_generation_hard_stalled(LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL)
-            })
+        // A flip that is out has its own watchdog, which names the monitor.
+        if !indices.iter().any(|index| self.heads[*index].submitted_at.is_some())
+            && self
+                .output_lifecycles
+                .get(&output)
+                .is_some_and(|lifecycle| {
+                    lifecycle.active_generation_hard_stalled(LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL)
+                })
         {
             let blockers = indices
                     .iter()

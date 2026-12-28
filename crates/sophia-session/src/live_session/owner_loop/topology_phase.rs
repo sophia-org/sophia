@@ -93,6 +93,22 @@
         silent_monitors.hold_aside(runtime.silent_monitors());
         silent_monitors.occupied = runtime.silent_routes();
     }
+    // Seen by the native service of the last turn. An owner replaced since then
+    // has no such page flip.
+    if let Some(stalled) = stalled_monitor.take()
+        && let Some(native) = native_scanout.as_mut()
+        && native.page_flip_stall() == Some(stalled)
+    {
+        if active_output_topology_preparation.is_some() {
+            native.record_page_flip_stall("terminate_session");
+            return Err(stalled.into());
+        }
+        if !silent_monitors.observe_stall(stalled, native) {
+            return Err(stalled.into());
+        }
+        output_recovery = output_replacement::OutputRecovery::default();
+        schedule_output_topology_rebuild!(@same_budget "silent_monitor", false);
+    }
     if let Some(wm) = wm_session.as_mut() {
         wm.profile_report.silent_monitors(silent_monitors.since());
     }
@@ -218,7 +234,8 @@
         close_native_owner!("topology_rebuild", retirement_mode);
 
         if !native_recovery_allowed!() { continue; }
-        native_owner_retirement::finish_before_replacement(runtime.as_ref(), native_retirement)?;
+        native_owner_retirement::finish_before_replacement(runtime.as_ref(), native_retirement)
+            .map_err(|held| silent_monitors.ends_rebuild(held))?;
         // Policy resolves against admitted probes only; the suspended images
         // and the hotplug quarantine stay as they are until a replacement is
         // constructed, and waiting or a refusal is unavailability, never a
