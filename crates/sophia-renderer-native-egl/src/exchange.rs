@@ -2,6 +2,10 @@
 //! source handle, socket or application grant is accepted by this owner.
 //! A successful clear only permits the worker to continue setup.
 use sophia_wake::Notifier;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::{
     io,
     mem::ManuallyDrop,
@@ -55,12 +59,14 @@ pub trait Clear {
 pub enum State {
     Pending,
     Ready,
+    Requested,
     Continued,
     Unknown,
     Retired,
 }
 
 enum Event {
+    Started,
     Ready,
     Unknown,
     Retired,
@@ -73,6 +79,7 @@ enum Command {
 /// The two private queues belong to exactly one operation for their lifetime.
 /// No join handle, driver value or callback that can destroy it reaches the owner.
 pub struct ClearOwner {
+    stopped: Arc<AtomicBool>,
     events: Receiver<Event>,
     commands: Option<SyncSender<Command>>,
     state: State,
@@ -80,19 +87,29 @@ pub struct ClearOwner {
     held: u64,
 }
 
+impl Drop for ClearOwner {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 impl ClearOwner {
     pub fn deadline(&self) -> Option<Instant> {
-        matches!(self.state, State::Pending | State::Ready).then_some(self.until)
+        matches!(self.state, State::Pending | State::Ready | State::Requested).then_some(self.until)
     }
 
-    /// The debit moves to the next stage at Continue. No return on timeout.
+    /// One reservation through the worker's entire lifetime. Never add this
+    /// observation to the backing's own debit. Lending needs a separate hold.
     pub fn held(&self) -> u64 {
         self.held
     }
 
     pub fn stop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
         if let Some(commands) = self.commands.take() {
             let _ = commands.try_send(Command::Stop);
+        }
+        if self.state != State::Retired {
             self.state = State::Unknown;
         }
     }
@@ -101,26 +118,31 @@ impl ClearOwner {
         if self.deadline().is_some_and(|until| now >= until) {
             self.stop();
         }
-        // Ready and Retired can coalesce into one wake.
-        for _ in 0..2 {
-            if matches!(self.state, State::Continued | State::Retired) {
+        // Ready, Started and Retired are the maximum for the entire job.
+        // Started is not a terminal event. Always drain coalesced retirements.
+        for _ in 0..3 {
+            if self.state == State::Retired {
                 break;
             }
             match self.events.try_recv() {
                 Ok(Event::Ready) if self.state == State::Pending => self.state = State::Ready,
+                Ok(Event::Started) if self.state == State::Requested => {
+                    self.state = State::Continued
+                }
                 Ok(Event::Retired) => {
                     self.commands = None;
                     self.held = 0;
                     self.state = State::Retired;
                 }
                 Ok(Event::Unknown) | Err(TryRecvError::Disconnected) => self.stop(),
-                Ok(Event::Ready) => {}
+                Ok(Event::Ready | Event::Started) => {}
                 Err(TryRecvError::Empty) => break,
             }
         }
         self.state
     }
 
+    /// True means queued. Only a worker acknowledgement moves to Continued.
     pub fn accept(&mut self, now: Instant) -> bool {
         if self.visit(now.max(Instant::now())) != State::Ready {
             return false;
@@ -132,7 +154,7 @@ impl ClearOwner {
             self.state = State::Unknown;
             return false;
         }
-        self.state = State::Continued;
+        self.state = State::Requested;
         true
     }
 }
@@ -143,21 +165,31 @@ pub fn launch<D: Clear + 'static>(
     wake: Notifier,
     reserved: u64,
     allocate: impl FnOnce() -> Option<D> + Send + 'static,
-    next: impl FnOnce(D) + Send + 'static,
+    next: impl FnOnce(&mut D, &AtomicBool) -> Result<(), Uncertain> + Send + 'static,
 ) -> io::Result<ClearOwner> {
     if reserved == 0 || reserved > MAX_BYTES {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let until = Instant::now() + LIMIT;
-    // Ready and a possible subsequent retirement fit even if the owner sleeps.
-    let (send, events) = mpsc::sync_channel(2);
+    let (send, events) = mpsc::sync_channel(3);
+    let stopped = Arc::new(AtomicBool::new(false));
+    let cancel = stopped.clone();
     let (commands, receive) = mpsc::sync_channel(1);
     thread::Builder::new()
         .name("sheet-clear".into())
         .spawn(move || {
+            // Even an unwind must wake the owner after disconnect.
+            struct Exit(Notifier);
+            impl Drop for Exit {
+                fn drop(&mut self) {
+                    self.0.notify();
+                }
+            }
+            let exit = Exit(wake);
+            let replies = send;
             let publish = |event| {
-                let delivered = send.try_send(event).is_ok();
-                wake.notify();
+                let delivered = replies.try_send(event).is_ok();
+                exit.0.notify();
                 delivered
             };
             let Some(sheet) = allocate() else {
@@ -194,7 +226,6 @@ pub fn launch<D: Clear + 'static>(
                     Observation::Complete => break,
                 }
             }
-            let sheet = ManuallyDrop::into_inner(sheet);
             let proceed = Instant::now() < until
                 && matches!(receive.try_recv(), Err(TryRecvError::Empty))
                 && publish(Event::Ready)
@@ -202,14 +233,21 @@ pub fn launch<D: Clear + 'static>(
                     receive.recv_timeout(until.saturating_duration_since(Instant::now())),
                     Ok(Command::Continue)
                 );
-            if proceed {
-                next(sheet);
-            } else {
-                drop(sheet);
-                publish(Event::Retired);
+            if proceed
+                && Instant::now() < until
+                && !cancel.load(Ordering::Acquire)
+                && publish(Event::Started)
+                && next(&mut sheet, &cancel).is_err()
+            {
+                publish(Event::Unknown);
+                return;
             }
+            // A panic or uncertainty in the continuation keeps its owner.
+            drop(ManuallyDrop::into_inner(sheet));
+            publish(Event::Retired);
         })?;
     Ok(ClearOwner {
+        stopped,
         events,
         commands: Some(commands),
         state: State::Pending,
@@ -217,3 +255,7 @@ pub fn launch<D: Clear + 'static>(
         held: reserved,
     })
 }
+
+#[cfg(test)]
+#[path = "../tests/support/exchange_start.rs"]
+mod tests;

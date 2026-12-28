@@ -82,9 +82,10 @@ fn start(coverage: u64) -> Fixture {
                 teardown,
             })
         },
-        |s| {
+        |s, _| {
             assert!(s.pixels.iter().all(|b| *b == 0));
             s.stage("cleared");
+            Ok(())
         },
     )
     .unwrap();
@@ -216,4 +217,50 @@ fn one_wake_can_carry_ready_and_retirement() {
     }
     assert_eq!(f.owner.held(), 0);
     assert!(!f.owner.accept(Instant::now()));
+}
+
+#[test]
+fn stop_after_ack_reaches_the_same_continuation_before_retirement() {
+    let wake = Wake::new().unwrap();
+    let (answer, polls) = mpsc::channel();
+    let (stages, events) = mpsc::channel();
+    let (close, teardown) = mpsc::channel();
+    let (go, wait) = mpsc::sync_channel(1);
+    let mut owner = launch(
+        wake.notifier(),
+        BYTES,
+        move || {
+            Some(Sheet {
+                pixels: Rc::new(vec![0xab; BYTES as usize]),
+                polls,
+                stages,
+                coverage: BYTES,
+                teardown,
+            })
+        },
+        move |s, stop| {
+            s.stage("continuation");
+            wait.recv_timeout(LIMIT).unwrap();
+            assert!(stop.load(std::sync::atomic::Ordering::Acquire));
+            Ok(())
+        },
+    )
+    .unwrap();
+    answer.send(Observation::Complete).unwrap();
+    assert!(wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    wake.clear().unwrap();
+    assert!(owner.accept(Instant::now()));
+    for expected in ["submitted", "look", "continuation"] {
+        assert_eq!(events.recv_timeout(LIMIT).unwrap().0, expected);
+    }
+    assert_eq!(owner.visit(Instant::now()), State::Continued);
+    wake.clear().unwrap();
+    owner.stop();
+    go.send(()).unwrap();
+    assert_eq!(events.recv_timeout(LIMIT).unwrap().0, "dropping");
+    assert_eq!(owner.held(), BYTES);
+    close.send(()).unwrap();
+    assert!(wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    assert_eq!(owner.visit(Instant::now()), State::Retired);
+    assert_eq!(owner.held(), 0);
 }
