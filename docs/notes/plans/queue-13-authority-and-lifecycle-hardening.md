@@ -2869,6 +2869,8 @@ chord as t472, where the config decides how far it goes. The parts:
 - **F5, before F3.** Pinentry started by Session with a recipe that keeps it from agents.
 - **F3.** Keys and clicks to X windows, such as a terminal or a browser.
   Left as it is: an X program is not told when a native window takes the focus, so it may look focused meanwhile.
+  Also left: after an agent's click, while the person's pointer is in no X window, the clicked program learns that the
+  pointer left only when that pointer next enters an X window.
 - **F4.** X menus, popups, scrolling and drags.
 
 **On the critical path since 2026-12-28**, on niltempus's word: the `passphrase` entry on the desktop in daily use.
