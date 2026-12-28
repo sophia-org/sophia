@@ -270,6 +270,91 @@ fn only_the_submitting_owner_and_context_can_finish_each_read() {
 }
 
 #[test]
+fn stopped_lane_retires_only_after_the_idle_context_finishes_its_read() {
+    let (mut lane, picture, wake) = picture_with_wake();
+    let api = Fake::new("");
+    let mut reads = Reads::default();
+    assert_eq!(
+        reads
+            .issue(&api, KEY, Some(&picture), |_| api.draw())
+            .unwrap(),
+        Some(Observation::Pending)
+    );
+    lane.stop();
+    drop(picture);
+    assert!(!lane.offer(Job {
+        serial: 2,
+        slot: Slot::B
+    }));
+    wake.clear().unwrap();
+    assert_eq!(reads.observe(&api, KEY), Some(Observation::Pending));
+    assert_eq!(lane.clear_state(Instant::now()), exchange::State::Unknown);
+    assert_eq!(lane.held(), 12288);
+    assert!(!lane.unknown());
+
+    api.status.set(Some(egl::CONDITION_SATISFIED));
+    assert_eq!(reads.observe(&api, KEY), Some(Observation::Complete));
+    assert_eq!(
+        (api.draws.get(), api.waits.get(), api.destroys.get()),
+        (1, 3, 1)
+    );
+    let until = Instant::now() + Duration::from_secs(2);
+    while lane.clear_state(Instant::now()) != exchange::State::Retired {
+        assert!(wake.wait(Some(until)).unwrap());
+        wake.clear().unwrap();
+    }
+    assert_eq!(lane.held(), 0);
+    assert!(!lane.available());
+}
+
+#[test]
+fn losing_a_stopped_read_keeps_its_charge_and_leaves_other_contexts_pollable() {
+    for fault in ["expired", "wait error", "teardown"] {
+        let (mut lane, stopped, wake) = picture_with_wake();
+        let (other, sibling) = picture();
+        let a = Fake::new("");
+        let b = Fake {
+            key: (1, 3),
+            current: Cell::new(Some((1, 3))),
+            ..Fake::new("")
+        };
+        let mut reads = Reads::default();
+        for (api, p) in [(&a, &stopped), (&b, &sibling)] {
+            assert_eq!(
+                reads.issue(api, api.key, Some(p), |_| api.draw()).unwrap(),
+                Some(Observation::Pending)
+            );
+        }
+        lane.stop();
+        drop((stopped, sibling));
+        wake.clear().unwrap();
+        if fault == "teardown" {
+            reads.abandon(&a, KEY);
+        } else {
+            if fault == "expired" {
+                a.now.set(a.now() + Duration::from_secs(2));
+                a.status.set(Some(egl::CONDITION_SATISFIED));
+            } else {
+                a.status.set(None);
+            }
+            assert_eq!(reads.observe(&a, KEY), Some(Observation::Failed));
+        }
+        assert!(wake.wait(Some(Instant::now())).unwrap());
+        assert!(lane.unknown(), "{fault}");
+        a.status.set(Some(egl::CONDITION_SATISFIED));
+        assert_eq!(reads.observe(&a, KEY), None);
+        assert_eq!(a.waits.get(), if fault == "wait error" { 2 } else { 1 });
+        assert_eq!(a.destroys.get(), 1);
+        assert!(!other.available_for(Slot::A));
+        b.status.set(Some(egl::CONDITION_SATISFIED));
+        assert_eq!(reads.observe(&b, b.key), Some(Observation::Complete));
+        assert!(other.available_for(Slot::A));
+        lane.visit(Instant::now());
+        assert_eq!(lane.held(), 12288, "{fault}");
+    }
+}
+
+#[test]
 fn already_signalled_flush_still_requires_destruction() {
     let (lane, p) = picture();
     let api = Fake::new("");
