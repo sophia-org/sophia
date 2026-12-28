@@ -366,6 +366,31 @@ shorter or longer than the physical one: events processed in one batch can
 measure zero apart, and there is no hard bound on how soon a timer is answered.
 Events are still processed in the order they arrived.
 
+Media keys are bound by their XKB names, alone or with modifiers:
+`XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute`,
+`XF86AudioMicMute`, `XF86AudioPlay`, `XF86AudioStop`, `XF86AudioNext`,
+`XF86AudioPrev`, `XF86MonBrightnessUp`, `XF86MonBrightnessDown` and
+`XF86ScreenSaver`. The compiled profile binds none of them. To use them, copy
+these lines into the `shortcut` section of your profile:
+
+```kdl
+bind "XF86AudioRaiseVolume" { exec "wpctl" "set-volume" "-l" "1.0" "@DEFAULT_AUDIO_SINK@" "5%+"; }
+bind "XF86AudioLowerVolume" { exec "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+bind "XF86AudioMute" { exec "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+bind "XF86AudioMicMute" { exec "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle"; }
+bind "XF86MonBrightnessUp" { exec "brightnessctl" "set" "5%+"; }
+bind "XF86MonBrightnessDown" { exec "brightnessctl" "set" "5%-"; }
+bind "XF86AudioPlay" { exec "playerctl" "play-pause"; }
+bind "XF86AudioStop" { exec "playerctl" "stop"; }
+bind "XF86AudioNext" { exec "playerctl" "next"; }
+bind "XF86AudioPrev" { exec "playerctl" "previous"; }
+bind "XF86ScreenSaver" "session:lock"
+```
+
+If a program is missing, its key does nothing. One press is one step: holding
+the key does not repeat it. Like every bind, these do not work while the
+session is locked.
+
 When a key press or modifier release selects the configured Session lock,
 it takes precedence over an open application launcher or shortcut reference.
 While the lock covers the desktop, Session keeps servicing existing shell

@@ -61,6 +61,14 @@ fn compiled_profile_partitions_every_authority_deterministically() {
     }
 }
 
+/// A registered command makes a session a normal desktop session, so one here
+/// would do that to every session without a profile file.
+#[test]
+fn the_compiled_profile_registers_no_command() {
+    let prepared = load_prepared_desktop_profile(None, ConfigGeneration::INITIAL).unwrap();
+    assert_eq!(prepared.candidates.session.applications, []);
+}
+
 #[test]
 fn prepared_load_retains_one_profile_identity_and_typed_bundle() {
     let prepared = load_prepared_desktop_profile(None, ConfigGeneration::INITIAL).unwrap();

@@ -76,12 +76,15 @@ impl DesktopShortcutChord {
             trigger if self.kind == DesktopShortcutBindingKind::Pointer => {
                 format!("Mouse {trigger}")
             }
-            trigger => {
-                let mut characters = trigger.chars();
-                characters.next().map_or(String::new(), |first| {
-                    first.to_uppercase().collect::<String>() + characters.as_str()
-                })
-            }
+            trigger => match media_key(trigger) {
+                Some((name, _)) => name.to_owned(),
+                None => {
+                    let mut characters = trigger.chars();
+                    characters.next().map_or(String::new(), |first| {
+                        first.to_uppercase().collect::<String>() + characters.as_str()
+                    })
+                }
+            },
         };
         parts.push(trigger);
         parts.join("+")
@@ -417,6 +420,28 @@ fn parse_chord(
     })
 }
 
+/// Media keys by their XKB names, with the evdev code each has in XKB's
+/// `evdev` keycodes. Profiles may write them in any case.
+const MEDIA_KEYS: [(&str, u32); 11] = [
+    ("XF86AudioMute", 113),
+    ("XF86AudioLowerVolume", 114),
+    ("XF86AudioRaiseVolume", 115),
+    ("XF86ScreenSaver", 152),
+    ("XF86AudioNext", 163),
+    ("XF86AudioPlay", 164),
+    ("XF86AudioPrev", 165),
+    ("XF86AudioStop", 166),
+    ("XF86MonBrightnessDown", 224),
+    ("XF86MonBrightnessUp", 225),
+    ("XF86AudioMicMute", 248),
+];
+
+fn media_key(trigger: &str) -> Option<(&'static str, u32)> {
+    MEDIA_KEYS
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(trigger))
+}
+
 /// Resolve normalized profile key names to the evdev key identity consumed by
 /// the session input authority. This table is deliberately independent from
 /// policy action semantics.
@@ -497,7 +522,7 @@ pub fn desktop_shortcut_evdev_keycode(trigger: &str) -> Option<u32> {
         "page_down" => 109,
         "insert" => 110,
         "delete" => 111,
-        _ => return None,
+        _ => return media_key(trigger).map(|(_, keycode)| keycode),
     })
 }
 

@@ -780,6 +780,16 @@ First show what a bind on `XF86AudioRaiseVolume` does today. Then accept
 the key names, and bind volume, brightness and media keys in the default
 profile.
 
+By reading on 2026-12-27: such a bind passed `sophia config check`, and the
+login then ended with "shortcut trigger has no evdev identity". Now the names
+in [the configuration](../../configuration.md) are known, an unknown one is
+refused with its name when the profile is read. The compiled profile binds none
+of them: a command registered there would make every session without a profile
+file a normal desktop session. The configuration page has the lines to copy. Two
+limits stay: a held key does not repeat its step,
+and no bind works while the session is locked, where Triad allows volume and
+brightness. Hagia's own default profile is h026.
+
 ## t431
 
 Corrected on 2026-12-26, the day it was written. The first version asked

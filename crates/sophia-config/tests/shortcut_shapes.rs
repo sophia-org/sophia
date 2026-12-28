@@ -445,6 +445,17 @@ fn every_key_alias_prepares_to_one_physical_spelling() {
         "page_down",
         "insert",
         "delete",
+        "XF86AudioMute",
+        "XF86AudioLowerVolume",
+        "XF86AudioRaiseVolume",
+        "XF86ScreenSaver",
+        "XF86AudioNext",
+        "XF86AudioPlay",
+        "XF86AudioPrev",
+        "XF86AudioStop",
+        "XF86MonBrightnessDown",
+        "XF86MonBrightnessUp",
+        "XF86AudioMicMute",
     ] {
         let source = format!("profile \"daily\"\nbind \"Super+{name}\" \"policy:a\"");
         let chord = profile.load(&source).unwrap().bindings.remove(0).chord;
@@ -472,6 +483,32 @@ fn an_unknown_key_is_refused_by_name() {
             "unknown key in \"",
         );
     }
+}
+
+/// A media key binds alone or with modifiers, in any case, and help shows its
+/// usual name. The codes are those of linux/input-event-codes.h.
+#[test]
+fn media_keys_bind_by_their_xkb_names() {
+    let profile = Profile::new();
+    for (name, keycode) in [
+        ("XF86AudioRaiseVolume", 115),
+        ("xf86audiomicmute", 248),
+        ("Super+XF86AudioPlay", 164),
+        ("XF86MonBrightnessUp", 225),
+    ] {
+        let source = format!("profile \"daily\"\nbind \"{name}\" \"policy:a\"");
+        let chord = profile.load(&source).unwrap().bindings.remove(0).chord;
+        assert_eq!(
+            desktop_shortcut_evdev_keycode(&chord.trigger),
+            Some(keycode)
+        );
+        assert!(chord.display().eq_ignore_ascii_case(name));
+        assert!(chord.display().contains("XF86"));
+    }
+    profile.refuses(
+        "profile \"daily\"\nbind \"XF86AudioMute\" \"policy:a\"\nbind \"xf86audiomute\" \"policy:b\"",
+        "duplicate",
+    );
 }
 
 /// Enter and Return are one key: every shape check sees them as one (D1
