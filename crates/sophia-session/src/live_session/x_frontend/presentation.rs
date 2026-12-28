@@ -48,6 +48,13 @@ pub(in crate::live_session) fn aggregate_evidence(enabled: bool) -> impl Drop {
     sophia_x_authority::aggregate_present_evidence(enabled)
 }
 
+/// The groups that are kept from agents: their Presents leave no record.
+pub(in crate::live_session) fn leave_out_evidence(
+    namespaces: std::collections::BTreeSet<sophia_protocol::NamespaceId>,
+) {
+    sophia_x_authority::leave_out_present_evidence(namespaces);
+}
+
 pub(in crate::live_session) fn flush_evidence() {
     sophia_x_authority::flush_present_evidence();
 }

@@ -903,7 +903,7 @@
                     let service = served?;
                     stalled_monitor = service.stalled;
                     last_native_frame_service = Instant::now();
-                    record_discarded_presents(&service.discarded_presents);
+                    record_discarded_presents(&service.discarded_presents, |surface| application_launches.pictures_recorded(&layout.client_routes, surface));
                     if let Some(retired) = service.retired_present {
                         let NativePresentRetirementObservation {
                             surface,
@@ -912,7 +912,7 @@
                             msc: _,
                         } =
                             record_native_present_retirement(
-                                NativePresentRecording { layout: &mut layout, evidence: &mut present_evidence },
+                                NativePresentRecording { layout: &mut layout, evidence: &mut present_evidence, applications: application_launches },
                                 runtime,
                                 native_scanout,
                                 retired,
@@ -930,7 +930,7 @@
                         }
                     }
                     for retired in service.retired_software_presents {
-                        record_native_software_present_retirement(NativePresentRecording { layout: &mut layout, evidence: &mut present_evidence }, retired);
+                        record_native_software_present_retirement(NativePresentRecording { layout: &mut layout, evidence: &mut present_evidence, applications: application_launches }, retired);
                     }
                     correlate_physical_input_page_flip(
                         input_proof_started_at.is_some(),

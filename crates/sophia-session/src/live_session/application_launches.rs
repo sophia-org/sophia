@@ -13,6 +13,7 @@ use crate::namespace_launch::{
     NamespaceLaunchService, RecipeLaunchTarget, RecipeXTarget,
 };
 use crate::namespace_views::ApprovedEndpoint;
+use sophia_9p_authority::driver::Target;
 use sophia_9p_authority::windows::ImagePath;
 use sophia_config::namespace_policy::{NamespacePolicyConfig, NamespaceRecipeProfile};
 use sophia_protocol::namespace_view::{EndpointProtocol, ServiceAvailability, ServiceReference};
@@ -45,6 +46,8 @@ struct Prepared {
     recipes: ApplicationRecipeSet,
     service: NamespaceLaunchService,
     targets: BTreeMap<String, RecipeLaunchTarget>,
+    /// The namespaces of the X groups that are kept from agents.
+    kept_groups: std::collections::BTreeSet<NamespaceId>,
     // Fixed desktop roles use small Session-owned principals. Application
     // identities occupy a separate range and are burned even on failed launch.
     next_principal: u64,
@@ -178,6 +181,40 @@ impl LiveApplicationLaunches {
 
     pub(super) const fn native_windows(&self) -> &NativeWindows {
         &self.windows.windows
+    }
+
+    pub(super) fn kept_groups(&self) -> std::collections::BTreeSet<NamespaceId> {
+        let prepared = self.prepared.as_ref();
+        prepared.map_or_else(Default::default, |prepared| prepared.kept_groups.clone())
+    }
+
+    /// Whether each picture of a window may leave a record. Not if the window is
+    /// kept from agents, such as a passphrase prompt, or not known any more.
+    pub(super) fn pictures_recorded(
+        &self,
+        routes: &AuthorityClientSurfaceRoutes,
+        surface: SurfaceId,
+    ) -> bool {
+        let Some(prepared) = &self.prepared else {
+            return true;
+        };
+        let never = &prepared.policy.agent_never;
+        if never.is_empty() {
+            return true;
+        }
+        let Some(application) = routes.admission_for_surface(surface) else {
+            return false;
+        };
+        let client = routes.client_for_surface(surface);
+        if client.is_some_and(NativeWindows::is_native) {
+            let recipe = self.windows.windows.recipe(Target {
+                surface,
+                application,
+            });
+            recipe.is_some_and(|recipe| !never.contains(recipe))
+        } else {
+            !prepared.kept_groups.contains(&application.namespace.id)
+        }
     }
 
     /// Session is ending, and so are the connections of the native applications.
@@ -453,6 +490,13 @@ impl LiveApplicationLaunches {
                 recipes,
                 service,
                 targets,
+                kept_groups: policy
+                    .kept_groups()
+                    .filter_map(|group| {
+                        namespaces.get(&sophia_protocol::AuthorityListenerId(group))
+                    })
+                    .copied()
+                    .collect(),
                 next_principal: 1 << 32,
             }),
         })

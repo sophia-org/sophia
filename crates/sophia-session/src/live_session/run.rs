@@ -522,6 +522,7 @@ fn run_session(
     let mut application_launches = LiveApplicationLaunches::prepare(
         &config, namespace_registry.clone(), &x_namespaces, xauthority.path(),
         session_generation, wm_session.as_ref())?;
+    x_frontend::presentation::leave_out_evidence(application_launches.kept_groups());
     if let Some((p, role)) = config.x_groups.prompt.as_ref().zip(provider) {
         application_launches.set_portal_provider(p.issuer.clone(), role)?;
     }

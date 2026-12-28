@@ -5,6 +5,7 @@ pub(crate) use evidence::NativePresentEvidence;
 pub(super) struct NativePresentRecording<'a> {
     pub layout: &'a mut PersistentLiveLayout,
     pub evidence: &'a mut NativePresentEvidence,
+    pub applications: &'a LiveApplicationLaunches,
 }
 
 /// Records each retired Present the Engine refused to apply. The screen shows
@@ -12,8 +13,9 @@ pub(super) struct NativePresentRecording<'a> {
 /// reader needs named when the next frame looks wrong.
 pub(super) fn record_discarded_presents(
     discarded: &[sophia_backend_live::LiveProductionDiscardedPresent],
+    recorded: impl Fn(SurfaceId) -> bool,
 ) {
-    for present in discarded {
+    for present in discarded.iter().filter(|present| recorded(present.surface)) {
         let outcome = match present.outcome {
             sophia_protocol::TransactionOutcome::RejectedStaleSurface => "stale_surface",
             sophia_protocol::TransactionOutcome::RejectedInvalidSurface => "invalid_surface",
@@ -72,7 +74,11 @@ pub(super) fn record_native_present_retirement_with_observation(
     startup_readiness: &mut SessionStartupReadiness,
     observe: impl FnOnce(&LiveProductionRetiredPresent) -> (bool, usize),
 ) -> NativePresentRetirementObservation {
-    let NativePresentRecording { layout, evidence } = recording;
+    let NativePresentRecording {
+        layout,
+        evidence,
+        applications,
+    } = recording;
     let _ = layout.complete_visual_commit(retired.candidate, retired.source_size);
     layout.complete_admission_retirement(retired.candidate);
     let (stable, nonzero_rgb_pixels) = observe(&retired);
@@ -85,20 +91,22 @@ pub(super) fn record_native_present_retirement_with_observation(
         );
     }
 
-    evidence.record(
-        evidence::Record::Mixed {
-            transaction: retired.transaction,
-            surface: retired.surface,
-            source: retired.source_size,
-            target: retired.target,
-            clip: retired.clip,
-            stable,
-            nonzero_rgb_pixels,
-            ust: retired.ust_usec,
-            msc: retired.msc,
-        },
-        retired.layout_witness.is_some(),
-    );
+    if applications.pictures_recorded(&layout.client_routes, retired.surface) {
+        evidence.record(
+            evidence::Record::Mixed {
+                transaction: retired.transaction,
+                surface: retired.surface,
+                source: retired.source_size,
+                target: retired.target,
+                clip: retired.clip,
+                stable,
+                nonzero_rgb_pixels,
+                ust: retired.ust_usec,
+                msc: retired.msc,
+            },
+            retired.layout_witness.is_some(),
+        );
+    }
 
     if let Some(layout) = retired.layout_witness
         && let Some(trace) = layout.witness.alternative.trace
@@ -129,10 +137,16 @@ pub(super) fn record_native_software_present_retirement(
     recording: NativePresentRecording<'_>,
     retired: sophia_backend_live::LiveProductionRetiredSoftwarePresent,
 ) {
-    let NativePresentRecording { layout, evidence } = recording;
+    let NativePresentRecording {
+        layout,
+        evidence,
+        applications,
+    } = recording;
     let _ = layout.complete_visual_commit(retired.candidate, retired.source_size);
     layout.complete_admission_retirement(retired.candidate);
-    evidence.record(evidence::Record::Software(retired), false);
+    if applications.pictures_recorded(&layout.client_routes, retired.candidate.surface) {
+        evidence.record(evidence::Record::Software(retired), false);
+    }
 }
 
 pub(super) fn correlate_physical_input_page_flip(

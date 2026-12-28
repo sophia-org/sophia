@@ -309,6 +309,7 @@ impl XServerFrontendRouteRegistry {
         if let XPresentCompletionClock::Bound(sample, timing) = clock
             && mode != AuthorityPresentCompletionMode::Skip
             && presentation.clock.is_some_and(|state| !state.lost)
+            && crate::evidence::present_recorded(presentation.client)
         {
             let ready = crate::evidence::present_observed_usec();
             if let Some(source) = timing.sample(sample.source, ready) {

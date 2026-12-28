@@ -4,6 +4,8 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::sync::OnceLock;
 
+use sophia_protocol::NamespaceId;
+
 use crate::{AuthorityClientId, XClientEvent, XDispatchResult, XResourceId};
 
 pub(crate) fn token(resource: XResourceId) -> u64 {
@@ -50,8 +52,13 @@ pub(crate) fn window_dispatch(
 }
 
 pub(crate) use present::{
-    accepted as present_accepted, delivery as present_event, observed_usec as present_observed_usec,
+    accepted as present_accepted, client_registered as present_client_registered,
+    delivery as present_event, observed_usec as present_observed_usec,
+    recorded as present_recorded,
 };
 
 mod present;
-pub use present::{PresentEvidenceScope, aggregate_present_evidence, flush_present_evidence};
+pub use present::{
+    PresentEvidenceScope, aggregate_present_evidence, flush_present_evidence,
+    leave_out_present_evidence,
+};

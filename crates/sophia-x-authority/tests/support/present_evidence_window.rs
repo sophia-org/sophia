@@ -30,3 +30,17 @@ fn a_success_burst_keeps_only_the_exact_recent_tail_and_counts_every_attempt() {
         .collect::<Vec<_>>();
     assert_eq!(times, (1000 - CAPACITY as u64..1000).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_client_of_a_group_that_is_kept_leaves_no_record_and_its_number_may_come_again() {
+    // Numbers that no other test of this process uses.
+    let [kept, other] = [u64::MAX - 1, u64::MAX - 2].map(NamespaceId::from_raw);
+    let [prompt, window] = [u64::MAX - 1, u64::MAX - 2].map(AuthorityClientId::from_raw);
+    leave_out_present_evidence(BTreeSet::from([kept]));
+    client_registered(prompt, kept);
+    client_registered(window, other);
+    assert!(!recorded(prompt));
+    assert!(recorded(window));
+    client_registered(prompt, other);
+    assert!(recorded(prompt));
+}

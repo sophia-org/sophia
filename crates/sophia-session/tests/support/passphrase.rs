@@ -4,6 +4,7 @@
 use super::*;
 use crate::live_session::tests::lock_provider_factotum as factotum;
 use crate::namespace_launch::ApplicationProcessEvent;
+use crate::namespace_launch::native_windows::NativeWindows;
 use sophia_config::namespace_policy::NamespaceRecipeConfig;
 use sophia_runtime::passphrase::ask;
 use std::io::{BufRead, BufReader, PipeWriter, Write, pipe};
@@ -383,4 +384,68 @@ fn every_other_start_is_as_before() {
     let own = |end| end_of(std::process::id(), end);
     assert_eq!(end_of(peer, 0), "/dev/null");
     assert_eq!((end_of(peer, 1), end_of(peer, 2)), (own(1), own(2)));
+}
+
+#[test]
+fn the_pictures_of_a_window_that_is_kept_from_agents_leave_no_record() {
+    let login = Login::new(5);
+    let kept = login.applications.kept_groups();
+    let [kept] = Vec::from_iter(kept)[..] else {
+        panic!("one group is kept");
+    };
+    let surface = |index| SurfaceId::new(index, 1);
+    let admission = |id: u32, namespace| {
+        let namespace = sophia_protocol::NamespaceContext::new(
+            namespace,
+            NamespaceProfile::Confined,
+            NamespaceCapabilities::NONE,
+        );
+        let method = sophia_protocol::ClientAuthenticationMethod::PeerCredentials;
+        let provenance = sophia_protocol::ClientAuthProvenance::new(method, 1);
+        sophia_protocol::ClientAdmissionContext::new(
+            sophia_protocol::ClientAdmissionId::from_raw(id.into()),
+            namespace.unwrap(),
+            provenance.unwrap(),
+        )
+        .unwrap()
+    };
+    let other = sophia_protocol::NamespaceId::from_raw(kept.raw() + 1);
+    let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(1));
+    for (index, client, namespace) in [
+        (
+            1,
+            sophia_protocol::AuthorityClientId::from_raw(1),
+            Some(kept),
+        ),
+        (
+            2,
+            sophia_protocol::AuthorityClientId::from_raw(2),
+            Some(other),
+        ),
+        (3, sophia_protocol::AuthorityClientId::from_raw(3), None),
+        // Its application has gone, so nobody knows its recipe.
+        (4, NativeWindows::ANY_CLIENT, Some(other)),
+    ] {
+        batch
+            .surface_routes
+            .push(sophia_protocol::AuthoritySurfaceRouteObservation {
+                surface: surface(index),
+                client,
+                admission: namespace.map(|namespace| admission(index, namespace)),
+            });
+    }
+    let mut routes = AuthorityClientSurfaceRoutes::default();
+    routes.observe(&batch).unwrap();
+    let recorded = |index| {
+        login
+            .applications
+            .pictures_recorded(&routes, surface(index))
+    };
+    assert_eq!(
+        [1, 2, 3, 4, 5].map(recorded),
+        [false, true, false, false, false]
+    );
+    // Without such a mark in the config every window keeps its records.
+    let plain = LiveApplicationLaunches::default();
+    assert!(plain.pictures_recorded(&routes, surface(1)));
 }

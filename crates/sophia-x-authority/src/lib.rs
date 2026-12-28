@@ -19,7 +19,10 @@ mod dispatch;
 mod drawing;
 mod event;
 mod evidence;
-pub use evidence::{PresentEvidenceScope, aggregate_present_evidence, flush_present_evidence};
+pub use evidence::{
+    PresentEvidenceScope, aggregate_present_evidence, flush_present_evidence,
+    leave_out_present_evidence,
+};
 mod clip_region;
 mod explicit_pointer_grab;
 mod focus_events;

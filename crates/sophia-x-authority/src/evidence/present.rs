@@ -2,12 +2,46 @@
 //! session's existing metrics cadence. Failure and window-lifecycle evidence
 //! is still immediate. The recent tail is also flushed at session teardown.
 use super::*;
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const CAPACITY: usize = 128;
 static AGGREGATE: AtomicBool = AtomicBool::new(false);
 static WINDOW: Mutex<Window> = Mutex::new(Window::new());
+static LEFT_OUT: Mutex<LeftOut> = Mutex::new(LeftOut {
+    namespaces: BTreeSet::new(),
+    clients: BTreeSet::new(),
+});
+
+/// Whose Presents leave no record, such as those of a passphrase prompt.
+struct LeftOut {
+    namespaces: BTreeSet<NamespaceId>,
+    /// The latest client of each number, if it is of such a namespace.
+    clients: BTreeSet<AuthorityClientId>,
+}
+
+fn left_out() -> std::sync::MutexGuard<'static, LeftOut> {
+    LEFT_OUT.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// Before any client of these namespaces connects.
+pub fn leave_out_present_evidence(namespaces: BTreeSet<NamespaceId>) {
+    left_out().namespaces = namespaces;
+}
+
+pub(crate) fn client_registered(client: AuthorityClientId, namespace: NamespaceId) {
+    let mut left_out = left_out();
+    if left_out.namespaces.contains(&namespace) {
+        left_out.clients.insert(client);
+    } else {
+        left_out.clients.remove(&client);
+    }
+}
+
+pub(crate) fn recorded(client: AuthorityClientId) -> bool {
+    !left_out().clients.contains(&client)
+}
 
 #[cfg(test)]
 #[path = "../../tests/support/present_evidence_window.rs"]
@@ -220,6 +254,9 @@ pub(crate) fn accepted(
     pending: usize,
     time: u64,
 ) {
+    if !recorded(client) {
+        return;
+    }
     observe(
         Record::Accepted {
             client,
@@ -239,6 +276,9 @@ pub(crate) fn delivery(
     status: &'static str,
     event: XClientEvent,
 ) {
+    if !recorded(client) {
+        return;
+    }
     let (sequence, event_id, window, serial, kind, pixmap) = match event {
         XClientEvent::PresentCompleteNotify {
             sequence,
