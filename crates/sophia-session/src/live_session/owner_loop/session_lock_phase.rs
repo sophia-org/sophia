@@ -62,6 +62,10 @@ macro_rules! take_seat_for_lock {
             portal_fence.block();
             match session_lock.lock() {
                 Ok(crate::session_lock::SessionLockStart::Started(epoch)) => {
+                    #[cfg(all(feature = "experimental-panel-loan", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
+                    if let Some(components) = shell_components.as_mut() {
+                        components.cover_panel_sheets(true, Instant::now());
+                    }
                     // Synthetic input closes before the epoch moves, so no
                     // injection can be stamped into the lock's epoch.
                     input_sender.set_synthetic_admitted(false);
@@ -402,6 +406,10 @@ macro_rules! service_session_lock {
                     );
                     begin_session_lock!("unlock_repaint_failed");
                 } else if session_lock.observe_unlocked(applied) {
+                    #[cfg(all(feature = "experimental-panel-loan", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
+                    if let Some(components) = shell_components.as_mut() {
+                        components.cover_panel_sheets(false, Instant::now());
+                    }
                     if layout.lock_focus.unlocked() {
                         release_keyboard!();
                     }

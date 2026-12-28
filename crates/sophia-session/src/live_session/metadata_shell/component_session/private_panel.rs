@@ -52,6 +52,11 @@ impl Pilot {
         selections: &[ShellComponentConfig],
         policy: ShellContentAdmissionPolicy,
     ) -> Option<Self> {
+        // Never interpret the old build digest or rehearsal variables as
+        // permission for a byte transfer in a GPU loan build.
+        if cfg!(feature = "experimental-panel-loan") {
+            return None;
+        }
         match selection::choose(
             selections,
             policy,
@@ -77,6 +82,11 @@ impl Pilot {
         selections: &[ShellComponentConfig],
         policy: ShellContentAdmissionPolicy,
     ) -> Option<Self> {
+        // Never interpret the old build digest or rehearsal variables as
+        // permission for a byte transfer in a GPU loan build.
+        if cfg!(feature = "experimental-panel-loan") {
+            return None;
+        }
         if !cfg!(target_os = "linux")
             || option_env!("SOPHIA_T533_DISPOSABLE") != Some("1")
             || !matches!(

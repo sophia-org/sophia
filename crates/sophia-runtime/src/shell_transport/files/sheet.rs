@@ -357,6 +357,16 @@ impl ShellComponentTransport {
 /// Keep the live role and Session's one registry paired for the entire turn.
 /// No peer or allocation supplied by another connection can be substituted.
 impl crate::ShellTransportConnection<'_> {
+    /// A live armed role is required before Session spends a renderer attempt.
+    /// Recheck the same owner again when staging the actual allocation.
+    pub fn check_sheet_opening(&mut self) -> Result<(), PanelStop> {
+        let live = self.state.sheet_control(self.content_epochs)?;
+        match &self.state.wire.as_ref().ok_or(PanelStop::PeerClosed)?.sheet {
+            Slot::Listening(pending, None) if pending.0 == live => Ok(()),
+            _ => Err(PanelStop::Custody(Errno::ESTALE)),
+        }
+    }
+
     pub fn stage_panel_sheet(&mut self, layout: PanelSheetLayout) -> Result<(), PanelStop> {
         self.state.stage_panel_sheet(self.content_epochs, layout)
     }

@@ -8,14 +8,16 @@ enum Display {
     Shown,
 }
 
-pub(super) struct Timing {
+/// Session starts this clock on admission and moves the same budget into
+/// the copy owner. Time spent waiting for the first allocation counts too.
+pub struct Timing {
     display: Display,
     redraw: bool,
     late_streak: u8,
 }
 
 impl Timing {
-    pub(super) fn new(now: Instant) -> Self {
+    pub fn new(now: Instant) -> Self {
         Self {
             display: Display::Waiting(now + SHOW_BUDGET),
             redraw: false,
@@ -23,7 +25,7 @@ impl Timing {
         }
     }
 
-    pub(super) fn lock(&mut self, now: Instant) {
+    pub fn lock(&mut self, now: Instant) {
         let remaining = match self.display {
             Display::Waiting(until) => until.saturating_duration_since(now),
             Display::Shown => SHOW_BUDGET,
@@ -33,7 +35,7 @@ impl Timing {
         self.redraw = false;
     }
 
-    pub(super) fn unlock(&mut self, now: Instant) {
+    pub fn unlock(&mut self, now: Instant) {
         if let Display::Locked(remaining) = self.display {
             self.display = Display::Waiting(now + remaining);
             self.redraw = true;
@@ -55,7 +57,7 @@ impl Timing {
         self.late_streak = 0;
     }
 
-    pub(super) fn expired(&self, now: Instant) -> Option<&'static str> {
+    pub fn expired(&self, now: Instant) -> Option<&'static str> {
         if self.late_streak >= 3 {
             return Some("late_copies");
         }
@@ -66,7 +68,7 @@ impl Timing {
         }
     }
 
-    pub(super) fn deadline(&self) -> Option<Instant> {
+    pub fn deadline(&self) -> Option<Instant> {
         match self.display {
             Display::Waiting(until) => Some(until),
             _ => None,

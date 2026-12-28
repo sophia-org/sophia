@@ -56,6 +56,13 @@ pub(in crate::live_session) fn prepare_on(
         content.facts_generation = 1;
     }
     content.pending.push(PendingPresentation {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        sheet: None,
         catalog: None,
         grant,
         output: bundle.output,

@@ -67,7 +67,7 @@ impl Rig {
             )
         })
         .unwrap();
-        let mut c = Copies::new(lane, Instant::now());
+        let mut c = Copies::new(lane, Timing::new(Instant::now()));
         let until = Instant::now() + LIMIT;
         assert!(wake.wait(Some(until)).unwrap());
         wake.clear().unwrap();

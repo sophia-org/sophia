@@ -18,6 +18,21 @@ impl LiveContentSession {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let output = bundle.output;
         let generation = bundle.candidate_generation;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let sheet = if let Some(owner) = &self.sheet {
+            let Some(lease) = owner.candidate(&bundle) else {
+                transport.content_renderer_failed_at(bundle.grant, output, generation, now)?;
+                return Ok(());
+            };
+            Some(lease)
+        } else {
+            None
+        };
         let allocations = transport.content_allocation_snapshots();
         let descriptor = outputs
             .iter()
@@ -95,6 +110,13 @@ impl LiveContentSession {
             .into_iter()
             .collect();
         self.pending.push(PendingPresentation {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            sheet,
             catalog: bundle.persistent_catalog,
             grant,
             output,

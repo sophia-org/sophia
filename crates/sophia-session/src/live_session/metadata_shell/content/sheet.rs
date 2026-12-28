@@ -1,0 +1,324 @@
+//! A single panel on an already admitted r17 connection. Session chooses
+//! geometry once. Keep the allocation pending until the worker is ready.
+use super::super::PanelComponentService;
+use super::*;
+use sophia_backend_live::{LiveProductionVisualRuntime, LiveRenderDeviceIdentitySnapshot};
+use sophia_protocol::{ContentAllocationRequest, ContentGrant, TransactionId};
+use sophia_renderer_live::panel_exchange::{
+    Controller, CopyBudget, Launch, PanelClock, Placement, Record, SheetRequest,
+};
+use sophia_runtime::{ContentResourceLease, image_budget::ImageBudget};
+use std::time::Instant;
+
+type Request = (TransactionId, ContentAllocationRequest);
+const EXTENT: u64 = 4 * 1024 * 1024;
+
+struct Opening {
+    request: Request,
+    snapshot: ContentAllocationSnapshot,
+    output: HeadlessOutput,
+}
+
+struct Running {
+    controller: Controller,
+    _record: Record,
+}
+
+pub(super) struct Sheet {
+    grant: ContentGrant,
+    output: HeadlessOutput,
+    node: LiveRenderDeviceIdentitySnapshot,
+    budget: ImageBudget,
+    wake: sophia_wake::Notifier,
+    clock: Option<PanelClock>,
+    covered: bool,
+    opening: Option<Opening>,
+    running: Option<Running>,
+    stopped: Option<&'static str>,
+}
+
+impl PanelComponentService {
+    /// Only the protected launch owner can select a loan on this connection.
+    /// The current device, output and parent charge remain Session's facts.
+    pub fn attach_panel_sheet(
+        &mut self,
+        wire: &mut ShellTransportConnection<'_>,
+        output: HeadlessOutput,
+        node: &LiveRenderDeviceIdentitySnapshot,
+        budget: ImageBudget,
+        wake: sophia_wake::Notifier,
+        started: Instant,
+    ) -> Result<(), &'static str> {
+        if self.content.sheet.is_some()
+            || self.content.facts_generation != 0
+            || wire.content_grant() != Some(self.grant())
+            || !node.is_render_node()
+        {
+            return Err("sheet_refused");
+        }
+        wire.check_sheet_opening().map_err(|e| e.label())?;
+        self.content.sheet = Some(Box::new(Sheet {
+            grant: self.grant(),
+            output,
+            node: node.clone(),
+            budget,
+            wake,
+            clock: Some(PanelClock::new(started)),
+            covered: false,
+            opening: None,
+            running: None,
+            stopped: None,
+        }));
+        Ok(())
+    }
+
+    /// Called by the visibility owner before any queued frame can cross
+    /// the handoff on a lock. Unlock requests a fresh offer on the next turn.
+    pub fn cover_panel_sheet(&mut self, locked: bool, now: Instant) {
+        if let Some(sheet) = &mut self.content.sheet {
+            sheet.cover(locked, now);
+        }
+    }
+
+    pub fn stop_panel_sheet(&mut self, reason: &'static str) {
+        if let Some(sheet) = &mut self.content.sheet {
+            sheet.stop(reason);
+        }
+    }
+    pub fn panel_sheet_deadline(&self) -> Option<Instant> {
+        let sheet = self.content.sheet.as_ref()?;
+        if sheet.stopped.is_some() {
+            return None;
+        }
+        match &sheet.running {
+            None => sheet.clock.as_ref()?.deadline(),
+            Some(owner) => owner.controller.deadline(),
+        }
+    }
+
+    /// The retained amount overlaps the worker reservation until retirement.
+    pub fn panel_sheet_custody(&mut self) -> Option<(u64, u64)> {
+        Some(
+            self.content
+                .sheet
+                .as_mut()?
+                .running
+                .as_mut()?
+                .controller
+                .custody(),
+        )
+    }
+}
+
+impl LiveContentSession {
+    fn resolve_sheet(
+        &mut self,
+        opening: &mut Option<Opening>,
+        request: Request,
+        outputs: &[HeadlessOutput],
+    ) -> Result<(), &'static str> {
+        let [output] = outputs else {
+            return Err("outputs_changed");
+        };
+        if let Some(old) = opening {
+            return if old.output != *output {
+                Err("outputs_changed")
+            } else if old.request != request {
+                Err("allocation_lost")
+            } else {
+                Ok(())
+            };
+        }
+        let req = &request.1;
+        let facts = self.output_facts_entry(*output)?;
+        if (req.operation, req.role, req.edge) != (1, 1, 1)
+            || req.output != facts.output
+            || req.desired_width != facts.local_width
+            || req.margins != Default::default()
+        {
+            return Err("allocation_lost");
+        }
+        let snapshot = self
+            .resolve_allocation(req, outputs, &[])
+            .map_err(|_| "allocation_lost")?;
+        *opening = Some(Opening {
+            request,
+            snapshot,
+            output: *output,
+        });
+        Ok(())
+    }
+
+    pub(super) fn service_sheet(
+        &mut self,
+        wire: &mut ShellTransportConnection<'_>,
+        runtime: &mut LiveProductionVisualRuntime,
+        outputs: &[HeadlessOutput],
+    ) -> Result<(), &'static str> {
+        let mut sheet = self.sheet.take().ok_or("sheet_refused")?;
+        let result = sheet.turn(self, wire, runtime, outputs);
+        if let Err(reason) = result {
+            sheet.stop(reason);
+        }
+        self.sheet = Some(sheet);
+        result
+    }
+}
+
+impl Sheet {
+    fn cover(&mut self, locked: bool, now: Instant) {
+        self.covered = locked;
+        if let Some(clock) = &mut self.clock {
+            if locked {
+                clock.lock(now);
+            } else {
+                clock.unlock(now);
+            }
+        }
+        if let Some(owner) = &mut self.running {
+            owner.controller.cover(locked, now);
+        }
+    }
+
+    pub(super) fn stop(&mut self, reason: &'static str) {
+        let cause = *self.stopped.get_or_insert(reason);
+        if let Some(owner) = &mut self.running {
+            owner.controller.stop(cause);
+        }
+    }
+
+    fn turn(
+        &mut self,
+        content: &mut LiveContentSession,
+        wire: &mut ShellTransportConnection<'_>,
+        runtime: &mut LiveProductionVisualRuntime,
+        outputs: &[HeadlessOutput],
+    ) -> Result<(), &'static str> {
+        if let Some(reason) = self.stopped {
+            return Err(reason);
+        }
+        if outputs != [self.output] {
+            return Err("outputs_changed");
+        }
+        if wire.content_grant() != Some(self.grant) {
+            return Err("allocation_lost");
+        }
+        let locked = self.covered || runtime.session_lock().is_some();
+        let now = Instant::now();
+        if let Some(clock) = &mut self.clock {
+            if locked {
+                clock.lock(now);
+            } else {
+                clock.unlock(now);
+            }
+            if let Some(reason) = clock.expired(now) {
+                return Err(reason);
+            }
+        }
+        let pending = wire.next_content_allocation_request();
+        let bound = self.running.as_ref().is_some_and(|a| a.controller.bound());
+        if bound {
+            if pending.is_some() {
+                return Err("allocation_lost");
+            }
+        } else {
+            wire.check_sheet_opening().map_err(|e| e.label())?;
+            let Some(request) = pending else {
+                if self.opening.is_some() {
+                    return Err("allocation_lost");
+                }
+                return Ok(());
+            };
+            if request.1.grant != self.grant || !wire.content_allocation_snapshots().is_empty() {
+                return Err("allocation_lost");
+            }
+            content.resolve_sheet(&mut self.opening, request, outputs)?;
+        }
+        let opening = self.opening.as_ref().ok_or("allocation_lost")?;
+        let snapshot = &opening.snapshot;
+        let device = SheetRequest {
+            render_device: self.node.device_number,
+            filesystem: self.node.device,
+            inode: self.node.inode,
+            width: snapshot.pixel.width,
+            height: snapshot.pixel.height,
+            reserved_bytes: EXTENT,
+        };
+        if self.running.is_none() {
+            let budget = CopyBudget {
+                per_target: EXTENT,
+                total: 3 * EXTENT,
+            };
+            let (launch, record) =
+                Launch::prepare(&self.budget, device, budget).map_err(|_| "sheet_refused")?;
+            let controller = Controller::begin(
+                launch,
+                self.wake.clone(),
+                self.clock.take().ok_or("attempt_ended")?,
+            )
+            .map_err(|_| "sheet_refused")?;
+            self.running = Some(Running {
+                controller,
+                _record: record,
+            });
+        }
+        let controller = &mut self.running.as_mut().ok_or("sheet_refused")?.controller;
+        let placement = (!bound).then_some(Placement {
+            request_id: opening.request.1.allocation_request_id,
+            snapshot,
+        });
+        controller.turn(wire, &device, placement, locked)?;
+        runtime.set_panel_sources(controller.sources());
+        Ok(())
+    }
+
+    pub(super) fn current(&self, lease: Option<&ContentResourceLease>) -> bool {
+        !self.covered
+            && self.stopped.is_none()
+            && self
+                .running
+                .as_ref()
+                .is_some_and(|owner| lease.and_then(|l| owner.controller.resolve(l)).is_some())
+    }
+
+    pub(super) fn allows_input(&self) -> bool {
+        !self.covered
+            && self.stopped.is_none()
+            && self
+                .running
+                .as_ref()
+                .is_some_and(|owner| owner.controller.has_visible_picture())
+    }
+
+    pub(super) fn candidate(&self, bundle: &ContentRenderBundle) -> Option<ContentResourceLease> {
+        let opening = self.opening.as_ref()?;
+        let [surface] = bundle.surfaces.as_slice() else {
+            return None;
+        };
+        let [p] = bundle.placements.as_slice() else {
+            return None;
+        };
+        if self.stopped.is_some()
+            || bundle.grant != self.grant
+            || bundle.output != opening.snapshot.output
+            || surface.allocation != opening.snapshot.allocation
+            || p.surface_index != 0
+            || p.destination_x_px != 0
+            || p.destination_y_px != 0
+        {
+            return None;
+        }
+        let lease = bundle.resource(p.resource)?;
+        self.current(Some(lease)).then(|| lease.clone())
+    }
+
+    pub(super) fn shown(&mut self, lease: &ContentResourceLease) {
+        if let Some(owner) = &mut self.running {
+            owner.controller.shown(lease, Instant::now());
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../tests/support/panel_allocation.rs"]
+mod tests;

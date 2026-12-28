@@ -592,6 +592,15 @@ impl super::LiveContentSession {
         }
         // The shared boundary retains Presented-before-Action for every owner.
         while self.observe_presentation(transport, runtime)? {}
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.sheet.as_ref().is_some_and(|s| !s.allows_input()) {
+            return Ok(None);
+        }
         if !self.presented.get(&target.output).is_some_and(|published| {
             published.grant == target.grant
                 && published.candidate_generation == target.candidate_generation

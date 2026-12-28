@@ -99,13 +99,13 @@ fn integer(value: &str) -> bool {
 /// admitted vocabulary cannot drift from the enum the producer formats. The
 /// enum's derived Debug prints a unit variant's name, which `stringify!` gives.
 macro_rules! details {
-    ($($variant:ident),* $(,)?) => {
-        const DETAIL_NAMES: &[&str] = &[$(stringify!($variant)),*];
+    ($($(#[$attr:meta])* $variant:ident),* $(,)?) => {
+        const DETAIL_NAMES: &[&str] = &[$($(#[$attr])* stringify!($variant)),*];
 
         #[allow(dead_code)]
         fn listed(detail: &Detail) {
             match detail {
-                $(Detail::$variant)|* => {}
+                $( $(#[$attr])* Detail::$variant => {}, )*
             }
         }
     };
@@ -152,6 +152,8 @@ details!(
     FrameSlotIncarnationExhausted,
     RetainedBufferMissing,
     RendererImageTransferBusy,
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-loan"))]
+    PanelReadPending,
     ClientImageRefused,
 );
 

@@ -18,6 +18,13 @@ mod native_service;
 mod placement;
 mod projection;
 #[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+mod sheet;
+#[cfg(all(
     feature = "experimental-combined-frame-job",
     feature = "experimental-native-frame-transaction",
     feature = "native-session"
@@ -112,6 +119,13 @@ struct WorkAreaClaim {
 
 #[derive(Clone)]
 struct PendingPresentation {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    sheet: Option<sophia_runtime::ContentResourceLease>,
     catalog: Option<sophia_runtime::PersistentCatalogCandidateBinding>,
     grant: sophia_protocol::ContentGrant,
     output: ContentOutputId,
@@ -130,6 +144,13 @@ struct PresentedOutputContent {
 }
 
 pub(super) struct LiveContentSession {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    sheet: Option<Box<sheet::Sheet>>,
     requested: bool,
     input_requested: bool,
     panel_limit: Option<u16>,
@@ -165,6 +186,13 @@ impl LiveContentSession {
             requested,
             input_requested,
             panel_limit,
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            sheet: None,
             component_reservation: None,
             facts_generation: 0,
             published_facts: Vec::new(),
@@ -188,6 +216,15 @@ impl LiveContentSession {
     }
 
     pub(super) fn reset_connection(&mut self) {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(mut s) = self.sheet.take() {
+            s.stop("attempt_ended");
+        }
         self.facts_generation = 0;
         self.published_facts.clear();
         self.pending.clear();
@@ -389,7 +426,26 @@ impl LiveContentSession {
         self.publish_outputs(transport, outputs, transaction)?;
         self.stage = ContentServiceStage::Allocations;
         transport.service_content_allocation_requests(&presented_allocations, now)?;
-        while let Some((_, request)) = transport.next_content_allocation_request() {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let handled = if self.sheet.is_some() {
+            self.service_sheet(transport, runtime, outputs)?;
+            true
+        } else {
+            false
+        };
+        #[cfg(not(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        )))]
+        let handled = false;
+        while !handled && let Some((_, request)) = transport.next_content_allocation_request() {
             if request.operation == 3 {
                 transport.release_content_allocation(request.allocation_request_id)?;
                 continue;
@@ -512,6 +568,35 @@ impl LiveContentSession {
         transport: &mut ShellTransportConnection<'_>,
         runtime: &sophia_backend_live::LiveProductionVisualRuntime,
     ) -> Result<bool, ShellTransportError> {
+        // Cover revokes the sheet even when the native flip is still pending.
+        // Settle its protocol obligation once. Physical readers keep their own fences.
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(owner) = &self.sheet
+            && let Some(index) = self
+                .pending
+                .iter()
+                .position(|p| runtime.session_lock().is_some() || !owner.current(p.sheet.as_ref()))
+        {
+            let pending = &self.pending[index];
+            match transport.content_renderer_failed_at(
+                pending.grant,
+                pending.output,
+                pending.candidate_generation,
+                self.now_msec(),
+            ) {
+                Ok(()) => {
+                    self.pending.remove(index);
+                    return Ok(true);
+                }
+                Err(ShellTransportError::ContentQueueSaturated) => return Ok(false),
+                Err(e) => return Err(e),
+            }
+        }
         let Some((index, epoch)) = self
             .pending
             .iter()
@@ -546,6 +631,17 @@ impl LiveContentSession {
             return Err(error);
         }
         let pending = self.pending.remove(index);
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let (Some(owner), Some(lease)) = (&mut self.sheet, &pending.sheet)
+            && runtime.session_lock().is_none()
+        {
+            owner.shown(lease);
+        }
         crate::output::content_frame::emit(|| ContentFrame {
             output: pending.output.id,
             generation: pending.candidate_generation,

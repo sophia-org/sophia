@@ -382,6 +382,39 @@ impl ShellComponentSession {
         self.revoked.len()
     }
 
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(in crate::live_session) fn cover_panel_sheets(
+        &mut self,
+        locked: bool,
+        now: std::time::Instant,
+    ) {
+        for ready in self.ready.iter_mut().flatten() {
+            if let ShellComponentService::Bar(bar) = &mut ready.service {
+                bar.cover_panel_sheet(locked, now);
+            }
+        }
+    }
+
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn stop_sheet(&mut self, key: ComponentConnectionKey) {
+        if let Some(ready) = self.ready.get_mut(key.slot).and_then(Option::as_mut)
+            && ready.key == key
+            && let ShellComponentService::Bar(bar) = &mut ready.service
+        {
+            bar.stop_panel_sheet("attempt_ended");
+        }
+    }
+
     pub(in crate::live_session) fn revoke_pending_actions(&mut self) -> Result<()> {
         for (key, _) in self.connected_roles().into_iter().flatten() {
             self.with_service(key, |service, transport| {
@@ -436,6 +469,13 @@ impl ShellComponentSession {
     fn revoke_attempt(&mut self, key: ComponentConnectionKey) -> Result<()> {
         // Do not let a stale caller fill the cleanup inventory for a successor.
         self.processes.phase(key)?;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        self.stop_sheet(key);
         self.portal_edge.take_if(|(current, _)| *current == key);
         self.revoked.record(key.grant)?;
         self.processes.request_stop(key).map_err(Into::into)
@@ -662,6 +702,13 @@ impl ShellComponentSession {
                 ComponentProcessEvent::ProcessRetired(key, _)
                 | ComponentProcessEvent::Failed(key, _) => *key,
             };
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            self.stop_sheet(key);
             self.portal_edge.take_if(|(current, _)| *current == key);
             self.revoked.record(key.grant)?;
             if self.started_at[key.slot].is_some() {
@@ -829,6 +876,24 @@ impl ShellComponentSession {
     pub fn authentication_wait(&self, now: std::time::Instant) -> std::time::Duration {
         // Pausing cancels authority but still owns pending spawn/reap work.
         let wait = self.processes.authentication_wait(now);
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let wait = self
+            .ready
+            .iter()
+            .flatten()
+            .filter_map(|ready| {
+                let ShellComponentService::Bar(bar) = &ready.service else {
+                    return None;
+                };
+                bar.panel_sheet_deadline()
+                    .map(|at| at.saturating_duration_since(now))
+            })
+            .fold(wait, std::cmp::min);
         #[cfg(feature = "experimental-panel-transfer")]
         if let Some(pilot) = &self.pilot
             && self.available

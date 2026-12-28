@@ -103,8 +103,8 @@ pub use sophia_renderer_live::{
     LiveSharedPixmapError, LiveSharedPixmapPatch, LiveSharedPixmapService, LiveSharedPixmapUpdate,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "libdrm-events", feature = "gbm-probe"))]
 use sophia_runtime::{ContentResourceStore, IsbPixelValidation, ValidatedIsbPixels};
-#[cfg(test)]
+#[cfg(all(test, feature = "libdrm-events", feature = "gbm-probe"))]
 #[path = "../../sophia-runtime/tests/support/content_isb.rs"]
 mod test_content_isb;

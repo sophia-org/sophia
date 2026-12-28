@@ -37,6 +37,26 @@ impl LiveProductionVisualRuntime {
             return Ok(false);
         }
         let clearing = cover.is_none();
+        // A covered sheet can never be recomposed. Drop only the retained
+        // owner now. Native frames and readers keep their own leases until
+        // retirement. Otherwise Lom can be waiting for ResourceReleased
+        // before it can draw the very replacement that would release it.
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if !clearing {
+            self.shell_content.retain(|_, owned| {
+                !owned.frame.images.iter().any(|image| {
+                    image
+                        .resource
+                        .shell()
+                        .is_some_and(|lease| lease.is_panel_sheet())
+                })
+            });
+        }
         self.session_notice = None;
         let previous = std::mem::replace(&mut self.session_lock, cover);
         if let Some(native) = native_scanout {

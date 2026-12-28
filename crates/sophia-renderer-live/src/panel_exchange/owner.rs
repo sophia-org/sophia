@@ -93,10 +93,10 @@ type Result<T> = std::result::Result<T, &'static str>;
 const UNKNOWN: &str = "copy_unknown";
 
 impl<T> Copies<T> {
-    fn new(lane: Lane, start: Instant) -> Self {
+    fn new(lane: Lane, timing: Timing) -> Self {
         Self {
             lane,
-            timing: Timing::new(start),
+            timing,
             pending: None,
             visibility: Visibility::default(),
             stats: Statistics::default(),
@@ -305,6 +305,8 @@ impl std::fmt::Debug for Frame {
 }
 
 pub struct Controller {
+    // Input follows the last native presentation without pinning its slot.
+    presented: std::sync::Weak<Destination>,
     slots: [Option<Arc<Destination>>; 2],
     wake: sophia_wake::Notifier,
     retained: Arc<AtomicU64>,
@@ -321,19 +323,20 @@ impl Controller {
     pub fn begin(
         launch: Launch,
         wake: sophia_wake::Notifier,
-        started: Instant,
+        clock: Timing,
     ) -> std::result::Result<Self, Refusal> {
         let device = launch.request;
         let retained = launch.debit.retained.clone();
         let (lane, opening) = launch.start(wake.clone())?;
         Ok(Self {
+            presented: Default::default(),
             slots: [None, None],
             wake,
             retained,
             device,
             opening,
             binding: None,
-            copies: Copies::new(lane, started),
+            copies: Copies::new(lane, clock),
             stopped: None,
         })
     }
@@ -348,6 +351,14 @@ impl Controller {
             .chain(self.copies.timing.deadline())
             .min()
     }
+    /// Cover old views before the first possible handoff on a lock transition,
+    /// even when transport service is not due in this turn.
+    pub fn cover(&mut self, locked: bool, now: Instant) {
+        if self.stopped.is_none() {
+            self.copies.lock(locked, now);
+        }
+    }
+
     pub fn statistics(&self) -> Statistics {
         self.copies.stats
     }
@@ -382,18 +393,34 @@ impl Controller {
     /// Composition must resolve the actual candidate lease. Public resource
     /// numbers or a previous lock epoch cannot select a destination.
     pub fn resolve(&self, lease: &ContentResourceLease) -> Option<&Frame> {
+        self.destination(lease).map(|d| &d.frame)
+    }
+
+    fn destination(&self, lease: &ContentResourceLease) -> Option<&Arc<Destination>> {
+        if self.stopped.is_some() || self.copies.lane.unknown() {
+            return None;
+        }
         self.slots
             .iter()
             .flatten()
             .find(|d| d.key.matches(lease) && d.frame.visible())
-            .map(|d| &d.frame)
     }
 
     /// Called only on the native presentation of that exact candidate.
     pub fn shown(&mut self, lease: &ContentResourceLease, now: Instant) {
-        if let Some(frame) = self.resolve(lease).cloned() {
-            self.copies.shown(&frame, now);
+        if let Some(d) = self.destination(lease).cloned() {
+            self.copies.shown(&d.frame, now);
+            self.presented = Arc::downgrade(&d);
         }
+    }
+
+    pub fn has_visible_picture(&self) -> bool {
+        self.stopped.is_none()
+            && !self.copies.lane.unknown()
+            && self
+                .presented
+                .upgrade()
+                .is_some_and(|d| d.key.alive() && d.frame.visible())
     }
 
     /// Called before any output submission, and on wake or deadline. Missing

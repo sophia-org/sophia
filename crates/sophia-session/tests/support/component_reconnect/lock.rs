@@ -768,3 +768,114 @@ fn direct_generation_is_the_connections_own_checked_count() {
     assert_eq!(shell.transport.indicator_interval(), Some(0));
     assert_eq!(shell.indicators.last_published.as_ref(), Some(&last));
 }
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn sheet_unlock_without_a_fresh_picture_cannot_activate_the_retained_target() {
+    // As in the ordinary bar control above, supply retained pixels and a real
+    // Presented receipt. Only the sheet needs a new picture after unlocking.
+    let mut h = Harness::new();
+    let (key, mut peer, _lease) = h.connect(0);
+    h.candidate(key, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    h.complete(key, &mut peer, 1);
+    let wake = sophia_wake::Wake::new().unwrap();
+    h.owner
+        .with_service(key, |service, _| {
+            let ShellComponentService::Bar(bar) = service else {
+                panic!("bar")
+            };
+            bar.content
+                .supply_sheet_for_cover(key.grant, output(), wake.notifier());
+        })
+        .unwrap();
+    h.owner.cover_panel_sheets(true, Instant::now());
+    h.owner.revoke_pending_actions().unwrap();
+    h.backend.queue_lock(Some(lock_cover()));
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
+    h.backend.queue_lock(None);
+    h.owner.cover_panel_sheets(false, Instant::now());
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
+    let Some(target) = h.backend.runtime().input_projections()[0]
+        .content
+        .iter()
+        .flat_map(|binding| &binding.targets)
+        .next()
+        .cloned()
+    else {
+        return;
+    };
+    assert_eq!(target.grant, key.grant);
+    assert_eq!(target.candidate_generation, 1);
+    assert_eq!(
+        component_service::issue_component_activation(
+            &mut h.owner,
+            target,
+            h.backend.runtime(),
+            &mut h.catalog
+        )
+        .unwrap(),
+        None
+    );
+}
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn cover_retires_a_prepared_sheet_once_even_if_its_flip_arrives_later() {
+    let mut h = Harness::new();
+    let (key, mut peer, _lease) = h.connect(0);
+    h.candidate(key, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    let wake = sophia_wake::Wake::new().unwrap();
+    h.owner
+        .with_service(key, |service, _| {
+            let ShellComponentService::Bar(bar) = service else {
+                panic!("bar")
+            };
+            bar.content
+                .supply_sheet_for_cover(key.grant, output(), wake.notifier());
+        })
+        .unwrap();
+    h.owner.cover_panel_sheets(true, Instant::now());
+    h.backend.queue_lock(Some(lock_cover()));
+    h.owner
+        .with_service(key, |service, t| {
+            let ShellComponentService::Bar(bar) = service else {
+                panic!("bar")
+            };
+            assert!(bar.observe_presentation(t, h.backend.runtime()).unwrap());
+            let (_, ShellContentRecord::CandidateOutcome(outcome)) = wire::read(t, &mut peer)
+            else {
+                panic!("missing terminal")
+            };
+            assert_eq!(outcome.grant, key.grant);
+            assert_eq!(outcome.output, OUTPUT);
+            assert_eq!(outcome.candidate_generation, 1);
+            assert_eq!(outcome.kind, 3);
+            assert_eq!(outcome.reason, ContentReason::RendererFailed as u16);
+            assert_eq!(outcome.presentation_epoch, 0);
+        })
+        .unwrap();
+    h.backend.simulate_completion(output().id);
+    h.owner
+        .with_service(key, |service, t| {
+            let ShellComponentService::Bar(bar) = service else {
+                panic!("bar")
+            };
+            assert!(!bar.observe_presentation(t, h.backend.runtime()).unwrap());
+        })
+        .unwrap();
+    assert!(h.owner.work_area_bands().is_empty());
+}

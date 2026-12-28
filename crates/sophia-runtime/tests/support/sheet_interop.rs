@@ -99,7 +99,9 @@ fn serve_peer(args: &[&str], redraw: bool) {
         assert!(!exited(&s, &pid, until), "peer exited during negotiation");
     }
     assert!(!path.exists());
+    assert!(s.connection(&mut epochs).check_sheet_opening().is_err());
     s.arm_panel_sheet(&epochs).unwrap();
+    s.connection(&mut epochs).check_sheet_opening().unwrap();
     assert!(path.exists());
     let placement = snapshot(0);
     let facts = ContentOutputFactsEntry {
@@ -141,6 +143,7 @@ fn serve_peer(args: &[&str], redraw: bool) {
     }
     assert!(!path.exists());
     let (binding, layout, peer) = s.connection(&mut epochs).take_panel_sheet().unwrap();
+    assert!(s.connection(&mut epochs).check_sheet_opening().is_err());
     assert_eq!(layout, sheet::LAYOUT);
     assert_eq!(binding.snapshot(), &placement);
     let name = path.with_file_name("marker");
