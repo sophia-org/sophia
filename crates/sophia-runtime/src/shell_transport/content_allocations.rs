@@ -118,6 +118,15 @@ impl ShellComponentTransport {
         if let Some(wire) = self.wire.as_mut() {
             wire.join_panel_stream(epochs)?;
         }
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.capabilities == super::negotiation_panel::SHEET_WELCOME {
+            return self.grant_panel_sheet(epochs);
+        }
         self.flush_content_allocation_events(epochs)
     }
 

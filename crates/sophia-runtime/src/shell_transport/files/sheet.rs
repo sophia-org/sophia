@@ -1,20 +1,35 @@
-//! Continuity of an admitted panel only. This does not authorize a GPU handoff.
+//! One listener on the protected role. Accept only the first queued peer,
+//! before an allocation reply. Recheck authority on both sides of that reply.
+//! The worker still owns the layout, deadline and debit before any send.
 use super::{ContentStoreProfile, PanelStop, export::Node};
 use crate::{
     ContentAllocationSnapshot, ContentEpochRegistry, PolicyPeerIdentity, ShellComponentTransport,
 };
 use sophia_9p::{Access, ConnectionId, Epoch, Errno, Export, Operation};
+use sophia_linux_peer::panel_sheet::{Listener, Peer};
 use sophia_protocol::{ClientAdmissionContext, ContentGrant, ContentOutputFactsEntry};
 use std::os::fd::AsFd;
 use std::time::Instant;
 
-/// One attached panel and its exact placement. Recheck before each use.
-pub struct PanelSheetBinding {
+pub(super) enum Slot {
+    Idle,
+    Listening(Box<(Control, Listener)>),
+    Joined(Box<(PanelSheetBinding, Peer)>),
+    Spent,
+}
+
+#[derive(PartialEq)]
+pub(super) struct Control {
     peer: PolicyPeerIdentity,
     connection: ConnectionId,
     control: (u64, u64),
     admission: ClientAdmissionContext,
     grant: ContentGrant,
+}
+
+/// One attached panel and its exact placement. Recheck before each use.
+pub struct PanelSheetBinding {
+    owner: Control,
     topology: u64,
     output: ContentOutputFactsEntry,
     snapshot: ContentAllocationSnapshot,
@@ -27,10 +42,7 @@ impl PanelSheetBinding {
 }
 
 impl ShellComponentTransport {
-    pub fn bind_panel_sheet(
-        &mut self,
-        epochs: &ContentEpochRegistry,
-    ) -> Result<PanelSheetBinding, PanelStop> {
+    fn sheet_control(&mut self, epochs: &ContentEpochRegistry) -> Result<Control, PanelStop> {
         let denied = PanelStop::Custody(Errno::EACCES);
         if self.peer_closed {
             return Err(PanelStop::PeerClosed);
@@ -88,7 +100,23 @@ impl ShellComponentTransport {
             .export_mut()
             .check_side_channel(connection, Instant::now())
             .map_err(PanelStop::Custody)?;
-        let store = epochs.allocations(grant).ok_or(denied)?;
+        Ok(Control {
+            peer,
+            connection,
+            control: (stat.st_dev, stat.st_ino),
+            admission,
+            grant,
+        })
+    }
+
+    pub fn bind_panel_sheet(
+        &mut self,
+        epochs: &ContentEpochRegistry,
+    ) -> Result<PanelSheetBinding, PanelStop> {
+        let owner = self.sheet_control(epochs)?;
+        let store = epochs
+            .allocations(owner.grant)
+            .ok_or(PanelStop::AllocationLost)?;
         let [output] = store.outputs() else {
             return Err(PanelStop::OutputChange);
         };
@@ -96,7 +124,8 @@ impl ShellComponentTransport {
             .snapshots()
             .try_into()
             .map_err(|_| PanelStop::AllocationLost)?;
-        if snapshot.output != output.output
+        if store.panel_allocation(snapshot.allocation).is_none()
+            || snapshot.output != output.output
             || snapshot.role != 1
             || snapshot.edge != 1
             || snapshot.native_opening.is_some()
@@ -104,11 +133,7 @@ impl ShellComponentTransport {
             return Err(PanelStop::AllocationLost);
         }
         Ok(PanelSheetBinding {
-            peer,
-            connection,
-            control: (stat.st_dev, stat.st_ino),
-            admission,
-            grant,
+            owner,
             topology: store.facts_generation(),
             output: output.clone(),
             snapshot,
@@ -121,12 +146,7 @@ impl ShellComponentTransport {
         binding: &PanelSheetBinding,
     ) -> Result<(), PanelStop> {
         let current = self.bind_panel_sheet(epochs)?;
-        if current.peer != binding.peer
-            || current.connection != binding.connection
-            || current.control != binding.control
-            || current.admission != binding.admission
-            || current.grant != binding.grant
-        {
+        if current.owner != binding.owner {
             return Err(PanelStop::Custody(Errno::ESTALE));
         }
         if current.topology != binding.topology || current.output != binding.output {
@@ -136,5 +156,87 @@ impl ShellComponentTransport {
             return Err(PanelStop::AllocationLost);
         }
         Ok(())
+    }
+
+    /// Arm after the authenticated welcome and before publishing the facts.
+    /// A failed bind also consumes this connection's one opening.
+    pub fn arm_panel_sheet(&mut self, epochs: &ContentEpochRegistry) -> Result<(), PanelStop> {
+        let slot = &mut self.wire.as_mut().ok_or(PanelStop::PeerClosed)?.sheet;
+        if !matches!(slot, Slot::Idle) {
+            return Err(PanelStop::Custody(Errno::ESTALE));
+        }
+        *slot = Slot::Spent;
+        let owner = self.sheet_control(epochs)?;
+        let store = epochs
+            .allocations(owner.grant)
+            .ok_or(PanelStop::AllocationLost)?;
+        if store.facts_generation() != 0 || !store.outputs().is_empty() {
+            return Err(PanelStop::OutputChange);
+        }
+        let path = self.socket_path().with_file_name("t533.sheet");
+        let listener = Listener::bind(&path).map_err(|_| PanelStop::Transfer(Errno::EIO))?;
+        self.wire.as_mut().ok_or(PanelStop::PeerClosed)?.sheet =
+            Slot::Listening(Box::new((owner, listener)));
+        Ok(())
+    }
+
+    fn spend_sheet_slot(&mut self) -> Result<Slot, PanelStop> {
+        let slot = &mut self.wire.as_mut().ok_or(PanelStop::PeerClosed)?.sheet;
+        Ok(std::mem::replace(slot, Slot::Spent))
+    }
+
+    fn join_panel_sheet(
+        &mut self,
+        epochs: &ContentEpochRegistry,
+    ) -> Result<(PanelSheetBinding, Peer), PanelStop> {
+        let Slot::Listening(pending) = self.spend_sheet_slot()? else {
+            return Err(PanelStop::Custody(Errno::ESTALE));
+        };
+        let (expected, listener) = *pending;
+        let binding = self.bind_panel_sheet(epochs)?;
+        if binding.owner != expected {
+            return Err(PanelStop::Custody(Errno::ESTALE));
+        }
+        let wire = self.wire.as_mut().ok_or(PanelStop::PeerClosed)?;
+        let control = wire
+            .server
+            .barrier_socket(wire.connection)
+            .map_err(|_| PanelStop::PeerClosed)?;
+        let peer = listener
+            .join(control.as_fd())
+            .map_err(|_| PanelStop::Custody(Errno::EACCES))?;
+        Ok((binding, peer))
+    }
+
+    pub(in crate::shell_transport) fn grant_panel_sheet(
+        &mut self,
+        epochs: &mut ContentEpochRegistry,
+    ) -> Result<(), super::ShellTransportError> {
+        let joined = self
+            .join_panel_sheet(epochs)
+            .map_err(|_| super::ShellTransportError::WrongContentGrant)?;
+        // No peer may leave here if publishing the allocation failed.
+        self.flush_content_allocation_events(epochs)?;
+        let wire = self
+            .wire
+            .as_mut()
+            .ok_or(super::ShellTransportError::WrongContentGrant)?;
+        wire.sheet = Slot::Joined(Box::new(joined));
+        Ok(())
+    }
+
+    /// One consuming take immediately before replying to the copy worker.
+    /// Stop the lane if this fails or the attached control later ends.
+    pub fn take_panel_sheet(
+        &mut self,
+        epochs: &ContentEpochRegistry,
+    ) -> Result<(PanelSheetBinding, Peer), PanelStop> {
+        let Slot::Joined(joined) = self.spend_sheet_slot()? else {
+            return Err(PanelStop::Custody(Errno::ESTALE));
+        };
+        let (binding, peer) = *joined;
+        self.check_panel_sheet(epochs, &binding)?;
+        peer.checked_socket().map_err(|_| PanelStop::PeerClosed)?;
+        Ok((binding, peer))
     }
 }

@@ -101,6 +101,13 @@ pub(super) fn role_bounds(profile: Option<ContentStoreProfile>) -> (&'static str
 }
 
 pub(super) struct ShellFileWire {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    sheet: sheet::Slot,
     #[cfg(feature = "experimental-panel-transfer")]
     panel: Option<panel::Owner>,
     #[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
@@ -152,6 +159,13 @@ impl ShellFileWire {
             .map_err(|refused| io_error(refused.error))?;
         server.export_mut().files_mut().bind_connection(connection);
         let mut wire = Self {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            sheet: sheet::Slot::Idle,
             #[cfg(feature = "experimental-panel-transfer")]
             panel: None,
             #[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]

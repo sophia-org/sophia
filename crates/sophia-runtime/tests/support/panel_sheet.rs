@@ -202,3 +202,82 @@ fn sheet_wire_never_discloses_the_byte_channel() {
     assert!(!path.exists());
     assert!(!b.wire().export().disclose_transfer());
 }
+
+fn arm(b: &mut Bound) {
+    let limits = ContentLimits::prototype(GRANT);
+    let mut fresh = ContentEpochRegistry::new(limits.max_session_retiring_bytes).unwrap();
+    fresh.admit(limits).unwrap();
+    b.state.arm_panel_sheet(&fresh).unwrap();
+    assert!(b.state.arm_panel_sheet(&fresh).is_err());
+}
+
+fn queue_sheet(b: &Bound) -> OwnedFd {
+    use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    let path = b.state.socket_path().with_file_name("t533.sheet");
+    let socket = net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    net::connect(&socket, &SocketAddrUnix::new(path).unwrap()).unwrap();
+    socket
+}
+
+#[test]
+fn joined_sheet_requires_current_grant_at_actual_take() {
+    for fault in ["revoked", "closed", "topology", "none"] {
+        let (mut b, _client) = one_panel();
+        arm(&mut b);
+        let side = queue_sheet(&b);
+        b.state.grant_panel_sheet(&mut b.epochs).unwrap();
+        assert!(!b.state.socket_path().with_file_name("t533.sheet").exists());
+        match fault {
+            "revoked" => b.live.store(false, Ordering::SeqCst),
+            "closed" => drop(side),
+            "topology" => {
+                let store = b.epochs.allocations_mut(GRANT).unwrap();
+                store
+                    .publish_outputs(tx(96), TOPOLOGY + 2, store.outputs().to_vec())
+                    .unwrap();
+            }
+            _ => {}
+        }
+        assert_eq!(
+            b.state.take_panel_sheet(&b.epochs).is_ok(),
+            fault == "none",
+            "{fault}"
+        );
+        assert!(b.state.take_panel_sheet(&b.epochs).is_err());
+        assert!(b.state.arm_panel_sheet(&b.epochs).is_err());
+    }
+}
+
+#[test]
+fn one_sheet_join_is_spent_even_without_a_live_peer() {
+    for fault in ["absent", "closed", "stale", "never_armed"] {
+        let (mut b, _client) = one_panel();
+        let path = b.state.socket_path().with_file_name("t533.sheet");
+        if fault != "never_armed" {
+            arm(&mut b);
+        }
+        let _queued = match fault {
+            "closed" => {
+                drop(queue_sheet(&b));
+                None
+            }
+            "stale" => {
+                let socket = queue_sheet(&b);
+                b.live.store(false, Ordering::SeqCst);
+                Some(socket)
+            }
+            _ => None,
+        };
+        assert!(b.state.grant_panel_sheet(&mut b.epochs).is_err(), "{fault}");
+        assert!(!path.exists());
+        b.live.store(true, Ordering::SeqCst);
+        assert!(b.state.arm_panel_sheet(&b.epochs).is_err());
+        assert!(b.state.take_panel_sheet(&b.epochs).is_err());
+    }
+}
