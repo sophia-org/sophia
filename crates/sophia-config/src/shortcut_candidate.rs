@@ -168,6 +168,20 @@ impl DesktopShortcutBinding {
             .then(|| self.chord.modifier_tap())
             .flatten()
     }
+
+    /// A pointer gesture that Session performs: Super with the left button
+    /// moves a window, Super with the right button resizes it.
+    pub fn is_pointer_gesture(&self) -> bool {
+        let DesktopShortcutTarget::PolicyAction(action) = &self.target else {
+            return false;
+        };
+        self.chord.kind == DesktopShortcutBindingKind::Pointer
+            && self.chord.modifiers == DesktopShortcutModifiers::SUPER
+            && matches!(
+                (self.chord.trigger.as_str(), action.as_str()),
+                ("left", "move") | ("right", "resize")
+            )
+    }
 }
 
 /// An action fired when a pending sequence reaches its prefix, such as a hint
@@ -663,14 +677,20 @@ fn parse_binding(node: &KdlNode) -> Result<DesktopShortcutBinding, DesktopProfil
             "hold-ms applies only to a single key chord with a key",
         ));
     }
-    Ok(DesktopShortcutBinding {
+    let binding = DesktopShortcutBinding {
         chord,
         steps,
         hold_ms,
         target: parse_target(kind, target)?,
         label: display_metadata(node, "label", 128)?,
         group: display_metadata(node, "group", 64)?,
-    })
+    };
+    if kind == DesktopShortcutBindingKind::Pointer && !binding.is_pointer_gesture() {
+        return Err(schema_error(format!(
+            "pointer-bind {trigger:?} {target:?} is not supported; only \"Super+left\" \"policy:move\" and \"Super+right\" \"policy:resize\" are"
+        )));
+    }
+    Ok(binding)
 }
 
 fn parse_leader(node: &KdlNode) -> Result<DesktopShortcutLeader, DesktopProfileError> {

@@ -144,15 +144,7 @@ fn resolve_shortcut_plan(
             continue;
         }
         if binding.chord.kind == sophia_config::DesktopShortcutBindingKind::Pointer {
-            let valid_engine_gesture = matches!(
-                &binding.target,
-                sophia_config::DesktopShortcutTarget::PolicyAction(action)
-                    if (action == "move" && binding.chord.trigger == "left"
-                        || action == "resize" && binding.chord.trigger == "right")
-                        && binding.chord.modifiers.bits()
-                            == sophia_config::DesktopShortcutModifiers::SUPER.bits()
-            );
-            if !valid_engine_gesture {
+            if !binding.is_pointer_gesture() {
                 return Err("unsupported pointer shortcut");
             }
             continue;

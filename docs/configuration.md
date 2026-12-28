@@ -310,9 +310,11 @@ through F12 with any further modifiers (virtual-terminal switching, which
 Sophia handles before any shortcut). The error names the reserved chord, so a
 profile that bound one fails at load rather than silently switching terminals.
 Every target is explicitly authority-qualified, for example
-`policy:switch-layout` or `session:close-window`; pointer bindings cannot invoke
-session capabilities. This preparation does not activate the candidate or grant
-an unavailable capability.
+`policy:switch-layout` or `session:close-window`. Two pointer bindings exist:
+`pointer-bind "Super+left" "policy:move"` and
+`pointer-bind "Super+right" "policy:resize"`. Any other is refused, and the error
+names it. This preparation does not activate the candidate or grant an unavailable
+capability.
 
 Only the running window manager knows the names of its policy actions. If a
 bind names one that it does not have, the login goes on without that bind. Its

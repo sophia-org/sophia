@@ -164,6 +164,24 @@ fn malformed_shapes_are_refused_by_name() {
         ("bind \"Super+Shift\" \"policy:a\"", "modifier tap"),
         ("bind \"Super\" \"policy:a\" hold-ms=500", "hold-ms"),
         ("bind \"Super w\" \"policy:a\"", "modifier tap"),
+        // Pointer gestures Session does not perform.
+        (
+            "pointer-bind \"Super+middle\" \"policy:move\"",
+            "pointer-bind \"Super+middle\" \"policy:move\" is not supported",
+        ),
+        (
+            "pointer-bind \"Super+left\" \"policy:resize\"",
+            "is not supported",
+        ),
+        (
+            "pointer-bind \"Super+right\" \"policy:move\"",
+            "is not supported",
+        ),
+        (
+            "pointer-bind \"Super+Shift+left\" \"policy:move\"",
+            "is not supported",
+        ),
+        ("pointer-bind \"left\" \"policy:move\"", "is not supported"),
         // Holds.
         (
             "bind \"Super+q\" \"policy:a\" hold-ms=99",
