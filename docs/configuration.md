@@ -709,6 +709,17 @@ an X window or close one. Without that entry the usual prompt of gpg-agent is an
 other, so the agent sees no X window, and `sophia msg agent` says so. A change of the entry needs a
 new login.
 
+**Session checks its own entry, not what gpg-agent starts.** If gpg-agent still starts another
+pinentry, that prompt is an ordinary X window, and the agent can type into it. See which one it is:
+
+```sh
+grep pinentry-program "$(gpgconf --list-dirs homedir)/gpg-agent.conf"
+```
+
+The line must name a program that runs `sophia passphrase`, like the script
+[below](#a-passphrase-prompt). Without such a line gpg-agent starts the usual one. After a change,
+run `gpg-connect-agent reloadagent /bye`.
+
 Keep a passphrase prompt or a signing tool out with a mark on its recipe in the core config:
 
 ```kdl

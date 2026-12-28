@@ -1552,6 +1552,9 @@ Know these limits as well:
   passphrase prompt that is an X program without the mark. Your next keys go to the window that
   has the focus.
   **Type a passphrase only after access is off.**
+- **The entry does not prove that gpg-agent uses it.** Session does not read gpg-agent's files. If
+  they still name another pinentry, that prompt has no mark, and the agent can type into it.
+  [See which one it starts](configuration.md#the-whole-desktop) before you rely on the entry.
 - **`passphrase` covers gpg-agent's prompt and no other.** With it the agent can type into any
   other X window that asks for a password: a prompt of another program, `sudo` in a terminal, the
   login page in a browser. The agent can also use whatever you are logged in to in that browser.
