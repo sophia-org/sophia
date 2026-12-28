@@ -14,7 +14,10 @@ pub(super) fn reduce(name: &str, mut words: std::str::SplitWhitespace<'_>) -> Op
     let status = words.next()?.strip_prefix("status=")?;
     let allowed = match name {
         "sophia_panel_trial" => {
-            matches!(status, "start" | "rollback" | "cause" | "shown" | "refused")
+            matches!(
+                status,
+                "start" | "rollback" | "cause" | "shown" | "all_shown" | "refused"
+            )
         }
         "sophia_panel_storage" => matches!(
             status,
@@ -30,6 +33,11 @@ pub(super) fn reduce(name: &str, mut words: std::str::SplitWhitespace<'_>) -> Op
     for field in words {
         let (key, value) = field.split_once('=')?;
         let valid = match key {
+            "outputs" => matches!(value, "1" | "2"),
+            "topology" => {
+                value.bytes().all(|b| b.is_ascii_digit())
+                    && value.parse::<u64>().is_ok_and(|n| n != 0)
+            }
             "slot"
             | "connection_epoch"
             | "content_grant_epoch"
@@ -108,6 +116,17 @@ pub(super) fn reduce(name: &str, mut words: std::str::SplitWhitespace<'_>) -> Op
             _ => false,
         };
         if !valid {
+            // Keep the failure when a new owner code precedes this list.
+            // Never copy an unrecognised value into the journal.
+            if key == "cause"
+                && (1..=64).contains(&value.len())
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b == b'_' || b.is_ascii_digit())
+            {
+                record.push_str(" cause=other");
+                continue;
+            }
             return None;
         }
         record.push(' ');

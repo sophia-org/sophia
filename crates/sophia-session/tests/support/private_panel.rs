@@ -311,3 +311,56 @@ fn trial_rejects_empty_duplicate_and_extra_outputs_before_counting_pictures() {
     );
     assert!(pilot.active.unwrap().topology.is_none());
 }
+
+#[cfg(feature = "experimental-panel-default")]
+#[test]
+fn panel_default_all_shown_once_per_complete_set() {
+    use std::process::Command;
+    const CHILD: &str = "SOPHIA_TEST_PANEL_FIRST_SET";
+    if std::env::var_os(CHILD).is_some() {
+        crate::output::install(crate::output::SessionOutput::new(
+            |_| {},
+            |s| println!("{s}"),
+        ))
+        .unwrap();
+        for count in 1..=2 {
+            let mut pilot = Pilot::select(1, "observe").unwrap();
+            pilot.started(1, Some(key(1)), Instant::now());
+            assert!(pilot.bind_outputs(7, [FIRST.0, SECOND.0].into_iter().take(count)));
+            let mut wrong = FIRST;
+            wrong.0.generation += 1;
+            for picture in [wrong, FIRST, FIRST, CHANGED, SECOND, SECOND] {
+                assert!(!pilot.shown(key(2), picture));
+                assert!(!pilot.shown(key(1), picture));
+            }
+        }
+        return;
+    }
+    let test = concat!(
+        module_path!(),
+        "::panel_default_all_shown_once_per_complete_set"
+    );
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test.split_once("::").unwrap().1, "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert!(child.status.success(), "{child:?}");
+    let log = String::from_utf8(child.stdout).unwrap();
+    let rows: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains(" status=all_shown "))
+        .collect();
+    assert_eq!(rows.len(), 2, "{log}");
+    assert!(rows[0].ends_with("outputs=1 topology=7"));
+    assert!(rows[1].ends_with("outputs=2 topology=7"));
+    let last = log.rsplit_once(" status=start ").unwrap().1;
+    let (before, _) = last.split_once(" status=all_shown ").unwrap();
+    assert!(
+        before.contains(&format!(
+            " output={} output_generation={}",
+            SECOND.0.id, SECOND.0.generation
+        )),
+        "{last}"
+    );
+}

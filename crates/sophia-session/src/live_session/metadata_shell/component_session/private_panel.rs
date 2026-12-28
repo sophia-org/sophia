@@ -282,12 +282,14 @@ impl Pilot {
             return false;
         };
         let (output, candidate, epoch) = picture;
+        let mut completed = false;
         if self.stage == Stage::Trial {
             let Some(index) = running.expected.iter().position(|id| *id == output) else {
                 return false;
             };
-            let place = &mut running.seen[index];
-            if place.replace(picture) != Some(picture) && self.fault == Fault::Observe {
+            let old = running.seen[index].replace(picture);
+            completed = old.is_none() && running.seen.iter().all(Option::is_some);
+            if old != Some(picture) && self.fault == Fault::Observe {
                 crate::session_eprintln!(
                     "sophia_panel_trial schema=1 status=visible connection_epoch={} output={} output_generation={} candidate={candidate} presentation_epoch={epoch}",
                     key.grant.connection_epoch,
@@ -299,7 +301,7 @@ impl Pilot {
         let status = match running.first {
             None => {
                 running.first = Some(picture);
-                "shown"
+                Some("shown")
             }
             Some((first, generation, previous))
                 if self.fault == Fault::AfterChange
@@ -307,23 +309,37 @@ impl Pilot {
                     && candidate != generation
                     && epoch > previous =>
             {
-                "changed"
+                Some("changed")
             }
-            Some(_) => return false,
+            Some(_) => None,
         };
-        crate::session_eprintln!(
-            "sophia_panel_trial schema=1 status={status} slot={} stage={:?} connection_epoch={} content_grant_epoch={} output={} output_generation={} candidate={candidate} presentation_epoch={epoch}",
-            self.slot,
-            self.stage,
-            key.grant.connection_epoch,
-            key.grant.content_grant_epoch,
-            output.id,
-            output.generation
-        );
+        if let Some(status) = status {
+            crate::session_eprintln!(
+                "sophia_panel_trial schema=1 status={status} slot={} stage={:?} connection_epoch={} content_grant_epoch={} output={} output_generation={} candidate={candidate} presentation_epoch={epoch}",
+                self.slot,
+                self.stage,
+                key.grant.connection_epoch,
+                key.grant.content_grant_epoch,
+                output.id,
+                output.generation
+            );
+        }
+        // Only the last missing incarnation completes this set. The first
+        // picture remains a separate record even for a single output.
+        if cfg!(feature = "experimental-panel-default") && completed {
+            crate::session_eprintln!(
+                "sophia_panel_trial schema=1 status=all_shown slot={} connection_epoch={} content_grant_epoch={} outputs={} topology={}",
+                self.slot,
+                key.grant.connection_epoch,
+                key.grant.content_grant_epoch,
+                running.seen.len(),
+                running.topology.unwrap_or_default()
+            );
+        }
         if self.stage == Stage::Rollback {
             self.stage = Stage::Ordinary;
             self.active = None;
-        } else if status == "changed" {
+        } else if status == Some("changed") {
             self.fail("after_change");
             return true;
         }

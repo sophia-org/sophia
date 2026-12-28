@@ -33,3 +33,17 @@ fn panel_record_omits_activity_and_payloads() {
         assert_eq!(reduced_record(line), None);
     }
 }
+
+#[test]
+fn panel_record_preserves_completion_and_redacts_an_unknown_cause() {
+    let all = "sophia_panel_trial schema=1 status=all_shown slot=0 connection_epoch=1 content_grant_epoch=2 outputs=2 topology=7";
+    assert_eq!(reduced_record(all).as_deref(), Some(all));
+    assert!(notable_record(all));
+    assert!(reduced_record(&all.replace("outputs=2", "outputs=3")).is_none());
+    let new = "sophia_panel_trial schema=1 status=cause slot=0 stage=Trial cause=new_retirement_code next=Rollback connection_epoch=1";
+    assert_eq!(
+        reduced_record(new),
+        Some(new.replace("new_retirement_code", "other"))
+    );
+    assert!(reduced_record(&format!("{new} private=unexpected")).is_none());
+}
