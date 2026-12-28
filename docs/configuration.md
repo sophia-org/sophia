@@ -970,8 +970,11 @@ Waiting or repeated probe-failure records stop
 after the short series and the first slow probe; notices restart the series,
 and a changed outcome gets a record without resetting cadence.
 While no monitor is there, only the keys for the lock, logout and a console switch
-work, and the emergency chord. Nobody would see what the others do, so they are dropped
-and counted.
+work, and the emergency chord. Nobody would see what the others do, so they are dropped.
+Keys typed while monitors are set up again are dropped as well. Once input is back, the
+login's log says so: `status=inputs_dropped`, with the number of refused shortcuts and
+clicks in `count`, and `typing=true` if anything was typed. It never says how many keys that
+were, and records nothing of what happens while the session is locked.
 The five-second interval favors return latency; with a matching GPU
 autosuspend delay it may keep an unplugged GPU awake.
 Returning hardware restores saved preferences; an eligible surviving

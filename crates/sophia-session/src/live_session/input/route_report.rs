@@ -26,6 +26,7 @@ pub(super) struct PhysicalInputRouteReport {
     pub(super) floating_outline: FloatingPointerOutlineUpdate,
     pub(super) keys_observed: usize,
     /// Whether a key that types was pressed when only shortcuts are matched.
+    /// Never how many: that could be the length of a passphrase.
     pub(super) typing_withheld: bool,
     pub(super) keys_suppressed_no_focus: usize,
     pub(super) keys_suppressed_stale_focus: usize,

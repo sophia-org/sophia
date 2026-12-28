@@ -553,6 +553,9 @@ macro_rules! drain_physical_input {
                     if shell.reference_input()==Some((*output,*epoch)) {shell.queue_reference(*operation,*output);}
                 }
             }
+            if output_topology_owner.input_quarantined() && !session_lock.holds_input() {
+                output_topology_owner.typing_dropped |= report.typing_withheld;
+            }
             dispatch_physical_policy_inputs!(&report);
             if let Some((key, command)) = scripting.held_command.due(
                 u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),

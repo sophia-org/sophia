@@ -909,6 +909,7 @@ fn shell_content_gate_field(record: &str, key: &str, value: &str) -> bool {
             matches!(value, "ended_unreported" | "inputs_dropped")
         }
         ("sophia_live_output_topology", "count") => value.parse::<u64>().is_ok(),
+        ("sophia_live_output_topology", "typing") => matches!(value, "true" | "false"),
         ("sophia_live_output_topology", "monitors") => value.parse::<u8>().is_ok(),
         _ => false,
     }

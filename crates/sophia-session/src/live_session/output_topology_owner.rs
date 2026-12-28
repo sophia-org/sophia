@@ -77,8 +77,10 @@ struct LiveOutputTopologyOwner {
     /// A hotplug notice that arrived under a policy quarantine and still owes
     /// a rescan once the owner settles.
     deferred_hotplug_notice: bool,
-    /// Keys and clicks refused since no monitor is there.
+    /// Shortcuts and clicks refused since no monitor is there.
     inputs_dropped: u64,
+    /// Whether anything was typed while input was taken away.
+    typing_dropped: bool,
     /// Why a rebuild is owed that takes input away only when the native owner
     /// stops: until then the screens show what they showed.
     rebuild_owed: Option<&'static str>,
@@ -112,6 +114,7 @@ impl LiveOutputTopologyOwner {
             presentation_pending: false,
             deferred_hotplug_notice: false,
             inputs_dropped: 0,
+            typing_dropped: false,
             rebuild_owed: None,
         })
     }
@@ -439,8 +442,11 @@ impl LiveOutputTopologyOwner {
             return None;
         }
         let count = std::mem::take(&mut self.inputs_dropped);
-        (count != 0).then(|| {
-            format!("sophia_live_output_topology schema=1 status=inputs_dropped count={count}")
+        let typing = std::mem::take(&mut self.typing_dropped);
+        (count != 0 || typing).then(|| {
+            format!(
+                "sophia_live_output_topology schema=1 status=inputs_dropped count={count} typing={typing}"
+            )
         })
     }
 

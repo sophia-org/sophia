@@ -328,7 +328,14 @@ fn what_was_dropped_is_recorded_once_and_only_when_input_is_back() {
     let record = owner.take_dropped_inputs().unwrap();
     assert_eq!(
         crate::diagnostics::reduced_record(&record).as_deref(),
-        Some("sophia_live_output_topology schema=1 status=inputs_dropped count=3")
+        Some("sophia_live_output_topology schema=1 status=inputs_dropped count=3 typing=false")
+    );
+    assert_eq!(owner.take_dropped_inputs(), None);
+    owner.typing_dropped = true;
+    let record = owner.take_dropped_inputs().unwrap();
+    assert_eq!(
+        crate::diagnostics::reduced_record(&record).as_deref(),
+        Some("sophia_live_output_topology schema=1 status=inputs_dropped count=0 typing=true")
     );
     assert_eq!(owner.take_dropped_inputs(), None);
 }

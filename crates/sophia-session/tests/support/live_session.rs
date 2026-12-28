@@ -787,7 +787,8 @@ fn shortcut_only_input_activates_super_enter_without_routing_unfocused_keys() {
     )
     .unwrap();
     let mut shortcuts = WmShortcutRouter::new(registry);
-    let events = [125, 28]
+    // A letter, then the modifier and the key of the shortcut.
+    let events = [30, 125, 28]
         .into_iter()
         .enumerate()
         .map(|(index, keycode)| InputEventPacket {
@@ -843,8 +844,9 @@ fn shortcut_only_input_activates_super_enter_without_routing_unfocused_keys() {
     .unwrap();
 
     assert_eq!(report.wm_actions, [action]);
-    assert_eq!(report.keys_observed, 2);
+    assert_eq!(report.keys_observed, 3);
     assert_eq!(report.keys_routed, 0);
+    assert!(report.typing_withheld);
     assert!(input_receiver.try_recv().is_err());
 }
 
