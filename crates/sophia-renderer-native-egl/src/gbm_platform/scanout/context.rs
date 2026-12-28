@@ -42,6 +42,8 @@ pub struct NativeGbmRenderedScanoutContext<T: std::os::fd::AsFd> {
     #[cfg(feature = "experimental-shell-capture")]
     managed_captures: ManagedCaptures,
     snapshot_fences: Vec<NativeSnapshotFence>,
+    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+    panel_reads: panel_read::PanelReads,
     snapshot_quarantine: Vec<std::rc::Rc<NativeCaptureAllocation>>,
     snapshot_reuse_enabled: bool,
     snapshot_import_reuse_enabled: bool,
@@ -252,6 +254,8 @@ where
             #[cfg(feature = "experimental-shell-capture")]
             managed_captures: Default::default(),
             snapshot_fences: Vec::new(),
+            #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+            panel_reads: Default::default(),
             snapshot_quarantine: Vec::new(),
             snapshot_reuse_enabled: true,
             snapshot_import_reuse_enabled: true,
@@ -839,7 +843,9 @@ impl<T> NativeGbmRenderedScanoutContext<T>
 where
     T: std::os::fd::AsFd,
 {
-    fn destroy_native_render_target(&self, target: NativeRenderTarget) {
+    fn destroy_native_render_target(&mut self, target: NativeRenderTarget) {
+        #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+        self.panel_reads.abandon(&self.egl, self.display, target.egl_context);
         trace_native_lifecycle("native_render_target_destroy_started");
         let _ = self.egl.make_current(self.display, None, None, None);
         drop(target.pipeline);

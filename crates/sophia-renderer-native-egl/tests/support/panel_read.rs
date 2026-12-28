@@ -1,0 +1,259 @@
+use super::*;
+use crate::exchange::{
+    self, Clear, Layout,
+    capture::{self, Capture, Job, Lane, Receipt, Slot},
+};
+use sophia_wake::Wake;
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    time::{Duration, Instant},
+};
+
+struct Backend;
+impl Clear for Backend {
+    fn layout(&self) -> Layout {
+        Layout {
+            width: 32,
+            height: 32,
+            pitch: 128,
+            bytes: 4096,
+        }
+    }
+    fn initialize(&mut self) -> Result<u64, Uncertain> {
+        Ok(4096)
+    }
+    fn retire(self) -> Result<(), Uncertain> {
+        Ok(())
+    }
+}
+impl Capture for Backend {
+    fn writable(&mut self, _: Slot) -> Result<bool, Uncertain> {
+        Ok(true)
+    }
+    fn submit(&mut self, _: Slot) -> Result<(), Uncertain> {
+        Ok(())
+    }
+    fn inspect_copy(&mut self) -> Observation {
+        Observation::Complete
+    }
+}
+
+fn picture() -> (Lane, Picture) {
+    let wake = Wake::new().unwrap();
+    let mut lane = capture::launch(wake.notifier(), |worker| {
+        exchange::launch(
+            wake.notifier(),
+            4096,
+            12288,
+            || Ok(Some(Backend)),
+            move |b, stop| worker.run(b, stop),
+        )
+    })
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(2);
+    let wait = || {
+        assert!(wake.wait(Some(until)).unwrap());
+        wake.clear().unwrap();
+    };
+    wait();
+    assert!(lane.proceed());
+    while !lane.available() {
+        wait();
+        assert!(lane.visit(Instant::now()).is_none());
+    }
+    assert!(lane.offer(Job {
+        serial: 1,
+        slot: Slot::A
+    }));
+    loop {
+        wait();
+        if let Some(Receipt::Copied(p)) = lane.visit(Instant::now()) {
+            return (lane, p);
+        }
+    }
+}
+
+const KEY: (u8, u8) = (1, 2);
+struct Fake {
+    key: (u8, u8),
+    current: Cell<Option<(u8, u8)>>,
+    status: Cell<Option<egl::Int>>,
+    draws: Cell<u32>,
+    waits: Cell<u32>,
+    destroys: Cell<u32>,
+    fault: &'static str,
+}
+impl Fake {
+    fn new(fault: &'static str) -> Self {
+        Self {
+            key: KEY,
+            current: Cell::new(Some(KEY)),
+            status: Cell::new(Some(egl::TIMEOUT_EXPIRED)),
+            draws: Cell::new(0),
+            waits: Cell::new(0),
+            destroys: Cell::new(0),
+            fault,
+        }
+    }
+    fn draw(&self) -> Result<(), Uncertain> {
+        self.draws.set(self.draws.get() + 1);
+        match self.fault {
+            "panic" => panic!("draw"),
+            "error" => return Err(Uncertain),
+            "switch" => self.current.set(None),
+            _ => (),
+        }
+        Ok(())
+    }
+}
+impl Api<(u8, u8), u8> for Fake {
+    fn current(&self) -> Option<(u8, u8)> {
+        self.current.get()
+    }
+    fn create(&self, key: (u8, u8)) -> Result<u8, Uncertain> {
+        assert_eq!(key, self.key);
+        assert_eq!(self.draws.get(), 1);
+        if self.fault == "create" {
+            Err(Uncertain)
+        } else {
+            Ok(key.1)
+        }
+    }
+    fn wait(
+        &self,
+        key: (u8, u8),
+        sync: u8,
+        flags: egl::Int,
+        timeout: egl::Time,
+    ) -> Option<egl::Int> {
+        assert_eq!((key, sync, timeout), (self.key, self.key.1, 0));
+        assert_eq!(
+            flags,
+            if self.waits.get() == 0 {
+                egl::SYNC_FLUSH_COMMANDS_BIT
+            } else {
+                0
+            }
+        );
+        self.waits.set(self.waits.get() + 1);
+        if self.fault == "query" && self.waits.get() == 2 {
+            panic!("query");
+        }
+        self.status.get()
+    }
+    fn destroy(&self, key: (u8, u8), sync: u8) -> bool {
+        assert_eq!((key, sync), (self.key, self.key.1));
+        self.destroys.set(self.destroys.get() + 1);
+        self.fault != "destroy"
+    }
+}
+
+#[test]
+fn skipped_busy_and_pending_draws_do_not_release_the_slot() {
+    let (lane, p) = picture();
+    let api = Fake::new("");
+    let mut reads = Reads::default();
+    assert_eq!(reads.issue(&api, KEY, None, || panic!()).unwrap(), None);
+    api.current.set(None);
+    assert!(reads.issue(&api, KEY, Some(&p), || panic!()).is_err());
+    assert!(!lane.unknown());
+    api.current.set(Some(KEY));
+    assert_eq!(
+        reads.issue(&api, KEY, Some(&p), || api.draw()).unwrap(),
+        Some(Observation::Pending)
+    );
+    assert_eq!(reads.issue(&api, KEY, Some(&p), || panic!()).unwrap(), None);
+    drop(p);
+    api.current.set(None);
+    assert!(!lane.available_for(Slot::A));
+    api.current.set(Some(KEY));
+    assert_eq!(reads.observe(&api, KEY), Some(Observation::Pending));
+    assert_eq!(api.destroys.get(), 0);
+    api.status.set(Some(egl::CONDITION_SATISFIED));
+    assert_eq!(reads.observe(&api, KEY), Some(Observation::Complete));
+    assert_eq!(reads.observe(&api, KEY), None);
+    assert_eq!((api.waits.get(), api.destroys.get()), (3, 1));
+    assert!(lane.available_for(Slot::A));
+}
+
+#[test]
+fn lost_proof_never_releases_a_generation() {
+    for fault in [
+        "panic", "error", "switch", "create", "flush", "context", "display", "lost", "invalid",
+        "destroy", "query", "teardown", "drop",
+    ] {
+        let (mut lane, p) = picture();
+        let api = Fake::new(fault);
+        let mut reads = Reads::default();
+        if fault == "flush" {
+            api.status.set(None);
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            if let Ok(Some(Observation::Pending)) = reads.issue(&api, KEY, Some(&p), || api.draw())
+            {
+                api.status.set(Some(egl::CONDITION_SATISFIED));
+                match fault {
+                    "context" => api.current.set(Some((1, 3))),
+                    "display" => api.current.set(Some((3, 2))),
+                    "lost" => api.current.set(None),
+                    "invalid" => api.status.set(Some(42)),
+                    "teardown" => return reads.abandon(&api, KEY),
+                    "drop" => return,
+                    _ => (),
+                }
+                assert_eq!(reads.observe(&api, KEY), Some(Observation::Failed));
+            }
+        }));
+        assert_eq!(result.is_err(), matches!(fault, "panic" | "query"));
+        if fault != "drop" {
+            assert!(lane.unknown(), "{fault}");
+            assert_eq!(reads.observe(&api, KEY), None);
+        }
+        drop(reads);
+        drop(p);
+        lane.visit(Instant::now());
+        assert!(lane.unknown(), "{fault}");
+        assert!(!lane.available_for(Slot::A));
+        assert_eq!(lane.held(), 12288);
+    }
+}
+
+#[test]
+fn only_the_submitting_owner_and_context_can_finish_each_read() {
+    let (lane, p) = picture();
+    let a = Fake::new("");
+    let b = Fake {
+        key: (1, 3),
+        current: Cell::new(Some((1, 3))),
+        ..Fake::new("")
+    };
+    let mut reads = Reads::default();
+    for api in [&a, &b] {
+        assert_eq!(
+            reads.issue(api, api.key, Some(&p), || api.draw()).unwrap(),
+            Some(Observation::Pending)
+        );
+        api.status.set(Some(egl::CONDITION_SATISFIED));
+    }
+    drop(p);
+    assert_eq!(Reads::default().observe(&a, a.key), None);
+    assert_eq!(reads.observe(&b, b.key), Some(Observation::Complete));
+    assert!(!lane.available_for(Slot::A));
+    assert_eq!(reads.observe(&a, a.key), Some(Observation::Complete));
+    assert!(lane.available_for(Slot::A));
+}
+
+#[test]
+fn already_signalled_flush_still_requires_destruction() {
+    let (lane, p) = picture();
+    let api = Fake::new("");
+    api.status.set(Some(egl::CONDITION_SATISFIED));
+    let mut reads = Reads::default();
+    assert_eq!(
+        reads.issue(&api, KEY, Some(&p), || api.draw()).unwrap(),
+        Some(Observation::Complete)
+    );
+    drop(p);
+    assert_eq!((api.waits.get(), api.destroys.get()), (1, 1));
+    assert!(lane.available_for(Slot::A));
+}
