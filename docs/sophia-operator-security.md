@@ -1510,8 +1510,10 @@ ends access. It adds:
   with [`agent-access="never"`](configuration.md#the-whole-desktop), which can also
   keep an X group out of actions and pictures;
 - X windows, but only if the config has a working [`passphrase`](configuration.md#a-passphrase-prompt)
-  entry. The agent sees those that the window manager manages, except those of a kept group or of
-  an unknown one. It can send keys to the one that has the focus, and nothing else;
+  entry. The agent sees the main windows, except those of a kept group or of an unknown one. It
+  sees no dialogs or menus, and no key goes to a dialog that has the focus. That is no protection,
+  since the type of a window is the program's own word. Only the mark keeps a prompt out. The agent
+  can send keys to the one that has the focus, and nothing else;
 - the start of every application registered at login, as the person's own shortcut
   starts it. One without a recipe runs unconfined. One whose recipe has
   `capture-output` is not among them;

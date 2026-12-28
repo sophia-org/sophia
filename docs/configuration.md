@@ -703,9 +703,10 @@ that is kept from the agent. An `application` beside
 `reach` is refused, because it would look like a limit.
 
 **With a working [`passphrase`](#a-passphrase-prompt) entry in the same config, `reach="desktop"`
-also covers X windows**, such as browsers and X terminals. The agent then sees each one that the
-window manager manages as `x11`, and can type into the one that has the focus. It cannot click in
-an X window or close one. Without that entry the usual prompt of gpg-agent is an X window like any
+also covers X windows**, such as browsers and X terminals. The agent then sees their main windows,
+each as `x11`, but no dialogs or menus, and can type into the one that has the focus. It cannot click in
+an X window or close one. While a dialog has the focus, no window in the list has it, and input
+is answered `not focused or not shown`. Without that entry the usual prompt of gpg-agent is an X window like any
 other, so the agent sees no X window, and `sophia msg agent` says so. A change of the entry needs a
 new login.
 
