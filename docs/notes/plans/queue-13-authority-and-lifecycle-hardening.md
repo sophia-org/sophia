@@ -1707,8 +1707,10 @@ between, and the copy must show the new bytes if X.Org's does.
 
 ## t449
 
-To decide without waiting for a recurrence: may the close of one client end the service for all clients? The line that
-does it is still there.
+**Closed on 2026-12-27.** It is the fault that [t425](#t425) fixed the next morning (`678a19dc7`). `475f87ff` below is the
+digest of the program, not a commit, and that program was built before the fix. The rerun that passed had the fix, so it
+was not timing. The step from the kept journal to t425's case was read from the test's source; the old program was not
+run again. The line that ends the service stays, for a failure inside the service itself.
 
 Seen once on 2026-12-26, during the XTS Xlib3 run for t420, on the host
 built from `475f87ff`: the Sophia host ended with "X11 dispatch ended

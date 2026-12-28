@@ -214,6 +214,10 @@ scanout.
 
 ## t191 history moved from the task queue (2026-10-13)
 
+**Put off on 2026-12-27.** Nothing of it is built. A render that takes over ten seconds still ends the session. In 21
+kept sessions two stalls passed one second and both came back; none was given up. The change is large and has to land
+as a whole. Take it up when a session is really lost to it.
+
 Retained verbatim from the task description; dates and remaining-work claims
 below describe that record, not a new validation run. Task state stays in
 [the queue](../../../todo.md).
