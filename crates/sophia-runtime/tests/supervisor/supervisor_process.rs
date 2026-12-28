@@ -580,3 +580,100 @@ fn nonblocking_termination_retains_child_while_neighbor_progresses() {
         .unwrap();
     std::fs::remove_file(ready).unwrap();
 }
+
+/// A launch in a protection domain and a handle on the program inside, both
+/// from the moment the launch is reported.
+#[cfg(target_os = "linux")]
+fn protected_sleep(process_group: bool) -> (ProcessSupervisor, std::os::fd::OwnedFd) {
+    let mut spec = ProcessLaunchSpec::new("/usr/bin/sleep")
+        .arg("30")
+        .protection_domain(
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::OutputAuthority]).unwrap(),
+        );
+    if process_group {
+        spec = spec.process_group();
+    }
+    let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::OutputAuthority, spec);
+    supervisor
+        .apply(SupervisorCommand::StartProcess {
+            process: SupervisedProcessKind::OutputAuthority,
+            delay: Duration::ZERO,
+        })
+        .unwrap();
+    let inside = sophia_linux_peer::child_exit_handle(supervisor.peer_id().unwrap()).unwrap();
+    (supervisor, inside)
+}
+
+/// Whether the program has ended. It never stays behind a failed test.
+#[cfg(target_os = "linux")]
+fn ended(inside: &std::os::fd::OwnedFd) -> bool {
+    let mut exit = [rustix::event::PollFd::new(
+        inside,
+        rustix::event::PollFlags::IN,
+    )];
+    let ended = rustix::event::poll(&mut exit, Some(&rustix::event::Timespec::default())).unwrap();
+    let _ = rustix::process::pidfd_send_signal(inside, rustix::process::Signal::KILL);
+    ended == 1
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stopped_protected_launch_leaves_no_program_behind() {
+    let mut left = Vec::new();
+    for process_group in [false, true] {
+        // From the first moment of its start until long after it.
+        for micros in [0, 200, 400, 600, 800, 1_000, 1_500, 3_000, 40_000] {
+            for _ in 0..12 {
+                let (mut supervisor, inside) = protected_sleep(process_group);
+                std::thread::sleep(Duration::from_micros(micros));
+                supervisor.terminate().unwrap();
+                assert_eq!(supervisor.child_id(), None);
+                if !ended(&inside) {
+                    left.push((process_group, micros));
+                }
+            }
+        }
+    }
+    assert!(left.is_empty(), "{} live on: {left:?}", left.len());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_protected_launch_has_ended_only_with_the_program_inside() {
+    let mut reaped_first = 0;
+    for round in 0..40 {
+        let (mut supervisor, inside) = protected_sleep(true);
+        if round % 2 == 0 {
+            supervisor.request_termination().unwrap();
+        } else {
+            // The launcher ends without anybody asking.
+            let launcher = supervisor.child_id().unwrap();
+            let launcher = sophia_linux_peer::child_exit_handle(launcher).unwrap();
+            rustix::process::pidfd_send_signal(&launcher, rustix::process::Signal::KILL).unwrap();
+        }
+        // An owner that sleeps for its maintenance wait finds the end, and the
+        // handle that has fired does not keep it from sleeping.
+        let mut exit = None;
+        for _ in 0..80 {
+            exit = supervisor.poll_after_owner_wait().unwrap();
+            if exit.is_some() {
+                break;
+            }
+            if supervisor.take_exit_status().is_some() {
+                assert!(supervisor.exit_wait().is_none(), "round {round}");
+                assert!(supervisor.child_id().is_some());
+                reaped_first += 1;
+            }
+            let mut wait = Vec::from_iter(supervisor.exit_wait().map(|wait| wait.fd.clone()));
+            let maintenance = rustix::event::Timespec {
+                tv_sec: 0,
+                tv_nsec: 25_000_000,
+            };
+            rustix::event::poll(&mut wait, Some(&maintenance)).unwrap();
+        }
+        assert_eq!(exit, Some(SupervisorEvent::ProcessExited));
+        assert_eq!(supervisor.child_id(), None);
+        assert!(ended(&inside), "round {round}");
+    }
+    println!("{reaped_first} times the launcher was reaped first");
+}

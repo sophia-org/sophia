@@ -3,6 +3,7 @@ use crate::prelude::*;
 mod authority;
 mod brokers;
 mod confined_x_application;
+mod inside_process;
 mod launch_channel;
 mod launch_custody;
 mod policy;

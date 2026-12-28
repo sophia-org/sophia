@@ -1,3 +1,4 @@
+use super::inside_process::{InsideProcess, abandon};
 use super::*;
 
 use std::collections::BTreeSet;
@@ -440,6 +441,8 @@ impl std::error::Error for ProtectionDomainLaunchError {}
 
 pub(crate) struct ProtectedProcess {
     pub child: Child,
+    /// The program inside, until it has ended.
+    pub(super) inside: Option<InsideProcess>,
     pub evidence: ProtectionDomainEvidence,
     pub launch_reservation: Option<LaunchReservation>,
 }
@@ -515,16 +518,18 @@ pub(crate) fn spawn_bubblewrap_with_io(
     // Releases the parent's captured child endpoint immediately after spawn.
     drop(command);
     let supervisor_pid = child.id();
-    let peer_pid = match wait_for_bubblewrap_peer(&mut child, supervisor_pid) {
-        Ok(pid) => pid,
+    let started = wait_for_bubblewrap_peer(&mut child, supervisor_pid)
+        .and_then(|pid| Ok((pid, InsideProcess::hold(&mut child, pid)?)));
+    let (peer_pid, inside) = match started {
+        Ok(started) => started,
         Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
+            abandon(&mut child, InsideProcess::hold);
             return Err(error);
         }
     };
     Ok(ProtectedProcess {
         child,
+        inside,
         launch_reservation: reservation,
         evidence: ProtectionDomainEvidence {
             backend: ProtectionBackendKind::Bubblewrap,

@@ -171,6 +171,12 @@ struct ManagedChild {
     child: Child,
     peer_pid: u32,
     protection: Option<ProtectionDomainEvidence>,
+    /// What a protection domain runs. The child has not ended before it has.
+    inside: Option<super::inside_process::InsideProcess>,
+    /// The child itself was reaped. Its number may name another process now.
+    reaped: bool,
+    /// The program inside is still there long after that, and this was said.
+    outlived: bool,
     launch_reservation: Option<LaunchReservation>,
     custody_active: Arc<AtomicBool>,
     // Opened by the first `poll_after_owner_wait`, so only supervisors whose
@@ -180,6 +186,11 @@ struct ManagedChild {
     // Registration count above `EXIT_STATE` bits holding one of the states.
     exit_watch: AtomicU64,
 }
+
+/// How long a child has to end after it was asked to.
+const TERMINATION_LIMIT: Duration = Duration::from_secs(2);
+
+const OUTLIVED: &str = "the program outlived its protection domain";
 
 const EXIT_STATE: u64 = 0b11;
 const EXIT_UNOBSERVED: u64 = 0;
@@ -507,6 +518,9 @@ impl ProcessSupervisor {
             exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
             child,
             protection: None,
+            inside: None,
+            reaped: false,
+            outlived: false,
             launch_reservation: Some(reservation),
             custody_active: Arc::new(AtomicBool::new(true)),
         });
@@ -549,8 +563,10 @@ impl ProcessSupervisor {
         match child.child.try_wait() {
             Ok(Some(status)) => {
                 self.exit_status = Some(status);
-                self.child = None;
-                Ok(Some(SupervisorEvent::ProcessExited))
+                child.reaped = true;
+                self.termination_deadline = Some(Instant::now() + TERMINATION_LIMIT);
+                self.poll_inside()
+                    .map(|done| done.then_some(SupervisorEvent::ProcessExited))
             }
             Ok(None) => Ok(None),
             Err(error) => Err(ProcessSupervisorError::WaitFailed {
@@ -647,7 +663,7 @@ impl ProcessSupervisor {
         if self.termination_deadline.is_some() || self.child.is_none() {
             return Ok(());
         }
-        self.termination_deadline = Some(Instant::now() + Duration::from_secs(2));
+        self.termination_deadline = Some(Instant::now() + TERMINATION_LIMIT);
         let managed = self.child.as_mut().expect("checked child");
         managed.custody_active.store(false, Ordering::Release);
         if managed
@@ -684,6 +700,7 @@ impl ProcessSupervisor {
 
     /// One nonblocking reap visit. A pending or failed visit retains the child
     /// and prevents launch-spec replacement. This does not prove GPU cleanup.
+    /// A protected child is done once the program inside has ended as well.
     pub fn poll_termination(&mut self) -> Result<bool, ProcessSupervisorError> {
         let Some(managed) = self.child.as_mut() else {
             self.termination_deadline = None;
@@ -692,6 +709,9 @@ impl ProcessSupervisor {
         let Some(deadline) = self.termination_deadline else {
             return Ok(false);
         };
+        if managed.reaped {
+            return self.poll_inside();
+        }
         let status =
             managed
                 .child
@@ -721,16 +741,49 @@ impl ProcessSupervisor {
         }
         if exited {
             self.exit_status = status;
+            managed.reaped = true;
+            self.termination_deadline = Some(Instant::now() + TERMINATION_LIMIT);
+            return self.poll_inside();
+        }
+        Ok(false)
+    }
+
+    /// The child is reaped. The program inside has a session of its own, and
+    /// the launcher's end reaches it only from some point of its start on.
+    fn poll_inside(&mut self) -> Result<bool, ProcessSupervisorError> {
+        let inside = self.child.as_ref().and_then(|child| child.inside.as_ref());
+        let gone = inside
+            .map_or(Ok(true), |inside| inside.end())
+            .map_err(|error| ProcessSupervisorError::WaitFailed {
+                process: self.process,
+                message: error.to_string(),
+            })?;
+        if gone {
             self.child = None;
             self.termination_deadline = None;
+        } else if self
+            .termination_deadline
+            .is_some_and(|at| Instant::now() >= at)
+            && let Some(child) = self.child.as_mut()
+            && !child.outlived
+        {
+            // Never called stopped, so nothing replaces it.
+            child.outlived = true;
+            tracing::error!(process = ?self.process, "{OUTLIVED}");
         }
-        Ok(exited)
+        Ok(gone)
     }
 
     pub fn terminate(&mut self) -> Result<(), ProcessSupervisorError> {
         self.request_termination()?;
         while !self.poll_termination()? {
-            std::thread::sleep(Duration::from_millis(25));
+            if self.child.as_ref().is_some_and(|child| child.outlived) {
+                return Err(ProcessSupervisorError::WaitFailed {
+                    process: self.process,
+                    message: OUTLIVED.into(),
+                });
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
         Ok(())
     }
@@ -799,6 +852,9 @@ impl ProcessSupervisor {
                 exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
                 child: protected.child,
                 protection: Some(protected.evidence),
+                inside: protected.inside,
+                reaped: false,
+                outlived: false,
                 launch_reservation: protected.launch_reservation,
                 custody_active: Arc::new(AtomicBool::new(true)),
             }
@@ -830,6 +886,9 @@ impl ProcessSupervisor {
                 exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
                 child,
                 protection: None,
+                inside: None,
+                reaped: false,
+                outlived: false,
                 launch_reservation: None,
                 custody_active: Arc::new(AtomicBool::new(true)),
             }
