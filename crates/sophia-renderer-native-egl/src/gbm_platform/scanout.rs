@@ -42,3 +42,8 @@ include!("scanout/context.rs");
 include!("scanout/export.rs");
 include!("scanout/render.rs");
 include!("scanout/candidates.rs");
+
+#[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+mod sheet;
+#[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+pub use sheet::{NativeSheet, SheetRequest, clear_native_sheet};

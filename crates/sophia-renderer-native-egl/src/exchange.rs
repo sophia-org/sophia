@@ -259,3 +259,6 @@ pub fn launch<D: Clear + 'static>(
 #[cfg(test)]
 #[path = "../tests/support/exchange_start.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "experimental-native-exchange"))]
+pub(crate) mod initialize;
