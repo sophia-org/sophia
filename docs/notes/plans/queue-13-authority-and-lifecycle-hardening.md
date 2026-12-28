@@ -2702,6 +2702,8 @@ chord as t472, where the config decides how far it goes. The parts:
   what this does not hold back.
 - **F2.** Screen capture, one image for each request, refused while access is off, under
   the lock, and while a window that is kept from agents is shown.
+- **F5 done on 2026-12-27,** not installed. Part 1 keeps marked windows from an agent and from other X groups. Part 2 is
+  `sophia passphrase` for gpg-agent. Both passed in guests with stand-ins. The real gpg-agent and pinentry have not run.
 - **F5, before F3.** Pinentry started by Session with a recipe that keeps it from agents.
 - **F3.** Keys and clicks to X windows, such as a terminal or a browser.
 - **F4.** X menus, popups, scrolling and drags.
