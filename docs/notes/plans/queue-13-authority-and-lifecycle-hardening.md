@@ -1165,6 +1165,9 @@ ran at about 13 restarts a second.
 
 ## t528
 
+**Closed on 2026-12-27.** The profile reader refuses a pointer bind that Session does not perform and names it, so
+`sophia config check` finds it and a reload is declined. Session uses the same function. Unit tests only.
+
 Found by reading on 2026-12-27 during t435. The profile reader accepts any
 pointer bind on the left, middle or right button, but Session supports only
 Super+left for `policy:move` and Super+right for `policy:resize`. Any other,
@@ -3197,6 +3200,10 @@ still be alive because another button is down, and Session does not count the bu
 comment in device_lifecycle.rs).
 
 ## t517
+
+**Part one done on 2026-12-27:** at login a monitor has 10 seconds for its first picture, and a missing one is
+recorded as `first_picture_timeout`. Unit tests with supplied time; no login with a held-back renderer was run. Left:
+going on with the monitor that works, and the 2 seconds of a rebuild in a running session, both with t518.
 
 A slow first picture must not end the login after 2 seconds.
 
