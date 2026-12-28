@@ -658,8 +658,10 @@ changed bounding shape or border no longer shows the old background of a
 window that presents its own buffers.
 
 A new region starts a new input epoch on its output, at most one in an
-owner cycle. A native text binding there ends with it, as it already did
-when the shape came with a drawing.
+owner cycle. The native text trial compares that epoch, and Session does
+not run it yet. Before it does, a binding should end only when its own
+layer changes or something above it overlaps it. A cover that comes and
+goes between two checks needs a counter.
 
 ## t405
 
@@ -803,6 +805,15 @@ file a normal desktop session. The configuration page has the lines to copy. Two
 limits stay: a held key does not repeat its step,
 and no bind works while the session is locked, where Triad allows volume and
 brightness. Hagia's own default profile is h026.
+
+**Closed on 2026-12-28** at `437945978`. A profile may mark a volume, mute,
+microphone or brightness key `while-locked=#true`, and a volume or
+brightness key `repeat=#true`, at most ten steps a second. In a guest
+login with a virtual keyboard, a held volume key took 28 steps in three
+seconds, unlocked and locked. Under the lock an unmarked key did
+nothing, a marked command's window stayed off the screen until the
+unlock, and a password with volume keys pressed in the middle of it was
+accepted. A physical keyboard was not part of the run.
 
 ## t431
 

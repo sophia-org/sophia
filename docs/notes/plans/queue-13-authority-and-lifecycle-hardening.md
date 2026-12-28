@@ -1169,6 +1169,16 @@ WM needs to start, authenticate, configure and crash limits the rate.
 The rejected loop of t435 had the same path up to the configuration and
 ran at about 13 restarts a second.
 
+**Closed on 2026-12-28** at `3e18349e9`. Session restarts a failing WM
+after 0, 0.5 and 1 second and then goes on without one. The count starts
+over after a minute with an accepted configuration, or when somebody asks
+for a restart. Without a WM, Session carries out the `restart-wm` and
+`logout` keys of the last accepted profile itself, and `sophia msg` offers
+the same two. `tools/check_control_protocol.sh --live-owner` runs a whole
+session with a WM that crashes after each committed layout; the two keys
+are covered by a unit test. Somebody who bound neither key and did not
+enable the control socket has no way back from within the session.
+
 ## t528
 
 **Closed on 2026-12-27.** The profile reader refuses a pointer bind that Session does not perform and names it, so
