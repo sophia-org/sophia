@@ -3366,8 +3366,16 @@ sends SIGTERM to the process group of each application. The sandbox's outer proc
 is killed with it. It gets no CloseRequested, so it cannot save anything or ask. The 2 s that Session allows after
 SIGTERM do not reach it. No document promises more today.
 
-To decide: whether logout sends CloseRequested first and waits a short, fixed time, and what happens to an application
-that asks a question then. X applications need the same answer.
+**Closed on 2026-12-27.** niltempus decided: a logout asks every program to close, waits up to 5 s for all of them
+together, and then ends the rest. The desktop runs on meanwhile, so that a program can ask about unsaved work. A second
+press of the logout key ends the wait, and nothing new starts once a logout was requested. It is the same for native and
+X programs.
+
+Ten logouts in a guest with injected input, one run before and one after. Before, no program was asked. After, all ten
+went as wanted: two programs saved within 2.3 s, a save dialog was shown and answered with a key, a program that ignored
+the request was ended after 5.0 s, a second key ended the wait after 1.5 s and a held key did not, and a locked screen
+showed only the lock. With nothing open a logout takes about 0.75 s, as before. Not covered: another virtual terminal, a
+large browser, and a startup program that ends during the wait.
 
 ## t523
 
