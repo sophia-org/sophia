@@ -934,26 +934,28 @@ CRTCs or planes.
 At login the monitors have 10 seconds together to get their first pictures. A
 monitor that takes longer is left out, and the login goes on with the others and
 their own settings, for `strict` and `adaptive` alike. A plug event, a seat return
-or a changed profile brings it back. The login ends, and its failure record says
-`first_picture_timeout`, only if no other monitor is left, or if the renderer of the
-silent one does not end within a few seconds after that. When a running session
+or a changed profile brings it back. If no other monitor is left, an `adaptive` login goes on without a
+picture and waits, as it does without a cable. One path still ends it: a monitor that never reports while the login's own monitor change is unfinished. A `strict` one ends then, and its failure
+record says `first_picture_timeout`. So does any login if the renderer of the silent
+monitor does not end within a few seconds after that. When a running session
 rebuilds its monitors, the limit is 2 seconds. A monitor whose last picture is still
-unreported at a rebuild or a console switch is left out as well, one on each card at most and
-only while another monitor works. A session lock covers the monitors that work, and they
+unreported at a rebuild or a console switch is left out as well. A session lock covers the monitors that work, and they
 decide when the session counts as locked. The record then says `silent_uncovered` with the
 number of silent monitors that may still show something other than the cover. Those get
 the cover with their first new picture. `sophia msg session` names the monitor.
 
 In a running session, a monitor whose picture is not on the screen after 10 seconds is
 left out in the same way; until then input, the lock and the other monitors go on.
+If it was the last one, the session goes on without a picture. The late picture itself then
+brings the monitor back, as a plug event does.
 
 Before the monitors are set up again, Sophia waits for the pictures it still has on the way.
 The owner loop goes on meanwhile, so the lock, programs and `sophia msg` answer. If a
 picture is more than half a second late, the other monitors keep drawing until it is there, for
 10 seconds at most. For a changed profile and a silent monitor, input goes on until the
 drawing stops; a plug event takes it at once. The new monitors then have up to 2 seconds
-for their first pictures, and these still hold everything up. The session ends with `page_flip_hard_stall` if no other
-monitor answers, if a monitor change is still being applied, or if the silent monitor
+for their first pictures, and these still hold everything up. The session ends with `page_flip_hard_stall`
+if a monitor change is still being applied, or if the silent monitor
 cannot be left behind.
 
 Runtime hotplug, seat return and recovery use the same resolution. With no usable

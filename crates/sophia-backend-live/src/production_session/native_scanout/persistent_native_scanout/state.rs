@@ -477,16 +477,6 @@ impl LiveProductionMirrorGroupLifecycle {
     }
 }
 
-/// Whether an enabled monitor has no overdue page flip. Each head is given as
-/// enabled and the age of its outstanding flip.
-pub fn any_monitor_answers(heads: impl IntoIterator<Item = (bool, Option<Duration>)>) -> bool {
-    heads.into_iter().any(|(enabled, age)| {
-        enabled
-            && reduce_live_production_page_flip_watchdog(age, LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL)
-                != LiveProductionPageFlipWatchdogStatus::HardStall
-    })
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LiveProductionPageFlipWatchdogStatus {
     Idle,

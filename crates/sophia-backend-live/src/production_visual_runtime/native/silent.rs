@@ -40,9 +40,7 @@ impl LiveProductionVisualRuntime {
         if self.outputs.native_cleanup_pending() {
             return Ok(false);
         }
-        let Some(parts) =
-            native_scanout.set_silent_heads_aside(&self.silent_scanouts, &mut self.outputs)?
-        else {
+        let Some(parts) = native_scanout.set_silent_heads_aside(&mut self.outputs)? else {
             return Ok(false);
         };
         for part in &parts {

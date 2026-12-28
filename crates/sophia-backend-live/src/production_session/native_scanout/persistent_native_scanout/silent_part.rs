@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::hardware_validation::atomic_scanout_card::AtomicCursorImage;
+use std::sync::Arc;
 
 /// The CRTC and planes that a silent monitor's last picture still occupies.
 #[cfg_attr(
@@ -46,7 +47,8 @@ pub struct LiveSilentScanout {
     route: LiveSilentRoute,
     shows_cover: bool,
     custody: crate::PersistentScanoutCustody,
-    cursor: Option<AtomicCursorImage>,
+    /// The monitors of a card show the same image. The last part releases it.
+    cursor: Option<Arc<AtomicCursorImage>>,
     card: crate::RealAtomicScanoutCard,
 }
 
@@ -56,7 +58,7 @@ impl LiveSilentScanout {
         route: LiveSilentRoute,
         shows_cover: bool,
         custody: crate::PersistentScanoutCustody,
-        cursor: Option<AtomicCursorImage>,
+        cursor: Option<Arc<AtomicCursorImage>>,
         card: crate::RealAtomicScanoutCard,
     ) -> Self {
         Self {
@@ -101,21 +103,20 @@ impl LiveSilentScanout {
         if !self.custody.release_reported(&self.card) {
             return false;
         }
-        if let Some(cursor) = self.cursor.take() {
+        if let Some(cursor) = self.cursor.take().and_then(Arc::into_inner) {
             cursor.destroy(&self.card);
         }
         true
     }
 }
 
-/// One silent head on a card at most, none on a card that already has a part
-/// aside, and only while another monitor works.
-pub(super) fn may_set_aside(silent_cards: &[u64], occupied: &[u64], another_works: bool) -> bool {
-    let mut cards = occupied.iter().copied().collect::<BTreeSet<_>>();
-    another_works && !silent_cards.is_empty() && silent_cards.iter().all(|card| cards.insert(*card))
-}
-
 impl LiveProductionNativeScanout {
+    /// Whether a picture of this head is out and not reported.
+    pub fn awaits_report(&self, head: sophia_engine::RenderHeadId) -> bool {
+        let index = self.heads.iter().position(|known| known.head == head);
+        index.is_some_and(|index| self.head_is_unreported(index))
+    }
+
     pub(super) fn head_is_unreported(&self, index: usize) -> bool {
         let head = &self.heads[index];
         head.submitted_sequence.is_some() || head.scanout_custody.submitted().is_some()
@@ -124,7 +125,6 @@ impl LiveProductionNativeScanout {
     /// Moves every silent head's buffers out of this owner, or changes nothing.
     pub(crate) fn set_silent_heads_aside(
         &mut self,
-        aside: &[LiveSilentScanout],
         outputs: &mut crate::LiveProductionOutputRuntimeSet,
     ) -> Result<Option<Vec<LiveSilentScanout>>, Box<dyn std::error::Error>> {
         if self.output_topology_preparation.is_some()
@@ -141,17 +141,7 @@ impl LiveProductionNativeScanout {
         let silent = (0..self.heads.len())
             .filter(|index| self.head_is_unreported(*index))
             .collect::<Vec<_>>();
-        let silent_cards = silent
-            .iter()
-            .map(|index| cards[self.heads[*index].group])
-            .collect::<Vec<_>>();
-        let occupied = aside
-            .iter()
-            .map(|part| part.route.card_device)
-            .collect::<Vec<_>>();
-        let another_works = (0..self.heads.len())
-            .any(|index| self.heads[index].enabled && !self.head_is_unreported(index));
-        if !may_set_aside(&silent_cards, &occupied, another_works) {
+        if silent.is_empty() {
             return Ok(None);
         }
         // Everything that can fail comes before the first buffer moves.
@@ -181,6 +171,7 @@ impl LiveProductionNativeScanout {
             handles.push((index, in_runtime, connector, shows_cover, card));
         }
         let mut parts = Vec::with_capacity(handles.len());
+        let mut cursors = BTreeMap::new();
         for (index, in_runtime, connector, shows_cover, card) in handles {
             let head = &mut self.heads[index];
             let custody = if in_runtime {
@@ -200,7 +191,10 @@ impl LiveProductionNativeScanout {
                 card_device: cards[group],
                 selection,
             };
-            let cursor = Some(self.groups[group].session.take_cursor_image());
+            let cursor = cursors
+                .entry(group)
+                .or_insert_with(|| Arc::new(self.groups[group].session.take_cursor_image()));
+            let cursor = Some(Arc::clone(cursor));
             parts.push(LiveSilentScanout::new(
                 connector,
                 route,

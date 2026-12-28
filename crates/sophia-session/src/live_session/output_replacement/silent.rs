@@ -16,6 +16,10 @@ pub(in crate::live_session) struct SilentMonitors {
     aside: BTreeSet<String>,
     /// What those parts still use of their cards.
     pub occupied: Vec<sophia_backend_live::LiveSilentRoute>,
+    /// Those whose overdue picture may still be reported to the owner that leaves.
+    awaited: Vec<String>,
+    /// Whether an overdue picture was reported since the last event.
+    reported: bool,
     first: Option<LiveFirstPictureTimeout>,
     /// The overdue page flip that asked for the rebuild now under way.
     stalled: Option<LivePageFlipHardStall>,
@@ -32,6 +36,11 @@ impl SilentMonitors {
             return false;
         };
         let connectors = native.map_or_else(Vec::new, |native| connectors_of(native, &late.heads));
+        if let Some(native) = native {
+            let mut heads = late.heads.clone();
+            heads.retain(|head| native.awaits_report(*head));
+            self.awaited.extend(connectors_of(native, &heads));
+        }
         for connector in &connectors {
             tracing::warn!(connector, error = %late, "monitor left out: no first picture");
             self.note(connector.clone(), late);
@@ -52,9 +61,7 @@ impl SilentMonitors {
             native.record_page_flip_stall("terminate_session");
             return false;
         }
-        if !native.go_on_without_stalled_head() {
-            return false;
-        }
+        native.go_on_without_stalled_head();
         self.note_stall(stalled, connectors);
         true
     }
@@ -62,6 +69,7 @@ impl SilentMonitors {
     fn note_stall(&mut self, stalled: LivePageFlipHardStall, connectors: Vec<String>) {
         for connector in connectors {
             tracing::warn!(connector, error = %stalled, "monitor left out: page flip overdue");
+            self.awaited.push(connector.clone());
             self.connectors.entry(connector).or_insert_with(now);
         }
         self.stalled = Some(stalled);
@@ -86,13 +94,28 @@ impl SilentMonitors {
 
     /// Takes the monitors that have a part aside now, all of them.
     pub fn hold_aside<'a>(&mut self, connectors: impl Iterator<Item = &'a str>) {
-        self.aside.clear();
+        let before = std::mem::take(&mut self.aside);
         for connector in connectors {
             self.aside.insert(connector.to_owned());
             if !self.connectors.contains_key(connector) {
                 self.connectors.insert(connector.to_owned(), now());
             }
         }
+        self.reported |= !before.is_subset(&self.aside);
+    }
+
+    /// As `hold_aside`, once the old owner has left. An overdue picture that is
+    /// in no part aside was reported while it did.
+    pub fn owner_left<'a>(&mut self, connectors: impl Iterator<Item = &'a str>) {
+        self.hold_aside(connectors);
+        let mut awaited = self.awaited.drain(..);
+        self.reported |= awaited.any(|connector| !self.aside.contains(&connector));
+    }
+
+    /// Whether a monitor gave its overdue picture after all. While no monitor
+    /// works that is an event, which brings the monitors back.
+    pub fn reported(&self) -> bool {
+        self.reported
     }
 
     pub fn clear(&mut self) {
@@ -100,6 +123,8 @@ impl SilentMonitors {
             .retain(|connector, _| self.aside.contains(connector));
         self.first = None;
         self.stalled = None;
+        self.awaited.clear();
+        self.reported = false;
     }
 
     pub fn since(&self) -> &BTreeMap<String, String> {

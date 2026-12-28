@@ -127,7 +127,7 @@ fn a_cleared_list_brings_the_silent_monitor_back() {
 }
 
 #[test]
-fn a_login_without_any_other_monitor_ends_with_the_first_time_out() {
+fn without_any_other_monitor_none_is_chosen_and_the_first_time_out_names_the_cause() {
     let probes = two_probes();
     for availability in BOTH {
         let silent = silent(&[FIRST, SECOND]);
@@ -187,11 +187,14 @@ fn a_monitor_with_a_part_aside_stays_out_until_the_part_is_gone_and_something_ha
         silent.hold_aside([FIRST].into_iter());
         assert_eq!(*silent.since(), since, "the time is that of the first note");
 
-        // Its late picture alone starts no rebuild.
+        // Its late picture is seen. The list stays, so another monitor that
+        // works is not disturbed.
+        assert!(!silent.reported());
         silent.hold_aside(std::iter::empty());
+        assert!(silent.reported());
         assert_eq!(*silent.since(), since);
         silent.clear();
-        assert!(silent.since().is_empty());
+        assert!(silent.since().is_empty() && !silent.reported());
         assert_eq!(
             lit(&choose(&silent, &probes, &profile).unwrap()),
             [FIRST, SECOND]
@@ -218,8 +221,11 @@ fn an_overdue_page_flip_leaves_its_monitor_out_until_an_event_and_names_a_failed
         assert_eq!(silent.since().keys().collect::<Vec<_>>(), [FIRST]);
         assert_eq!(code(&silent), "page_flip_hard_stall");
 
-        // Reported while the old owner drained: still out, nothing happened.
+        // Reported while the old owner drained: still out, but no longer silent.
         silent.hold_aside(std::iter::empty());
+        assert!(!silent.reported(), "the old owner has not left yet");
+        silent.owner_left(std::iter::empty());
+        assert!(silent.reported());
         assert_eq!(lit(&choose(&silent, &probes, &profile).unwrap()), [SECOND]);
 
         silent.clear();
@@ -228,6 +234,30 @@ fn an_overdue_page_flip_leaves_its_monitor_out_until_an_event_and_names_a_failed
             [FIRST, SECOND]
         );
         assert_ne!(code(&silent), "page_flip_hard_stall");
+    }
+}
+
+#[test]
+fn every_monitor_may_be_silent_and_the_first_late_picture_counts() {
+    let probes = two_probes();
+    let stalled = LivePageFlipHardStall {
+        head: sophia_engine::RenderHeadId::from_raw(1),
+        retirements: 551,
+    };
+    for availability in BOTH {
+        let profile = two_named(availability);
+        let mut silent = SilentMonitors::default();
+        silent.note_stall(stalled, vec![FIRST.to_owned()]);
+        silent.note_stall(stalled, vec![SECOND.to_owned()]);
+        silent.owner_left([FIRST, SECOND].into_iter());
+        assert!(!silent.reported(), "both pictures are still out");
+        assert!(choose(&silent, &probes, &profile).is_none());
+
+        silent.hold_aside([SECOND].into_iter());
+        assert!(silent.reported());
+        silent.clear();
+        assert!(!silent.reported(), "one attempt for each report");
+        assert_eq!(lit(&choose(&silent, &probes, &profile).unwrap()), [FIRST]);
     }
 }
 

@@ -93,6 +93,15 @@
         silent_monitors.hold_aside(runtime.silent_monitors());
         silent_monitors.occupied = runtime.silent_routes();
     }
+    if native_scanout.is_none()
+        && silent_monitors.reported()
+        && runtime.is_some()
+        && seat_state == sophia_backend_live::LiveSeatState::Active
+        && session_quiescence.is_none()
+        && active_output_topology_preparation.is_none()
+    {
+        schedule_output_topology_rebuild!("late_picture", false);
+    }
     // Seen by the native service of the last turn. An owner replaced since then
     // has no such page flip.
     if let Some(stalled) = stalled_monitor.take()
@@ -270,7 +279,7 @@
         // session failure.
         // The owner that just retired may have left a monitor behind.
         if let Some(runtime) = runtime.as_mut() {
-            silent_monitors.hold_aside(runtime.silent_monitors());
+            silent_monitors.owner_left(runtime.silent_monitors());
             silent_monitors.occupied = runtime.silent_routes();
         }
         let replacement_head_mapping = output_replacement::profile_head_mapping(config.output_profile.current());
@@ -293,7 +302,9 @@
         match replacement {
             output_replacement::RuntimeOutputReplacement::Waiting
             | output_replacement::RuntimeOutputReplacement::Refused(_) => {
+                // An adaptive login goes on and waits for one, as without a cable.
                 if startup_topology_recovery_pending
+                    && config.output_profile.current().availability == sophia_config::DesktopOutputAvailability::Strict
                     && matches!(replacement, output_replacement::RuntimeOutputReplacement::Waiting)
                     && let Some(error) = silent_monitors.ends_login("no other monitor is left")
                 {

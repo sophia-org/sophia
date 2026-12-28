@@ -18,21 +18,14 @@ impl LiveProductionNativeScanout {
             Some(LivePageFlipHardStall { head: head.head, retirements: head.retirements })
         }
 
-        /// Records the stalled head and says whether the session can go on
-        /// without it: only while another monitor answers.
-        pub fn go_on_without_stalled_head(&mut self) -> bool {
+        /// Records the stalled head, which is not named again. The session goes
+        /// on without it, and without any monitor if it was the last one.
+        pub fn go_on_without_stalled_head(&mut self) {
             let Some((index, _)) = self.page_flip_hard_stall() else {
-                return true;
+                return;
             };
-            let another = any_monitor_answers(self.heads.iter().map(|head| {
-                    (head.enabled, head.submitted_at.map(|submitted| submitted.elapsed()))
-                }),
-            );
-            self.record_page_flip_stall(if another { "leave_monitor_out" } else { "terminate_session" });
-            if another {
-                self.heads[index].left_out_since = self.heads[index].submitted_at;
-            }
-            another
+            self.record_page_flip_stall("leave_monitor_out");
+            self.heads[index].left_out_since = self.heads[index].submitted_at;
         }
 
         pub fn record_page_flip_stall(&self, action: &str) {
