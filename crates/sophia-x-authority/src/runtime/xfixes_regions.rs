@@ -5,6 +5,12 @@
 // every XFIXES minor that builds one, and that file had reached the size
 // where it stopped having one reason to change.
 
+/// How two regions become one.
+type XRegionCombination = fn(
+    &[Rect],
+    &[Rect],
+) -> Result<Vec<Rect>, sophia_protocol::region_algebra::RegionTooComplex>;
+
 impl XAuthorityRuntime {
     pub fn create_xfixes_region(
         &mut self,
@@ -65,14 +71,14 @@ impl XAuthorityRuntime {
         source: crate::XResourceId,
         other: crate::XResourceId,
         destination: crate::XResourceId,
-        combine: fn(&[Rect], &[Rect]) -> Vec<Rect>,
+        combine: XRegionCombination,
     ) -> Result<(), XAuthorityRuntimeError> {
         self.validate_xfixes_region_access(namespace, source)?;
         self.validate_xfixes_region_access(namespace, other)?;
         self.validate_xfixes_region_access(namespace, destination)?;
         let left = self.xfixes_region_snapshot(namespace, source)?.rects;
         let right = self.xfixes_region_snapshot(namespace, other)?.rects;
-        let rects = combine(&left, &right);
+        let rects = combine(&left, &right)?;
         self.xfixes_regions.insert(destination, Region { rects });
         Ok(())
     }
@@ -90,7 +96,7 @@ impl XAuthorityRuntime {
         let rects = sophia_protocol::geometry::region_algebra::subtract(
             &[bounds],
             &self.xfixes_region_snapshot(namespace, source)?.rects,
-        );
+        )?;
         self.xfixes_regions.insert(destination, Region { rects });
         Ok(())
     }
@@ -107,7 +113,7 @@ impl XAuthorityRuntime {
             &self.xfixes_region_snapshot(namespace, region)?.rects,
             dx,
             dy,
-        );
+        )?;
         self.xfixes_regions.insert(region, Region { rects });
         Ok(())
     }
@@ -142,7 +148,7 @@ impl XAuthorityRuntime {
         self.validate_xfixes_region_access(namespace, region)?;
         Ok(sophia_protocol::geometry::region_algebra::canonicalize(
             &self.xfixes_region_snapshot(namespace, region)?.rects,
-        ))
+        )?)
     }
 
     pub fn xfixes_region_snapshot(
@@ -182,6 +188,7 @@ impl XAuthorityRuntime {
             .shape_mask_rects(namespace, bitmap)
             .map_err(|error| match error {
                 crate::XShapeError::NotABitmap => XFixesSourceError::NotABitmap,
+                crate::XShapeError::TooComplex => XFixesSourceError::TooComplex,
                 _ => XFixesSourceError::UnknownPixmap,
             })?;
         self.create_xfixes_region(namespace, region, rects, generation)
@@ -307,7 +314,8 @@ impl XAuthorityRuntime {
                     .saturating_add(i32::from(bottom)),
             })
             .collect();
-        let expanded = sophia_protocol::geometry::region_algebra::canonicalize(&grown);
+        let expanded = sophia_protocol::geometry::region_algebra::canonicalize(&grown)
+            .map_err(|_| XFixesSourceError::TooComplex)?;
         self.xfixes_regions
             .insert(destination, Region { rects: expanded });
         Ok(())
@@ -329,4 +337,6 @@ pub(crate) enum XFixesSourceError {
     /// the source not existing.
     NoClip,
     UnknownRegion,
+    /// The region takes more work to build than one request may cause.
+    TooComplex,
 }

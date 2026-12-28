@@ -7,6 +7,7 @@ fn shape_error_code(error: crate::XShapeError) -> XErrorCode {
         // A mask that is not one bit deep cannot describe a shape; that is a
         // mismatch between the argument and the request rather than a bad id.
         crate::XShapeError::NotABitmap => XErrorCode::BadMatch,
+        crate::XShapeError::TooComplex => XErrorCode::BadAlloc,
     }
 }
 
@@ -96,7 +97,9 @@ fn dispatch_shape_request(
                 i32::from(x_offset),
                 i32::from(y_offset),
             );
-            match runtime.combine_shape_region(context.namespace, destination, kind, op, source) {
+            match source.map_err(Into::into).and_then(|source| {
+                runtime.combine_shape_region(context.namespace, destination, kind, op, source)
+            }) {
                 Ok(change) => XDispatchResult {
                     response: shape_republish(context, runtime, change),
                     outputs: change_output(change),
@@ -129,7 +132,7 @@ fn dispatch_shape_request(
                             &rects,
                             i32::from(x_offset),
                             i32::from(y_offset),
-                        );
+                        )?;
                         runtime.combine_shape_region(context.namespace, destination, kind, op, moved)
                     }),
                 // No mask with Set returns the kind to its default, so it
@@ -190,7 +193,9 @@ fn dispatch_shape_request(
                     i32::from(x_offset),
                     i32::from(y_offset),
                 );
-                runtime.combine_shape_region(context.namespace, destination, kind, op, moved)
+                moved.map_err(Into::into).and_then(|moved| {
+                    runtime.combine_shape_region(context.namespace, destination, kind, op, moved)
+                })
             };
             match outcome {
                 Ok(change) => XDispatchResult {
@@ -323,7 +328,7 @@ fn dispatch_shape_request(
                     // YX-banded is a claim this server can honour rather
                     // than one it repeats from the request.
                     ordering: crate::X_SHAPE_ORDERING_YX_BANDED,
-                    rects: sophia_protocol::geometry::region_algebra::canonicalize(&rects),
+                    rects,
                 })]
             };
             XDispatchResult {

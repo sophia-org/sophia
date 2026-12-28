@@ -163,6 +163,7 @@ pub fn x_error_from_runtime(
         XAuthorityRuntimeError::FocusAuthorityUnavailable => XErrorCode::BadImplementation,
         XAuthorityRuntimeError::InvalidValue => XErrorCode::BadValue,
         XAuthorityRuntimeError::WindowNotViewable => XErrorCode::BadMatch,
+        XAuthorityRuntimeError::RegionTooComplex => XErrorCode::BadAlloc,
     };
 
     XClientError {

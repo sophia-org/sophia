@@ -59,6 +59,7 @@ fn encode_runtime_error(error: XAuthorityRuntimeError, out: &mut Vec<u8>) {
             XAuthorityRuntimeError::FocusAuthorityUnavailable => 13,
             XAuthorityRuntimeError::InvalidValue => 14,
             XAuthorityRuntimeError::WindowNotViewable => 15,
+            XAuthorityRuntimeError::RegionTooComplex => 16,
         },
     );
 }
@@ -80,6 +81,7 @@ fn decode_runtime_error(value: u16) -> Result<XAuthorityRuntimeError, IpcCodecEr
         13 => Ok(XAuthorityRuntimeError::FocusAuthorityUnavailable),
         14 => Ok(XAuthorityRuntimeError::InvalidValue),
         15 => Ok(XAuthorityRuntimeError::WindowNotViewable),
+        16 => Ok(XAuthorityRuntimeError::RegionTooComplex),
         other => Err(IpcCodecError::InvalidEnum {
             field: "x_authority_runtime_error",
             value: u32::from(other),

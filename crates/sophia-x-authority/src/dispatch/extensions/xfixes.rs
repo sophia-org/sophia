@@ -127,7 +127,7 @@ fn dispatch_xfixes_request(
             other,
             destination,
         }) => {
-            let combine: fn(&[Rect], &[Rect]) -> Vec<Rect> = match minor_opcode {
+            let combine: fn(&[Rect], &[Rect]) -> Result<Vec<Rect>, _> = match minor_opcode {
                 crate::X_XFIXES_UNION_REGION_MINOR_OPCODE => {
                     sophia_protocol::geometry::region_algebra::union
                 }
@@ -368,6 +368,10 @@ fn xfixes_source_result(
             ),
             crate::XFixesSourceError::UnknownRegion => (
                 XErrorCode::BadWindow,
+                u32::try_from(source.local.raw()).unwrap_or(0),
+            ),
+            crate::XFixesSourceError::TooComplex => (
+                XErrorCode::BadAlloc,
                 u32::try_from(source.local.raw()).unwrap_or(0),
             ),
         };

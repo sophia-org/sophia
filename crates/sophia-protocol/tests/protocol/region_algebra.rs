@@ -5,7 +5,32 @@
 // empty slices, one operand inside the other -- and enumerating the
 // neighbourhood catches what hand-picked cases miss.
 
-use sophia_protocol::geometry::region_algebra::*;
+use sophia_protocol::geometry::region_algebra::{self, RegionTooComplex, RegionWork, contains_point, extents};
+
+fn canonicalize(rects: &[Rect]) -> Vec<Rect> {
+    region_algebra::canonicalize(rects).unwrap()
+}
+
+fn union(a: &[Rect], b: &[Rect]) -> Vec<Rect> {
+    region_algebra::union(a, b).unwrap()
+}
+
+fn intersect(a: &[Rect], b: &[Rect]) -> Vec<Rect> {
+    region_algebra::intersect(a, b).unwrap()
+}
+
+fn subtract(a: &[Rect], b: &[Rect]) -> Vec<Rect> {
+    region_algebra::subtract(a, b).unwrap()
+}
+
+fn translate(rects: &[Rect], dx: i32, dy: i32) -> Vec<Rect> {
+    region_algebra::translate(rects, dx, dy).unwrap()
+}
+
+/// The area of a canonical list, whose rectangles do not overlap.
+fn area(canonical: &[Rect]) -> i32 {
+    canonical.iter().map(|rect| rect.width * rect.height).sum()
+}
 
 
 fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
@@ -34,7 +59,7 @@ fn cells(rects: &[Rect]) -> std::collections::BTreeSet<(i32, i32)> {
 
 /// The canonical invariants, asserted directly: sorted, disjoint, and
 /// vertically coalesced. Everything else in this module relies on them,
-/// and `regions_equal` is only a region comparison because of the third.
+/// and comparing two lists is only a region comparison because of the third.
 fn assert_canonical(rects: &[Rect]) {
     for r in rects {
         assert!(!r.is_empty(), "canonical form holds no empty rects: {r:?}");
@@ -94,7 +119,7 @@ fn canonicalize_merges_overlap_and_drops_empties() {
 /// This is the property the change-gating in SHAPE depends on: a client
 /// re-asserting the same shape differently must not read as a change.
 #[test]
-fn regions_equal_compares_area_not_spelling() {
+fn canonical_lists_compare_area_not_spelling() {
     let one_rect = [rect(0, 0, 4, 4)];
     let four_quadrants = [
         rect(0, 0, 2, 2),
@@ -103,10 +128,9 @@ fn regions_equal_compares_area_not_spelling() {
         rect(2, 2, 2, 2),
     ];
     let two_bands = [rect(0, 0, 4, 1), rect(0, 1, 4, 3)];
-    assert!(regions_equal(&one_rect, &four_quadrants));
-    assert!(regions_equal(&one_rect, &two_bands));
+    assert_eq!(canonicalize(&four_quadrants), one_rect);
     assert_eq!(canonicalize(&four_quadrants), canonicalize(&two_bands));
-    assert!(!regions_equal(&one_rect, &[rect(0, 0, 4, 3)]));
+    assert_ne!(canonicalize(&one_rect), canonicalize(&[rect(0, 0, 4, 3)]));
 }
 
 /// Every operation against a brute-force cell model, over every pair of
@@ -157,7 +181,7 @@ fn operations_match_a_brute_force_model_over_every_small_pair() {
             assert_canonical(&s);
             assert_eq!(cells(&s), &ca - &cb, "subtract {a:?} {b:?}");
 
-            assert_eq!(area(&u), cells(&u).len() as u64);
+            assert_eq!(area(&u), cells(&u).len() as i32);
         }
     }
 }
@@ -263,4 +287,108 @@ fn extreme_coordinates_do_not_wrap() {
     assert_canonical(&out);
     assert_eq!(out, canonicalize(&a));
     assert!(extents(&a).is_some());
+}
+
+/// Lists of many rectangles over each other, nested, abutting and empty: the
+/// sweep has several of them open at once and they end in any order.
+#[test]
+fn operations_match_the_model_for_lists_of_any_overlap() {
+    let mut seed = 0x9e37_79b9_u32;
+    let mut next = |below: u32| {
+        // xorshift32: the same lists in every run.
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        (seed % below) as i32
+    };
+    for _ in 0..1_500 {
+        let mut list = || {
+            (0..next(9))
+                .map(|_| rect(next(12) - 2, next(12) - 2, next(8), next(8)))
+                .collect::<Vec<_>>()
+        };
+        let (a, b) = (list(), list());
+        let (ca, cb) = (cells(&a), cells(&b));
+        for (name, out, expected) in [
+            ("union", union(&a, &b), &ca | &cb),
+            ("intersect", intersect(&a, &b), &ca & &cb),
+            ("subtract", subtract(&a, &b), &ca - &cb),
+            ("canonicalize", canonicalize(&a), ca.clone()),
+        ] {
+            assert_canonical(&out);
+            assert_eq!(cells(&out), expected, "{name} {a:?} {b:?}");
+        }
+    }
+}
+
+/// The work counts, not only the result: rectangles inside each other come
+/// out as few and still have to be visited.
+#[test]
+fn an_operation_ends_where_its_work_does() {
+    let nested: Vec<Rect> = (0..8).map(|i| rect(0, i, 4, 16 - 2 * i)).collect();
+    assert_eq!(canonicalize(&nested), [rect(0, 0, 4, 16)]);
+    let tall: Vec<Rect> = (0..8).map(|i| rect(2 * i, 0, 1, 16)).collect();
+    let wide: Vec<Rect> = (0..8).map(|i| rect(0, 2 * i, 16, 1)).collect();
+    for operation in [
+        RegionWork::union as fn(&mut RegionWork, &[Rect], &[Rect]) -> _,
+        RegionWork::intersect,
+        RegionWork::subtract,
+    ] {
+        for (a, b) in [(&nested, &tall), (&tall, &wide), (&wide, &nested)] {
+            assert_eq!(
+                operation(&mut RegionWork::limited(40), a, b),
+                Err(RegionTooComplex)
+            );
+            assert!(operation(&mut RegionWork::limited(1_000), a, b).is_ok());
+        }
+    }
+    // Several operations share what they were given together, and nothing is
+    // left after a refusal.
+    let mut work = RegionWork::limited(1_000);
+    let rounds = (0..1_000).take_while(|_| work.union(&tall, &wide).is_ok());
+    assert!((1..20).contains(&rounds.count()));
+    assert_eq!(work.union(&tall[..1], &[]), Err(RegionTooComplex));
+}
+
+/// A round window, one with two holes, and rows of narrow columns as in text
+/// are far below the limit, and come out as they went in.
+#[test]
+fn window_outlines_are_far_below_the_limit() {
+    let row = |y: i32, middle: i32, x_radius: i64, y_radius: i64, at: i32| {
+        let up = i64::from(y - middle);
+        let inside = (y_radius * y_radius - up * up).max(0) as f64;
+        let half = (inside.sqrt() * x_radius as f64 / y_radius as f64) as i32;
+        (at - half, at + half)
+    };
+    let circle: Vec<Rect> = (0..1_440)
+        .map(|y| row(y, 720, 720, 720, 720))
+        .enumerate()
+        .map(|(y, (left, right))| rect(left, y as i32, right - left, 1))
+        .collect();
+    let eyes: Vec<Rect> = (0..1_440)
+        .flat_map(|y| {
+            [640, 1_920].into_iter().flat_map(move |at| {
+                let (left, right) = row(y, 720, 600, 700, at);
+                let (hole_left, hole_right) = row(y, 720, 500, 580, at);
+                [
+                    rect(left, y, hole_left - left, 1),
+                    rect(hole_right, y, right - hole_right, 1),
+                ]
+            })
+        })
+        .collect();
+    let text: Vec<Rect> = (0..260)
+        .flat_map(|y| (0..54).map(move |column| rect(column * 40 + y % 7, y, 12, 1)))
+        .collect();
+    for outline in [circle, eyes, text] {
+        let quarter = || RegionWork::limited(RegionWork::LIMIT / 4);
+        let once = quarter().union(&outline, &[]).unwrap();
+        assert_eq!(quarter().union(&once, &[]).unwrap(), once);
+        let covered = outline.iter().filter(|r| !r.is_empty());
+        assert_eq!(
+            area(&once),
+            covered.map(|r| r.width * r.height).sum::<i32>()
+        );
+        assert!(quarter().subtract(&outline, &once).unwrap().is_empty());
+    }
 }

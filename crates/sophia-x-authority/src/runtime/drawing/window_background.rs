@@ -153,6 +153,7 @@ impl XAuthorityRuntime {
         };
         let mut covered = Vec::new();
         let mut layers = Vec::new();
+        let mut work = sophia_protocol::region_algebra::RegionWork::default();
         for painted in self
             .painted_subtree(namespace, top, whole)
             .into_iter()
@@ -169,9 +170,11 @@ impl XAuthorityRuntime {
                     crate::XWindowBackground::Pixel(_) | crate::XWindowBackground::Pixmap(_)
                 )
             {
-                for clip in
-                    sophia_protocol::geometry::region_algebra::subtract(&[layer.clip], &covered)
-                {
+                // The windows below get their background with their next draw.
+                let Ok(clips) = work.subtract(&[layer.clip], &covered) else {
+                    break;
+                };
+                for clip in clips {
                     layers.push(crate::XPresentLayer { clip, ..layer });
                 }
             }

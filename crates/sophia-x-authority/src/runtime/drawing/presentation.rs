@@ -162,7 +162,8 @@ impl XAuthorityRuntime {
     /// What the first draw after an Engine resize presents besides itself, in
     /// the toplevel's coordinates: the area the last frame does not cover.
     /// The rest stays as that frame had it, since a window's own buffer can
-    /// be older than a Present.
+    /// be older than a Present. An area that takes too much work to tell is
+    /// all of the window.
     fn engine_resize_damage(
         &self,
         top: crate::XResourceId,
@@ -171,7 +172,21 @@ impl XAuthorityRuntime {
         source: crate::XResourceId,
         drawn: &[Rect],
     ) -> Vec<Rect> {
-        use sophia_protocol::geometry::region_algebra::{intersect, subtract, translate, union};
+        self.engine_resize_area(top, whole, resize, source, drawn).unwrap_or_else(|_| vec![whole])
+    }
+
+    fn engine_resize_area(
+        &self,
+        top: crate::XResourceId,
+        whole: Rect,
+        resize: PendingEngineResize,
+        source: crate::XResourceId,
+        drawn: &[Rect],
+    ) -> Result<Vec<Rect>, sophia_protocol::region_algebra::RegionTooComplex> {
+        let mut work = sophia_protocol::region_algebra::RegionWork::default();
+        let moved = |rects: &[Rect], x, y| {
+            rects.iter().map(|rect| crate::software::translate_rect(*rect, x, y)).collect::<Vec<_>>()
+        };
         let namespace = self.windows.get(top).map_or(NamespaceId::from_raw(0), |record| record.namespace);
         let layers = self
             .painted_subtree(namespace, top, whole)
@@ -180,27 +195,30 @@ impl XAuthorityRuntime {
             .filter(|layer| !self.window_is_input_only(layer.window))
             .collect::<Vec<_>>();
         let children = layers.iter().map(|layer| layer.clip).collect::<Vec<_>>();
-        let uncovered = subtract(&[whole], &[resize.kept]);
+        let uncovered = work.subtract(&[whole], &[resize.kept])?;
         let mut damage = match layers.iter().find(|layer| layer.window == source) {
-            Some(layer) => intersect(&translate(drawn, layer.x, layer.y), &[layer.clip]),
+            Some(layer) => work.intersect(&moved(drawn, layer.x, layer.y), &[layer.clip])?,
             None => drawn.to_vec(),
         };
-        damage = union(&damage, &intersect(&children, &uncovered));
+        let uncovered_children = work.intersect(&children, &uncovered)?;
+        damage = work.union(&damage, &uncovered_children)?;
         if matches!(
             self.resolved_background(top).0,
             crate::XWindowBackground::Pixel(_) | crate::XWindowBackground::Pixmap(_)
         ) {
-            damage = union(&damage, &uncovered);
+            damage = work.union(&damage, &uncovered)?;
             if resize.forgotten {
-                damage = union(&damage, &subtract(&[resize.kept], &children));
+                let forgotten = work.subtract(&[resize.kept], &children)?;
+                damage = work.union(&damage, &forgotten)?;
             }
         }
         if resize.offset != (0, 0) {
             // The frame holds the children too, and they did not move.
             let (x, y) = resize.offset;
-            damage = union(&damage, &union(&children, &translate(&children, x, y)));
+            damage = work.union(&damage, &children)?;
+            damage = work.union(&damage, &moved(&children, x, y))?;
         }
-        intersect(&damage, &[whole])
+        work.intersect(&damage, &[whole])
     }
 
     fn finish_drawing_update(&mut self, mut update: XDrawingUpdate) -> XAuthorityResponsePacket {
@@ -365,9 +383,9 @@ impl XAuthorityRuntime {
                         .iter()
                         .map(|layer| layer.clip)
                         .collect::<Vec<_>>();
-                    command = command.clipped_to(
-                        &sophia_protocol::geometry::region_algebra::subtract(&[shown], &above),
-                    );
+                    command = sophia_protocol::geometry::region_algebra::subtract(&[shown], &above)
+                        .and_then(|visible| command.clipped_to(&visible))
+                        .unwrap_or(XAuthorityRasterCommand::Unsupported(XRasterUnsupportedKind::ClipRegion));
                 }
                 cpu_buffer_updates.extend(self.raster_store.record(
                     presentation_window,

@@ -63,6 +63,14 @@ pub(crate) enum XShapeError {
     InvalidValue,
     /// A mask source that is not a depth-1 pixmap.
     NotABitmap,
+    /// A shape that takes more work to build than one request may cause.
+    TooComplex,
+}
+
+impl From<sophia_protocol::region_algebra::RegionTooComplex> for XShapeError {
+    fn from(_: sophia_protocol::region_algebra::RegionTooComplex) -> Self {
+        Self::TooComplex
+    }
 }
 
 impl XAuthorityRuntime {
@@ -162,7 +170,7 @@ impl XAuthorityRuntime {
                 // source with the destination taken out of it.
                 _ => region::subtract(&source, &current),
             },
-        };
+        }?;
         self.write_shape(window, kind, Some(combined), &before)
     }
 
@@ -206,7 +214,7 @@ impl XAuthorityRuntime {
             // one, rather than materialising the default at an offset.
             return Ok(None);
         };
-        let moved = sophia_protocol::geometry::region_algebra::translate(&current, dx, dy);
+        let moved = sophia_protocol::geometry::region_algebra::translate(&current, dx, dy)?;
         self.write_shape(window, kind, Some(moved), &before)
     }
 
@@ -233,9 +241,9 @@ impl XAuthorityRuntime {
         let (shaped, after) = self.effective_shape(window, kind);
         // Two ways to change: the area moved, or the kind went from unset to
         // set (or back) while covering the same area. The second still
-        // changes what QueryExtents reports, so it is still a change.
-        let area_moved = !sophia_protocol::geometry::region_algebra::regions_equal(before, &after);
-        if !area_moved && was_set == now_set {
+        // changes what QueryExtents reports, so it is still a change. Both
+        // lists are canonical, so equal lists are equal areas.
+        if before == after && was_set == now_set {
             return Ok(None);
         }
         Ok(Some(XShapeChange {
@@ -312,6 +320,9 @@ impl XAuthorityRuntime {
                         height: y - band_top,
                     });
                 }
+                if rects.len() > sophia_protocol::region_algebra::RegionWork::LIMIT {
+                    return Err(XShapeError::TooComplex);
+                }
                 previous_runs = runs;
                 band_top = y;
             }
@@ -324,9 +335,8 @@ impl XAuthorityRuntime {
                 height: height as i32 - band_top,
             });
         }
-        Ok(sophia_protocol::geometry::region_algebra::canonicalize(
-            &rects,
-        ))
+        // Runs of a row in order, equal rows merged: canonical already.
+        Ok(rects)
     }
 
     /// Record or clear a client's interest in a window's shape changes.

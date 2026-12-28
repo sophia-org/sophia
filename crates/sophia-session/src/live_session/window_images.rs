@@ -62,7 +62,8 @@ impl Screens {
     fn meet(&self, place: Rect) -> bool {
         let place = [place];
         self.viewports.iter().any(|(_, screen)| {
-            !sophia_protocol::region_algebra::intersect(&[*screen], &place).is_empty()
+            sophia_protocol::region_algebra::intersect(&[*screen], &place)
+                .is_ok_and(|seen| !seen.is_empty())
         })
     }
 }

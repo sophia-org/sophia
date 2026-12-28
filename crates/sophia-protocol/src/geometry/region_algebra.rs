@@ -6,32 +6,29 @@
 //! canonical-form invariants are theirs. The rectangle type, the overflow
 //! discipline, and the removal of their bounded-collapse cap are Sophia's.
 //!
-//! Binary operations decompose on `y` rather than merging bands
-//! incrementally the way pixman does: the distinct `y` edges of both
-//! operands are collected, each resulting slice combines the operands'
-//! `x` spans with a one-dimensional interval operation, and adjacent slices
-//! carrying identical spans are merged. That is `O(n*m)` in rectangle counts
-//! against pixman's `O(n+m)`, which is the right trade here -- the operands
-//! are window shapes and clip lists of a handful of rectangles, and interval
-//! algebra is far easier to get right, and to test exhaustively, than
-//! incremental band merging.
+//! Binary operations sweep down the `y` edges of both operands. Between two
+//! neighbouring edges the rectangles that are open there give each operand's
+//! `x` spans, a merge of the two sorted lists combines them, and adjacent
+//! slices carrying identical spans become one band.
 //!
-//! yserver's implementation collapses a region to its bounding box past
-//! thirty-two rectangles. That cap is deliberately absent here: it is only
-//! safe in one direction. A region that is collapsed and then *added*
-//! over-covers, which costs work; one that is collapsed and then
-//! *subtracted* over-subtracts, which is a wrong answer. These regions come
-//! from client requests whose length already bounds them, so nothing needs
-//! the cap and nothing pays for its asymmetry.
+//! # Bounded work
+//!
+//! The result of a combination can be much larger than its operands, and the
+//! way to a small result can be long, so [`RegionWork`] counts the spans an
+//! operation visits and refuses past a limit. yserver's implementation
+//! collapses a region to its bounding box past thirty-two rectangles instead.
+//! That is absent here: a region that is collapsed and then *added*
+//! over-covers, which costs work, but one that is collapsed and then
+//! *subtracted* over-subtracts, which is a wrong answer. A refusal leaves the
+//! choice to the caller, who knows which side is the right one.
 //!
 //! # Canonical form
 //!
 //! Every function here returns rectangles that are sorted by `(y, x)`,
 //! pairwise disjoint, and vertically coalesced -- adjacent bands never carry
 //! identical `x` spans. Two canonical lists are equal exactly when they
-//! cover the same area, which is what makes [`regions_equal`] a real region
-//! comparison rather than a list comparison, and what lets a caller treat a
-//! change in the list as a change in the shape.
+//! cover the same area, which is what lets a caller treat a change in the list
+//! as a change in the shape.
 
 use super::Rect;
 
@@ -41,6 +38,21 @@ use super::Rect;
 /// rectangle algebra invites: two spans abut exactly when one's `end` equals
 /// the other's `start`, with no adjustment.
 type Span = (i64, i64);
+
+/// An operation that would have visited more spans than it was allowed to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RegionTooComplex;
+
+/// The spans that operations may still visit. One value serves several
+/// operations when they belong to one piece of work.
+#[derive(Debug)]
+pub struct RegionWork(usize);
+
+impl Default for RegionWork {
+    fn default() -> Self {
+        Self(Self::LIMIT)
+    }
+}
 
 /// Which way two span lists combine.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,153 +70,215 @@ struct Band {
     spans: Vec<Span>,
 }
 
-/// The `x` spans a rectangle list covers within the slice `[top, bottom)`.
-///
-/// A rectangle takes part only when it spans the slice completely, which it
-/// must: the slice boundaries were built from every rectangle's own edges,
-/// so no rectangle can begin or end inside one.
-fn spans_in_slice(rects: &[Rect], top: i64, bottom: i64) -> Vec<Span> {
-    let mut spans: Vec<Span> = rects
-        .iter()
-        .filter(|rect| !rect.is_empty())
-        .filter_map(|rect| {
-            let rect_top = i64::from(rect.y);
-            let rect_bottom = rect_top + i64::from(rect.height);
-            (rect_top <= top && rect_bottom >= bottom).then(|| {
-                let left = i64::from(rect.x);
-                (left, left + i64::from(rect.width))
+/// One rectangle's edges.
+struct Open {
+    top: i64,
+    bottom: i64,
+    span: Span,
+}
+
+/// One operand on the way down: what is still to come, what is open in the
+/// present slice, and the spans that covers.
+struct Sweep {
+    /// The next one to open is the last.
+    waiting: Vec<Open>,
+    /// Sorted by its left edge.
+    open: Vec<Open>,
+    spans: Vec<Span>,
+}
+
+impl Sweep {
+    fn new(rects: &[Rect]) -> Self {
+        let mut waiting: Vec<Open> = rects
+            .iter()
+            .filter(|rect| !rect.is_empty())
+            .map(|rect| {
+                let (left, top) = (i64::from(rect.x), i64::from(rect.y));
+                Open {
+                    top,
+                    bottom: top + i64::from(rect.height),
+                    span: (left, left + i64::from(rect.width)),
+                }
             })
-        })
-        .collect();
-    coalesce_1d(&mut spans);
-    spans
+            .collect();
+        waiting.sort_unstable_by_key(|rect| std::cmp::Reverse((rect.top, rect.span)));
+        Self {
+            waiting,
+            open: Vec::new(),
+            spans: Vec::new(),
+        }
+    }
+
+    /// Move to the slice that begins at `top`. Every edge of either operand
+    /// begins a slice, so no rectangle can begin or end inside one.
+    fn advance(&mut self, top: i64, work: &mut RegionWork) -> Result<(), RegionTooComplex> {
+        work.spend(self.open.len())?;
+        self.open.retain(|rect| rect.bottom > top);
+        let kept = self.open.len();
+        while let Some(rect) = self.waiting.pop_if(|rect| rect.top <= top) {
+            self.open.push(rect);
+        }
+        work.spend(self.open.len() - kept)?;
+        if self.open.len() > kept {
+            // Two sorted runs, which the stable sort merges.
+            self.open.sort_by_key(|rect| rect.span);
+        }
+        self.spans.clear();
+        for (start, end) in self.open.iter().map(|rect| rect.span) {
+            match self.spans.last_mut() {
+                // Abutting counts as overlapping: [0,5) and [5,9) are one
+                // span, which is what keeps the canonical form minimal.
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => self.spans.push((start, end)),
+            }
+        }
+        Ok(())
+    }
 }
 
-/// Sort and merge overlapping or abutting spans in place.
-fn coalesce_1d(spans: &mut Vec<Span>) {
-    spans.retain(|(start, end)| start < end);
-    spans.sort_unstable();
-    let mut merged: Vec<Span> = Vec::with_capacity(spans.len());
-    for (start, end) in spans.iter().copied() {
-        match merged.last_mut() {
-            // Abutting counts as overlapping: [0,5) and [5,9) are one span,
-            // which is what keeps the canonical form minimal.
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => merged.push((start, end)),
-        }
-    }
-    *spans = merged;
-}
-
-/// Combine two span lists on one axis.
-fn combine_1d(a: &[Span], b: &[Span], op: Op) -> Vec<Span> {
-    let mut edges: Vec<i64> = Vec::with_capacity((a.len() + b.len()) * 2);
-    for (start, end) in a.iter().chain(b).copied() {
-        edges.push(start);
-        edges.push(end);
-    }
-    edges.sort_unstable();
-    edges.dedup();
-
-    let covers = |spans: &[Span], point: i64| spans.iter().any(|(s, e)| *s <= point && point < *e);
-    let mut out: Vec<Span> = Vec::new();
-    for window in edges.windows(2) {
-        let (start, end) = (window[0], window[1]);
-        if start >= end {
-            continue;
-        }
-        let in_a = covers(a, start);
-        let in_b = covers(b, start);
-        let keep = match op {
-            Op::Union => in_a || in_b,
-            Op::Intersect => in_a && in_b,
-            Op::Subtract => in_a && !in_b,
-        };
-        if keep {
-            out.push((start, end));
-        }
-    }
-    coalesce_1d(&mut out);
-    out
-}
-
-/// Decompose two rectangle lists into shared `y` slices and combine each.
-fn combine(a: &[Rect], b: &[Rect], op: Op) -> Vec<Rect> {
-    let mut edges: Vec<i64> = Vec::new();
-    for rect in a.iter().chain(b).filter(|rect| !rect.is_empty()) {
-        let top = i64::from(rect.y);
-        edges.push(top);
-        edges.push(top + i64::from(rect.height));
-    }
-    edges.sort_unstable();
-    edges.dedup();
-
-    let mut bands: Vec<Band> = Vec::new();
-    for window in edges.windows(2) {
-        let (top, bottom) = (window[0], window[1]);
-        if top >= bottom {
-            continue;
-        }
-        let spans = combine_1d(
-            &spans_in_slice(a, top, bottom),
-            &spans_in_slice(b, top, bottom),
-            op,
-        );
-        if spans.is_empty() {
-            continue;
-        }
-        // Vertical coalescing: a band with the same spans as the one it
-        // abuts is the same band. Without this the form is not canonical and
-        // equality stops meaning what it should.
-        match bands.last_mut() {
-            Some(last) if last.bottom == top && last.spans == spans => last.bottom = bottom,
-            _ => bands.push(Band { top, bottom, spans }),
-        }
-    }
-
+/// Combine two sorted lists of spans that do not touch into another one.
+fn combine_spans(a: &[Span], b: &[Span], op: Op) -> Vec<Span> {
+    // The starts and ends of a list in order; past an odd number of them a
+    // point is inside.
+    let edge = |spans: &[Span], index: usize| match spans.get(index / 2) {
+        Some((start, _)) if index.is_multiple_of(2) => *start,
+        Some((_, end)) => *end,
+        None => i64::MAX,
+    };
+    let (mut in_a, mut in_b) = (0, 0);
+    let mut began = None;
     let mut out = Vec::new();
-    for band in bands {
-        for (start, end) in band.spans {
-            // The inputs are i32 rectangles and every edge is one of theirs,
-            // so this cannot lose information; the arithmetic ran wider only
-            // so intermediate sums could not wrap.
-            out.push(Rect {
-                x: start as i32,
-                y: band.top as i32,
-                width: (end - start) as i32,
-                height: (band.bottom - band.top) as i32,
-            });
+    loop {
+        let (next_a, next_b) = (edge(a, in_a), edge(b, in_b));
+        let at = next_a.min(next_b);
+        if at == i64::MAX {
+            return out;
+        }
+        in_a += usize::from(next_a == at);
+        in_b += usize::from(next_b == at);
+        let (inside_a, inside_b) = (in_a % 2 == 1, in_b % 2 == 1);
+        let keep = match op {
+            Op::Union => inside_a || inside_b,
+            Op::Intersect => inside_a && inside_b,
+            Op::Subtract => inside_a && !inside_b,
+        };
+        match began {
+            None if keep => began = Some(at),
+            Some(start) if !keep => {
+                out.push((start, at));
+                began = None;
+            }
+            _ => {}
         }
     }
-    out
+}
+
+impl RegionWork {
+    /// Many times what the outline of a window of text needs, and a few
+    /// milliseconds at most.
+    pub const LIMIT: usize = 1 << 19;
+
+    /// Work that ends sooner than [`Self::LIMIT`].
+    pub const fn limited(spans: usize) -> Self {
+        Self(spans)
+    }
+
+    fn spend(&mut self, spans: usize) -> Result<(), RegionTooComplex> {
+        let left = self.0.checked_sub(spans);
+        self.0 = left.unwrap_or(0);
+        left.map(|_| ()).ok_or(RegionTooComplex)
+    }
+
+    /// Decompose two rectangle lists into shared `y` slices and combine each.
+    fn combine(&mut self, a: &[Rect], b: &[Rect], op: Op) -> Result<Vec<Rect>, RegionTooComplex> {
+        self.spend(a.len().saturating_add(b.len()))?;
+        let (mut a, mut b) = (Sweep::new(a), Sweep::new(b));
+        let mut edges: Vec<i64> = a
+            .waiting
+            .iter()
+            .chain(&b.waiting)
+            .flat_map(|rect| [rect.top, rect.bottom])
+            .collect();
+        edges.sort_unstable();
+        edges.dedup();
+
+        let mut bands: Vec<Band> = Vec::new();
+        for window in edges.windows(2) {
+            let (top, bottom) = (window[0], window[1]);
+            a.advance(top, self)?;
+            b.advance(top, self)?;
+            let spans = combine_spans(&a.spans, &b.spans, op);
+            if spans.is_empty() {
+                continue;
+            }
+            // Vertical coalescing: a band with the same spans as the one it
+            // abuts is the same band. Without this the form is not canonical
+            // and equality stops meaning what it should.
+            match bands.last_mut() {
+                Some(last) if last.bottom == top && last.spans == spans => last.bottom = bottom,
+                _ => bands.push(Band { top, bottom, spans }),
+            }
+        }
+
+        let mut out = Vec::new();
+        for band in bands {
+            for (start, end) in band.spans {
+                // The inputs are i32 rectangles and every edge is one of
+                // theirs, so this cannot lose information; the arithmetic ran
+                // wider only so intermediate sums could not wrap.
+                out.push(Rect {
+                    x: start as i32,
+                    y: band.top as i32,
+                    width: (end - start) as i32,
+                    height: (band.bottom - band.top) as i32,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Everything either list covers.
+    pub fn union(&mut self, a: &[Rect], b: &[Rect]) -> Result<Vec<Rect>, RegionTooComplex> {
+        self.combine(a, b, Op::Union)
+    }
+
+    /// Everything both lists cover.
+    pub fn intersect(&mut self, a: &[Rect], b: &[Rect]) -> Result<Vec<Rect>, RegionTooComplex> {
+        self.combine(a, b, Op::Intersect)
+    }
+
+    /// Everything `a` covers and `b` does not.
+    pub fn subtract(&mut self, a: &[Rect], b: &[Rect]) -> Result<Vec<Rect>, RegionTooComplex> {
+        self.combine(a, b, Op::Subtract)
+    }
 }
 
 /// The canonical form of a rectangle list: sorted, disjoint, coalesced.
 ///
 /// Empty rectangles drop out, overlaps merge, and the result covers exactly
 /// the area the input did.
-pub fn canonicalize(rects: &[Rect]) -> Vec<Rect> {
-    combine(rects, &[], Op::Union)
+pub fn canonicalize(rects: &[Rect]) -> Result<Vec<Rect>, RegionTooComplex> {
+    union(rects, &[])
 }
 
 /// Everything either list covers.
-pub fn union(a: &[Rect], b: &[Rect]) -> Vec<Rect> {
-    combine(a, b, Op::Union)
+pub fn union(a: &[Rect], b: &[Rect]) -> Result<Vec<Rect>, RegionTooComplex> {
+    RegionWork::default().union(a, b)
 }
 
 /// Everything both lists cover.
-pub fn intersect(a: &[Rect], b: &[Rect]) -> Vec<Rect> {
-    combine(a, b, Op::Intersect)
+pub fn intersect(a: &[Rect], b: &[Rect]) -> Result<Vec<Rect>, RegionTooComplex> {
+    RegionWork::default().intersect(a, b)
 }
 
 /// Everything `a` covers and `b` does not.
-pub fn subtract(a: &[Rect], b: &[Rect]) -> Vec<Rect> {
-    combine(a, b, Op::Subtract)
+pub fn subtract(a: &[Rect], b: &[Rect]) -> Result<Vec<Rect>, RegionTooComplex> {
+    RegionWork::default().subtract(a, b)
 }
 
 /// Move every rectangle, saturating rather than wrapping at the edges of the
 /// coordinate space.
-pub fn translate(rects: &[Rect], dx: i32, dy: i32) -> Vec<Rect> {
+pub fn translate(rects: &[Rect], dx: i32, dy: i32) -> Result<Vec<Rect>, RegionTooComplex> {
     let moved: Vec<Rect> = rects
         .iter()
         .filter(|rect| !rect.is_empty())
@@ -249,17 +323,4 @@ pub fn contains_point(rects: &[Rect], x: i32, y: i32) -> bool {
             && x < rect.x.saturating_add(rect.width)
             && y < rect.y.saturating_add(rect.height)
     })
-}
-
-/// Whether two rectangle lists cover the same area, however each is written.
-pub fn regions_equal(a: &[Rect], b: &[Rect]) -> bool {
-    canonicalize(a) == canonicalize(b)
-}
-
-/// The total area covered, counting overlap once.
-pub fn area(rects: &[Rect]) -> u64 {
-    canonicalize(rects)
-        .iter()
-        .map(|rect| u64::from(rect.width.max(0) as u32) * u64::from(rect.height.max(0) as u32))
-        .sum()
 }

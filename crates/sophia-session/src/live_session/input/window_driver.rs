@@ -49,7 +49,7 @@ impl DriverScene<'_> {
             let Some(layer) = head.layers.iter().find(|l| l.surface == surface) else {
                 continue;
             };
-            let seen = intersect(&[layer.geometry], &[*screen]);
+            let seen = intersect(&[layer.geometry], &[*screen]).ok()?;
             if seen.is_empty() {
                 continue;
             }
@@ -90,11 +90,7 @@ impl DriverScene<'_> {
             if other.surface != target.surface
                 && (other.transform != Transform::IDENTITY
                     || other.translation.is_some()
-                    || !intersect(
-                        &[layer.geometry],
-                        &[other.geometry],
-                    )
-                    .is_empty())
+                    || intersect(&[layer.geometry], &[other.geometry]) != Ok(Vec::new()))
             {
                 return None;
             }

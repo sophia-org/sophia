@@ -713,3 +713,15 @@ fn x_authority_codec_rejects_bad_magic_and_trailing_bytes() {
         Err(IpcCodecError::TrailingBytes(1))
     );
 }
+
+/// A region that costs too much is refused the way X refuses what it has no
+/// room for, and the refusal reaches Session as what it is.
+#[test]
+fn a_region_that_is_too_much_work_is_an_alloc_error() {
+    let error = XAuthorityRuntimeError::RegionTooComplex;
+    let answer = sophia_x_authority::x_error_from_runtime(error, 7, 129, 1, 42);
+    assert_eq!(answer.code, sophia_x_authority::XErrorCode::BadAlloc);
+    let response = XAuthorityResponsePacket::rejected(TransactionId::from_raw(150), error);
+    let frame = encode_x_authority_response_frame(&response).unwrap();
+    assert_eq!(decode_x_authority_response_frame(&frame).unwrap(), response);
+}

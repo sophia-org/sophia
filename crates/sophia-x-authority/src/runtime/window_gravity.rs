@@ -205,6 +205,7 @@ impl XAuthorityRuntime {
             return vec![whole];
         }
         sophia_protocol::geometry::region_algebra::subtract(&[whole], &[moved(old)])
+            .unwrap_or_else(|_| vec![whole])
     }
 
     /// A resize's effect on the window's own contents, presented: the

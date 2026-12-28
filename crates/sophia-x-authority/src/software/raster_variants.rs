@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use sophia_protocol::geometry::region_algebra::{subtract, union};
+use sophia_protocol::geometry::region_algebra::{RegionTooComplex, intersect, subtract, union};
 use sophia_protocol::{
     MAX_SURFACE_CONTENT_VARIANTS, Rect, Region, SURFACE_CONTENT_DENSITY_1X_MILLIS, Size,
     SurfaceContentFidelity, SurfaceContentSet, SurfaceContentVariant, SurfaceRasterClass,
@@ -94,6 +94,7 @@ pub(crate) enum XRasterUnsupportedKind {
     ClipMask,
     FillPattern,
     RenderOperation,
+    ClipRegion,
 }
 
 impl XRasterUnsupportedKind {
@@ -104,6 +105,7 @@ impl XRasterUnsupportedKind {
             Self::ClipMask => XRasterFallbackCause::UnsupportedClipMask,
             Self::FillPattern => XRasterFallbackCause::UnsupportedFillPattern,
             Self::RenderOperation => XRasterFallbackCause::UnsupportedRenderOperation,
+            Self::ClipRegion => XRasterFallbackCause::JournalCapacity,
         }
     }
 }
@@ -332,8 +334,7 @@ impl XAuthorityRasterCommand {
     /// so a partly hidden one becomes the equivalent fill; a copy whose
     /// source the toplevel does not show would replay other windows' pixels,
     /// so it is refused.
-    pub(crate) fn clipped_to(self, visible: &[Rect]) -> Self {
-        use sophia_protocol::geometry::region_algebra::intersect;
+    pub(crate) fn clipped_to(self, visible: &[Rect]) -> Result<Self, RegionTooComplex> {
         let clip = |mut gc: XGraphicsContextValues| {
             let origin_x = i32::from(gc.clip_x_origin);
             let origin_y = i32::from(gc.clip_y_origin);
@@ -348,7 +349,7 @@ impl XAuthorityRasterCommand {
                     .collect::<Vec<_>>()
             });
             let clipped = match current {
-                Some(current) => intersect(&current, visible),
+                Some(current) => intersect(&current, visible)?,
                 None => visible.to_vec(),
             };
             gc.clip_rectangles = Some(
@@ -361,15 +362,15 @@ impl XAuthorityRasterCommand {
                     })
                     .collect(),
             );
-            gc
+            Ok(gc)
         };
-        match self {
+        Ok(match self {
             Self::Paint { rects, gc } => Self::Paint {
                 rects,
-                gc: clip(gc),
+                gc: clip(gc)?,
             },
             Self::Clear { rect, pixel } => {
-                if subtract(&[rect], visible).is_empty() {
+                if subtract(&[rect], visible)?.is_empty() {
                     Self::Clear { rect, pixel }
                 } else {
                     Self::Paint {
@@ -377,25 +378,25 @@ impl XAuthorityRasterCommand {
                         gc: clip(XGraphicsContextValues {
                             foreground: pixel,
                             ..XGraphicsContextValues::default()
-                        }),
+                        })?,
                     }
                 }
             }
             Self::Lines { points, gc } => Self::Lines {
                 points,
-                gc: clip(gc),
+                gc: clip(gc)?,
             },
             Self::Segments { points, gc } => Self::Segments {
                 points,
-                gc: clip(gc),
+                gc: clip(gc)?,
             },
             Self::Rectangles { rectangles, gc } => Self::Rectangles {
                 rectangles,
-                gc: clip(gc),
+                gc: clip(gc)?,
             },
             Self::Text { draws, gc } => Self::Text {
                 draws,
-                gc: clip(gc),
+                gc: clip(gc)?,
             },
             Self::CopyArea {
                 source,
@@ -403,12 +404,12 @@ impl XAuthorityRasterCommand {
                 destination_y,
                 gc,
             } => {
-                if subtract(&[source], visible).is_empty() {
+                if subtract(&[source], visible)?.is_empty() {
                     Self::CopyArea {
                         source,
                         destination_x,
                         destination_y,
-                        gc: clip(gc),
+                        gc: clip(gc)?,
                     }
                 } else {
                     Self::Unsupported(XRasterUnsupportedKind::CrossDrawableCopy)
@@ -416,17 +417,16 @@ impl XAuthorityRasterCommand {
             }
             Self::PutImage { image, gc } => Self::PutImage {
                 image,
-                gc: clip(gc),
+                gc: clip(gc)?,
             },
             Self::Unsupported(kind) => Self::Unsupported(kind),
-        }
+        })
     }
 
     /// Where this command sets every pixel regardless of what was there:
     /// an unconditional copy of a solid pixel or of image bytes, through
     /// its clip list. Empty for anything that reads the destination.
     fn opaque_region(&self) -> Vec<Rect> {
-        use sophia_protocol::geometry::region_algebra::intersect;
         let through_clip = |rects: &[Rect], gc: &XGraphicsContextValues| match &gc.clip_rectangles {
             None => rects.to_vec(),
             Some(clip) => {
@@ -440,7 +440,7 @@ impl XAuthorityRasterCommand {
                         ..*rect
                     })
                     .collect::<Vec<_>>();
-                intersect(rects, &clip)
+                intersect(rects, &clip).unwrap_or_default()
             }
         };
         let unconditional = |gc: &XGraphicsContextValues| {
@@ -736,7 +736,7 @@ impl XAuthorityRasterStore {
             // A copy out of pixels the journal has not defined would replay
             // whatever the variant held there, so accumulation starts over.
             if let XAuthorityRasterCommand::CopyArea { source, .. } = &command
-                && !subtract(&[*source], &state.coverage).is_empty()
+                && subtract(&[*source], &state.coverage) != Ok(Vec::new())
             {
                 state.journal.clear();
                 state.journal_payload_bytes = 0;
@@ -744,7 +744,8 @@ impl XAuthorityRasterStore {
                 return Vec::new();
             }
             state.journal_payload_bytes = state.journal_payload_bytes.saturating_add(payload);
-            state.coverage = union(&state.coverage, &command.opaque_region());
+            state.coverage = union(&state.coverage, &command.opaque_region())
+                .unwrap_or_else(|_| std::mem::take(&mut state.coverage));
             state.journal.push(command);
             let whole = Rect {
                 x: 0,
@@ -752,7 +753,7 @@ impl XAuthorityRasterStore {
                 width: logical_size.width,
                 height: logical_size.height,
             };
-            if subtract(&[whole], &state.coverage).is_empty() {
+            if subtract(&[whole], &state.coverage) == Ok(Vec::new()) {
                 state.replayable = true;
                 state.poison = None;
                 state.coverage.clear();

@@ -127,6 +127,14 @@ pub enum XAuthorityRuntimeError {
     /// A real window that cannot serve the purpose it was named for because
     /// it is not viewable, meaning it or one of its ancestors is unmapped.
     WindowNotViewable,
+    /// A region that takes more work to build than one request may cause.
+    RegionTooComplex,
+}
+
+impl From<sophia_protocol::region_algebra::RegionTooComplex> for XAuthorityRuntimeError {
+    fn from(_: sophia_protocol::region_algebra::RegionTooComplex) -> Self {
+        Self::RegionTooComplex
+    }
 }
 
 impl From<XAuthorityAccessError> for XAuthorityRuntimeError {

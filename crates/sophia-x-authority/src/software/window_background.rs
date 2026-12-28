@@ -152,7 +152,8 @@ impl XSoftwareBufferStore {
         buffer.generation = buffer.generation.checked_add(1)?;
         self.note_export_damage(window, true, Some(whole));
         Some(match kept {
-            Some(kept) => sophia_protocol::geometry::region_algebra::subtract(&[whole], &[kept]),
+            Some(kept) => sophia_protocol::geometry::region_algebra::subtract(&[whole], &[kept])
+                .unwrap_or_else(|_| vec![whole]),
             None => vec![whole],
         })
     }
