@@ -54,6 +54,11 @@ pub struct XShapeChange {
     pub extents: Rect,
 }
 
+/// The rectangles one stored shape may have, counted after overlapping and
+/// touching ones are merged. A line of large text cut out of a window needs
+/// about half as many, and a pointer event walks the list in microseconds.
+pub const X_AUTHORITY_SHAPE_MAX_RECTS: usize = 16_384;
+
 /// Why a shape request was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum XShapeError {
@@ -63,7 +68,8 @@ pub(crate) enum XShapeError {
     InvalidValue,
     /// A mask source that is not a depth-1 pixmap.
     NotABitmap,
-    /// A shape that takes more work to build than one request may cause.
+    /// A shape that takes more work to build than one request may cause, or
+    /// has more rectangles than a window keeps.
     TooComplex,
 }
 
@@ -226,6 +232,9 @@ impl XAuthorityRuntime {
         value: Option<Vec<Rect>>,
         before: &[Rect],
     ) -> Result<Option<XShapeChange>, XShapeError> {
+        if value.as_ref().is_some_and(|rects| rects.len() > X_AUTHORITY_SHAPE_MAX_RECTS) {
+            return Err(XShapeError::TooComplex);
+        }
         let was_set = self
             .window_shapes
             .get(&window)

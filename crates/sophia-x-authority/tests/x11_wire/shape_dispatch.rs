@@ -905,3 +905,58 @@ fn shaping_a_window_that_has_never_drawn_publishes_nothing() {
         "but there is no frame to republish"
     );
 }
+
+/// What counts is the shape a window would keep, not the list that is sent:
+/// touching rectangles are one. A refused change leaves the shape as it was.
+#[test]
+fn a_stored_shape_has_a_bounded_size() {
+    // Apart from each other when `step` is 2, one block when it is 1.
+    let tiles = |count: usize, step: i32| -> Vec<Rect> {
+        (0..count as i32)
+            .map(|index| Rect {
+                x: index % 512 * step,
+                y: index / 512 * step,
+                width: 1,
+                height: 1,
+            })
+            .collect()
+    };
+    let most = sophia_x_authority::X_AUTHORITY_SHAPE_MAX_RECTS;
+    let window = XResourceId::new(ShapeFixture::WINDOW.into(), 1);
+    let one_more = Rect {
+        x: 2_000,
+        y: 2_000,
+        width: 1,
+        height: 1,
+    };
+    for kind in [X_SHAPE_KIND_BOUNDING, X_SHAPE_KIND_CLIP, X_SHAPE_KIND_INPUT] {
+        let mut fixture = ShapeFixture::new();
+        let full = fixture.set(kind, &tiles(most, 2));
+        assert_eq!(ShapeFixture::error_of(&full), None);
+        let kept = fixture.runtime.effective_shape(window, kind);
+        assert_eq!(kept.1.len(), most);
+
+        let union = shape_rectangles_request(
+            ShapeFixture::ORDER,
+            X_SHAPE_OP_UNION,
+            kind,
+            X_SHAPE_ORDERING_UNSORTED,
+            ShapeFixture::WINDOW,
+            0,
+            0,
+            &[one_more],
+        );
+        for refused in [fixture.send(&union), fixture.set(kind, &tiles(most + 1, 2))] {
+            assert_eq!(
+                ShapeFixture::error_of(&refused),
+                Some(XErrorCode::BadAlloc)
+            );
+            assert!(refused.response.is_none());
+            assert_eq!(fixture.runtime.effective_shape(window, kind), kept);
+        }
+
+        let block = fixture.set(kind, &tiles(most + 512, 1));
+        assert_eq!(ShapeFixture::error_of(&block), None);
+        assert_eq!(fixture.runtime.effective_shape(window, kind).1.len(), 1);
+    }
+}
