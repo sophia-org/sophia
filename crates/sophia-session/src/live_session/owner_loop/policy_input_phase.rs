@@ -132,6 +132,17 @@ macro_rules! dispatch_physical_policy_inputs {
                 }
                 if route == PhysicalActionRoute::SessionCommand {
                     if let Some(wm) = wm_session.as_mut() {
+                        if let Some(command) = wm.command_registry.command(action)
+                            && let Some(key) = held_command::repeating_key(
+                                &config.shortcut_profile_candidate,
+                                |name| wm.command_registry.action(name) == Some(action),
+                            )
+                        {
+                            let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                            scripting.held_command.fired(key, Arc::clone(&command), config.key_repeat_config, now);
+                            start_key_command!(key, &command);
+                            continue;
+                        }
                         wm.enqueue_command_shortcut(action, session_launches, secondary_children.len())?;
                     }
                     continue;

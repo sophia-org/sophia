@@ -396,6 +396,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         context.logout_requested,
         &mut events,
     );
+    context.control.held_command.observe(&events);
     if context.session_lock.is_some() && let Some(operator) = context.control.operator.as_mut() {
         operator.cancel_button(crate::diagnostics::assistant::Stage::SeatChanged);
     }

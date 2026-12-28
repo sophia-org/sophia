@@ -200,6 +200,10 @@
             xtest_scene.publish(&output_bounds, runtime.input_projections());
         }
         let input_phase_started = Instant::now();
+        // No release is seen in such a pass, and no step would be taken.
+        if input_routing_mode == PhysicalInputRoutingMode::Suppressed || physical_input.is_none() {
+            scripting.held_command.stop();
+        }
         #[cfg(feature = "remote-login")]
         if (input_routing_mode == PhysicalInputRoutingMode::Suppressed || physical_input.is_none())
             && let Some(remote) = &mut scripting.remote

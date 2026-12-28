@@ -566,6 +566,11 @@ macro_rules! drain_physical_input {
                 }
             }
             dispatch_physical_policy_inputs!(&report);
+            if let Some((key, command)) = scripting.held_command.due(
+                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            ) {
+                start_key_command!(key, &command);
+            }
             for interaction in report.wm_pointer_interactions.iter().copied() {
                 let wm = wm_session
                     .as_mut()

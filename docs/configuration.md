@@ -393,8 +393,20 @@ bind "XF86AudioPrev" { exec "playerctl" "previous"; }
 bind "XF86ScreenSaver" "session:lock"
 ```
 
-If a program is missing, its key does nothing. One press is one step: holding
-the key does not repeat it.
+If a program is missing, its key does nothing. One press is one step,
+unless the profile marks the bind `repeat=#true`:
+
+```kdl
+bind "XF86AudioRaiseVolume" repeat=#true { exec "wpctl" "set-volume" "-l" "1.0" "@DEFAULT_AUDIO_SINK@" "5%+"; }
+```
+
+The mark is refused on anything but the volume and brightness keys starting a
+command. Holding such a key repeats its command with the profile's
+`repeat-delay` and `repeat-rate`, but at most 10 steps a second whatever the
+rate. A step is dropped, not saved up, while the command of the step before
+still runs. The repeat stops when the key is released, a modifier changes,
+another marked key is pressed, the session locks or unlocks, the seat changes
+or the keyboard is removed.
 
 While the session is locked, a bind works only if the profile marks it
 `while-locked=#true`:

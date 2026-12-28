@@ -5,8 +5,15 @@
 
 use super::*;
 
+#[derive(Clone)]
+pub(super) struct LockedCommand {
+    key: u32,
+    pub(super) command: Arc<SessionApplicationSpec>,
+    pub(super) repeat: bool,
+}
+
 #[derive(Default)]
-pub(super) struct LockedCommands(Vec<(u32, Arc<SessionApplicationSpec>)>);
+pub(super) struct LockedCommands(Vec<LockedCommand>);
 
 impl LockedCommands {
     pub(super) fn new(
@@ -26,43 +33,55 @@ impl LockedCommands {
                     };
                     let key =
                         sophia_config::desktop_shortcut_evdev_keycode(&binding.chord.trigger)?;
-                    Some((key, command(name)?))
+                    Some(LockedCommand {
+                        key,
+                        command: command(name)?,
+                        repeat: binding.repeat,
+                    })
                 })
                 .collect(),
         )
     }
 
     pub(super) fn keys(&self) -> Vec<u32> {
-        self.0.iter().map(|(key, _)| *key).collect()
+        self.0.iter().map(|locked| locked.key).collect()
     }
 
-    /// Starts the key's command, unless the one it started before still runs.
-    pub(super) fn start(
-        &self,
-        key: u32,
-        children: &mut Vec<ManagedSessionChild>,
-        spawn: impl FnOnce(
-            &SessionApplicationSpec,
-        ) -> std::io::Result<crate::namespace_launch::ApplicationProcess>,
-    ) {
-        let Some((_, command)) = self.0.iter().find(|(known, _)| *known == key) else {
-            return;
-        };
-        if children.iter().any(|child| child.locked_key == Some(key))
-            || children.len() >= crate::session_actions::SESSION_ACTION_APPLICATION_CAPACITY
-        {
-            return;
+    pub(super) fn get(&self, key: u32) -> Option<LockedCommand> {
+        self.0.iter().find(|locked| locked.key == key).cloned()
+    }
+}
+
+/// Starts the command of a marked key, unless the one the key started before
+/// still runs or the session is full. False if it could not be started.
+pub(super) fn start_key_command(
+    key: u32,
+    command: &SessionApplicationSpec,
+    children: &mut Vec<ManagedSessionChild>,
+    spawn: impl FnOnce(
+        &SessionApplicationSpec,
+    ) -> std::io::Result<crate::namespace_launch::ApplicationProcess>,
+) -> bool {
+    if children
+        .iter()
+        .any(|child| child.started_by_key == Some(key))
+        || children.len() >= crate::session_actions::SESSION_ACTION_APPLICATION_CAPACITY
+    {
+        return true;
+    }
+    match spawn(command) {
+        Ok(process) => {
+            let mut child = ManagedSessionChild::new(Some(command.id.clone()), process);
+            child.started_by_key = Some(key);
+            children.push(child);
+            true
         }
-        match spawn(command) {
-            Ok(process) => {
-                let mut child = ManagedSessionChild::new(Some(command.id.clone()), process);
-                child.locked_key = Some(key);
-                children.push(child);
-            }
-            Err(error) => crate::session_eprintln!(
-                "sophia_session_app schema=2 status=failed source=locked_key id={} reason=spawn error={error}",
+        Err(error) => {
+            crate::session_eprintln!(
+                "sophia_session_app schema=2 status=failed source=key id={} reason=spawn error={error}",
                 command.id,
-            ),
+            );
+            false
         }
     }
 }

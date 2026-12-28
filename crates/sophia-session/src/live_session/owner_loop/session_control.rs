@@ -438,8 +438,35 @@ macro_rules! flush_client_keys {
     }};
 }
 
+/// Starts a marked media key's command at once, without the admission turn.
+macro_rules! start_key_command {
+    ($key:expr, $command:expr) => {{
+        if logout_requested || session_quiescence.is_some() {
+            scripting.held_command.stop();
+        } else if !locked_commands::start_key_command($key, $command, secondary_children, |command| {
+            ApplicationLaunchTurn {
+                applications: application_launches,
+                authentication: authenticated_launches,
+                wake: owner_wake.notifier(),
+            }
+            .spawn_registered(
+                config,
+                xauthority,
+                command,
+                crate::diagnostics::application::LaunchContext {
+                    source: crate::diagnostics::application::LaunchSource::Shortcut,
+                    transaction: None,
+                },
+            )
+        }) {
+            scripting.held_command.stop();
+        }
+    }};
+}
+
 macro_rules! flush_all_client_keys {
     ($reason:expr) => {{
+        scripting.held_command.stop();
         key_repeat.cancel_seat(seat);
         let released = flush_all_client_pressed_keys(
             &mut client_keys,

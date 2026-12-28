@@ -41,6 +41,11 @@
         plan.timeout,
     );
     plan.cap(shortcut, R::Shortcut);
+    if let Some(wait) = scripting.held_command.wait(
+        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+    ) {
+        plan.cap(wait, R::Shortcut);
+    }
     // Shell wires are served inline and cannot ring, so their own
     // readiness ends this wait. Each is subscribed only when the
     // next pass turns it: components are visited only while a

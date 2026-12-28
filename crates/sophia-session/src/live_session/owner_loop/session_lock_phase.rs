@@ -407,6 +407,7 @@ macro_rules! service_session_lock {
                         &mut launcher_keyboard,
                     );
                     session_lock_input = None;
+                    scripting.held_command.stop();
                     input_sender.set_synthetic_admitted(true);
                     crate::session_println!(
                         "sophia_live_session_lock schema=1 status=unlocked epoch={}",
@@ -481,27 +482,12 @@ macro_rules! service_session_lock {
                 }
             }
             for key in input.take_commands() {
-                if logout_requested || session_quiescence.is_some() {
-                    continue;
+                let Some(locked) = application_launches.locked.get(key) else { continue };
+                if locked.repeat {
+                    let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    scripting.held_command.fired(key, Arc::clone(&locked.command), config.key_repeat_config, now);
                 }
-                let commands = std::mem::take(&mut application_launches.locked);
-                commands.start(key, secondary_children, |command| {
-                    ApplicationLaunchTurn {
-                        applications: application_launches,
-                        authentication: authenticated_launches,
-                        wake: owner_wake.notifier(),
-                    }
-                    .spawn_registered(
-                        config,
-                        xauthority,
-                        command,
-                        crate::diagnostics::application::LaunchContext {
-                            source: crate::diagnostics::application::LaunchSource::Shortcut,
-                            transaction: None,
-                        },
-                    )
-                });
-                application_launches.locked = commands;
+                start_key_command!(key, &locked.command);
             }
             for chord in input.take_chords() {
                 if let (Some(provider), Some(epoch)) =

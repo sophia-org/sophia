@@ -21,8 +21,8 @@ pub(super) struct ManagedSessionChild {
     pub(super) developer_launch: Option<sophia_runtime::developer_launch::DeveloperLaunchTicket>,
     /// An agent that the person let in asked for it.
     pub(super) by_agent: bool,
-    /// The key that started it while the session was locked.
-    pub(super) locked_key: Option<u32>,
+    /// The marked media key that started it.
+    pub(super) started_by_key: Option<u32>,
     /// Who waits for the passphrase. It hears of the end when this is dropped.
     pub(super) asker: Option<sophia_runtime::passphrase::PassphraseAsker>,
 }
@@ -81,7 +81,7 @@ impl ManagedSessionChild {
             shell_launch: None,
             developer_launch: None,
             by_agent: false,
-            locked_key: None,
+            started_by_key: None,
             asker: None,
             id,
             launch_transaction: None,
