@@ -332,6 +332,37 @@ fn sheet_binding_receipt_is_exact_and_failed_recording_cannot_create_one() {
     target_has_atomic = "64"
 ))]
 #[test]
+fn prejoin_cover_pauses_only_the_selected_attempt_without_restarting_the_budget() {
+    let mut h = Harness::new();
+    let owner = &mut h.owner;
+    let start = Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    let key = owner.processes.reserve_sheet_for_clock(0);
+    owner.started_at[0] = Some(start);
+    for (elapsed, locked) in [(2, true), (4, true), (7, false), (8, true)] {
+        owner.cover_panel_sheets(locked, at(elapsed));
+    }
+    let (current, clock) = owner.sheet_clocks[0].as_ref().unwrap();
+    assert_eq!(*current, key);
+    assert!(clock.locked());
+    assert_eq!(clock.deadline(), None);
+    owner.cover_panel_sheets(false, at(10));
+    owner.cover_panel_sheets(false, at(12));
+    let (_, clock) = owner.sheet_clocks[0].as_ref().unwrap();
+    assert_eq!(clock.deadline(), Some(at(17)));
+    assert_eq!(clock.expired(at(16)), None);
+    assert_eq!(clock.expired(at(17)), Some("first_shown"));
+    assert!(!owner.sheet_attempted);
+    owner.stop(key).unwrap();
+}
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
 fn ordinary_bar_never_starts_a_sheet_or_requests_its_wake() {
     let mut h = Harness::new();
     let (key, _peer, _lease) = h.connect(0);

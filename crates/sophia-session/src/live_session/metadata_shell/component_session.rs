@@ -56,6 +56,16 @@ pub struct ShellComponentSession {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
+    sheet_clocks: [Option<(
+        ComponentConnectionKey,
+        sophia_renderer_live::panel_exchange::PanelClock,
+    )>; MAX_SHELL_COMPONENTS],
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
     sheet_gpu_binding: std::cell::Cell<Option<ComponentConnectionKey>>,
     #[cfg(all(
         feature = "experimental-panel-loan",
@@ -291,6 +301,13 @@ impl ShellComponentSession {
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
+            sheet_clocks: std::array::from_fn(|_| None),
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
             sheet_gpu_binding: std::cell::Cell::new(None),
             #[cfg(all(
                 feature = "experimental-panel-loan",
@@ -461,6 +478,11 @@ impl ShellComponentSession {
             self.plans[key.slot]
                 .gpu
                 .panel_target(key.grant.connection_epoch, evidence, outputs)?;
+        let clock = self.sheet_clocks[key.slot]
+            .take()
+            .filter(|(active, _)| *active == key)
+            .map(|(_, clock)| clock)
+            .unwrap_or_else(|| sophia_renderer_live::panel_exchange::PanelClock::new(started));
         self.with_service(key, |service, wire| {
             let ShellComponentService::Bar(bar) = service else {
                 return Err("sheet requires the bar");
@@ -471,7 +493,7 @@ impl ShellComponentSession {
                 &device,
                 sophia_runtime::image_budget::ImageBudget::new(12 * 1024 * 1024),
                 wake(),
-                started,
+                clock,
             )
         })??;
         Ok(())
@@ -507,6 +529,33 @@ impl ShellComponentSession {
         locked: bool,
         now: std::time::Instant,
     ) {
+        // A launch starts only on an active desktop. Cover can arrive while
+        // its wire is still negotiating, before there is a service to notify.
+        // Pause only the first-picture budget, never the authentication timer.
+        if !self.sheet_attempted {
+            for slot in 0..self.plans.len() {
+                if let Some(key) = self.processes.attempt(slot)
+                    && let Some(started) = self.started_at[slot]
+                    && self.connections().sheet_selected(key)
+                {
+                    let entry = &mut self.sheet_clocks[slot];
+                    if entry.as_ref().is_some_and(|(active, _)| *active != key) {
+                        *entry = None;
+                    }
+                    let (_, clock) = entry.get_or_insert_with(|| {
+                        (
+                            key,
+                            sophia_renderer_live::panel_exchange::PanelClock::new(started),
+                        )
+                    });
+                    if locked {
+                        clock.lock(now);
+                    } else {
+                        clock.unlock(now);
+                    }
+                }
+            }
+        }
         for ready in self.ready.iter_mut().flatten() {
             if let ShellComponentService::Bar(bar) = &mut ready.service {
                 bar.cover_panel_sheet(locked, now);

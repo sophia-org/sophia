@@ -10,6 +10,13 @@ pub(super) enum Sheet {
 }
 
 impl ShellComponentConnections {
+    /// Timing only. A reserved or negotiating connection cannot serve pixels.
+    pub(crate) fn sheet_selected(&self, key: ComponentConnectionKey) -> bool {
+        self.connections
+            .get(key.slot)
+            .is_some_and(|c| c.sheet == Sheet::Selected(key.grant))
+    }
+
     pub(crate) fn connected_sheet(
         &self,
         key: ComponentConnectionKey,

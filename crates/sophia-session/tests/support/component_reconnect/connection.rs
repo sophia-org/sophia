@@ -6,6 +6,20 @@ use super::*;
 use std::path::PathBuf;
 
 impl ShellComponentProcesses {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn reserve_sheet_for_clock(&mut self, slot: usize) -> ComponentConnectionKey {
+        self.connections.prepare_sheet_listener(slot).unwrap();
+        let key = self.connections.reserve_attempt(slot).unwrap();
+        self.slots[slot].key = Some(key);
+        self.connections.select_sheet(key).unwrap();
+        key
+    }
+
     pub(crate) fn reconnect_fixture_endpoint(
         &mut self,
         slot: usize,

@@ -75,7 +75,8 @@ impl Timing {
         }
     }
 
-    pub(super) fn locked(&self) -> bool {
+    /// Whether cover is pausing the first or next visible picture.
+    pub fn locked(&self) -> bool {
         matches!(self.display, Display::Locked(_))
     }
 

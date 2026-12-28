@@ -59,12 +59,17 @@ fn selection_requires_prepared_bar_and_exact_reservation() {
         o.prepare_sheet_listener(b).unwrap();
         let k = o.reserve_attempt(b).unwrap();
         assert!(o.select_sheet(old).is_err());
+        assert!(!o.sheet_selected(k));
         o.select_sheet(k).unwrap();
+        assert!(o.sheet_selected(k));
+        assert!(!o.sheet_selected(old));
+        assert!(o.connected_sheet(k).is_err());
         assert!(o.select_sheet(k).is_err());
         #[cfg(feature = "experimental-panel-transfer")]
         assert!(o.select_trial(k).is_err());
         assert!(o.begin_negotiation(k, &evidence(), WAIT, GRANTED).is_err());
         assert_eq!(o.phase(k), Ok(ComponentConnectionPhase::Revoked));
+        assert!(!o.sheet_selected(k));
         assert!(o.socket_path(b).unwrap().ends_with("shell.sock"));
     });
 }

@@ -87,7 +87,7 @@ impl PanelComponentService {
         node: &LiveRenderDeviceIdentitySnapshot,
         budget: ImageBudget,
         wake: sophia_wake::Notifier,
-        started: Instant,
+        clock: PanelClock,
     ) -> Result<(), &'static str> {
         if self.content.sheet.is_some()
             || self.content.sheet_retirement.is_some()
@@ -109,8 +109,8 @@ impl PanelComponentService {
             node: node.clone(),
             budget,
             wake,
-            clock: Some(PanelClock::new(started)),
-            covered: false,
+            covered: clock.locked(),
+            clock: Some(clock),
             opening: None,
             running: None,
             stopped: None,
