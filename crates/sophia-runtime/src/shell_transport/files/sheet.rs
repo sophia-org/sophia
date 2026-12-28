@@ -38,7 +38,7 @@ impl ShellComponentTransport {
         let grant = self.content_grant.ok_or(denied)?;
         if !self.authentication_required
             || !self.endpoint.has_panel_listener()
-            || self.capabilities != crate::shell_transport::negotiation_panel::WELCOME
+            || self.capabilities != crate::shell_transport::negotiation_panel::SHEET_WELCOME
             || self.image_config.is_some()
             || grant != self.store_grant
             || grant.connection_epoch != self.connection_epoch

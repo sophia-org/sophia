@@ -10,7 +10,7 @@ impl ShellComponentTransport {
         hello: ShellV1ClientHello,
     ) -> Result<(ShellV1ServerWelcome, Option<ContentLimits>), ShellTransportError> {
         #[cfg(feature = "experimental-panel-transfer")]
-        if self.negotiation.as_ref().is_some_and(|n| n.panel) {
+        if self.negotiation.as_ref().is_some_and(|n| n.panel.is_some()) {
             return self.select_panel_negotiation(epochs, connection_epoch, content_policy, hello);
         }
         const SEALED: u64 = 1 << 13;

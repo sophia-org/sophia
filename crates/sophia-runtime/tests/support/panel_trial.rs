@@ -219,11 +219,14 @@ impl Fixture {
         )
     }
     fn select(&mut self) {
+        self.select_profile(CAPABILITIES);
+    }
+    fn select_profile(&mut self, capabilities: u64) {
         let limits = ContentLimits::prototype(GRANT);
         let bytes = encode_limits_object(1, &limits).unwrap();
         self.wire
             .export_mut()
-            .complete_negotiation(Some((bytes, limits)), CAPABILITIES)
+            .complete_negotiation(Some((bytes, limits)), capabilities)
             .unwrap();
     }
     fn grant(&mut self, socket: UnixStream) -> Result<(), Errno> {
@@ -290,12 +293,13 @@ impl Fixture {
         outcome
     }
     fn attach(reserve: usize) -> (Self, Pipeline, sophia_9p_client::records::Fid) {
-        Self::attach_over(reserve, UnixStream::pair().unwrap())
+        Self::attach_over(reserve, UnixStream::pair().unwrap(), CAPABILITIES)
     }
 
     fn attach_over(
         reserve: usize,
         streams: (UnixStream, UnixStream),
+        capabilities: u64,
     ) -> (Self, Pipeline, sophia_9p_client::records::Fid) {
         let (mut f, peer) = Self::over(reserve, streams);
         let end = Instant::now() + WAIT;
@@ -312,7 +316,7 @@ impl Fixture {
         assert!(matches!(f.reply(&mut c), Reply::Auth(_)));
         let (_, root) = c.attach_with_afid(afid, b"shell", b"bar").unwrap();
         assert!(matches!(f.reply(&mut c), Reply::Attach(_)));
-        f.select();
+        f.select_profile(capabilities);
         (f, c, root)
     }
     fn reply(&mut self, c: &mut Pipeline) -> Reply {

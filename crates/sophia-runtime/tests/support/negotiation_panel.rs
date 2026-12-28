@@ -292,3 +292,83 @@ fn prepare_if_supported(s: &mut ShellComponentTransport) -> bool {
 #[cfg(feature = "experimental-resident-transfer")]
 #[path = "panel_byte_stream.rs"]
 mod byte_stream;
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn sheet_profile_is_exact_and_never_a_byte_or_recovery_choice() {
+    for sheet in [false, true] {
+        let (mut s, mut e) = base();
+        s.prepare_panel_listener().unwrap();
+        authorize(&mut s, std::process::id());
+        reserve(&mut s, &mut e, 1, ContentStoreProfile::Legacy);
+        if sheet {
+            s.begin_sheet_file_negotiation(&e, 1, WAIT, POLICY).unwrap();
+        } else {
+            s.begin_panel_file_negotiation(&e, 1, WAIT, POLICY).unwrap();
+        }
+        let (revision, mask) = if sheet {
+            (17, 0x0400_0781)
+        } else {
+            (16, 0x0200_0781)
+        };
+        let opposite = if sheet {
+            offer(16, 16, 0x0200_0781)
+        } else {
+            offer(17, 17, 0x0400_0781)
+        };
+        assert!(
+            s.select_negotiation(&mut e, 1, POLICY, opposite).is_err(),
+            "accepted the other carrier"
+        );
+        for i in 0..64 {
+            assert!(
+                s.select_negotiation(
+                    &mut e,
+                    1,
+                    POLICY,
+                    offer(revision, revision, mask ^ (1 << i))
+                )
+                .is_err()
+            );
+        }
+        for (a, b) in [(16, 17), (10, 10), (13, 13), (0, 17), (17, 18)] {
+            assert!(
+                s.select_negotiation(&mut e, 1, POLICY, offer(a, b, mask))
+                    .is_err()
+            );
+        }
+        let (welcome, limits) = s
+            .select_negotiation(&mut e, 1, POLICY, offer(revision, revision, mask))
+            .unwrap();
+        assert_eq!(
+            (welcome.selected_revision, welcome.capabilities),
+            (revision, mask | 2)
+        );
+        assert!(limits.is_some());
+        assert!(super::files::encode_negotiated(welcome, true).is_ok());
+        s.disconnect(&mut e).unwrap();
+        authorize(&mut s, std::process::id());
+        reserve(&mut s, &mut e, 2, ContentStoreProfile::Legacy);
+        s.begin_file_negotiation(&e, 2, WAIT, POLICY).unwrap();
+        for (min, max) in [(6, 6), (6, 17)] {
+            assert!(
+                s.select_negotiation(&mut e, 2, POLICY, offer(min, max, 0x0400_0781))
+                    .is_err(),
+                "ordinary handshake admitted sheet bit"
+            );
+        }
+        assert!(
+            s.select_negotiation(&mut e, 2, POLICY, offer(17, 17, 0x0400_0781))
+                .is_err()
+        );
+        assert!(
+            s.select_negotiation(&mut e, 2, POLICY, offer(6, 6, 0x781))
+                .is_ok()
+        );
+    }
+}

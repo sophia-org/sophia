@@ -7,9 +7,10 @@ fn one_panel() -> (Bound, Pipeline) {
     crate::shell_transport::negotiation_panel_tests::authorize(&mut state, std::process::id());
     let peer = UnixStream::connect(state.socket_path()).unwrap();
     let accepted = state.endpoint.poll_expected().unwrap().unwrap();
-    let (f, client, _) = Fixture::attach_over(1024, (accepted, peer));
+    let (f, client, _) = Fixture::attach_over(1024, (accepted, peer), 0x0400_0783);
     let mut b = Bound::with_transport(f, state);
     let state = &mut b.state;
+    state.capabilities = 0x0400_0783;
     state.store_grant = GRANT;
     state.connection_epoch = GRANT.connection_epoch;
     assert!(state.bind_panel_sheet(&b.epochs).is_err());
@@ -52,7 +53,7 @@ fn sheet_requires_the_attached_private_peer_and_exclusive_grant() {
         "grant",
         "store",
         "profile",
-        "listener",
+        "bytes",
     ] {
         let (mut b, _client) = one_panel();
         let binding = b.state.bind_panel_sheet(&b.epochs).unwrap();
@@ -69,10 +70,7 @@ fn sheet_requires_the_attached_private_peer_and_exclusive_grant() {
             "grant" => b.state.content_grant.as_mut().unwrap().content_grant_epoch += 1,
             "store" => assert!(b.epochs.disconnect(GRANT)),
             "profile" => b.state.capabilities = 0,
-            "listener" => b
-                .state
-                .arm_panel_stream(b.budget.clone(), std::sync::mpsc::sync_channel(1).0)
-                .unwrap(),
+            "bytes" => b.state.capabilities = 0x0200_0783,
             _ => unreachable!(),
         }
         assert!(
@@ -190,4 +188,17 @@ fn control_credentials_must_match_the_protected_endpoint() {
     let _accepted = accepted.unwrap();
     b.state.endpoint = other.endpoint;
     assert!(b.state.bind_panel_sheet(&b.epochs).is_err());
+}
+
+#[test]
+fn sheet_wire_never_discloses_the_byte_channel() {
+    let (mut b, _client) = one_panel();
+    let path = b.state.socket_path().with_file_name("t533.sock");
+    assert!(
+        b.state
+            .arm_panel_stream(b.budget.clone(), std::sync::mpsc::sync_channel(1).0)
+            .is_err()
+    );
+    assert!(!path.exists());
+    assert!(!b.wire().export().disclose_transfer());
 }
