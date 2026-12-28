@@ -220,7 +220,6 @@ impl ReloadFixture {
             expected_operation_slot: None,
             pending_operation: None,
             active_output: output.id,
-            active_connectors_away: None,
             deferred_command: None,
             transport_unavailable: false,
             proof_fault_after: None,

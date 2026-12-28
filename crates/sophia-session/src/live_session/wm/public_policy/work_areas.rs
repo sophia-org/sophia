@@ -1,12 +1,4 @@
 impl LiveWmSession {
-    /// A key or a button went down on the unlocked desktop. From here on the
-    /// person's choice of monitor counts, not the one before the outage.
-    fn desktop_used(&mut self) {
-        if let Some(public) = self.public.as_mut() {
-            public.active_connectors_away = None;
-        }
-    }
-
     fn update_public_work_areas_at(
         &mut self,
         layout: &PersistentLiveLayout,
@@ -40,35 +32,20 @@ impl LiveWmSession {
             .output_policy_capabilities
             .as_deref()
             .unwrap_or(&public.output_capabilities);
-        let mut active_away = public.active_connectors_away.clone();
         let next_active = if let Some(policy) = policy {
             // The number may have moved; the connector names the monitor.
-            let find = |wanted: &BTreeSet<String>| {
-                policy
-                    .capabilities
-                    .iter()
-                    .find(|cap| {
-                        next_live.contains(&cap.output()) && wanted.contains(cap.connector_key())
-                    })
-                    .map(|cap| cap.output())
-            };
-            let returned = active_away.as_ref().and_then(find);
-            if returned.is_some() {
-                active_away = None;
-            }
-            returned.unwrap_or_else(|| {
-                let active = effective_capabilities
-                    .iter()
-                    .filter(|cap| cap.output() == public.active_output)
-                    .map(|cap| cap.connector_key().to_owned())
-                    .collect::<BTreeSet<_>>();
-                find(&active).unwrap_or_else(|| {
-                    if !active.is_empty() {
-                        active_away.get_or_insert(active);
-                    }
-                    primary.id
+            let active = effective_capabilities
+                .iter()
+                .filter(|cap| cap.output() == public.active_output)
+                .map(|cap| cap.connector_key())
+                .collect::<BTreeSet<_>>();
+            policy
+                .capabilities
+                .iter()
+                .find(|cap| {
+                    next_live.contains(&cap.output()) && active.contains(cap.connector_key())
                 })
-            })
+                .map_or(primary.id, |cap| cap.output())
         } else if next_live.contains(&public.active_output) {
             public.active_output
         } else {
@@ -203,7 +180,6 @@ impl LiveWmSession {
         }
         public.work_areas = next_work_areas;
         public.active_output = next_active;
-        public.active_connectors_away = active_away;
         public.queue = next_queue;
         // Advance the reducer scene at the owner-observation boundary, before
         // a replacement request is issued. An in-flight response derived from

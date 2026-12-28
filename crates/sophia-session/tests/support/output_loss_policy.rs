@@ -7,13 +7,15 @@ use sophia_protocol::{
     SurfacePresentationRole,
 };
 
-// Supplied committed policy and authority facts; no card, WM process or pixel
-// retirement. The topology update, scene validation and outgoing cycle are real.
-pub(super) fn occupied_outputs() -> (
+pub(super) type Topology = (
     ReloadFixture,
     PersistentLiveLayout,
     [sophia_engine::HeadlessOutput; 2],
-) {
+);
+
+// Supplied committed policy and authority facts; no card, WM process or pixel
+// retirement. The topology update, scene validation and outgoing cycle are real.
+pub(super) fn occupied_outputs() -> Topology {
     let mut fixture = ReloadFixture::new();
     let left = sophia_engine::HeadlessOutput::deterministic();
     let right = sophia_engine::HeadlessOutput {

@@ -666,6 +666,10 @@ complete source through the declared independent-file transport or uses the
 admitted CPU fallback. It may not submit a renderer-local handle on another
 card or degrade one mirror head silently.
 
+When a monitor returns, Sophia keeps the output that is active now. A window
+manager that wants to restore the earlier one selects the returned output in its
+next proposal.
+
 ## Observability and Acceptance
 
 Reduced evidence must make the architecture distinguishable from output-level
