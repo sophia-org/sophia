@@ -2757,8 +2757,13 @@ Dropped with t495 if the Assistant login goes.
 
 ## t497
 
-Open point from t388: should access end by itself when the person takes over the mouse or the keyboard? Today the key,
-Pause, the time limit, the lock and logout end it.
+Rule by niltempus, 2026-12-27, for the point left from t388: when the person uses the mouse or the keyboard, the agent
+pauses, and it goes on when the person has stopped. Access itself does not end by that. The key, Pause, the time
+limit, the lock and logout end it as today.
+
+To settle in the design: how long the person must be still before the agent goes on; that keys and buttons the agent
+holds are released at the pause; that the agent is told, and sees the desktop anew before it acts again, since focus
+and windows may have changed; and that input which the agent sent before the pause is not played afterwards.
 
 The owner wants one key to open the whole ordinary desktop to an agent, for
 development, and not only the applications that t472 lists. It is an explicit
