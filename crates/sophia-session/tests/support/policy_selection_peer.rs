@@ -12,17 +12,14 @@ pub(in crate::live_session) fn authenticated_startup(
     let stdin = std::io::stdin();
     rustix::io::fcntl_setfd(&stdin, rustix::io::FdFlags::CLOEXEC).unwrap();
     let relay = UnixStream::from(rustix::io::fcntl_dupfd_cloexec(&stdin, 3).unwrap());
-    let mut client = sophia_launch_client::Client::over(
+    let mut client = or_end(sophia_launch_client::Client::over(
         stream.try_clone().unwrap(),
         relay,
         b"wm",
         b"spatial-policy",
-    )
-    .unwrap();
+    ));
     while !client.ready() {
-        client
-            .poll()
-            .expect("normal WM owner must authenticate its protected peer");
+        or_end(client.poll());
         client.wait_for_io(Duration::from_millis(10)).unwrap();
     }
     let admitted = client.into_authenticated().unwrap();
@@ -51,4 +48,20 @@ pub(in crate::live_session) fn authenticated_startup(
     peer.open(3, b"submit", 1);
     peer.open(4, b"ack", 1);
     super::startup::tests::selected_transport_admitted(peer)
+}
+
+/// The parent refuses its last replacement while this peer authenticates, so a
+/// lost connection ends the peer without a panic. One lost at any other time
+/// still fails the parent, which waits for what this peer writes.
+fn or_end<T>(result: Result<T, sophia_launch_client::Error>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(sophia_launch_client::Error::Wire(
+            error @ sophia_9p_client::pipeline::PipelineError::Io(_),
+        )) => {
+            eprintln!("the parent ended the connection: {error}");
+            std::process::exit(0)
+        }
+        Err(error) => panic!("normal WM owner must authenticate its protected peer: {error}"),
+    }
 }

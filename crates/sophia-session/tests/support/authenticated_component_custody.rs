@@ -249,7 +249,8 @@ impl Fixture {
         id: u64,
     ) {
         let report = reports.join(bar.grant.connection_epoch.to_string());
-        std::fs::write(report.with_extension(id.to_string()), b"").unwrap();
+        let request = report.with_extension(id.to_string());
+        std::fs::write(&request, b"").unwrap();
         let resource = ContentResourceId { id, ..RESOURCE };
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -261,7 +262,9 @@ impl Fixture {
                     t.lease_content_resource(bar.grant, resource).is_ok()
                 })
                 .unwrap();
-            if accepted {
+            // The bar takes the request away once its offer is settled: only
+            // then may the parent stop it.
+            if accepted && !request.exists() {
                 return;
             }
             assert!(Instant::now() < deadline, "the bar made no progress");
@@ -999,12 +1002,14 @@ fn protected_custody_child() {
     let end = Instant::now() + Duration::from_secs(10);
     let mut next = RESOURCE.id + 1;
     while Instant::now() < end {
-        if !native && report.with_extension(next.to_string()).exists() {
+        let request = report.with_extension(next.to_string());
+        if !native && request.exists() {
             let another = RingUpload {
                 resource: next,
                 ..metadata
             };
             sdk_image::upload(&mut client, another, &[1, 2, 3, 255]);
+            std::fs::remove_file(&request).unwrap();
             next += 1;
         }
         std::thread::sleep(Duration::from_millis(1));
