@@ -538,6 +538,10 @@ to the window, that revision, and the installed acceptance.
 
 ### t446
 
+**2026-12-27, with t533:** the goal is no longer a Mach mapping that a client can write, but the portable destination
+of t444. Left here: application frames without a screen on macOS and PureDarwin, with the evidence of each host. The
+older questions about the mapping stay below as history and qualify nothing.
+
 Stage 4. Enable the pixel path on Darwin behind the contract. The Mini's
 branch `b9b79178e` is held as evidence, not merged whole. Its duplicate
 Mach storage is retired in favour of t444's crate, only the transport
