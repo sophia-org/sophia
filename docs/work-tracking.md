@@ -31,6 +31,17 @@ complete. Milestone completion requires the full exit, including physical
 acceptance where required. An implemented slice, retargeting, and deferral are
 different outcomes.
 
+## Close old tasks before adding new ones
+
+Decided by niltempus on 2026-12-27. The list stays flexible, but it must not grow faster than it shrinks.
+
+- A new task needs an old one closed first. Merging or putting off a task does not count as closing it.
+- Two kinds may always come in: what niltempus asks for, and a fault that can end a session, lose data or break
+  security. The next old task closed pays for it.
+- A small fault is fixed at once, with its test and without a task. An idea becomes a sentence in a task that exists.
+- Any current task can be exchanged for a deferred one when something else matters more.
+- One person or agent, the lead, adds rows. Others propose them.
+
 ## Task format and order
 
 A task looks like this:
