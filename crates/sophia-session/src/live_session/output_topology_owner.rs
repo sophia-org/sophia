@@ -77,6 +77,8 @@ struct LiveOutputTopologyOwner {
     /// A hotplug notice that arrived under a policy quarantine and still owes
     /// a rescan once the owner settles.
     deferred_hotplug_notice: bool,
+    /// Keys and clicks refused since no monitor is there.
+    inputs_dropped: u64,
 }
 
 impl LiveOutputTopologyOwner {
@@ -106,6 +108,7 @@ impl LiveOutputTopologyOwner {
             presentation_baseline: 0,
             presentation_pending: false,
             deferred_hotplug_notice: false,
+            inputs_dropped: 0,
         })
     }
 
@@ -424,6 +427,17 @@ impl LiveOutputTopologyOwner {
 
     const fn input_quarantined(&self) -> bool {
         !matches!(self.phase, LiveOutputTopologyPhase::Stable)
+    }
+
+    /// The one line about what was dropped, once input is back.
+    fn take_dropped_inputs(&mut self) -> Option<String> {
+        if self.input_quarantined() {
+            return None;
+        }
+        let count = std::mem::take(&mut self.inputs_dropped);
+        (count != 0).then(|| {
+            format!("sophia_live_output_topology schema=1 status=inputs_dropped count={count}")
+        })
     }
 
     /// A cover observed on installed heads may be named by the published

@@ -964,6 +964,9 @@ they neither spend the activation allowance nor count as a monitor returning.
 Waiting or repeated probe-failure records stop
 after the short series and the first slow probe; notices restart the series,
 and a changed outcome gets a record without resetting cadence.
+While no monitor is there, only the keys for the lock, logout and a console switch
+work, and the emergency chord. Nobody would see what the others do, so they are dropped
+and counted.
 The five-second interval favors return latency; with a matching GPU
 autosuspend delay it may keep an unplugged GPU awake.
 Returning hardware restores saved preferences; an eligible surviving

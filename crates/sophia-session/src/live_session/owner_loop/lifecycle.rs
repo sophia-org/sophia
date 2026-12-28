@@ -145,6 +145,8 @@
         }
         if output_topology_owner.input_quarantined() {
             input_routing_mode = PhysicalInputRoutingMode::ShortcutsOnly;
+        } else if let Some(record) = output_topology_owner.take_dropped_inputs() {
+            crate::session_println!("{record}");
         }
         if runtime_deadline_key_drain.is_draining() || session_quiescence.is_some() {
             input_routing_mode = PhysicalInputRoutingMode::Suppressed;
@@ -156,6 +158,7 @@
             // A locked seat matches no WM chord: its keys belong to the lock.
             wm.observe_keyboard_matching(
                 !session_lock.holds_input()
+                    && (native_scanout.is_some() || !output_topology_owner.input_quarantined())
                     && !matches!(
                         input_routing_mode,
                         PhysicalInputRoutingMode::CursorOnly | PhysicalInputRoutingMode::Suppressed

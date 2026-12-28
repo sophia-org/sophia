@@ -39,6 +39,14 @@ impl LivePublicPolicyState {
 
 type CommittedSessionAction = (TransactionId, WmSessionAction, Option<SurfaceId>);
 
+/// See `input_without_a_monitor`.
+#[derive(Debug, PartialEq)]
+enum InputWithoutMonitor {
+    Pass,
+    Logout(CommittedSessionAction),
+    Dropped,
+}
+
 impl LiveWmSession {
     /// What this end of the process is to the restart budget.
     fn restart_event(&mut self) -> SupervisorEvent {
@@ -87,23 +95,69 @@ impl LiveWmSession {
         &mut self,
         action: WmActionId,
     ) -> Result<Option<CommittedSessionAction>, Box<dyn std::error::Error>> {
-        let Some(public) = self.public.as_mut().filter(|_| self.degraded) else {
+        if !self.degraded {
             return Ok(None);
-        };
+        }
+        match self.session_key(action) {
+            Some(WmSessionAction::RestartWm | WmSessionAction::Logout) => self.take_session_key(action),
+            _ => Ok(None),
+        }
+    }
+
+    /// What Session itself does for a key of the last accepted profile.
+    fn session_key(&self, action: WmActionId) -> Option<WmSessionAction> {
+        let public = self.public.as_ref()?;
         let slot = public.accepted_configuration.as_ref().and_then(|configuration| {
             configuration.actions.iter().find(|known| known.action == action)?.session_operation_slot
         });
-        let session_action = public
+        public
             .session_operations
             .iter()
             .find(|operation| Some(operation.slot) == slot)
-            .and_then(|operation| public.operation_actions.get(&operation.token).copied());
-        match session_action {
-            Some(session_action @ (WmSessionAction::RestartWm | WmSessionAction::Logout)) => {
-                Ok(Some((public.mint_transaction()?, session_action, None)))
+            .and_then(|operation| public.operation_actions.get(&operation.token).copied())
+    }
+
+    /// The same, to be carried out now without asking the window manager.
+    fn take_session_key(
+        &mut self,
+        action: WmActionId,
+    ) -> Result<Option<CommittedSessionAction>, Box<dyn std::error::Error>> {
+        let Some(session_action) = self.session_key(action) else {
+            return Ok(None);
+        };
+        let public = self.public.as_mut().ok_or("session key has no transaction owner")?;
+        Ok(Some((public.mint_transaction()?, session_action, None)))
+    }
+
+    /// What an input still does while no monitor is there, when nobody sees what
+    /// it would change: a key locks or logs out, and an open chord may end.
+    /// Every other one is refused, so nothing of it acts or repeats later.
+    fn input_without_a_monitor(
+        &mut self,
+        input: PhysicalPolicyInput,
+    ) -> Result<InputWithoutMonitor, Box<dyn std::error::Error>> {
+        let action = match input {
+            PhysicalPolicyInput::Chord(sophia_engine::WmChordEvent::Ended { .. }) => {
+                return Ok(InputWithoutMonitor::Pass);
             }
-            _ => Ok(None),
+            PhysicalPolicyInput::Action(action) => action,
+            PhysicalPolicyInput::ChordAction(chorded) => {
+                if let Some(ended) = chorded.refuse(self.shortcuts.as_mut()) {
+                    self.enqueue_chord_event(ended)?;
+                }
+                chorded.action
+            }
+            _ => return Ok(InputWithoutMonitor::Dropped),
+        };
+        if physical_action_route(action) == PhysicalActionRoute::Lock {
+            return Ok(InputWithoutMonitor::Pass);
         }
+        if self.session_key(action) != Some(WmSessionAction::Logout) {
+            return Ok(InputWithoutMonitor::Dropped);
+        }
+        Ok(self
+            .take_session_key(action)?
+            .map_or(InputWithoutMonitor::Dropped, InputWithoutMonitor::Logout))
     }
 
     /// The supervisor while the next `poll_public_restart` reaches its

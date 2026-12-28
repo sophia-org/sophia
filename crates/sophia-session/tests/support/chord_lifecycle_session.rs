@@ -444,6 +444,32 @@ fn leaving_keyboard_matching_cancels_open_chords_once() {
     assert!(reopened.chord.is_some_and(|chord| chord.opens && chord.token != token));
 }
 
+/// A chord begun while no monitor is there is refused, so it is neither held
+/// nor ended later, though its keys stay down until one returns. The end of an
+/// older one still reaches the window manager.
+#[test]
+fn a_chord_pressed_without_a_monitor_never_acts() {
+    let mut c = chords();
+    c.key(ALT, true, 0);
+    let opener = c.key(TAB, true, 0);
+    let chord = opener.chord.unwrap();
+    let pressed = PhysicalPolicyInput::ChordAction(PhysicalChordAction {
+        action: opener.action.unwrap(),
+        chord,
+        device: KEYBOARD,
+        keycode: TAB,
+    });
+    let refused = c.fixture.wm.input_without_a_monitor(pressed).unwrap();
+    assert_eq!(refused, InputWithoutMonitor::Dropped);
+    assert!(c.fixture.wm.service_shortcuts(1_000).is_empty());
+    let ended = PhysicalPolicyInput::Chord(sophia_engine::WmChordEvent::Ended {
+        token: chord.token,
+        end: PolicyChordEnd::Cancelled,
+    });
+    let ended = c.fixture.wm.input_without_a_monitor(ended).unwrap();
+    assert_eq!(ended, InputWithoutMonitor::Pass);
+}
+
 /// Review R4: a configured policy that is degraded, whose transport is
 /// unavailable, or that is restarting cannot spend a credit; the opener is
 /// withheld and its credit returns.

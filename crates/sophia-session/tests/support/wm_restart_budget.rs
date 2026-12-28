@@ -455,3 +455,27 @@ fn an_agents_window_action_needs_a_window_manager_that_runs() {
     let stopped = ControlSignature::for_agent(signature, Some(stopped));
     assert_eq!(stopped.err(), refused);
 }
+
+#[test]
+fn without_a_monitor_only_lock_and_logout_act() {
+    let mut wm = Restarts::stopped();
+    // The same while the window manager runs.
+    for degraded in [true, false] {
+        wm.fixture.wm.degraded = degraded;
+        let mut press = |raw| {
+            let input = PhysicalPolicyInput::Action(WmActionId::from_raw(raw));
+            wm.fixture.wm.input_without_a_monitor(input).unwrap()
+        };
+        assert_eq!(press(SESSION_LOCK_SHORTCUT_ACTION.raw()), InputWithoutMonitor::Pass);
+        assert!(matches!(
+            press(12),
+            InputWithoutMonitor::Logout((_, WmSessionAction::Logout, None))
+        ));
+        for other in [11, 13, 14, 15, 99] {
+            assert_eq!(press(other), InputWithoutMonitor::Dropped, "{other}");
+        }
+    }
+    let click = PhysicalPolicyInput::ClickFocus(SurfaceId::new(1, 1));
+    let click = wm.fixture.wm.input_without_a_monitor(click).unwrap();
+    assert_eq!(click, InputWithoutMonitor::Dropped);
+}

@@ -35,6 +35,23 @@ macro_rules! dispatch_physical_policy_inputs {
                     physical_policy_inputs.hold(input);
                     break;
                 }
+                // Until an owner is there again. A console switch never comes here.
+                if native_scanout.is_none() && output_topology_owner.input_quarantined()
+                    && let Some(wm) = wm_session.as_mut()
+                {
+                    scripting.held_command.stop();
+                    match wm.input_without_a_monitor(input)? {
+                        InputWithoutMonitor::Pass => {}
+                        InputWithoutMonitor::Logout(logout) => {
+                            committed_session_actions.push_back(logout);
+                            continue;
+                        }
+                        InputWithoutMonitor::Dropped => {
+                            output_topology_owner.inputs_dropped += u64::from(!session_lock.holds_input());
+                            continue;
+                        }
+                    }
+                }
                 let pressed = match input {
                     PhysicalPolicyInput::Action(action) => Some(action),
                     PhysicalPolicyInput::ChordAction(chorded) => Some(chorded.action),

@@ -318,6 +318,22 @@ fn the_wait_for_the_window_manager_ends_by_its_answer_its_end_or_the_time() {
 }
 
 #[test]
+fn what_was_dropped_is_recorded_once_and_only_when_input_is_back() {
+    let mut owner = owner();
+    owner.begin_rescan(1).unwrap();
+    owner.inputs_dropped = 3;
+    assert_eq!(owner.take_dropped_inputs(), None);
+    observe_unmirrored(&mut owner, vec![output(1, 1280)]).unwrap();
+    owner.phase = LiveOutputTopologyPhase::Stable;
+    let record = owner.take_dropped_inputs().unwrap();
+    assert_eq!(
+        crate::diagnostics::reduced_record(&record).as_deref(),
+        Some("sophia_live_output_topology schema=1 status=inputs_dropped count=3")
+    );
+    assert_eq!(owner.take_dropped_inputs(), None);
+}
+
+#[test]
 fn a_second_notice_in_any_phase_still_ends_with_input() {
     for steps in 0..4 {
         let mut owner = owner();
