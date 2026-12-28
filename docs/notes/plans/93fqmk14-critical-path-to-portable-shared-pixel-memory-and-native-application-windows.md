@@ -556,6 +556,21 @@ Two questions about the candidate are open:
 - Which control really loses pages on macOS? Without one, no test there can
   show that the lock keeps them.
 
+### t533
+
+Direction approved by niltempus on 2026-12-27, for every host: one standard for shells, desktops and ordinary
+applications. 9P stays control only. A bounded local transfer moves the pixels into storage that Session owns, and only
+trusted display components share that storage. This replaces reading a client's writable pages as the goal.
+
+The four guarantees of the [contract](../../sophia-shared-pixel-memory.md) stay. What proves each of them at this
+boundary has to be written down first. The cost is compared in [t466](#t466).
+
+Nothing changes yet in production, in the SDK pins, in permissions or in which hosts qualify, and [t463](#t463) stays
+cancelled.
+
+Exit: a written design and a contract proposal with the evidence for each guarantee, a prototype, and its cost beside the
+other paths, put to niltempus for a decision.
+
 ### t461
 
 From t102 and t332: show parity of the shell with that baseline, and that offers of independent components progress

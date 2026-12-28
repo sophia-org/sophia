@@ -29,7 +29,7 @@ Each stage needs the one before it, except where the text says otherwise.
 | Stage | Tasks | Done when |
 | --- | --- | --- |
 | 1. Everyday faults | t517, t518, t522, t430 | A slow or missing monitor does not end the login while another one works, programs can close at logout, and media keys work. |
-| 2. Shared pixel path, built | t444, t461 | The whole shell runs on the shared contract in an isolated session, with the older ring as the comparison. |
+| 2. Shared pixel path, built | t533, t444, t461 | The whole shell runs on the shared contract in an isolated session, with the older ring as the comparison. |
 | 3. Shared pixel path, measured | t466 | The paths are compared on a real monitor. niltempus permits the run and gets the result. |
 | 4. Shared pixel path, in use | t461, t492 | The contract's guarantees hold on Linux, both SDKs are released, every caller has moved, and the older ring is removed. |
 | 5. Release candidate | t101, t045 | One signed release holds all of it, and its packages, grants and rollback are checked. |
@@ -39,8 +39,9 @@ Each stage needs the one before it, except where the text says otherwise.
 Stage 1 does not wait for the pixel path, and stages 2 to 4 do not wait for stage 1. Both must be finished before
 stage 5.
 
-Open in stage 4: how the guarantees are met on Linux. Until they are, Linux offers no pixel ring under the
-[contract](../../sophia-shared-pixel-memory.md). niltempus decides the direction.
+Direction for the guarantees on Linux, approved by niltempus on 2026-12-27: pixels move into storage that Session owns
+([t533](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t533)). Until the
+guarantees hold there, Linux offers no pixel ring under the [contract](../../sophia-shared-pixel-memory.md).
 
 ## Proposed for 0.1, not decided
 
