@@ -58,8 +58,10 @@ impl Capture for Driver {
         }
     }
     fn submit(&mut self, slot: Slot) -> Result<(), Uncertain> {
-        assert_eq!(slot, Slot::A);
-        match self.wait("submit") {
+        match self.wait(match slot {
+            Slot::A => "submit",
+            Slot::B => "submit-b",
+        }) {
             Observation::Complete => Ok(()),
             _ => Err(Uncertain),
         }
@@ -241,7 +243,7 @@ fn pending_fence_wakes_on_exact_success_without_new_offer() {
     r.wake.clear().unwrap();
     assert_eq!(r.lane.pending(), Some(JOB));
     r.success();
-    assert_eq!(r.completion(), Receipt::Copied(JOB));
+    assert!(matches!(r.completion(), Receipt::Copied(picture) if picture.job() == JOB));
     assert!(!r.lane.offer(JOB));
     assert!(r.lane.available());
     r.lane.stop();
@@ -456,4 +458,96 @@ fn attempt_stays_spent_after_late_withdrawn_and_retired() {
             .join()
             .unwrap()
     );
+}
+
+fn copy(r: &mut Rig, job: Job) -> capture::Picture {
+    assert!(r.lane.offer(job));
+    r.step("look");
+    r.success();
+    r.step(match job.slot {
+        Slot::A => "submit",
+        Slot::B => "submit-b",
+    });
+    r.success();
+    r.step("fence");
+    r.success();
+    let Receipt::Copied(picture) = r.completion() else {
+        panic!("copy refused")
+    };
+    assert_eq!(picture.job(), job);
+    picture
+}
+
+const SECOND: Job = Job {
+    serial: 2,
+    slot: Slot::B,
+};
+
+#[test]
+fn older_reader_prevents_slot_reuse_even_after_a_new_picture() {
+    let mut r = Rig::new();
+    let older = copy(&mut r, JOB);
+    let last = older.clone();
+    let current = copy(&mut r, SECOND);
+    let next = Job {
+        serial: 3,
+        slot: Slot::A,
+    };
+    assert!(!r.lane.offer(next), "still-read target was offered again");
+    drop(older);
+    assert!(!r.lane.available());
+    assert!(!r.lane.offer(next));
+    r.wake.clear().unwrap();
+    thread::spawn(move || drop(last)).join().unwrap();
+    assert!(r.wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    assert!(r.lane.available_for(Slot::A));
+    assert!(!r.lane.available_for(Slot::B));
+    let replacement = copy(&mut r, next);
+    drop((current, replacement));
+    r.lane.stop();
+    r.step("retired");
+}
+
+#[test]
+fn lock_then_stop_cannot_retire_a_prior_reader() {
+    let mut r = Rig::new();
+    let last = copy(&mut r, JOB);
+    assert!(r.lane.offer(SECOND));
+    r.step("look");
+    r.lane.withdraw();
+    r.success();
+    assert_eq!(r.completion(), Receipt::Withdrawn(SECOND));
+    assert!(!r.lane.available_for(Slot::A));
+    r.lane.stop();
+    assert_eq!(r.lane.clear_state(Instant::now() + LIMIT), State::Unknown);
+    assert_eq!(r.lane.held(), 12288);
+    assert!(matches!(
+        r.events.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
+    drop(last);
+    r.step("retired");
+}
+
+#[test]
+fn owner_loss_during_another_copy_keeps_the_older_reader() {
+    let mut r = Rig::new();
+    let last = copy(&mut r, JOB);
+    assert!(r.lane.offer(SECOND));
+    r.step("look");
+    r.success();
+    r.step("submit-b");
+    r.success();
+    r.step("fence");
+    r.wake.clear().unwrap();
+    drop(r.lane);
+    r.replies.send(Observation::Complete).unwrap();
+    // The worker tried to return the second receipt to a closed owner.
+    assert!(r.wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    assert!(matches!(
+        r.events.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
+    drop(last);
+    assert_eq!(r.events.recv_timeout(LIMIT).unwrap(), "retired");
 }

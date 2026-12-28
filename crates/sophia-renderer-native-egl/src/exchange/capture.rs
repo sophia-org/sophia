@@ -1,5 +1,5 @@
 //! One capture lane on the clear worker. The owner never touches a driver
-//! object. The caller must still hold both target leases, journal credits,
+//! object. The caller must still hold published leases, journal credits,
 //! authority and the current output binding. This layer never publishes.
 use super::{ClearOwner, LIMIT, Observation, PROBE, State, Uncertain};
 use sophia_wake::Notifier;
@@ -13,6 +13,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+pub(crate) mod readers;
+use readers::Readers;
+pub use readers::{Picture, ReadFence, Reading};
 
 const INTEREST: Duration = Duration::from_millis(500);
 
@@ -30,9 +34,9 @@ pub struct Job {
 
 /// Receipt for this lane's single pending job. All ages include readiness.
 /// Unknown is never a receipt. A retired job does not prove end of a loan.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum Receipt {
-    Copied(Job),
+    Copied(Picture),
     Late(Job),
     Withdrawn(Job),
 }
@@ -57,6 +61,7 @@ enum Report {
     Unknown,
 }
 pub struct Worker {
+    readers: Arc<Readers>,
     commands: Receiver<Work>,
     reports: SyncSender<Report>,
     wake: Notifier,
@@ -83,11 +88,11 @@ impl Worker {
         // Owner stop disconnects the sender. A queued job drains first, so
         // a pre-submit cancellation still produces its matching withdrawal or late receipt.
         while let Ok(work) = self.commands.recv() {
-            match execute(backend, &work, stop) {
+            match execute(backend, &work, stop, &self.readers) {
                 Ok(copied) => {
-                    if !self.report(Report::Done(work.job, copied)) {
-                        break;
-                    }
+                    // Even after owner loss, wait for every generation that
+                    // can still be read before returning the backing.
+                    self.report(Report::Done(work.job, copied));
                 }
                 Err(unknown) => {
                     self.report(Report::Unknown);
@@ -95,13 +100,22 @@ impl Worker {
                 }
             }
         }
+        if self.readers.failed() {
+            return Err(Uncertain);
+        }
         Ok(())
     }
 }
 
-fn execute(backend: &mut impl Capture, work: &Work, stop: &AtomicBool) -> Result<bool, Uncertain> {
+fn execute(
+    backend: &mut impl Capture,
+    work: &Work,
+    stop: &AtomicBool,
+    readers: &Readers,
+) -> Result<bool, Uncertain> {
     let cancelled = || {
         stop.load(Ordering::Acquire)
+            || readers.failed()
             || work.withdrawn.load(Ordering::Acquire)
             || work.start.elapsed() >= INTEREST
     };
@@ -132,6 +146,7 @@ fn execute(backend: &mut impl Capture, work: &Work, stop: &AtomicBool) -> Result
 }
 
 pub struct Lane {
+    readers: Arc<Readers>,
     clear: ClearOwner,
     commands: Option<SyncSender<Work>>,
     reports: Receiver<Report>,
@@ -151,12 +166,15 @@ pub fn launch(
 ) -> io::Result<Lane> {
     let (commands, receive) = mpsc::sync_channel(1);
     let (send, reports) = mpsc::sync_channel(2);
+    let readers = Arc::new(Readers::new(wake.clone()));
     let clear = start(Worker {
+        readers: readers.clone(),
         commands: receive,
         reports: send,
         wake,
     })?;
     Ok(Lane {
+        readers,
         clear,
         commands: Some(commands),
         reports,
@@ -187,7 +205,13 @@ impl Lane {
         true
     }
     pub fn available(&self) -> bool {
-        self.online && self.commands.is_some() && self.pending.is_none()
+        self.online
+            && self.commands.is_some()
+            && self.pending.is_none()
+            && (self.readers.free(Slot::A) || self.readers.free(Slot::B))
+    }
+    pub fn available_for(&self, slot: Slot) -> bool {
+        self.available() && self.readers.free(slot)
     }
     /// A refused setup can still have an unresolved cleanup. Inspect the
     /// clear owner for the independent lifetime of its reservation.
@@ -195,7 +219,7 @@ impl Lane {
         self.refused
     }
     pub fn unknown(&self) -> bool {
-        self.unknown
+        self.unknown || self.readers.failed()
     }
     pub fn pending(&self) -> Option<Job> {
         self.pending.as_ref().map(|w| w.job)
@@ -204,7 +228,7 @@ impl Lane {
         self.clear.held()
     }
     pub fn deadline(&self) -> Option<Instant> {
-        if self.unknown {
+        if self.unknown() {
             return None;
         }
         if let Some(work) = &self.pending {
@@ -215,7 +239,7 @@ impl Lane {
 
     /// False means no transfer of custody. Answer the request synchronously.
     pub fn offer(&mut self, job: Job) -> bool {
-        if !self.available() || job.serial <= self.serial {
+        if !self.available_for(job.slot) || job.serial <= self.serial {
             return false;
         }
         let start = Instant::now();
@@ -270,7 +294,7 @@ impl Lane {
         {
             self.expired = true;
         }
-        if self.deadline().is_some_and(|at| now >= at) {
+        if self.readers.failed() || self.deadline().is_some_and(|at| now >= at) {
             self.poison();
         }
         self.clear_state(now);
@@ -302,7 +326,14 @@ impl Lane {
                     } else if self.expired || age >= INTEREST {
                         Receipt::Late(job)
                     } else if copied {
-                        Receipt::Copied(job)
+                        let sender = self.commands.as_ref().expect("active lane");
+                        match self.readers.publish(job, sender) {
+                            Some(picture) => Receipt::Copied(picture),
+                            None => {
+                                self.poison();
+                                Receipt::Withdrawn(job)
+                            }
+                        }
                     } else {
                         Receipt::Withdrawn(job)
                     },
@@ -334,3 +365,7 @@ impl Drop for Lane {
 #[cfg(test)]
 #[path = "../../tests/support/exchange_open.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/support/exchange_readers.rs"]
+mod read_tests;
