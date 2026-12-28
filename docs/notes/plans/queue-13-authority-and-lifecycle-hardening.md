@@ -1602,6 +1602,11 @@ had any. Its cause is not known.
 
 ## t438
 
+**Closed on 2026-12-27.** Both functions are declared as the library has
+them. A fence that cannot be triggered is now reported as an error, and
+nothing is read after an unmap. No test makes a trigger fail, so the new
+error path is unproven.
+
 **2026-12-27:** still so. The value read after the unmap also decides whether a trigger reports a failure, so a failed
 trigger can be missed.
 
@@ -1641,6 +1646,12 @@ is worth having back. Until then the test on branch `t436-gpu-check`
 covers fences through the real registry.
 
 ## t440
+
+**Closed on 2026-12-27.** Neither parent expected a panic. The window
+manager peer now ends quietly when its parent drops the connection, and
+still panics on any other failure. The bar's parent waits until the last
+image is settled before it stops the bar. Five runs of each test had no
+panic.
 
 Two test children print a panic while their parent tests pass
 (seen 2026-12-26 in full-check session logs).
