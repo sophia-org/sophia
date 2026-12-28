@@ -17,6 +17,7 @@ pub struct LiveNativeOutputProbe {
 
 struct ProbedCard {
     admitted: SeatDrmCard,
+    device: u64,
     card: RealAtomicScanoutCard,
 }
 
@@ -26,6 +27,7 @@ pub struct LiveNativeOutputDiscovery {
     cards: Vec<ProbedCard>,
     probes: Vec<LiveNativeOutputProbe>,
     probe_cards: BTreeMap<String, usize>,
+    occupied: Vec<LiveSilentRoute>,
 }
 
 pub struct LiveResolvedOutputReplacement {
@@ -37,7 +39,11 @@ pub struct LiveResolvedOutputReplacement {
 }
 
 impl LiveNativeOutputDiscovery {
-    pub fn probe(opener: &crate::LiveSeatDeviceOpener) -> io::Result<Self> {
+    /// `occupied` is what silent monitors of an earlier owner still use.
+    pub fn probe(
+        opener: &crate::LiveSeatDeviceOpener,
+        occupied: &[LiveSilentRoute],
+    ) -> io::Result<Self> {
         use ::drm::control::Device;
         let admitted = discover_admitted_seat_cards(opener.name(), opener.gpu_admission())?;
         let mut cards = Vec::new();
@@ -45,6 +51,7 @@ impl LiveNativeOutputDiscovery {
         let mut probe_cards = BTreeMap::new();
         for identity in admitted {
             let card = RealAtomicScanoutCard::open_admitted_with_seat(opener, &identity)?;
+            let device = rustix::fs::fstat(&card)?.st_rdev;
             let atomic = crate::hardware_validation::atomic_scanout_card::admit_atomic_scanout_client_capabilities(&card);
             let resources = card.resource_handles()?;
             for handle in resources.connectors() {
@@ -72,7 +79,11 @@ impl LiveNativeOutputDiscovery {
                 modes.sort();
                 modes.dedup();
                 let selected = (atomic && connected && !modes.is_empty()).then(|| {
-                    select_native_primary_plane_targets_matching(&card, |id| id == connector_id)
+                    crate::select_native_primary_plane_targets_beside(
+                        &card,
+                        |id| id == connector_id,
+                        &LiveSilentRoute::others_on(occupied, device, Some(connector_id)),
+                    )
                 });
                 let target = selected.and_then(|selected| selected.selections.into_iter().next());
                 let usable = target.is_some_and(|target| {
@@ -110,6 +121,7 @@ impl LiveNativeOutputDiscovery {
             identity.validate_current(opener.name())?;
             cards.push(ProbedCard {
                 admitted: identity,
+                device,
                 card,
             });
         }
@@ -126,6 +138,7 @@ impl LiveNativeOutputDiscovery {
             cards,
             probes,
             probe_cards,
+            occupied: occupied.to_vec(),
         })
     }
 
@@ -169,9 +182,11 @@ impl LiveNativeOutputDiscovery {
                 })
                 .collect::<Vec<_>>();
             if !chosen.is_empty() {
-                let selected = select_native_primary_plane_targets_matching(&probed.card, |id| {
-                    chosen.iter().any(|probe| probe.connector_id == id)
-                });
+                let selected = crate::select_native_primary_plane_targets_beside(
+                    &probed.card,
+                    |id| chosen.iter().any(|probe| probe.connector_id == id),
+                    &LiveSilentRoute::others_on(&self.occupied, probed.device, None),
+                );
                 if selected.status != LibdrmNativePrimaryPlaneSelectionSetStatus::SelectedAll
                     || selected.selections.len() != chosen.len()
                 {

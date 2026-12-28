@@ -37,6 +37,7 @@ impl LiveProductionVisualRuntime {
         Ok(Self {
             image_reads,
             native_suspended: false,
+            silent_scanouts: Vec::new(),
             production,
             outputs: output_runtimes,
             surface_metadata: BTreeMap::new(),

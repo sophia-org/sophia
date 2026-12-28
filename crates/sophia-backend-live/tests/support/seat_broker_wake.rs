@@ -63,10 +63,11 @@ impl SeatBrokerBackend for ScriptedSeat {
 
     fn execute(&mut self, command: LiveSeatCommand) {
         match command {
-            LiveSeatCommand::Open(_, reply) => {
+            LiveSeatCommand::Open { reply, .. } => {
                 let _ = reply.send(Err("scripted seat opens nothing".to_owned()));
             }
-            LiveSeatCommand::Close(token) => {
+            LiveSeatCommand::HoldAside(_) => unreachable!("no device is open"),
+            LiveSeatCommand::Close { token, .. } => {
                 let _ = self.steps.send(Step::Close(token));
             }
             LiveSeatCommand::Switch(terminal, reply) => {
@@ -177,6 +178,7 @@ fn a_lease_close_wakes_an_idle_broker() {
     // Dropping the last device handle is the only way a lease speaks.
     drop(LiveSeatLease {
         token: 7,
+        aside: false,
         commands: broker.commands.clone(),
     });
 

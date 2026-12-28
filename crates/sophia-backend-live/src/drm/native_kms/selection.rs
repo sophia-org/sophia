@@ -162,6 +162,18 @@ pub fn select_native_primary_plane_targets_matching<D>(
 where
     D: LibdrmNativeKmsSelectionDevice,
 {
+    select_native_primary_plane_targets_beside(device, includes, &[])
+}
+
+/// The same, without the CRTCs and planes that `occupied` still uses.
+pub fn select_native_primary_plane_targets_beside<D>(
+    device: &D,
+    includes: impl Fn(u32) -> bool,
+    occupied: &[LibdrmNativePrimaryPlaneSelection],
+) -> LibdrmNativePrimaryPlaneSelectionSetResult
+where
+    D: LibdrmNativeKmsSelectionDevice,
+{
     let (Ok(mut connectors), Ok(mut crtcs), Ok(mut planes)) = (
         device.connector_handles(),
         device.crtc_handles(),
@@ -175,8 +187,11 @@ where
 
     let mut connected_connectors = 0usize;
     let mut selections = Vec::new();
-    let mut used_crtcs = Vec::new();
-    let mut used_planes = Vec::new();
+    let mut used_crtcs = occupied.iter().map(|used| used.crtc).collect::<Vec<_>>();
+    let mut used_planes = occupied
+        .iter()
+        .flat_map(|used| std::iter::once(used.plane).chain(used.cursor))
+        .collect::<Vec<_>>();
     for connector in connectors {
         if !includes(u32::from(connector)) {
             continue;

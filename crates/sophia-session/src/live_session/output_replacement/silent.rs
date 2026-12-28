@@ -1,13 +1,19 @@
 use super::*;
 use sophia_backend_live::{LiveFirstPictureTimeout, LiveProductionNativeScanout};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Connected monitors that gave no first picture in time at this login. The
-/// others are chosen as if these were not there. Whatever starts a new recovery
-/// series clears the list: a topology notice, a seat return, a changed profile.
+/// Connected monitors that gave no picture in time. The others are chosen as if
+/// these were not there. Whatever starts a new recovery series clears the list:
+/// a topology notice, a seat return, a changed profile. Only a monitor whose
+/// last picture is still unreported stays on it.
 #[derive(Default)]
 pub(in crate::live_session) struct SilentMonitors {
-    connectors: BTreeSet<String>,
+    /// With the time each was noted.
+    connectors: BTreeMap<String, String>,
+    /// Those with a part aside in the visual runtime.
+    aside: BTreeSet<String>,
+    /// What those parts still use of their cards.
+    pub occupied: Vec<sophia_backend_live::LiveSilentRoute>,
     first: Option<LiveFirstPictureTimeout>,
 }
 
@@ -40,12 +46,29 @@ impl SilentMonitors {
     }
 
     fn note(&mut self, connector: String, late: &LiveFirstPictureTimeout) {
-        self.connectors.insert(connector);
+        self.connectors.entry(connector).or_insert_with(now);
         self.first.get_or_insert_with(|| late.clone());
     }
 
+    /// Takes the monitors that have a part aside now, all of them.
+    pub fn hold_aside<'a>(&mut self, connectors: impl Iterator<Item = &'a str>) {
+        self.aside.clear();
+        for connector in connectors {
+            self.aside.insert(connector.to_owned());
+            if !self.connectors.contains_key(connector) {
+                self.connectors.insert(connector.to_owned(), now());
+            }
+        }
+    }
+
     pub fn clear(&mut self) {
-        *self = Self::default();
+        self.connectors
+            .retain(|connector, _| self.aside.contains(connector));
+        self.first = None;
+    }
+
+    pub fn since(&self) -> &BTreeMap<String, String> {
+        &self.connectors
     }
 
     /// The error that ends a login which cannot go on without these monitors.
@@ -72,13 +95,13 @@ impl SilentMonitors {
         if matches!(resolution, DesktopOutputResolution::Waiting { .. })
             || !probes
                 .iter()
-                .any(|probe| self.connectors.contains(&probe.connector))
+                .any(|probe| self.connectors.contains_key(&probe.connector))
         {
             return Ok(resolution);
         }
         let mut probes = probes.to_vec();
         for probe in &mut probes {
-            probe.usable &= !self.connectors.contains(&probe.connector);
+            probe.usable &= !self.connectors.contains_key(&probe.connector);
         }
         let mut remaining = profile.clone();
         remaining.availability = sophia_config::DesktopOutputAvailability::Adaptive;
@@ -96,6 +119,25 @@ impl SilentMonitors {
             resolution => resolution,
         })
     }
+}
+
+/// The one line about monitors whose last picture is still not reported when
+/// the login ends: neither a failed session nor a clean ending for them.
+pub(in crate::live_session) fn unreported_at_end<'a>(
+    connectors: impl Iterator<Item = &'a str>,
+) -> Option<String> {
+    let connectors: Vec<_> = connectors.collect();
+    (!connectors.is_empty()).then(|| {
+        format!(
+            "sophia_live_output_topology schema=1 status=ended_unreported monitors={} connectors={}",
+            connectors.len(),
+            connectors.join(","),
+        )
+    })
+}
+
+fn now() -> String {
+    sophia_runtime::utc(std::time::SystemTime::now())
 }
 
 #[path = "../../../tests/support/output_replacement_silent.rs"]

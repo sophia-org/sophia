@@ -32,7 +32,7 @@ fn slot(pool: &Rc<RefCell<LiveRendererFrameSlotPool>>) -> Slot {
     }
 }
 
-fn submission(
+pub(super) fn submission(
     pool: &Rc<RefCell<LiveRendererFrameSlotPool>>,
     fb: u32,
 ) -> BoxedRenderedPrimaryPlaneScanoutSubmission {
@@ -56,10 +56,10 @@ fn submission(
 }
 
 #[derive(Default)]
-struct Device {
-    fail: Cell<bool>,
+pub(super) struct Device {
+    pub(super) fail: Cell<bool>,
     fail_blob_once: Cell<bool>,
-    destroyed: RefCell<Vec<u32>>,
+    pub(super) destroyed: RefCell<Vec<u32>>,
 }
 impl LibdrmNativePrimaryPlaneResourceDevice for Device {
     fn create_mode_blob_for_selection(

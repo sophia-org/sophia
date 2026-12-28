@@ -849,6 +849,7 @@
                         output_realization.committed(),
                         native,
                         &snapshot,
+                        &silent_monitors.occupied,
                     ) {
                         Ok(output_replacement::ReloadOutputReplacement::Candidate {candidate, realization}) => {
                             if wm.admit_reloaded_output_topology(*candidate)? {

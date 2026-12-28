@@ -27,7 +27,7 @@ pub(super) use runtime::{
     runtime_output_retry_after_failure, runtime_output_retry_after_observation,
     runtime_output_retry_delay,
 };
-pub(super) use silent::SilentMonitors;
+pub(super) use silent::{SilentMonitors, unreported_at_end};
 pub(super) use startup::wait_for_startup_output;
 
 pub(super) enum OutputReplacementDecision {

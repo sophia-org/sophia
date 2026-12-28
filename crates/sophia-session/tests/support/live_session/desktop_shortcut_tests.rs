@@ -585,6 +585,20 @@ fn an_unknown_leader_takes_its_whole_sequence_out_and_is_reported_once() {
          left-out Super+X unknown policy action terminal\n"
     );
     assert_eq!((kept.bindings.len(), kept.leaders.len()), (3, 1));
+
+    // A reload settles the shortcuts, not a dark monitor.
+    let silent = [("DP-2".to_owned(), "2026-12-28T09:12:40Z".to_owned())].into();
+    report.silent_monitors(&silent);
+    report.applied();
+    let revision = report.revision;
+    report.silent_monitors(&silent);
+    assert_eq!(report.revision, revision, "nothing changed");
+    assert_eq!(
+        report.text(),
+        "complete\nmonitor-silent 2026-12-28T09:12:40Z DP-2\n"
+    );
+    report.silent_monitors(&Default::default());
+    assert_eq!(report.text(), "complete\n");
     let commands =
         SessionCommandRegistry::prepare(1, &SessionApplicationConfig::default()).unwrap();
     resolve_public_shortcuts(&kept, &configuration, 1, &commands).unwrap();

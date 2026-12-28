@@ -433,6 +433,8 @@ pub struct LiveProductionVisualRuntime {
     /// A revoked native seat must not acquire headless presentation semantics
     /// while final authority removals are drained.
     native_suspended: bool,
+    /// Parts of earlier owners whose last picture is still unreported.
+    silent_scanouts: Vec<LiveSilentScanout>,
     production: sophia_engine::ProductionSessionCoordinator,
     outputs: LiveProductionOutputRuntimeSet,
     surface_metadata: BTreeMap<SurfaceId, projection::LiveSurfaceProjectionMetadata>,

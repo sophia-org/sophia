@@ -3,6 +3,7 @@ use super::*;
 mod layout_witness;
 mod page_flip;
 mod resume;
+mod silent;
 pub use resume::LiveProductionNativeResumeAbandonment;
 mod rollback;
 mod source_restore;
@@ -209,7 +210,12 @@ impl LiveProductionVisualRuntime {
         timeout: Duration,
         observe: impl FnOnce(&Self),
     ) -> Result<LiveProductionNativeSuspendReport, Box<dyn std::error::Error>> {
-        let drain = self.drain_native_scanout_until(native_scanout, timeout);
+        let mut drain = self.drain_native_scanout_until(native_scanout, timeout);
+        if matches!(drain, Ok(false)) {
+            drain = self.set_silent_monitors_aside(native_scanout);
+        }
+        // A part aside is still held and released once reported. Counted as
+        // abandoned, it would make a later logout a failed session.
         self.finish_native_drain(drain, Some(native_scanout), outputs, observe)
     }
 
@@ -596,6 +602,14 @@ impl LiveProductionVisualRuntime {
         {
             return Ok(false);
         }
+        self.release_displayed_outputs(native_scanout)?;
+        Ok(true)
+    }
+
+    fn release_displayed_outputs(
+        &mut self,
+        native_scanout: &mut LiveProductionNativeScanout,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let output_count = self.outputs.output_count();
         let production = &self.production;
         let outputs = &mut self.outputs;
@@ -619,7 +633,7 @@ impl LiveProductionVisualRuntime {
             },
         );
         let _ = production.run_outputs(&mut adapter)?;
-        Ok(true)
+        Ok(())
     }
 
     pub(super) fn run_native_pending_output(

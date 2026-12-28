@@ -261,6 +261,14 @@ impl LiveProductionOutputRuntimeSet {
             .position(|candidate| *candidate == output)
     }
 
+    pub(crate) fn scanout_custody_mut(
+        &mut self,
+        output: OutputId,
+    ) -> Option<&mut crate::PersistentScanoutCustody> {
+        let runtime = &mut self.outputs.get_mut(&output)?.runtime;
+        Some(&mut runtime.primary_output_state_mut().scanout_custody)
+    }
+
     pub fn output_id(&self, index: usize) -> Option<OutputId> {
         self.outputs.keys().nth(index).copied()
     }

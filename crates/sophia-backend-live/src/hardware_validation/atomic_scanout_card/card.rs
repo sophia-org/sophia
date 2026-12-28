@@ -80,7 +80,7 @@ impl RealAtomicScanoutCard {
             #[cfg(feature = "gbm-probe")]
             property_identity: next_property_identity()?,
             fd: RealAtomicScanoutCardFd::Seat(
-                opener.open(&admitted.node).map_err(io::Error::other)?,
+                opener.open_card(&admitted.node).map_err(io::Error::other)?,
             ),
             admitted: Some(admitted.clone()),
         };
@@ -117,6 +117,20 @@ impl RealAtomicScanoutCard {
             #[cfg(feature = "seat-control")]
             admitted: self.admitted.clone(),
         })
+    }
+
+    /// A handle for a part that only waits to release what this card shows.
+    #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
+    pub(crate) fn try_clone_aside(&self) -> io::Result<Self> {
+        #[cfg(feature = "seat-control")]
+        if let RealAtomicScanoutCardFd::Seat(device) = &self.fd {
+            return Ok(Self {
+                fd: RealAtomicScanoutCardFd::Seat(device.try_clone_aside()?),
+                property_identity: next_property_identity()?,
+                admitted: self.admitted.clone(),
+            });
+        }
+        self.try_clone()
     }
 
     pub fn try_clone_file(&self) -> io::Result<std::fs::File> {

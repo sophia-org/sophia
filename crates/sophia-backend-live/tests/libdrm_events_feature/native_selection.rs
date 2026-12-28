@@ -515,6 +515,57 @@ fn excluded_connector_cannot_consume_the_requested_heads_only_crtc() {
 }
 
 #[test]
+fn a_monitor_is_never_routed_over_what_a_silent_one_still_uses() {
+    use sophia_backend_live::select_native_primary_plane_targets_beside;
+    let mode = Some(Size {
+        width: 1920,
+        height: 1080,
+    });
+    let raw = |id| std::num::NonZeroU32::new(id).unwrap();
+    let plane = |id| drm::control::plane::Handle::from(raw(id));
+    let connectors = [21, 22].map(|id| drm::control::connector::Handle::from(raw(id)));
+    let encoder = drm::control::encoder::Handle::from(raw(31));
+    let crtcs = [41, 42].map(|id| drm::control::crtc::Handle::from(raw(id)));
+    let any_crtc = || LibdrmNativePlaneSnapshot::new(crtcs);
+    let mut device = FakeMultiNativeKmsSelectionDevice {
+        connectors: connectors
+            .map(|connector| {
+                (
+                    connector,
+                    LibdrmNativeConnectorSnapshot::new(true, None, [encoder], mode),
+                )
+            })
+            .into(),
+        crtcs: crtcs.into(),
+        encoders: vec![(encoder, LibdrmNativeEncoderSnapshot::new(None, crtcs))],
+        planes: [51, 52, 61, 62]
+            .map(|id| (plane(id), any_crtc()))
+            .into(),
+        cursor_planes: vec![plane(61), plane(62)],
+    };
+    let route = |device: &_, id, occupied: &[_]| {
+        select_native_primary_plane_targets_beside(device, |other| other == id, occupied)
+    };
+    let silent = route(&device, 21, &[]).selections;
+    // Alone, the other monitor would get exactly the same.
+    let alone = route(&device, 22, &[]).selections[0];
+    assert_eq!(alone.crtc_id(), silent[0].crtc_id());
+    assert_eq!(alone.plane_id(), silent[0].plane_id());
+    assert_eq!(alone.cursor_plane(), silent[0].cursor_plane());
+
+    let beside = route(&device, 22, &silent).selections[0];
+    assert_eq!((beside.crtc_id(), beside.plane_id()), (42, 52));
+    assert_eq!(beside.cursor_plane(), Some(plane(62)));
+
+    // With nothing else to use it stays dark.
+    device.crtcs.pop();
+    assert_eq!(
+        route(&device, 22, &silent).status,
+        LibdrmNativePrimaryPlaneSelectionSetStatus::NoDisjointAssignment
+    );
+}
+
+#[test]
 fn connectors_in_one_group_share_a_logical_output() {
     let grouping = NativeMirrorGrouping::new([
         vec!["DP-1".to_owned(), "DP-2".to_owned()],

@@ -171,3 +171,41 @@ fn a_mirror_group_goes_as_a_whole() {
         assert_eq!(lit(&chosen), [SECOND], "{availability:?}");
     }
 }
+
+#[test]
+fn a_monitor_with_a_part_aside_stays_out_until_the_part_is_gone_and_something_happens() {
+    let probes = two_probes();
+    for availability in BOTH {
+        let profile = two_named(availability);
+        let mut silent = SilentMonitors::default();
+        silent.hold_aside([FIRST].into_iter());
+        silent.clear();
+        assert_eq!(lit(&choose(&silent, &probes, &profile).unwrap()), [SECOND]);
+
+        let since = silent.since().clone();
+        assert_eq!(since.keys().collect::<Vec<_>>(), [FIRST]);
+        silent.hold_aside([FIRST].into_iter());
+        assert_eq!(*silent.since(), since, "the time is that of the first note");
+
+        // Its late picture alone starts no rebuild.
+        silent.hold_aside(std::iter::empty());
+        assert_eq!(*silent.since(), since);
+        silent.clear();
+        assert!(silent.since().is_empty());
+        assert_eq!(
+            lit(&choose(&silent, &probes, &profile).unwrap()),
+            [FIRST, SECOND]
+        );
+    }
+}
+
+#[test]
+fn a_login_that_ends_with_a_silent_monitor_says_so_once_and_stores_no_connector() {
+    assert_eq!(unreported_at_end(std::iter::empty()), None);
+    let line = unreported_at_end([FIRST, SECOND].into_iter()).unwrap();
+    assert!(line.contains(FIRST) && line.contains(SECOND));
+    assert_eq!(
+        crate::diagnostics::reduced_record(&line).as_deref(),
+        Some("sophia_live_output_topology schema=1 status=ended_unreported monitors=2")
+    );
+}

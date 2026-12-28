@@ -188,6 +188,9 @@
                 cleanup_failures.push(format!("native completion drain failed: {error}"));
             }
         }
+        if let Some(line) = output_replacement::unreported_at_end(runtime.silent_monitors()) {
+            crate::session_println!("{line}");
+        }
         cpu_visual_progress.observe_native_scanout(native_scanout, Instant::now());
         if detach_established && runtime.validate_native_retirement_disposition().is_ok() {
             match native_scanout.clear_renderer_images() {

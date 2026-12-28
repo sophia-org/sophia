@@ -66,7 +66,7 @@ pub(in crate::live_session) fn wait_for_startup_output(
             && recovery != OutputRecovery::Exhausted
             && retry_at.is_some_and(|at| Instant::now() >= at)
         {
-            let resolution = LiveNativeOutputDiscovery::probe(&controller.device_opener())
+            let resolution = LiveNativeOutputDiscovery::probe(&controller.device_opener(), &[])
                 .map_err(|error| Box::new(error) as Box<dyn Error>)
                 .and_then(|discovery| {
                     resolve_output_replacement(discovery, profile, None, recovery)

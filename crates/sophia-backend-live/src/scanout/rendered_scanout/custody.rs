@@ -9,6 +9,10 @@ use crate::prelude::*;
 #[path = "../../../tests/support/output_topology_custody.rs"]
 mod topology_tests;
 
+#[cfg(test)]
+#[path = "../../../tests/support/silent_scanout_part.rs"]
+mod silent_tests;
+
 const CLEANUP_CAPACITY: usize = 3;
 
 #[derive(Debug)]
@@ -87,6 +91,20 @@ impl PersistentScanoutCustody {
         self.retiring
             .iter()
             .any(|owner| matches!(owner, Some(Retiring::Submission(_) | Retiring::Cleanup(_))))
+    }
+
+    /// Whether this one (`true`) or `other` has the submission of a head whose
+    /// buffers may lie in either. `None` if no one has it, or if the one
+    /// without still holds anything: neither is then all that is in use.
+    pub(crate) fn alone_has_submission(&self, other: &Self) -> Option<bool> {
+        let empty = |custody: &Self| {
+            custody.submitted.is_none() && custody.displayed.is_none() && !custody.cleanup_pending()
+        };
+        match (self.submitted.is_some(), other.submitted.is_some()) {
+            (true, false) if empty(other) => Some(true),
+            (false, true) if empty(self) => Some(false),
+            _ => None,
+        }
     }
 
     pub(crate) fn can_submit(&self) -> bool {
@@ -320,6 +338,29 @@ impl PersistentScanoutCustody {
             self.retiring[slot] = result.cleanup.take().map(Retiring::Cleanup);
         }
         Some(result)
+    }
+
+    /// Releases everything once the submitted picture is reported by its own
+    /// fence, and nothing before. `true` when nothing is left.
+    pub(crate) fn release_reported<D: LibdrmNativePrimaryPlaneResourceDevice>(
+        &mut self,
+        device: &D,
+    ) -> bool {
+        // A fence that is missing or unreadable is no report.
+        if self.submitted().is_some_and(|submission| {
+            !matches!(
+                submission.completion_fence_status(),
+                Ok(crate::LibdrmNativeCompletionFenceStatus::Signaled)
+            )
+        }) {
+            return false;
+        }
+        // The kernel signals the fence a moment before it ends that commit. Removing
+        // the buffer waits for that remainder, which no longer waits for the monitor.
+        self.discard_submitted(device);
+        let displayed_left = self.retire_displayed(device).is_err();
+        self.retry_cleanup(device);
+        !displayed_left && !self.cleanup_pending()
     }
 
     #[expect(

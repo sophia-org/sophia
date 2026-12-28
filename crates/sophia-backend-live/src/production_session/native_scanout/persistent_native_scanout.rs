@@ -118,6 +118,8 @@ pub use preview_custody::LivePreviewImageRefusal;
 mod environment_readback;
 mod renderer_images;
 mod shutdown;
+mod silent_part;
+pub use silent_part::{LiveSilentRoute, LiveSilentScanout};
 mod state;
 mod topology;
 mod topology_custody;
@@ -762,3 +764,7 @@ mod retirement_order_tests;
 #[cfg(test)]
 #[path = "../../../tests/support/native_completion_wait.rs"]
 mod completion_wait_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/support/silent_scanout_admission.rs"]
+mod silent_admission_tests;

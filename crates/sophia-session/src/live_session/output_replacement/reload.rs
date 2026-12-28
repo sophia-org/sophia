@@ -21,11 +21,12 @@ pub(in crate::live_session) fn prepare_output_reload(
     previous: Option<&DesktopOutputReconciliation>,
     native: &LiveProductionNativeScanout,
     snapshot: &OutputAuthoritySnapshot,
+    occupied: &[sophia_backend_live::LiveSilentRoute],
 ) -> Result<ReloadOutputReplacement, Box<dyn Error>> {
     // Inspect the complete admitted inventory, including currently dark heads.
     // A strict refusal leaves the viable owner alone. Rebuild resolves again
     // after suspension, so it never acts on this preflight's stale probes.
-    let discovery = LiveNativeOutputDiscovery::probe(&controller.device_opener())?;
+    let discovery = LiveNativeOutputDiscovery::probe(&controller.device_opener(), occupied)?;
     match resolve_probe_policy(discovery.connectors(), profile, previous)? {
         DesktopOutputResolution::Waiting { .. } => Err(
             "reloaded output preferences have no usable output; retaining the live owner".into(),

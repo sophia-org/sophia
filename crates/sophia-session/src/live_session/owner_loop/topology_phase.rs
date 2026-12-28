@@ -89,6 +89,13 @@
             }
         }
     }
+    if let Some(runtime) = runtime.as_mut() {
+        silent_monitors.hold_aside(runtime.silent_monitors());
+        silent_monitors.occupied = runtime.silent_routes();
+    }
+    if let Some(wm) = wm_session.as_mut() {
+        wm.profile_report.silent_monitors(silent_monitors.since());
+    }
     let polled_monitor_notice = output_topology_monitor
         .as_mut()
         .map(sophia_backend_live::LiveDrmTopologyMonitor::poll_notice)
@@ -216,6 +223,11 @@
         // and the hotplug quarantine stay as they are until a replacement is
         // constructed, and waiting or a refusal is unavailability, never a
         // session failure.
+        // The owner that just retired may have left a monitor behind.
+        if let Some(runtime) = runtime.as_mut() {
+            silent_monitors.hold_aside(runtime.silent_monitors());
+            silent_monitors.occupied = runtime.silent_routes();
+        }
         let replacement_head_mapping = output_replacement::profile_head_mapping(config.output_profile.current());
         let replacement = match seat_controller.as_ref() {
             Some(controller) => output_replacement::resolve_runtime_output_replacement(

@@ -666,11 +666,45 @@ impl RealAtomicScanoutPageFlipSession {
     }
 }
 
+/// The cursor image a monitor may still show after its session has ended.
+#[cfg(feature = "gbm-probe")]
+#[derive(Debug)]
+pub(crate) struct AtomicCursorImage {
+    buffer: Option<drm::control::dumbbuffer::DumbBuffer>,
+    framebuffer: Option<drm::control::framebuffer::Handle>,
+}
+
+#[cfg(feature = "gbm-probe")]
+impl AtomicCursorImage {
+    pub(crate) fn destroy(self, card: &RealAtomicScanoutCard) {
+        use drm::control::Device as _;
+        // Before the buffer it describes: a framebuffer outliving its
+        // buffer is the leak the resource-bundle discipline exists to
+        // prevent, and the cursor is no exception to it.
+        if let Some(framebuffer) = self.framebuffer {
+            let _ = card.destroy_framebuffer(framebuffer);
+        }
+        if let Some(buffer) = self.buffer {
+            let _ = card.destroy_dumb_buffer(buffer);
+        }
+    }
+}
+
+#[cfg(feature = "gbm-probe")]
+impl RealAtomicScanoutPageFlipSession {
+    /// Leaves the session without a cursor image, so its end releases none.
+    pub(crate) fn take_cursor_image(&mut self) -> AtomicCursorImage {
+        AtomicCursorImage {
+            buffer: self.cursor_buffer.take(),
+            framebuffer: self.cursor_framebuffer.take(),
+        }
+    }
+}
+
 impl Drop for RealAtomicScanoutPageFlipSession {
     fn drop(&mut self) {
         #[cfg(feature = "gbm-probe")]
         {
-            use drm::control::Device as _;
             if let Some(buffer) = self.cursor_buffer.as_ref() {
                 let mut device = RealLegacyHardwareCursorDevice {
                     card: &self.card,
@@ -678,15 +712,7 @@ impl Drop for RealAtomicScanoutPageFlipSession {
                 };
                 let _ = self.cursor_controller.hide_for_teardown(&mut device);
             }
-            // Before the buffer it describes: a framebuffer outliving its
-            // buffer is the leak the resource-bundle discipline exists to
-            // prevent, and the cursor is no exception to it.
-            if let Some(framebuffer) = self.cursor_framebuffer.take() {
-                let _ = self.card.destroy_framebuffer(framebuffer);
-            }
-            if let Some(buffer) = self.cursor_buffer.take() {
-                let _ = self.card.destroy_dumb_buffer(buffer);
-            }
+            self.take_cursor_image().destroy(&self.card);
         }
     }
 }

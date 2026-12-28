@@ -1,4 +1,5 @@
-/// What of the desktop profile does not hold, for the person who wrote it.
+/// What of the desktop profile does not hold, for the person who wrote it, and
+/// which monitors are dark.
 /// Session shows it as the control file `profile`.
 #[derive(Debug, Default)]
 struct ProfileReport {
@@ -11,6 +12,8 @@ struct ProfileReport {
     stopped: Option<String>,
     /// Since when it owes the layout for changed monitors.
     silent: Option<String>,
+    /// Connected monitors that Session leaves out, with the time since.
+    silent_monitors: std::collections::BTreeMap<String, String>,
     revision: u64,
 }
 
@@ -80,6 +83,13 @@ impl ProfileReport {
         }
     }
 
+    fn silent_monitors(&mut self, silent: &std::collections::BTreeMap<String, String>) {
+        if self.silent_monitors != *silent {
+            self.silent_monitors.clone_from(silent);
+            self.revision += 1;
+        }
+    }
+
     /// The profile in the file is the one in effect.
     fn unchanged(&mut self) {
         if self.refused.take().is_some() {
@@ -89,7 +99,11 @@ impl ProfileReport {
 
     /// A reload leaves nothing out.
     fn applied(&mut self) {
-        *self = Self { revision: self.revision + 1, ..Self::default() };
+        *self = Self {
+            revision: self.revision + 1,
+            silent_monitors: std::mem::take(&mut self.silent_monitors),
+            ..Self::default()
+        };
     }
 
     fn left_out_lines(&self) -> Vec<String> {
@@ -120,6 +134,9 @@ impl ProfileReport {
         }
         if let Some(silent) = &self.silent {
             lines.push(format!("window-manager-silent {silent}"));
+        }
+        for (connector, since) in &self.silent_monitors {
+            lines.push(format!("monitor-silent {since} {connector}"));
         }
         lines.join("\n") + "\n"
     }

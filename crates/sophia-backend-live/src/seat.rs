@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,6 +6,9 @@ use std::thread::JoinHandle;
 
 use rustix::event::{PollFd, PollFlags};
 use sophia_wake::{Notifier, Wake, WakeSlot};
+
+mod devices;
+use devices::SeatDevices;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LiveSeatEvent {
@@ -72,8 +74,18 @@ fn try_disable(
 }
 
 enum LiveSeatCommand {
-    Open(PathBuf, SyncSender<Result<(u64, OwnedFd), String>>),
-    Close(u64),
+    Open {
+        path: PathBuf,
+        /// Whether a holder of the same device may be joined.
+        shared: bool,
+        reply: SyncSender<Result<(u64, OwnedFd), String>>,
+    },
+    /// Another holder that only waits to release, see `SeatDevices`.
+    HoldAside(u64),
+    Close {
+        token: u64,
+        aside: bool,
+    },
     Switch(u8, SyncSender<Result<(), String>>),
     Disable(SyncSender<Result<LiveSeatDisableOutcome, String>>),
     Shutdown,
@@ -130,6 +142,7 @@ pub struct LiveSeatDevice {
 #[derive(Debug)]
 struct LiveSeatLease {
     token: u64,
+    aside: bool,
     commands: LiveSeatCommands,
 }
 
@@ -143,9 +156,23 @@ impl LiveSeatDeviceOpener {
     }
 
     pub fn open(&self, path: &Path) -> Result<LiveSeatDevice, String> {
+        self.request_open(path, false)
+    }
+
+    /// Joins whoever still holds this card. Input devices are never shared: a
+    /// console switch revokes the handles that are out.
+    pub(crate) fn open_card(&self, path: &Path) -> Result<LiveSeatDevice, String> {
+        self.request_open(path, true)
+    }
+
+    fn request_open(&self, path: &Path, shared: bool) -> Result<LiveSeatDevice, String> {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         self.commands
-            .send(LiveSeatCommand::Open(path.to_owned(), reply_tx))
+            .send(LiveSeatCommand::Open {
+                path: path.to_owned(),
+                shared,
+                reply: reply_tx,
+            })
             .map_err(|_| "libseat broker stopped before device open".to_owned())?;
         let (token, fd) = reply_rx
             .recv()
@@ -154,6 +181,7 @@ impl LiveSeatDeviceOpener {
             fd,
             lease: Arc::new(LiveSeatLease {
                 token,
+                aside: false,
                 commands: self.commands.clone(),
             }),
         })
@@ -165,6 +193,24 @@ impl LiveSeatDevice {
         Ok(Self {
             fd: duplicate_cloexec(&self.fd)?,
             lease: Arc::clone(&self.lease),
+        })
+    }
+
+    /// A handle that keeps the device open but not the seat: a console switch
+    /// goes ahead with it. Its holder must not draw.
+    pub(crate) fn try_clone_aside(&self) -> std::io::Result<Self> {
+        let fd = duplicate_cloexec(&self.fd)?;
+        let (token, commands) = (self.lease.token, self.lease.commands.clone());
+        commands
+            .send(LiveSeatCommand::HoldAside(token))
+            .map_err(|_| std::io::Error::other("libseat broker stopped"))?;
+        Ok(Self {
+            fd,
+            lease: Arc::new(LiveSeatLease {
+                token,
+                aside: true,
+                commands,
+            }),
         })
     }
 
@@ -190,7 +236,10 @@ impl AsFd for LiveSeatDevice {
 
 impl Drop for LiveSeatLease {
     fn drop(&mut self) {
-        let _ = self.commands.send(LiveSeatCommand::Close(self.token));
+        let _ = self.commands.send(LiveSeatCommand::Close {
+            token: self.token,
+            aside: self.aside,
+        });
     }
 }
 
@@ -351,8 +400,7 @@ fn run_broker(
     };
     let mut broker = LibseatBroker {
         seat,
-        devices: BTreeMap::new(),
-        next_token: 1,
+        devices: SeatDevices::default(),
     };
     let name = broker.seat.name().to_owned();
     if startup.send(Ok(name)).is_err() {
@@ -383,13 +431,12 @@ trait SeatBrokerBackend {
 struct LibseatBroker {
     seat: libseat::Seat,
     /// Each device with the descriptor libseat handed out, closed with it.
-    devices: BTreeMap<u64, sophia_seat_device::SeatDevice>,
-    next_token: u64,
+    devices: SeatDevices<sophia_seat_device::SeatDevice>,
 }
 
 impl LibseatBroker {
     fn close_all(&mut self) {
-        for (_, device) in std::mem::take(&mut self.devices) {
+        for device in self.devices.take_all() {
             let _ = device.close(&mut self.seat);
         }
     }
@@ -411,16 +458,25 @@ impl SeatBrokerBackend for LibseatBroker {
 
     fn execute(&mut self, command: LiveSeatCommand) {
         match command {
-            LiveSeatCommand::Open(path, reply) => {
+            LiveSeatCommand::Open {
+                path,
+                shared,
+                reply,
+            } => {
+                if shared && let Some((token, device)) = self.devices.share(&path) {
+                    let result = duplicate_cloexec(device)
+                        .map(|fd| (token, fd))
+                        .map_err(|error| format!("libseat device dup failed: {error}"));
+                    if result.is_err() {
+                        self.devices.close(token, false);
+                    }
+                    let _ = reply.send(result);
+                    return;
+                }
                 let result = sophia_seat_device::SeatDevice::open(&mut self.seat, &path)
                     .map_err(|error| format!("libseat open {} failed: {error}", path.display()))
                     .and_then(|device| match duplicate_cloexec(&device) {
-                        Ok(fd) => {
-                            let token = self.next_token;
-                            self.next_token = self.next_token.saturating_add(1);
-                            self.devices.insert(token, device);
-                            Ok((token, fd))
-                        }
+                        Ok(fd) => Ok((self.devices.insert(path, device), fd)),
                         Err(error) => {
                             // Release the device on its seat as well as its
                             // descriptor; dropping it would do only the latter.
@@ -430,8 +486,9 @@ impl SeatBrokerBackend for LibseatBroker {
                     });
                 let _ = reply.send(result);
             }
-            LiveSeatCommand::Close(token) => {
-                if let Some(device) = self.devices.remove(&token) {
+            LiveSeatCommand::HoldAside(token) => self.devices.hold_aside(token),
+            LiveSeatCommand::Close { token, aside } => {
+                if let Some(device) = self.devices.close(token, aside) {
                     let _ = device.close(&mut self.seat);
                 }
             }
@@ -444,7 +501,7 @@ impl SeatBrokerBackend for LibseatBroker {
             }
             LiveSeatCommand::Disable(reply) => {
                 let seat = &mut self.seat;
-                let result = try_disable(self.devices.len(), || {
+                let result = try_disable(self.devices.in_use(), || {
                     seat.disable()
                         .map_err(|error| format!("libseat disable acknowledgement failed: {error}"))
                 });
@@ -528,3 +585,7 @@ mod disable_tests;
 #[cfg(test)]
 #[path = "../tests/support/seat_broker_wake.rs"]
 mod broker_wake_tests;
+
+#[cfg(test)]
+#[path = "../tests/support/seat_devices.rs"]
+mod sharing_tests;

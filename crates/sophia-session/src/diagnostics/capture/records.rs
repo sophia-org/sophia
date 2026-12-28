@@ -902,6 +902,8 @@ fn shell_content_gate_field(record: &str, key: &str, value: &str) -> bool {
                 && value.parse::<u64>().is_ok()
         }
         ("sophia_live_shell_content", "stage") => super::shell_component::content_stage(value),
+        ("sophia_live_output_topology", "status") => value == "ended_unreported",
+        ("sophia_live_output_topology", "monitors") => value.parse::<u8>().is_ok(),
         _ => false,
     }
 }
