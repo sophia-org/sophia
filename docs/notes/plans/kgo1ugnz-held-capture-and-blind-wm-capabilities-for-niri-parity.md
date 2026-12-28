@@ -126,7 +126,10 @@ Take a part out as a task of its own when someone needs it.
 - [t287](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t287): animated shell placements
 - [t288](bzofyaco-compositor-driven-transitions-for-wm-presentations-and-shell-components.md#t288): window motion beyond translation
 
-One small known gap also waits here. A top-level X window that a program maps and never draws in stays
+Two small known gaps also wait here. A top-level X window that a program maps and never draws in stays
 invisible. An X server shows its
 background. The authority waits for the first draw on purpose, so a cure would show the background only
 if no draw comes within a short time.
+
+Animated X cursors show only their first picture. Moving them needs a frame field in the pointer cursor that Session
+follows. The details are in [t353](i0kdi787-make-advertised-x11-extension-versions-honest.md#t353), phase B.

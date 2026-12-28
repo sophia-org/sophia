@@ -75,6 +75,10 @@ Evidence:
 
 ### t353
 
+**Closed on 2026-12-27.** Phase A below is served. `HideCursor`, `ShowCursor` and `AddTraps` stay refused, since no
+client that Sophia admits sends them. Phase B, moving animated cursors, waits as one sentence in
+[t531](kgo1ugnz-held-capture-and-blind-wm-capabilities-for-niri-parity.md#t531).
+
 **Cursors: RENDER 0.10 and XFIXES 6.0.**
 
 The trace is `sophia x-authority-busy-cursor-smoke`. It runs a GTK3 window that
