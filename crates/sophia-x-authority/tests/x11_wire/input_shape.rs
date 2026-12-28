@@ -87,3 +87,52 @@ fn a_sent_input_region_survives_the_response_codec() {
         assert_eq!(decode_x_authority_response_frame(&frame).unwrap(), response);
     }
 }
+
+/// A window can have drawn its background through core X and present its own
+/// GPU buffers since. That background is no longer what it shows, and neither a
+/// new bounding shape nor a new border puts it back on the screen.
+#[test]
+fn the_background_behind_a_gpu_window_stays_there() {
+    let mut fixture = ShapeFixture::new();
+    let gc = 0x0020_0431;
+    fixture.send(&create_gc_request(ShapeFixture::ORDER, gc, ShapeFixture::WINDOW));
+    let fill =
+        poly_fill_rectangle_request(ShapeFixture::ORDER, ShapeFixture::WINDOW, gc, &[(0, 0, 10, 10)]);
+    assert!(fixture.send(&fill).response.is_some());
+    let pixmap = XResourceId::new(0x0020_0432, 1);
+    fixture
+        .runtime
+        .create_dri3_pixmap(ShapeFixture::NS, pixmap, 1, 400, 10, 10, 40, 24, 32)
+        .unwrap();
+    let presented = fixture.runtime.present_standard_pixmap(
+        TransactionId::from_raw(1_700),
+        ShapeFixture::NS,
+        XResourceId::new(ShapeFixture::WINDOW.into(), 1),
+        pixmap,
+        0,
+        0,
+        None,
+        None,
+    );
+    assert!(matches!(
+        presented.transactions[0].target_buffer(),
+        BufferSource::DmaBuf { .. }
+    ));
+
+    let border = configure_window_request(ShapeFixture::ORDER, ShapeFixture::WINDOW, 1 << 4, &[3]);
+    let changed = [
+        fixture.set(X_SHAPE_KIND_BOUNDING, &[LEFT_HALF]),
+        fixture.send(&border),
+    ];
+    for result in changed {
+        assert_eq!(ShapeFixture::error_of(&result), None);
+        let published = result.response.map(|response| response.transactions);
+        assert!(
+            published
+                .iter()
+                .flatten()
+                .all(|transaction| matches!(transaction.target_buffer(), BufferSource::DmaBuf { .. })),
+            "the old background went out: {published:?}"
+        );
+    }
+}

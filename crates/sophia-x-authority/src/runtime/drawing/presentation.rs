@@ -57,7 +57,11 @@ impl XAuthorityRuntime {
         let record = self.windows.get(top)?;
         let generation = record.generation;
         let whole = Rect { x: 0, y: 0, width: record.geometry.width, height: record.geometry.height };
-        let Some(handle) = self.software_buffers.buffer_handle(top) else {
+        let handle = self
+            .software_buffers
+            .buffer_handle(top)
+            .filter(|_| !self.client_buffer_frames.contains(&top));
+        let Some(handle) = handle else {
             return Some(XAuthorityResponsePacket::accepted(transaction));
         };
         self.pending_raster_command = Some(XAuthorityRasterCommand::Unsupported(
@@ -433,6 +437,9 @@ impl XAuthorityRuntime {
             Err(error) => return XAuthorityResponsePacket::rejected(transaction_id, error.into()),
         };
         self.retire_window_frame(window);
+        if matches!(transaction.target_buffer(), sophia_protocol::BufferSource::DmaBuf { .. }) {
+            self.client_buffer_frames.insert(window);
+        }
         // A retained CPU background is not the source of a later DRI3 Present.
         // Expand density variants only for the exact backing this draw chose;
         // changing the source here also changes Present's routing and fences.

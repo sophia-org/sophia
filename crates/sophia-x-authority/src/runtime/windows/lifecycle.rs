@@ -121,6 +121,7 @@ impl XAuthorityRuntime {
         self.early_map_draws.remove(&window);
         self.pending_engine_resizes.remove(&window);
         self.cpu_publications.remove(&window);
+        self.client_buffer_frames.remove(&window);
     }
 
     pub(crate) fn placed_draw_ready(&self, window: crate::XResourceId) -> bool {

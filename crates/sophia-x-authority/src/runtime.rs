@@ -364,6 +364,9 @@ pub struct XAuthorityRuntime {
     last_cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
     /// A retained CPU image can outlive the frame it supplied.
     cpu_publications: BTreeMap<crate::XResourceId, CpuPublication>,
+    /// The windows whose last frame is a buffer of the client's own. What the
+    /// CPU path keeps of them is older and must not be shown again.
+    client_buffer_frames: BTreeSet<crate::XResourceId>,
     output_topology: OutputTopologySnapshot,
     input_focus: BTreeMap<NamespaceId, (crate::XResourceId, u8)>,
     /// The last-focus-change time, kept per namespace beside the focus it
@@ -500,6 +503,7 @@ impl Default for XAuthorityRuntime {
             glx_drawables: Default::default(),
             last_cpu_buffer_updates: Vec::new(),
             cpu_publications: BTreeMap::new(),
+            client_buffer_frames: BTreeSet::new(),
             output_topology: OutputTopologySnapshot::deterministic(),
             input_focus: Default::default(),
             last_focus_change: Default::default(),

@@ -440,8 +440,12 @@ impl XAuthorityRuntime {
             return None;
         }
         // Only a window that has already presented something can be
-        // republished; one that has never drawn has nothing to reshape.
-        if !self.software_buffers.has_cpu_backing(window) {
+        // republished; one that has never drawn has nothing to reshape. One
+        // that shows its client's own buffer takes the shape with the next.
+        let (top, _, _) = self.windows.presentation_root_and_offset(window).ok()?;
+        if !self.software_buffers.has_cpu_backing(window)
+            || self.client_buffer_frames.contains(&top)
+        {
             return None;
         }
         let shape = match self.effective_shape(window, crate::X_SHAPE_KIND_BOUNDING) {
