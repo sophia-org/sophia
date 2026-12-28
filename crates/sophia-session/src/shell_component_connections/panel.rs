@@ -187,7 +187,13 @@ impl Trial {
                 Invalid => "invalid",
                 Budget => "budget",
                 Unbacked => "unbacked",
-                #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+                #[cfg(all(
+                    any(
+                        feature = "experimental-resident-transfer",
+                        feature = "experimental-panel-loan"
+                    ),
+                    target_os = "linux"
+                ))]
                 Registration { .. } => "registration",
                 Busy => "busy",
                 Stale => "stale",

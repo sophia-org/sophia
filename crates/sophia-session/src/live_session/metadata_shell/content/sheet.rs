@@ -22,6 +22,42 @@ struct Opening {
 struct Running {
     controller: Controller,
     _record: Record,
+    last: Option<(u64, u64)>,
+    shown: bool,
+}
+
+impl Running {
+    fn report(&mut self, grant: ContentGrant) {
+        if matches!(self.last, Some((0, _))) {
+            return;
+        }
+        let (held, retained) = self.controller.custody();
+        if self.last.replace((held, retained)) != Some((held, retained)) {
+            crate::session_println!(
+                "sophia_panel_sheet schema=1 status=custody connection_epoch={} content_grant_epoch={} held={held} retained={retained}",
+                grant.connection_epoch,
+                grant.content_grant_epoch
+            );
+        }
+    }
+}
+
+/// A successor inherits only the old worker's cleanup and debit. No slot,
+/// connection or image of that attempt can be used by the new service.
+pub(super) struct Retirement {
+    grant: ContentGrant,
+    owner: Option<Running>,
+    recovered: bool,
+}
+
+impl Retirement {
+    fn recovery(&mut self, next: ContentGrant) -> bool {
+        if self.recovered || next == self.grant {
+            return false;
+        }
+        self.recovered = true;
+        true
+    }
 }
 
 pub(super) struct Sheet {
@@ -50,6 +86,7 @@ impl PanelComponentService {
         started: Instant,
     ) -> Result<(), &'static str> {
         if self.content.sheet.is_some()
+            || self.content.sheet_retirement.is_some()
             || self.content.facts_generation != 0
             || wire.content_grant() != Some(self.grant())
             || !node.is_render_node()
@@ -57,6 +94,11 @@ impl PanelComponentService {
             return Err("sheet_refused");
         }
         wire.check_sheet_opening().map_err(|e| e.label())?;
+        crate::session_println!(
+            "sophia_panel_sheet schema=1 status=start connection_epoch={} content_grant_epoch={} restart_scope=UNPROVEN",
+            self.grant().connection_epoch,
+            self.grant().content_grant_epoch
+        );
         self.content.sheet = Some(Box::new(Sheet {
             grant: self.grant(),
             output,
@@ -98,19 +140,69 @@ impl PanelComponentService {
 
     /// The retained amount overlaps the worker reservation until retirement.
     pub fn panel_sheet_custody(&mut self) -> Option<(u64, u64)> {
-        Some(
-            self.content
-                .sheet
-                .as_mut()?
-                .running
-                .as_mut()?
-                .controller
-                .custody(),
-        )
+        let owner = if let Some(sheet) = &mut self.content.sheet {
+            sheet.running.as_mut()?
+        } else {
+            self.content.sheet_retirement.as_mut()?.owner.as_mut()?
+        };
+        Some(owner.controller.custody())
     }
 }
 
 impl LiveContentSession {
+    pub(super) fn archive_sheet(&mut self) {
+        if let Some(mut sheet) = self.sheet.take() {
+            sheet.stop("attempt_ended");
+            self.sheet_retirement = Some(Box::new(Retirement {
+                grant: sheet.grant,
+                owner: sheet.running.take(),
+                recovered: false,
+            }));
+        }
+    }
+
+    pub(in crate::live_session::metadata_shell) fn observe_sheet_retirement(&mut self) {
+        if let Some(sheet) = &mut self.sheet
+            && sheet.stopped.is_some()
+            && let Some(owner) = &mut sheet.running
+        {
+            owner.report(sheet.grant);
+        }
+        if let Some(old) = &mut self.sheet_retirement
+            && let Some(owner) = &mut old.owner
+        {
+            owner.report(old.grant);
+        }
+    }
+
+    pub(super) fn sheet_presentation(&mut self, pending: &PendingPresentation, epoch: u64) {
+        let status = if let (Some(sheet), Some(lease)) = (&mut self.sheet, &pending.sheet) {
+            let Some(owner) = &mut sheet.running else {
+                return;
+            };
+            owner.controller.shown(lease, Instant::now());
+            if owner.shown || !owner.controller.has_visible_picture() {
+                return;
+            }
+            owner.shown = true;
+            "shown"
+        } else if self
+            .sheet_retirement
+            .as_mut()
+            .is_some_and(|old| old.recovery(pending.grant))
+        {
+            "recovery"
+        } else {
+            return;
+        };
+        crate::session_println!(
+            "sophia_panel_sheet schema=1 status={status} connection_epoch={} content_grant_epoch={} candidate={} presentation_epoch={epoch}",
+            pending.grant.connection_epoch,
+            pending.grant.content_grant_epoch,
+            pending.candidate_generation
+        );
+    }
+
     fn resolve_sheet(
         &mut self,
         opening: &mut Option<Opening>,
@@ -181,9 +273,18 @@ impl Sheet {
     }
 
     pub(super) fn stop(&mut self, reason: &'static str) {
-        let cause = *self.stopped.get_or_insert(reason);
+        if self.stopped.is_some() {
+            return;
+        }
+        self.stopped = Some(reason);
+        crate::session_println!(
+            "sophia_panel_sheet schema=1 status=stop connection_epoch={} content_grant_epoch={} cause={reason}",
+            self.grant.connection_epoch,
+            self.grant.content_grant_epoch
+        );
         if let Some(owner) = &mut self.running {
-            owner.controller.stop(cause);
+            owner.controller.stop(reason);
+            owner.report(self.grant);
         }
     }
 
@@ -260,15 +361,19 @@ impl Sheet {
             self.running = Some(Running {
                 controller,
                 _record: record,
+                last: None,
+                shown: false,
             });
         }
-        let controller = &mut self.running.as_mut().ok_or("sheet_refused")?.controller;
+        let owner = self.running.as_mut().ok_or("sheet_refused")?;
+        let controller = &mut owner.controller;
         let placement = (!bound).then_some(Placement {
             request_id: opening.request.1.allocation_request_id,
             snapshot,
         });
         controller.turn(wire, &device, placement, locked)?;
         runtime.set_panel_sources(controller.sources());
+        owner.report(self.grant);
         Ok(())
     }
 
@@ -310,12 +415,6 @@ impl Sheet {
         }
         let lease = bundle.resource(p.resource)?;
         self.current(Some(lease)).then(|| lease.clone())
-    }
-
-    pub(super) fn shown(&mut self, lease: &ContentResourceLease) {
-        if let Some(owner) = &mut self.running {
-            owner.controller.shown(lease, Instant::now());
-        }
     }
 }
 

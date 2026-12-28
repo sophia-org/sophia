@@ -1,0 +1,26 @@
+#![cfg(test)]
+use super::super::{notable_record, reduced_record};
+
+#[test]
+fn gpu_panel_custody_outlives_recovery_without_counting_the_lent_extent_twice() {
+    for line in [
+        "sophia_panel_sheet schema=1 status=start connection_epoch=3 content_grant_epoch=8 restart_scope=UNPROVEN",
+        "sophia_panel_sheet schema=1 status=shown connection_epoch=3 content_grant_epoch=8 candidate=7 presentation_epoch=91",
+        "sophia_panel_sheet schema=1 status=stop connection_epoch=3 content_grant_epoch=8 cause=copy_unknown",
+        "sophia_panel_sheet schema=1 status=custody connection_epoch=3 content_grant_epoch=8 held=12582912 retained=184320",
+        "sophia_panel_sheet schema=1 status=custody connection_epoch=3 content_grant_epoch=8 held=0 retained=184320",
+        "sophia_panel_sheet schema=1 status=recovery connection_epoch=4 content_grant_epoch=9 candidate=1 presentation_epoch=93",
+    ] {
+        assert_eq!(reduced_record(line).as_deref(), Some(line));
+        assert!(notable_record(line));
+    }
+    for line in [
+        "sophia_panel_sheet schema=1 status=start connection_epoch=3 content_grant_epoch=8 restart_scope=PROVEN",
+        "sophia_panel_sheet schema=1 status=custody connection_epoch=3 content_grant_epoch=8 held=12582913 retained=184320",
+        "sophia_panel_sheet schema=1 status=custody connection_epoch=3 content_grant_epoch=8 held=0 retained=4194305",
+        "sophia_panel_sheet schema=1 status=stop connection_epoch=3 content_grant_epoch=8 cause=lost detail=text",
+        "sophia_panel_sheet schema=1 status=stop connection_epoch=3 cause=lost",
+    ] {
+        assert_eq!(reduced_record(line), None);
+    }
+}

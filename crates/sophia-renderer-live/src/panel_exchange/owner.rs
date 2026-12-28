@@ -374,6 +374,8 @@ impl Controller {
         self.stopped.get_or_insert(reason);
         self.copies.close();
         self.opening.stop();
+        self.binding = None;
+        self.copies.pending = None;
         self.slots = [None, None];
     }
 

@@ -151,6 +151,13 @@ pub(super) struct LiveContentSession {
         target_has_atomic = "64"
     ))]
     sheet: Option<Box<sheet::Sheet>>,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    sheet_retirement: Option<Box<sheet::Retirement>>,
     requested: bool,
     input_requested: bool,
     panel_limit: Option<u16>,
@@ -193,6 +200,13 @@ impl LiveContentSession {
                 target_has_atomic = "64"
             ))]
             sheet: None,
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            sheet_retirement: None,
             component_reservation: None,
             facts_generation: 0,
             published_facts: Vec::new(),
@@ -222,9 +236,7 @@ impl LiveContentSession {
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        if let Some(mut s) = self.sheet.take() {
-            s.stop("attempt_ended");
-        }
+        self.archive_sheet();
         self.facts_generation = 0;
         self.published_facts.clear();
         self.pending.clear();
@@ -254,6 +266,18 @@ impl LiveContentSession {
     }
 
     pub(super) fn inherit_work_area(&mut self, previous: &mut Self) {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        {
+            previous.archive_sheet();
+            if self.sheet_retirement.is_none() {
+                self.sheet_retirement = previous.sheet_retirement.take();
+            }
+        }
         self.work_area = std::mem::take(&mut previous.work_area);
     }
 
@@ -637,10 +661,8 @@ impl LiveContentSession {
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        if let (Some(owner), Some(lease)) = (&mut self.sheet, &pending.sheet)
-            && runtime.session_lock().is_none()
-        {
-            owner.shown(lease);
+        if runtime.session_lock().is_none() {
+            self.sheet_presentation(&pending, epoch);
         }
         crate::output::content_frame::emit(|| ContentFrame {
             output: pending.output.id,

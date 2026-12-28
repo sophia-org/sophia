@@ -1,4 +1,7 @@
 use super::*;
+#[path = "panel_cover_release.rs"]
+mod cover_release;
+
 fn request() -> Request {
     let output = HeadlessOutput::deterministic();
     (
@@ -182,4 +185,29 @@ impl LiveContentSession {
             stopped: None,
         }));
     }
+}
+
+#[test]
+fn sheet_recovery_is_reported_only_for_the_first_shown_successor() {
+    let new = || LiveContentSession::new(true, true, Some(24));
+    let mut bar = new();
+    let grant = request().1.grant;
+    let wake = sophia_wake::Wake::new().unwrap();
+    bar.supply_sheet_for_cover(grant, HeadlessOutput::deterministic(), wake.notifier());
+    let mut early = new();
+    early.inherit_work_area(&mut bar);
+    assert!(bar.sheet.is_none());
+    let mut successor = new();
+    successor.inherit_work_area(&mut early);
+    let old = successor.sheet_retirement.as_mut().unwrap();
+    assert!(!old.recovery(grant));
+    let next = ContentGrant {
+        connection_epoch: grant.connection_epoch + 1,
+        content_grant_epoch: grant.content_grant_epoch + 1,
+    };
+    assert!(old.recovery(next));
+    assert!(!old.recovery(next));
+    let mut ordinary = new();
+    ordinary.inherit_work_area(&mut successor);
+    assert!(!ordinary.sheet_retirement.as_mut().unwrap().recovery(next));
 }

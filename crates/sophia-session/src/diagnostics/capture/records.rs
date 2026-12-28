@@ -30,6 +30,10 @@ pub fn reduced_record(line: &str) -> Option<String> {
     if panel::family(name) {
         return panel::reduce(name, fields);
     }
+    #[cfg(feature = "experimental-panel-loan")]
+    if name == "sophia_panel_sheet" {
+        return sheet::reduce(fields);
+    }
     let mut result = name.to_owned();
     for field in fields {
         let Some((key, value)) = field.split_once('=') else {

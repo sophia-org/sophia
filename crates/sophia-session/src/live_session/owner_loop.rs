@@ -951,6 +951,10 @@ fn run_session_loop_inner(
             if let Some(components) = shell_components.as_mut() {
                 #[cfg(feature = "experimental-panel-transfer")]
                 components.note_panel_pause($reason);
+                #[cfg(all(feature = "experimental-panel-loan", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
+                if $reason == "topology_rebuild" {
+                    components.panel_outputs_changed();
+                }
                 components.set_presentation_available(false)?;
                 components.settle_revocations(runtime.as_mut())?;
             }

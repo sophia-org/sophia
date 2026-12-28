@@ -19,6 +19,8 @@ mod journal_worker;
 mod journal_writer;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+#[cfg(feature = "experimental-panel-loan")]
+mod sheet;
 
 use budget::{Admission, NAME_SEGMENT_SHARE, SegmentBudget, budget_name};
 
@@ -163,6 +165,8 @@ fn notable_record(line: &str) -> bool {
     match words.next() {
         #[cfg(feature = "experimental-panel-transfer")]
         Some(name) if panel::family(name) => true,
+        #[cfg(feature = "experimental-panel-loan")]
+        Some("sophia_panel_sheet") => true,
         Some("sophia_native_launcher" | "sophia_catalog_launch") => true,
         Some("sophia_shell_component") => words
             .find_map(|word| word.strip_prefix("status="))

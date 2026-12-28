@@ -406,6 +406,20 @@ impl ShellComponentSession {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
+    pub(in crate::live_session) fn panel_outputs_changed(&mut self) {
+        for ready in self.ready.iter_mut().flatten() {
+            if let ShellComponentService::Bar(bar) = &mut ready.service {
+                bar.stop_panel_sheet("outputs_changed");
+            }
+        }
+    }
+
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
     fn stop_sheet(&mut self, key: ComponentConnectionKey) {
         if let Some(ready) = self.ready.get_mut(key.slot).and_then(Option::as_mut)
             && ready.key == key
@@ -697,6 +711,19 @@ impl ShellComponentSession {
         ) -> [Option<(ComponentConnectionKey, ShellTransportError)>;
             MAX_SHELL_COMPONENTS],
     ) -> Result<ComponentProcessVisit> {
+        // A stopped renderer can finish after the replacement has started.
+        // Its worker wakes this same owner. Never schedule an idle poll.
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        for ready in self.ready.iter_mut().flatten() {
+            if let ShellComponentService::Bar(bar) = &mut ready.service {
+                bar.content.observe_sheet_retirement();
+            }
+        }
         for event in visit.processes.iter().flatten() {
             let key = match event {
                 ComponentProcessEvent::ProcessRetired(key, _)
