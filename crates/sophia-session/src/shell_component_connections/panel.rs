@@ -87,6 +87,15 @@ impl Trial {
 impl ShellComponentConnections {
     pub(crate) fn check_trial_profile(&self, slot: usize) -> Result<(), &'static str> {
         let c = self.connections.get(slot).ok_or("unknown_component")?;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if c.sheet != sheet::Sheet::Ordinary {
+            return Err("sheet_listener");
+        }
         if c.role != ShellComponentRole::Bar {
             return Err("not_bar");
         }
@@ -110,6 +119,15 @@ impl ShellComponentConnections {
 
     #[cfg(feature = "experimental-resident-transfer")]
     pub(crate) fn cancel_panel_listener(&mut self, slot: usize) {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.connections[slot].sheet != sheet::Sheet::Ordinary {
+            return;
+        }
         self.connections[slot].transport.cancel_panel_listener();
     }
 

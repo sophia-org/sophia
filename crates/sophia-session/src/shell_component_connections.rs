@@ -20,6 +20,13 @@ mod fd_readiness;
 mod limits;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+mod sheet;
 pub(crate) use fd_readiness::ComponentFdReadiness;
 use fd_readiness::FdRole;
 use limits::{record_reconnect_budget, role_limits};
@@ -90,6 +97,13 @@ struct Connection {
     ended_trial: Option<(ContentGrant, &'static str)>,
     #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
     release_monitor: Option<panel::ReleaseMonitor>,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    sheet: sheet::Sheet,
     id: String,
     role: ShellComponentRole,
     transport: ShellComponentTransport,
@@ -339,6 +353,13 @@ impl ShellComponentConnections {
             attempt: None,
             readiness: Cell::new(None),
             limits: None,
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            sheet: Default::default(),
             images: None,
             #[cfg(feature = "experimental-panel-transfer")]
             trial: None,
@@ -541,6 +562,23 @@ impl ShellComponentConnections {
         let capture = None;
         let connection = &mut self.connections[key.slot];
         let result = admission.and_then(|()| {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            if connection.sheet != sheet::Sheet::Ordinary {
+                if connection.sheet != sheet::Sheet::Selected(key.grant) {
+                    return Err(ShellTransportError::WrongContentGrant);
+                }
+                return connection.transport.begin_sheet_file_negotiation(
+                    &self.epochs,
+                    key.grant.connection_epoch,
+                    timeout,
+                    policy,
+                );
+            }
             #[cfg(feature = "experimental-panel-transfer")]
             if connection.trial.is_some() {
                 crate::session_eprintln!(
@@ -626,6 +664,26 @@ impl ShellComponentConnections {
             {
                 Ok(None) => {}
                 Ok(Some(welcome)) => {
+                    #[cfg(all(
+                        feature = "experimental-panel-loan",
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    if connection.sheet == sheet::Sheet::Selected(grant)
+                        && let Err(stop) = connection.transport.arm_panel_sheet(&self.epochs)
+                    {
+                        let key = ComponentConnectionKey { slot, grant };
+                        let _ = self.close(key);
+                        *event = Some((
+                            key,
+                            Err(ShellTransportError::Io(format!(
+                                "panel sheet: {}",
+                                stop.label()
+                            ))),
+                        ));
+                        continue;
+                    }
                     #[cfg(feature = "experimental-panel-transfer")]
                     if let Err(error) = connection.arm_trial(ComponentConnectionKey { slot, grant })
                     {
@@ -638,6 +696,15 @@ impl ShellComponentConnections {
                     *event = Some((ComponentConnectionKey { slot, grant }, Ok(welcome)));
                 }
                 Err(error) => {
+                    #[cfg(all(
+                        feature = "experimental-panel-loan",
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    {
+                        connection.sheet = sheet::Sheet::Ordinary;
+                    }
                     connection.attempt = Some((grant, ComponentConnectionPhase::Revoked));
                     *event = Some((ComponentConnectionKey { slot, grant }, Err(error)));
                 }
@@ -910,6 +977,15 @@ impl ShellComponentConnections {
         #[cfg(feature = "experimental-panel-transfer")]
         if let Some(reason) = connection.trial.as_ref().and_then(panel::Trial::end_reason) {
             connection.ended_trial = Some((grant, reason));
+        }
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        {
+            connection.sheet = sheet::Sheet::Ordinary;
         }
         let result = connection.transport.disconnect(&mut self.epochs);
         connection.attempt = Some((grant, ComponentConnectionPhase::Revoked));
