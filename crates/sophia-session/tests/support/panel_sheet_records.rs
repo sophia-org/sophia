@@ -24,3 +24,21 @@ fn gpu_panel_custody_outlives_recovery_without_counting_the_lent_extent_twice() 
         assert_eq!(reduced_record(line), None);
     }
 }
+
+#[test]
+fn gpu_sheet_summary_preserves_cumulative_and_consecutive_lateness() {
+    let base = "sophia_panel_sheet schema=1 status=summary connection_epoch=7 content_grant_epoch=5 copied=31 late=5 withdrawn=2 busy=1";
+    for tail in ["streak=1 peak=2", "streak=3 peak=3"] {
+        let record = format!("{base} {tail}");
+        assert_eq!(reduced_record(&record).as_deref(), Some(record.as_str()));
+        assert!(notable_record(&record));
+    }
+    for tail in [
+        "streak=3 peak=1",
+        "streak=0 peak=4",
+        "peak=2",
+        "streak=0 peak=2 note=extra",
+    ] {
+        assert_eq!(reduced_record(&format!("{base} {tail}")), None);
+    }
+}

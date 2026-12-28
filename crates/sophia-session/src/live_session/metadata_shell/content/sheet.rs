@@ -287,6 +287,19 @@ impl Sheet {
             self.grant.content_grant_epoch
         );
         if let Some(owner) = &mut self.running {
+            // One summary at stop. Busy offers are a subset of withdrawals.
+            let stats = owner.controller.statistics();
+            crate::session_println!(
+                "sophia_panel_sheet schema=1 status=summary connection_epoch={} content_grant_epoch={} copied={} late={} withdrawn={} busy={} streak={} peak={}",
+                self.grant.connection_epoch,
+                self.grant.content_grant_epoch,
+                stats.copied,
+                stats.late,
+                stats.withdrawn,
+                stats.busy,
+                stats.streak,
+                stats.longest_streak,
+            );
             owner.controller.stop(reason);
             owner.report(self.grant);
         }

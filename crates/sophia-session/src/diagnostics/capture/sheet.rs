@@ -34,6 +34,20 @@ pub(super) fn reduce(mut words: SplitWhitespace<'_>) -> Option<String> {
             }
             format!("held={held} retained={retained}")
         }
+        "summary" => {
+            let copied = number(&mut words, "copied=")?;
+            let late = number(&mut words, "late=")?;
+            let withdrawn = number(&mut words, "withdrawn=")?;
+            let busy = number(&mut words, "busy=")?;
+            let streak = number(&mut words, "streak=")?;
+            let peak = number(&mut words, "peak=")?;
+            if busy > withdrawn || streak > peak || peak > 3 || peak > late {
+                return None;
+            }
+            format!(
+                "copied={copied} late={late} withdrawn={withdrawn} busy={busy} streak={streak} peak={peak}"
+            )
+        }
         "stop" => {
             let code = words.next()?.strip_prefix("cause=")?;
             let cause = match code {

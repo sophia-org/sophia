@@ -304,3 +304,34 @@ fn a_lock_supersedes_the_busy_redraw() {
     assert!(r.c.collect(Instant::now()).unwrap().is_none());
     assert!(!r.c.timing.needs_redraw());
 }
+
+#[test]
+fn the_summary_separates_slow_cadence_from_three_consecutive_late_copies() {
+    let mut r = Rig::new();
+    for _ in 0..4 {
+        r.c.outcome(SheetOutcome::Late);
+        r.c.outcome(SheetOutcome::Withdrawn);
+        r.c.outcome(SheetOutcome::Late);
+        r.c.outcome(SheetOutcome::Copied);
+    }
+    assert_eq!(r.c.timing.expired(Instant::now()), None);
+    assert_eq!(
+        r.c.stats,
+        Statistics {
+            copied: 4,
+            late: 8,
+            withdrawn: 4,
+            busy: 0,
+            streak: 0,
+            longest_streak: 2,
+        }
+    );
+    for _ in 0..3 {
+        r.c.outcome(SheetOutcome::Late);
+    }
+    assert_eq!(r.c.timing.expired(Instant::now()), Some("late_copies"));
+    assert_eq!(
+        (r.c.stats.late, r.c.stats.streak, r.c.stats.longest_streak),
+        (11, 3, 3)
+    );
+}
