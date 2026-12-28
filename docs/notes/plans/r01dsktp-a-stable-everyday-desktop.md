@@ -64,6 +64,8 @@ A new fault joins the current work only if it ends a session, loses data or brea
 
 ## t532
 
+Put off on 2026-12-27: niltempus decides later how sharing is allowed and shown. Nothing is built before that.
+
 Added on 2026-12-27 by niltempus. In an ordinary X11 browser, a person can share a whole screen or one window in a video
 call.
 
