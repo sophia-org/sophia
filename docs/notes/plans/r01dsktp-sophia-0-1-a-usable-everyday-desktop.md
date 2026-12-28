@@ -18,6 +18,7 @@ Decided by niltempus on 2026-12-27:
 - It waits for the shared pixel path. Shells and applications use one way to hand over pixels, and the older pixel ring
   is gone.
 - Media keys work.
+- The screen can be shared in a video call.
 
 The interfaces are not final in 0.1. The release notes must say so.
 
@@ -54,7 +55,7 @@ Open in stage 4: how the guarantees are met on Linux. Until they are, Linux offe
 
 ## Not in 0.1
 
-macOS and FreeBSD, screen sharing in video calls, tray icons, animations (t531), HDR, variable refresh, warmer colors at
+macOS and FreeBSD, tray icons, animations (t531), HDR, variable refresh, warmer colors at
 night and switching between several shells. Input methods for Chinese, Japanese and Korean are missing, and the release
 notes must say so.
 
