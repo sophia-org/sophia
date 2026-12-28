@@ -3378,6 +3378,12 @@ Not measured: if the last picture of a silent monitor is never reported, closing
 kernel for that picture. By reading the kernel source, one such wait is limited to 10 seconds, but several can follow
 each other. No run with a really silent monitor was made.
 
+Found on 2026-12-28: keys typed while the monitors are rebuilt are dropped. Shortcuts keep working. In one guest run with
+injected keys, 11 keys in a row were lost in 2.4 seconds when a monitor was left out, and 2 at an ordinary change of the
+output mode. By reading, every rebuild does this, since `input/routing/key.rs` passes no ordinary key on while topology
+input is in quarantine, and the drop is not counted. To be looked at once a rebuild no longer holds the owner loop,
+which makes the gap shorter and does not close it.
+
 ## t519
 
 A quick press on another client of the same namespace can go to the first client or lose its lease.
