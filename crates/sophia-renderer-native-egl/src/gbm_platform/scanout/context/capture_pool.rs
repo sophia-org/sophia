@@ -90,6 +90,8 @@ struct NativeCaptureAllocationAccounting {
     bytes: std::cell::Cell<u64>,
     peak_bytes: std::cell::Cell<u64>,
     cleanup_failed: std::cell::Cell<bool>,
+    // The last capture failed at its source import, not at its destination.
+    source_refused: std::cell::Cell<bool>,
     // Failed EGL destruction cannot be discharged by destroying a context.
     // Root keeps this accounting owner through eglTerminate, including clear().
     graveyard: std::cell::RefCell<Vec<NativeCaptureAbandonedAllocation>>,

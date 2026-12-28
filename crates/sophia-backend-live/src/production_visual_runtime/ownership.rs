@@ -200,7 +200,7 @@ impl LiveProductionVisualRuntime {
     /// there poisoned the very next export, and one InvalidTarget later the
     /// session was gone. The skipped frame has retired; there is no pending
     /// layer to un-stage, only a live exporter to break.
-    fn skip_superseded_present(&mut self) -> Option<u64> {
+    pub(super) fn skip_superseded_present(&mut self) -> Option<u64> {
         let skipped = self
             .present_scheduler
             .take_submitted()

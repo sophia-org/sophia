@@ -106,6 +106,7 @@ const RENDERER_CODES: &[(Detail, &str)] = &[
         Detail::RendererImageTransferBusy,
         "renderer_renderer_image_transfer_busy",
     ),
+    (Detail::ClientImageRefused, "renderer_client_image_refused"),
     (
         Detail::RetainedBufferMissing,
         "renderer_retained_buffer_missing",

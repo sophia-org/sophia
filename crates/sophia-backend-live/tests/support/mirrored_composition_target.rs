@@ -722,4 +722,10 @@ impl composition_target::PreviewRecoveryTarget for MirroredTarget {
     ) -> Result<usize, crate::LiveRendererScanoutBufferExportDetail> {
         panic!("this fixture must retry the Present, never waive it")
     }
+    fn evict_unread_image(
+        &mut self,
+        image: sophia_renderer_live::LiveRendererImageId,
+    ) -> Result<usize, crate::LiveRendererScanoutBufferExportDetail> {
+        Ok(usize::from(self.images.remove(&image).is_some()))
+    }
 }

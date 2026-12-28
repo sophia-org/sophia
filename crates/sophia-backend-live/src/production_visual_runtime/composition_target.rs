@@ -213,6 +213,11 @@ pub(crate) trait PreviewRecoveryTarget: NativeCompositionTarget {
         &mut self,
         image: sophia_renderer_live::LiveRendererImageId,
     ) -> Result<usize, crate::LiveRendererScanoutBufferExportDetail>;
+    /// Waits for the last frame that still reads the image.
+    fn evict_unread_image(
+        &mut self,
+        image: sophia_renderer_live::LiveRendererImageId,
+    ) -> Result<usize, crate::LiveRendererScanoutBufferExportDetail>;
 }
 impl PreviewRecoveryTarget for LiveProductionNativeScanout {
     fn preview_frame_failures(&mut self) -> Vec<crate::LivePreviewFrameFailure> {
@@ -244,5 +249,11 @@ impl PreviewRecoveryTarget for LiveProductionNativeScanout {
         image: sophia_renderer_live::LiveRendererImageId,
     ) -> Result<usize, crate::LiveRendererScanoutBufferExportDetail> {
         self.rollback_renderer_image(image)
+    }
+    fn evict_unread_image(
+        &mut self,
+        image: sophia_renderer_live::LiveRendererImageId,
+    ) -> Result<usize, crate::LiveRendererScanoutBufferExportDetail> {
+        self.evict_renderer_image(image)
     }
 }

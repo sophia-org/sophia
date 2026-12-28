@@ -565,4 +565,10 @@ impl composition_target::PreviewRecoveryTarget for Target {
     ) -> Result<usize, crate::LiveRendererScanoutBufferExportDetail> {
         panic!("this fixture must retry the Present, never waive it")
     }
+    fn evict_unread_image(
+        &mut self,
+        _: sophia_renderer_live::LiveRendererImageId,
+    ) -> Result<usize, crate::LiveRendererScanoutBufferExportDetail> {
+        panic!("this fixture must retry the Present, never waive it")
+    }
 }

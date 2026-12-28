@@ -949,6 +949,7 @@ pub(super) fn check_frame_service_submission(
                         crate::LiveRendererScanoutBufferExportDetail::InvalidRendererImageId
                             | crate::LiveRendererScanoutBufferExportDetail::RendererImageStoreFull
                             | crate::LiveRendererScanoutBufferExportDetail::RendererImageTransferBusy
+                            | crate::LiveRendererScanoutBufferExportDetail::ClientImageRefused
                     )
                 ) =>
         {

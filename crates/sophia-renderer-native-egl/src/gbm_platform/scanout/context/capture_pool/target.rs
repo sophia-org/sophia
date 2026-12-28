@@ -403,7 +403,8 @@ impl NativeCaptureAllocation {
                     frame,
                     source_budget,
                 )
-            }?;
+            }
+            .inspect_err(|_| self.accounting.source_refused.set(true))?;
             unsafe {
                 execution
                     .gl

@@ -740,6 +740,7 @@ fn every_output_report_preserves_faults_even_during_preview_recovery() {
             D::DmaBufImportCacheFull,
             D::WorkerStalled,
             D::EglMakeCurrentFailed,
+            D::ClientImageRefused,
         ] {
             let result = super::super::super::native::check_frame_service_submission(
                 S::ScanoutExportFailed,
@@ -749,7 +750,7 @@ fn every_output_report_preserves_faults_even_during_preview_recovery() {
             if recovering
                 && matches!(
                     detail,
-                    D::InvalidRendererImageId | D::RendererImageStoreFull
+                    D::InvalidRendererImageId | D::RendererImageStoreFull | D::ClientImageRefused
                 )
             {
                 assert!(result.is_ok());

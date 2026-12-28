@@ -42,6 +42,7 @@ const ALL_DETAILS: &[Detail] = &[
     Detail::FrameSlotIncarnationExhausted,
     Detail::RetainedBufferMissing,
     Detail::RendererImageTransferBusy,
+    Detail::ClientImageRefused,
 ];
 
 fn kept(record: &str) {

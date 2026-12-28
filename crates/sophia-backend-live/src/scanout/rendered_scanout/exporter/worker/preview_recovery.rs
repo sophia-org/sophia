@@ -22,7 +22,8 @@ impl NativeGbmRendererWorker {
             WorkerPoll::Failed(
                 D::InvalidRendererImageId
                 | D::RendererImageStoreFull
-                | D::RendererImageTransferBusy,
+                | D::RendererImageTransferBusy
+                | D::ClientImageRefused,
             ) => Ok(true),
             WorkerPoll::Failed(detail) => Err(detail),
             WorkerPoll::Exported(lease) => {

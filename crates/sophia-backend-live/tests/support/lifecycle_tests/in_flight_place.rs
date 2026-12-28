@@ -5,6 +5,8 @@ use super::*;
 
 #[path = "declined_present.rs"]
 mod declined_present;
+#[path = "refused_present.rs"]
+mod refused_present;
 
 const NEWER: Rect = Rect {
     x: 4,

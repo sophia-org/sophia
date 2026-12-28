@@ -2,13 +2,24 @@
 //! KMS owners and unrelated renderer/device failures remain on their old path.
 use super::*;
 
+/// What a failed, unsubmitted frame gives up so that the next one can be drawn.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LiveFrameFailureCause {
+    Preview {
+        owner_epoch: u64,
+        publication: u64,
+        source: sophia_protocol::SurfaceId,
+    },
+    PresentedImage {
+        transaction: TransactionId,
+    },
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LivePreviewFrameFailure {
     pub output: OutputId,
     pub frame: LiveProductionNativeFrameId,
-    pub owner_epoch: u64,
-    pub publication: u64,
-    pub source: sophia_protocol::SurfaceId,
+    pub cause: LiveFrameFailureCause,
     pub required_retirement: bool,
     pub detail: crate::LiveRendererScanoutBufferExportDetail,
     recorded_at: Instant,
@@ -35,14 +46,41 @@ impl LivePreviewFrameFailure {
         Self {
             output,
             frame,
-            owner_epoch,
-            publication,
-            source,
+            cause: LiveFrameFailureCause::Preview {
+                owner_epoch,
+                publication,
+                source,
+            },
             required_retirement: true,
             detail: crate::LiveRendererScanoutBufferExportDetail::InvalidRendererImageId,
             recorded_at: Instant::now(),
             recovery_started_at: None,
         }
+    }
+
+    /// Only a Present's own frame can answer for a client image it captured.
+    pub(crate) fn presented_image(
+        output: OutputId,
+        content: LiveProductionScanoutContent,
+        detail: Option<crate::LiveRendererScanoutBufferExportDetail>,
+    ) -> Option<Self> {
+        let detail = detail
+            .filter(|d| *d == crate::LiveRendererScanoutBufferExportDetail::ClientImageRefused)?;
+        let LiveProductionScanoutContent::MixedPresent {
+            frame, transaction, ..
+        } = content
+        else {
+            return None;
+        };
+        Some(Self {
+            output,
+            frame,
+            cause: LiveFrameFailureCause::PresentedImage { transaction },
+            required_retirement: content.requires_retirement(),
+            detail,
+            recorded_at: Instant::now(),
+            recovery_started_at: None,
+        })
     }
 
     fn check_deadline(
@@ -146,13 +184,18 @@ impl LiveProductionNativeScanout {
         worker_owned: bool,
         detail: Option<crate::LiveRendererScanoutBufferExportDetail>,
     ) -> Option<LivePreviewFrameFailure> {
-        let detail = detail.filter(|detail| recoverable(*detail))?;
         let head = &self.heads[index];
         let (content, rendered) = if worker_owned {
             (head.rendering_content?, head.output_frames.rendering()?)
         } else {
             (head.pending_content?, head.output_frames.pending()?)
         };
+        if let Some(failure) =
+            LivePreviewFrameFailure::presented_image(head.output.id, content, detail)
+        {
+            return Some(failure);
+        }
+        let detail = detail.filter(|detail| recoverable(*detail))?;
         let list = &rendered.snapshot.compositor_display_list;
         let stamp = list.presentation_stamp()?;
         let identity = self.native_frame_identity(index, head.output.id, content.frame());
@@ -166,9 +209,11 @@ impl LiveProductionNativeScanout {
         Some(LivePreviewFrameFailure {
             output: head.output.id,
             frame: content.frame(),
-            owner_epoch: stamp.owner_epoch,
-            publication: stamp.publication_generation,
-            source,
+            cause: LiveFrameFailureCause::Preview {
+                owner_epoch: stamp.owner_epoch,
+                publication: stamp.publication_generation,
+                source,
+            },
             required_retirement: content.requires_retirement(),
             detail,
             recorded_at: Instant::now(),

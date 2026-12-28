@@ -49,7 +49,10 @@ impl LiveProductionVisualRuntime {
             if !native.withdraw_preview_frame(failure)? {
                 continue;
             }
-            if self.present_scheduler.in_flight_frame(failure.output) == Some(failure.frame) {
+            if let crate::LiveFrameFailureCause::PresentedImage { transaction } = failure.cause {
+                self.drop_refused_present(native, failure, transaction)?;
+            } else if self.present_scheduler.in_flight_frame(failure.output) == Some(failure.frame)
+            {
                 if self.present_scheduler.unsubmitted_frame(failure.output) != Some(failure.frame) {
                     return Err(
                         "preview recovery tried to replace a submitted Present frame".into(),
@@ -91,23 +94,60 @@ impl LiveProductionVisualRuntime {
     }
 
     pub(super) fn revoke_failed_preview(&mut self, failure: crate::LivePreviewFrameFailure) {
+        let crate::LiveFrameFailureCause::Preview {
+            owner_epoch,
+            publication: generation,
+            source,
+        } = failure.cause
+        else {
+            return;
+        };
         // A late failure must not revoke a newer WM publication.
         if self
             .policy_presentation
             .as_ref()
             .is_some_and(|publication| {
-                publication.owner_epoch == failure.owner_epoch
-                    && publication.presentation.generation == failure.publication
+                publication.owner_epoch == owner_epoch
+                    && publication.presentation.generation == generation
             })
         {
             self.policy_presentation = None;
             self.policy_presentation_revocation = Some(LivePolicyPresentationRevocation {
-                owner_epoch: failure.owner_epoch,
-                generation: failure.publication,
-                source: failure.source,
+                owner_epoch,
+                generation,
+                source,
             });
             self.retained_projection_pending = true;
         }
+    }
+
+    /// Skips the Present whose image the renderer cannot use and redraws the
+    /// output without it, so its surface keeps the picture it had.
+    ///
+    /// The cohort is dropped as a whole at its first refusal. A frame of it that
+    /// another output still owns settles as superseded, or fails here later and
+    /// finds no Present left. The repaint takes a flip, which paces a client
+    /// that keeps presenting such images.
+    fn drop_refused_present<T: composition_target::PreviewRecoveryTarget>(
+        &mut self,
+        native: &mut T,
+        failure: crate::LivePreviewFrameFailure,
+        transaction: TransactionId,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.present_scheduler.in_flight_transaction() == Some(transaction) {
+            let image = crate::presentation::renderer_image_for_present(transaction);
+            native.evict_unread_image(image)?;
+            self.skip_superseded_present();
+            // The worker already records each refusal; a client may repeat them.
+            tracing::debug!(
+                output = failure.output.raw(),
+                transaction = transaction.raw(),
+                "skipped a Present whose image the renderer cannot use"
+            );
+        }
+        self.rearm_shell_retirement_claims(failure.output, failure.frame)?;
+        self.ordinary_repaints_pending.insert(failure.output);
+        Ok(())
     }
 
     fn retry_present_after_preview_refusal<T: composition_target::PreviewRecoveryTarget>(

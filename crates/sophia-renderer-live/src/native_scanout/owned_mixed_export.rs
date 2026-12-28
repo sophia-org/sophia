@@ -134,7 +134,11 @@ where
                 )
                 .map_err(|detail| {
                     LiveMixedCompositionError::Renderer(
-                        reduced_native_owned_scanout_buffer_export_detail(detail),
+                        if self.inner.capture_source_refused(detail) {
+                            LiveRendererScanoutBufferExportDetail::ClientImageRefused
+                        } else {
+                            reduced_native_owned_scanout_buffer_export_detail(detail)
+                        },
                     )
                 })?;
         }

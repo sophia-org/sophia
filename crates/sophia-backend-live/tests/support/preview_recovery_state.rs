@@ -3,9 +3,11 @@ fn failure(now: Instant) -> LivePreviewFrameFailure {
     LivePreviewFrameFailure {
         output: OutputId::from_raw(2),
         frame: LiveProductionNativeFrameId::from_raw(10),
-        owner_epoch: 7,
-        publication: 8,
-        source: sophia_protocol::SurfaceId::new(9, 1),
+        cause: LiveFrameFailureCause::Preview {
+            owner_epoch: 7,
+            publication: 8,
+            source: sophia_protocol::SurfaceId::new(9, 1),
+        },
         required_retirement: true,
         detail: crate::LiveRendererScanoutBufferExportDetail::InvalidRendererImageId,
         recorded_at: now,

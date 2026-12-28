@@ -249,6 +249,7 @@ fn refused_source_imports_do_not_exhaust_snapshot_storage() {
             error,
             sophia_renderer_native_egl::NativeGbmScanoutBufferExportDetail::DmaBufImageCreateFailed
         );
+        assert!(capture.capture_source_refused(error));
         assert_eq!(
             capture.snapshot_reuse_stats().live_count,
             0,
@@ -264,6 +265,9 @@ fn refused_source_imports_do_not_exhaust_snapshot_storage() {
             .capture_renderer_image(image, valid.frame())
             .unwrap()
     );
+    assert!(!capture.capture_source_refused(
+        sophia_renderer_native_egl::NativeGbmScanoutBufferExportDetail::DmaBufImageCreateFailed
+    ));
     assert!(capture.promote_renderer_image(image).unwrap());
     assert_eq!(
         Descriptors::from_buffer(&compose(&mut capture, image)).read(&path),

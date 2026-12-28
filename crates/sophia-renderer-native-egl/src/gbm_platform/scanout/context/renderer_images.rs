@@ -271,6 +271,7 @@ where
         if self.renderer_images.contains_key(&image_id) {
             return Ok(false);
         }
+        self.capture_reuse.accounting.source_refused.set(false);
         self.poll_snapshot_fences();
         let estimated_bytes = u64::from(frame.width)
             .checked_mul(u64::from(frame.height))
@@ -314,6 +315,11 @@ where
         self.stats.snapshot_captures = self.stats.snapshot_captures.saturating_add(1);
         self.update_renderer_image_stats();
         Ok(true)
+    }
+    /// Whether the last capture failed because its source could not be
+    /// imported. The destination is imported too and reports the same details.
+    pub fn capture_source_refused(&self, detail: NativeGbmScanoutBufferExportDetail) -> bool {
+        image_import_failure(detail) && self.capture_reuse.accounting.source_refused.get()
     }
     fn update_renderer_image_stats(&mut self) {
         self.stats.snapshot_live_entries = self.renderer_images.len();
@@ -390,7 +396,8 @@ where
         {
             return Err(NativeGbmScanoutBufferExportDetail::RendererImageStoreFull);
         }
-        self.probe_renderer_image_import(frame)?;
+        self.probe_renderer_image_import(frame)
+            .inspect_err(|_| self.capture_reuse.accounting.source_refused.set(true))?;
         self.render_renderer_image_snapshot(image_id, frame, false)
             .map(|buffer| (std::rc::Rc::new(buffer), None))
     }

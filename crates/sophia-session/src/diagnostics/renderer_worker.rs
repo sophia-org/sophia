@@ -152,6 +152,7 @@ details!(
     FrameSlotIncarnationExhausted,
     RetainedBufferMissing,
     RendererImageTransferBusy,
+    ClientImageRefused,
 );
 
 /// Whether `value` is exactly the Debug name of a detail variant.

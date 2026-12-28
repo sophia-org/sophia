@@ -719,6 +719,7 @@ fn preview_withdrawal_does_not_swallow_exhausted_slots_or_client_import_failures
         D::EglContextUnavailable,
         D::InvalidRendererImageId,
         D::RendererImageStoreFull,
+        D::ClientImageRefused,
     ] {
         let (mut facade, commands, results) = correlated_facade();
         let (correlation, _) = submit_owned_job(&mut facade, &commands, native_job(identity));
@@ -730,7 +731,7 @@ fn preview_withdrawal_does_not_swallow_exhausted_slots_or_client_import_failures
             .unwrap();
         let expected = if matches!(
             detail,
-            D::InvalidRendererImageId | D::RendererImageStoreFull
+            D::InvalidRendererImageId | D::RendererImageStoreFull | D::ClientImageRefused
         ) {
             Ok(true)
         } else {
