@@ -1,8 +1,7 @@
 //! Session-created storage. No producer file, re-import, readback, capture-pool
 //! insertion or descriptor send. The one writable mapping precedes lending.
 use super::*;
-use crate::exchange::{self, Clear, ClearOwner, Layout, Observation, Uncertain};
-use glow::HasContext;
+use crate::exchange::{self, Clear, ClearOwner, Initialization, Layout, Uncertain};
 use std::mem::ManuallyDrop;
 use std::{rc::Rc, sync::atomic::AtomicBool};
 
@@ -35,12 +34,10 @@ impl NativeSheet {
 // Only Fresh implements Clear. No access to this wrapper in the continuation.
 struct Fresh<H> {
     sheet: NativeSheet,
-    fence: Option<khronos_egl::Sync>,
     reservation: ManuallyDrop<H>,
 }
 
 pub fn clear_native_sheet<H: Send + 'static>(
-    device: OwnedFd,
     request: SheetRequest,
     reservation: H,
     wake: sophia_wake::Notifier,
@@ -50,7 +47,7 @@ pub fn clear_native_sheet<H: Send + 'static>(
         wake,
         request.reserved_bytes,
         move || {
-            let Some(display) = open(device, request) else {
+            let Some(display) = open(request) else {
                 return Ok(None);
             };
             // Before creating any resource that might survive a failed cleanup,
@@ -67,7 +64,6 @@ pub fn clear_native_sheet<H: Send + 'static>(
                     layout,
                     display,
                 },
-                fence: None,
                 reservation,
             }))
         },
@@ -104,8 +100,20 @@ fn retire<H>(
     Ok(())
 }
 
-fn open(device: OwnedFd, request: SheetRequest) -> Option<WorkerDisplay> {
+fn open(request: SheetRequest) -> Option<WorkerDisplay> {
     use gbm::AsRaw as _;
+    use rustix::fs::{Mode, OFlags, major, minor};
+    // Derive a fresh device open from the reviewed render identity. Accept
+    // neither a producer descriptor nor a duplicate of the frame descriptor.
+    let minor_number = minor(request.render_device);
+    let major_number = major(request.render_device);
+    let node = format!("/dev/dri/renderD{minor_number}");
+    let device = rustix::fs::open(
+        node,
+        OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::RDWR,
+        Mode::empty(),
+    )
+    .ok()?;
     let stat = rustix::fs::fstat(&device).ok()?;
     let SheetRequest {
         render_device,
@@ -125,6 +133,20 @@ fn open(device: OwnedFd, request: SheetRequest) -> Option<WorkerDisplay> {
         || height == 0
         || u64::from(width.checked_mul(4)?) * u64::from(height) > reserved_bytes
     {
+        return None;
+    }
+    let path = format!("/sys/dev/char/{major_number}:{minor_number}/device");
+    let read = |name: &str| {
+        std::fs::read_to_string(format!("{path}/{name}"))
+            .ok()?
+            .trim()
+            .parse::<u64>()
+            .ok()
+    };
+    if !exchange::initialize::entirely_visible(
+        read("mem_info_vram_total")?,
+        read("mem_info_vis_vram_total")?,
+    ) {
         return None;
     }
     // New GBM device, display and context, all worker-local. Never borrow the
@@ -219,7 +241,7 @@ impl<H> Clear for Fresh<H> {
     fn layout(&self) -> Layout {
         self.sheet.layout
     }
-    fn submit_clear(&mut self) -> Result<u64, Uncertain> {
+    fn initialize(&mut self) -> Result<Initialization, Uncertain> {
         let a = &self.sheet.allocation;
         let fd = a
             .buffer
@@ -232,59 +254,11 @@ impl<H> Clear for Fresh<H> {
         // clear alone cannot initialize padding or the unused end of the BO.
         let bytes = unsafe {
             exchange::initialize::whole(fd.as_fd(), self.layout(), |end| {
-                crate::native_dmabuf_cpu_write_access(fd, end)
+                crate::dmabuf_sync::write_only(fd, end)
             })
         }?;
-        let e = &a.execution;
-        e.make_current().map_err(|_| Uncertain)?;
-        // SAFETY: this worker owns the current, unshared context and the
-        // complete framebuffer attached to the retained view. No CPU readback.
-        let sync = unsafe {
-            e.gl.bind_framebuffer(glow::FRAMEBUFFER, a.framebuffer);
-            e.gl.disable(glow::SCISSOR_TEST);
-            e.gl.color_mask(true, true, true, true);
-            e.gl.clear_color(0., 0., 0., 0.);
-            e.gl.clear(glow::COLOR_BUFFER_BIT);
-            e.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-            if e.gl.get_error() != glow::NO_ERROR {
-                return Err(Uncertain);
-            }
-            let sync = e
-                .egl
-                .create_sync(
-                    e.display,
-                    khronos_egl::SYNC_FENCE as u32,
-                    &[khronos_egl::ATTRIB_NONE],
-                )
-                .map_err(|_| Uncertain)?;
-            e.gl.flush();
-            if e.gl.get_error() != glow::NO_ERROR {
-                return Err(Uncertain);
-            }
-            sync
-        };
-        self.fence = Some(sync);
-        Ok(bytes)
-    }
-
-    fn inspect(&mut self) -> Observation {
-        let Some(fence) = self.fence else {
-            return Observation::Failed;
-        };
-        let e = &self.sheet.allocation.execution;
-        // SAFETY: the exact fence was inserted and flushed above. Its display
-        // remains owned by this worker through the last successful observation.
-        match unsafe { e.egl.client_wait_sync(e.display, fence, 0, 0) } {
-            Ok(khronos_egl::TIMEOUT_EXPIRED) => Observation::Pending,
-            Ok(khronos_egl::CONDITION_SATISFIED) => {
-                // SAFETY: unique sync, still live, destroyed once after success.
-                if unsafe { e.egl.destroy_sync(e.display, fence) }.is_err() {
-                    return Observation::Failed;
-                }
-                self.fence = None;
-                Observation::Complete
-            }
-            _ => Observation::Failed,
-        }
+        // No GPU work was submitted. The exporter bracket, full write and
+        // successful unmap are the entire proof of this initialization.
+        Ok(Initialization::Complete(bytes))
     }
 }

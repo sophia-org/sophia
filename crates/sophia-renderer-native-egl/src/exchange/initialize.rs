@@ -49,3 +49,7 @@ pub(crate) unsafe fn whole(
 #[cfg(test)]
 #[path = "../../tests/support/exchange_initialize.rs"]
 mod tests;
+
+pub(crate) fn entirely_visible(total: u64, visible: u64) -> bool {
+    total > 0 && total == visible
+}

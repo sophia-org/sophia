@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", feature = "experimental-panel-exchange"))]
 use sophia_renderer_native_egl::exchange::{
-    self, Clear, Layout, Observation, State, Uncertain,
+    self, Clear, Initialization, Layout, Observation, State, Uncertain,
     capture::{self, Capture, Job, Lane, Receipt, Slot},
 };
 use sophia_wake::Wake;
@@ -40,12 +40,10 @@ impl Clear for Driver {
             bytes: 4096,
         }
     }
-    fn submit_clear(&mut self) -> Result<u64, Uncertain> {
-        Ok(4096)
+    fn initialize(&mut self) -> Result<Initialization, Uncertain> {
+        Ok(Initialization::Complete(4096))
     }
-    fn inspect(&mut self) -> Observation {
-        Observation::Complete
-    }
+
     fn retire(self) -> Result<(), Uncertain> {
         let _ = self.event.send("retired");
         Ok(())
@@ -323,4 +321,19 @@ fn stalled_setup_after_continued_has_a_separate_deadline() {
     assert_eq!(events.recv_timeout(LIMIT).unwrap(), "retired");
     assert!(lane.visit(Instant::now()).is_none());
     assert!(!lane.available());
+}
+#[test]
+fn lock_after_exact_success_before_report_withdraws_the_result() {
+    let mut r = Rig::new();
+    r.begin();
+    r.success();
+    r.step("submit");
+    r.success();
+    r.step("fence");
+    r.wake.clear().unwrap();
+    r.success();
+    assert!(r.wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    r.lane.withdraw();
+    assert_eq!(r.completion(), Receipt::Withdrawn(JOB));
+    assert!(r.lane.available());
 }

@@ -64,3 +64,11 @@ fn failed_begin_or_end_never_yields_clear_evidence() {
         );
     }
 }
+
+#[test]
+fn visibility_requires_every_byte_and_known_capacity() {
+    assert!(entirely_visible(4096, 4096));
+    assert!(!entirely_visible(4096, 4095), "accepted a partial aperture");
+    assert!(!entirely_visible(4096, 4097));
+    assert!(!entirely_visible(0, 0));
+}

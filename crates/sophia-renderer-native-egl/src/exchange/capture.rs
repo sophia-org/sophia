@@ -32,7 +32,6 @@ pub struct Job {
 /// Unknown is never a receipt. A retired job does not prove end of a loan.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum Receipt {
-    Unused(Job),
     Copied(Job),
     Late(Job),
     Withdrawn(Job),
@@ -282,7 +281,7 @@ impl Lane {
                     } else if copied {
                         Receipt::Copied(job)
                     } else {
-                        Receipt::Unused(job)
+                        Receipt::Withdrawn(job)
                     },
                 );
             }

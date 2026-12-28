@@ -41,10 +41,10 @@ impl Clear for Sheet {
     fn layout(&self) -> Layout {
         layout()
     }
-    fn submit_clear(&mut self) -> Result<u64, Uncertain> {
+    fn initialize(&mut self) -> Result<Initialization, Uncertain> {
         Rc::get_mut(&mut self.pixels).unwrap()[..self.coverage as usize].fill(0);
         self.stage("submitted");
-        Ok(self.coverage)
+        Ok(Initialization::Submitted(self.coverage))
     }
     fn inspect(&mut self) -> Observation {
         self.stage("look");
@@ -283,8 +283,8 @@ impl Clear for RefusingCleanup {
     fn layout(&self) -> Layout {
         layout()
     }
-    fn submit_clear(&mut self) -> Result<u64, Uncertain> {
-        Ok(BYTES)
+    fn initialize(&mut self) -> Result<Initialization, Uncertain> {
+        Ok(Initialization::Submitted(BYTES))
     }
     fn inspect(&mut self) -> Observation {
         Observation::Complete
