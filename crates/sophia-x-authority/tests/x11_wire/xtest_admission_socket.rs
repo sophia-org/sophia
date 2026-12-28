@@ -306,6 +306,18 @@ mod xtest_admission_socket {
             pressed: bool,
             origin: AuthorityRoutedInputOrigin,
         ) {
+            let kind = InputEventKind::Key { keycode, pressed };
+            self.session_input(surface, kind, Point::default(), origin);
+        }
+
+        /// The same with a pointer event, `at` a place in the surface and on the screen.
+        pub(super) fn session_input(
+            &mut self,
+            surface: SurfaceId,
+            kind: InputEventKind,
+            at: Point,
+            origin: AuthorityRoutedInputOrigin,
+        ) {
             self.serial += 1;
             let request = RoutedInputRequest {
                 serial: self.serial,
@@ -313,9 +325,9 @@ mod xtest_admission_socket {
                 device: DeviceId::from_raw(1),
                 time_msec: self.serial,
                 target_surface: surface,
-                global_position: Point::default(),
-                local_position: Point::default(),
-                kind: InputEventKind::Key { keycode, pressed },
+                global_position: at,
+                local_position: at,
+                kind,
             };
             self.input
                 .send(AuthorityRoutedInput {

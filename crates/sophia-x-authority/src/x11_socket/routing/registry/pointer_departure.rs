@@ -3,6 +3,16 @@
 // it is sent, and the event in the new window is not sent to this one.
 // Included into `registry.rs`.
 
+/// The namespaces that hold a seat's pointer.
+#[cfg(unix)]
+#[derive(Default)]
+struct SeatPointer {
+    /// Of the window that it is in.
+    own: Option<NamespaceId>,
+    /// Another, where synthetic input put it last.
+    synthetic: Option<NamespaceId>,
+}
+
 #[cfg(unix)]
 impl XServerFrontendRouteRegistry {
     /// `told` are the clients that are sent the event itself: their writers
@@ -61,68 +71,85 @@ impl XServerFrontendRouteRegistry {
     /// The seat's own pointer is in a window of namespace `now`, or in no X
     /// window. The namespace that it was in before is told once, as of a move
     /// to the bare root, at the last position that it knew: where the pointer
-    /// went is not its business.
+    /// went is not its business. So is one that synthetic input reached
+    /// meanwhile, since the pointer is not there.
     fn seat_pointer_in(
         &self,
         route: &AuthorityRoutedInput,
         now: Option<NamespaceId>,
     ) -> Result<(), XServerFrontendRouteError> {
-        if route.origin != AuthorityRoutedInputOrigin::Physical {
-            return Ok(());
-        }
-        let seat = route.request.seat;
         let mut seats = self
             .seat_pointer
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-        let before = seats.get(&seat).copied();
-        if before == now {
-            return Ok(());
-        }
-        let mut gone = None;
-        if let Some(namespace) = before {
-            let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
-            let mut authority = self
-                .input_authority
-                .lock()
-                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-            // shortcut: Session does not repeat a move to no X window, so one
-            // that meets a grab here is lost. Its route leases send a grab's
-            // events to the grab; repeat it if that ever changes.
-            if authority.pointer_grab_confines(namespace) {
-                return Ok(());
+        let seat = seats.entry(route.request.seat).or_default();
+        let mut gone = Vec::new();
+        let mut leave = |from: &mut Option<NamespaceId>, to| {
+            if let Some(namespace) = from.filter(|namespace| Some(*namespace) != to) {
+                // shortcut: Session does not repeat a move to no X window, so one
+                // that meets a grab here is lost. Its route leases send a grab's
+                // events to the grab; repeat it if that ever changes.
+                let Some(event) = self.pointer_to_bare_root(namespace)? else {
+                    return Ok(());
+                };
+                gone.extend(event.map(|event| (namespace, event)));
             }
-            let query = authority.pointer_query_state(namespace);
-            if let Some(at) = query.position {
-                let event = XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
-                    kind: XAuthorityPointerEventKind::Motion,
-                    surface: crate::ROOT_POINTER_SURFACE,
-                    root_x: at.root_x,
-                    root_y: at.root_y,
-                    event_x: at.root_x,
-                    event_y: at.root_y,
-                    state: query.mask,
-                    time_msec: query.last_time_msec,
-                });
-                authority.observe_query_input(namespace, root, event);
-                authority.observe_pointer_window(namespace, root);
-                gone = Some((namespace, event));
-            }
-        }
-        match now {
-            Some(namespace) => seats.insert(seat, namespace),
-            None => seats.remove(&seat),
+            *from = to;
+            Ok(())
         };
+        if route.origin == AuthorityRoutedInputOrigin::Physical {
+            if seat.synthetic == now {
+                seat.synthetic = None;
+            }
+            leave(&mut seat.synthetic, None)?;
+            leave(&mut seat.own, now)?;
+        } else if now.is_some() && now != seat.own {
+            leave(&mut seat.synthetic, now)?;
+        }
         drop(seats);
-        let Some((namespace, event)) = gone else {
-            return Ok(());
-        };
-        // A replay would put the pointer back into the window that it left.
-        self.last_pointer_route
+        for (namespace, event) in gone {
+            // A replay would put the pointer back into the window that it left.
+            self.last_pointer_route
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                .remove(&namespace);
+            self.route_pointer_to_root(namespace, event, &[])?;
+        }
+        Ok(())
+    }
+
+    /// The motion that takes a namespace's pointer to the bare root, if it has
+    /// one. `None` while a grab confines it.
+    fn pointer_to_bare_root(
+        &self,
+        namespace: NamespaceId,
+    ) -> Result<Option<Option<XAuthorityInputEvent>>, XServerFrontendRouteError> {
+        let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+        let mut authority = self
+            .input_authority
             .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .remove(&namespace);
-        self.route_pointer_to_root(namespace, event, &[])
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
+        if authority.pointer_grab_confines(namespace) {
+            return Ok(None);
+        }
+        let query = authority.pointer_query_state(namespace);
+        let event = query.position.map(|at| {
+            XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
+                kind: XAuthorityPointerEventKind::Motion,
+                surface: crate::ROOT_POINTER_SURFACE,
+                root_x: at.root_x,
+                root_y: at.root_y,
+                event_x: at.root_x,
+                event_y: at.root_y,
+                state: query.mask,
+                time_msec: query.last_time_msec,
+            })
+        });
+        if let Some(event) = event {
+            authority.observe_query_input(namespace, root, event);
+            authority.observe_pointer_window(namespace, root);
+        }
+        Ok(Some(event))
     }
 
     fn release_route_lease(

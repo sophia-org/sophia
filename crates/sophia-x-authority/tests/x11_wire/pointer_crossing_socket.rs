@@ -639,4 +639,57 @@ mod pointer_crossing_socket {
             first.assert_quiet("one leave");
         }
     }
+
+    /// An agent clicks in one program's window while the person's pointer is in
+    /// another's. At the person's next movement the clicked program is told once
+    /// that the pointer left, and the other hears of a pointer that came back.
+    #[test]
+    fn a_program_that_an_agent_clicked_in_is_told_when_the_person_moves_on() {
+        use AuthorityRoutedInputOrigin::{Physical, Synthetic};
+        const LEFT: u32 = 272;
+        const MASK: u32 = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6);
+        for apart in [false, true] {
+            let mut fixture = XtestFixture::second_client_apart(apart);
+            let mut clients = [fixture.connect(), fixture.connect()];
+            let [clicked, other] = [0, 1].map(|index| {
+                let client = &mut clients[index];
+                let (window, surface) = fixture.surface(client);
+                let mask = change_window_event_mask_request(client.order, window, MASK);
+                client.stream.write_all(&mask).unwrap();
+                client.barrier();
+                surface
+            });
+            // The codes that each has heard; the round trip of a later event ends it.
+            let heard = |client: &mut XtestClient| {
+                std::thread::sleep(Duration::from_millis(50));
+                client.stream.write_all(&[43, 0, 1, 0]).unwrap();
+                let mut codes = Vec::new();
+                loop {
+                    match read_x_record(&mut client.stream)[0] & 0x7f {
+                        1 => return codes,
+                        code => codes.push(code),
+                    }
+                }
+            };
+            let [one, two] = &mut clients;
+            let motion = InputEventKind::PointerMotion;
+            fixture.session_input(other, motion, Point { x: 3.0, y: 3.0 }, Physical);
+            assert_eq!(heard(two), [7, 6], "apart {apart}: the person is in the other");
+            let at = Point { x: 9.0, y: 9.0 };
+            fixture.session_input(clicked, motion, at, Synthetic);
+            for pressed in [true, false] {
+                let kind = InputEventKind::PointerButton { button: LEFT, pressed };
+                fixture.session_input(clicked, kind, at, Synthetic);
+            }
+            assert_eq!(heard(one), [7, 6, 4, 5], "apart {apart}: the click");
+            let left = heard(two);
+            for x in [4.0, 5.0] {
+                fixture.session_input(other, motion, Point { x, y: 3.0 }, Physical);
+            }
+            assert_eq!(heard(one), [8], "apart {apart}: told once that the pointer left");
+            // It was told of a leave only within its own namespace, and enters again then.
+            let back: &[u8] = if apart { &[6, 6] } else { &[7, 6, 6] };
+            assert_eq!((left.as_slice(), heard(two).as_slice()), (if apart { &[][..] } else { &[8] }, back));
+        }
+    }
 }
