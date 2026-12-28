@@ -1789,6 +1789,10 @@ the client that set the shape, although it never selected the event
 (`dispatch/extensions/shape.rs`, `change_output`). Only clients that
 selected it with `ShapeSelectInput` should get it.
 
+**Closed on 2026-12-28** at `221ef219b`. `ShapeNotify` goes to every client
+that selected it on the window, the one that set the shape only when it
+selected it too, and a client's selections end with its connection.
+
 ## t455
 
 Found on 2026-12-26 while fixing t437, and older than it: the same test

@@ -647,6 +647,20 @@ Verify the new hit region and retained pixels for CPU and GPU windows.
 Keep a bounding shape distinct from an input shape and preserve the
 current behaviour for unchanged regions.
 
+**Closed on 2026-12-28** at `36fe6d4cc`. The X service sends a changed
+input region by itself, and Session gives it to the frame on the screen:
+no pixels, no frame, and a new input epoch only when the region differs.
+Session keeps the newest region of each surface from its arrival, so a
+drawing that waited does not bring an older shape back, and drops it with
+the surface. Tests cover windows drawn by the CPU and by the GPU, a reused
+index and a window that shrinks between the shape and its drawing. A
+changed bounding shape or border no longer shows the old background of a
+window that presents its own buffers.
+
+A new region starts a new input epoch on its output, at most one in an
+owner cycle. A native text binding there ends with it, as it already did
+when the shape came with a drawing.
+
 ## t405
 
 Check when the [shell journal](../../sophia-shell-files.md) can
