@@ -3383,6 +3383,32 @@ Not measured: if the last picture of a silent monitor is never reported, closing
 kernel for that picture. By reading the kernel source, one such wait is limited to 10 seconds, but several can follow
 each other. No run with a really silent monitor was made.
 
+Third part, 2026-12-28: an output number stays with its connector for the whole session (`74ffd5bf3`), and the window
+manager chooses whether a monitor that returns becomes active (`686ccb4ab`). Hagia `f969e7b` lets a connected monitor
+come up empty, and a workspace in use goes on where its windows go. That is Hagia's choice; Sophia only reports what
+changed.
+
+Shown in guests with two virtual monitors, `74ffd5bf3` with Hagia `f969e7b`:
+
+| Case | Result |
+| --- | --- |
+| The active monitor goes and comes, 4 turns, then twice with an empty one active | The next key reaches the same window; no key lost |
+| The same with a floating window larger than the other monitor | It stays inside the monitor it moves to |
+| The same while the screen is locked | 1610 pictures, none shows the desktop; no key reaches a window |
+| All monitors go, then one comes first, 3 turns | The first has all windows and the focus |
+| Login with one monitor, a second one comes and goes | The same window keeps the focus |
+| Output numbers over 7 set-ups | Each connector keeps its number; `1f41233a1` fails this check |
+| Login with two monitors, 17 times where the kernel reported both | Both lit |
+
+The guest's graphics driver can lose a plug event that comes while it handles another one. The kernel then reports the
+monitor as disconnected, and Sophia leaves it dark. A probe without a login lost 1 of 15 pairs plugged at once, and 0 of
+15 plugged 0.7 seconds apart. One failed login had this cause. An earlier one very likely had it too, but its run did
+not record what the kernel reported.
+
+Limits: QEMU took the monitors away. No real cable, real GPU, or second graphics card was part of this, and the output
+number check ran with a build that also wrote that record to a file. Left: a rebuild still holds the owner loop, and a
+monitor whose link fails while its cable stays in is not handled.
+
 Found on 2026-12-28: keys typed while the monitors are rebuilt are dropped. Shortcuts keep working. In one guest run with
 injected keys, 11 keys in a row were lost in 2.4 seconds when a monitor was left out, and 2 at an ordinary change of the
 output mode. By reading, every rebuild does this, since `input/routing/key.rs` passes no ordinary key on while topology
