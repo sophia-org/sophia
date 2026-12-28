@@ -1751,6 +1751,17 @@ each such client.
 
 ## t452
 
+**Closed on 2026-12-27.** t479 (`20c4e6e42`) cured one cause of exactly
+this fault: a grant asked for while Session started another program was
+refused, and now it waits. With Session's launch holding the lock for
+20 ms, the old lock failed 20 of 20 runs and master passed 20 of 20. In
+those failures both requests were refused; in the recorded ones at least
+one was. This is not proven to be the cause on the days it was seen: a
+passed deadline or an asker that has gone gives the same answer. Two
+earlier comparisons showed nothing: 240 runs under load, and 40 with the
+lock held in `Pool::reserve`, where one issuer's requests never overlap.
+If it comes again, the test prints the reply.
+
 **Probably cured, 2026-12-27, by reading.** Before t479 (`20c4e6e42`) two requests at once collided on the shared
 launch number, and the loser got a valid reply without a grant. All kept failures, those of t417 too, are older than
 that commit. To settle it: run the isolation test under load on master, and again with only that lock put back as the
