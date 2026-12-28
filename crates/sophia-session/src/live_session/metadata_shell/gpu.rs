@@ -147,6 +147,40 @@ impl ShellGpuLaunchPolicy {
         ))
     }
 
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(super) fn panel_target(
+        &self,
+        epoch: u64,
+        evidence: &ShellGpuLaunchEvidence,
+        outputs: &[sophia_engine::HeadlessOutput],
+    ) -> Result<
+        (
+            LiveRenderDeviceIdentitySnapshot,
+            sophia_engine::HeadlessOutput,
+        ),
+        &'static str,
+    > {
+        let [output] = outputs else {
+            return Err("outputs_changed");
+        };
+        let device = self.device.as_ref().ok_or("device_changed")?;
+        if self.mode != ShellGpuMode::Direct
+            || epoch == 0
+            || evidence.epoch != epoch
+            || !device.is_render_node()
+            || device.device_number != rustix::fs::makedev(evidence.major, evidence.minor)
+            || evidence.render_node.file_name() != device.node.file_name()
+        {
+            return Err("device_changed");
+        }
+        Ok((device.clone(), *output))
+    }
+
     pub fn available(&self) -> bool {
         self.mode == ShellGpuMode::Denied || self.device.is_some()
     }

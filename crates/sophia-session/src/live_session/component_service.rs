@@ -467,6 +467,24 @@ pub(super) fn service_components(
             }
             continue;
         }
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if !draining
+            && role == sophia_config::ShellComponentRole::Bar
+            && let Err(error) =
+                components.join_selected_sheet(key, outputs, || owner_wake.notifier())
+        {
+            crate::combined_witness_check!(
+                exit,
+                "error:role_loop",
+                components.fail_service_at(key, "bar", error.as_ref())
+            )?;
+            continue;
+        }
         let serve_bar = |service: &mut ShellComponentService,
                          transport: &mut sophia_runtime::ShellTransportConnection<'_>,
                          #[cfg(all(feature = "experimental-combined-frame-job", feature = "experimental-native-frame-transaction", feature = "native-session"))]

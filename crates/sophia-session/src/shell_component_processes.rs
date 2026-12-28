@@ -299,6 +299,19 @@ impl ShellComponentProcesses {
             stop_errors,
         }
     }
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn connected_sheet(
+        &self,
+        key: ComponentConnectionKey,
+    ) -> Result<bool, ComponentConnectionError> {
+        self.connections.connected_sheet(key)
+    }
+
     pub fn with_connection<R>(
         &mut self,
         key: ComponentConnectionKey,

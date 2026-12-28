@@ -159,7 +159,9 @@ fn sheet_arms_before_connected_and_retires_to_ordinary_bar() {
     fixture("success", |o, b| {
         let k = selected(o, b);
         let sibling = o.socket_path(b).unwrap().with_file_name("t533.sheet");
+        assert!(o.connected_sheet(k).is_err());
         let welcome = negotiate(o, k, 17).unwrap();
+        assert!(o.connected_sheet(k).unwrap());
         assert_eq!(
             (welcome.selected_revision, welcome.capabilities),
             (17, 0x04000783)
@@ -169,12 +171,15 @@ fn sheet_arms_before_connected_and_retires_to_ordinary_bar() {
         assert_eq!(o.epochs.allocations(k.grant).unwrap().facts_generation(), 0);
         o.close(k).unwrap();
         assert!(!sibling.exists());
+        assert!(o.connected_sheet(k).is_err());
         assert!(o.socket_path(b).unwrap().ends_with("shell.sock"));
         #[cfg(feature = "experimental-native-frame-transaction")]
         {
             let next = o.reserve_attempt(b).unwrap();
             assert_ne!(k, next);
             assert_eq!(negotiate(o, next, 13).unwrap().selected_revision, 13);
+            assert!(!o.connected_sheet(next).unwrap());
+            assert!(o.connected_sheet(k).is_err());
             o.close(next).unwrap();
         }
     });

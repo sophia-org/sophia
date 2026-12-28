@@ -9,6 +9,20 @@ pub(super) enum Sheet {
     Selected(ContentGrant),
 }
 
+impl ShellComponentConnections {
+    pub(crate) fn connected_sheet(
+        &self,
+        key: ComponentConnectionKey,
+    ) -> Result<bool, ComponentConnectionError> {
+        self.require_phase(key, ComponentConnectionPhase::Connected)?;
+        match self.connections[key.slot].sheet {
+            Sheet::Ordinary => Ok(false),
+            Sheet::Selected(grant) if grant == key.grant => Ok(true),
+            _ => Err(ComponentConnectionError::StaleAttempt),
+        }
+    }
+}
+
 #[cfg_attr(
     not(test),
     allow(dead_code, reason = "private process selector follows separately")

@@ -50,6 +50,13 @@ struct Ready {
 /// shutdown path. `poll` does not start replacements, and join success alone
 /// cannot dispose byte owners. The live scheduler supplies presentation state.
 pub struct ShellComponentSession {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    sheet_attempted: bool,
     portal_edge: Option<(ComponentConnectionKey, std::sync::Arc<()>)>,
     processes: ShellComponentProcesses,
     plans: Vec<ShellComponentLaunch>,
@@ -271,6 +278,13 @@ impl ShellComponentSession {
             revoked: Default::default(),
             panel_limit,
             policy,
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            sheet_attempted: false,
             portal_edge: None,
             available: false,
             stopping: false,
@@ -363,6 +377,62 @@ impl ShellComponentSession {
     pub fn attempt(&self, slot: usize) -> Option<ComponentConnectionKey> {
         self.processes.attempt(slot)
     }
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    /// Reconcile the exact connection on every visit. The negotiation
+    /// event itself can be missed when a different role fails in that turn.
+    pub(in crate::live_session) fn join_selected_sheet(
+        &mut self,
+        key: ComponentConnectionKey,
+        outputs: &[sophia_engine::HeadlessOutput],
+        wake: impl FnOnce() -> sophia_wake::Notifier,
+    ) -> Result<()> {
+        if !self.processes.connected_sheet(key)? {
+            return Ok(());
+        }
+        let ready = self.ready[key.slot]
+            .as_ref()
+            .filter(|r| r.key == key)
+            .ok_or("sheet role unavailable")?;
+        let ShellComponentService::Bar(bar) = &ready.service else {
+            return Err("sheet requires the bar".into());
+        };
+        if bar.has_sheet() {
+            return Ok(());
+        }
+        // Spend the service attempt even if the head or device has gone
+        // away since negotiation. The worker also owns a process-wide claim.
+        if std::mem::replace(&mut self.sheet_attempted, true) {
+            return Err("sheet attempt already spent".into());
+        }
+        let started = self.started_at[key.slot].ok_or("sheet start time missing")?;
+        let (ShellComponentRole::Bar, Some(evidence)) = self.launch_evidence(key)? else {
+            return Err("sheet GPU launch unavailable".into());
+        };
+        let (device, output) =
+            self.plans[key.slot]
+                .gpu
+                .panel_target(key.grant.connection_epoch, evidence, outputs)?;
+        self.with_service(key, |service, wire| {
+            let ShellComponentService::Bar(bar) = service else {
+                return Err("sheet requires the bar");
+            };
+            bar.attach_panel_sheet(
+                wire,
+                output,
+                &device,
+                sophia_runtime::image_budget::ImageBudget::new(12 * 1024 * 1024),
+                wake(),
+                started,
+            )
+        })??;
+        Ok(())
+    }
+
     pub fn retained_processes(&self) -> usize {
         (0..self.plans.len())
             .filter(|slot| {

@@ -241,3 +241,67 @@ fn direct_panel_follows_admission_without_revoking_cpu_peer_or_releasing_pixels(
     assert_eq!(h.owner.pending_revocations(), 1);
     h.owner.with_service(neighbor, |_, _| ()).unwrap();
 }
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn panel_sheet_uses_only_its_launch_device_and_one_output() {
+    let mut node = identity();
+    node.device_number = rustix::fs::makedev(226, 128);
+    let h = Harness::with_panel_device(false, Some(node.clone()));
+    let policy = &h.owner.plans[0].gpu;
+    let evidence = ComponentGpuLaunchEvidence {
+        epoch: 4,
+        major: 226,
+        minor: 128,
+        render_node: "/dev/dri/renderD128".into(),
+        pci_bus_id: None,
+        pci_vendor_id: None,
+        pci_device_id: None,
+    };
+    let open = |epoch, grant: &ComponentGpuLaunchEvidence, outputs: &[HeadlessOutput]| {
+        policy.panel_target(epoch, grant, outputs)
+    };
+    assert_eq!(open(4, &evidence, &[output()]).unwrap(), (node, output()));
+    assert!(open(4, &evidence, &[]).is_err());
+    assert!(open(4, &evidence, &[output(), output()]).is_err());
+    assert!(open(5, &evidence, &[output()]).is_err());
+    for index in 0..3 {
+        let mut wrong = evidence.clone();
+        match index {
+            0 => wrong.major += 1,
+            1 => wrong.minor += 1,
+            _ => wrong.render_node = "/dev/dri/renderD129".into(),
+        }
+        assert!(open(4, &wrong, &[output()]).is_err());
+    }
+}
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn ordinary_bar_never_starts_a_sheet_or_requests_its_wake() {
+    let mut h = Harness::new();
+    let (key, _peer, _lease) = h.connect(0);
+    h.owner
+        .join_selected_sheet(key, &[output()], || {
+            panic!("ordinary bar requested a sheet wake")
+        })
+        .unwrap();
+    h.owner.stop(key).unwrap();
+    assert!(
+        h.owner
+            .join_selected_sheet(key, &[output()], || panic!(
+                "retired bar requested a sheet wake"
+            ))
+            .is_err()
+    );
+}

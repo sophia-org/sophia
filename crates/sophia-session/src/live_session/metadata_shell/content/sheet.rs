@@ -74,6 +74,10 @@ pub(super) struct Sheet {
 }
 
 impl PanelComponentService {
+    pub(in crate::live_session::metadata_shell) fn has_sheet(&self) -> bool {
+        self.content.sheet.is_some()
+    }
+
     /// Only the protected launch owner can select a loan on this connection.
     /// The current device, output and parent charge remain Session's facts.
     pub fn attach_panel_sheet(
