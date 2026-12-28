@@ -45,6 +45,10 @@ include!(concat!(
 ));
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
+    "/tests/support/route_lease_unanswered.rs"
+));
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
     "/tests/x11_wire/partial_dispatch_departure.rs"
 ));
 include!(concat!(

@@ -366,3 +366,64 @@ fn a_grab_request_read_too_late_leaves_no_lease() {
         .unwrap();
     assert!(fixture.state.lease(seat).is_none());
 }
+
+/// The frontend refuses a press that no client gets, such as that of a button
+/// unknown to X (t520). The next press is another client's.
+#[test]
+fn a_refused_press_leaves_the_seat_to_another_client() {
+    let mut pointer = SessionPointerPlacement::default();
+    pointer.center_on_primary_output(Size {
+        width: 100,
+        height: 100,
+    });
+    let mut state = ApplicationRouteLeaseState::default();
+    let mut layout = PersistentLiveLayout::default();
+    let (first, second) = (SurfaceId::new(201, 1), SurfaceId::new(202, 1));
+    let scene = projection(vec![
+        add_surface(&mut layout, first, admission(1, 4), -50),
+        add_surface(&mut layout, second, admission(2, 5), 50),
+    ]);
+    let (releases, _releases) = sync_channel(8);
+    let (updates, answers) = sync_channel(8);
+    let (mut next, mut leases) = (1, Vec::new());
+    for (serial, button, x, target) in [(1, 277, -25.0, first), (3, 272, 25.0, second)] {
+        let (sender, receiver) = sync_channel(8);
+        let click =
+            |serial, pressed| event(serial, InputEventKind::PointerButton { button, pressed }, x);
+        route_on_scene(
+            vec![click(serial, true), click(serial + 1, false)],
+            &mut state,
+            &mut pointer,
+            &mut next,
+            &sender,
+            &releases,
+            None,
+            Some(target),
+            PhysicalInputRoutingMode::Full,
+            (&layout, &scene),
+        );
+        let sent: Vec<_> = receiver.try_iter().collect();
+        assert_eq!(sent.len(), 2);
+        assert!(
+            sent.iter()
+                .all(|input| input.request.target_surface == target)
+        );
+        let identity = sent[0]
+            .route_lease
+            .expect("the press has no lease of its own");
+        leases.push(identity);
+        if target == first {
+            updates
+                .send(sophia_protocol::AuthorityRouteLeaseUpdate {
+                    identity,
+                    target_surface: target,
+                    admission: admission(1, 4),
+                    kind: sophia_protocol::AuthorityRouteLeaseUpdateKind::Rejected,
+                })
+                .unwrap();
+            drain_application_route_lease_updates(&answers, &mut state);
+            assert_eq!(state.lease(SeatId::from_raw(1)), None);
+        }
+    }
+    assert_ne!(leases[0], leases[1]);
+}

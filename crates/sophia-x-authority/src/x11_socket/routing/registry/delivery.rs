@@ -392,7 +392,27 @@ impl XServerFrontendRouteRegistry {
                     .lock()
                     .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
                     .pointer_mapping(surface_route.namespace);
-                let Some(mapped) = pointer.map_evdev_button_mapped(mapping, button, pressed) else {
+                let mapped = pointer.map_evdev_button_mapped(mapping, button, pressed);
+                // A press that no client gets takes no grab. Session must hear
+                // that, or its lease keeps the seat (t520).
+                // shortcut: if it followed a finished click while another button
+                // is held, Session has no lease until the next press; restore the
+                // click's lease there if a client is seen to need it.
+                if pressed
+                    && mapped.is_none_or(|mapped| mapped.logical.is_none())
+                    && let Some(identity) = route.route_lease
+                    && let Ok(senders) = self.client_senders(surface_route.client)
+                    && let Some(admission) = senders.admission
+                    && let Some(notification) = notification.take()
+                {
+                    notification.commit(AuthorityRouteLeaseUpdate {
+                        identity,
+                        target_surface: route.request.target_surface,
+                        admission,
+                        kind: AuthorityRouteLeaseUpdateKind::Rejected,
+                    })?;
+                }
+                let Some(mapped) = mapped else {
                     tracing::warn!("sophia_x11_input_route status=rejected reason=button_mapping client={} content=redacted", client.raw());
                     return self.send_input_delivery(
                         client,
