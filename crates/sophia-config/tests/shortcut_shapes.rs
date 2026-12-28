@@ -461,6 +461,19 @@ fn every_key_alias_prepares_to_one_physical_spelling() {
     }
 }
 
+/// The profile check names a key it does not know, in any step. Session would
+/// end the login over it.
+#[test]
+fn an_unknown_key_is_refused_by_name() {
+    let profile = Profile::new();
+    for trigger in ["Super+retrun", "Super+w retrun", "retrun"] {
+        profile.refuses(
+            &format!("profile \"daily\"\nbind \"{trigger}\" \"policy:a\""),
+            "unknown key in \"",
+        );
+    }
+}
+
 /// Enter and Return are one key: every shape check sees them as one (D1
 /// review R1).
 #[test]

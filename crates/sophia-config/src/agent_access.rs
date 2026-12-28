@@ -44,9 +44,6 @@ pub(crate) fn parse(node: &KdlNode) -> Result<AgentAccessConfig, String> {
     if chord.modifiers.bits() & !shift == 0 {
         return Err("chord needs Super, Ctrl or Alt".into());
     }
-    if crate::desktop_shortcut_evdev_keycode(&chord.trigger).is_none() {
-        return Err(format!("unknown key {:?}", chord.trigger));
-    }
     let minutes = match minutes {
         None => DEFAULT_MINUTES,
         Some(value) => value

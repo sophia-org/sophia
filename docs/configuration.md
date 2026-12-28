@@ -309,6 +309,7 @@ reserved chords are Ctrl-Alt-Backspace (emergency recovery) and Ctrl-Alt-F1
 through F12 with any further modifiers (virtual-terminal switching, which
 Sophia handles before any shortcut). The error names the reserved chord, so a
 profile that bound one fails at load rather than silently switching terminals.
+A key name that Sophia does not know is refused as well, and the error shows it.
 Every target is explicitly authority-qualified, for example
 `policy:switch-layout` or `session:close-window`. Two pointer bindings exist:
 `pointer-bind "Super+left" "policy:move"` and

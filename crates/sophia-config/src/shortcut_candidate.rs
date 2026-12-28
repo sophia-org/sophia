@@ -380,6 +380,12 @@ fn parse_chord(
         ));
     }
     if kind == DesktopShortcutBindingKind::Key
+        && modifier_class(&trigger).is_none()
+        && desktop_shortcut_evdev_keycode(&trigger).is_none()
+    {
+        return Err(schema_error(format!("unknown key in {source:?}")));
+    }
+    if kind == DesktopShortcutBindingKind::Key
         && trigger == "backspace"
         && modifier_bits
             & (DesktopShortcutModifiers::CONTROL.bits() | DesktopShortcutModifiers::ALT.bits())
