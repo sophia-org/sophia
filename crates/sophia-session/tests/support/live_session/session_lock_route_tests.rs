@@ -250,6 +250,7 @@ fn locked_keys_reach_the_secret_and_are_never_counted() {
     assert_eq!(lock.submission().map(|secret| secret.as_str()), Some("Aba"));
     assert_eq!(report.keys_observed, 0);
     assert_eq!(report.events, 2, "the pointer and the departure, no key");
+    assert!(!report.pressed, "a password is no use of the desktop");
     assert_eq!(report.pointer_events, 1);
     assert!(report.routed_key_presses.is_empty());
     assert!(report.deferred_key_presses.is_empty());

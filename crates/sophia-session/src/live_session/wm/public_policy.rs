@@ -272,6 +272,9 @@ struct LivePublicPolicyState {
     expected_operation_slot: Option<u16>,
     pending_operation: Option<(TransactionId, sophia_protocol::PolicySessionOperationRequest)>,
     active_output: sophia_protocol::OutputId,
+    /// The connectors of the output that was active when it went away. It is
+    /// active again when it returns, unless the person used the desktop since.
+    active_connectors_away: Option<BTreeSet<String>>,
     deferred_command: Option<PolicyTransportCommand>,
     transport_unavailable: bool,
     proof_fault_after: Option<PublicPolicyFaultPoint>,

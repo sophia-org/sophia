@@ -67,6 +67,9 @@ mod output_realization_policy;
 #[path = "output_loss_policy.rs"]
 mod output_loss_policy;
 
+#[path = "active_monitor_return.rs"]
+mod active_monitor_return;
+
 #[path = "focused_label_facts.rs"]
 mod focused_label_facts;
 
@@ -217,6 +220,7 @@ impl ReloadFixture {
             expected_operation_slot: None,
             pending_operation: None,
             active_output: output.id,
+            active_connectors_away: None,
             deferred_command: None,
             transport_unavailable: false,
             proof_fault_after: None,

@@ -5,6 +5,11 @@ macro_rules! dispatch_physical_policy_inputs {
         let report = $report;
             if report.pressed {
                 layout.lock_focus.pressed();
+                // While the monitors change, a press reaches nothing.
+                if !output_topology_owner.input_quarantined()
+                    && let Some(wm) = wm_session.as_mut() {
+                    wm.desktop_used();
+                }
             }
             physical_policy_inputs.synchronize(wm_session.as_ref().and_then(|wm| wm.public.as_ref().map(|p| p.connection_epoch)));
             if report.presentation_capacity_exceeded

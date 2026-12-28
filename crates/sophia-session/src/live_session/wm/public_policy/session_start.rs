@@ -188,6 +188,7 @@ impl LiveWmSession {
             expected_operation_slot: None,
             pending_operation: None,
             active_output: active,
+            active_connectors_away: None,
             deferred_command: None,
             transport_unavailable: false,
             proof_fault_after: config.wm_public_fault_after,
