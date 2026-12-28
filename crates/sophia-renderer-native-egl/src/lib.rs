@@ -26,3 +26,6 @@ pub use status::*;
 
 mod cpu_upload_stats;
 pub use cpu_upload_stats::NativeCpuUploadStats;
+
+#[cfg(all(target_os = "linux", feature = "experimental-panel-exchange"))]
+pub mod exchange;

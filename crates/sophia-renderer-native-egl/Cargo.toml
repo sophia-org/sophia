@@ -19,6 +19,7 @@ tracing.workspace = true
 default = []
 gbm-platform = ["dep:gbm"]
 experimental-shell-capture = ["gbm-platform", "sophia-renderer-image/experimental-shell-capture", "dep:sophia-wake"]
+experimental-panel-exchange = ["dep:sophia-wake"]
 
 [dev-dependencies]
 sophia-x-authority = { path = "../sophia-x-authority" }
