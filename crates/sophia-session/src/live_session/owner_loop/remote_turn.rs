@@ -17,7 +17,9 @@ if let Some(remote) = &mut scripting.remote {
                 wm.output_candidate_active(),
             )?.try_into().ok()?;
             let owner = native.retirement_owner_identity().try_into().ok()?;
-            let cover = runtime.session_lock_coverage(native).map(|presented|
+            // Somebody far away cannot see a monitor the proof does not speak for.
+            let proof = runtime.session_lock_coverage(native).filter(|_| runtime.silent_uncovered() == 0);
+            let cover = proof.map(|presented|
                 crate::operator::remote::Cover { topology, owner, presented });
             Some(remote_login::Turn {
                 lock: &session_lock, catalog: &scripting.catalog, topology, owner, cover, seat,

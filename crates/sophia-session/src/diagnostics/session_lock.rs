@@ -79,7 +79,7 @@ fn field_allowed(key: &str, value: &str) -> bool {
         ),
         "verdict" => matches!(value, "Accepted" | "Rejected" | "Unavailable"),
         "epoch" | "input_epoch" | "topology_epoch" | "owner" | "outputs" | "heads" | "attempt"
-        | "revoked_leases" | "device" => integer(value),
+        | "revoked_leases" | "device" | "silent_uncovered" => integer(value),
         _ => false,
     }
 }

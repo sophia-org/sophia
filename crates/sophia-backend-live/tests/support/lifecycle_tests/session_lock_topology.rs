@@ -266,3 +266,92 @@ fn coverage_diagnostic_requires_current_epoch_distinct_heads_and_retired_frames(
     );
     target.teardown();
 }
+
+fn silent_part(shows_cover: bool) -> crate::LiveSilentScanout {
+    let handle = |id| std::num::NonZeroU32::new(id).unwrap();
+    let route = crate::LiveSilentRoute {
+        card_device: 1,
+        selection: crate::LibdrmNativePrimaryPlaneSelection::new(
+            handle(21).into(),
+            handle(41).into(),
+            handle(51).into(),
+            Size {
+                width: 64,
+                height: 32,
+            },
+            None,
+        ),
+    };
+    let card =
+        crate::RealAtomicScanoutCard::open_nonblocking(std::path::Path::new("/dev/null")).unwrap();
+    crate::LiveSilentScanout::new(
+        "DP-1".into(),
+        route,
+        shows_cover,
+        Default::default(),
+        None,
+        card,
+    )
+}
+
+#[test]
+fn the_working_monitors_prove_the_lock_and_a_silent_one_is_counted_beside_it() {
+    let (outputs, mut runtime, scene, mut target) = desktop();
+    runtime
+        .set_session_lock_on::<MirroredTarget>(Some(cover(4)), &scene, None)
+        .unwrap();
+    runtime.silent_scanouts = vec![silent_part(true), silent_part(false)];
+    assert_eq!(runtime.silent_uncovered(), 1);
+    assert_eq!(
+        runtime.presented_session_lock_on(&target),
+        None,
+        "a working monitor still shows the desktop"
+    );
+
+    queue_all(&runtime, &scene, &mut target, &outputs);
+    retire_all(&mut target, &outputs);
+    let proven = sophia_engine::SessionLockEpoch::from_raw(4);
+    assert_eq!(runtime.presented_session_lock_on(&target), proven);
+    let coverage = runtime.session_lock_coverage_on(&target).unwrap();
+    assert_eq!(coverage.outputs, outputs.len(), "only those that work");
+    assert_eq!(runtime.silent_uncovered(), 1);
+
+    runtime.silent_scanouts.pop();
+    assert_eq!(runtime.silent_uncovered(), 0);
+    assert_eq!(runtime.session_lock_coverage_on(&target), Some(coverage));
+    target.teardown();
+}
+
+#[test]
+fn a_silent_monitor_shows_a_cover_only_if_both_its_pictures_are_covers() {
+    let only_covers = crate::LiveSilentScanout::only_covers;
+    let (outputs, mut runtime, scene, mut target) = desktop();
+    let output = outputs[0].id;
+    let frame = |runtime: &LiveProductionVisualRuntime, target: &MirroredTarget| {
+        let frames = runtime
+            .retained_output_head_composition_frames(&scene, target)
+            .unwrap();
+        let (_, heads) = frames.into_iter().find(|(id, _)| *id == output).unwrap();
+        heads[0].frame.output_damage_snapshot.clone()
+    };
+    let desktop = frame(&runtime, &target);
+    let mut covers = Vec::new();
+    for epoch in [4, 5] {
+        runtime
+            .set_session_lock_on::<MirroredTarget>(Some(cover(epoch)), &scene, None)
+            .unwrap();
+        covers.push(frame(&runtime, &target));
+    }
+    let (desktop, old, new) = (desktop.as_ref(), covers[0].as_ref(), covers[1].as_ref());
+    assert!(desktop.is_some() && old.is_some() && new.is_some());
+    assert!(only_covers(output, new, new));
+    assert!(only_covers(output, old, new), "an earlier lock's cover");
+    assert!(
+        !only_covers(output, desktop, new),
+        "the cover is not reported"
+    );
+    assert!(!only_covers(output, new, desktop), "the desktop may be on");
+    assert!(!only_covers(output, None, new), "nothing is known");
+    assert!(!only_covers(output, new, None), "nothing is known");
+    target.teardown();
+}

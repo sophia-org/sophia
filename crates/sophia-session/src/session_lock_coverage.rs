@@ -66,3 +66,12 @@ pub fn session_lock_coverage_record(record: SessionLockCoverageRecord) -> String
         record.lock_epoch, record.topology_epoch, record.owner, record.outputs, record.heads,
     )
 }
+
+/// Names silent monitors that may show something other than the cover, beside
+/// a record that speaks only for those that work. Nothing where there is none.
+pub fn silent_uncovered_field(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        count => format!(" silent_uncovered={count}"),
+    }
+}

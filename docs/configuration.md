@@ -939,7 +939,10 @@ or a changed profile brings it back. The login ends, and its failure record says
 silent one does not end within a few seconds after that. When a running session
 rebuilds its monitors, the limit is 2 seconds. A monitor whose last picture is still
 unreported at a rebuild or a console switch is left out as well, one on each card at most and
-only while another monitor works. A later picture that is not on the screen after 10
+only while another monitor works. A session lock covers the monitors that work, and they
+decide when the session counts as locked. The record then says `silent_uncovered` with the
+number of silent monitors that may still show something other than the cover. Those get
+the cover with their first new picture. `sophia msg session` names the monitor. A later picture that is not on the screen after 10
 seconds ends the session with `page_flip_hard_stall`; until then input, the lock and
 the other monitors go on.
 

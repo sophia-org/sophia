@@ -16,8 +16,8 @@ use crate::hardware_validation::atomic_scanout_card::AtomicCursorImage;
 )]
 #[derive(Clone, Copy, Debug)]
 pub struct LiveSilentRoute {
-    pub(super) card_device: u64,
-    pub(super) selection: crate::LibdrmNativePrimaryPlaneSelection,
+    pub(crate) card_device: u64,
+    pub(crate) selection: crate::LibdrmNativePrimaryPlaneSelection,
 }
 
 #[cfg_attr(
@@ -44,12 +44,49 @@ impl LiveSilentRoute {
 pub struct LiveSilentScanout {
     connector: String,
     route: LiveSilentRoute,
+    shows_cover: bool,
     custody: crate::PersistentScanoutCustody,
     cursor: Option<AtomicCursorImage>,
     card: crate::RealAtomicScanoutCard,
 }
 
 impl LiveSilentScanout {
+    pub(crate) fn new(
+        connector: String,
+        route: LiveSilentRoute,
+        shows_cover: bool,
+        custody: crate::PersistentScanoutCustody,
+        cursor: Option<AtomicCursorImage>,
+        card: crate::RealAtomicScanoutCard,
+    ) -> Self {
+        Self {
+            connector,
+            route,
+            shows_cover,
+            custody,
+            cursor,
+            card,
+        }
+    }
+
+    /// Whether a silent monitor can show nothing but a session lock's cover. Both
+    /// its last reported picture and the one still out must be covers, because
+    /// either may be on the screen. The lock may be an earlier one.
+    pub(crate) fn only_covers(
+        output: OutputId,
+        reported: Option<&sophia_engine::OutputFrameDamageSnapshot>,
+        outstanding: Option<&sophia_engine::OutputFrameDamageSnapshot>,
+    ) -> bool {
+        [reported, outstanding]
+            .into_iter()
+            .all(|frame| sophia_engine::presented_session_lock(output, &[frame]).is_some())
+    }
+
+    /// Whether the monitor can show nothing but a session lock's cover.
+    pub(crate) fn shows_cover(&self) -> bool {
+        self.shows_cover
+    }
+
     pub fn connector(&self) -> &str {
         &self.connector
     }
@@ -135,10 +172,16 @@ impl LiveProductionNativeScanout {
                 .connector_key()
                 .to_owned();
             let card = self.groups[head.group].session.card().try_clone_aside()?;
-            handles.push((index, in_runtime, connector, card));
+            let frames = &head.output_frames;
+            let shows_cover = LiveSilentScanout::only_covers(
+                head.output.id,
+                frames.presented(),
+                frames.submitted().map(|frame| &frame.snapshot),
+            );
+            handles.push((index, in_runtime, connector, shows_cover, card));
         }
         let mut parts = Vec::with_capacity(handles.len());
-        for (index, in_runtime, connector, card) in handles {
+        for (index, in_runtime, connector, shows_cover, card) in handles {
             let head = &mut self.heads[index];
             let custody = if in_runtime {
                 outputs
@@ -153,16 +196,19 @@ impl LiveProductionNativeScanout {
             head.submitted_sequence = None;
             head.submitted_content = None;
             let (group, selection) = (head.group, head.selection);
-            parts.push(LiveSilentScanout {
+            let route = LiveSilentRoute {
+                card_device: cards[group],
+                selection,
+            };
+            let cursor = Some(self.groups[group].session.take_cursor_image());
+            parts.push(LiveSilentScanout::new(
                 connector,
-                route: LiveSilentRoute {
-                    card_device: cards[group],
-                    selection,
-                },
+                route,
+                shows_cover,
                 custody,
-                cursor: Some(self.groups[group].session.take_cursor_image()),
+                cursor,
                 card,
-            });
+            ));
         }
         Ok(Some(parts))
     }

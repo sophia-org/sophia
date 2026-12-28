@@ -51,7 +51,7 @@ impl RealAtomicScanoutCard {
         ))
     }
 
-    pub(super) fn open_nonblocking(path: &Path) -> io::Result<Self> {
+    pub(crate) fn open_nonblocking(path: &Path) -> io::Result<Self> {
         Ok(Self {
             #[cfg(feature = "gbm-probe")]
             property_identity: next_property_identity()?,

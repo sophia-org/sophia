@@ -65,7 +65,8 @@ impl LiveProductionVisualRuntime {
     /// The lock every head of every output has presented: `Some` only when
     /// each output's heads all retired a frame drawn for the same lock and
     /// nothing else. An output with no head, or a head still showing an
-    /// earlier frame, leaves the session unproven.
+    /// earlier frame, leaves the session unproven. The monitors that work
+    /// decide: `silent_uncovered` counts those left out of the proof.
     pub fn presented_session_lock(
         &self,
         native: &LiveProductionNativeScanout,
@@ -88,6 +89,15 @@ impl LiveProductionVisualRuntime {
             }
         }
         proven
+    }
+
+    /// How many silent monitors set aside may show something other than a
+    /// lock's cover. No proof of the lock speaks for them.
+    pub fn silent_uncovered(&self) -> usize {
+        self.silent_scanouts
+            .iter()
+            .filter(|part| !part.shows_cover())
+            .count()
     }
 
     /// Diagnostic proof for the currently installed topology, including after

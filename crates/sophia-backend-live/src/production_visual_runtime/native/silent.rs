@@ -46,7 +46,11 @@ impl LiveProductionVisualRuntime {
             return Ok(false);
         };
         for part in &parts {
-            tracing::warn!(connector = part.connector(), "silent monitor put aside");
+            tracing::warn!(
+                connector = part.connector(),
+                shows_cover = part.shows_cover(),
+                "silent monitor put aside"
+            );
         }
         self.silent_scanouts.extend(parts);
         self.release_displayed_outputs(native_scanout)?;

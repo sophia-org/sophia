@@ -378,8 +378,11 @@ macro_rules! service_session_lock {
                 };
                 if session_lock.observe_covered(presented, applied) {
                     crate::session_println!(
-                        "sophia_live_session_lock schema=1 status=locked epoch={}",
+                        "sophia_live_session_lock schema=1 status=locked epoch={}{}",
                         epoch.raw(),
+                        crate::session_lock_coverage::silent_uncovered_field(
+                            runtime.as_ref().map_or(0, |runtime| runtime.silent_uncovered()),
+                        ),
                     );
                 }
             }
@@ -462,7 +465,13 @@ macro_rules! service_session_lock {
             native_scanout.as_ref().map(|native| native.retirement_owner_identity()),
             coverage.map(|proof| (proof.epoch, proof.outputs, proof.heads)),
         ) {
-            crate::session_println!("{}", crate::session_lock_coverage::session_lock_coverage_record(record));
+            crate::session_println!(
+                "{}{}",
+                crate::session_lock_coverage::session_lock_coverage_record(record),
+                crate::session_lock_coverage::silent_uncovered_field(
+                    runtime.as_ref().map_or(0, |runtime| runtime.silent_uncovered()),
+                ),
+            );
         }
         // Proof of exclusion: a device whose keys the lock consumed, once per
         // device and lock. It names the lock epoch and device, never a key.
