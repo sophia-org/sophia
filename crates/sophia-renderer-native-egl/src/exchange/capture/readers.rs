@@ -5,6 +5,8 @@ use super::{
 };
 
 pub(super) struct Readers {
+    #[cfg(feature = "experimental-native-exchange")]
+    pub(super) targets: std::sync::OnceLock<std::sync::Weak<super::Targets>>,
     busy: [AtomicBool; 2],
     failed: AtomicBool,
     wake: Notifier,
@@ -13,6 +15,8 @@ pub(super) struct Readers {
 impl Readers {
     pub(super) fn new(wake: Notifier) -> Self {
         Self {
+            #[cfg(feature = "experimental-native-exchange")]
+            targets: Default::default(),
             busy: Default::default(),
             failed: AtomicBool::new(false),
             wake,
@@ -76,6 +80,14 @@ impl PartialEq for Picture {
 impl Eq for Picture {}
 
 impl Picture {
+    #[cfg(feature = "experimental-native-exchange")]
+    pub(super) fn targets(&self) -> Option<&std::sync::Weak<super::Targets>> {
+        self.0.readers.targets.get()
+    }
+    #[cfg(feature = "experimental-native-exchange")]
+    pub(super) fn failed(&self) -> bool {
+        self.0.readers.failed()
+    }
     pub fn job(&self) -> Job {
         self.0.job
     }

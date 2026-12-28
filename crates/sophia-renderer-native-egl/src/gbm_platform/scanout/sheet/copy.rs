@@ -48,6 +48,16 @@ pub fn start_native_copy<H: exchange::Reservation>(
                     worker.refuse();
                     return Ok(());
                 }
+                // Keep only weak links in the lane. Local descriptors drop
+                // before device teardown, on every refusal and normal exit.
+                let Some(targets) = ready.0.sheet.views().map(std::sync::Arc::new) else {
+                    worker.refuse();
+                    return Ok(());
+                };
+                if !worker.bind_targets(&targets) || !active() {
+                    worker.refuse();
+                    return Ok(());
+                }
                 let Some(endpoint) = admit(ready.0.sheet.layout(), until) else {
                     worker.refuse();
                     return Ok(());
@@ -100,6 +110,22 @@ impl NativeSheet {
             self.targets[index] = Some(target);
         }
         true
+    }
+
+    fn views(&self) -> Option<capture::Targets> {
+        let target = |index: usize| {
+            let dest = self.targets[index].as_ref()?;
+            let fd = dest.buffer.plane_fds.as_ref()?[0].as_ref()?.as_fd();
+            Some((
+                fd,
+                Layout {
+                    pitch: dest.buffer.pitch(),
+                    bytes: dest.bytes,
+                    ..self.layout
+                },
+            ))
+        };
+        capture::Targets::new(target(0)?, target(1)?)
     }
 
     fn target(&self, index: usize, budget: &CopyBudget) -> Option<NativeCaptureAllocation> {

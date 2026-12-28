@@ -15,8 +15,17 @@ use std::{
 };
 
 pub(crate) mod readers;
+#[cfg(feature = "experimental-native-exchange")]
+mod view;
 use readers::Readers;
 pub use readers::{Picture, ReadFence, Reading};
+#[cfg(feature = "experimental-native-exchange")]
+#[allow(unused_imports, reason = "native composition caller follows")]
+pub(crate) use view::Sample;
+#[cfg(feature = "experimental-native-exchange")]
+pub(crate) use view::Targets;
+#[cfg(feature = "experimental-native-exchange")]
+pub use view::{PanelView, Visibility};
 
 const INTEREST: Duration = Duration::from_millis(500);
 

@@ -4,7 +4,7 @@
 use super::{Endpoint, Lane, Launch, Opening, Refusal, SheetRequest, timing::Timing};
 use sophia_renderer_native_egl::exchange::{
     State,
-    capture::{Job, Picture, Receipt, Slot},
+    capture::{Job, PanelView, Picture, Receipt, Slot, Visibility},
 };
 use sophia_runtime::{
     ContentAllocationSnapshot, ContentEpochRegistry, ContentResourceLease, PanelSheetBinding,
@@ -13,7 +13,7 @@ use sophia_runtime::{
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
         mpsc::TryRecvError,
     },
     time::{Duration, Instant},
@@ -39,15 +39,19 @@ pub struct Statistics {
 #[derive(Clone)]
 pub struct Frame {
     picture: Picture,
-    visible: Arc<AtomicBool>,
+    visible: Visibility,
 }
 
 impl Frame {
+    pub fn view(&self) -> Option<PanelView> {
+        self.picture.panel_view(&self.visible)
+    }
+
     pub fn serial(&self) -> u64 {
         self.picture.job().serial
     }
     pub fn visible(&self) -> bool {
-        self.visible.load(Ordering::Acquire)
+        self.visible.visible()
     }
 }
 
@@ -61,7 +65,7 @@ struct Copies<T> {
     lane: Lane,
     timing: Timing,
     pending: Option<Flight<T>>,
-    visibility: Arc<AtomicBool>,
+    visibility: Visibility,
     stats: Statistics,
 }
 
@@ -74,7 +78,7 @@ impl<T> Copies<T> {
             lane,
             timing: Timing::new(start),
             pending: None,
-            visibility: Arc::new(AtomicBool::new(true)),
+            visibility: Visibility::default(),
             stats: Statistics::default(),
         }
     }
@@ -85,24 +89,24 @@ impl<T> Copies<T> {
         }
         if locked {
             self.timing.lock(now);
-            self.visibility.store(false, Ordering::Release);
+            self.visibility.revoke();
             if let Some(flight) = &mut self.pending {
                 flight.withdrawn = true;
                 self.lane.withdraw();
             }
         } else {
             self.timing.unlock(now);
-            self.visibility = Arc::new(AtomicBool::new(true));
+            self.visibility = Visibility::default();
         }
     }
 
     fn close(&mut self) {
-        self.visibility.store(false, Ordering::Release);
+        self.visibility.revoke();
         self.lane.stop();
     }
 
     fn shown(&mut self, frame: &Frame, now: Instant) {
-        if Arc::ptr_eq(&frame.visible, &self.visibility) && frame.visible() {
+        if frame.visible.same(&self.visibility) && frame.visible() {
             self.timing.shown(now);
         }
     }
