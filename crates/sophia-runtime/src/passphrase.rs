@@ -305,9 +305,21 @@ pub fn ask(runtime: &Path, input: BorrowedFd<'_>, output: BorrowedFd<'_>) -> io:
     if logins.len() > 1 {
         return Err(io::Error::other("more than one login offers a prompt"));
     }
-    let Some(mut login) = logins.pop() else {
+    let Some(login) = logins.pop() else {
         return Err(io::Error::other("no login offers a prompt"));
     };
+    let result = ask_login(&login, input, output);
+    // Told outright: a program being started by another thread may hold a copy
+    // for a moment, and then closing this one would not be seen.
+    let _ = login.shutdown(std::net::Shutdown::Both);
+    result
+}
+
+fn ask_login(
+    mut login: &UnixStream,
+    input: BorrowedFd<'_>,
+    output: BorrowedFd<'_>,
+) -> io::Result<()> {
     let ends = [input, output];
     let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
     let mut rights = SendAncillaryBuffer::new(&mut space);
@@ -315,7 +327,7 @@ pub fn ask(runtime: &Path, input: BorrowedFd<'_>, output: BorrowedFd<'_>) -> io:
         return Err(io::Error::other("no room for two descriptors"));
     }
     let record = [IoSlice::new(RECORD)];
-    if sendmsg(&login, &record, &mut rights, SendFlags::NOSIGNAL)? != RECORD.len() {
+    if sendmsg(login, &record, &mut rights, SendFlags::NOSIGNAL)? != RECORD.len() {
         return Err(io::Error::other("the login took only a part"));
     }
     login.set_read_timeout(Some(ANSWER_LIMIT))?;
@@ -329,7 +341,7 @@ pub fn ask(runtime: &Path, input: BorrowedFd<'_>, output: BorrowedFd<'_>) -> io:
     }
     // No interest in the pipe but its end, which poll always tells.
     let mut fds = [
-        PollFd::new(&login, PollFlags::IN | PollFlags::RDHUP),
+        PollFd::new(login, PollFlags::IN | PollFlags::RDHUP),
         PollFd::from_borrowed_fd(input, PollFlags::empty()),
     ];
     loop {
