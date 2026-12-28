@@ -56,6 +56,13 @@ pub struct ShellComponentSession {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
+    sheet_gpu_binding: std::cell::Cell<Option<ComponentConnectionKey>>,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
     sheet_attempted: bool,
     portal_edge: Option<(ComponentConnectionKey, std::sync::Arc<()>)>,
     processes: ShellComponentProcesses,
@@ -284,6 +291,13 @@ impl ShellComponentSession {
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
+            sheet_gpu_binding: std::cell::Cell::new(None),
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
             sheet_attempted: false,
             portal_edge: None,
             available: false,
@@ -371,6 +385,35 @@ impl ShellComponentSession {
             protection.peer_pid,
             protection.supervisor_pid,
         );
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.processes.connected_sheet(key)? {
+            self.sheet_gpu_binding.set(Some(key));
+        }
+        Ok(())
+    }
+
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn ensure_sheet_binding(
+        &self,
+        key: ComponentConnectionKey,
+        gpu: &ComponentGpuLaunchEvidence,
+    ) -> Result<()> {
+        // A different role can end the poll after this wire negotiated but
+        // before its event reached the logger. A receipt belongs to one exact
+        // connection. Device, launch and current selection are checked separately.
+        if self.sheet_gpu_binding.get() != Some(key) {
+            self.record_gpu_binding(key, gpu)?;
+        }
         Ok(())
     }
 
@@ -413,6 +456,7 @@ impl ShellComponentSession {
         let (ShellComponentRole::Bar, Some(evidence)) = self.launch_evidence(key)? else {
             return Err("sheet GPU launch unavailable".into());
         };
+        self.ensure_sheet_binding(key, evidence)?;
         let (device, output) =
             self.plans[key.slot]
                 .gpu

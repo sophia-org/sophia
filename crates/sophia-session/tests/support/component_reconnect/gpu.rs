@@ -288,6 +288,50 @@ fn panel_sheet_uses_only_its_launch_device_and_one_output() {
     target_has_atomic = "64"
 ))]
 #[test]
+fn sheet_binding_receipt_is_exact_and_failed_recording_cannot_create_one() {
+    let mut h = Harness::new();
+    let (key, _peer, _lease) = h.connect(0);
+    let evidence = ComponentGpuLaunchEvidence {
+        epoch: key.grant.connection_epoch,
+        major: 226,
+        minor: 128,
+        render_node: "/fixture/renderD128".into(),
+        pci_bus_id: None,
+        pci_vendor_id: None,
+        pci_device_id: None,
+    };
+    // The reconnect fixture supplies a wire and no authenticated supervisor.
+    // Only a successful record for this exact key can avoid the second lookup.
+    let check = || h.owner.ensure_sheet_binding(key, &evidence);
+    for _ in 0..2 {
+        assert_eq!(
+            check().unwrap_err().to_string(),
+            "missing authenticated GPU component"
+        );
+        assert_eq!(h.owner.sheet_gpu_binding.get(), None);
+    }
+    for (index, mut wrong) in [key; 3].into_iter().enumerate() {
+        match index {
+            0 => wrong.slot += 1,
+            1 => wrong.grant.connection_epoch += 1,
+            _ => wrong.grant.content_grant_epoch += 1,
+        }
+        h.owner.sheet_gpu_binding.set(Some(wrong));
+        assert!(check().is_err());
+        assert_eq!(h.owner.sheet_gpu_binding.get(), Some(wrong));
+    }
+    h.owner.sheet_gpu_binding.set(Some(key));
+    check().unwrap();
+    check().unwrap();
+}
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
 fn ordinary_bar_never_starts_a_sheet_or_requests_its_wake() {
     let mut h = Harness::new();
     let (key, _peer, _lease) = h.connect(0);
