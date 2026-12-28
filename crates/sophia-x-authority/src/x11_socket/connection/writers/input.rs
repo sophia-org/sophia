@@ -165,6 +165,7 @@ fn spawn_x11_input_event_writer(
                 target_window,
                 grab_target,
                 routed_xi_window: xi_event_type.and(xi_event_window),
+                kept_in: propagation_stop.filter(|_| matches!(event, XAuthorityInputEvent::Key(_))),
                 focused_surface_window: &focused_surface_window,
                 core_event_selections: &core_event_selections,
                 input_authority: input_authority.as_ref(),

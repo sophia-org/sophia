@@ -69,16 +69,19 @@ pub struct AuthorityRenderDeviceIdentity {
 
 /// Where a routed event came from, kept beside it to the point of delivery.
 ///
-/// Routing never consults this to choose a recipient: a synthetic event lands
-/// exactly where a physical one would, on the focused surface of the
-/// namespace it was raised in. What it decides is what may NOT be done with
-/// the event. The reserved emergency chord is refused to a synthetic source
+/// A synthetic event lands exactly where a physical one would, on the focused
+/// surface of the namespace it was raised in. What this decides is what may
+/// NOT be done with the event: routing consults it only to keep a key in the
+/// window that Session chose. The reserved emergency chord is refused to a synthetic source
 /// on the shared path, as the private executor already refuses it on its own,
 /// and evidence can say which events a hand produced and which a client did.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AuthorityRoutedInputOrigin {
     /// A seat device, through the session's own input phase.
     Physical,
+    /// A key of a seat device that no focus or grab of a client may take out
+    /// of the routed surface.
+    PhysicalKept,
     /// An admitted client, through its authority's injection path.
     Synthetic,
 }

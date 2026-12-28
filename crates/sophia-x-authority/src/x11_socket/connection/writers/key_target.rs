@@ -41,6 +41,8 @@ struct X11KeyTargetRequest<'a> {
     /// The XI2 window the route names; only a writer with no authority to
     /// ask goes by it.
     routed_xi_window: Option<XResourceId>,
+    /// The window that Session keeps the key in.
+    kept_in: Option<XResourceId>,
     focused_surface_window: &'a AtomicU64,
     core_event_selections: &'a Mutex<XCoreEventSelectionState>,
     input_authority: Option<&'a Arc<Mutex<crate::XInputAuthorityState>>>,
@@ -85,6 +87,7 @@ fn x11_key_target(
         target_window,
         grab_target,
         routed_xi_window,
+        kept_in,
         focused_surface_window,
         core_event_selections,
         input_authority,
@@ -102,7 +105,16 @@ fn x11_key_target(
         if writer_stop.load(Ordering::Acquire) || !receiver.delivery_active(client, delivery) {
             return Ok(None);
         }
-        let focused = XResourceId::new(focused_surface_window.load(Ordering::Acquire), 1);
+        let mut focused = XResourceId::new(focused_surface_window.load(Ordering::Acquire), 1);
+        if let Some(kept) = kept_in
+            && !core_event_selections
+                .lock()
+                .map_err(|_| X11SetupSocketError::new("X11 core event selection lock poisoned"))?
+                .ancestry_including(focused)
+                .contains(&kept)
+        {
+            focused = kept;
+        }
         // The focus projection sits at the root until a client sets a focus,
         // and a client that never sets one is the ordinary case, not a broken
         // one. Only the route knows which surface such a key belongs to, so

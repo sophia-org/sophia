@@ -104,6 +104,11 @@ impl LockFocus {
         self.phase != Phase::Idle && self.new.contains(&surface)
     }
 
+    /// Whether a client could still pass a key on to a window of the lock.
+    pub(super) fn keeps_keys(&self) -> bool {
+        matches!(self.phase, Phase::Open | Phase::Used) && !self.new.is_empty()
+    }
+
     /// Whether the window manager's choice must not get the keyboard.
     pub(super) fn withhold(&mut self, surface: SurfaceId) -> bool {
         self.withheld = self.withholds(surface).then_some(surface);

@@ -234,6 +234,10 @@ mod xtest_admission_socket {
 
         /// A mapped window with a committed surface, focused on the seat.
         pub(super) fn focused_window(&mut self, client: &mut XtestClient) -> u32 {
+            self.focused_surface(client).0
+        }
+
+        pub(super) fn focused_surface(&mut self, client: &mut XtestClient) -> (u32, SurfaceId) {
             let window = client.next;
             client.next += 2;
             client.stream
@@ -274,7 +278,38 @@ mod xtest_admission_socket {
             // The focus was on the root, so descending into this toplevel
             // is an ancestor move rather than a nonlinear one.
             assert_core_focus_event(&mut client.stream, true, window, X_FOCUS_DETAIL_ANCESTOR);
-            window
+            (window, surface)
+        }
+
+        /// A key as Session sends it to the surface it has chosen.
+        pub(super) fn session_key(
+            &mut self,
+            surface: SurfaceId,
+            keycode: u32,
+            pressed: bool,
+            origin: AuthorityRoutedInputOrigin,
+        ) {
+            self.serial += 1;
+            let request = RoutedInputRequest {
+                serial: self.serial,
+                seat: SeatId::from_raw(1),
+                device: DeviceId::from_raw(1),
+                time_msec: self.serial,
+                target_surface: surface,
+                global_position: Point::default(),
+                local_position: Point::default(),
+                kind: InputEventKind::Key { keycode, pressed },
+            };
+            self.input
+                .send(AuthorityRoutedInput {
+                    request,
+                    route_lease: None,
+                    delivery: None,
+                    mode: AuthorityRoutedInputMode::Deliver,
+                    origin,
+                    seat_layout: None,
+                })
+                .unwrap();
         }
 
         /// A key from the seat's own keyboard, through the same ingress.

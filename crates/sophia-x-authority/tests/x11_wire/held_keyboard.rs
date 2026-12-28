@@ -13,7 +13,7 @@ mod held_keyboard {
     const ALREADY_GRABBED: u8 = 1;
 
     /// GrabKeyboard, as a password prompt does it: the status.
-    fn hold_core(client: &mut XtestClient, window: u32) -> u8 {
+    pub(super) fn hold_core(client: &mut XtestClient, window: u32) -> u8 {
         request(client, 31, 0, &[window, 0, ASYNC_BOTH]);
         read_x_reply(&mut client.stream, client.order)[1]
     }

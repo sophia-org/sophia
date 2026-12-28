@@ -283,6 +283,7 @@ impl XServerFrontendRouteRegistry {
                 client = resolved.client;
                 target_window = resolved.target_window;
                 grab_target = resolved.grab_target;
+                propagation_stop = resolved.kept_in;
                 // Asked before the release ended a passive grab (t467).
                 fan_out_confined = grab_target.is_some();
                 resolved.event

@@ -103,7 +103,8 @@ pub struct XAuthorityClientInputEvent {
     /// selection stops delivery farther up (t220). None when nobody
     /// selected the event, for a motion, whose pointer window is resolved
     /// after it is routed, and for a key, whose walk from the focus stays
-    /// the writer's.
+    /// the writer's. A key that Session keeps in one window has that window
+    /// here: a focus outside it does not count.
     pub propagation_stop: Option<XResourceId>,
     /// The pointer left this client's window for this toplevel of another
     /// client, or for the root where it is over none: the writer owes its

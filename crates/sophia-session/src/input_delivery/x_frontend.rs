@@ -17,12 +17,15 @@ use sophia_protocol::{
 };
 use sophia_x_authority::XAuthorityRoutedInputSender;
 
+use super::kept_keys::KeptKeys;
+
 /// Route failures keep the frontend's own error inside the box, so
 /// diagnostics that classify it by downcast still see it.
 type RouteResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 pub struct FrontendInput {
     sender: XAuthorityRoutedInputSender,
+    kept: KeptKeys,
     #[cfg(all(target_os = "linux", feature = "native-session"))]
     native: Option<super::native::NativeInput>,
     #[cfg(all(target_os = "linux", feature = "native-session"))]
@@ -36,6 +39,7 @@ impl FrontendInput {
     pub fn new(sender: XAuthorityRoutedInputSender) -> Self {
         Self {
             sender,
+            kept: KeptKeys::default(),
             #[cfg(all(target_os = "linux", feature = "native-session"))]
             native: None,
             #[cfg(all(target_os = "linux", feature = "native-session"))]
@@ -108,9 +112,20 @@ impl FrontendInput {
         self.native.as_ref().is_some_and(|n| n.accepts(surface))
     }
 
+    /// Whether the keys pressed from now on stay in the X window they are
+    /// for, whatever focus or grab its client has elsewhere.
+    pub fn keep_keys(&self, on: bool) {
+        self.kept.keep(on);
+    }
+
+    /// A window that is gone gets no release any more.
+    pub fn forget_keys(&self, surface: sophia_protocol::SurfaceId) {
+        self.kept.forget(surface);
+    }
+
     pub fn try_send(
         &self,
-        route: AuthorityRoutedInput,
+        mut route: AuthorityRoutedInput,
     ) -> Result<(), TrySendError<AuthorityRoutedInput>> {
         #[cfg(all(target_os = "linux", feature = "native-session"))]
         if let Some(native) = &self.native
@@ -123,6 +138,7 @@ impl FrontendInput {
         }
         #[cfg(all(target_os = "linux", feature = "native-session"))]
         let seat = seat_pointer(&route);
+        self.kept.mark(&mut route);
         self.sender.try_send(route)?;
         #[cfg(all(target_os = "linux", feature = "native-session"))]
         self.in_x.set(seat.or(self.in_x.get()));
@@ -131,10 +147,11 @@ impl FrontendInput {
 
     pub fn send(
         &self,
-        route: AuthorityRoutedInput,
+        mut route: AuthorityRoutedInput,
     ) -> Result<(), std::sync::mpsc::SendError<AuthorityRoutedInput>> {
         #[cfg(all(target_os = "linux", feature = "native-session"))]
         let seat = seat_pointer(&route);
+        self.kept.mark(&mut route);
         self.sender.send(route)?;
         #[cfg(all(target_os = "linux", feature = "native-session"))]
         self.in_x.set(seat.or(self.in_x.get()));
@@ -193,6 +210,7 @@ impl FrontendInput {
         if let Some(native) = &self.native {
             native.leave();
         }
+        self.kept.clear();
         self.sender.advance_control_epoch(next)
     }
 }

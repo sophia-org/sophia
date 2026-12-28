@@ -206,6 +206,7 @@
         {
             remote.stop();
         }
+        input_sender.keep_keys(layout.lock_focus.keeps_keys());
         let input_requested_exit = input_routing_mode != PhysicalInputRoutingMode::Suppressed
             && drain_physical_input!(
                 input_routing_mode,

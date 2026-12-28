@@ -4,6 +4,7 @@ use sophia_protocol::AuthorityInputDeliveryTicket;
 use sophia_protocol::{AuthorityClientId, AuthorityInputDeliveryId};
 use sophia_protocol::{AuthorityClientInputDelivery, AuthorityInputDeliveryOutcome};
 
+mod kept_keys;
 #[cfg(all(target_os = "linux", feature = "native-session"))]
 mod native;
 mod x_frontend;

@@ -383,6 +383,7 @@ macro_rules! release_surface_input_standing {
             pointer_focus_handoff.clear();
         }
         focus.clear_surface(surface);
+        input_sender.forget_keys(surface);
         key_repeat.cancel_surface(surface);
         let abandoned = clear_client_pressed_keys_state_only(
             surface,

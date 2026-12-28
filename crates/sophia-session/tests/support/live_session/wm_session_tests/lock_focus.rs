@@ -41,9 +41,12 @@ fn a_window_shown_during_a_lock_waits_until_it_is_chosen() {
     assert!(focus.withhold(LATER) && focus.unlocked());
     focus.lock(None, []);
     assert_eq!(focus.wanted(None), Some(KEPT));
+    assert!(!focus.keeps_keys(), "the lock has every key");
     assert!(focus.unlocked());
+    assert!(focus.keeps_keys());
     // Typing frees only windows from now on.
     focus.pressed();
+    assert!(focus.keeps_keys());
     focus.committed(MANAGE, LATER);
     assert!(focus.withhold(LATER));
     let typed_for = SurfaceId::new(4, 1);
@@ -51,7 +54,7 @@ fn a_window_shown_during_a_lock_waits_until_it_is_chosen() {
     assert!(!focus.withhold(typed_for));
     // A click ends the rule.
     focus.end();
-    assert!(!focus.withhold(LATER));
+    assert!(!focus.withhold(LATER) && !focus.keeps_keys());
 }
 
 #[test]
@@ -169,5 +172,7 @@ fn nobody_has_the_keyboard_when_only_a_later_window_is_chosen() {
     assert_eq!(focus.wanted(None), None);
     assert!(focus.settled(None, Instant::now()), "nothing to wait for");
     assert!(focus.unlocked());
-    assert!(focus.withholds(LATER));
+    assert!(focus.withholds(LATER) && focus.keeps_keys());
+    layout.remove_surfaces(&[LATER]);
+    assert!(!layout.lock_focus.keeps_keys(), "none of the lock is left");
 }

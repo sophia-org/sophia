@@ -5,6 +5,8 @@ struct XResolvedKeyboardInput {
     target_window: Option<XResourceId>,
     /// The grab the key is delivered under.
     grab_target: Option<crate::XPointerGrabTarget>,
+    /// The window that the key may not leave.
+    kept_in: Option<XResourceId>,
     event: XAuthorityInputEvent,
 }
 
@@ -33,14 +35,20 @@ fn resolve_x_keyboard_input(
         return Ok(XKeyboardRouteResolution::Rejected);
     }
 
+    let kept_in = (route.origin == AuthorityRoutedInputOrigin::PhysicalKept)
+        .then_some(surface_route.window);
     let mut client = surface_route.client;
     let mut target_window = Some(surface_route.window);
     let mut grab_target = None;
-    if let Some(grab) = input_authority
+    let grab = input_authority
         .lock()
         .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-        .keyboard_grab(surface_route.namespace)
-    {
+        .keyboard_grab(surface_route.namespace);
+    let grab = match (grab, kept_in) {
+        (Some(grab), Some(kept)) if !ancestry(grab.window)?.contains(&kept) => None,
+        (grab, _) => grab,
+    };
+    if let Some(grab) = grab {
         client = AuthorityClientId::from_raw(grab.owner);
         target_window = Some(if grab.owner_events && client == surface_route.client {
             surface_route.window
@@ -88,8 +96,14 @@ fn resolve_x_keyboard_input(
         let mut authority = input_authority
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-        let path =
+        let mut path =
             authority.key_grab_path(surface_route.namespace, surface_route.window, ancestry)?;
+        if let Some(kept) = kept_in {
+            match path.iter().position(|window| *window == kept) {
+                Some(at) => drop(path.drain(..at)),
+                None => path = vec![kept],
+            }
+        }
         authority.activate_key(surface_route.namespace, keycode, state & 0xff, &path)
     } else {
         None
@@ -122,6 +136,7 @@ fn resolve_x_keyboard_input(
             client,
             target_window,
             grab_target,
+            kept_in,
             event: XAuthorityInputEvent::Key(XAuthorityKeyEvent {
                 keycode,
                 pressed,
