@@ -828,6 +828,9 @@ fn interaction_field(record: &str, key: &str, value: &str) -> bool {
             matches!(value, "ended" | "time" | "again" | "seat")
         }
         ("sophia_live_session_pointer", "reason") => matches!(value, "no_target" | "policy"),
+        ("sophia_live_session_input_routing", "keys") => {
+            matches!(value, "window" | "no_focus" | "stale_focus" | "dropped")
+        }
         ("sophia_live_session_input_pipeline", "status") => matches!(
             value,
             "key_observed" | "key_routed" | "key_suppressed" | "focus_applied" | "focus_ready"

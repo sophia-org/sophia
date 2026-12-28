@@ -269,21 +269,9 @@ macro_rules! drain_physical_input {
                     "sophia_live_session_keyboard schema=1 status=focus_handoff_dropped reason=timeout"
                 );
             }
-            if report.keyboard_focus_handoff_stale_drops != 0 {
-                crate::session_eprintln!(
-                    "sophia_live_session_keyboard schema=1 status=focus_handoff_dropped reason=stale_target count={}",
-                    report.keyboard_focus_handoff_stale_drops,
-                );
-            }
-            if report.keyboard_focus_handoff_capacity_drops != 0 {
-                crate::session_eprintln!(
-                    "sophia_live_session_keyboard schema=1 status=focus_handoff_dropped reason=capacity count={}",
-                    report.keyboard_focus_handoff_capacity_drops,
-                );
-            }
-            if let Some((surface, count)) = report.keyboard_focus_handoff_released {
+            if let Some((surface, _)) = report.keyboard_focus_handoff_released {
                 crate::session_println!(
-                    "sophia_live_session_keyboard schema=1 status=focus_handoff_released surface={} count={count}",
+                    "sophia_live_session_keyboard schema=2 status=focus_handoff_released surface={}",
                     surface.index(),
                 );
             }
@@ -726,14 +714,16 @@ macro_rules! drain_physical_input {
             }
             // First-use markers cannot explain a later unresponsive window.
             // Retain counts for button batches without coordinates or codes.
-            if report.keys_observed > 0 || report.pointer_buttons_observed > 0 {
+            if let Some(route) = input_observations.key_route.observe(
+                &report,
+                focus.focused_surface(seat).is_some(),
+                Instant::now(),
+            ) {
+                crate::session_println!("sophia_live_session_input_routing schema=2 keys={route}");
+            }
+            if report.pointer_buttons_observed > 0 {
                 crate::session_println!(
-                    "sophia_live_session_input_routing schema=1 key_observed_count={} key_routed_count={} key_no_focus_count={} key_stale_focus_count={} wm_action_count={} pointer_button_count={} pointer_routed_count={} chrome_event_count={} lease_wait_count={} lease_rejected_count={}",
-                    report.keys_observed,
-                    report.keys_routed,
-                    report.keys_suppressed_no_focus,
-                    report.keys_suppressed_stale_focus,
-                    report.wm_actions.len(),
+                    "sophia_live_session_input_routing schema=2 pointer_button_count={} pointer_routed_count={} chrome_event_count={} lease_wait_count={} lease_rejected_count={}",
                     report.pointer_buttons_observed,
                     report.pointer_routed,
                     report.chrome_events_consumed,
@@ -741,12 +731,16 @@ macro_rules! drain_physical_input {
                     report.pointer_lease_rejections,
                 );
             }
-            if report.shortcut_uncertain_presses > 0 {
+            if report.shortcut_uncertain_presses > 0 && !input_observations.presses_unmatched {
                 crate::session_println!(
-                    "sophia_live_shortcuts schema=1 status=presses_unmatched reason=modifiers_unknown count={}",
-                    report.shortcut_uncertain_presses,
+                    "sophia_live_shortcuts schema=2 status=presses_unmatched reason=modifiers_unknown"
                 );
             }
+            // Once until the modifiers are known again.
+            input_observations.presses_unmatched = wm_session.as_ref()
+                .and_then(|wm| wm.shortcuts.as_ref())
+                .is_some_and(|router| router.seat_uncertain(seat))
+                && (input_observations.presses_unmatched || report.shortcut_uncertain_presses > 0);
             if report.pointer_buttons_observed > 0 {
                 crate::session_println!(
                     "sophia_live_session_pointer_batch schema=1 observed_count={} routed_count={} suppressed_no_target_count={} suppressed_policy_count={}",

@@ -14,6 +14,50 @@ use std::collections::{BTreeMap, BTreeSet};
 include!("input_policy_tests/pointer_gestures.rs");
 
 #[test]
+fn the_key_record_says_where_keys_go_and_never_how_many() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let at = |msec| start + Duration::from_millis(msec);
+    let mut record = crate::live_session::KeyRouteRecord::default();
+    let typed = PhysicalInputRouteReport {
+        keys_observed: 1,
+        keys_routed: 1,
+        ..Default::default()
+    };
+    // A whole passphrase, however long and at whatever pace: the first key.
+    let told: Vec<_> = (0..40)
+        .filter_map(|key| record.observe(&typed, true, at(key * 700)))
+        .collect();
+    assert_eq!(told, ["window"]);
+
+    let withheld = PhysicalInputRouteReport {
+        typing_withheld: true,
+        ..Default::default()
+    };
+    // Motion or a shortcut says nothing about where keys go.
+    assert_eq!(record.observe(&Default::default(), true, at(30_000)), None);
+    assert_eq!(record.observe(&withheld, true, at(30_000)), Some("dropped"));
+    assert_eq!(record.observe(&withheld, false, at(30_900)), None);
+    assert_eq!(
+        record.observe(&withheld, false, at(31_000)),
+        Some("no_focus")
+    );
+    let stale = PhysicalInputRouteReport {
+        keys_suppressed_stale_focus: 2,
+        ..Default::default()
+    };
+    assert_eq!(
+        record.observe(&stale, true, at(32_000)),
+        Some("stale_focus")
+    );
+    let handoff = PhysicalInputRouteReport {
+        keyboard_focus_handoff_capacity_drops: 1,
+        ..Default::default()
+    };
+    assert_eq!(record.observe(&handoff, true, at(33_000)), Some("dropped"));
+}
+
+#[test]
 fn flushed_input_delivery_retires_its_client_key_release_barrier() {
     let delivery = AuthorityInputDeliveryId::from_raw(7);
     let mut state = InputDeliveryState::default();

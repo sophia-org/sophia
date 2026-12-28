@@ -65,6 +65,7 @@ fn route_input_events_with_launcher(
         wm_pointer_interactions: Vec::new(),
         floating_outline: FloatingPointerOutlineUpdate::Unchanged,
         keys_observed: 0,
+        typing_withheld: false,
         keys_suppressed_no_focus: 0,
         keys_suppressed_stale_focus: 0,
         shortcut_uncertain_presses: 0,

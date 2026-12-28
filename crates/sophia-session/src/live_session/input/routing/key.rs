@@ -269,6 +269,7 @@
                         PhysicalInputRoutingMode::Full | PhysicalInputRoutingMode::ControlPlaneOnly
                     )
                 {
+                    report.typing_withheld |= pressed && key_repeat_map.evdev_key_repeats(keycode);
                     continue;
                 }
                 if crate::input_proof::pointer_proof_suppresses_return(

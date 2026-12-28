@@ -81,8 +81,46 @@ struct InputObservationState {
     pointer_axis_routed: bool,
     client_positioned_pointer_axis_routed: bool,
     return_suppressed: bool,
+    key_route: KeyRouteRecord,
+    presses_unmatched: bool,
     /// Devices a key has been observed from, so each is announced once.
     devices_keyed: std::collections::BTreeSet<DeviceId>,
+}
+
+/// What becomes of typed keys, for a log that explains a window without input.
+/// Told when it changes, once a second at most, and never per key: how many
+/// keys there were, and when, would describe a passphrase.
+#[derive(Default)]
+struct KeyRouteRecord(Option<(&'static str, Instant)>);
+
+impl KeyRouteRecord {
+    fn observe(
+        &mut self,
+        report: &PhysicalInputRouteReport,
+        focused: bool,
+        now: Instant,
+    ) -> Option<&'static str> {
+        let handoff_dropped = report.keyboard_focus_handoff_stale_drops != 0
+            || report.keyboard_focus_handoff_capacity_drops != 0;
+        let route = if handoff_dropped || report.typing_withheld && focused {
+            "dropped"
+        } else if report.keys_suppressed_stale_focus != 0 {
+            "stale_focus"
+        } else if report.keys_suppressed_no_focus != 0 || report.typing_withheld {
+            "no_focus"
+        } else if report.keys_routed != 0 {
+            "window"
+        } else {
+            return None;
+        };
+        if self.0.is_some_and(|(told, at)| {
+            told == route || now.saturating_duration_since(at) < Duration::from_secs(1)
+        }) {
+            return None;
+        }
+        self.0 = Some((route, now));
+        Some(route)
+    }
 }
 
 struct CursorUpdateState {
@@ -114,6 +152,9 @@ impl InputDeliveryPhase<'_> {
     fn drain_at(self, now: Instant) -> Result<(), Box<dyn std::error::Error>> {
         // Receipts win before expiry; recovery then emits failure receipts for
         // revoked work. The second drain removes only those exact obligations.
+        // A client that hangs fails with every key it still owed: one line for
+        // all of them, since their number and age would describe the typing.
+        let mut told = Vec::new();
         for pass in 0..2 {
         while let Ok(delivery) = self.receiver.try_recv() {
             if let Some(sender) = self.sender {
@@ -129,6 +170,11 @@ impl InputDeliveryPhase<'_> {
             let Some(outcome) = outcome else {
                 continue;
             };
+            let release_barrier = pending.is_some_and(|pending| pending.release_barrier);
+            if !release_barrier && outcome != AuthorityInputDeliveryOutcome::Flushed {
+                if told.contains(&(delivery.client, outcome)) { continue; }
+                told.push((delivery.client, outcome));
+            }
             if let Some(pending) = pending
                 && (pending.release_barrier || outcome != AuthorityInputDeliveryOutcome::Flushed) {
                 crate::session_println!(
@@ -168,7 +214,10 @@ impl InputDeliveryPhase<'_> {
             }
         }
         if pass == 0 && let Some(sender) = self.sender {
+            let mut revoked = Vec::new();
             for ticket in sender.recover_input_deliveries(now, false)? {
+                if revoked.contains(&ticket.client) { continue; }
+                revoked.push(ticket.client);
                 crate::session_println!(
                     "sophia_live_session_input_recovery schema=1 status=revoked delivery={} client={} surface={} generation={} seat={} control_epoch={} age_msec={} reason=delivery_deadline release_barrier={} content=redacted",
                     ticket.delivery.raw(), ticket.client.map_or(0, |client| client.raw()),

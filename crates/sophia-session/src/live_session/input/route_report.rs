@@ -25,6 +25,8 @@ pub(super) struct PhysicalInputRouteReport {
     pub(super) wm_pointer_interactions: Vec<FloatingPointerPolicyInteraction>,
     pub(super) floating_outline: FloatingPointerOutlineUpdate,
     pub(super) keys_observed: usize,
+    /// Whether a key that types was pressed when only shortcuts are matched.
+    pub(super) typing_withheld: bool,
     pub(super) keys_suppressed_no_focus: usize,
     pub(super) keys_suppressed_stale_focus: usize,
     /// Presses on a seat whose modifiers are unknown, so nothing matched them.
