@@ -198,3 +198,31 @@ fn x11_presentation_property_records(
     control_generation_pending(execution, false)?;
     Ok(records)
 }
+
+/// ICCCM delivers WM_DELETE_WINDOW by SendEvent, so the record carries the
+/// synthetic-event bit.
+#[cfg(unix)]
+fn x11_close_record(
+    byte_order: XByteOrder,
+    sequence: u16,
+    window: XResourceId,
+    protocols: crate::XAtom,
+    delete: crate::XAtom,
+) -> Vec<u8> {
+    let mut bytes = [0_u8; 32];
+    bytes[0] = 33 | 0x80;
+    bytes[1] = 32;
+    write_control_u32(byte_order, &mut bytes[4..8], window.local.raw() as u32);
+    write_control_u32(byte_order, &mut bytes[8..12], protocols);
+    write_control_u32(byte_order, &mut bytes[12..16], delete);
+    encode_x_client_event(
+        byte_order,
+        XClientEvent::ClientMessage {
+            sequence,
+            bytes,
+            destination: window,
+            event_mask: 0,
+            propagate: false,
+        },
+    )
+}

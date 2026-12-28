@@ -310,6 +310,7 @@ struct PhysicalInputRoutingContext<'a> {
     /// Set while the session lock holds the seat; every event then goes to
     /// the lock router and none of the fields below routes anything.
     session_lock: Option<&'a mut crate::session_lock_input::SessionLockInput>,
+    logout_requested: bool,
     policy_presentation: Option<PolicyPresentedInputRouting<'a>>,
     focus: &'a InputFocusState,
     committed_surfaces: &'a [CommittedSurfaceState],
@@ -392,6 +393,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         context.native_windows,
         context.input_sender,
         context.shortcuts.as_deref().filter(|_| context.session_lock.is_none()),
+        context.logout_requested,
         &mut events,
     );
     if context.session_lock.is_some() && let Some(operator) = context.control.operator.as_mut() {
@@ -400,6 +402,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     let PhysicalInputRoutingContext {
         control: _,
         native_windows: _,
+        logout_requested: _,
         session_lock,
         policy_presentation,
         focus,
@@ -518,6 +521,7 @@ fn preempt_agent(
     windows: &crate::namespace_launch::native_windows::NativeWindows,
     input: &FrontendInput,
     shortcuts: Option<&WmShortcutRouter>,
+    logout_requested: bool,
     events: &mut Vec<sophia_protocol::InputEventPacket>,
 ) {
     preempt_operator_batch(control.operator.as_mut(), &mut control.operator_keys, events, shortcuts);
@@ -527,7 +531,7 @@ fn preempt_agent(
         host.demo_turn(operator, windows, None, input);
     }
     if let Some(agent) = &mut control.agent {
-        agent.physical(events, shortcuts.is_none(), input);
+        agent.physical(events, shortcuts.is_none() || logout_requested, input);
     }
 }
 

@@ -15,8 +15,9 @@ use sophia_session::session_control::{
 use sophia_x_authority::XServerFrontendRouteBroker;
 
 use sophia_session::session_shutdown::{
-    SessionLogoutDrainDecision, SessionLogoutDrainState, SessionQuiescence,
-    SessionQuiescenceDecision, SessionQuiescenceSnapshot, session_logout_drain_decision,
+    LOGOUT_WAIT, LogoutWait, Program, SessionLogoutDrainDecision, SessionLogoutDrainState,
+    SessionQuiescence, SessionQuiescenceDecision, SessionQuiescenceSnapshot,
+    session_logout_drain_decision,
 };
 
 fn drained_logout() -> SessionLogoutDrainState {
@@ -429,4 +430,61 @@ fn unexpected_acknowledgement_still_fails_service_during_shutdown() {
         Err(SessionControlFailure::UnexpectedAcknowledgement)
     );
     assert!(!queue.metrics().is_drained(queue.pending_len()));
+}
+
+fn window(client: u64, index: u32) -> (Program, SurfaceId) {
+    let program = Program {
+        client: AuthorityClientId::from_raw(client),
+        admission: None,
+        process: None,
+    };
+    (program, SurfaceId::new(index, 1))
+}
+
+#[test]
+fn a_logout_asks_every_window_once_and_ends_with_the_last_program() {
+    let start = Instant::now();
+    let windows = (0..40).map(|index| window(u64::from(index / 2) + 1, index + 1));
+    let mut wait = LogoutWait::new(start, windows);
+    let asked: Vec<_> = std::iter::from_fn(|| wait.ask()).collect();
+    assert_eq!(asked.len(), 40);
+    assert_eq!(wait.ask(), None);
+    assert_eq!(wait.left(), 20);
+
+    assert!(!wait.step(start, None, |program| program.client.raw() != 7));
+    assert_eq!(wait.left(), 1);
+    assert!(wait.step(start, None, |_| true));
+    assert_eq!((wait.over(), wait.left()), (Some("ended"), 0));
+}
+
+#[test]
+fn a_program_that_stays_costs_a_logout_the_whole_time_and_no_more() {
+    let start = Instant::now();
+    let mut wait = LogoutWait::new(start, [window(1, 1), window(2, 2)]);
+    let almost = start + LOGOUT_WAIT - Duration::from_millis(1);
+    // One program ending late does not give the other more time.
+    assert!(!wait.step(almost, None, |program| program.client.raw() == 1));
+    assert!(wait.step(start + LOGOUT_WAIT, None, |_| false));
+    assert_eq!((wait.over(), wait.left()), (Some("time"), 1));
+}
+
+#[test]
+fn a_logout_does_not_wait_for_a_window_that_cannot_be_asked() {
+    let start = Instant::now();
+    let mut wait = LogoutWait::new(start, [window(1, 1), window(2, 2)]);
+    wait.cannot_ask(SurfaceId::new(1, 1));
+    assert!(!wait.step(start, None, |_| false));
+    wait.cannot_ask(SurfaceId::new(2, 1));
+    assert!(wait.step(start, None, |_| false));
+    assert_eq!(wait.over(), Some("ended"));
+    assert!(LogoutWait::new(start, []).step(start, None, |_| false));
+}
+
+#[test]
+fn a_logout_that_is_cut_stays_over_for_its_first_reason() {
+    let start = Instant::now();
+    let mut wait = LogoutWait::new(start, [window(1, 1)]);
+    assert!(wait.step(start, Some("again"), |_| false));
+    assert!(wait.step(start + LOGOUT_WAIT, None, |_| true));
+    assert_eq!((wait.over(), wait.left()), (Some("again"), 1));
 }

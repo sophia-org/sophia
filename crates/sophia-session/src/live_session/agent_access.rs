@@ -460,7 +460,7 @@ impl AgentAccess {
     pub(super) fn physical(
         &mut self,
         events: &mut Vec<InputEventPacket>,
-        locked: bool,
+        refused: bool,
         input: &impl RoutedInputIngress,
     ) {
         let theirs = events.iter().any(|event| {
@@ -481,7 +481,7 @@ impl AgentAccess {
         }
         let mut pressed = Vec::new();
         let mut on = self.is_on();
-        self.chord.take(events, on, locked, |what| {
+        self.chord.take(events, on, refused, |what| {
             pressed.push(what);
             on = what == Pressed::Chord && !on;
             on

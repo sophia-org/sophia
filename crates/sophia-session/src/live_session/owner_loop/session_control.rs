@@ -37,6 +37,14 @@ macro_rules! service_session_controls {
             ?;
         while !session_control_completions.is_empty() {
             let completion = session_control_completions.remove(0);
+            if completion.key.kind == AuthorityControlKind::AskToClose
+                && completion.failure.is_none_or(|failure| failure.is_stale_target_for(completion.key.kind))
+            {
+                if completion.failure.is_some() {
+                    application_launches.cannot_ask(completion.key.surface);
+                }
+                continue;
+            }
             if let Some(failure) = completion.failure {
                 if failure == crate::session_control::SessionControlFailure::Quiescing {
                     // Retired because the session is on its way out after a

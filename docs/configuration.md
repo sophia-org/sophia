@@ -328,6 +328,12 @@ well. With [host scripting access](#host-scripting-access),
 refused. The live output of Session names them too, but a packaged login does
 not keep it. The stored log keeps only how many binds were left out.
 
+At logout Sophia asks every open window to close and waits up to five seconds
+for the programs to end. A program may ask about unsaved work in that time.
+Pressing the logout key again ends the wait. Whatever still runs then is ended.
+The emergency exit does not wait, and neither does a shutdown or a stop from
+outside the session.
+
 The shortcut section also admits chording shapes. They are installed as
 written, beside the ordinary chords:
 

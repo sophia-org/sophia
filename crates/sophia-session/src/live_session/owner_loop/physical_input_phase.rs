@@ -54,6 +54,7 @@ macro_rules! drain_physical_input {
                     control: scripting,
                     native_windows: application_launches.native_windows(),
                     session_lock: session_lock_input.as_mut(),
+                    logout_requested,
                     policy_presentation,
                     focus: &focus,
                     committed_surfaces,

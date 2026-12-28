@@ -89,8 +89,13 @@
             | sophia_backend_live::LiveSeatState::AcquirePending)
             && session_quiescence.is_none()
         {
-            std::thread::sleep(Duration::from_millis(5));
-            continue;
+            if logout_requested {
+                application_launches.cut_logout_wait();
+                begin_session_quiescence!("logout_complete");
+            } else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
         }
     #[cfg(feature = "experimental-shell-capture")]
     if let Some(native) = native_scanout.as_mut() {

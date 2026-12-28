@@ -64,6 +64,16 @@ fn device_records_keep_identity_capabilities_and_what_a_departure_released() {
 }
 
 #[test]
+fn the_end_of_a_logouts_wait_is_kept() {
+    for reason in ["ended", "time", "again", "seat"] {
+        let record = format!(
+            "sophia_live_session_logout schema=1 status=waited reason={reason} count=2 elapsed_msec=5000"
+        );
+        assert_eq!(reduced_record(&record), Some(record));
+    }
+}
+
+#[test]
 fn skipped_admission_evidence_is_distinct_from_presentation() {
     for status in ["armed", "committed", "presented", "retry_pixels"] {
         let record = format!(

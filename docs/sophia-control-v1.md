@@ -160,9 +160,9 @@ replacement rolls it back, and `completed` when the candidate is activated
 directly or its replacement commits. One control reload is dispatched at a time;
 another is `overloaded`. `logout` raises the same logout request as the binding
 and is `completed` once the session has admitted the logout and begun draining
-toward its own end. It has no rollback. The endpoint closes with the session, so
-the reply may be the connection's last or may be lost to end of stream,
-which a client reports as an unknown outcome.
+toward its own end. It has no rollback. The endpoint closes once the
+logout has begun, before the session ends, so the reply may be the connection's
+last or may be lost to end of stream, which a client reports as an unknown outcome.
 
 The intentional WM replacement inside `restart-wm` or a reload is tracked by
 the session-owned operation across that expected transition. Its original

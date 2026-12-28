@@ -822,6 +822,10 @@ fn interaction_field(record: &str, key: &str, value: &str) -> bool {
                 | "axis_batch"
                 | "target_routed"
         ),
+        ("sophia_live_session_logout", "status") => value == "waited",
+        ("sophia_live_session_logout", "reason") => {
+            matches!(value, "ended" | "time" | "again" | "seat")
+        }
         ("sophia_live_session_pointer", "reason") => matches!(value, "no_target" | "policy"),
         ("sophia_live_session_input_pipeline", "status") => matches!(
             value,
@@ -955,6 +959,7 @@ fn session_control_field(record: &str, key: &str, value: &str) -> bool {
                 | "FocusSurface"
                 | "ClearFocus"
                 | "CloseSurface"
+                | "AskToClose"
                 | "WithdrawSurface"
         ),
         "outcome" => matches!(

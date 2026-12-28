@@ -559,15 +559,28 @@ fn spawn_x11_control_writer(
                         control_execution.as_ref(),
                     )?
                 }
-                AuthorityControlCommand::CloseSurface { .. } => {
+                AuthorityControlCommand::CloseSurface { .. } | AuthorityControlCommand::AskToClose { .. } => {
+                    // Another window of the client that can be asked is asked for itself.
+                    let only_ask = kind == AuthorityControlKind::AskToClose;
+                    macro_rules! cannot_be_asked {
+                        () => {{
+                            if only_ask {
+                                channels.send_ack_for(client, AuthorityControlAck {
+                                    kind, transaction, surface, outcome: AuthorityControlOutcome::UnsupportedProtocol,
+                                }, completion)?;
+                                continue;
+                            }
+                            terminate_client!(kind, transaction, surface, completion, &control_execution);
+                        }};
+                    }
                     let atoms = atoms
                         .lock()
                         .map_err(|_| X11SetupSocketError::new("X11 atom table lock poisoned"))?;
                     let Some(protocols) = atoms.atom(X_ATOM_NAME_WM_PROTOCOLS) else {
-                        terminate_client!(kind, transaction, surface, completion, &control_execution);
+                        cannot_be_asked!();
                     };
                     let Some(delete) = atoms.atom(X_ATOM_NAME_WM_DELETE_WINDOW) else {
-                        terminate_client!(kind, transaction, surface, completion, &control_execution);
+                        cannot_be_asked!();
                     };
                     drop(atoms);
                     let properties = properties.lock().map_err(|_| {
@@ -598,9 +611,13 @@ fn spawn_x11_control_writer(
                         })?
                         .ancestors(window);
                     let decision = crate::select_x_close_target(window, &ancestors, &candidates);
-                    if decision.protocol_window_count == 0 {
+                    // A parent that is a surface too is asked for itself.
+                    let own = decision.exact_advertises_delete || ancestors.contains(&decision.window) && !surface_windows.lock()
+                            .map_err(|_| X11SetupSocketError::new("X11 surface/window map lock poisoned"))?
+                            .values().any(|window| *window == decision.window);
+                    if decision.protocol_window_count == 0 || only_ask && !own {
                         drop(properties);
-                        terminate_client!(kind, transaction, surface, completion, &control_execution);
+                        cannot_be_asked!();
                     }
                     tracing::debug!(
                         "sophia_x11_close_target schema=1 surface_map_hit=true exact_delete={} fallback_used={} protocol_windows={}",
@@ -608,25 +625,7 @@ fn spawn_x11_control_writer(
                         decision.fallback_used,
                         decision.protocol_window_count,
                     );
-                    let window = decision.window;
-                    let mut bytes = [0_u8; 32];
-                    // ICCCM WM_DELETE_WINDOW is delivered via SendEvent, so
-                    // the synthetic-event bit must be set on ClientMessage.
-                    bytes[0] = 33 | 0x80;
-                    bytes[1] = 32;
-                    write_control_u32(byte_order, &mut bytes[4..8], window.local.raw() as u32);
-                    write_control_u32(byte_order, &mut bytes[8..12], protocols);
-                    write_control_u32(byte_order, &mut bytes[12..16], delete);
-                    vec![encode_x_client_event(
-                        byte_order,
-                        XClientEvent::ClientMessage {
-                            sequence: event_sequence,
-                            bytes,
-                            destination: window,
-                            event_mask: 0,
-                            propagate: false,
-                        },
-                    )]
+                    vec![x11_close_record(byte_order, event_sequence, decision.window, protocols, delete)]
                 }
                 AuthorityControlCommand::FocusSurface { .. } => {
                     let (applied, active_windows) = {

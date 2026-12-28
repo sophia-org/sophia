@@ -104,6 +104,9 @@ impl SessionControlFailure {
                         | AuthorityControlKind::ClearFocus
                 )
             }
+            Self::Rejected(AuthorityControlOutcome::UnsupportedProtocol) => {
+                matches!(kind, AuthorityControlKind::AskToClose)
+            }
             Self::Rejected(AuthorityControlOutcome::Superseded) => matches!(
                 kind,
                 AuthorityControlKind::FocusSurface | AuthorityControlKind::ClearFocus

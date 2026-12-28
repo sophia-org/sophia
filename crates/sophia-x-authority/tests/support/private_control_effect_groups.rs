@@ -60,6 +60,10 @@ pub(super) fn command(kind: AuthorityControlKind, surface: SurfaceId) -> Authori
             transaction,
             surface,
         },
+        Kind::AskToClose => Command::AskToClose {
+            transaction,
+            surface,
+        },
         Kind::WithdrawSurface => Command::WithdrawSurface {
             transaction,
             surface,
@@ -240,6 +244,7 @@ fn cleanup_actual_effect(kind: AuthorityControlKind) {
                 crate::XMapState::Unmapped
             );
         }
+        AuthorityControlKind::AskToClose => unreachable!("has no effect of its own on this client"),
         AuthorityControlKind::CloseSurface => {
             assert!(
                 waited_for(|| source.teardown.lock().unwrap().finished),

@@ -2,6 +2,7 @@
  * button changes the colour, a resize repaints it, a close request ends it.
  * Core requests only, through xcb. DISPLAY names the server.
  *
+ * -DNO_CLOSE builds one that does not offer to be asked to close.
  * -DIGNORE_INPUT and -DIGNORE_RESIZE build the broken applications that the
  * test in crates/sophia-x-authority/tests/first_window.rs must reject. */
 #include <stdio.h>
@@ -35,7 +36,11 @@ int main(void) {
                       XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual, XCB_CW_EVENT_MASK, &events);
     xcb_create_gc(c, gc, window, XCB_GC_FOREGROUND, &colours[shown]);
     xcb_change_property(c, XCB_PROP_MODE_REPLACE, window, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8, 12, "first window");
+#ifndef NO_CLOSE
     xcb_change_property(c, XCB_PROP_MODE_REPLACE, window, protocols, XCB_ATOM_ATOM, 32, 1, &close);
+#else
+    (void)protocols;
+#endif
     xcb_map_window(c, window);
     xcb_flush(c);
     while (open) {

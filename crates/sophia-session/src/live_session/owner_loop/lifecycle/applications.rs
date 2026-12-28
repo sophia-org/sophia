@@ -1,4 +1,6 @@
 {
+        // A logout has asked the programs to end, and still waits for others.
+        let ending = logout_requested || session_quiescence.is_some();
         let child_reap_started = Instant::now();
         let primary_event = child.as_deref_mut().and_then(|child| child.poll(
             authenticated_launches, owner_wake.notifier(), Instant::now()));
@@ -10,7 +12,7 @@
             crate::session_eprintln!("sophia_session_app schema=3 status=failed source=startup reason={reason}");
             primary_child_exited = true;
             if config.startup_proof_requested() { return Err(reason.clone().into()); }
-            if config.exit_when_startup_exits { begin_session_quiescence!("startup_application_failure"); }
+            if config.exit_when_startup_exits && !logout_requested { begin_session_quiescence!("startup_application_failure"); }
         }
         if !primary_child_exited
             && let Some(crate::namespace_launch::ApplicationProcessEvent::Exited(status)) = primary_event
@@ -20,7 +22,7 @@
             if terminal_exit_is_session_failure(
                 status.success(),
                 config.normal_session,
-                session_quiescence.is_some(),
+                ending,
             ) {
                 let error =
                     format!("session client exited during live session with status {status}");
@@ -71,11 +73,12 @@
                     );
                 }
                 primary_child_exited = true;
-                if config.exit_when_startup_exits {
+                if config.exit_when_startup_exits && !logout_requested {
                     begin_session_quiescence!("startup_application_exit");
                 }
             } else {
                 if status.success()
+                    && !logout_requested
                     && successful_primary_exit_ends_session(config.input_proof_requested())
                 {
                     begin_session_quiescence!("successful_primary_exit");
@@ -149,7 +152,7 @@
                 if managed_child_exit_is_nonfatal(
                     config.normal_session,
                     secondary_children[secondary_index].launch_transaction,
-                ) || session_quiescence.is_some()
+                ) || ending
                 {
                     secondary_children[secondary_index].terminate(true)?;
                     let launch_transaction =

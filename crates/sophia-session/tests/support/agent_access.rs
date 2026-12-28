@@ -159,6 +159,10 @@ fn login(name: &str, lasts: Duration) -> (Login, impl Sized) {
 impl Login {
     /// Input of the person, and how much of it goes on to the desktop.
     fn person(&mut self, kinds: Vec<InputEventKind>) -> usize {
+        self.person_while(false, kinds)
+    }
+
+    fn person_while(&mut self, refused: bool, kinds: Vec<InputEventKind>) -> usize {
         let event = |kind| InputEventPacket {
             serial: 1,
             seat: SEAT,
@@ -170,7 +174,7 @@ impl Login {
             local_position: None,
         };
         let mut events = kinds.into_iter().map(event).collect();
-        self.access.physical(&mut events, false, &self.input);
+        self.access.physical(&mut events, refused, &self.input);
         events.len()
     }
 
@@ -450,6 +454,29 @@ fn a_second_agent_is_refused_and_nobody_gets_in_while_it_is_off() {
     drop(first);
     login.until("Z disconnected\n");
     assert!(login.connect().is_some());
+}
+
+#[test]
+fn the_chord_starts_nothing_once_a_logout_was_requested() {
+    let (mut login, _kept) = login("leaving", LIMIT);
+    let chord = || {
+        vec![
+            key(SUPER, true),
+            key(F12, true),
+            key(F12, false),
+            key(SUPER, false),
+        ]
+    };
+    let (before, off) = (login.log(), login.status());
+    assert_eq!(
+        login.person_while(true, chord()),
+        4,
+        "it goes to the desktop"
+    );
+    assert_eq!((login.log(), login.status()), (before, off.clone()));
+    login.chord();
+    login.turn();
+    assert_ne!(login.status(), off);
 }
 
 #[test]

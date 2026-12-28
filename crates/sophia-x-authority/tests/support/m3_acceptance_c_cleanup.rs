@@ -88,6 +88,10 @@ fn control_command_for(
             transaction,
             surface,
         },
+        Kind::AskToClose => Command::AskToClose {
+            transaction,
+            surface,
+        },
     }
 }
 
@@ -320,6 +324,7 @@ fn first_effect_of(
             );
             json!({"map_state": format!("{mapped:?}")})
         }
+        Kind::AskToClose => unreachable!("has no effect of its own on this client"),
         Kind::CloseSurface => {
             assert!(
                 waited_for(|| source.teardown.lock().unwrap().finished),

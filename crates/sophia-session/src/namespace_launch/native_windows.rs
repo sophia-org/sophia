@@ -114,6 +114,10 @@ impl NativeWindows {
         );
     }
 
+    pub fn connected(&self, client: AuthorityClientId) -> bool {
+        self.clients.contains_key(&client)
+    }
+
     /// The recipe under which this Session launched the application of a window
     /// that is open now. None for any other, such as one of an X client.
     pub fn recipe(&self, target: Target) -> Option<&str> {
@@ -285,7 +289,9 @@ impl NativeWindows {
                     scale: SCALE,
                 })
             }
-            CloseSurface { .. } => client.images.send(ImageCommand::Close { window }),
+            CloseSurface { .. } | AskToClose { .. } => {
+                client.images.send(ImageCommand::Close { window })
+            }
             FocusSurface { .. } => {
                 self.inputs.borrow_mut().focus(Some(surface));
                 true

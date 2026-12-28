@@ -160,16 +160,27 @@ impl Desktop {
         &mut self,
         command: impl FnOnce(TransactionId, SurfaceId) -> AuthorityControlCommand,
     ) {
+        assert_eq!(self.answer(command), AuthorityControlOutcome::Delivered);
+    }
+
+    fn answer(
+        &mut self,
+        command: impl FnOnce(TransactionId, SurfaceId) -> AuthorityControlCommand,
+    ) -> AuthorityControlOutcome {
         let (client, surface) = self.owner.unwrap();
         let command = command(TransactionId::from_raw(1), surface);
         self.controls
             .send(AuthorityClientControlCommand { client, command })
             .unwrap();
         let ack = self.acks.recv_timeout(STEP).unwrap();
-        assert_eq!(
-            ack.acknowledgement.outcome,
-            AuthorityControlOutcome::Delivered
-        );
+        ack.acknowledgement.outcome
+    }
+
+    fn ask_to_close(&mut self) -> AuthorityControlOutcome {
+        self.answer(|transaction, surface| AuthorityControlCommand::AskToClose {
+            transaction,
+            surface,
+        })
     }
 
     fn press_a_key(&mut self) {
@@ -317,4 +328,24 @@ fn an_application_that_ignores_its_key_is_caught() {
 fn an_application_that_ignores_its_resize_is_caught() {
     let mut desktop = Desktop::run("no-resize", &["-DIGNORE_RESIZE"]);
     assert_eq!(desktop.exercise(), Err(Failed::Resize));
+}
+
+#[test]
+fn an_application_that_is_only_asked_to_close_closes() {
+    let mut desktop = Desktop::run("asked", &[]);
+    assert!(desktop.shows(OPENED, FIRST));
+    assert_eq!(desktop.ask_to_close(), AuthorityControlOutcome::Delivered);
+    assert!(desktop.exits_cleanly());
+}
+
+#[test]
+fn an_application_that_cannot_be_asked_to_close_is_left_alone() {
+    let mut desktop = Desktop::run("not-asked", &["-DNO_CLOSE"]);
+    assert!(desktop.shows(OPENED, FIRST));
+    assert_eq!(
+        desktop.ask_to_close(),
+        AuthorityControlOutcome::UnsupportedProtocol
+    );
+    desktop.press_a_key();
+    assert!(desktop.shows(OPENED, SECOND), "it still runs");
 }

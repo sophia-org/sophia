@@ -242,7 +242,14 @@ fn the_seats_own_input_stops_an_agent_before_it_is_routed() {
     control.operator_host = Some(Box::new(AgentHost(stops.clone())));
     let mut stop = |mut events: Vec<_>| {
         let count = events.len();
-        preempt_agent(&mut control, &Default::default(), &input, None, &mut events);
+        preempt_agent(
+            &mut control,
+            &Default::default(),
+            &input,
+            None,
+            false,
+            &mut events,
+        );
         assert_eq!(events.len(), count, "all of it is still to be routed");
         std::mem::take(&mut *stops.lock().unwrap())
     };

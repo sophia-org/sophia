@@ -294,8 +294,19 @@
         if session_requests.restart_wm {
             wm_restart_requested = true;
         }
-        if session_requests.logout {
-            logout_requested = true;
+        logout_requested |= session_requests.logout;
+        let running = child.as_deref().filter(|_| !primary_child_exited);
+        let programs_ended = logout_requested
+            && session_quiescence.is_none()
+            && application_launches.wait_for_programs(
+                session_requests.logout,
+                &layout.client_routes,
+                &mut session_controls,
+                &running.into_iter().chain(secondary_children.iter()).collect::<Vec<_>>(),
+                launch_origins,
+            );
+        // Until then programs get input, so that they can ask about unsaved work.
+        if programs_ended {
             let discarded = input_delivery.pending.len();
             input_delivery.events_expected =
                 input_delivery.events_expected.saturating_sub(discarded);
@@ -311,7 +322,7 @@
         client_key_release_barrier
             .retain(|delivery| input_delivery.pending.contains_key(delivery));
         if session_logout_drain_decision(SessionLogoutDrainState {
-            requested: logout_requested,
+            requested: programs_ended,
             pending_input_deliveries: input_delivery.pending.len(),
             pending_key_release_barriers: client_key_release_barrier.len(),
             pending_controls: session_controls.pending_len(),

@@ -23,6 +23,8 @@ pub(super) struct LiveApplicationLaunches {
     prepared: Option<Prepared>,
     captures: Option<capture::SessionCaptures>,
     windows: NativeApplications,
+    logout: Option<crate::session_shutdown::LogoutWait>,
+    registry: Option<Arc<Mutex<NamespaceRegistry>>>,
 }
 
 /// The native applications of this Session, one link for each connection.
@@ -34,6 +36,7 @@ struct NativeApplications {
     images: Option<window_images::WindowImageFlow>,
 }
 mod capture;
+mod logout;
 struct Prepared {
     provider: Option<(String, Arc<PortalProvider>)>,
     policy: NamespacePolicyConfig,
@@ -248,7 +251,10 @@ impl LiveApplicationLaunches {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let policy = &config.core_config_state.active().session.namespace_policy;
         if policy.recipes.is_empty() {
-            return Ok(Self::default());
+            return Ok(Self {
+                registry: Some(registry),
+                ..Default::default()
+            });
         }
         let root = config
             .core_config_source
@@ -430,6 +436,8 @@ impl LiveApplicationLaunches {
             );
         }
         Ok(Self {
+            registry: Some(registry),
+            logout: None,
             captures: None,
             windows: NativeApplications {
                 links: Some(links),

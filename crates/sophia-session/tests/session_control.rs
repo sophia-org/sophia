@@ -84,6 +84,10 @@ fn control(
             transaction,
             surface,
         },
+        AuthorityControlKind::AskToClose => AuthorityControlCommand::AskToClose {
+            transaction,
+            surface,
+        },
         AuthorityControlKind::WithdrawSurface => AuthorityControlCommand::WithdrawSurface {
             transaction,
             surface,
@@ -665,6 +669,7 @@ fn lifecycle_outcomes_are_specific_to_the_operation_they_can_retire() {
         K::FocusSurface,
         K::ClearFocus,
         K::CloseSurface,
+        K::AskToClose,
         K::WithdrawSurface,
     ];
     for kind in kinds {
@@ -680,7 +685,7 @@ fn lifecycle_outcomes_are_specific_to_the_operation_they_can_retire() {
             ),
             (O::AuthorityRejected, false),
             (O::InvalidSize, false),
-            (O::UnsupportedProtocol, false),
+            (O::UnsupportedProtocol, kind == K::AskToClose),
         ] {
             assert_eq!(
                 SessionControlFailure::Rejected(outcome).is_stale_target_for(kind),

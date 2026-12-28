@@ -70,6 +70,12 @@ pub enum AuthorityControlCommand {
         transaction: TransactionId,
         surface: SurfaceId,
     },
+    /// As `CloseSurface`, but a client that cannot be asked is left alone and
+    /// the answer is `UnsupportedProtocol`.
+    AskToClose {
+        transaction: TransactionId,
+        surface: SurfaceId,
+    },
     WithdrawSurface {
         transaction: TransactionId,
         surface: SurfaceId,
@@ -86,6 +92,7 @@ pub enum AuthorityControlKind {
     FocusSurface,
     ClearFocus,
     CloseSurface,
+    AskToClose,
     WithdrawSurface,
 }
 
@@ -100,6 +107,7 @@ impl AuthorityControlCommand {
             Self::FocusSurface { .. } => AuthorityControlKind::FocusSurface,
             Self::ClearFocus { .. } => AuthorityControlKind::ClearFocus,
             Self::CloseSurface { .. } => AuthorityControlKind::CloseSurface,
+            Self::AskToClose { .. } => AuthorityControlKind::AskToClose,
             Self::WithdrawSurface { .. } => AuthorityControlKind::WithdrawSurface,
         }
     }
@@ -114,6 +122,7 @@ impl AuthorityControlCommand {
             | Self::FocusSurface { transaction, .. }
             | Self::ClearFocus { transaction, .. }
             | Self::CloseSurface { transaction, .. }
+            | Self::AskToClose { transaction, .. }
             | Self::WithdrawSurface { transaction, .. } => transaction,
         }
     }
@@ -128,6 +137,7 @@ impl AuthorityControlCommand {
             | Self::FocusSurface { surface, .. }
             | Self::ClearFocus { surface, .. }
             | Self::CloseSurface { surface, .. }
+            | Self::AskToClose { surface, .. }
             | Self::WithdrawSurface { surface, .. } => surface,
         }
     }
