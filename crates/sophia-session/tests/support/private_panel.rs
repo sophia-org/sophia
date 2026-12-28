@@ -2,6 +2,20 @@
 use super::*;
 use sophia_protocol::ContentGrant;
 
+// A scheduled trial must have a selected program, just as it does
+// after the package digest has been verified at Session startup.
+impl Pilot {
+    pub(in super::super) fn scheduled_fixture(slot: usize, mode: &str) -> Option<Self> {
+        let pilot = Self::select(slot, mode)?;
+        #[cfg(feature = "experimental-panel-default")]
+        let pilot = Self {
+            program: Some("/lom-panel-trial".into()),
+            ..pilot
+        };
+        Some(pilot)
+    }
+}
+
 fn key(epoch: u64) -> ComponentConnectionKey {
     ComponentConnectionKey {
         slot: 1,

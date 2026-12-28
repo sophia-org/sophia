@@ -109,3 +109,36 @@ fn only_a_topology_pause_records_output_loss_before_revocation() {
     drop(owner);
     std::fs::remove_dir(root).unwrap();
 }
+
+#[cfg(feature = "experimental-panel-default")]
+#[test]
+fn panel_default_lean_permissions_stay_with_the_fresh_recovery() {
+    let root = std::env::temp_dir().join(format!("panel-profile-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let mut owner = ShellComponentConnections::new().unwrap();
+    let bar = owner
+        .add(
+            "panel",
+            ShellComponentRole::Bar,
+            &root.join("p"),
+            rustix::process::geteuid().as_raw(),
+        )
+        .unwrap();
+    owner.enable_lean_frame_transactions().unwrap();
+    let first = owner.reserve_attempt(bar).unwrap();
+    owner.select_trial(first).unwrap();
+    assert!(owner.connections[bar].trial.is_some());
+    assert!(owner.connections[bar].images.is_none());
+    owner.close(first).unwrap();
+    let next = owner.reserve_attempt(bar).unwrap();
+    assert_ne!(next.grant, first.grant);
+    assert!(owner.connections[bar].trial.is_none());
+    assert!(owner.frame_transactions && owner.frame_lean && owner.frame_terminal_only);
+    assert_eq!(
+        owner.select_trial(first),
+        Err(ComponentConnectionError::StaleAttempt)
+    );
+    owner.close(next).unwrap();
+    drop(owner);
+    std::fs::remove_dir(root).unwrap();
+}

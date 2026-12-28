@@ -85,11 +85,20 @@ impl ShellComponentLaunch {
         key: ComponentConnectionKey,
         socket: &Path,
     ) -> LaunchResult<(ProcessLaunchSpec, Option<ComponentGpuLaunchEvidence>)> {
+        self.prepare_program(key, socket, &self.selection.executable)
+    }
+
+    pub(super) fn prepare_program(
+        &self,
+        key: ComponentConnectionKey,
+        socket: &Path,
+        executable: &Path,
+    ) -> LaunchResult<(ProcessLaunchSpec, Option<ComponentGpuLaunchEvidence>)> {
         if key.grant.connection_epoch == 0 || key.grant.content_grant_epoch == 0 {
             return Err("component launch requires a reserved nonzero grant".into());
         }
         let base = base_launch_spec(
-            &self.selection.executable,
+            executable,
             socket,
             self.selection.transport,
             self.panel_thickness,

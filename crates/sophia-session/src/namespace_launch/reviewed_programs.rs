@@ -76,10 +76,27 @@ impl ReviewedPrograms {
     /// Whether the file at this path is a reviewed build that only root can
     /// change. It reads the file once, until the file changes.
     pub fn allows(&self, program: &Path) -> bool {
-        !self.is_empty() && self.check(program).unwrap_or(false)
+        !self.is_empty() && self.check(program, LARGEST_PROGRAM).unwrap_or(false)
     }
 
-    fn check(&self, program: &Path) -> io::Result<bool> {
+    // A separate list, size bound and cache for the private panel. This
+    // check cannot add a program to application admission or vice versa.
+    #[cfg(feature = "experimental-panel-default")]
+    pub(crate) fn panel(path: &Path, digest: [u8; 32]) -> bool {
+        Self::new(&[digest]).check_panel(path)
+    }
+
+    #[cfg(feature = "experimental-panel-default")]
+    fn check_panel(&self, path: &Path) -> bool {
+        const PANEL_LIMIT: u64 = 64 * 1024 * 1024;
+        path.is_absolute()
+            && path
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0 && m.len() > 0)
+            && self.check(path, PANEL_LIMIT).unwrap_or(false)
+    }
+
+    fn check(&self, program: &Path, limit: u64) -> io::Result<bool> {
         // A link anywhere in the path could lead elsewhere later.
         if program.canonicalize()? != program {
             return Ok(false);
@@ -92,7 +109,7 @@ impl ReviewedPrograms {
         }
         let file = File::open(program)?;
         let found = file.metadata()?;
-        if !found.is_file() || found.size() > LARGEST_PROGRAM {
+        if !found.is_file() || found.size() > limit {
             return Ok(false);
         }
         let version = Version::of(&found);
@@ -101,7 +118,7 @@ impl ReviewedPrograms {
             return Ok(true);
         }
         let mut hash = Sha256::new();
-        io::copy(&mut file.take(LARGEST_PROGRAM), &mut hash)?;
+        io::copy(&mut file.take(limit), &mut hash)?;
         let digest: [u8; 32] = hash.finalize().into();
         let same = Version::of(&program.symlink_metadata()?) == version;
         let allowed = same && self.reviewed.contains(&digest);

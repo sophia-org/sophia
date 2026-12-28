@@ -90,7 +90,10 @@ impl ShellComponentConnections {
         if c.role != ShellComponentRole::Bar {
             return Err("not_bar");
         }
-        if self.frame_transactions {
+        // In a default build the frame options describe the *next*
+        // ordinary connection. The exact private grant takes the earlier
+        // return in negotiation and never inherits these capabilities.
+        if self.frame_transactions && !cfg!(feature = "experimental-panel-default") {
             return Err("frame_transactions");
         }
         Ok(())
@@ -217,6 +220,9 @@ impl Connection {
                     budget: budget.clone(),
                 });
                 let limit = rustix::process::getrlimit(rustix::process::Resource::Memlock);
+                #[cfg(feature = "experimental-panel-default")]
+                let short = false;
+                #[cfg(not(feature = "experimental-panel-default"))]
                 let short = std::env::var("SOPHIA_T533_REHEARSAL").as_deref() == Ok("short");
                 crate::session_eprintln!(
                     "sophia_panel_storage schema=1 status=arming epoch={} pid={} soft={} hard={} short={}",

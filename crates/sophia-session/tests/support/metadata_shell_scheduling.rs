@@ -195,7 +195,7 @@ fn private_panel_reaps_and_settles_before_one_replacement_and_never_after_shutdo
         let root = std::env::temp_dir().join(format!("panel-{mode}-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut owner = session(&root);
-        owner.pilot = Pilot::select(0, mode);
+        owner.pilot = Pilot::scheduled_fixture(0, mode);
         let namespaces = lock_provider_factotum::namespaces();
         let mut launches = LaunchCoordinator::new(Default::default(), namespaces.clone());
         owner
@@ -297,7 +297,7 @@ fn private_panel_failed_rollback_launch_returns_to_normal_spacing() {
         .unwrap();
     let wake = sophia_wake::Wake::new().unwrap();
     std::fs::remove_file(&file).unwrap();
-    owner.pilot = Pilot::select(0, "before");
+    owner.pilot = Pilot::scheduled_fixture(0, "before");
     let now = Instant::now();
     let mut runtime = LiveProductionVisualRuntime::new(
         &[sophia_engine::HeadlessOutput {
@@ -346,7 +346,9 @@ fn private_panel_pause_during_trial_then_again_before_rollback_picture() {
     let root = std::env::temp_dir().join(format!("panel-pause-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mut owner = session(&root);
-    owner.pilot = Pilot::select(0, "after");
+    owner.pilot = Pilot::scheduled_fixture(0, "after");
+    #[cfg(feature = "experimental-panel-default")]
+    owner.enable_frame_transactions(true, true).unwrap();
     let mut runtime = LiveProductionVisualRuntime::new(
         &[sophia_engine::HeadlessOutput {
             id: sophia_protocol::OutputId::from_raw(1),
@@ -375,6 +377,22 @@ fn private_panel_pause_during_trial_then_again_before_rollback_picture() {
         let key = owner.start_next(at, |_| true).unwrap().unwrap();
         assert!(!grants.contains(&key.grant));
         grants.push(key.grant);
+        // Deterministically pause after reservation and before any picture.
+        // On recovery and subsequent losses only the ordinary listener remains.
+        #[cfg(feature = "experimental-resident-transfer")]
+        {
+            assert!(owner.ready[key.slot].is_none());
+            let private = attempt == 0 && !refused;
+            let expected = if private { "t533.9p" } else { "shell.sock" };
+            assert!(
+                owner
+                    .processes
+                    .connections()
+                    .socket_path(key.slot)
+                    .unwrap()
+                    .ends_with(expected)
+            );
+        }
         owner.note_panel_pause("topology_rebuild");
         owner.set_presentation_available(false).unwrap();
         assert_eq!(
@@ -399,7 +417,7 @@ fn private_panel_missing_authentication_is_refused_before_reservation() {
     let root = std::env::temp_dir().join(format!("panel-no-auth-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mut owner = session(&root);
-    owner.pilot = Pilot::select(0, "observe");
+    owner.pilot = Pilot::scheduled_fixture(0, "observe");
     let now = Instant::now();
     let error = owner.start_next(now, |_| true).unwrap_err();
     assert_eq!(error.to_string(), "no_fresh_authentication");
@@ -411,7 +429,8 @@ fn private_panel_missing_authentication_is_refused_before_reservation() {
 
 #[cfg(all(
     feature = "experimental-panel-transfer",
-    feature = "experimental-native-frame-transaction"
+    feature = "experimental-native-frame-transaction",
+    not(feature = "experimental-panel-default")
 ))]
 #[test]
 fn private_panel_refuses_lean_before_starting_a_trial_process() {
@@ -421,7 +440,7 @@ fn private_panel_refuses_lean_before_starting_a_trial_process() {
     let root = std::env::temp_dir().join(format!("panel-lean-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mut owner = session(&root);
-    owner.pilot = Pilot::select(0, "observe");
+    owner.pilot = Pilot::scheduled_fixture(0, "observe");
     owner.processes.enable_lean_frame_transactions().unwrap();
     let namespaces = lock_provider_factotum::namespaces();
     let launches = LaunchCoordinator::new(Default::default(), namespaces.clone());

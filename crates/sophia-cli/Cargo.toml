@@ -45,6 +45,7 @@ experimental-sustained-panel = ["experimental-panel-overlay-flip","sophia-backen
 experimental-panel-overlay-flip = ["experimental-panel-overlay-probe", "sophia-backend-live/experimental-panel-overlay-flip"]
 experimental-panel-overlay-probe = ["native-session-base", "sophia-backend-live/experimental-panel-overlay-probe"]
 experimental-panel-transfer = ["sophia-session/experimental-panel-transfer"]
+experimental-panel-default = ["experimental-resident-transfer", "experimental-native-frame-readback", "sophia-session/experimental-panel-default"]
 experimental-resident-transfer = ["experimental-panel-transfer", "sophia-session/experimental-resident-transfer"]
 experimental-native-frame-transaction = ["sophia-session/experimental-native-frame-transaction"]
 experimental-native-frame-readback = ["sophia-session/experimental-native-frame-readback"]

@@ -1,4 +1,4 @@
-//! Disposable guest only. An optional single attempt and a fresh ordinary
+//! Private, default-off. An optional single attempt and a fresh ordinary
 //! launch through the same authenticated role owner.
 
 use super::*;
@@ -37,9 +37,42 @@ pub(super) struct Pilot {
     rollback: bool,
     stage: Stage,
     active: Option<Running>,
+    // Set before reservation, even if the launch itself fails.
+    spent: bool,
+    #[cfg(feature = "experimental-panel-default")]
+    program: Option<std::path::PathBuf>,
 }
 
+#[cfg(feature = "experimental-panel-default")]
+mod selection;
+
 impl Pilot {
+    #[cfg(feature = "experimental-panel-default")]
+    pub(super) fn configured(
+        selections: &[ShellComponentConfig],
+        policy: ShellContentAdmissionPolicy,
+    ) -> Option<Self> {
+        match selection::choose(
+            selections,
+            policy,
+            option_env!("SOPHIA_T533_PANEL_SHA256"),
+            crate::namespace_launch::reviewed_programs::ReviewedPrograms::panel,
+        ) {
+            Ok((slot, program)) => {
+                let mut pilot = Self::select(slot, "observe")?;
+                pilot.program = Some(program);
+                Some(pilot)
+            }
+            Err(reason) => {
+                crate::session_eprintln!(
+                    "sophia_panel_trial schema=1 status=refused cause={reason}"
+                );
+                None
+            }
+        }
+    }
+
+    #[cfg(not(feature = "experimental-panel-default"))]
     pub(super) fn configured(
         selections: &[ShellComponentConfig],
         policy: ShellContentAdmissionPolicy,
@@ -84,11 +117,33 @@ impl Pilot {
             rollback,
             stage: Stage::Trial,
             active: None,
+            spent: false,
+            #[cfg(feature = "experimental-panel-default")]
+            program: None,
         })
     }
 
     pub(super) fn selects(&self, slot: usize) -> bool {
-        self.slot == slot && self.stage == Stage::Trial && self.active.is_none()
+        self.slot == slot && self.stage == Stage::Trial && self.active.is_none() && !self.spent
+    }
+
+    pub(super) fn take_program(
+        &mut self,
+        slot: usize,
+        _ordinary: &Path,
+    ) -> Option<std::path::PathBuf> {
+        if !self.selects(slot) {
+            return None;
+        }
+        self.spent = true;
+        #[cfg(feature = "experimental-panel-default")]
+        {
+            self.program.take()
+        }
+        #[cfg(not(feature = "experimental-panel-default"))]
+        {
+            Some(_ordinary.with_file_name("lom-panel-trial"))
+        }
     }
 
     pub(super) fn limit_wait(&self, now: Instant, wait: Duration) -> Duration {

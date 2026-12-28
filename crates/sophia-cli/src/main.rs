@@ -20,7 +20,8 @@ fn session_stderr(line: &str) {
     // Only the offline guest consumes these fixed, numeric owner witnesses.
     // An installed diagnostics sink drops unknown record families.
     #[cfg(feature = "experimental-panel-transfer")]
-    if option_env!("SOPHIA_T533_DISPOSABLE") == Some("1")
+    if !cfg!(feature = "experimental-panel-default")
+        && option_env!("SOPHIA_T533_DISPOSABLE") == Some("1")
         && (line.starts_with("sophia_panel_trial schema=1 ")
             || line.starts_with("sophia_panel_storage schema=1 ")
             || line.starts_with("sophia_panel_disposal schema=1 "))

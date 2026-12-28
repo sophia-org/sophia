@@ -58,7 +58,7 @@ fn panel_evidence_with_installed_capture() {
     use std::os::unix::fs::DirBuilderExt;
 
     const TRIAL: &str = "sophia_panel_trial schema=1 status=start slot=0";
-    const STORAGE: &str = "sophia_panel_storage schema=1 status=arming pid=42";
+    const STORAGE: &str = "sophia_panel_storage schema=1 status=locked epoch=1 images=2 extent=184320 required=589824 queue=212992 charged=589824";
     const DISPOSAL: &str = "sophia_panel_disposal schema=1 status=disabled epoch=1 cause=unmap";
     const CHILD: &str = "SOPHIA_TEST_PANEL_CAPTURE_CHILD";
     // Capture installs a process-wide sink. Keep it out of the other tests
@@ -76,7 +76,28 @@ fn panel_evidence_with_installed_capture() {
         ] {
             crate::session_stderr(line);
         }
+        #[cfg(feature = "experimental-panel-default")]
+        let recovery = [
+            "sophia_panel_trial schema=1 status=cause slot=0 stage=Trial cause=outputs_changed next=Rollback connection_epoch=1",
+            "sophia_panel_trial schema=1 status=rollback transport=ordinary slot=0 connection_epoch=3 content_grant_epoch=4",
+        ];
+        #[cfg(feature = "experimental-panel-default")]
+        for line in recovery {
+            crate::session_stderr(line);
+        }
         drop(capture);
+        #[cfg(feature = "experimental-panel-default")]
+        {
+            let notable = std::fs::read_to_string(dir.join("notable.log")).unwrap();
+            let records: Vec<_> = notable
+                .lines()
+                .map(|line| line.splitn(4, '\t').nth(3).unwrap())
+                .collect();
+            assert_eq!(
+                records,
+                [TRIAL, STORAGE, DISPOSAL, recovery[0], recovery[1]]
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
         return;
     }
@@ -92,6 +113,7 @@ fn panel_evidence_with_installed_capture() {
     assert!(output.status.success(), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
     let expected = if cfg!(feature = "experimental-panel-transfer")
+        && !cfg!(feature = "experimental-panel-default")
         && option_env!("SOPHIA_T533_DISPOSABLE") == Some("1")
     {
         format!("{TRIAL}\n{STORAGE}\n{DISPOSAL}\n")

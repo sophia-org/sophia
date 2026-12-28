@@ -122,3 +122,35 @@ fn a_file_that_others_can_change_is_not_allowed() {
         assert!(!programs.allows(&path), "it is not root's");
     }
 }
+
+#[cfg(feature = "experimental-panel-default")]
+#[test]
+fn panel_default_program_has_separate_size_and_digest_limits() {
+    let place = Place::new("panel-check");
+    let body = vec![6u8; LARGEST_PROGRAM as usize + 1];
+    let path = place.program(&body);
+    let allowed = reviewed(&body);
+    assert!(!allowed.allows(&path));
+    assert!(allowed.check_panel(&path));
+    assert!(!allowed.allows(&path));
+    assert!(!reviewed(b"ordinary").check_panel(&path));
+    assert!(
+        !ReviewedPrograms::owned_by([u32::MAX; 2], &[Sha256::digest(&body).into()])
+            .check_panel(&path)
+    );
+    set_mode(&path, 0o775);
+    assert!(!allowed.check_panel(&path));
+    set_mode(&path, 0o644);
+    assert!(!allowed.check_panel(&path));
+    set_mode(&path, 0o755);
+    let link = place.0.join("linked");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    assert!(!allowed.check_panel(&link));
+    set_mode(&place.0, 0o777);
+    assert!(!allowed.check_panel(&path));
+    set_mode(&place.0, 0o755);
+    std::fs::write(&path, b"changed").unwrap();
+    assert!(!allowed.check_panel(&path));
+    std::fs::remove_file(&path).unwrap();
+    assert!(!allowed.check_panel(&path));
+}

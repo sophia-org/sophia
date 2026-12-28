@@ -57,31 +57,30 @@ impl ShellComponentSession {
             return Err("direct shell GPU access has no admitted render device".into());
         }
         #[cfg(feature = "experimental-panel-transfer")]
-        let trial = if let Some(pilot) = self.pilot.as_mut().filter(|p| p.selects(slot)) {
-            if let Err(reason) = self.processes.check_trial_launch(slot) {
+        let program = self
+            .pilot
+            .as_mut()
+            .and_then(|p| p.take_program(slot, &plan.selection().executable));
+        #[cfg(feature = "experimental-panel-transfer")]
+        let trial = program.is_some();
+        #[cfg(feature = "experimental-panel-transfer")]
+        if trial && let Err(reason) = self.processes.check_trial_launch(slot) {
+            if let Some(pilot) = &mut self.pilot {
                 pilot.fail(reason);
-                return Err(reason.into());
             }
-            true
-        } else {
-            false
-        };
+            return Err(reason.into());
+        }
         let result = self.processes.start(
             slot,
             |key, socket| {
-                let (spec, evidence) = plan.prepare(key, socket).map_err(|e| e.to_string())?;
                 #[cfg(feature = "experimental-panel-transfer")]
-                let spec = if trial {
-                    let mut spec = spec;
-                    spec.program = plan
-                        .selection()
-                        .executable
-                        .with_file_name("lom-panel-trial")
-                        .into_os_string();
-                    spec
-                } else {
-                    spec
+                let prepared = match program.as_deref() {
+                    Some(path) => plan.prepare_program(key, socket, path),
+                    None => plan.prepare(key, socket),
                 };
+                #[cfg(not(feature = "experimental-panel-transfer"))]
+                let prepared = plan.prepare(key, socket);
+                let (spec, evidence) = prepared.map_err(|e| e.to_string())?;
                 self.launch_evidence[slot] = Some((key, evidence));
                 Ok(spec)
             },
