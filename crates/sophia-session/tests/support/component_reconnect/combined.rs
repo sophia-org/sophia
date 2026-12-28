@@ -219,6 +219,13 @@ impl Lane {
                 match a.peer.image_acquire_ring_fill(4, Instant::now()) {
                     Ok(mut fill) => {
                         a.peer.image_abort_ring_fill(&mut fill).unwrap();
+                        // With the ring disabled, flush the discovery walk and read
+                        // its refusal before a test parks the owner for two seconds.
+                        if !a.peer.uses_control_ring() {
+                            a.peer.poll_io().unwrap();
+                            self.plain_turn();
+                            a.peer.poll_io().unwrap();
+                        }
                         return a;
                     }
                     Err(
