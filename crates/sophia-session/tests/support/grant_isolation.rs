@@ -150,7 +150,9 @@ fn independent_observer_isolation_child() {
             let a = std::thread::spawn(|| settle("issue", None));
             let (other, second) = settle("issue", None);
             let (relay, result) = a.join().unwrap();
-            let id = result["grant"].as_u64().unwrap();
+            let id = result["grant"]
+                .as_u64()
+                .unwrap_or_else(|| panic!("no grant: {result}, the other issue got {second}"));
             assert_ne!(id, second["grant"].as_u64().unwrap());
             let dir = result["directory"].as_str().unwrap();
             // A valid observer grant for the same recipe still cannot
