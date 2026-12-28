@@ -557,3 +557,78 @@ fn session_lock_is_a_session_shortcut() {
     );
     assert_eq!(DesktopSessionShortcut::Lock.profile_name(), "lock");
 }
+
+/// The marks of a media key: which binds may carry them, and that a command
+/// written in the bind keeps them.
+#[test]
+fn only_a_few_media_keys_work_while_locked_or_repeat() {
+    let profile = Profile::new();
+    let bind = |trigger: &str, rest: &str| format!("profile \"daily\"\nbind \"{trigger}\" {rest}");
+    let start =
+        |trigger: &str, marks: &str| bind(trigger, &format!("{marks} {{ exec \"tool\"; }}"));
+    let marks = |source: &str| {
+        let binding = profile
+            .load(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"))
+            .bindings
+            .remove(0);
+        (binding.while_locked, binding.repeat)
+    };
+    let volume = "XF86AudioRaiseVolume";
+    assert_eq!(marks(&start(volume, "")), (false, false));
+    for (key, repeats) in [
+        (volume, true),
+        ("XF86AudioLowerVolume", true),
+        ("XF86MonBrightnessUp", true),
+        ("XF86MonBrightnessDown", true),
+        ("XF86AudioMute", false),
+        ("xf86audiomicmute", false),
+    ] {
+        assert_eq!(marks(&start(key, "while-locked=#true")), (true, false));
+        let both = start(key, "while-locked=#true repeat=#true");
+        if repeats {
+            assert_eq!(marks(&both), (true, true));
+        } else {
+            profile.refuses(&both, "repeat is only for");
+        }
+    }
+    assert_eq!(
+        marks(&start("Super+x", "while-locked=#false repeat=#false")),
+        (false, false)
+    );
+    assert_eq!(
+        marks(&start(&format!("Shift+{volume}"), "repeat=#true")),
+        (false, true)
+    );
+    for source in [
+        start("XF86AudioPlay", "while-locked=#true"),
+        start("XF86ScreenSaver", "while-locked=#true"),
+        start("x", "while-locked=#true"),
+        start("Super+XF86AudioMute", "while-locked=#true"),
+        start("XF86AudioMute k", "while-locked=#true"),
+        start("Super", "while-locked=#true"),
+        start("XF86AudioMute", "while-locked=#true hold-ms=500"),
+        bind("XF86AudioMute", "\"policy:a\" while-locked=#true"),
+        bind("XF86AudioMute", "\"session:lock\" while-locked=#true"),
+        bind(
+            "XF86AudioMute",
+            "\"session:spawn-terminal\" while-locked=#true",
+        ),
+    ] {
+        profile.refuses(&source, "while-locked is only for");
+    }
+    for source in [
+        start("x", "repeat=#true"),
+        start("XF86AudioNext", "repeat=#true"),
+        start("Super", "repeat=#true"),
+        start(&format!("{volume} k"), "repeat=#true"),
+        start(volume, "repeat=#true hold-ms=500"),
+        bind(volume, "\"policy:a\" repeat=#true"),
+    ] {
+        profile.refuses(&source, "repeat is only for");
+    }
+    profile.refuses(
+        &start(volume, "while-locked=1"),
+        "while-locked is #true or #false",
+    );
+}

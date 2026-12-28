@@ -28,6 +28,8 @@ fn key_shortcut(
         },
         steps: Vec::new(),
         hold_ms: None,
+        while_locked: false,
+        repeat: false,
         target,
     }
 }

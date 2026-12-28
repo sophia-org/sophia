@@ -154,6 +154,10 @@ pub struct DesktopShortcutBinding {
     /// A hold variant: fires when the chord is still held after this long.
     /// The binding on the same chord without it is the tap variant.
     pub hold_ms: Option<u32>,
+    /// The key also works while the session is locked.
+    pub while_locked: bool,
+    /// The command starts again and again while the key is held.
+    pub repeat: bool,
     pub target: DesktopShortcutTarget,
     pub label: Option<String>,
     pub group: Option<String>,
@@ -436,6 +440,13 @@ const MEDIA_KEYS: [(&str, u32); 11] = [
     ("XF86AudioMicMute", 248),
 ];
 
+/// Keys that may start a command while the session is locked: volume, mute,
+/// microphone and brightness.
+const LOCKED_KEYS: [u32; 6] = [113, 114, 115, 224, 225, 248];
+
+/// Keys whose command may repeat: volume and brightness.
+const REPEATING_KEYS: [u32; 4] = [114, 115, 224, 225];
+
 fn media_key(trigger: &str) -> Option<(&'static str, u32)> {
     MEDIA_KEYS
         .into_iter()
@@ -643,6 +654,23 @@ fn integer_property(
     }
 }
 
+fn flag_property(node: &KdlNode, name: &str) -> Result<bool, DesktopProfileError> {
+    let mut entries = node
+        .entries()
+        .iter()
+        .filter(|entry| entry.name().is_some_and(|entry| entry.value() == name));
+    let Some(entry) = entries.next() else {
+        return Ok(false);
+    };
+    if entries.next().is_some() {
+        return Err(schema_error(format!("duplicate {name}")));
+    }
+    entry
+        .value()
+        .as_bool()
+        .ok_or_else(|| schema_error(format!("{name} is #true or #false")))
+}
+
 fn display_metadata(
     node: &KdlNode,
     name: &str,
@@ -678,14 +706,15 @@ fn parse_binding(node: &KdlNode) -> Result<DesktopShortcutBinding, DesktopProfil
     if node.entries().iter().filter(|e| e.name().is_none()).count() != 2
         || node.children().is_some()
         || node.ty().is_some()
-        || node
-            .entries()
-            .iter()
-            .filter_map(|e| e.name())
-            .any(|n| !matches!(n.value(), "label" | "group" | "hold-ms"))
+        || node.entries().iter().filter_map(|e| e.name()).any(|n| {
+            !matches!(
+                n.value(),
+                "label" | "group" | "hold-ms" | "while-locked" | "repeat"
+            )
+        })
     {
         return Err(schema_error(
-            "binding requires trigger and target strings with optional label/group/hold-ms",
+            "binding requires trigger and target strings with optional label/group/hold-ms/while-locked/repeat",
         ));
     }
     let kind = match node.name().value() {
@@ -712,10 +741,30 @@ fn parse_binding(node: &KdlNode) -> Result<DesktopShortcutBinding, DesktopProfil
         chord,
         steps,
         hold_ms,
+        while_locked: flag_property(node, "while-locked")?,
+        repeat: flag_property(node, "repeat")?,
         target: parse_target(kind, target)?,
         label: display_metadata(node, "label", 128)?,
         group: display_metadata(node, "group", 64)?,
     };
+    // Either mark is for one press of one of its keys that starts a command.
+    let marked = |keys: &[u32]| {
+        kind == DesktopShortcutBindingKind::Key
+            && binding.steps.is_empty()
+            && hold_ms.is_none()
+            && media_key(&binding.chord.trigger).is_some_and(|(_, code)| keys.contains(&code))
+            && matches!(binding.target, DesktopShortcutTarget::LaunchApplication(_))
+    };
+    if binding.while_locked && !(marked(&LOCKED_KEYS) && binding.chord.modifiers.bits() == 0) {
+        return Err(schema_error(
+            "while-locked is only for a volume, mute, microphone or brightness key without modifiers that starts a command",
+        ));
+    }
+    if binding.repeat && !marked(&REPEATING_KEYS) {
+        return Err(schema_error(
+            "repeat is only for a volume or brightness key that starts a command",
+        ));
+    }
     if kind == DesktopShortcutBindingKind::Pointer && !binding.is_pointer_gesture() {
         return Err(schema_error(format!(
             "pointer-bind {trigger:?} {target:?} is not supported; only \"Super+left\" \"policy:move\" and \"Super+right\" \"policy:resize\" are"

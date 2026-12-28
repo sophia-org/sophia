@@ -731,6 +731,8 @@ fn a_hold_fired_by_its_deadline_is_dispatched_like_its_key() {
         },
         steps: Vec::new(),
         hold_ms,
+        while_locked: false,
+        repeat: false,
         target: target.clone(),
         label: None,
         group: None,
