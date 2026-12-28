@@ -32,6 +32,18 @@ pub struct RoutedXTestInjector {
     /// first request. `None` only between issue and that installation, when
     /// nothing can be submitted yet.
     barrier: std::sync::OnceLock<PrivateRequestBarrier>,
+    /// What this client pressed and did not release.
+    down: Mutex<Vec<AuthorityRoutedInput>>,
+}
+
+/// The client has gone, or may inject no more.
+impl Drop for RoutedXTestInjector {
+    fn drop(&mut self) {
+        let down = self.down.get_mut().unwrap_or_else(|e| e.into_inner());
+        for release in down.drain(..) {
+            self.sender.release_synthetic(&release);
+        }
+    }
 }
 
 impl RoutedXTestInjector {
@@ -49,6 +61,7 @@ impl RoutedXTestInjector {
             serial: std::sync::atomic::AtomicU64::new(1),
             requests: std::sync::atomic::AtomicU64::new(1),
             barrier: std::sync::OnceLock::new(),
+            down: Mutex::default(),
         }
     }
 
@@ -104,6 +117,13 @@ impl RoutedXTestInjector {
             origin: AuthorityRoutedInputOrigin::Synthetic,
             seat_layout: None,
         };
+        if let Some(release) = release_of(&route) {
+            let mut down = self.down.lock().unwrap_or_else(|e| e.into_inner());
+            down.retain(|held| !same_control(held, &release));
+            if route != release {
+                down.push(release);
+            }
+        }
         let request = self
             .requests
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

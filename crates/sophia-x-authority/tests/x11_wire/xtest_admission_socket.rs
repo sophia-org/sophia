@@ -312,6 +312,12 @@ mod xtest_admission_socket {
                 .unwrap();
         }
 
+        /// In the order in which Session does it when the desktop locks.
+        pub(super) fn lock_input(&self) {
+            self.input.set_synthetic_admitted(false);
+            assert!(self.input.advance_control_epoch(self.input.control_epoch() + 1));
+        }
+
         /// A key from the seat's own keyboard, through the same ingress.
         fn physical_key(&mut self, keycode: u32, pressed: bool) {
             self.serial += 1;

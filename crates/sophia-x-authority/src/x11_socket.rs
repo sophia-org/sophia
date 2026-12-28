@@ -99,6 +99,7 @@ include!("x11_socket/routing/private_execution_lifetime.rs");
 include!("x11_socket/routing/private_custody_snapshot.rs");
 include!("x11_socket/routing/private_request_barrier.rs");
 include!("x11_socket/routing/routed_xtest_injector.rs");
+include!("x11_socket/routing/synthetic_held.rs");
 include!("x11_socket/routing/routed_completion.rs");
 include!("x11_socket/routing/private_terminal_departed.rs");
 include!("x11_socket/routing/private_delivery_observer.rs");

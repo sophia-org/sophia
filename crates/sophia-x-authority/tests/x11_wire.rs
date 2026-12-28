@@ -42,6 +42,7 @@ include!("x11_wire/focus_destruction.rs");
 include!("x11_wire/xtest_root_key.rs");
 include!("x11_wire/held_keyboard.rs");
 include!("x11_wire/kept_key.rs");
+include!("x11_wire/lock_key_release.rs");
 include!("x11_wire/active_window_socket.rs");
 include!("x11_wire/render_picture_lifetime.rs");
 include!("x11_wire/render_clip_reset.rs");

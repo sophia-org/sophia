@@ -28,6 +28,10 @@ pub struct XServerFrontendRouteBroker {
     /// Whether synthetic input may reach clients at all. Session closes it
     /// while the seat is locked; shared with every routed-input sender.
     synthetic_admitted: Arc<AtomicBool>,
+    /// What synthetic input holds down, and the releases that are still to go.
+    synthetic_down: Vec<SyntheticDown>,
+    synthetic_owed: Vec<SyntheticDown>,
+    left_releases: LeftReleases,
     /// Unset in ordinary mode, leaving every path below exactly as it was.
     control_gate: Arc<std::sync::OnceLock<crate::ControlEpochGate>>,
     /// Distinguishes this broker's receipts from another's.
@@ -463,6 +467,9 @@ impl XServerFrontendRouteBroker {
             routed_input_capacity: capacities.input.get(),
             applied_input_control_epoch: Arc::new(AtomicU64::new(1)),
             synthetic_admitted: Arc::new(AtomicBool::new(true)),
+            synthetic_down: Vec::new(),
+            synthetic_owed: Vec::new(),
+            left_releases: LeftReleases::default(),
             route_lease_release_sender,
             route_lease_release_receiver,
             control_sender,
@@ -506,6 +513,7 @@ impl XServerFrontendRouteBroker {
             control_epoch: self.input_control_epoch.clone(),
             applied_control_epoch: self.applied_input_control_epoch.clone(),
             synthetic_admitted: self.synthetic_admitted.clone(),
+            left_releases: self.left_releases.clone(),
             capacity: self.routed_input_capacity,
             recovery: self.registry.input_recovery.clone(),
         }
@@ -750,7 +758,7 @@ impl XServerFrontendRouteBroker {
         if !self.is_gated() {
             let input_control_epoch = self.input_control_epoch.load(Ordering::Acquire);
             if input_control_epoch != self.applied_input_control_epoch.load(Ordering::Acquire) {
-                self.registry.advance_input_control_epoch()?;
+                self.end_synthetic_epoch(input_control_epoch)?;
                 // Published only after the grabs, frozen input and server
                 // grab of the old epoch are cleared.
                 self.applied_input_control_epoch
@@ -758,6 +766,7 @@ impl XServerFrontendRouteBroker {
             }
         }
         let mut routed = 0usize;
+        self.send_owed_releases(self.input_control_epoch.load(Ordering::Acquire))?;
         loop {
             let mut progressed = false;
             match self.route_lease_release_receiver.try_recv() {
@@ -811,6 +820,9 @@ impl XServerFrontendRouteBroker {
                     } else {
                         let admitted = admitted
                             && (route.route.origin != AuthorityRoutedInputOrigin::Synthetic || ordinary);
+                        let synthetic = (admitted
+                            && route.route.origin == AuthorityRoutedInputOrigin::Synthetic)
+                            .then(|| (route.route.clone(), route.on_root));
                         match self.registry.route_input_or_root(
                             route.route,
                             route.on_root,
@@ -821,6 +833,9 @@ impl XServerFrontendRouteBroker {
                             admitted,
                         ) {
                             Ok(()) => {
+                                if let Some((sent, on_root)) = &synthetic {
+                                    self.follow_synthetic(sent, *on_root);
+                                }
                                 routed = routed.saturating_add(1);
                                 report_completion(
                                     completion,
@@ -841,6 +856,12 @@ impl XServerFrontendRouteBroker {
                                 | XServerFrontendRouteError::UnknownClient { .. }
                                 | XServerFrontendRouteError::ClientQueueFull { .. },
                             ) => {
+                                // A release that found no room behind a grab is owed.
+                                if let Some((sent, _)) = &synthetic
+                                    && release_of(sent).as_ref() == Some(sent)
+                                {
+                                    self.owe_synthetic(sent);
+                                }
                                 report_completion(
                                     completion,
                                     sophia_input_authority::RequestCompletion::Cancelled,
@@ -919,6 +940,8 @@ impl XServerFrontendRouteBroker {
                 progressed = true;
             }
             if !progressed {
+                self.take_left_releases();
+                self.send_owed_releases(self.input_control_epoch.load(Ordering::Acquire))?;
                 return Ok(routed);
             }
         }

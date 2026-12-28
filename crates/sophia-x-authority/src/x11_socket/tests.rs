@@ -35,6 +35,7 @@ include!("tests/setup_reply.rs");
 include!("tests/stalled_recipients.rs");
 include!("tests/shared_root_registry.rs");
 include!("tests/pointer_window_order.rs");
+include!("tests/synthetic_held.rs");
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/support/routing_routed_input.rs"

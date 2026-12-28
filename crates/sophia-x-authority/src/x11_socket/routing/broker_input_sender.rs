@@ -6,6 +6,7 @@ pub struct XAuthorityRoutedInputSender {
     control_epoch: Arc<AtomicU64>,
     applied_control_epoch: Arc<AtomicU64>,
     synthetic_admitted: Arc<std::sync::atomic::AtomicBool>,
+    left_releases: LeftReleases,
     capacity: usize,
     recovery: InputRecovery,
     /// Shared with the broker rather than copied from it.
