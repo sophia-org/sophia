@@ -695,7 +695,7 @@ impl composition_target::PreviewRecoveryTarget for MirroredTarget {
     fn queue_preview_present_replacement(
         &mut self,
         failure: crate::LivePreviewFrameFailure,
-        _: Option<TransactionId>,
+        transaction: Option<TransactionId>,
         batches: Vec<(OutputId, Vec<crate::LiveProductionHeadCompositionFrame>)>,
     ) -> Result<BTreeMap<OutputId, crate::LiveProductionNativeFrameId>, Box<dyn std::error::Error>>
     {
@@ -704,7 +704,15 @@ impl composition_target::PreviewRecoveryTarget for MirroredTarget {
         assert_eq!(batches.len(), 1);
         assert_eq!(batches[0].0, failure.output);
         self.recovering.remove(&failure.output);
-        let result = self.queue_retained_batch(batches, &BTreeSet::from([failure.output]));
+        let required = BTreeSet::from([failure.output]);
+        let result = match transaction {
+            Some(transaction) => self.queue_scene_batch(
+                batches,
+                &required,
+                crate::LiveProductionHeadCompositionContent::MixedPresent(transaction),
+            ),
+            None => self.queue_retained_batch(batches, &required),
+        };
         self.recovering.insert(failure.output);
         result
     }

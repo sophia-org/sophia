@@ -59,14 +59,28 @@ fn drive(scene: &mut PresentScene) {
         .unwrap();
 }
 
-/// The renderer refuses the client's image in this output's installed frame.
-/// The native target classifies its failed head through the same function.
 fn refuse(scene: &mut PresentScene, output: OutputId) {
+    fail(scene, output, Detail::ClientImageRefused, None);
+}
+
+/// This output's installed frame fails in the renderer. The native target
+/// classifies its failed head through the same function.
+fn fail(
+    scene: &mut PresentScene,
+    output: OutputId,
+    detail: Detail,
+    preview: Option<(LiveProductionNativeFrameId, SurfaceId)>,
+) {
     scene.target.install(output).unwrap();
     let head = scene.target.outputs[&output][0];
     let content = scene.target.heads[head].content.unwrap();
-    let failure = LivePreviewFrameFailure::presented_image(output, content, REFUSED).unwrap();
-    check_frame_service_submission(Status::ScanoutExportFailed, REFUSED, true).unwrap();
+    let preview = preview.map(|(frame, source)| {
+        assert_eq!(frame, content.frame());
+        LivePreviewFrameFailure::test_failure(output, frame, 41, 1, source)
+    });
+    let failure =
+        LivePreviewFrameFailure::for_frame(preview, output, content, Some(detail)).unwrap();
+    check_frame_service_submission(Status::ScanoutExportFailed, Some(detail), true).unwrap();
     scene.target.preview_failures.insert(output, failure);
     scene.target.recovering.insert(output);
 }
@@ -357,12 +371,12 @@ fn every_other_failure_keeps_its_handling() {
         Detail::DmaBufImageCreateFailed,
         Detail::DmaBufImageBindFailed,
         Detail::DmaBufImportFailed,
-        Detail::RendererImageStoreFull,
+        Detail::RendererImageTransferBusy,
         Detail::EglImageDestroyFailed,
         Detail::EglMakeCurrentFailed,
         Detail::WorkerStalled,
     ] {
-        assert!(LivePreviewFrameFailure::presented_image(output, content, Some(detail)).is_none());
+        assert!(LivePreviewFrameFailure::for_frame(None, output, content, Some(detail)).is_none());
         assert!(
             check_frame_service_submission(Status::ScanoutExportFailed, Some(detail), false)
                 .is_err()
@@ -375,7 +389,9 @@ fn every_other_failure_keeps_its_handling() {
         logical_content_checksum: None,
         nonzero_rgb_pixels: 0,
     };
-    assert!(LivePreviewFrameFailure::presented_image(output, own, REFUSED).is_none());
+    for detail in [Detail::ClientImageRefused, Detail::RendererImageStoreFull] {
+        assert!(LivePreviewFrameFailure::for_frame(None, output, own, Some(detail)).is_none());
+    }
     assert!(check_frame_service_submission(Status::ScanoutExportFailed, REFUSED, false).is_err());
     assert!(scene.runtime.present_scheduler.has_in_flight());
 }
@@ -451,4 +467,90 @@ fn a_present_drawn_beside_a_directly_shown_buffer_is_skipped_too() {
     assert_skipped_once(&mut scene, transaction);
     assert_nothing_held(&scene);
     assert!(!repaint(&mut scene, output));
+}
+
+/// Others hold all the room in the renderer's store. The Present that finds
+/// none is skipped, and the next one is shown once some is given back.
+#[test]
+fn a_present_that_finds_the_store_full_is_skipped_until_there_is_room() {
+    let mut scene = settled_windows(&[outputs()[0]]);
+    let output = scene.output;
+    scene.target.images.insert(
+        LiveRendererImageId::from_raw(777),
+        LiveRendererImageCustody::staged(vec![0; 4], None, 4),
+    );
+    for id in 900..903 {
+        let waiting = admit_at(&mut scene, id, rect(0, 0, 16, 16));
+        fail(&mut scene, output, Detail::RendererImageStoreFull, None);
+        recover(&mut scene);
+        assert_skipped_once(&mut scene, waiting);
+        assert_eq!(scene.target.images.len(), 1, "the others keep theirs");
+        assert!(!repaint(&mut scene, output));
+        assert!(flip_on(&mut scene, output).is_none());
+    }
+    scene.target.images.clear();
+    let shown = admit_at(&mut scene, 903, rect(0, 0, 16, 16));
+    scene.target.install(output).unwrap();
+    scene.target.prepare(output);
+    settle_submitted(&mut scene, output);
+    assert_eq!(
+        flip_on(&mut scene, output).unwrap().transaction,
+        shown,
+        "a picture is shown again"
+    );
+}
+
+/// A preview in the frame gives way first and the Present is tried again. Only
+/// if that does not help is the Present skipped.
+#[test]
+fn a_full_store_takes_the_preview_before_the_present() {
+    for enough in [true, false] {
+        let mut scene = settled_windows(&[outputs()[0]]);
+        let output = scene.output;
+        let previewed = scene.previewed;
+        scene
+            .runtime
+            .set_policy_presentation(
+                Some(published(
+                    1,
+                    vec![presentation_output(output, PolicyPresentationMode::Overlay)],
+                    vec![shown_instance(output, 2, 1, previewed, rect(40, 4, 8, 8))],
+                    vec![],
+                )),
+                &scene.scene,
+                None,
+            )
+            .unwrap();
+        let transaction = admit_at(&mut scene, 900, rect(0, 0, 16, 16));
+        let frame = scene
+            .runtime
+            .present_scheduler
+            .in_flight_frame(output)
+            .unwrap();
+        fail(
+            &mut scene,
+            output,
+            Detail::RendererImageStoreFull,
+            Some((frame, previewed)),
+        );
+        recover(&mut scene);
+        assert!(scene.runtime.policy_presentation().is_none());
+        assert_eq!(
+            scene.runtime.present_scheduler.in_flight_transaction(),
+            Some(transaction),
+            "tried again without the preview"
+        );
+        if enough {
+            scene.target.install(output).unwrap();
+            scene.target.prepare(output);
+            settle_submitted(&mut scene, output);
+            let retired = flip_on(&mut scene, output).unwrap();
+            assert_eq!(retired.transaction, transaction);
+        } else {
+            fail(&mut scene, output, Detail::RendererImageStoreFull, None);
+            recover(&mut scene);
+            assert_skipped_once(&mut scene, transaction);
+            assert_nothing_held(&scene);
+        }
+    }
 }

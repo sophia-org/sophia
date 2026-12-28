@@ -58,14 +58,27 @@ impl LivePreviewFrameFailure {
         }
     }
 
-    /// Only a Present's own frame can answer for a client image it captured.
-    pub(crate) fn presented_image(
+    /// What this failed frame gives up. Its preview goes first; without one, a
+    /// Present's frame gives up the Present.
+    pub(crate) fn for_frame(
+        preview: Option<Self>,
         output: OutputId,
         content: LiveProductionScanoutContent,
         detail: Option<crate::LiveRendererScanoutBufferExportDetail>,
     ) -> Option<Self> {
-        let detail = detail
-            .filter(|d| *d == crate::LiveRendererScanoutBufferExportDetail::ClientImageRefused)?;
+        preview.or_else(|| Self::presented_image(output, content, detail))
+    }
+
+    /// Only a Present's own frame can answer for a client image it captured, or
+    /// for the room that image needs in the store.
+    fn presented_image(
+        output: OutputId,
+        content: LiveProductionScanoutContent,
+        detail: Option<crate::LiveRendererScanoutBufferExportDetail>,
+    ) -> Option<Self> {
+        use crate::LiveRendererScanoutBufferExportDetail as D;
+        let detail =
+            detail.filter(|d| matches!(d, D::ClientImageRefused | D::RendererImageStoreFull))?;
         let LiveProductionScanoutContent::MixedPresent {
             frame, transaction, ..
         } = content
@@ -190,11 +203,18 @@ impl LiveProductionNativeScanout {
         } else {
             (head.pending_content?, head.output_frames.pending()?)
         };
-        if let Some(failure) =
-            LivePreviewFrameFailure::presented_image(head.output.id, content, detail)
-        {
-            return Some(failure);
-        }
+        let preview = self.failed_preview(index, content, rendered, detail);
+        LivePreviewFrameFailure::for_frame(preview, head.output.id, content, detail)
+    }
+
+    fn failed_preview(
+        &self,
+        index: usize,
+        content: LiveProductionScanoutContent,
+        rendered: &sophia_engine::OutputFramePresentation,
+        detail: Option<crate::LiveRendererScanoutBufferExportDetail>,
+    ) -> Option<LivePreviewFrameFailure> {
+        let head = &self.heads[index];
         let detail = detail.filter(|detail| recoverable(*detail))?;
         let list = &rendered.snapshot.compositor_display_list;
         let stamp = list.presentation_stamp()?;
