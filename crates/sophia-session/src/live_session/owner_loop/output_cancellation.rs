@@ -61,3 +61,38 @@ where
         Execution::WaitingForQuiescence | Execution::RollingBack => unreachable!(),
     }
 }
+
+impl LiveOutputTopologyExecutionPhase {
+    /// Whether the monitors are still as before the change. The wait for their
+    /// last pictures has its own end.
+    const fn changes_nothing_yet(self) -> bool {
+        matches!(self, Self::WaitingForQuiescence)
+    }
+}
+
+/// Tells the X frontend the published topology again if it has the candidate.
+fn restore_frontend_output_topology(
+    execution: &LiveOutputTopologyExecution,
+    owner: &mut LiveOutputTopologyOwner,
+    frontend: FrontendService<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if !execution.frontend_candidate_published {
+        return Ok(());
+    }
+    let generation = owner
+        .publication_generation
+        .checked_add(2)
+        .ok_or("output publication generation exhausted")?;
+    let snapshot =
+        output_topology_from_authority_at_generation(&execution.effect.published_snapshot, generation)?;
+    let (ack_sender, ack_receiver) = sync_channel(1);
+    frontend.update_output_topology(snapshot, ack_sender)?;
+    if !matches!(
+        ack_receiver.recv_timeout(Duration::from_secs(1))?,
+        sophia_protocol::AuthorityOutputUpdateOutcome::Applied { .. }
+    ) {
+        return Err("X frontend rejected topology rollback".into());
+    }
+    owner.observe_policy_transport_rollback(generation)?;
+    Ok(())
+}

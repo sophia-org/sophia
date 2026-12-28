@@ -13,6 +13,7 @@ struct Owners {
     quiesce_calls: usize,
     applies: usize,
     fail_quiesce: bool,
+    only_pictures_missing: bool,
 }
 
 fn quiesce(owners: &mut Owners) -> Result<bool, Box<dyn std::error::Error>> {
@@ -37,7 +38,13 @@ fn turn(
     owners: &mut Owners,
     now: Instant,
 ) -> Result<OutputTopologyRollbackStep<&'static str>, Box<dyn std::error::Error>> {
-    wait.turn(now, owners, quiesce, apply)
+    wait.turn(
+        now,
+        owners,
+        quiesce,
+        |owners| owners.only_pictures_missing,
+        apply,
+    )
 }
 
 #[test]
@@ -178,4 +185,44 @@ fn completion_reuses_its_existing_deadline() {
     turn(&mut wait, &mut owners, start).unwrap();
     assert!(turn(&mut wait, &mut owners, deadline).is_err());
     assert_eq!(owners.applies, 0);
+}
+
+#[test]
+fn a_rollback_that_only_a_silent_monitor_holds_up_is_abandoned_and_never_applied() {
+    let start = Instant::now();
+    let timeout = OUTPUT_TOPOLOGY_ROLLBACK_QUIESCENCE_TIMEOUT;
+    let mut wait = OutputTopologyRollbackQuiescence::new(start);
+    let mut owners = Owners {
+        busy_turns: usize::MAX,
+        only_pictures_missing: true,
+        ..Owners::default()
+    };
+    let last = start + timeout - Duration::from_millis(1);
+    assert_eq!(
+        turn(&mut wait, &mut owners, last).unwrap(),
+        OutputTopologyRollbackStep::Pending,
+        "a picture may still be reported until the deadline"
+    );
+    assert_eq!(
+        turn(&mut wait, &mut owners, start + timeout).unwrap(),
+        OutputTopologyRollbackStep::Abandon
+    );
+    assert_eq!(owners.applies, 0);
+}
+
+#[test]
+fn a_picture_reported_before_the_deadline_is_rolled_back_as_usual() {
+    let start = Instant::now();
+    let mut wait = OutputTopologyRollbackQuiescence::new(start);
+    let mut owners = Owners {
+        busy_turns: 1,
+        only_pictures_missing: true,
+        ..Owners::default()
+    };
+    turn(&mut wait, &mut owners, start).unwrap();
+    let last = start + OUTPUT_TOPOLOGY_ROLLBACK_QUIESCENCE_TIMEOUT - Duration::from_millis(1);
+    assert_eq!(
+        turn(&mut wait, &mut owners, last).unwrap(),
+        OutputTopologyRollbackStep::Effect("reverse_apply")
+    );
 }

@@ -107,6 +107,10 @@
     if let Some(stalled) = stalled_monitor.take()
         && let Some(native) = native_scanout.as_mut()
         && native.page_flip_stall() == Some(stalled)
+        // That wait ends by itself and the stall is seen again after it.
+        && !active_output_topology_preparation
+            .as_ref()
+            .is_some_and(|execution| execution.phase.changes_nothing_yet())
     {
         if active_output_topology_preparation.is_some() {
             native.record_page_flip_stall("terminate_session");

@@ -23,6 +23,8 @@ pub enum LiveNativeLeave {
 pub(super) struct NativeLeaving {
     asked: Option<Instant>,
     stopped: Option<Instant>,
+    /// The stop cannot be taken back.
+    given_up: bool,
 }
 
 impl NativeLeaving {
@@ -42,6 +44,20 @@ impl NativeLeaving {
             self.stopped.get_or_insert(now);
         }
         self.stopped()
+    }
+
+    /// Stops the owner for good, whatever is late: its topology is given up.
+    pub(super) fn give_up(&mut self, now: Instant) {
+        self.asked.get_or_insert(now);
+        self.stopped.get_or_insert(now);
+        self.given_up = true;
+    }
+
+    /// No other owner takes over after all.
+    pub(super) fn stay(&mut self) {
+        if !self.given_up {
+            *self = Self::default();
+        }
     }
 
     /// Whether nothing is left to wait for after the stop. `unsettled` is what
@@ -79,9 +95,10 @@ impl LiveProductionNativeScanout {
         self.leaving.stop(Instant::now(), &waiting)
     }
 
-    /// No other owner takes over after all.
+    /// No other owner takes over after all. An owner whose topology is given up
+    /// stays stopped.
     pub fn stay(&mut self) {
-        self.leaving = NativeLeaving::default();
+        self.leaving.stay();
     }
 
     pub(crate) fn has_left(&self, runtime_in_flight: bool) -> bool {

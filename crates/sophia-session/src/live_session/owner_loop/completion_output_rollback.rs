@@ -73,15 +73,26 @@
                         break;
                     };
                     let mut owners = (runtime, &mut *native_scanout);
-                    if let Err(error) = rollback_quiescence.turn(
+                    match rollback_quiescence.turn(
                         Instant::now(),
                         &mut owners,
                         |(runtime, native)| runtime.service_output_topology_rollback_quiescence(native),
+                        |(_, native)| native.output_topology_rollback_lacks_only_reports(),
                         |(_, native)| native.service_prepared_output_topology_apply(),
                     ) {
-                        cleanup_failures
-                            .push(format!("topology completion rollback failed: {error}"));
-                        break;
+                        Ok(OutputTopologyRollbackStep::Abandon) => {
+                            if let Err(error) = native_scanout.abandon_output_topology_rollback() {
+                                cleanup_failures
+                                    .push(format!("topology rollback abandonment failed: {error}"));
+                            }
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            cleanup_failures
+                                .push(format!("topology completion rollback failed: {error}"));
+                            break;
+                        }
                     }
                 }
                 Some(

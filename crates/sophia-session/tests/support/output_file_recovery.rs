@@ -49,9 +49,13 @@ mod native_session;
 #[path = "output_file_reload_settlement.rs"]
 mod reload_settlement;
 
+#[path = "output_file_abandoned_rollback.rs"]
+mod abandoned_rollback;
+
 enum Step {
     Negotiate,
     Propose(TransactionId, OutputTopologyCandidate),
+    Outcome,
     Quiet,
     Close,
 }
@@ -64,6 +68,7 @@ enum Seen {
         qid: u64,
     },
     Submitted,
+    Outcome(Vec<u8>),
     Quiet,
     Closed,
 }
@@ -241,6 +246,12 @@ fn run_peer(socket: &Path, steps: &Receiver<Step>, seen: &SyncSender<Seen>) {
                 acknowledge(&mut peer, epoch, sequence);
                 peer.clunk(5);
                 Seen::Submitted
+            }
+            Step::Outcome => {
+                let (kind, sequence, body) = event(&mut peer);
+                assert_eq!(kind, OutputFileKind::Outcome);
+                acknowledge(&mut peer, epoch, sequence);
+                Seen::Outcome(body)
             }
             Step::Quiet => {
                 peer.no_event();

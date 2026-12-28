@@ -408,3 +408,37 @@ fn cursor_fence_refusals_missing_descriptor_and_timeout_do_not_grant_completion(
     drop(kernel);
     assert!(flight.ready().is_err());
 }
+
+#[test]
+fn only_a_missing_report_and_nothing_else_lets_a_rollback_be_given_up() {
+    let lacks_only_reports = |heads: &[LiveProductionNativeHead]| {
+        topology::heads_lack_only_reports::<crate::RealAtomicScanoutRenderDeviceDiscovery>(
+            heads,
+            &[],
+        )
+    };
+    let idle = |id| {
+        native_head_fixture::head(
+            id,
+            1,
+            LibdrmNativePlaneFormatCapabilities::parse(201, 0, &[]),
+        )
+    };
+    let silent = |id| {
+        let mut head = submitted_head(id);
+        head.submitted_sequence = Some(1);
+        head
+    };
+    assert!(!lacks_only_reports(&[idle(1), idle(2)]), "nothing is out");
+    assert!(lacks_only_reports(&[silent(1), idle(2)]));
+    assert!(lacks_only_reports(&[silent(1), silent(2)]));
+
+    let (fd, _kernel) = UnixStream::pair().unwrap();
+    let card = CursorCard(Some(Ok(Some(fd.into()))).into());
+    let mut busy = idle(1);
+    submit_cursor(&card, &mut busy).unwrap();
+    assert!(
+        !lacks_only_reports(&[busy, silent(2)]),
+        "the other monitor still has work of its own"
+    );
+}

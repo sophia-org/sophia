@@ -60,3 +60,28 @@ fn neither_stage_lasts_longer_than_its_limit() {
     assert!(!leaving.left(start + msec(19_999), &[], true));
     assert!(leaving.left(start + msec(20_000), &[], true));
 }
+
+#[test]
+fn an_owner_whose_topology_is_given_up_stops_at_once_and_waits_until_the_picture_is_overdue() {
+    let start = Instant::now();
+    let mut leaving = NativeLeaving::default();
+    leaving.give_up(start);
+    assert!(leaving.stopped());
+    // A late picture does not let it draw again.
+    assert!(leaving.stop(start, &[msec(2_000)]));
+    assert!(!leaving.left(start, &[msec(2_000)], false));
+    assert!(leaving.left(start + msec(8_000), &[msec(10_000)], false));
+}
+
+#[test]
+fn an_owner_whose_topology_is_given_up_never_draws_again() {
+    let start = Instant::now();
+    let mut leaving = NativeLeaving::default();
+    leaving.stop(start, &[]);
+    leaving.stay();
+    assert!(!leaving.stopped(), "an ordinary stop can be taken back");
+    // The seat goes away or the session ends before another owner is there.
+    leaving.give_up(start);
+    leaving.stay();
+    assert!(leaving.stopped());
+}

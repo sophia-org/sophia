@@ -37,4 +37,52 @@ impl LiveProductionNativeScanout {
         }
         Ok(())
     }
+
+    /// Whether the rollback waits for nothing but pictures that the kernel has
+    /// not reported. The reverse apply would block on them.
+    pub fn output_topology_rollback_lacks_only_reports(&self) -> bool {
+        self.output_topology_preparation_phase()
+            == Some(LiveProductionNativeTopologyPreparationPhase::RollingBack)
+            && !self.any_head_cleanup_pending()
+            && heads_lack_only_reports(&self.heads, &self.exporters)
+    }
+
+    /// Ends a change that cannot be rolled back, without a commit. Only its
+    /// prepared rollback buffers are released, which no card has seen. What the
+    /// heads show and wait for stays in their custody. This owner draws nothing
+    /// more: another one has to take its place. Returns why the change failed.
+    pub fn abandon_output_topology_rollback(
+        &mut self,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        if !self.output_topology_rollback_lacks_only_reports() {
+            return Err("topology rollback waits for more than a report".into());
+        }
+        let mut state = self
+            .output_topology_preparation
+            .take()
+            .expect("the phase was checked above");
+        if let Err(error) = self.cancel_partial_output_topology_resources(&mut state) {
+            self.output_topology_preparation = Some(state);
+            return Err(error);
+        }
+        self.leaving.give_up(std::time::Instant::now());
+        Ok(state
+            .failure
+            .unwrap_or_else(|| "candidate apply rolled back".to_owned()))
+    }
+}
+
+/// Whether all that is left of these heads is pictures without a report.
+pub(crate) fn heads_lack_only_reports<R: crate::RenderDeviceDiscoveryBackend>(
+    heads: &[LiveProductionNativeHead],
+    exporters: &[crate::NativeGbmRenderedScanoutBufferDiscoveryExporter<R>],
+) -> bool {
+    heads.iter().any(LiveProductionNativeHead::is_unreported)
+        && heads.iter().all(|head| {
+            head.rendering_content.is_none()
+                && head.prepared_scanout.is_none()
+                && head.cursor_flight.is_none()
+                && !head.scanout_custody.cleanup_pending()
+        })
+        && !exporters.iter().any(|exporter| exporter.worker_in_flight())
 }

@@ -110,6 +110,12 @@ impl LiveSilentScanout {
     }
 }
 
+impl LiveProductionNativeHead {
+    pub(super) fn is_unreported(&self) -> bool {
+        self.submitted_sequence.is_some() || self.scanout_custody.submitted().is_some()
+    }
+}
+
 impl LiveProductionNativeScanout {
     /// Whether a picture of this head is out and not reported.
     pub fn awaits_report(&self, head: sophia_engine::RenderHeadId) -> bool {
@@ -118,8 +124,7 @@ impl LiveProductionNativeScanout {
     }
 
     pub(super) fn head_is_unreported(&self, index: usize) -> bool {
-        let head = &self.heads[index];
-        head.submitted_sequence.is_some() || head.scanout_custody.submitted().is_some()
+        self.heads[index].is_unreported()
     }
 
     /// Moves every silent head's buffers out of this owner, or changes nothing.

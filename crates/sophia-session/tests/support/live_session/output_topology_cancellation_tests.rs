@@ -153,3 +153,19 @@ fn unexpected_native_apply_abort_reports_never_settle_policy() {
         assert_eq!(phase, Execution::Applying);
     }
 }
+
+#[test]
+fn only_the_wait_before_a_change_leaves_the_monitors_as_they_were() {
+    // A monitor that falls silent in this phase is left out after the wait.
+    // In every other one the change itself has to be given up first.
+    assert!(Execution::WaitingForQuiescence.changes_nothing_yet());
+    for phase in [
+        Execution::Preparing,
+        Execution::Applying,
+        Execution::AwaitingFirstPresentation,
+        Execution::Reconciling,
+        Execution::RollingBack,
+    ] {
+        assert!(!phase.changes_nothing_yet(), "{phase:?}");
+    }
+}

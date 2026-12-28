@@ -43,7 +43,11 @@ if let (Some(runtime), Some(native_scanout)) = (runtime.as_mut(), native_scanout
             crate::shell_component_connections::combined_row::witness::native_end(witness_iteration, "lifecycle", served.is_ok());
             // A monitor change that is not finished is rolled back instead.
             let served = served.and_then(|service| match service.stalled {
-                Some(stalled) if active_output_topology_preparation.is_some() => {
+                Some(stalled)
+                    if active_output_topology_preparation
+                        .as_ref()
+                        .is_some_and(|execution| !execution.phase.changes_nothing_yet()) =>
+                {
                     native_scanout.record_page_flip_stall("roll_back");
                     Err(stalled.into())
                 }

@@ -25,6 +25,9 @@ enum OutputTopologyRollbackStep<T> {
     Pending,
     /// Ownership settled (now or earlier) and the reverse apply ran.
     Effect(T),
+    /// Time is up and only pictures are missing that the kernel has not
+    /// reported. The reverse apply would wait for them, so it never runs.
+    Abandon,
 }
 
 impl OutputTopologyRollbackQuiescence {
@@ -46,18 +49,24 @@ impl OutputTopologyRollbackQuiescence {
     /// Runs `apply` only after `quiesce` has reported settled ownership before
     /// the deadline. Past the deadline neither closure runs, so a late ready
     /// report cannot admit the reverse apply; readiness latched earlier still
-    /// carries later cards. A quiescence error or an expired deadline returns
-    /// an error, leaving every tracker as it was. Both closures receive the
-    /// same owners in turn, so neither has to hold them while the other runs.
+    /// carries later cards. If only unreported pictures are missing at the
+    /// deadline, the caller abandons the change. A quiescence error or any
+    /// other expired deadline returns an error, leaving every tracker as it
+    /// was. The closures receive the same owners in turn, so none has to hold
+    /// them while another runs.
     fn turn<C: ?Sized, T>(
         &mut self,
         now: Instant,
         owners: &mut C,
         quiesce: impl FnOnce(&mut C) -> Result<bool, Box<dyn std::error::Error>>,
+        only_pictures_missing: impl FnOnce(&mut C) -> bool,
         apply: impl FnOnce(&mut C) -> Result<T, Box<dyn std::error::Error>>,
     ) -> Result<OutputTopologyRollbackStep<T>, Box<dyn std::error::Error>> {
         if !self.ready {
             if now >= self.deadline {
+                if only_pictures_missing(owners) {
+                    return Ok(OutputTopologyRollbackStep::Abandon);
+                }
                 return Err(format!(
                     "output topology rollback quiescence timed out after {} ms: candidate presentation ownership remained in flight",
                     now.saturating_duration_since(self.started).as_millis(),

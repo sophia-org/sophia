@@ -368,6 +368,7 @@
                 LiveOutputTopologyExecutionPhase::Applying
                 | LiveOutputTopologyExecutionPhase::RollingBack => {
                     use sophia_backend_live::LiveProductionNativeTopologyApplyTransition as Transition;
+                    let mut abandoned = None;
                     let transition = if execution.phase == LiveOutputTopologyExecutionPhase::RollingBack {
                         // Every rollback reason arrives here. Candidate first
                         // frames may already be submitted when peer loss or a
@@ -387,10 +388,15 @@
                                         .ok_or("output rollback lost the visual runtime")?
                                         .service_output_topology_rollback_quiescence(native)
                                 },
+                                |(_, native)| native.output_topology_rollback_lacks_only_reports(),
                                 |(_, native)| native.service_prepared_output_topology_apply(),
                             )? {
                             OutputTopologyRollbackStep::Pending => Transition::Retry,
                             OutputTopologyRollbackStep::Effect(transition) => transition,
+                            OutputTopologyRollbackStep::Abandon => {
+                                abandoned = Some(native.abandon_output_topology_rollback()?);
+                                Transition::Retry
+                            }
                         }
                     } else {
                         native.service_prepared_output_topology_apply()?
@@ -562,26 +568,8 @@
                             // The rebind emptied the presented input, and neither
                             // this modeset nor policy brings another frame.
                             schedule_topology_repaint(scene, &mut primary_frame_pacer, Instant::now());
-                            if execution.frontend_candidate_published {
-                                let generation = output_topology_owner
-                                    .publication_generation
-                                    .checked_add(2)
-                                    .ok_or("output publication generation exhausted")?;
-                                let snapshot = output_topology_from_authority_at_generation(
-                                    &execution.effect.published_snapshot,
-                                    generation,
-                                )?;
-                                let (ack_sender, ack_receiver) = sync_channel(1);
-                                frontend_service_sender.update_output_topology(snapshot, ack_sender)?;
-                                if !matches!(
-                                    ack_receiver.recv_timeout(Duration::from_secs(1))?,
-                                    sophia_protocol::AuthorityOutputUpdateOutcome::Applied { .. }
-                                ) {
-                                    return Err("X frontend rejected topology rollback".into());
-                                }
-                                output_topology_owner
-                                    .observe_policy_transport_rollback(generation)?;
-                            }
+                            restore_frontend_output_topology(
+                                &execution, &mut output_topology_owner, frontend_service_sender)?;
                             let rollback_bounds = execution
                                 .effect
                                 .published_snapshot
@@ -651,6 +639,9 @@
                             )
                             .into());
                         }
+                    }
+                    if let Some(reason) = abandoned {
+                        include!("output_rollback_abandoned.rs");
                     }
                 }
                 LiveOutputTopologyExecutionPhase::AwaitingFirstPresentation => {

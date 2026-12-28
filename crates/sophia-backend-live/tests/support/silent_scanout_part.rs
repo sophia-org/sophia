@@ -86,3 +86,25 @@ fn only_custody_with_the_submission_goes_aside_and_only_if_the_other_is_empty() 
     late.discard_submitted(&device);
     assert_eq!(late.alone_has_submission(&empty()), None);
 }
+
+#[test]
+fn a_change_given_up_before_its_apply_releases_only_its_own_copy() {
+    let pool = pool();
+    let device = Device::default();
+    // Nothing was applied: 10 is still on the screen and 11 waits.
+    let (mut custody, mut report) = silent(&pool);
+    // Cancelling a prepared copy destroys the resources it owns.
+    let prepared = submission(&pool, 20);
+    let cancelled =
+        crate::destroy_native_primary_plane_resources(&device, prepared.primary_plane.resources);
+    assert!(cancelled.cleanup.is_none());
+    assert_eq!(*device.destroyed.borrow(), [20]);
+    assert!(!custody.release_reported(&device));
+    assert_eq!(*device.destroyed.borrow(), [20]);
+
+    report.write_all(&[1]).unwrap();
+    assert!(custody.release_reported(&device));
+    let mut destroyed = device.destroyed.borrow().clone();
+    destroyed.sort_unstable();
+    assert_eq!(destroyed, [10, 11, 20]);
+}
