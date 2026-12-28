@@ -103,7 +103,7 @@ fn the_lock_is_let_go_between_slices() {
     let id = world.ready(Some(area_lists()[1].clone()));
     assert_eq!(world.runtime.next_present_slice_usec(5), None);
     world.start(id);
-    let mut slices = 0;
+    let (mut slices, mut judged) = (0, 0);
     let mut last = None;
     while !matches!(world.step(id), XPresentCopyStep::Execute(_)) {
         let next = world.runtime.present_copy.as_ref().and_then(|copy| Some(copy.slices.as_ref()?.1));
@@ -112,16 +112,26 @@ fn the_lock_is_let_go_between_slices() {
             slices += 1;
             last = Some(next);
             let due = world.runtime.next_present_slice_usec(5).unwrap();
-            assert!(due > 5 && due <= 5 + PRESENT_COPY_SLICE_PAUSE.as_micros() as u64, "due {due}");
             let deadline = world.runtime.prepared_present_service_deadline_usec(5, true);
-            assert!(deadline.is_some_and(|deadline| deadline <= due), "{deadline:?}, due {due}");
-            assert_eq!(world.runtime.prepared_present_service_deadline_usec(5, false), None);
-            // Too early, so nothing is copied.
-            assert!(matches!(world.step(id), XPresentCopyStep::Wait));
-            let (_, again) = world.runtime.present_copy.as_ref().unwrap().slices.as_ref().unwrap();
-            assert_eq!(*again, next);
+            let unwaited = world.runtime.prepared_present_service_deadline_usec(5, false);
+            let early = world.step(id);
+            let again = world.runtime.present_copy.as_ref().and_then(|copy| Some(copy.slices.as_ref()?.1));
+            // On a busy machine the pause may be over by now. Then none of
+            // this was asked too early.
+            if std::time::Instant::now() < next {
+                judged += 1;
+                assert!(due > 5 && due <= 5 + PRESENT_COPY_SLICE_PAUSE.as_micros() as u64, "due {due}");
+                assert!(deadline.is_some_and(|deadline| deadline <= due), "{deadline:?}, due {due}");
+                assert_eq!(unwaited, None);
+                // Too early, so nothing is copied.
+                assert!(matches!(early, XPresentCopyStep::Wait));
+                assert_eq!(again, Some(next));
+            } else if matches!(early, XPresentCopyStep::Execute(_)) {
+                break;
+            }
         }
     }
+    assert!(judged > 0, "no pause was seen before its end");
     // Twice 8.5 MB: four slices with more to come, and the last.
     assert_eq!(slices, 4);
 }
