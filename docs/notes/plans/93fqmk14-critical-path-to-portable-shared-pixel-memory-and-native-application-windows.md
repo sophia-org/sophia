@@ -144,6 +144,10 @@ items are each decided, and both SDK owners agree it can be implemented.
 
 ### t444
 
+**2026-12-27, with t533:** the frozen records and limits stay. The exit now also needs the storage boundary of t533
+stated, conformance rows for C and Rust, and evidence for all four guarantees on each host, with failures and blocked
+hosts recorded. A writable mapping handed to a client gets no new evidence, and t463 is not needed for this.
+
 **2026-12-27:** the state below is old. The byte contract is frozen and in both SDK pins, and the receiver reads shell
 sources with the code of the SDK (8c286f514). Left: the release proof on Linux, the result of three hosts and the list
 of duplicates.
@@ -475,6 +479,10 @@ attaches exactly one handle, before such a host is admitted.
 
 ### t466
 
+**2026-12-27, with t533:** the comparison also covers the transfer into storage that Session owns, beside the present
+paths. It counts sender, receiver, kernel work, bytes, repair, image age and latency. The old baseline, the limits and
+the permission for the run on the monitor stay as they are.
+
 From t102: the comparison starts from a matched baseline of CPU time, latency and bytes of the byte path.
 
 Added on 2026-12-26. The Mini's Codex reports that niltempus asked it directly
@@ -568,10 +576,15 @@ boundary has to be written down first. The cost is compared in [t466](#t466).
 Nothing changes yet in production, in the SDK pins, in permissions or in which hosts qualify, and [t463](#t463) stays
 cancelled.
 
-Exit: a written design and a contract proposal with the evidence for each guarantee, a prototype, and its cost beside the
-other paths, put to niltempus for a decision.
+Exit: the rules for the evidence are written, the shell role and the application role can both exercise the same
+bounded transfer into storage that Session owns, the controls tell an incomplete frame from an accepted one, and the
+candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
+
+**2026-12-27, with t533:** a disposable shell may be built and tried meanwhile. The shell moves only after the
+evidence of t444 and the comparison of t466, with all four guarantees, both SDKs, ordinary applications and the shell
+roles on the same path, including transactions and independent progress. Production does not change before that.
 
 From t102 and t332: show parity of the shell with that baseline, and that offers of independent components progress
 side by side and fairly, without one waiting for the other.
@@ -592,6 +605,9 @@ beside revision 10; and both SDKs speak the new revision. Removing the revision
 10 ring is step 8, which is [t492](#t492).
 
 ### t492
+
+**2026-12-27, with t533:** this stays last. Every supported application and desktop has left the old carrier, and no
+client needs the former writable mapping. There is no permanent second protocol.
 
 Added on 2026-12-27, step 8 of the contract's
 [migration](../../sophia-shared-pixel-memory.md#11-migration). The old ring goes

@@ -13,6 +13,8 @@ This plan says what the first release is and in which order its parts come. The 
 
 Decided by niltempus on 2026-12-27:
 
+- There is no public release for now. The goal is a stable everyday desktop for niltempus first. This plan keeps the
+  name 0.1 for that goal, and a public release is a decision of its own afterwards.
 - Someone can use Sophia with Hagia, Lom and Bemenu as the desktop they work on every day, on Linux, with X11
   applications.
 - It waits for the shared pixel path. Shells and applications use one way to hand over pixels, and the older pixel ring
@@ -29,9 +31,9 @@ Each stage needs the one before it, except where the text says otherwise.
 | Stage | Tasks | Done when |
 | --- | --- | --- |
 | 1. Everyday faults | t517, t518, t522, t430 | A slow or missing monitor does not end the login while another one works, programs can close at logout, and media keys work. |
-| 2. Shared pixel path, built | t533, t444, t461 | The whole shell runs on the shared contract in an isolated session, with the older ring as the comparison. |
+| 2. Shared pixel path, built | t533, t461 | The whole shell runs on the shared contract in an isolated session, with the older ring as the comparison. |
 | 3. Shared pixel path, measured | t466 | The paths are compared on a real monitor. niltempus permits the run and gets the result. |
-| 4. Shared pixel path, in use | t461, t492 | The contract's guarantees hold on Linux, both SDKs are released, every caller has moved, and the older ring is removed. |
+| 4. Shared pixel path, in use | t444, t461, t492 | The contract's guarantees hold on Linux, both SDKs are released, every caller has moved, and the older ring is removed. |
 | 5. Release candidate | t101, t045 | One signed release holds all of it, and its packages, grants and rollback are checked. |
 | 6. Accepted on real hardware | t081, t297, t387 | The desktop, the lock, recovery, output changes and suspend pass on that exact release. |
 | 7. Record | t020, t021 | The evidence is reviewed and the result is recorded. |
