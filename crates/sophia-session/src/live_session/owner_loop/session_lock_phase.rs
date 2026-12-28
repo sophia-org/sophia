@@ -40,8 +40,13 @@ macro_rules! take_seat_for_lock {
                 "sophia_live_session_lock schema=1 status=refused reason=no_authenticator source={}",
                 $reason,
             );
-        } else if runtime.is_none() || $target.is_none() {
-            // A detached target cannot prove coverage.
+        } else if !runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.can_show_session_lock($target.is_some()))
+        {
+            // Without a target now or later nothing can prove coverage. While
+            // the monitors are away the lock is taken at once and stays
+            // unproven; the next monitor's first picture is its cover.
             crate::session_eprintln!(
                 "sophia_live_session_lock schema=1 status=refused reason=no_native_presentation source={}",
                 $reason,

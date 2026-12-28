@@ -52,6 +52,12 @@ impl LiveProductionVisualRuntime {
         Ok(true)
     }
 
+    /// Whether a cover is drawn now, or in the first picture of the next
+    /// monitor when the runtime is only detached from its monitors.
+    pub const fn can_show_session_lock(&self, attached: bool) -> bool {
+        attached || self.native_suspended
+    }
+
     pub fn session_lock(&self) -> Option<sophia_engine::SessionLockCover> {
         self.session_lock.clone()
     }

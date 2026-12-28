@@ -152,6 +152,37 @@ fn all_heads_absent_proves_nothing_and_resumed_first_frames_remain_covered() {
 }
 
 #[test]
+fn a_lock_taken_while_no_monitor_is_in_use_covers_the_first_pictures() {
+    let (outputs, mut runtime, scene, mut target) = desktop();
+    queue_all(&runtime, &scene, &mut target, &outputs);
+    retire_all(&mut target, &outputs);
+    assert!(!runtime.can_show_session_lock(false));
+    target.teardown();
+    runtime.suspend_revoked_native_scanout(&outputs).unwrap();
+    assert!(runtime.can_show_session_lock(false));
+    runtime
+        .set_session_lock_on::<MirroredTarget>(Some(cover(3)), &scene, None)
+        .unwrap();
+    assert_eq!(runtime.session_lock(), Some(cover(3)));
+
+    target = MirroredTarget::new(&outputs);
+    let prepared =
+        LiveProductionOutputRuntimeSet::new(&outputs, runtime.committed_surfaces(), None).unwrap();
+    runtime
+        .resume_prepared_outputs_on(&mut target, prepared, &scene)
+        .unwrap();
+    assert!(!draws_an_application(&output_list(&runtime, outputs[0].id)));
+    assert_first_frames_covered(&runtime, &scene, &target, 3);
+    assert_eq!(runtime.presented_session_lock_on(&target), None);
+    retire_all(&mut target, &outputs);
+    assert_eq!(
+        runtime.presented_session_lock_on(&target),
+        sophia_engine::SessionLockEpoch::from_raw(3)
+    );
+    target.teardown();
+}
+
+#[test]
 fn unlocked_rebind_and_resume_do_not_invent_a_lock_cover() {
     let (outputs, mut runtime, scene, mut target) = desktop();
     rebind(&mut runtime, &mut target, &outputs);
