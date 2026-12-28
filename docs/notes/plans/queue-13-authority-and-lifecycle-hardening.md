@@ -3059,6 +3059,11 @@ Done when Brave has no rejected grab on an installed release with a request plac
 
 ## t516
 
+**Closed on 2026-12-27** for presses on the same client. A press that follows a finished click begins a lease of its
+own, and the last button to go up ends the lease that the grab holds. The tests that failed before pass, and
+`PointerClickLease.tla` covers the run with six negative controls. No real desktop run. A quick press on another
+client of the same namespace is t519.
+
 A second press can lose its lease when it comes before Session has heard of the first release.
 
 Sophia 316cc778c, by reading. Not seen in a run: the three Brave logs count no late update (`stale=0`), their clicks are

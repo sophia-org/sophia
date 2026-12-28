@@ -123,7 +123,6 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-27 Find where a held drag loses its release when the pointer jumps to the neighbouring window. +candidate @development id:t513 order:513 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t513)
 2026-12-27 `vrr 1` is accepted but never switches variable refresh on. +candidate @development id:t514 order:514 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t514)
 2026-12-27 Accept a grab request that arrives between the X side's release and Session's. +candidate @development id:t515 order:515 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t515)
-(B) 2026-12-27 A second press can lose its lease when it comes before Session has heard of the first release. +candidate @development id:t516 order:516 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t516)
 (B) 2026-12-27 A slow first picture must not end the login after 2 seconds. +candidate @development id:t517 order:517 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t517)
 (B) 2026-12-27 A late page flip must not cost the person the login. +candidate @planning id:t518 order:518 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t518)
 (B) 2026-12-27 A quick press on another client of the same namespace can go to the first client or lose its lease. +candidate @development id:t519 order:519 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t519)
