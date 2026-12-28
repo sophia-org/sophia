@@ -58,6 +58,8 @@ where
                 self.current_proof_attempts(),
                 frame.layers.len(),
             );
+        #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+        let capture_pixels = capture_pixels && panel_sample::count(frame) == 0;
         if let Some(persistent) = self.composition_target.as_mut() {
             let render_started = Instant::now();
             let timing_started = self.render_timing_enabled.then(RenderStageTimer::start);
@@ -69,6 +71,8 @@ where
                 persistent.surface.clone(),
                 &mut persistent.import_cache,
                 NativeSnapshotCompositionResources {
+                    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                    panel_reads: &mut self.panel_reads,
                     images: &self.renderer_images,
                     fences: &mut self.snapshot_fences,
                     quarantine: &mut self.snapshot_quarantine,
@@ -142,6 +146,10 @@ where
                 Ok(_) => {
                     last_detail = NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor;
                 }
+                #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                Err(NativeGbmScanoutBufferExportDetail::RendererImageTransferBusy) => {
+                    return Err(NativeGbmScanoutBufferExportDetail::RendererImageTransferBusy);
+                }
                 Err(detail) if detail.import_cache_rejection() => {
                     return Err(detail);
                 }
@@ -186,6 +194,8 @@ where
                     self.current_proof_attempts(),
                     frame.layers.len(),
                 );
+            #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+            let capture_pixels = capture_pixels && panel_sample::count(frame) == 0;
             let render_started = Instant::now();
             let timing_started = self.render_timing_enabled.then(RenderStageTimer::start);
             let mut import_cache = NativeDmaBufImportCache::with_capacity_and_stats(
@@ -200,6 +210,8 @@ where
                 surface.clone(),
                 &mut import_cache,
                 NativeSnapshotCompositionResources {
+                    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                    panel_reads: &mut self.panel_reads,
                     images: &self.renderer_images,
                     fences: &mut self.snapshot_fences,
                     quarantine: &mut self.snapshot_quarantine,

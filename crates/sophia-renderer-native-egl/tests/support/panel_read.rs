@@ -41,12 +41,25 @@ impl Capture for Backend {
 fn picture() -> (Lane, Picture) {
     let wake = Wake::new().unwrap();
     let mut lane = capture::launch(wake.notifier(), |worker| {
+        use std::{
+            os::{fd::AsFd, unix::net::UnixStream},
+            sync::Arc,
+        };
+        let (a, b) = UnixStream::pair().unwrap();
+        let targets = Arc::new(
+            capture::Targets::new((a.as_fd(), Backend.layout()), (b.as_fd(), Backend.layout()))
+                .unwrap(),
+        );
+        assert!(worker.bind_targets(&targets));
         exchange::launch(
             wake.notifier(),
             4096,
             12288,
             || Ok(Some(Backend)),
-            move |b, stop| worker.run(b, stop),
+            move |b, stop| {
+                let _keep = targets;
+                worker.run(b, stop)
+            },
         )
     })
     .unwrap();
@@ -153,16 +166,19 @@ fn skipped_busy_and_pending_draws_do_not_release_the_slot() {
     let (lane, p) = picture();
     let api = Fake::new("");
     let mut reads = Reads::default();
-    assert_eq!(reads.issue(&api, KEY, None, || panic!()).unwrap(), None);
+    assert_eq!(reads.issue(&api, KEY, None, |_| panic!()).unwrap(), None);
     api.current.set(None);
-    assert!(reads.issue(&api, KEY, Some(&p), || panic!()).is_err());
+    assert!(reads.issue(&api, KEY, Some(&p), |_| panic!()).is_err());
     assert!(!lane.unknown());
     api.current.set(Some(KEY));
     assert_eq!(
-        reads.issue(&api, KEY, Some(&p), || api.draw()).unwrap(),
+        reads.issue(&api, KEY, Some(&p), |_| api.draw()).unwrap(),
         Some(Observation::Pending)
     );
-    assert_eq!(reads.issue(&api, KEY, Some(&p), || panic!()).unwrap(), None);
+    assert_eq!(
+        reads.issue(&api, KEY, Some(&p), |_| panic!()).unwrap(),
+        None
+    );
     drop(p);
     api.current.set(None);
     assert!(!lane.available_for(Slot::A));
@@ -189,7 +205,7 @@ fn lost_proof_never_releases_a_generation() {
             api.status.set(None);
         }
         let result = catch_unwind(AssertUnwindSafe(|| {
-            if let Ok(Some(Observation::Pending)) = reads.issue(&api, KEY, Some(&p), || api.draw())
+            if let Ok(Some(Observation::Pending)) = reads.issue(&api, KEY, Some(&p), |_| api.draw())
             {
                 api.status.set(Some(egl::CONDITION_SATISFIED));
                 match fault {
@@ -230,7 +246,7 @@ fn only_the_submitting_owner_and_context_can_finish_each_read() {
     let mut reads = Reads::default();
     for api in [&a, &b] {
         assert_eq!(
-            reads.issue(api, api.key, Some(&p), || api.draw()).unwrap(),
+            reads.issue(api, api.key, Some(&p), |_| api.draw()).unwrap(),
             Some(Observation::Pending)
         );
         api.status.set(Some(egl::CONDITION_SATISFIED));
@@ -250,10 +266,76 @@ fn already_signalled_flush_still_requires_destruction() {
     api.status.set(Some(egl::CONDITION_SATISFIED));
     let mut reads = Reads::default();
     assert_eq!(
-        reads.issue(&api, KEY, Some(&p), || api.draw()).unwrap(),
+        reads.issue(&api, KEY, Some(&p), |_| api.draw()).unwrap(),
         Some(Observation::Complete)
     );
     drop(p);
     assert_eq!((api.waits.get(), api.destroys.get()), (1, 1));
+    assert!(lane.available_for(Slot::A));
+}
+
+#[test]
+fn disjoint_passes_skip_and_two_hits_share_one_typed_read() {
+    use super::super::{GlCompositionRect, panel_sample::selected};
+    use crate::{
+        NativeCompositionFrame, NativeCompositionLayer, NativeCompositionRect,
+        NativeCompositionSampling, NativePanelCompositionLayer,
+    };
+    let (lane, p) = picture();
+    let visibility = capture::Visibility::default();
+    let view = p.panel_view(&visibility).unwrap();
+    let layers = [NativeCompositionLayer::Panel(NativePanelCompositionLayer {
+        view: &view,
+        target: NativeCompositionRect {
+            x: 0,
+            y: 0,
+            width: 32,
+            height: 32,
+        },
+        alpha: 1.0,
+        clip: None,
+        sampling: NativeCompositionSampling::ExactNearest,
+    })];
+    let frame = NativeCompositionFrame {
+        width: 64,
+        height: 64,
+        layers: &layers,
+        trace: None,
+        repaint: None,
+    };
+    let pass = |x| {
+        Some(GlCompositionRect {
+            x,
+            y: 0,
+            width: 16,
+            height: 32,
+        })
+    };
+    let api = Fake::new("");
+    let mut reads = Reads::default();
+    for passes in [&[][..], &[pass(32)]] {
+        let skip = selected(frame, passes).map(|v| v.picture());
+        assert_eq!(
+            reads.issue(&api, KEY, skip, |_| panic!("skipped")).unwrap(),
+            None
+        );
+    }
+    let selected = selected(frame, &[pass(0), pass(16)]).unwrap();
+    assert_eq!(
+        reads
+            .issue(&api, KEY, Some(selected.picture()), |sample| {
+                assert_eq!(selected.plane(sample).unwrap().width, 32);
+                api.draw()
+            })
+            .unwrap(),
+        Some(Observation::Pending)
+    );
+    visibility.revoke();
+    drop(view);
+    drop(p);
+    assert_eq!((api.draws.get(), api.waits.get()), (1, 1));
+    assert!(!lane.available_for(Slot::A));
+    api.status.set(Some(egl::CONDITION_SATISFIED));
+    assert_eq!(reads.observe(&api, KEY), Some(Observation::Complete));
     assert!(lane.available_for(Slot::A));
 }

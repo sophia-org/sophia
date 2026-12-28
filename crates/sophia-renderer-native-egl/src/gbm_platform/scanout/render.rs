@@ -541,11 +541,15 @@ fn render_native_target_composition(
         PIXEL_TRACE.get_or_init(|| std::env::var("SOPHIA_NATIVE_COMPOSITION_PIXEL_TRACE").ok());
     let final_regions_only = pixel_trace.as_deref() == Some("final-regions");
     let continuous_trace = pixel_trace.as_deref() == Some("continuous") || final_regions_only;
-    let trace_pixels = continuous_trace
+    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+    let allow_readback = panel_sample::count(frame) == 0;
+    #[cfg(not(all(target_os = "linux", feature = "experimental-native-exchange")))]
+    let allow_readback = true;
+    let trace_pixels = allow_readback && (continuous_trace
         || (pixel_trace.is_some()
             && PIXEL_TRACE_CLAIMED
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok());
+                .is_ok()));
     let trace_layer_pixels = trace_pixels && !final_regions_only;
     if trace_pixels {
         tracing::info!(
@@ -555,63 +559,142 @@ fn render_native_target_composition(
             frame.layers.len(),
         );
     }
-    target.pipeline.begin_cpu_composition(frame.layers);
-    let mut draw_result = Ok(());
-    for pass in &passes {
-        if draw_result.is_err() {
-            break;
-        }
-        target.pipeline.set_ambient_clip(*pass);
-        if preserve_target_alpha {
-            // A snapshot is a source image, not an opaque output frame.
-            // Clearing alpha to zero preserves ARGB content through
-            // premultiplied blending.
-            target.pipeline.begin_composition_with_clear_alpha(0.0);
-        } else {
-            target.pipeline.begin_composition();
-        }
-        trace_native_lifecycle("composition_started");
-        for (layer_index, layer) in frame.layers.iter().enumerate() {
+    let mut draw_passes = |pipeline: &PersistentXrgb8888GlPipeline,
+                           #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                           texture: Option<&panel_sample::Texture<'_>>| {
+        pipeline.begin_cpu_composition(frame.layers);
+        let mut draw_result = Ok(());
+        for pass in &passes {
             if draw_result.is_err() {
                 break;
             }
-            draw_result = match layer {
-                NativeCompositionLayer::Cpu(layer) => {
-                    trace_native_lifecycle("composition_cpu_layer_started");
-                    let result = target
-                        .pipeline
-                        .draw_cached_cpu_layer(layer_index, layer, frame.trace)
-                        .map_err(|_| NativeGbmScanoutBufferExportDetail::CpuLayerUploadFailed);
-                    if result.is_ok() {
-                        trace_native_lifecycle("composition_cpu_layer_finished");
-                        if trace_layer_pixels {
-                            trace_composition_pixels(
-                                &target.pipeline,
-                                "cpu",
-                                layer_index,
-                                layer.target,
-                                layer.format,
-                                u64::from(gbm::Modifier::Invalid),
-                                layer.stride,
-                            );
-                        }
-                    }
-                    result
+            pipeline.set_ambient_clip(*pass);
+            if preserve_target_alpha {
+                // A snapshot is a source image, not an opaque output frame.
+                // Clearing alpha to zero preserves ARGB content through
+                // premultiplied blending.
+                pipeline.begin_composition_with_clear_alpha(0.0);
+            } else {
+                pipeline.begin_composition();
+            }
+            trace_native_lifecycle("composition_started");
+            for (layer_index, layer) in frame.layers.iter().enumerate() {
+                if draw_result.is_err() {
+                    break;
                 }
-                NativeCompositionLayer::DmaBuf(layer) => {
-                    trace_native_lifecycle("composition_dmabuf_layer_started");
-                    let result = import_cache
-                        .texture(egl, display, &target.pipeline, *layer, snapshots.import_timing_enabled)
-                        .and_then(|texture| {
-                            target
-                                .pipeline
+                draw_result = match layer {
+                    NativeCompositionLayer::Cpu(layer) => {
+                        trace_native_lifecycle("composition_cpu_layer_started");
+                        let result = pipeline
+                            .draw_cached_cpu_layer(layer_index, layer, frame.trace)
+                            .map_err(|_| NativeGbmScanoutBufferExportDetail::CpuLayerUploadFailed);
+                        if result.is_ok() {
+                            trace_native_lifecycle("composition_cpu_layer_finished");
+                            if trace_layer_pixels {
+                                trace_composition_pixels(
+                                    pipeline,
+                                    "cpu",
+                                    layer_index,
+                                    layer.target,
+                                    layer.format,
+                                    u64::from(gbm::Modifier::Invalid),
+                                    layer.stride,
+                                );
+                            }
+                        }
+                        result
+                    }
+                    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                    NativeCompositionLayer::Panel(layer) => layer.draw(pipeline, texture, frame, *pass),
+                    NativeCompositionLayer::DmaBuf(layer) => {
+                        trace_native_lifecycle("composition_dmabuf_layer_started");
+                        let result = import_cache
+                            .texture(egl, display, pipeline, *layer, snapshots.import_timing_enabled)
+                            .and_then(|texture| {
+                                pipeline
+                                    .draw_texture_layer(
+                                        texture,
+                                        (layer.frame.width, layer.frame.height),
+                                        layer.target.into(),
+                                        layer.clip.map(Into::into),
+                                        layer.alpha,
+                                        if layer.frame.format == 0x3432_5241 {
+                                            crate::NativeCompositionAlphaMode::Premultiplied
+                                        } else {
+                                            crate::NativeCompositionAlphaMode::Opaque
+                                        },
+                                        layer.sampling,
+                                        frame.trace,
+                                    )
+                                    .map_err(|_| {
+                                        NativeGbmScanoutBufferExportDetail::CompositionDrawFailed
+                                    })
+                            });
+                        if result.is_ok() {
+                            trace_native_lifecycle("composition_dmabuf_layer_finished");
+                            if trace_layer_pixels {
+                                trace_composition_pixels(
+                                    pipeline,
+                                    "dmabuf",
+                                    layer_index,
+                                    layer.target,
+                                    layer.frame.format,
+                                    layer.frame.modifier,
+                                    layer.frame.planes[0].map_or(0, |plane| plane.stride),
+                                );
+                            }
+                        }
+                        result
+                    }
+                    NativeCompositionLayer::RendererImage(layer) => {
+                        trace_native_lifecycle("composition_renderer_image_layer_started");
+                        let result = (|| {
+                            let image = snapshots.images
+                                .get(&layer.image_id)
+                                .ok_or(NativeGbmScanoutBufferExportDetail::InvalidRendererImageId)?;
+                            let plane_count = image.buffer.plane_count();
+                            let plane_offsets = image.buffer.plane_offsets();
+                            let plane_strides = image.buffer.plane_pitches();
+                            let plane_fds = image.buffer.export_plane_fds()?.into_plane_fds();
+                            let planes = std::array::from_fn(|index| {
+                                plane_fds[index].as_ref().map(|fd| NativeDmaBufPlane {
+                                    fd: fd.as_fd(),
+                                    offset: plane_offsets[index],
+                                    stride: plane_strides[index],
+                                })
+                            });
+                            let imported = NativeDmaBufCompositionLayer {
+                                custody: None,
+                                image_id: layer.image_id,
+                                frame: NativeMultiPlaneDmaBufFrame {
+                                    width: image.buffer.width(),
+                                    height: image.buffer.height(),
+                                    format: image.buffer.format(),
+                                    modifier: image
+                                        .buffer
+                                        .modifier()
+                                        .unwrap_or(u64::from(gbm::Modifier::Invalid)),
+                                    plane_count,
+                                    planes,
+                                },
+                                target: layer.target,
+                                clip: layer.clip,
+                                alpha: layer.alpha,
+                                sampling: layer.sampling,
+                            };
+                            let texture = if let Some(captured) = &image.pooled {
+                                import_cache.snapshot_texture(egl, display, pipeline, captured, imported, snapshots.import_reuse)?
+                            } else {
+                                import_cache.texture(egl, display, pipeline, imported, snapshots.import_timing_enabled)?
+                            };
+                            pipeline
                                 .draw_texture_layer(
                                     texture,
-                                    (layer.frame.width, layer.frame.height),
+                                    (image.buffer.width(), image.buffer.height()),
                                     layer.target.into(),
                                     layer.clip.map(Into::into),
                                     layer.alpha,
-                                    if layer.frame.format == 0x3432_5241 {
+                                    if image.buffer.format() == 0x3432_5241 {
                                         crate::NativeCompositionAlphaMode::Premultiplied
                                     } else {
                                         crate::NativeCompositionAlphaMode::Opaque
@@ -619,115 +702,45 @@ fn render_native_target_composition(
                                     layer.sampling,
                                     frame.trace,
                                 )
-                                .map_err(|_| {
-                                    NativeGbmScanoutBufferExportDetail::CompositionDrawFailed
-                                })
-                        });
-                    if result.is_ok() {
-                        trace_native_lifecycle("composition_dmabuf_layer_finished");
-                        if trace_layer_pixels {
-                            trace_composition_pixels(
-                                &target.pipeline,
-                                "dmabuf",
-                                layer_index,
-                                layer.target,
-                                layer.frame.format,
-                                layer.frame.modifier,
-                                layer.frame.planes[0].map_or(0, |plane| plane.stride),
-                            );
+                                .map_err(|_| NativeGbmScanoutBufferExportDetail::CompositionDrawFailed)
+                        })();
+                        if result.is_ok() {
+                            trace_native_lifecycle("composition_renderer_image_layer_finished");
                         }
+                        result
                     }
-                    result
-                }
-                NativeCompositionLayer::RendererImage(layer) => {
-                    trace_native_lifecycle("composition_renderer_image_layer_started");
-                    let result = (|| {
-                        let image = snapshots.images
-                            .get(&layer.image_id)
-                            .ok_or(NativeGbmScanoutBufferExportDetail::InvalidRendererImageId)?;
-                        let plane_count = image.buffer.plane_count();
-                        let plane_offsets = image.buffer.plane_offsets();
-                        let plane_strides = image.buffer.plane_pitches();
-                        let plane_fds = image.buffer.export_plane_fds()?.into_plane_fds();
-                        let planes = std::array::from_fn(|index| {
-                            plane_fds[index].as_ref().map(|fd| NativeDmaBufPlane {
-                                fd: fd.as_fd(),
-                                offset: plane_offsets[index],
-                                stride: plane_strides[index],
-                            })
-                        });
-                        let imported = NativeDmaBufCompositionLayer {
-                            custody: None,
-                            image_id: layer.image_id,
-                            frame: NativeMultiPlaneDmaBufFrame {
-                                width: image.buffer.width(),
-                                height: image.buffer.height(),
-                                format: image.buffer.format(),
-                                modifier: image
-                                    .buffer
-                                    .modifier()
-                                    .unwrap_or(u64::from(gbm::Modifier::Invalid)),
-                                plane_count,
-                                planes,
-                            },
-                            target: layer.target,
-                            clip: layer.clip,
-                            alpha: layer.alpha,
-                            sampling: layer.sampling,
-                        };
-                        let texture = if let Some(captured) = &image.pooled {
-                            import_cache.snapshot_texture(egl, display, &target.pipeline, captured, imported, snapshots.import_reuse)?
-                        } else {
-                            import_cache.texture(egl, display, &target.pipeline, imported, snapshots.import_timing_enabled)?
-                        };
-                        target
-                            .pipeline
-                            .draw_texture_layer(
-                                texture,
-                                (image.buffer.width(), image.buffer.height()),
-                                layer.target.into(),
-                                layer.clip.map(Into::into),
-                                layer.alpha,
-                                if image.buffer.format() == 0x3432_5241 {
-                                    crate::NativeCompositionAlphaMode::Premultiplied
-                                } else {
-                                    crate::NativeCompositionAlphaMode::Opaque
-                                },
-                                layer.sampling,
-                                frame.trace,
-                            )
-                            .map_err(|_| NativeGbmScanoutBufferExportDetail::CompositionDrawFailed)
-                    })();
-                    if result.is_ok() {
-                        trace_native_lifecycle("composition_renderer_image_layer_finished");
-                    }
-                    result
-                }
-                NativeCompositionLayer::Solid(layer) => {
-                    trace_native_lifecycle("composition_solid_layer_started");
-                    let result = target
-                        .pipeline
-                        .draw_solid_layer(layer.target.into(), layer.color)
-                        .map_err(|_| NativeGbmScanoutBufferExportDetail::CompositionFinishFailed);
-                    if result.is_ok() {
-                        trace_native_lifecycle("composition_solid_layer_finished");
-                        if trace_layer_pixels {
-                            trace_composition_pixels(
-                                &target.pipeline,
-                                "solid",
-                                layer_index,
-                                layer.target,
-                                0,
-                                u64::from(gbm::Modifier::Invalid),
-                                0,
-                            );
+                    NativeCompositionLayer::Solid(layer) => {
+                        trace_native_lifecycle("composition_solid_layer_started");
+                        let result = pipeline
+                            .draw_solid_layer(layer.target.into(), layer.color)
+                            .map_err(|_| NativeGbmScanoutBufferExportDetail::CompositionFinishFailed);
+                        if result.is_ok() {
+                            trace_native_lifecycle("composition_solid_layer_finished");
+                            if trace_layer_pixels {
+                                trace_composition_pixels(
+                                    pipeline,
+                                    "solid",
+                                    layer_index,
+                                    layer.target,
+                                    0,
+                                    u64::from(gbm::Modifier::Invalid),
+                                    0,
+                                );
+                            }
                         }
+                        result
                     }
-                    result
-                }
-            };
+                };
+            }
         }
-    }
+        draw_result
+    };
+    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+    let draw_result = panel_sample::compose(
+        egl, display, target, snapshots.panel_reads, frame, &passes, &mut draw_passes,
+    );
+    #[cfg(not(all(target_os = "linux", feature = "experimental-native-exchange")))]
+    let draw_result = draw_passes(&target.pipeline);
     // Validation and pixel capture read the whole target, so the confinement
     // ends with the last pass rather than with the render.
     target.pipeline.set_ambient_clip(None);
@@ -753,6 +766,8 @@ fn render_native_target_composition(
                 for (layer_index, layer) in frame.layers.iter().enumerate() {
                     let (source_stage, layer_target) = match layer {
                         NativeCompositionLayer::Cpu(layer) => ("cpu", layer.target),
+                        #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                        NativeCompositionLayer::Panel(_) => unreachable!("panel frames forbid tracing"),
                         NativeCompositionLayer::DmaBuf(layer) => ("dmabuf", layer.target),
                         NativeCompositionLayer::RendererImage(layer) => {
                             ("renderer_image", layer.target)
@@ -773,7 +788,7 @@ fn render_native_target_composition(
                     }
                 }
             }
-            if readback.proof {
+            if allow_readback && readback.proof {
                 match target.pipeline.read_composition_pixels() {
                     Ok(metrics) => {
                         tracing::info!(
@@ -795,7 +810,7 @@ fn render_native_target_composition(
                     ),
                 }
             }
-            if let Some(snapshot) = readback.snapshot {
+            if allow_readback && let Some(snapshot) = readback.snapshot {
                 *snapshot = Some(target.pipeline.read_composition_snapshot(readback.reservation.ok_or(NativeGbmScanoutBufferExportDetail::InvalidTarget)?)
                     .map_err(|_| NativeGbmScanoutBufferExportDetail::CompositionFinishFailed)?);
             }

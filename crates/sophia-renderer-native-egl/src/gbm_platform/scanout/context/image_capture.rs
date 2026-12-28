@@ -153,6 +153,8 @@ impl<T: std::os::fd::AsFd> NativeGbmRenderedScanoutContext<T> {
                 surface.clone(),
                 &mut import_cache,
                 NativeSnapshotCompositionResources {
+                    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                    panel_reads: &mut self.panel_reads,
                     images: &empty_images,
                     fences: &mut self.snapshot_fences,
                     quarantine: &mut self.snapshot_quarantine,

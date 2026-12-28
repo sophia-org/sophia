@@ -604,6 +604,10 @@ where
         request: NativeCompositionOutputRequest<'_>,
     ) -> NativeGbmOwnedScanoutBufferExportReport {
         self.poll_snapshot_fences();
+        #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+        if !panel_sample::admitted(panel_sample::count(frame), self.readback_requested) {
+            return invalid_frame_slot_report();
+        }
         if !request.is_valid()
             || frame.width == 0
             || frame.height == 0
@@ -621,6 +625,12 @@ where
                         || layer.target.width <= 0
                         || layer.target.height <= 0
                         || !layer.alpha.is_finite()
+                }
+                #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+                NativeCompositionLayer::Panel(layer) => {
+                    let (w, h) = layer.view.size();
+                    w == 0 || h == 0 || layer.target.width <= 0 || layer.target.height <= 0
+                        || !layer.alpha.is_finite() || !layer.view.visible()
                 }
                 NativeCompositionLayer::RendererImage(layer) => {
                     !layer.image_id.is_valid()

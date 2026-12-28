@@ -103,7 +103,6 @@ impl Picture {
         })
     }
 
-    #[allow(dead_code, reason = "native composition caller follows")]
     pub(crate) fn sample<F: ReadFence>(
         &self,
         issue: impl FnOnce(Sample<'_>) -> Result<F, Uncertain>,
@@ -119,12 +118,10 @@ impl PanelView {
     pub fn size(&self) -> (u32, u32) {
         (self.plane.layout.width, self.plane.layout.height)
     }
-    #[allow(dead_code, reason = "native composition caller follows")]
     pub(crate) fn picture(&self) -> &Picture {
         &self.picture
     }
 
-    #[allow(dead_code, reason = "native composition caller follows")]
     pub(crate) fn plane<'a>(
         &'a self,
         sample: &'a Sample<'_>,

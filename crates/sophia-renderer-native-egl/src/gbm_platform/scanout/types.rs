@@ -97,10 +97,22 @@ pub struct NativeSolidCompositionLayer {
     pub color: [u8; 3],
 }
 
+#[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+#[derive(Clone, Copy, Debug)]
+pub struct NativePanelCompositionLayer<'a> {
+    pub view: &'a crate::exchange::capture::PanelView,
+    pub target: NativeCompositionRect,
+    pub clip: Option<NativeCompositionRect>,
+    pub alpha: f32,
+    pub sampling: crate::NativeCompositionSampling,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum NativeCompositionLayer<'a> {
     Cpu(NativeCpuCompositionLayer<'a>),
     DmaBuf(NativeDmaBufCompositionLayer<'a>),
+    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+    Panel(NativePanelCompositionLayer<'a>),
     RendererImage(NativeRendererImageCompositionLayer),
     Solid(NativeSolidCompositionLayer),
 }

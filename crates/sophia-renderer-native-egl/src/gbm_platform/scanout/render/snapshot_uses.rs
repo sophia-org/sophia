@@ -1,4 +1,6 @@
 struct NativeSnapshotCompositionResources<'a> {
+    #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
+    panel_reads: &'a mut panel_read::PanelReads,
     images: &'a std::collections::BTreeMap<NativeRendererImageId, NativeRendererImage>,
     fences: &'a mut Vec<NativeSnapshotFence>,
     quarantine: &'a mut Vec<std::rc::Rc<NativeCaptureAllocation>>,

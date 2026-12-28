@@ -3,7 +3,7 @@
 use super::{NativeRenderTarget, PersistentXrgb8888GlPipeline};
 use crate::exchange::{
     Observation, Uncertain,
-    capture::{Picture, ReadFence, Reading, readers},
+    capture::{Picture, ReadFence, Reading, Sample, readers},
     copy_check,
 };
 use khronos_egl as egl;
@@ -19,10 +19,14 @@ impl PanelReads {
     pub(super) fn abandon(&mut self, egl: &Egl, display: egl::Display, context: egl::Context) {
         self.0.abandon(egl, (display, context));
     }
-}
 
-#[allow(dead_code, reason = "frame composition caller lands separately")]
-impl PanelReads {
+    pub(super) fn pending(&self) -> bool {
+        !self.0.0.is_empty()
+    }
+    pub(super) fn contains(&self, display: egl::Display, context: egl::Context) -> bool {
+        self.0.0.iter().any(|p| p.key == (display, context))
+    }
+
     /// None skips before sampling. The closure must include the last sample.
     pub(super) fn issue(
         &mut self,
@@ -30,11 +34,11 @@ impl PanelReads {
         display: egl::Display,
         target: &mut NativeRenderTarget,
         picture: Option<&Picture>,
-        draw: impl FnOnce(&mut PersistentXrgb8888GlPipeline) -> Result<(), Uncertain>,
+        draw: impl FnOnce(&mut PersistentXrgb8888GlPipeline, &Sample<'_>) -> Result<(), Uncertain>,
     ) -> Result<Option<Observation>, Uncertain> {
         self.0
-            .issue(egl, (display, target.egl_context), picture, || {
-                draw(&mut target.pipeline)
+            .issue(egl, (display, target.egl_context), picture, |sample| {
+                draw(&mut target.pipeline, sample)
             })
     }
 
@@ -111,7 +115,7 @@ impl<K: Copy + Eq, S: Copy> Reads<K, S> {
         api: &impl Api<K, S>,
         key: K,
         picture: Option<&Picture>,
-        draw: impl FnOnce() -> Result<(), Uncertain>,
+        draw: impl FnOnce(&Sample<'_>) -> Result<(), Uncertain>,
     ) -> Result<Option<Observation>, Uncertain> {
         let Some(picture) = picture else {
             return Ok(None);
@@ -123,8 +127,8 @@ impl<K: Copy + Eq, S: Copy> Reads<K, S> {
             return Err(Uncertain);
         }
         let sync = Rc::new(Cell::new(None));
-        let reading = picture.read(|| {
-            draw()?;
+        let reading = picture.sample(|sample| {
+            draw(&sample)?;
             if api.current() != Some(key) {
                 return Err(Uncertain);
             }

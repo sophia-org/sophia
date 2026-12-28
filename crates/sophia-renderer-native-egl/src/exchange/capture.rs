@@ -20,7 +20,6 @@ mod view;
 use readers::Readers;
 pub use readers::{Picture, ReadFence, Reading};
 #[cfg(feature = "experimental-native-exchange")]
-#[allow(unused_imports, reason = "native composition caller follows")]
 pub(crate) use view::Sample;
 #[cfg(feature = "experimental-native-exchange")]
 pub(crate) use view::Targets;
