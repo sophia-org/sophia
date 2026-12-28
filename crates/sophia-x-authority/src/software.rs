@@ -192,7 +192,7 @@ impl XSoftwareBufferStore {
         source_origin: (i32, i32),
         mask_origin: (i32, i32),
         rect: Rect,
-        clip: Option<&[Rect]>,
+        clip: crate::XClip<'_>,
         format: XRenderPictFormatKind,
     ) -> Option<XAuthorityCpuDrawResult> {
         let handle = self.allocate_handle();
@@ -216,7 +216,7 @@ impl XSoftwareBufferStore {
     }
 
     /// Fill rectangles of a picture with one premultiplied color through a
-    /// RENDER operator, clipped to the picture's translated clip list.
+    /// RENDER operator, clipped to the picture's clip list.
     pub(crate) fn render_fill(
         &mut self,
         drawable: XResourceId,
@@ -224,7 +224,7 @@ impl XSoftwareBufferStore {
         op: u8,
         color: [u8; 4],
         rects: &[Rect],
-        clip: Option<&[Rect]>,
+        clip: crate::XClip<'_>,
         format: XRenderPictFormatKind,
     ) -> Option<XAuthorityCpuDrawResult> {
         let handle = self.allocate_handle();

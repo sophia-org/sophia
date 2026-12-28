@@ -248,8 +248,9 @@ pub(super) fn fill_rect_masked(
     let stride = usize::try_from(buffer.stride).unwrap_or(0);
     let bytes = bytes_mut(buffer);
     for y in top..bottom {
+        let row = gc.clip().row(y);
         for x in left..right {
-            if !pixel_in_clip_rects(x, y, gc) {
+            if !row.admits(x) {
                 continue;
             }
             let (pixel_x, pixel_y) = (
@@ -284,8 +285,9 @@ pub(super) fn fill_rect(
     let stride = usize::try_from(buffer.stride).unwrap_or(0);
     let bytes = bytes_mut(buffer);
     for y in top..bottom {
+        let row = gc.clip().row(y);
         for x in left..right {
-            if !pixel_in_clip(x, y, gc) {
+            if !row.admits(x) {
                 continue;
             }
             let offset = y.saturating_mul(stride).saturating_add(x.saturating_mul(4));
@@ -372,7 +374,7 @@ pub(super) fn set_pixel(
     let Ok(y) = usize::try_from(y) else {
         return;
     };
-    if !pixel_in_clip(x, y, gc) {
+    if !gc.clip().row(y).admits(x) {
         return;
     }
     let stride = usize::try_from(buffer.stride).unwrap_or(0);
@@ -557,8 +559,9 @@ pub(super) fn put_image_pixels(
     let source_stride = rect.width as usize * 4;
     let bytes = bytes_mut(buffer);
     for y in top..bottom {
+        let row = gc.clip().row(y);
         for x in left..right {
-            if !pixel_in_clip(x, y, gc) {
+            if !row.admits(x) {
                 continue;
             }
             let src = (y as i64 - i64::from(rect.y)) as usize * source_stride
@@ -608,28 +611,6 @@ pub(super) fn draw_glyph(
 }
 
 pub(super) use sophia_protocol::authority::cpu_buffer::clipped_bounds;
-
-pub(super) fn pixel_in_clip(x: usize, y: usize, gc: &XGraphicsContextValues) -> bool {
-    pixel_in_clip_rects(x, y, gc)
-}
-
-/// Whether the clip *rectangles* admit a pixel. A pixmap mask is consulted
-/// separately, by the caller that holds the store.
-fn pixel_in_clip_rects(x: usize, y: usize, gc: &XGraphicsContextValues) -> bool {
-    if gc.clip_rectangles.is_none() {
-        return true;
-    }
-    let x = i32::try_from(x).unwrap_or(i32::MAX);
-    let y = i32::try_from(y).unwrap_or(i32::MAX);
-    gc.clip_rectangles.iter().flatten().any(|rect| {
-        let left = rect.x.saturating_add(i32::from(gc.clip_x_origin));
-        let top = rect.y.saturating_add(i32::from(gc.clip_y_origin));
-        x >= left
-            && y >= top
-            && x < left.saturating_add(rect.width)
-            && y < top.saturating_add(rect.height)
-    })
-}
 
 pub(super) fn apply_raster_function(
     source: u32,

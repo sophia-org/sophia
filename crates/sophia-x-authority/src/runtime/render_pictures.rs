@@ -2,15 +2,15 @@
 ///
 /// The record carries what compositing needs and nothing the drawable
 /// already knows. `format` decides how the 32-bit store slots behind the
-/// drawable are read and written; the clip list is kept in destination
-/// coordinates exactly as the client sent it, translated at use.
+/// drawable are read and written; the clip list is kept relative to its
+/// origin, as the client sent it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct XRenderPictureRecord {
     pub drawable: crate::XResourceId,
     pub drawable_is_window: bool,
     pub format: crate::XRenderPictFormatKind,
     pub repeat: crate::XRenderRepeat,
-    pub clip_rects: Option<Vec<Rect>>,
+    pub clip_rects: Option<crate::XClipRegion>,
     pub clip_x_origin: i16,
     pub clip_y_origin: i16,
     pub component_alpha: bool,
@@ -23,6 +23,15 @@ pub struct XRenderPictureRecord {
     /// Set when the picture generates its pixels -- a solid fill or a
     /// gradient -- and therefore has no drawable behind it.
     pub generated: Option<crate::XRenderGeneratedSource>,
+}
+
+impl XRenderPictureRecord {
+    fn clip(&self) -> crate::XClip<'_> {
+        crate::XClip {
+            region: self.clip_rects.as_ref(),
+            origin: (self.clip_x_origin, self.clip_y_origin),
+        }
+    }
 }
 
 /// Why a RENDER picture request was refused, kept fine-grained because the
@@ -48,6 +57,8 @@ pub(crate) enum XRenderPictureError {
     /// An argument that does not fit the request it arrived with -- a filter
     /// that takes no parameters, sent with parameters.
     ParameterMismatch,
+    /// A clip list that takes more work to prepare than one request may cause.
+    ClipTooComplex,
 }
 
 impl XAuthorityRuntime {
@@ -178,6 +189,8 @@ impl XAuthorityRuntime {
             .render_pictures
             .get_mut(&picture)
             .ok_or(XRenderPictureError::UnknownPicture)?;
+        let rectangles = crate::XClipRegion::new(&rectangles)
+            .map_err(|_| XRenderPictureError::ClipTooComplex)?;
         record.clip_x_origin = clip_x_origin;
         record.clip_y_origin = clip_y_origin;
         record.clip_rects = Some(rectangles);
@@ -307,23 +320,6 @@ impl XAuthorityRuntime {
         }
     }
 
-    /// The picture's clip list translated into destination coordinates,
-    /// ready for the store's per-pixel check. None is unrestricted; an empty
-    /// region suppresses drawing.
-    fn render_translated_clip(record: &XRenderPictureRecord) -> Option<Vec<Rect>> {
-        record.clip_rects.as_ref().map(|rects| {
-            rects
-                .iter()
-                .map(|rect| Rect {
-                    x: rect.x.saturating_add(i32::from(record.clip_x_origin)),
-                    y: rect.y.saturating_add(i32::from(record.clip_y_origin)),
-                    width: rect.width,
-                    height: rect.height,
-                })
-                .collect()
-        })
-    }
-
     /// The target size and, for a window, its generation -- the same split
     /// `apply_text_draw` makes, because a pixmap mutation ends in the store
     /// while a window mutation must reach the engine.
@@ -426,7 +422,7 @@ impl XAuthorityRuntime {
             visible.y.saturating_sub(rect.y),
         );
         let rect = visible;
-        let clip = Self::render_translated_clip(&destination_record);
+        let clip = destination_record.clip();
         let Some(result) = self.software_buffers.render_composite(
             destination_record.drawable,
             size,
@@ -443,7 +439,7 @@ impl XAuthorityRuntime {
                 i32::from(mask_origin.1).saturating_add(clipped_by.1),
             ),
             rect,
-            clip.as_deref(),
+            clip,
             destination_record.format,
         ) else {
             return Ok(XAuthorityResponsePacket::rejected(
@@ -503,14 +499,14 @@ impl XAuthorityRuntime {
             (color[0] >> 8) as u8,
             (color[3] >> 8) as u8,
         ];
-        let clip = Self::render_translated_clip(&record);
+        let clip = record.clip();
         let Some(result) = self.software_buffers.render_fill(
             record.drawable,
             size,
             op,
             color,
             rectangles,
-            clip.as_deref(),
+            clip,
             record.format,
         ) else {
             return Ok(XAuthorityResponsePacket::rejected(

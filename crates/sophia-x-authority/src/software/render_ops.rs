@@ -129,23 +129,6 @@ pub(crate) fn render_blend_pixel(op: u8, src: [u8; 4], dst: [u8; 4]) -> [u8; 4] 
     out
 }
 
-/// Whether a destination point is inside the picture's clip list, already
-/// translated by its clip origin. None permits every point; an empty list
-/// permits none.
-fn render_point_in_clip(x: usize, y: usize, clip: Option<&[Rect]>) -> bool {
-    let Some(clip) = clip else {
-        return true;
-    };
-    let x = i32::try_from(x).unwrap_or(i32::MAX);
-    let y = i32::try_from(y).unwrap_or(i32::MAX);
-    clip.iter().any(|rect| {
-        x >= rect.x
-            && y >= rect.y
-            && x < rect.x.saturating_add(rect.width)
-            && y < rect.y.saturating_add(rect.height)
-    })
-}
-
 /// Fill one rectangle with one premultiplied color through an operator,
 /// honouring the destination format and clip list.
 pub(super) fn render_fill_rect(
@@ -153,7 +136,7 @@ pub(super) fn render_fill_rect(
     rect: Rect,
     op: u8,
     color: [u8; 4],
-    clip: Option<&[Rect]>,
+    clip: crate::XClip<'_>,
     format: XRenderPictFormatKind,
 ) {
     let Some((left, top, right, bottom)) = clipped_bounds(buffer.size, rect) else {
@@ -162,8 +145,9 @@ pub(super) fn render_fill_rect(
     let stride = usize::try_from(buffer.stride).unwrap_or(0);
     let bytes = bytes_mut(buffer);
     for y in top..bottom {
+        let row = clip.row(y);
         for x in left..right {
-            if !render_point_in_clip(x, y, clip) {
+            if !row.admits(x) {
                 continue;
             }
             let offset = y.saturating_mul(stride).saturating_add(x.saturating_mul(4));
@@ -464,7 +448,7 @@ pub(super) fn render_composite_rect(
     source_origin: (i32, i32),
     mask_origin: (i32, i32),
     rect: Rect,
-    clip: Option<&[Rect]>,
+    clip: crate::XClip<'_>,
     format: XRenderPictFormatKind,
 ) {
     let Some((left, top, right, bottom)) = clipped_bounds(buffer.size, rect) else {
@@ -473,8 +457,9 @@ pub(super) fn render_composite_rect(
     let stride = usize::try_from(buffer.stride).unwrap_or(0);
     let bytes = bytes_mut(buffer);
     for y in top..bottom {
+        let row = clip.row(y);
         for x in left..right {
-            if !render_point_in_clip(x, y, clip) {
+            if !row.admits(x) {
                 continue;
             }
             let dx = i32::try_from(x).unwrap_or(i32::MAX).saturating_sub(rect.x);

@@ -25,6 +25,7 @@ include!("x11_wire/extensions_dispatch.rs");
 mod randr_properties;
 include!("x11_wire/xkb_xi_dispatch.rs");
 include!("x11_wire/render_dispatch.rs");
+include!("x11_wire/clip_lists.rs");
 include!("x11_wire/xfixes_dispatch.rs");
 include!("x11_wire/shape_dispatch.rs");
 include!("x11_wire/render_sampling_dispatch.rs");

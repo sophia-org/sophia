@@ -189,3 +189,126 @@ fn journal_keeps_owned_image_allocations_while_rebuilding_coverage() {
         &expected,
     );
 }
+
+fn clip_gc(clip: &[Rect], origin: (i16, i16)) -> XGraphicsContextValues {
+    XGraphicsContextValues {
+        foreground: 0x00ff_ffff,
+        clip_x_origin: origin.0,
+        clip_y_origin: origin.1,
+        clip_rectangles: Some(crate::XClipRegion::new(clip).unwrap()),
+        ..XGraphicsContextValues::default()
+    }
+}
+
+/// Rounding to a density puts neighbouring rectangles of a clip over each
+/// other. The replay draws what a walk over the list as sent does, each of
+/// its rectangles rounded outward.
+#[test]
+fn a_replay_through_a_clip_matches_the_list_as_sent() {
+    let at = |x, y, width, height| Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    let lists = [
+        vec![],
+        vec![at(1, 1, 3, 3), at(4, 1, 2, 3), at(2, 4, 5, 1)],
+        vec![
+            at(0, 0, 5, 5),
+            at(3, 3, 5, 5),
+            at(1, 6, 1, 1),
+            at(3, 6, 1, 1),
+        ],
+        vec![
+            at(1, 0, 1, 9),
+            at(3, 1, 1, 7),
+            at(5, 2, 1, 5),
+            at(0, 4, 9, 1),
+        ],
+    ];
+    for (density, side) in [(1_250, 12), (1_500, 14), (2_000, 18)] {
+        let class = SurfaceRasterClass {
+            density_millis: density,
+            transform: SurfaceRasterTransform::Normal,
+        };
+        let floor = |value: i32| (value * density as i32).div_euclid(1_000);
+        let ceil = |value: i32| -floor(-value);
+        for list in &lists {
+            for origin in [(0, 0), (1, -1), (-1, 1)] {
+                let mut snapshot = AuthorityCpuBufferSnapshot {
+                    handle: 1,
+                    drawable: XResourceId::new(7, 1).local,
+                    size: Size {
+                        width: side,
+                        height: side,
+                    },
+                    stride: side as u32 * 4,
+                    format: X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888,
+                    generation: 1,
+                    bytes: Arc::new(vec![0; (side * side * 4) as usize]),
+                };
+                let command = XAuthorityRasterCommand::Paint {
+                    rects: vec![at(0, 0, 9, 9)],
+                    gc: clip_gc(list, origin),
+                };
+                apply_command(&mut snapshot, class, &command);
+                let edge = ceil(9);
+                for y in 0..side {
+                    for x in 0..side {
+                        let (left, top) = (x - floor(origin.0.into()), y - floor(origin.1.into()));
+                        let drawn = x < edge
+                            && y < edge
+                            && list.iter().any(|rect| {
+                                left >= floor(rect.x)
+                                    && top >= floor(rect.y)
+                                    && left < ceil(rect.x + rect.width)
+                                    && top < ceil(rect.y + rect.height)
+                            });
+                        let offset = ((y * side + x) * 4) as usize;
+                        assert_eq!(
+                            snapshot.bytes[offset] != 0,
+                            drawn,
+                            "{density} at {x},{y} through {list:?} from {origin:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every density would prepare a long clip list again, so its command is not
+/// kept and the surface shows its scaled pixels.
+#[test]
+fn a_command_with_a_long_clip_list_is_not_kept() {
+    for (extra, kept) in [(0, true), (1, false)] {
+        let presentation = XResourceId::new(7, 1);
+        let mut store = XAuthorityRasterStore::default();
+        store.record(
+            presentation,
+            SIZE,
+            XAuthorityRasterCommand::Clear {
+                rect: WHOLE,
+                pixel: 0,
+            },
+        );
+        let clip: Vec<Rect> = (0..X_AUTHORITY_RASTER_JOURNAL_MAX_CLIP_RECTS + extra)
+            .map(|x| Rect {
+                x: 2 * x as i32,
+                y: 0,
+                width: 1,
+                height: 1,
+            })
+            .collect();
+        store.record(
+            presentation,
+            SIZE,
+            XAuthorityRasterCommand::Paint {
+                rects: vec![WHOLE],
+                gc: clip_gc(&clip, (0, 0)),
+            },
+        );
+        assert_eq!(store.surfaces[&presentation].replayable, kept);
+    }
+}

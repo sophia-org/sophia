@@ -22,6 +22,7 @@ mod tests;
 
 pub(crate) const X_AUTHORITY_RASTER_JOURNAL_MAX_COMMANDS: usize = 4_096;
 pub(crate) const X_AUTHORITY_RASTER_JOURNAL_MAX_PAYLOAD_BYTES: usize = 4 * 1024 * 1024;
+const X_AUTHORITY_RASTER_JOURNAL_MAX_CLIP_RECTS: usize = 1_024;
 
 /// Why a surface published sampled compatibility content instead of an
 /// authority-owned native-density variant.
@@ -338,30 +339,13 @@ impl XAuthorityRasterCommand {
         let clip = |mut gc: XGraphicsContextValues| {
             let origin_x = i32::from(gc.clip_x_origin);
             let origin_y = i32::from(gc.clip_y_origin);
-            let current = gc.clip_rectangles.as_ref().map(|rects| {
-                rects
-                    .iter()
-                    .map(|rect| Rect {
-                        x: rect.x.saturating_add(origin_x),
-                        y: rect.y.saturating_add(origin_y),
-                        ..*rect
-                    })
-                    .collect::<Vec<_>>()
-            });
-            let clipped = match current {
-                Some(current) => intersect(&current, visible)?,
+            let clipped = match &gc.clip_rectangles {
+                Some(clip) => intersect(&clip.placed_at(origin_x, origin_y), visible)?,
                 None => visible.to_vec(),
             };
-            gc.clip_rectangles = Some(
-                clipped
-                    .into_iter()
-                    .map(|rect| Rect {
-                        x: rect.x.saturating_sub(origin_x),
-                        y: rect.y.saturating_sub(origin_y),
-                        ..rect
-                    })
-                    .collect(),
-            );
+            let place = |rect: &Rect| super::translate_rect(*rect, -origin_x, -origin_y);
+            let clipped: Vec<Rect> = clipped.iter().map(place).collect();
+            gc.clip_rectangles = Some(crate::XClipRegion::new(&clipped)?);
             Ok(gc)
         };
         Ok(match self {
@@ -430,16 +414,7 @@ impl XAuthorityRasterCommand {
         let through_clip = |rects: &[Rect], gc: &XGraphicsContextValues| match &gc.clip_rectangles {
             None => rects.to_vec(),
             Some(clip) => {
-                let origin_x = i32::from(gc.clip_x_origin);
-                let origin_y = i32::from(gc.clip_y_origin);
-                let clip = clip
-                    .iter()
-                    .map(|rect| Rect {
-                        x: rect.x.saturating_add(origin_x),
-                        y: rect.y.saturating_add(origin_y),
-                        ..*rect
-                    })
-                    .collect::<Vec<_>>();
+                let clip = clip.placed_at(gc.clip_x_origin.into(), gc.clip_y_origin.into());
                 intersect(rects, &clip).unwrap_or_default()
             }
         };
@@ -509,13 +484,17 @@ impl XAuthorityRasterCommand {
     }
 }
 
+/// A long clip list is prepared again for every density that replays it, so
+/// it counts as more than a journal holds.
 fn gc_bytes(gc: &XGraphicsContextValues) -> usize {
-    size_of::<XGraphicsContextValues>().saturating_add(
-        gc.clip_rectangles
-            .as_ref()
-            .map_or(0, Vec::len)
-            .saturating_mul(size_of::<Rect>()),
-    )
+    let clip = gc
+        .clip_rectangles
+        .as_ref()
+        .map_or(0, |clip| clip.rects().len());
+    if clip > X_AUTHORITY_RASTER_JOURNAL_MAX_CLIP_RECTS {
+        return X_AUTHORITY_RASTER_JOURNAL_MAX_PAYLOAD_BYTES + 1;
+    }
+    size_of::<XGraphicsContextValues>() + clip * size_of::<Rect>()
 }
 
 fn translate_gc_clip(gc: &mut XGraphicsContextValues, x: i32, y: i32) {

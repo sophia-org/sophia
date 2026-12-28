@@ -241,8 +241,10 @@ impl XAuthorityRuntime {
         let rects = record
             .values
             .clip_rectangles
-            .clone()
-            .ok_or(XFixesSourceError::NoClip)?;
+            .as_ref()
+            .ok_or(XFixesSourceError::NoClip)?
+            .rects()
+            .to_vec();
         self.create_xfixes_region(namespace, region, rects, generation)
             .map_err(|_| XFixesSourceError::IdInUse)
     }
@@ -265,7 +267,8 @@ impl XAuthorityRuntime {
         if record.generated.is_some() {
             return Err(XFixesSourceError::UnknownPicture);
         }
-        let rects = record.clip_rects.ok_or(XFixesSourceError::NoClip)?;
+        let clip = record.clip_rects.ok_or(XFixesSourceError::NoClip)?;
+        let rects = clip.rects().to_vec();
         self.create_xfixes_region(namespace, region, rects, generation)
             .map_err(|_| XFixesSourceError::IdInUse)
     }

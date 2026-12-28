@@ -20,6 +20,7 @@ mod drawing;
 mod event;
 mod evidence;
 pub use evidence::{PresentEvidenceScope, aggregate_present_evidence, flush_present_evidence};
+mod clip_region;
 mod explicit_pointer_grab;
 mod focus_events;
 mod font;
@@ -86,6 +87,7 @@ pub use synthetic_executor::*;
 pub(crate) fn x11_authority_trace_enabled() -> bool {
     std::env::var_os("SOPHIA_X11_AUTHORITY_TRACE").is_some()
 }
+pub use clip_region::*;
 pub use glx::*;
 pub use graphics_context::*;
 pub use input_authority::*;

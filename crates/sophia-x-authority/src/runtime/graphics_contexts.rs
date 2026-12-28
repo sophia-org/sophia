@@ -159,6 +159,8 @@ impl XAuthorityRuntime {
         clip_y_origin: i16,
         rectangles: Vec<Rect>,
     ) -> Result<(), XAuthorityRuntimeError> {
+        self.graphics_contexts.get(namespace, gc)?;
+        let rectangles = crate::XClipRegion::new(&rectangles)?;
         let held = self.graphics_contexts.held_by(gc);
         self.graphics_contexts
             .set_clip_rectangles(namespace, gc, clip_x_origin, clip_y_origin, rectangles)

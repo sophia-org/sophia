@@ -71,7 +71,7 @@ impl XAuthorityRuntime {
                 .saturating_add(i32::from(source_origin.1))
                 .saturating_sub(anchor.1),
         );
-        let clip = Self::render_translated_clip(&destination_record);
+        let clip = destination_record.clip();
         let Some(result) = self.software_buffers.render_composite(
             destination_record.drawable,
             size,
@@ -82,7 +82,7 @@ impl XAuthorityRuntime {
             origin,
             mask_origin,
             visible,
-            clip.as_deref(),
+            clip,
             destination_record.format,
         ) else {
             return Ok(XAuthorityResponsePacket::rejected(

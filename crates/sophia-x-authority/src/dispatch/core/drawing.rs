@@ -748,13 +748,8 @@ fn graphics_exposed_rects(
     };
     let clip: Vec<Rect> = match &values.clip_rectangles {
         Some(rectangles) => rectangles
-            .iter()
-            .map(|rectangle| Rect {
-                x: rectangle.x + i32::from(values.clip_x_origin),
-                y: rectangle.y + i32::from(values.clip_y_origin),
-                width: rectangle.width,
-                height: rectangle.height,
-            })
+            .placed_at(values.clip_x_origin.into(), values.clip_y_origin.into())
+            .into_iter()
             .filter_map(|rectangle| rect_intersection(rectangle, destination_bounds))
             .collect(),
         None => vec![destination_bounds],

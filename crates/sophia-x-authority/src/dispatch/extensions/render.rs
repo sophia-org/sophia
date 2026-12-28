@@ -132,6 +132,7 @@ fn render_picture_error_code(error: crate::XRenderPictureError) -> XErrorCode {
         crate::XRenderPictureError::RefusedAttribute => XErrorCode::BadImplementation,
         crate::XRenderPictureError::UnknownPicture => XErrorCode::RenderPicture,
         crate::XRenderPictureError::ParameterMismatch => XErrorCode::BadMatch,
+        crate::XRenderPictureError::ClipTooComplex => XErrorCode::BadAlloc,
     }
 }
 

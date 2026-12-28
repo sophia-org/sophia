@@ -325,7 +325,7 @@ impl XAuthorityRuntime {
         }
 
         let source_plane = self.render_source_plane(&source_record);
-        let clip = Self::render_translated_clip(&destination_record);
+        let clip = destination_record.clip();
         let mut damage = Region::empty();
         let mut handle = None;
         for (x, y, glyph) in placements {
@@ -379,7 +379,7 @@ impl XAuthorityRuntime {
                 ),
                 clipped_by,
                 rect,
-                clip.as_deref(),
+                clip,
                 destination_record.format,
             ) else {
                 // The destination could not take this glyph. The ones

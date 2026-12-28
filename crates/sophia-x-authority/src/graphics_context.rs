@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use sophia_protocol::{NamespaceId, Rect};
+use sophia_protocol::NamespaceId;
 
 use crate::{XAuthorityAccessError, XFontHandle, XResourceId};
 
@@ -66,7 +66,7 @@ pub struct XGraphicsContextValues {
     pub clip_x_origin: i16,
     pub clip_y_origin: i16,
     /// None is unrestricted; an explicitly empty list suppresses all drawing.
-    pub clip_rectangles: Option<Vec<Rect>>,
+    pub clip_rectangles: Option<crate::XClipRegion>,
     /// A requested pixmap clip; unsupported values are rejected before storage.
     pub clip_mask: Option<XResourceId>,
 }
@@ -98,6 +98,15 @@ impl Default for XGraphicsContextValues {
             clip_y_origin: 0,
             clip_rectangles: None,
             clip_mask: None,
+        }
+    }
+}
+
+impl XGraphicsContextValues {
+    pub(crate) fn clip(&self) -> crate::XClip<'_> {
+        crate::XClip {
+            region: self.clip_rectangles.as_ref(),
+            origin: (self.clip_x_origin, self.clip_y_origin),
         }
     }
 }
@@ -316,7 +325,7 @@ impl XGraphicsContextTable {
         id: XResourceId,
         clip_x_origin: i16,
         clip_y_origin: i16,
-        rectangles: Vec<Rect>,
+        rectangles: crate::XClipRegion,
     ) -> Result<(), XAuthorityAccessError> {
         let record = self
             .records

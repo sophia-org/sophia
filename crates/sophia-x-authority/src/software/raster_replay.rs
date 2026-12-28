@@ -56,11 +56,12 @@ fn projected_gc(gc: &XGraphicsContextValues, density: u32) -> XGraphicsContextVa
         } else {
             i16::MAX
         });
-    projected.clip_rectangles = gc.clip_rectangles.as_ref().map(|rects| {
-        rects
-            .iter()
-            .map(|rect| project_rect(*rect, density))
-            .collect()
+    // Rounded outward, neighbours lie over each other. A retained list is
+    // short, so this cannot be too much work; without a list nothing is drawn.
+    projected.clip_rectangles = gc.clip_rectangles.as_ref().map(|clip| {
+        let project = |rect: &Rect| project_rect(*rect, density);
+        let rects: Vec<Rect> = clip.rects().iter().map(project).collect();
+        crate::XClipRegion::new(&rects).unwrap_or_default()
     });
     projected
 }
