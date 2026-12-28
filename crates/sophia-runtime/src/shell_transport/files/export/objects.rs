@@ -33,6 +33,13 @@ impl Node {
             #[cfg(any(test, feature = "experimental-panel-transfer"))]
             Self::Trial => 27,
             #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Self::Sheet => 28,
+            #[cfg(all(
                 feature = "panel-control-ring",
                 target_os = "linux",
                 target_pointer_width = "64",
@@ -169,6 +176,15 @@ impl ShellFiles {
         #[cfg(any(test, feature = "experimental-panel-transfer"))]
         if self.disclose_transfer() {
             entries.push((b"pixel-trial", Node::Trial));
+        }
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.has_sheet() {
+            entries.push((b"sheet", Node::Sheet));
         }
         if self.owned_disclosed() {
             entries.push((crate::owned_ring_protocol::CONTROL_FILE, Node::OwnedRing));

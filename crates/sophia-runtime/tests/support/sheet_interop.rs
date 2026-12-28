@@ -30,6 +30,16 @@ fn exited(s: &ShellComponentTransport, child: &OwnedFd, until: Instant) -> bool 
 #[test]
 #[ignore = "requires the disposable SDK and Lom sheet peer"]
 fn sheet_sdk_lom_peer_receives_one_marker() {
+    serve(&[]);
+}
+
+#[test]
+#[ignore = "requires the disposable SDK discovery and Lom sheet peer"]
+fn sheet_sdk_lom_discovers_the_same_layout() {
+    serve(&["--sheet"]);
+}
+
+fn serve(args: &[&str]) {
     let (mut s, mut epochs) = base();
     s.prepare_panel_listener().unwrap();
     let path = s.socket_path().with_file_name("t533.sheet");
@@ -37,6 +47,7 @@ fn sheet_sdk_lom_peer_receives_one_marker() {
         Command::new(std::env::var_os("SOPHIA_PANEL_SHEET_PEER").unwrap())
             .env_clear()
             .arg(s.socket_path())
+            .args(args)
             .stdin(Stdio::piped())
             .spawn()
             .unwrap(),
@@ -92,13 +103,15 @@ fn sheet_sdk_lom_peer_receives_one_marker() {
             );
             assert_eq!((request.desired_width, request.desired_height), (1920, 24));
             assert_eq!(request.margins, placement.margins);
+            s.stage_panel_sheet(&epochs, sheet::LAYOUT).unwrap();
             s.grant_content_allocation(&mut epochs, 1, placement.clone(), &[])
                 .unwrap();
             break;
         }
     }
     assert!(!path.exists());
-    let (binding, peer) = s.take_panel_sheet(&epochs).unwrap();
+    let (binding, layout, peer) = s.take_panel_sheet(&epochs).unwrap();
+    assert_eq!(layout, sheet::LAYOUT);
     assert_eq!(binding.snapshot(), &placement);
     let name = path.with_file_name("marker");
     let mut file = std::fs::File::create_new(&name).unwrap();

@@ -101,6 +101,13 @@ pub(in crate::shell_transport) enum Node {
     OwnedRing,
     #[cfg(any(test, feature = "experimental-panel-transfer"))]
     Trial,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Sheet,
     /// One pinned text line about this attach (t257).
     Status,
 }
@@ -270,6 +277,13 @@ pub(in crate::shell_transport) struct ShellFiles {
     draw: draw::DrawQueue,
     #[cfg(any(test, feature = "experimental-panel-transfer"))]
     trial: transfer::Pilot,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    sheet: Option<Box<[u8; 128]>>,
     owned: owned_ring::OwnedRingExport,
     /// The Begin, Chunk and End of the candidate being handed to the owner.
     candidate_parts: VecDeque<(TransactionId, ShellContentRecord)>,
@@ -364,11 +378,58 @@ impl ShellFiles {
             draw: draw::DrawQueue::default(),
             #[cfg(any(test, feature = "experimental-panel-transfer"))]
             trial: transfer::Pilot::new(role),
+#[cfg(all(feature="experimental-panel-loan",target_os="linux",target_pointer_width="64",target_has_atomic="64"))]
+            sheet: None,
             owned: owned_ring::OwnedRingExport::new(),
             candidate_parts: VecDeque::with_capacity(3),
             native_candidate_parts: VecDeque::with_capacity(3),
             catalog_candidate_parts: VecDeque::with_capacity(3),
         }
+    }
+
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(in crate::shell_transport) fn install_sheet(
+        &mut self,
+        grant: ContentGrant,
+        record: [u8; 128],
+    ) -> Result<(), Errno> {
+        if self.revoked
+            || !self.attached
+            || !self.negotiated
+            || self.sheet.is_some()
+            || self.capabilities != crate::shell_transport::negotiation_panel::SHEET_WELCOME
+            || self
+                .content_limits
+                .as_ref()
+                .is_none_or(|limits| limits.grant != grant)
+        {
+            return Err(Errno::ESTALE);
+        }
+        self.sheet = Some(Box::new(record));
+        Ok(())
+    }
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(in crate::shell_transport) fn has_sheet(&self) -> bool {
+        self.sheet.is_some()
+    }
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(in crate::shell_transport) fn end_sheet(&mut self) {
+        self.sheet = None;
     }
 
     pub(in crate::shell_transport) fn bind_connection(&mut self, connection: ConnectionId) {
@@ -388,6 +449,15 @@ impl ShellFiles {
         self.revoked = true;
         #[cfg(any(test, feature = "experimental-panel-transfer"))]
         self.end_transfer();
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        {
+            self.sheet = None;
+        }
         self.reset_owned_ring();
         #[cfg(feature = "experimental-draw")]
         {
@@ -637,6 +707,13 @@ impl Export for ShellFiles {
         let size = match (node, handle) {
             #[cfg(any(test, feature = "experimental-panel-transfer"))]
             (Node::Trial, _) => self.transfer_size(),
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            (Node::Sheet, _) => self.sheet.as_ref().map_or(0, |_| 128),
             (Node::Api, _) => self.api.len() as u64,
             (Node::Status, Some(Handle::Status(line))) => line.len() as u64,
             (Node::ImageChannel, Some(Handle::ImageDiscovery(discovery))) => {
@@ -729,6 +806,13 @@ impl Export for ShellFiles {
             Node::OwnedRing if !self.owned_disclosed() => Err(Errno::ENOENT),
             #[cfg(any(test, feature = "experimental-panel-transfer"))]
             Node::Trial => self.open_transfer(),
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Node::Sheet if self.sheet.is_none() => Err(Errno::ESTALE),
             Node::ImageChannel if self.image_disclosed() => Ok(Handle::ImageDiscovery(
                 self.image
                     .as_ref()
@@ -834,6 +918,17 @@ impl Export for ShellFiles {
             }
             #[cfg(any(test, feature = "experimental-panel-transfer"))]
             (Node::Trial, Handle::Plain) => self.read_transfer(offset, count),
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            (Node::Sheet, Handle::Plain) => self
+                .sheet
+                .as_ref()
+                .map(|s| slice(s.as_slice(), offset, count))
+                .ok_or(Errno::ESTALE),
             (Node::Api, _) => Ok(slice(&self.api, offset, count)),
             (Node::Status, Handle::Status(line)) => Ok(slice(line.as_bytes(), offset, count)),
             (Node::ImageChannel, Handle::ImageDiscovery(discovery)) => {
@@ -942,6 +1037,15 @@ impl Export for ShellFiles {
         #[cfg(any(test, feature = "experimental-panel-transfer"))]
         if _node == Node::Trial && handle.is_some() {
             self.end_transfer();
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            {
+                self.sheet = None;
+            }
         }
         #[cfg(all(
             feature = "panel-control-ring",

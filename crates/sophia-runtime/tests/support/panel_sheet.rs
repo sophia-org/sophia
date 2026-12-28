@@ -203,12 +203,26 @@ fn sheet_wire_never_discloses_the_byte_channel() {
     assert!(!b.wire().export().disclose_transfer());
 }
 
-fn arm(b: &mut Bound) {
+pub(super) const LAYOUT: crate::PanelSheetLayout = crate::PanelSheetLayout {
+    render_major: 226,
+    render_minor: 128,
+    width: 1920,
+    height: 24,
+    pitch: 7680,
+    bytes: 184320,
+};
+
+fn listen(b: &mut Bound) {
     let limits = ContentLimits::prototype(GRANT);
     let mut fresh = ContentEpochRegistry::new(limits.max_session_retiring_bytes).unwrap();
     fresh.admit(limits).unwrap();
     b.state.arm_panel_sheet(&fresh).unwrap();
     assert!(b.state.arm_panel_sheet(&fresh).is_err());
+}
+
+fn arm(b: &mut Bound) {
+    listen(b);
+    b.state.stage_panel_sheet(&b.epochs, LAYOUT).unwrap();
 }
 
 fn queue_sheet(b: &Bound) -> OwnedFd {
@@ -278,6 +292,117 @@ fn one_sheet_join_is_spent_even_without_a_live_peer() {
         assert!(!path.exists());
         b.live.store(true, Ordering::SeqCst);
         assert!(b.state.arm_panel_sheet(&b.epochs).is_err());
+        assert!(b.state.take_panel_sheet(&b.epochs).is_err());
+    }
+}
+
+#[test]
+fn sheet_export_is_read_only_and_ends_with_its_attachment() {
+    use super::super::super::export::Node;
+    use crate::authenticated_files::ProtectedFiles;
+    use sophia_9p::{Export, OpenFlags, ReadOutcome, WalkName};
+    let (mut b, _client) = one_panel();
+    arm(&mut b);
+    let _side = queue_sheet(&b);
+    let name = WalkName::Child(b"sheet");
+    assert_eq!(
+        b.wire().export_mut().lookup(&Node::Root, name),
+        Err(Errno::ENOENT)
+    );
+    b.state.grant_panel_sheet(&mut b.epochs).unwrap();
+    let id = b.wire().connection;
+    let files = b.wire().export_mut();
+    let node = files.lookup(&Node::Root, name).unwrap();
+    assert_eq!(files.describe(&node, None).size, 128);
+    for flags in [1, 2, 512, 1024] {
+        assert!(files.open(&node, OpenFlags(flags)).is_err());
+    }
+    let mut handle = files.open(&node, OpenFlags(0)).unwrap();
+    let mut data = Vec::new();
+    while data.len() < 128 {
+        let ReadOutcome::Ready(part) = files
+            .read(&node, &mut handle, data.len() as u64, 13)
+            .unwrap()
+        else {
+            panic!("discovery waited")
+        };
+        assert!(!part.is_empty());
+        data.extend(part);
+    }
+    assert_eq!(&data[..8], b"SS1D\x80\0\0\0");
+    let fields: Vec<_> = data[8..]
+        .chunks_exact(8)
+        .map(|w| u64::from_le_bytes(w.try_into().unwrap()))
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            1,
+            2,
+            TOPOLOGY + 1,
+            21,
+            5,
+            11,
+            1,
+            71,
+            1920,
+            24,
+            226,
+            128,
+            7680,
+            184320,
+            u32::from_le_bytes(*b"XR24").into()
+        ]
+    );
+    assert_eq!(
+        files.read(&node, &mut handle, 128, 1),
+        Ok(ReadOutcome::Ready(Vec::new()))
+    );
+    files.reset_authenticated_root(id);
+    assert_eq!(files.lookup(&Node::Root, name), Err(Errno::ENOENT));
+    assert!(files.read(&node, &mut handle, 0, 1).is_err());
+    assert!(b.state.take_panel_sheet(&b.epochs).is_err());
+}
+
+#[test]
+fn sheet_requires_the_full_last_pitch_and_the_exact_placement() {
+    for fault in [
+        "short",
+        "stride",
+        "width",
+        "limit",
+        "device",
+        "duplicate",
+        "missing",
+    ] {
+        let (mut b, _client) = one_panel();
+        listen(&mut b);
+        let _side = queue_sheet(&b);
+        let mut l = LAYOUT;
+        match fault {
+            "width" => l.width -= 1,
+            "short" => {
+                l.pitch += 64;
+                l.bytes = u64::from(l.pitch) * 24 - 1;
+            }
+            "stride" => {
+                l.pitch += 1;
+                l.bytes += 4096;
+            }
+            "limit" => l.bytes = (4 << 20) + 1,
+            "device" => l.render_major = 0,
+            "duplicate" => b.state.stage_panel_sheet(&b.epochs, l).unwrap(),
+            _ => {}
+        }
+        if fault != "missing" {
+            assert_eq!(
+                b.state.stage_panel_sheet(&b.epochs, l).is_ok(),
+                fault == "width",
+                "{fault}"
+            );
+        }
+        assert!(b.state.grant_panel_sheet(&mut b.epochs).is_err(), "{fault}");
+        assert!(!b.wire().export().has_sheet());
         assert!(b.state.take_panel_sheet(&b.epochs).is_err());
     }
 }

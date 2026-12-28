@@ -48,6 +48,15 @@ impl ProtectedFiles for ShellFiles {
             self.attached = false;
             #[cfg(any(test, feature = "experimental-panel-transfer"))]
             self.end_transfer();
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            {
+                self.sheet = None;
+            }
         }
     }
 }

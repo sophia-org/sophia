@@ -11,10 +11,69 @@ use sophia_protocol::{ClientAdmissionContext, ContentGrant, ContentOutputFactsEn
 use std::os::fd::AsFd;
 use std::time::Instant;
 
+/// Supplied by the renderer for a single LINEAR XR24 plane at offset zero.
+/// Device identity comes from the newly opened render node, never from Lom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PanelSheetLayout {
+    pub render_major: u32,
+    pub render_minor: u32,
+    pub width: u32,
+    pub height: u32,
+    pub pitch: u32,
+    pub bytes: u64,
+}
+
+impl PanelSheetLayout {
+    fn valid(self) -> bool {
+        self.render_major != 0
+            && self.width > 0
+            && self.height > 0
+            && self.pitch.is_multiple_of(4)
+            && self.width <= self.pitch / 4
+            && u64::from(self.pitch) * u64::from(self.height) <= self.bytes
+            && self.bytes <= 4 << 20
+    }
+
+    fn encode(self, bound: &PanelSheetBinding) -> Result<[u8; 128], PanelStop> {
+        let p = &bound.snapshot;
+        if p.pixel.width != self.width
+            || p.pixel.height != self.height
+            || p.scale_generation != bound.output.scale_generation
+        {
+            return Err(PanelStop::AllocationLost);
+        }
+        let grant = bound.owner.grant;
+        let mut b = [0; 128];
+        b[..4].copy_from_slice(b"SS1D");
+        b[4..8].copy_from_slice(&128u32.to_le_bytes());
+        let fields = [
+            grant.connection_epoch,
+            grant.content_grant_epoch,
+            bound.topology,
+            p.output.id,
+            p.output.generation,
+            p.allocation.id,
+            p.allocation.generation,
+            p.scale_generation,
+            self.width.into(),
+            self.height.into(),
+            self.render_major.into(),
+            self.render_minor.into(),
+            self.pitch.into(),
+            self.bytes,
+            u32::from_le_bytes(*b"XR24").into(),
+        ];
+        for (dst, value) in b[8..].chunks_exact_mut(8).zip(fields) {
+            dst.copy_from_slice(&value.to_le_bytes());
+        }
+        Ok(b)
+    }
+}
+
 pub(super) enum Slot {
     Idle,
-    Listening(Box<(Control, Listener)>),
-    Joined(Box<(PanelSheetBinding, Peer)>),
+    Listening(Box<(Control, Listener)>, Option<PanelSheetLayout>),
+    Joined(Box<(PanelSheetBinding, PanelSheetLayout, Peer)>),
     Spent,
 }
 
@@ -176,7 +235,31 @@ impl ShellComponentTransport {
         let path = self.socket_path().with_file_name("t533.sheet");
         let listener = Listener::bind(&path).map_err(|_| PanelStop::Transfer(Errno::EIO))?;
         self.wire.as_mut().ok_or(PanelStop::PeerClosed)?.sheet =
-            Slot::Listening(Box::new((owner, listener)));
+            Slot::Listening(Box::new((owner, listener)), None);
+        Ok(())
+    }
+
+    /// Install the worker's actual geometry once, before granting the request.
+    /// Do not publish an allocation on a refused or expired opening.
+    pub fn stage_panel_sheet(
+        &mut self,
+        epochs: &ContentEpochRegistry,
+        layout: PanelSheetLayout,
+    ) -> Result<(), PanelStop> {
+        let Slot::Listening(pending, None) = self.spend_sheet_slot()? else {
+            return Err(PanelStop::Custody(Errno::ESTALE));
+        };
+        if pending.0 != self.sheet_control(epochs)?
+            || !layout.valid()
+            || self
+                .content_limits
+                .as_ref()
+                .is_none_or(|l| layout.bytes > l.max_resource_bytes)
+        {
+            return Err(PanelStop::AllocationLost);
+        }
+        self.wire.as_mut().ok_or(PanelStop::PeerClosed)?.sheet =
+            Slot::Listening(pending, Some(layout));
         Ok(())
     }
 
@@ -188,8 +271,8 @@ impl ShellComponentTransport {
     fn join_panel_sheet(
         &mut self,
         epochs: &ContentEpochRegistry,
-    ) -> Result<(PanelSheetBinding, Peer), PanelStop> {
-        let Slot::Listening(pending) = self.spend_sheet_slot()? else {
+    ) -> Result<(PanelSheetBinding, PanelSheetLayout, Peer), PanelStop> {
+        let Slot::Listening(pending, Some(layout)) = self.spend_sheet_slot()? else {
             return Err(PanelStop::Custody(Errno::ESTALE));
         };
         let (expected, listener) = *pending;
@@ -205,7 +288,7 @@ impl ShellComponentTransport {
         let peer = listener
             .join(control.as_fd())
             .map_err(|_| PanelStop::Custody(Errno::EACCES))?;
-        Ok((binding, peer))
+        Ok((binding, layout, peer))
     }
 
     pub(in crate::shell_transport) fn grant_panel_sheet(
@@ -215,8 +298,22 @@ impl ShellComponentTransport {
         let joined = self
             .join_panel_sheet(epochs)
             .map_err(|_| super::ShellTransportError::WrongContentGrant)?;
-        // No peer may leave here if publishing the allocation failed.
-        self.flush_content_allocation_events(epochs)?;
+        // No allocation may be observed without discovery. Undo disclosure
+        // on a failed publication before the owner can service any file.
+        let refused = super::ShellTransportError::WrongContentGrant;
+        let record = joined.1.encode(&joined.0).map_err(|_| refused)?;
+        self.wire
+            .as_mut()
+            .ok_or(super::ShellTransportError::WrongContentGrant)?
+            .export_mut()
+            .install_sheet(joined.0.owner.grant, record)
+            .map_err(|_| super::ShellTransportError::WrongContentGrant)?;
+        if let Err(error) = self.flush_content_allocation_events(epochs) {
+            if let Some(wire) = self.wire.as_mut() {
+                wire.export_mut().end_sheet();
+            }
+            return Err(error);
+        }
         let wire = self
             .wire
             .as_mut()
@@ -230,13 +327,20 @@ impl ShellComponentTransport {
     pub fn take_panel_sheet(
         &mut self,
         epochs: &ContentEpochRegistry,
-    ) -> Result<(PanelSheetBinding, Peer), PanelStop> {
+    ) -> Result<(PanelSheetBinding, PanelSheetLayout, Peer), PanelStop> {
         let Slot::Joined(joined) = self.spend_sheet_slot()? else {
             return Err(PanelStop::Custody(Errno::ESTALE));
         };
-        let (binding, peer) = *joined;
+        let (binding, layout, peer) = *joined;
+        if !self
+            .wire
+            .as_ref()
+            .is_some_and(|wire| wire.export().has_sheet())
+        {
+            return Err(PanelStop::AllocationLost);
+        }
         self.check_panel_sheet(epochs, &binding)?;
         peer.checked_socket().map_err(|_| PanelStop::PeerClosed)?;
-        Ok((binding, peer))
+        Ok((binding, layout, peer))
     }
 }

@@ -27,6 +27,15 @@ impl ShellComponentTransport {
             .allocations_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
             .publish_outputs(transaction, facts_generation, outputs)?;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(wire) = self.wire.as_mut() {
+            wire.export_mut().end_sheet();
+        }
         if let Some(image) = image {
             self.files_mut()
                 .expect("prepared file topology")
@@ -154,6 +163,15 @@ impl ShellComponentTransport {
             .allocations_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
             .release(request_id)?;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(wire) = self.wire.as_mut() {
+            wire.export_mut().end_sheet();
+        }
         self.flush_content_allocation_events(epochs)
     }
 
@@ -169,6 +187,15 @@ impl ShellComponentTransport {
             .allocations_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
             .invalidate(transaction, allocation, reason)?;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(wire) = self.wire.as_mut() {
+            wire.export_mut().end_sheet();
+        }
         self.flush_content_allocation_events(epochs)
     }
 
