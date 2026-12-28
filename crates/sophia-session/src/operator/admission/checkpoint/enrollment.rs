@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::Path,
-    process::{Child, Command},
+    process::Command,
 };
 
 const CUSTODY: &str = "/custody";
@@ -376,14 +376,12 @@ pub fn run(args: &[std::ffi::OsString]) -> io::Result<bool> {
 }
 
 /// Keep this until `run_session` returns. Dropping it ends every signer.
-pub struct Signers(Vec<(OwnedFd, Child)>);
+pub struct Signers(Vec<(OwnedFd, sophia_runtime::ProtectedChild)>);
 
 impl Drop for Signers {
     fn drop(&mut self) {
-        for (control, child) in &mut self.0 {
-            let _ = rustix::net::shutdown(&*control, rustix::net::Shutdown::Both);
-            let _ = child.kill();
-            let _ = child.wait();
+        for (control, _) in &self.0 {
+            let _ = rustix::net::shutdown(control, rustix::net::Shutdown::Both);
         }
     }
 }
@@ -432,8 +430,12 @@ pub(crate) fn launch(
         let mut command = spawn(&root.join("keys").join(role.name()));
         command.stdin(stdin);
         sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut command);
-        signers.0.push((control.try_clone()?, command.spawn()?));
+        let signer = sophia_runtime::ProtectedChild::hold(command.spawn()?);
+        // Its end of the channel is the signer's alone from here on.
         drop(command);
+        signers
+            .0
+            .push((control.try_clone()?, signer.map_err(io::Error::other)?));
         control::check_pair(&control)?;
         control::wait(&control, Some(Instant::now() + WAIT), None)?;
         let mut key = [0; 32];

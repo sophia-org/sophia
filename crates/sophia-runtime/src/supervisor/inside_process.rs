@@ -2,11 +2,10 @@
 use super::ProtectionDomainLaunchError;
 #[cfg(target_os = "linux")]
 use super::protection::parse_single_child_pid;
-use std::process::Child;
-#[cfg(target_os = "linux")]
+use super::protection::wait_for_bubblewrap_peer;
+use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
-#[cfg(target_os = "linux")]
 const ABANDON_LIMIT: Duration = Duration::from_secs(2);
 
 /// The program inside a protection domain. Session's child is the launcher, so
@@ -72,6 +71,57 @@ impl InsideProcess {
             rustix::event::PollFlags::IN,
         )];
         Ok(rustix::event::poll(&mut exit, Some(&rustix::event::Timespec::default()))? == 1)
+    }
+}
+
+/// The program a new launcher starts: its number and the hold on it. A failure
+/// leaves neither the launcher nor the program behind.
+pub(super) fn hold_started(
+    launcher: &mut Child,
+) -> Result<(u32, Option<InsideProcess>), ProtectionDomainLaunchError> {
+    let process = launcher.id();
+    let started = wait_for_bubblewrap_peer(launcher, process)
+        .and_then(|pid| Ok((pid, InsideProcess::hold(launcher, pid)?)));
+    if started.is_err() {
+        abandon(launcher, InsideProcess::hold);
+    }
+    started
+}
+
+/// A Bubblewrap launch without a supervisor. Dropped, it ends the program
+/// inside first and then the launcher.
+#[derive(Debug)]
+pub struct ProtectedChild {
+    launcher: Child,
+    inside: Option<InsideProcess>,
+}
+
+impl ProtectedChild {
+    /// Takes a launcher that was just started.
+    pub fn hold(mut launcher: Child) -> Result<Self, ProtectionDomainLaunchError> {
+        let (_, inside) = hold_started(&mut launcher)?;
+        Ok(Self { launcher, inside })
+    }
+
+    pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        self.launcher.wait()
+    }
+}
+
+impl Drop for ProtectedChild {
+    fn drop(&mut self) {
+        let until = Instant::now() + ABANDON_LIMIT;
+        while let Some(inside) = &self.inside
+            && !matches!(inside.end(), Ok(true))
+        {
+            if Instant::now() >= until {
+                tracing::error!("a program outlived its protection domain");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let _ = self.launcher.kill();
+        let _ = self.launcher.wait();
     }
 }
 

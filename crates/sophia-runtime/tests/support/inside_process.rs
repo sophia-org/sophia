@@ -72,6 +72,22 @@ fn an_abandoned_launch_without_any_handle_outlasts_the_start_of_its_program() {
     assert!(gone);
 }
 
+#[test]
+fn a_dropped_child_leaves_no_program_behind() {
+    for micros in [0, 200, 400, 600, 800, 1_000, 1_500, 3_000, 40_000] {
+        for _ in 0..6 {
+            let child = ProtectedChild::hold(launcher()).unwrap();
+            let inside = child.inside.as_ref().unwrap().0.try_clone().unwrap();
+            let inside = InsideProcess(inside);
+            std::thread::sleep(Duration::from_micros(micros));
+            drop(child);
+            let gone = ended(&inside);
+            inside.end().unwrap();
+            assert!(gone, "after {micros} us");
+        }
+    }
+}
+
 /// Stopped while it had started nothing, a launcher starts nothing later.
 #[test]
 fn an_abandoned_launch_that_had_started_nothing_starts_nothing() {

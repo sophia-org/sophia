@@ -7,10 +7,10 @@ use rustix::{
 use std::{
     os::fd::AsRawFd,
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
 };
 
-pub(super) struct SignerProcess(pub(super) Child);
+pub(super) struct SignerProcess(pub(super) sophia_runtime::ProtectedChild);
 
 impl SignerProcess {
     pub(super) fn spawn(
@@ -67,15 +67,8 @@ impl SignerProcess {
             .arg(signer_store.as_raw_fd().to_string())
             .args(["/key", "--chdir", "/key", "/signer"]);
         sophia_linux_peer::inherit_one_fd_on_exec(&mut sandbox, signer_store.into())?;
-        Ok((Self(sandbox.args(mode).spawn()?), control))
-    }
-}
-
-impl Drop for SignerProcess {
-    fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
+        let signer = sophia_runtime::ProtectedChild::hold(sandbox.args(mode).spawn()?)
+            .map_err(io::Error::other)?;
+        Ok((Self(signer), control))
     }
 }

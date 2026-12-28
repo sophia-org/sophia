@@ -13,6 +13,7 @@ mod protection;
 pub use authority::*;
 pub use brokers::*;
 pub use confined_x_application::*;
+pub use inside_process::ProtectedChild;
 pub use launch_channel::*;
 pub use launch_custody::*;
 pub use policy::*;

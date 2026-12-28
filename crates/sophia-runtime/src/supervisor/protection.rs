@@ -1,4 +1,4 @@
-use super::inside_process::{InsideProcess, abandon};
+use super::inside_process::{InsideProcess, hold_started};
 use super::*;
 
 use std::collections::BTreeSet;
@@ -518,15 +518,7 @@ pub(crate) fn spawn_bubblewrap_with_io(
     // Releases the parent's captured child endpoint immediately after spawn.
     drop(command);
     let supervisor_pid = child.id();
-    let started = wait_for_bubblewrap_peer(&mut child, supervisor_pid)
-        .and_then(|pid| Ok((pid, InsideProcess::hold(&mut child, pid)?)));
-    let (peer_pid, inside) = match started {
-        Ok(started) => started,
-        Err(error) => {
-            abandon(&mut child, InsideProcess::hold);
-            return Err(error);
-        }
-    };
+    let (peer_pid, inside) = hold_started(&mut child)?;
     Ok(ProtectedProcess {
         child,
         inside,
@@ -833,7 +825,7 @@ fn append_parent_directories(
     Ok(())
 }
 
-fn wait_for_bubblewrap_peer(
+pub(super) fn wait_for_bubblewrap_peer(
     child: &mut Child,
     supervisor_pid: u32,
 ) -> Result<u32, ProtectionDomainLaunchError> {
