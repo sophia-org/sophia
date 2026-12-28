@@ -860,7 +860,9 @@ CRTCs or planes.
 At login each monitor has 10 seconds to get its first picture. If one takes
 longer, a `strict` login ends and its failure record says `first_picture_timeout`;
 an `adaptive` login begins the recovery below. When a running session rebuilds its
-monitors, the limit is 2 seconds.
+monitors, the limit is 2 seconds. A later picture that is not on the screen after 10
+seconds ends the session with `page_flip_hard_stall`; until then input, the lock and
+the other monitors go on.
 
 Runtime hotplug, seat return and recovery use the same resolution. With no usable
 head, Session keeps applications, WM state, retained images and lock cover while

@@ -3272,6 +3272,10 @@ The wait must not hold the owner loop. Today a rebuild in a running session (hot
 2 seconds for the first picture of each output, and meanwhile serves no input, no lock and no other monitor. When the
 wait here no longer holds the loop, the rebuild gets the 10 seconds too.
 
+First part, 2026-12-27: the limit for a page flip is 10 seconds instead of 500 ms. The owner loop only checks it on each
+turn, so by reading nothing is held up; a guest with a held screen has still to show that. A commit that only moves the
+cursor keeps its 500 ms. Left: the rebuild, and going on without the monitor.
+
 ## t519
 
 A quick press on another client of the same namespace can go to the first client or lose its lease.

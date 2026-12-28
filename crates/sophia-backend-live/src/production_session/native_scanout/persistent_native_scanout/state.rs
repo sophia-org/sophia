@@ -4,7 +4,12 @@ use sophia_protocol::{OutputId, TransactionId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-pub const LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL: Duration = Duration::from_millis(500);
+/// How long a submitted frame may take to reach the screen. The owner loop goes
+/// on meanwhile: this is checked on each turn and never waited for.
+pub const LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL: Duration = Duration::from_secs(10);
+
+/// How long a cursor-only commit may take. It carries no picture.
+pub(crate) const LIVE_PRODUCTION_CURSOR_FENCE_LIMIT: Duration = Duration::from_millis(500);
 
 /// A head's submitted frame did not reach the screen within the limit above.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

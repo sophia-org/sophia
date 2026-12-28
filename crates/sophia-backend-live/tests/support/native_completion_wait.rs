@@ -324,7 +324,7 @@ fn cursor_fence_coalesces_and_keeps_primary_and_sibling_independent() {
     assert!(wait.submissions && !wait.short_service);
     assert_eq!(
         wait.deadline,
-        Some(flight.started + LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL)
+        Some(flight.started + LIVE_PRODUCTION_CURSOR_FENCE_LIMIT)
     );
     assert!(!flight.ready().unwrap());
     kernel.write_all(&[1]).unwrap();
@@ -402,7 +402,7 @@ fn cursor_fence_refusals_missing_descriptor_and_timeout_do_not_grant_completion(
     let card = CursorCard(Some(Ok(Some(fd.into()))).into());
     submit_cursor(&card, &mut next).unwrap();
     let flight = next.cursor_flight.as_mut().unwrap();
-    flight.started -= LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL;
+    flight.started -= LIVE_PRODUCTION_CURSOR_FENCE_LIMIT;
     assert!(flight.ready().is_err());
     flight.started = Instant::now();
     drop(kernel);

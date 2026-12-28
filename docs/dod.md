@@ -814,7 +814,7 @@ never creates an untracked ownership gap.
 four-stage data lifecycle: `Pending -> Rendering -> Submitted -> Presented`.
 Each transition moves the immutable record rather than reconstructing it from
 the newest scene. A separate newest-pending record may coexist with rendering
-or submitted work. A 500 ms submitted-page-flip watchdog is the terminal
+or submitted work. A 10 second submitted-page-flip watchdog is the terminal
 safety boundary for a lost DRM callback.
 
 Process-external takeover deadlines belong to operator tooling, not these

@@ -1239,7 +1239,7 @@ fn a_page_flip_that_never_came_has_a_name() {
     .into();
     assert_eq!(
         error.to_string(),
-        "native page flip exceeded the 500 ms hard-stall boundary on head 1 after 8 retirements"
+        "native page flip exceeded the 10000 ms hard-stall boundary on head 1 after 8 retirements"
     );
     let record = session_failure_record(SessionFailurePhase::Authority, error.as_ref());
     assert!(record.ends_with(" phase=authority failure_code=page_flip_hard_stall"));

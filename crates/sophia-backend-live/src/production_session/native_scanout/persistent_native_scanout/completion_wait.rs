@@ -76,7 +76,7 @@ impl<'a> LiveNativeCompletionWait<'a> {
 
     pub(super) fn observe_cursor(&mut self, flight: &'a cursor_fence::CursorFlight) {
         self.submissions = true;
-        let deadline = flight.started + LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL;
+        let deadline = flight.started + LIVE_PRODUCTION_CURSOR_FENCE_LIMIT;
         self.deadline = Some(self.deadline.map_or(deadline, |old| old.min(deadline)));
         if let Some(fd) = flight.descriptor() {
             self.descriptors.push(fd);

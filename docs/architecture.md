@@ -949,7 +949,8 @@ once. A snapshot missing from every owner remains a failed handoff. These
 snapshots and physical head identities remain inside the backend; WM policy
 does not participate in the transfer.
 
-An accepted page flip has a 500 ms hard watchdog. Crossing it terminates the
+An accepted page flip has a 10 second hard watchdog. The owner loop goes on
+meanwhile, with input, the lock and the other monitors. Crossing it terminates the
 graphical session and restores the display manager instead of retaining an
 unbounded black or frozen seat.
 Multi-output GPU groups must eventually share this same worker service rather

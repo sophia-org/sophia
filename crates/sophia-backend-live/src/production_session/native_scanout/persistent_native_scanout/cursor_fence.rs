@@ -37,7 +37,7 @@ impl CursorFlight {
         if flags.contains(PollFlags::IN) {
             return Ok(true);
         }
-        if self.started.elapsed() >= LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL {
+        if self.started.elapsed() >= LIVE_PRODUCTION_CURSOR_FENCE_LIMIT {
             return Err(std::io::Error::other("cursor completion fence stalled"));
         }
         Ok(false)
