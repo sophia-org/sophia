@@ -10,7 +10,7 @@ pub enum XShmFenceQueryError {
     LibraryUnavailable,
     SymbolUnavailable,
     MapFailed,
-    UnmapFailed,
+    TriggerFailed,
     AllocationFailed,
     DescriptorCloneFailed,
     Unsealable,
@@ -23,7 +23,7 @@ impl XShmFenceQueryError {
         match self {
             Self::LibraryUnavailable | Self::SymbolUnavailable => "library_unavailable",
             Self::MapFailed => "cannot_map",
-            Self::UnmapFailed => "cannot_unmap",
+            Self::TriggerFailed => "cannot_trigger",
             Self::AllocationFailed => "cannot_allocate",
             Self::DescriptorCloneFailed => "cannot_duplicate",
             Self::Unsealable => "cannot_seal",
@@ -76,7 +76,7 @@ fn lend(fd: &OwnedFd) -> Result<OwnedFd, XShmFenceQueryError> {
 pub fn query(fd: &OwnedFd) -> Result<bool, XShmFenceQueryError> {
     type Map = unsafe extern "C" fn(i32) -> *mut core::ffi::c_void;
     type Query = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
-    type Unmap = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
+    type Unmap = unsafe extern "C" fn(*mut core::ffi::c_void);
 
     // SAFETY: the library name is fixed and no constructors receive caller data.
     let library = unsafe { libloading::Library::new("libxshmfence.so.1") }
@@ -100,9 +100,7 @@ pub fn query(fd: &OwnedFd) -> Result<bool, XShmFenceQueryError> {
     // SAFETY: fence is the live mapping returned by xshmfence_map_shm.
     let signaled = unsafe { query(fence) } != 0;
     // SAFETY: fence is unmapped exactly once before the library is dropped.
-    if unsafe { unmap(fence) } != 0 {
-        return Err(XShmFenceQueryError::UnmapFailed);
-    }
+    unsafe { unmap(fence) };
     Ok(signaled)
 }
 
@@ -125,8 +123,8 @@ pub fn allocate() -> Result<OwnedFd, XShmFenceQueryError> {
 
 pub fn trigger(fd: &OwnedFd) -> Result<(), XShmFenceQueryError> {
     type Map = unsafe extern "C" fn(i32) -> *mut core::ffi::c_void;
-    type Trigger = unsafe extern "C" fn(*mut core::ffi::c_void);
-    type Unmap = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
+    type Trigger = unsafe extern "C" fn(*mut core::ffi::c_void) -> i32;
+    type Unmap = unsafe extern "C" fn(*mut core::ffi::c_void);
     // SAFETY: the library name is fixed and no constructors receive caller data.
     let library = unsafe { libloading::Library::new("libxshmfence.so.1") }
         .map_err(|_| XShmFenceQueryError::LibraryUnavailable)?;
@@ -147,10 +145,10 @@ pub fn trigger(fd: &OwnedFd) -> Result<(), XShmFenceQueryError> {
         return Err(XShmFenceQueryError::MapFailed);
     }
     // SAFETY: fence is the live mapping returned by xshmfence_map_shm.
-    unsafe { trigger(fence) };
+    let triggered = unsafe { trigger(fence) } == 0;
     // SAFETY: fence is unmapped exactly once.
-    if unsafe { unmap(fence) } != 0 {
-        return Err(XShmFenceQueryError::UnmapFailed);
-    }
-    Ok(())
+    unsafe { unmap(fence) };
+    triggered
+        .then_some(())
+        .ok_or(XShmFenceQueryError::TriggerFailed)
 }
