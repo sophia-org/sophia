@@ -1130,6 +1130,9 @@ metadata through one.
 
 ## t388
 
+**Merged into t497 on 2026-12-27** by decision of niltempus. One key and text files took the place of the design
+below. Windows are not marked, since Sophia itself draws no prompts or signs.
+
 ### Agent control in the ordinary personal session
 
 On 2026-12-24 niltempus asked for a confined agent to see and operate

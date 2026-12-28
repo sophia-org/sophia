@@ -268,6 +268,9 @@ windows and stays open there.
 
 ### t445
 
+**Cut down on 2026-12-27** by decision of niltempus to its second half: the flooding neighbour. The mapped copy and
+the reused buffers were for the old shell path, which t492 removes.
+
 **Changed on 2026-12-26:** with [t463](#t463) cancelled, the reused buffers go
 ahead and the shell keeps its positioned read. The mapped copy waits, because
 the storage tests for it were part of that task.

@@ -2757,6 +2757,9 @@ Dropped with t495 if the Assistant login goes.
 
 ## t497
 
+Open point from t388: should access end by itself when the person takes over the mouse or the keyboard? Today the key,
+Pause, the time limit, the lock and logout end it.
+
 The owner wants one key to open the whole ordinary desktop to an agent, for
 development, and not only the applications that t472 lists. It is an explicit
 value in the desktop config, never the default. The lock, the greeter and other

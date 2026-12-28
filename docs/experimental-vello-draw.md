@@ -1,5 +1,8 @@
 # Experimental Vello draw producer
 
+**Work on this prototype (t341) was cancelled on 2026-12-27** by niltempus. It belongs to the old drawing class of the
+shell and is untouched since October. The choice of Vello stays. The build feature `experimental-draw` goes with t374.
+
 This is the default-off D1 prototype selected in
 [oofo1zrq](notes/investigations/oofo1zrq-a-portable-9p-core-with-optional-drawing-and-surface-clients.md).
 It produces immutable CPU content from bounded rectangle/text commands. It does

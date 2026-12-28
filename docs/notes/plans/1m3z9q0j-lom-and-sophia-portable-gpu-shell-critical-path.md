@@ -1035,6 +1035,9 @@ Frozen review and a new exact-source canonical run are pending for this successo
 
 ### t101
 
+From t108: on the installed release also show two outputs, a clean end, that a failed component does not disturb the
+others, and Provlita beside Lom and Bemenu.
+
 [Candidate 18350509 guest evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#descriptor-reference-t039-t101)
 
 The Narthex reference guest recovered at epoch 2 and activated Right.

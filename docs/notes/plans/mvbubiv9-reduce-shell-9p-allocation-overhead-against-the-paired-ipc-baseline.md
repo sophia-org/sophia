@@ -211,6 +211,9 @@ changes do not require rewriting historical SDK snapshots.
 
 ### t343 — Deferred performance qualification
 
+**Cancelled on 2026-12-27** by niltempus. It would measure the old pixel path of the shell on more machines, and t461
+and t492 replace that path with a measurement of their own.
+
 After t252, qualify the broader shell-image performance envelope: x13, 120 Hz,
 matched Wayland and composited XLibre references, and explicit numerical CPU,
 allocation and latency limits. Freeze the method and limits with niltempus before

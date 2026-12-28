@@ -1499,6 +1499,9 @@ t306/t307 acceptance.
 
 ## t307
 
+**Cancelled on 2026-12-27** by niltempus. Release 222 on the real card did not show the black images, and nothing is
+planned. Open it again if they appear on real hardware.
+
 ### Disposition: parked after physical acceptance (2026-10-09)
 
 niltempus keeps this investigation open and removes it from the critical path.

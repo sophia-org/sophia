@@ -272,6 +272,8 @@ product redesign in Lom or Narthex.
 
 ## t108
 
+**Merged into t101 on 2026-12-27** by decision of niltempus. It is the same acceptance with Provlita added.
+
 **Accept the modular setup and document user selection.**
 
 Provide explicit configuration examples for integrated shell and Lom bar plus
