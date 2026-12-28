@@ -3407,7 +3407,14 @@ not record what the kernel reported.
 
 Limits: QEMU took the monitors away. No real cable, real GPU, or second graphics card was part of this, and the output
 number check ran with a build that also wrote that record to a file. Left: a rebuild still holds the owner loop, and a
-monitor whose link fails while its cable stays in is not handled.
+monitor whose link fails while its cable stays in is not fully handled.
+
+Such a failed link, by reading Linux 6.18 and Sophia on 2026-12-28, with no run: when link training fails, a driver can
+set the connector's `link-status` property to bad and send a hotplug event. The screen may stay dark until a commit that
+may set a mode sets the property back to good. Sophia answers the event with a rebuild that reads the modes again and
+sets one, but never writes the property. Of the driver sources read, only Intel's (i915 and xe) set it to bad; amdgpu
+never does, so writing it would change nothing on an AMD card. The guests' virtio driver does not set it either, so they
+cannot show this case. XLibre's modesetting driver sets the current mode again once and logs a warning. Left for now.
 
 Found on 2026-12-28: keys typed while the monitors are rebuilt are dropped. Shortcuts keep working. In one guest run with
 injected keys, 11 keys in a row were lost in 2.4 seconds when a monitor was left out, and 2 at an ordinary change of the
