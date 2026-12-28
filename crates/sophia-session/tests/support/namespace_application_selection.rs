@@ -115,6 +115,15 @@ fn target(f: &Fixture, group: Option<u32>) -> (RecipeLaunchTarget, UnixListener)
 }
 
 #[test]
+fn the_sandbox_taken_anew_at_a_start_is_the_one_from_login() {
+    let f = Fixture::with_profile(NamespaceProfile::Confined);
+    let (target, _listener) = target(&f, Some(7));
+    let x11 = target.x11.unwrap();
+    // The host's font directories are the only part that can change, and they did not.
+    assert_eq!(x11.verify().unwrap(), x11.domain);
+}
+
+#[test]
 fn recipe_selection_is_automatic_and_cannot_be_replaced_by_metadata() {
     let f = Fixture::with_profile(NamespaceProfile::Confined);
     let set = ApplicationRecipeSet::load(

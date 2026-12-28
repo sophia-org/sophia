@@ -112,8 +112,10 @@ impl RecipeXTarget {
             domain: spec.protection_domain.expect("X domain"),
         })
     }
-    pub(super) fn verify(&self) -> Result<(), String> {
-        self.paths
+    /// The sandbox as it is now: the font directories can come and go during a login.
+    pub(super) fn verify(&self) -> Result<ProtectionDomainSpec, String> {
+        let spec = self
+            .paths
             .namespace_client_spec()
             .map_err(|e| e.to_string())?;
         if !self
@@ -128,7 +130,7 @@ impl RecipeXTarget {
         {
             return Err("captured X listener changed before launch".into());
         }
-        Ok(())
+        Ok(spec.protection_domain.expect("X domain"))
     }
 }
 

@@ -288,7 +288,10 @@ fn prepare(
     issuance: Option<Issuance>,
 ) -> Result<Prepared, String> {
     if let Some(target) = &request.x11_target {
-        target.verify()?;
+        let domain = target.verify()?;
+        if request.launch.protection_domain.is_some() {
+            request.launch.protection_domain = Some(domain);
+        }
     }
     let mut names = NamespaceRecipeOwner::new(
         &parent,

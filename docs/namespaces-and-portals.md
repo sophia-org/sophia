@@ -840,6 +840,7 @@ read-only, supplies `DISPLAY` and `XAUTHORITY`, and gives the child private
 network, `/tmp`, `/run` and home namespaces. No host control or inspection
 endpoint is added. Private networking also excludes the host's abstract X
 sockets. This bounded launch has no host home, network, D-Bus or GPU access.
+It also sees [the system's font settings and font list](sophia-operator-security.md#what-a-confined-x-program-sees).
 Both the Bubblewrap version probe and launch clear the host environment and
 mark inherited descriptors above standard I/O close-on-exec; unsupported
 `close_range` fails the launch closed.

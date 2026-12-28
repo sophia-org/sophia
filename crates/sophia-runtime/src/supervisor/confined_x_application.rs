@@ -7,9 +7,10 @@
 //! does all three.
 //!
 //! The sandbox is the production Bubblewrap domain, under the exclusive
-//! `ConfinedXApplication` role, with exactly two grants: the group's socket
+//! `ConfinedXApplication` role, with these grants: the group's socket
 //! directory read-only at the standard X11 path, and the session cookie file
-//! read-only at a fixed path. Network, PID, IPC, UTS and cgroup namespaces,
+//! read-only at a fixed path. The system's font settings and font cache are
+//! added read-only where the system has them. Network, PID, IPC, UTS and cgroup namespaces,
 //! `/dev`, `/proc`, `/tmp` and `/run` are the domain's own; no host home,
 //! runtime directory, control or inspection socket is bound or named. Every
 //! descriptor above stdio is marked close-on-exec in the child before
@@ -28,11 +29,16 @@ use std::ffi::OsString;
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Once;
 
 /// Where the group's socket directory appears inside the sandbox.
 pub const CONFINED_X_SOCKET_DIRECTORY: &str = "/tmp/.X11-unix";
 /// Where the session cookie file appears inside the sandbox.
 pub const CONFINED_X_AUTHORITY_FILE: &str = "/run/sophia-x/Xauthority";
+
+/// Without them each GTK or Qt program reads every installed font at its start,
+/// which can take more than a minute.
+const FONT_DIRECTORIES: [&str; 2] = ["/etc/fonts", "/var/cache/fontconfig"];
 
 /// One confined X launch, as the caller resolved it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -75,7 +81,7 @@ pub enum ConfinedXPathFault {
     NotARegularFile,
     /// Owned by another user.
     Foreign(u32),
-    /// Group or other permission bits are set.
+    /// Group or other have permissions that they must not have.
     Reachable(u32),
     /// The group directory holds an entry other than its socket.
     Occupied(OsString),
@@ -160,6 +166,12 @@ impl ConfinedXApplicationLaunch {
             })
             .map_err(ConfinedXApplicationError::Domain)?
             .bubblewrap_path(&self.bubblewrap);
+        let domain = font_directories()
+            .into_iter()
+            .try_fold(domain, |domain, path| {
+                domain.path(ProtectionPath::read_only(path))
+            })
+            .map_err(ConfinedXApplicationError::Domain)?;
         let launch = self
             .args
             .iter()
@@ -170,6 +182,44 @@ impl ConfinedXApplicationLaunch {
             .env("XAUTHORITY", CONFINED_X_AUTHORITY_FILE);
         Ok(launch.protection_domain(domain))
     }
+}
+
+/// Those that may be shown. The others are named once in the log.
+fn font_directories() -> Vec<&'static str> {
+    static TOLD: [Once; 2] = [const { Once::new() }; 2];
+    let mut shown = Vec::new();
+    for (path, told) in FONT_DIRECTORIES.into_iter().zip(&TOLD) {
+        match check_system_directory(Path::new(path), 0) {
+            Ok(()) => shown.push(path),
+            Err(fault) => told.call_once(|| {
+                tracing::warn!(
+                    path,
+                    ?fault,
+                    "confined X programs do not get this directory"
+                );
+            }),
+        }
+    }
+    shown
+}
+
+/// A real directory of `owner` that nobody else may write.
+pub fn check_system_directory(path: &Path, owner: u32) -> Result<(), ConfinedXPathFault> {
+    let metadata = std::fs::symlink_metadata(path).map_err(ConfinedXPathFault::Unreadable)?;
+    if metadata.file_type().is_symlink() {
+        return Err(ConfinedXPathFault::SymbolicLink);
+    }
+    if !metadata.is_dir() {
+        return Err(ConfinedXPathFault::NotADirectory);
+    }
+    if metadata.uid() != owner {
+        return Err(ConfinedXPathFault::Foreign(metadata.uid()));
+    }
+    let mode = metadata.permissions().mode() & 0o777;
+    if mode & 0o022 != 0 {
+        return Err(ConfinedXPathFault::Reachable(mode));
+    }
+    Ok(())
 }
 
 fn confine_host_command(command: &mut Command) {

@@ -18,6 +18,7 @@ use std::process::Stdio;
 use sophia_runtime::{
     CONFINED_X_AUTHORITY_FILE, CONFINED_X_SOCKET_DIRECTORY, ConfinedXApplicationError,
     ConfinedXApplicationLaunch, ConfinedXPathFault, DEFAULT_BUBBLEWRAP_PATH,
+    check_system_directory,
 };
 
 const COOKIE: &[u8] = b"sophia-confined-cookie";
@@ -279,6 +280,68 @@ fn the_command_grants_the_group_and_cookie_read_only_and_nothing_else() {
     }
 }
 
+const FONT_DIRECTORIES: [&str; 2] = ["/etc/fonts", "/var/cache/fontconfig"];
+
+#[test]
+fn the_font_directories_are_shown_read_only_where_they_belong_to_the_system() {
+    require_bubblewrap();
+    let fixture = Fixture::new("fonts");
+    let command = fixture
+        .launch("/usr/bin/true", Vec::new())
+        .command()
+        .unwrap();
+    let args = command
+        .get_args()
+        .map(|arg| arg.to_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    for path in FONT_DIRECTORIES {
+        assert_eq!(
+            position(&args, &["--ro-bind", path, path]).is_some(),
+            check_system_directory(Path::new(path), 0).is_ok(),
+            "{path} in {args:?}"
+        );
+    }
+}
+
+#[test]
+fn a_system_directory_is_real_and_only_its_owner_may_write_it() {
+    let fixture = Fixture::new("system-directory");
+    let owner = rustix::process::geteuid().as_raw();
+    let directory = fixture.root.join("fonts");
+    let fault = |path: &Path, owner| check_system_directory(path, owner).unwrap_err();
+    assert!(matches!(
+        fault(&directory, owner),
+        ConfinedXPathFault::Unreadable(error) if error.kind() == std::io::ErrorKind::NotFound
+    ));
+    std::fs::create_dir(&directory).unwrap();
+    let mode =
+        |mode| std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o755);
+    check_system_directory(&directory, owner).unwrap();
+    assert!(matches!(
+        fault(&directory, owner + 1),
+        ConfinedXPathFault::Foreign(found) if found == owner
+    ));
+    for writable in [0o775, 0o757] {
+        mode(writable);
+        assert!(matches!(
+            fault(&directory, owner),
+            ConfinedXPathFault::Reachable(found) if found == writable
+        ));
+    }
+    mode(0o755);
+    let link = fixture.root.join("link");
+    std::os::unix::fs::symlink(&directory, &link).unwrap();
+    assert!(matches!(
+        fault(&link, owner),
+        ConfinedXPathFault::SymbolicLink
+    ));
+    assert!(matches!(
+        fault(&fixture.cookie, owner),
+        ConfinedXPathFault::NotADirectory
+    ));
+}
+
 /// Run the probe and collect its `probe <key> <value>` lines.
 fn run_probe(mut command: std::process::Command) -> std::collections::BTreeMap<String, String> {
     let output = command
@@ -481,6 +544,11 @@ fn a_confined_application_reaches_its_own_socket_and_nothing_else() {
     ] {
         assert_eq!(report[key], EROFS, "{key} {report:?}");
     }
+    for path in FONT_DIRECTORIES {
+        let shown = check_system_directory(Path::new(path), 0).is_ok();
+        let expected = if shown { EROFS } else { ENOENT };
+        assert_eq!(report[&format!("fonts:{path}")], expected, "{report:?}");
+    }
     assert_eq!(report["cookie"], String::from_utf8_lossy(COOKIE));
     assert_eq!(report["display"], format!(":{}", fixture.display));
     assert_eq!(report["xauthority"], CONFINED_X_AUTHORITY_FILE);
@@ -547,6 +615,12 @@ fn confined_x_probe() {
         report(
             &format!("absent:{absent}"),
             outcome(std::fs::symlink_metadata(&absent).map(drop)),
+        );
+    }
+    for path in FONT_DIRECTORIES {
+        report(
+            &format!("fonts:{path}"),
+            outcome(std::fs::write(Path::new(path).join("planted"), b"")),
         );
     }
     let entries = std::fs::read_dir(directory).map(|entries| {

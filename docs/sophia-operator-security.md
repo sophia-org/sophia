@@ -1608,6 +1608,20 @@ It does not guarantee this:
   in place of Session's and so take or stop a question.
 - A prompt in a terminal is not protected, nor one of sudo or of a browser.
 
+#### What a confined X program sees
+
+A program with a `confined-x` recipe sees, read-only, `/usr`, the socket of its own X group and
+its X cookie. Fonts need two more directories, because each GTK or Qt program would otherwise
+read every installed font at its start: `/etc/fonts`, the system's font settings, and
+`/var/cache/fontconfig`, the system's list of fonts. Session checks both at each start and shows
+one only if it is a real directory that belongs to root and that nobody else may write. If not,
+the program starts without it, and the log names the directory once. A link in them leads only
+to what the sandbox shows anyway.
+
+The person's own fonts, `~/.config` and `~/.cache` stay out. The list usually names only fonts
+under `/usr`. If root ran `fc-cache` with a person's home, it can also name the font files there,
+and the program can read those names but not the files.
+
 ### Local confirmation
 
 Personal review on a bound console requires a second input from the
