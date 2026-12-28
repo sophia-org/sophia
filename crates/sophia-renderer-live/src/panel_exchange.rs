@@ -14,6 +14,9 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
+mod opening;
+pub use opening::{Opening, Request};
+
 const MAX: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,20 +121,18 @@ impl Launch {
         ))
     }
 
-    pub fn start(
-        self,
-        wake: sophia_wake::Notifier,
-        admit: impl FnOnce(Layout, std::time::Instant) -> Option<Endpoint> + Send + 'static,
-    ) -> Result<Lane, Refusal> {
-        start_native_copy(
+    pub fn start(self, wake: sophia_wake::Notifier) -> Result<(Lane, Opening), Refusal> {
+        let (opening, worker) = opening::channel(wake.clone());
+        let lane = start_native_copy(
             self.attempt,
             self.request,
             self.budget,
             self.debit,
             wake,
-            admit,
+            move |layout, until| worker.wait(layout, until),
         )
-        .map_err(|_| Refusal::Worker)
+        .map_err(|_| Refusal::Worker)?;
+        Ok((lane, opening))
     }
 }
 

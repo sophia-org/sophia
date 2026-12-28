@@ -214,3 +214,7 @@ fn worker_retired_cannot_return_a_possibly_lent_sheet() {
 fn refused_and_stalled_teardown_holds_the_whole_reservation() {
     settle(false);
 }
+
+#[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+#[path = "panel_exchange_opening.rs"]
+mod opening_tests;
