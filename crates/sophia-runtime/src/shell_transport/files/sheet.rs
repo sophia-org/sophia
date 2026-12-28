@@ -353,3 +353,43 @@ impl ShellComponentTransport {
         Ok((binding, layout, peer))
     }
 }
+
+/// Keep the live role and Session's one registry paired for the entire turn.
+/// No peer or allocation supplied by another connection can be substituted.
+impl crate::ShellTransportConnection<'_> {
+    pub fn stage_panel_sheet(&mut self, layout: PanelSheetLayout) -> Result<(), PanelStop> {
+        self.state.stage_panel_sheet(self.content_epochs, layout)
+    }
+
+    pub fn take_panel_sheet(
+        &mut self,
+    ) -> Result<(PanelSheetBinding, PanelSheetLayout, Peer), PanelStop> {
+        self.state.take_panel_sheet(self.content_epochs)
+    }
+
+    pub fn check_panel_sheet(&mut self, binding: &PanelSheetBinding) -> Result<(), PanelStop> {
+        self.state.check_panel_sheet(self.content_epochs, binding)
+    }
+
+    pub fn request_panel_redraw(&mut self, binding: &PanelSheetBinding) -> Result<bool, PanelStop> {
+        self.state
+            .request_panel_redraw(self.content_epochs, binding)
+    }
+
+    pub fn poll_panel_sheet(
+        &mut self,
+        binding: &PanelSheetBinding,
+    ) -> Result<Option<SheetOffer>, PanelStop> {
+        self.state.poll_panel_sheet(self.content_epochs, binding)
+    }
+
+    pub fn release_panel_sheet(
+        &mut self,
+        binding: &PanelSheetBinding,
+        offer: SheetOffer,
+        outcome: SheetOutcome,
+    ) -> Result<Option<crate::SheetKey>, PanelStop> {
+        self.state
+            .release_panel_sheet(self.content_epochs, binding, offer, outcome)
+    }
+}

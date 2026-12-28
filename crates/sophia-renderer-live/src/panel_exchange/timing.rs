@@ -81,6 +81,12 @@ impl Timing {
         self.redraw
     }
 
+    pub(super) fn request(&mut self) {
+        if !self.locked() {
+            self.redraw = true;
+        }
+    }
+
     pub(super) fn requested(&mut self) {
         self.redraw = false;
     }

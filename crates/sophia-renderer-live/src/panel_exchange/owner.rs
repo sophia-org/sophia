@@ -7,8 +7,8 @@ use sophia_renderer_native_egl::exchange::{
     capture::{Job, PanelView, Picture, Receipt, Slot, Visibility},
 };
 use sophia_runtime::{
-    ContentAllocationSnapshot, ContentEpochRegistry, ContentResourceLease, PanelSheetBinding,
-    PanelSheetLayout, SheetKey, SheetOffer, SheetOutcome, ShellComponentTransport,
+    ContentAllocationSnapshot, ContentResourceLease, PanelSheetBinding, PanelSheetLayout, SheetKey,
+    SheetOffer, SheetOutcome, ShellTransportConnection,
 };
 use std::{
     sync::{
@@ -86,6 +86,7 @@ struct Copies<T> {
     pending: Option<Flight<T>>,
     visibility: Visibility,
     stats: Statistics,
+    redraw_when_free: bool,
 }
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -99,6 +100,7 @@ impl<T> Copies<T> {
             pending: None,
             visibility: Visibility::default(),
             stats: Statistics::default(),
+            redraw_when_free: false,
         }
     }
 
@@ -107,6 +109,7 @@ impl<T> Copies<T> {
             return;
         }
         if locked {
+            self.redraw_when_free = false;
             self.timing.lock(now);
             self.visibility.revoke();
             if let Some(flight) = &mut self.pending {
@@ -182,6 +185,7 @@ impl<T> Copies<T> {
             }
             SheetOutcome::Withdrawn
         } else {
+            self.redraw_when_free = true;
             self.stats.busy = self.stats.busy.saturating_add(1);
             SheetOutcome::Withdrawn
         };
@@ -212,6 +216,12 @@ impl<T> Copies<T> {
             return Err("sheet_refused");
         }
         let Some(receipt) = answer else {
+            // Busy and locked both return Withdrawn. Only the owner knows
+            // which one needs a redraw on the last reader's notification.
+            if self.redraw_when_free && self.lane.available() {
+                self.redraw_when_free = false;
+                self.timing.request();
+            }
             return Ok(None);
         };
         let flight = self.pending.take().ok_or(UNKNOWN)?;
@@ -390,8 +400,7 @@ impl Controller {
     /// current authority must call stop instead. An error selects recovery.
     pub fn turn(
         &mut self,
-        wire: &mut ShellComponentTransport,
-        epochs: &mut ContentEpochRegistry,
+        wire: &mut ShellTransportConnection<'_>,
         device: &SheetRequest,
         placement: Option<Placement<'_>>,
         locked: bool,
@@ -399,7 +408,7 @@ impl Controller {
         if let Some(reason) = self.stopped {
             return Err(reason);
         }
-        let turn = self.advance(wire, epochs, device, placement, locked);
+        let turn = self.advance(wire, device, placement, locked);
         if let Err(reason) = turn {
             self.stop(reason);
         }
@@ -408,8 +417,7 @@ impl Controller {
 
     fn advance(
         &mut self,
-        wire: &mut ShellComponentTransport,
-        epochs: &mut ContentEpochRegistry,
+        wire: &mut ShellTransportConnection<'_>,
         device: &SheetRequest,
         placement: Option<Placement<'_>>,
         locked: bool,
@@ -430,8 +438,7 @@ impl Controller {
             return Err("device_changed");
         }
         if let Some(binding) = &self.binding {
-            wire.check_panel_sheet(epochs, binding)
-                .map_err(|e| e.label())?;
+            wire.check_panel_sheet(binding).map_err(|e| e.label())?;
         }
         let now = Instant::now();
         let copies = &mut self.copies;
@@ -441,16 +448,14 @@ impl Controller {
             if receipt.is_some() {
                 return Err(UNKNOWN);
             }
-            self.connect(wire, epochs, placement.ok_or("allocation_lost")?)?;
+            self.connect(wire, placement.ok_or("allocation_lost")?)?;
             return Ok(());
         };
         if placement.is_some() {
             return Err("allocation_lost");
         }
         if copies.timing.needs_redraw()
-            && wire
-                .request_panel_redraw(epochs, binding)
-                .map_err(|e| e.label())?
+            && wire.request_panel_redraw(binding).map_err(|e| e.label())?
         {
             copies.timing.requested();
         }
@@ -463,7 +468,7 @@ impl Controller {
                 return Err(UNKNOWN);
             }
             let key = wire
-                .release_panel_sheet(epochs, binding, result.token, result.status)
+                .release_panel_sheet(binding, result.token, result.status)
                 .map_err(|e| e.label())?;
             match (key, result.frame) {
                 (Some(key), Some(frame)) => {
@@ -480,13 +485,11 @@ impl Controller {
         }
         if copies.pending.is_none()
             && copies.lane.online()
-            && let Some(offer) = wire
-                .poll_panel_sheet(epochs, binding)
-                .map_err(|e| e.label())?
+            && let Some(offer) = wire.poll_panel_sheet(binding).map_err(|e| e.label())?
         {
             let (number, received) = (offer.number(), offer.received());
             if let Some((offer, status)) = copies.submit(offer, number, received)? {
-                wire.release_panel_sheet(epochs, binding, offer, status)
+                wire.release_panel_sheet(binding, offer, status)
                     .map_err(|e| e.label())?;
                 if let Some(reason) = copies.timing.expired(Instant::now()) {
                     return Err(reason);
@@ -496,12 +499,7 @@ impl Controller {
         Ok(())
     }
 
-    fn connect(
-        &mut self,
-        wire: &mut ShellComponentTransport,
-        epochs: &mut ContentEpochRegistry,
-        p: Placement<'_>,
-    ) -> Result<()> {
+    fn connect(&mut self, wire: &mut ShellTransportConnection<'_>, p: Placement<'_>) -> Result<()> {
         let lane = &mut self.copies.lane;
         if lane.clear_state(Instant::now()) == State::Ready && !lane.proceed() {
             return Err("sheet_refused");
@@ -528,11 +526,10 @@ impl Controller {
             pitch: l.pitch,
             bytes: l.bytes,
         };
-        wire.stage_panel_sheet(epochs, layout)
-            .map_err(|e| e.label())?;
-        wire.grant_content_allocation(epochs, p.request_id, p.snapshot.clone(), &[])
+        wire.stage_panel_sheet(layout).map_err(|e| e.label())?;
+        wire.grant_content_allocation(p.request_id, p.snapshot.clone(), &[])
             .map_err(|_| "allocation_lost")?;
-        let (mut binding, actual, peer) = wire.take_panel_sheet(epochs).map_err(|e| e.label())?;
+        let (mut binding, actual, peer) = wire.take_panel_sheet().map_err(|e| e.label())?;
         if binding.snapshot() != p.snapshot
             || actual != layout
             || !request.reply(Endpoint::paired(peer, l))

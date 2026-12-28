@@ -130,14 +130,17 @@ fn serve_peer(args: &[&str], redraw: bool) {
             );
             assert_eq!((request.desired_width, request.desired_height), (1920, 24));
             assert_eq!(request.margins, placement.margins);
-            s.stage_panel_sheet(&epochs, sheet::LAYOUT).unwrap();
-            s.grant_content_allocation(&mut epochs, 1, placement.clone(), &[])
+            s.connection(&mut epochs)
+                .stage_panel_sheet(sheet::LAYOUT)
+                .unwrap();
+            s.connection(&mut epochs)
+                .grant_content_allocation(1, placement.clone(), &[])
                 .unwrap();
             break;
         }
     }
     assert!(!path.exists());
-    let (binding, layout, peer) = s.take_panel_sheet(&epochs).unwrap();
+    let (binding, layout, peer) = s.connection(&mut epochs).take_panel_sheet().unwrap();
     assert_eq!(layout, sheet::LAYOUT);
     assert_eq!(binding.snapshot(), &placement);
     let name = path.with_file_name("marker");
@@ -154,7 +157,9 @@ fn serve_peer(args: &[&str], redraw: bool) {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut ancillary = SendAncillaryBuffer::new(&mut space);
     assert!(ancillary.push(SendAncillaryMessage::ScmRights(&rights)));
-    s.check_panel_sheet(&epochs, &binding).unwrap();
+    s.connection(&mut epochs)
+        .check_panel_sheet(&binding)
+        .unwrap();
     assert!(Instant::now() < until);
     assert_eq!(
         sendmsg(
@@ -173,15 +178,24 @@ fn serve_peer(args: &[&str], redraw: bool) {
             let token = loop {
                 assert!(!exited(&s, &pid, until), "peer quit before offer {n}");
                 s.service_owner_turn(&mut epochs).unwrap();
-                if let Some(token) = s.poll_panel_sheet(&epochs, &binding).unwrap() {
+                if let Some(token) = s
+                    .connection(&mut epochs)
+                    .poll_panel_sheet(&binding)
+                    .unwrap()
+                {
                     break token;
                 }
             };
             assert_eq!((token.number(), token.freshness()), (n, freshness));
             if n == 1 {
-                assert!(s.request_panel_redraw(&epochs, &binding).unwrap());
+                assert!(
+                    s.connection(&mut epochs)
+                        .request_panel_redraw(&binding)
+                        .unwrap()
+                );
             }
-            s.release_panel_sheet(&mut epochs, &binding, token, outcome)
+            s.connection(&mut epochs)
+                .release_panel_sheet(&binding, token, outcome)
                 .unwrap();
         }
     }
@@ -223,7 +237,7 @@ fn present_copies(
         let token = loop {
             assert!(!exited(s, pid, until), "peer quit before copy {n}");
             s.service_owner_turn(epochs).unwrap();
-            if let Some(token) = s.poll_panel_sheet(epochs, binding).unwrap() {
+            if let Some(token) = s.connection(epochs).poll_panel_sheet(binding).unwrap() {
                 break token;
             }
         };
@@ -231,7 +245,8 @@ fn present_copies(
             (token.number(), token.freshness()),
             (n, u64::from(redraw && n == 2))
         );
-        s.release_panel_sheet(epochs, binding, token, crate::SheetOutcome::Copied)
+        s.connection(epochs)
+            .release_panel_sheet(binding, token, crate::SheetOutcome::Copied)
             .unwrap();
         let resource = destination(n);
         assert!(
@@ -330,7 +345,7 @@ fn present_copies(
                     assert!(!exited(s, pid, until), "peer quit before Presented ack");
                     s.service_owner_turn(epochs).unwrap();
                 }
-                assert!(s.request_panel_redraw(epochs, binding).unwrap());
+                assert!(s.connection(epochs).request_panel_redraw(binding).unwrap());
             }
             break;
         }

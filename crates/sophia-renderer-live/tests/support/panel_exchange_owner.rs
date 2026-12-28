@@ -255,3 +255,52 @@ fn even_a_full_output_private_picture_cannot_be_scanned_out() {
     drop(queued);
     assert!(r.c.lane.available_for(Slot::A));
 }
+
+#[test]
+fn a_busy_withdrawal_requests_one_redraw_on_the_last_readers_wake() {
+    let mut r = Rig::new();
+    let old = r.frame(1, Slot::A);
+    let held = old.clone();
+    let current = r.frame(2, Slot::B);
+    r.c.shown(&current, Instant::now());
+    for number in 3..=4 {
+        assert_eq!(
+            r.c.submit(number, number, Instant::now()).unwrap(),
+            Some((number, SheetOutcome::Withdrawn))
+        );
+    }
+    drop(old);
+    assert!(r.c.collect(Instant::now()).unwrap().is_none());
+    assert!(!r.c.timing.needs_redraw());
+    assert!(r.c.timing.deadline().is_none());
+    r.wake.clear().unwrap();
+    drop(held);
+    assert!(r.wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    assert!(r.c.collect(Instant::now()).unwrap().is_none());
+    assert!(r.c.timing.needs_redraw(), "lost the static panel update");
+    r.c.timing.requested();
+    assert!(r.c.collect(Instant::now()).unwrap().is_none());
+    assert!(!r.c.timing.needs_redraw());
+    assert!(r.c.timing.deadline().is_none());
+    assert_eq!(r.frame(5, Slot::A).serial(), 5);
+}
+
+#[test]
+fn a_lock_supersedes_the_busy_redraw() {
+    let mut r = Rig::new();
+    let old = r.frame(1, Slot::A);
+    let _current = r.frame(2, Slot::B);
+    assert_eq!(
+        r.c.submit(3, 3, Instant::now()).unwrap(),
+        Some((3, SheetOutcome::Withdrawn))
+    );
+    r.c.lock(true, Instant::now());
+    drop(old);
+    assert!(r.c.collect(Instant::now()).unwrap().is_none());
+    assert!(!r.c.timing.needs_redraw());
+    r.c.lock(false, Instant::now());
+    assert!(r.c.timing.needs_redraw());
+    r.c.timing.requested();
+    assert!(r.c.collect(Instant::now()).unwrap().is_none());
+    assert!(!r.c.timing.needs_redraw());
+}
