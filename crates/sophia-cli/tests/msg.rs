@@ -255,3 +255,41 @@ fn operator_inspection_receives_a_private_snapshot_without_command_access() {
         snapshot
     );
 }
+
+#[test]
+fn cli_session_alone_prints_what_the_profile_says() {
+    let root = std::env::temp_dir().join(format!("sc-profile-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let service = ControlService::bind_files(&root).unwrap();
+    let text = "left-out Super+k unknown policy action fcous\n";
+    let run = |json: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_sophia"))
+            .arg("msg")
+            .args(json)
+            .arg("--socket")
+            .arg(service.socket_path())
+            .arg("session")
+            .output()
+            .unwrap()
+    };
+    // An older session has no such file.
+    assert_eq!(run(&[]).status.code(), Some(2));
+    service.set_profile(text.into());
+    let told = run(&[]);
+    let error = String::from_utf8_lossy(&told.stderr);
+    assert_eq!(told.stdout, text.as_bytes(), "{error}");
+    // More than Session ever says.
+    let long = text.repeat(600);
+    service.set_profile(long.clone());
+    assert_eq!(run(&[]).stdout, long.as_bytes());
+    service.set_profile(text.into());
+    let json = String::from_utf8(run(&["--json"]).stdout).unwrap();
+    assert_eq!(
+        json,
+        format!("{{\"profile\":\"{}\\u000a\"}}\n", text.trim_end())
+    );
+    assert!(service.try_request().is_none());
+    drop(service);
+    std::fs::remove_dir(root).unwrap();
+}

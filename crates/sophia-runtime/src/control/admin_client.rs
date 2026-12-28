@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
+const PROFILE_MAX_BYTES: usize = 32 * 1024;
 
 /// Bounded administrative file client. A failed transport is never reconnected
 /// or replayed; invocation_pending remains true when effects are uncertain.
@@ -60,6 +61,13 @@ impl AdminClient {
             return Err(invalid("unsupported administrative API"));
         }
         Ok(ADMIN_API_V1)
+    }
+
+    /// What Session says about the desktop profile. Text, without a grammar here.
+    pub fn profile(path: &Path) -> io::Result<String> {
+        let (mut wire, root, deadline) = Self::attach(super::client::connect_stream(path)?)?;
+        let bytes = snapshot(&mut wire, root, b"profile", PROFILE_MAX_BYTES, deadline)?;
+        String::from_utf8(bytes).map_err(|_| invalid("the profile file is not text"))
     }
 
     /// Use the supplied connected command stream exclusively. No endpoint lookup.

@@ -153,3 +153,16 @@ fn a_time_is_told_as_utc() {
         assert_eq!(utc(at), told);
     }
 }
+
+#[test]
+fn what_the_profile_says_is_there_once_the_owner_has_said_it() {
+    let fixture = Fixture::new();
+    let mut client = fixture.peer();
+    let missing = call(&mut client.stream, &walk(9, 20, b"profile"));
+    assert_eq!(missing[4], 7, "Rlerror");
+    fixture.service.set_profile("complete\n".into());
+    assert_eq!(text(&mut client, 21, b"profile"), "complete\n");
+    let long = format!("{}\n", "x".repeat(200));
+    fixture.service.set_profile(long.clone());
+    assert_eq!(text(&mut client, 22, b"profile"), long);
+}

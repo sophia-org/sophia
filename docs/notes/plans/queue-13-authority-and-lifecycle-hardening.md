@@ -1108,6 +1108,64 @@ needs a change here: the preflight in
 WM's checker the policy fragment alone, and would have to hand it the
 `policy:` bind targets as well.
 
+### Decided on 2026-12-27
+
+- The restart budget starts over when a configuration is accepted, not
+  when the WM negotiates. A WM whose configuration is rejected each time
+  ends after three restarts. Before the first committed layout this ends
+  the login, and the error names the rejection. After it the desktop
+  stays, without a WM.
+- At login an unknown policy action costs its bind, and an unknown leader
+  its whole sequence. A reload with one is refused. Unknown Session
+  actions are refused when the profile is read.
+- `sophia msg session` shows what was left out and why the last reload
+  was refused.
+- A notice on the screen is t525. The check before login is t526. A WM
+  that is accepted and then crashes is t527.
+
+## t525
+
+Split from t435 on 2026-12-27, without a date. A person who has not
+enabled the control socket learns only from the live session log that a bind
+was left out or a reload refused. A visible notice belongs to the shell and
+needs a word in the shell contract. Until that is decided, the contract stays as it is.
+
+## t526
+
+Split from t435 on 2026-12-27. `sophia config check` cannot tell that a
+bind names an unknown policy action. The preflight in
+`crates/sophia-cli/src/commands/config/session_preflight.rs` hands the
+WM's checker only the policy fragment and discards what it prints.
+
+- Sophia hands the checker the names of the policy binds and leaders, and
+  keeps and shows what the checker prints.
+- The WM answers which names it does not have. For Hagia this is h027.
+- A checker that does not know the question must still pass as today.
+
+## t527
+
+Split from t435 on 2026-12-27, found by reading and not run. A WM whose
+configuration is accepted and which then crashes restarts without end.
+Each acceptance starts the restart budget over, so every crash is the
+first one, and the first retry has no delay (`RestartPolicy::default`).
+The code sets no lower bound between two starts: only the time that the
+WM needs to start, authenticate, configure and crash limits the rate.
+The rejected loop of t435 had the same path up to the configuration and
+ran at about 13 restarts a second.
+
+## t528
+
+Found by reading on 2026-12-27 during t435. The profile reader accepts any
+pointer bind on the left, middle or right button, but Session supports only
+Super+left for `policy:move` and Super+right for `policy:resize`. Any other,
+such as `pointer-bind Super+middle policy:move`, passes `sophia config check`.
+At login Session rejects the configuration each time, so with t435 the login
+ends after three restarts with "unsupported pointer shortcut".
+
+Which pointer binds Session supports is known without the WM. The profile
+reader should refuse the others and name the bind. Then `sophia config check`
+finds the mistake before the login, and a reload is declined.
+
 ## t436
 
 Found on 2026-12-26 during t434. Each DRI3 fence the service keeps

@@ -314,6 +314,17 @@ Every target is explicitly authority-qualified, for example
 session capabilities. This preparation does not activate the candidate or grant
 an unavailable capability.
 
+Only the running window manager knows the names of its policy actions. If a
+bind names one that it does not have, the login goes on without that bind. Its
+chord then goes to the focused program, like any chord that is not bound. If
+the action of a `leader` is unknown, the whole sequence below it is left out.
+A reload with an unknown policy action is refused, and the active profile stays.
+An unknown `session:` action is an error when the profile is read, at login as
+well. With [host scripting access](#host-scripting-access),
+`sophia msg session` shows what was left out and why the last reload was
+refused. The live session log names them too. The stored log keeps only how many
+binds were left out.
+
 The shortcut section also admits chording shapes. They are installed as
 written, beside the ordinary chords:
 
@@ -557,7 +568,8 @@ The session needs a private, owned `XDG_RUNTIME_DIR` and Linux peer-pidfd and
 namespace inspection support. If prerequisites fail, it logs control as
 disabled and continues desktop startup. It exports `SOPHIA_CONTROL_SOCKET` to
 host applications for `sophia msg api`, `sophia msg commands`, `sophia msg policy 'NAME'`, and
-`sophia msg session restart-wm|reload-profile|logout`.
+`sophia msg session restart-wm|reload-profile|logout`. `sophia msg session`
+alone shows what of the desktop profile does not hold.
 See [scripting](scripting.md) for the precise host trust boundary.
 
 Session and `sophia msg` use the administrative 9P file transport. The

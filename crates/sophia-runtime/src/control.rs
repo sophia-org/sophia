@@ -211,6 +211,8 @@ fn wake(stream: &UnixStream) {
 struct View {
     catalog: Arc<ControlCatalog>,
     excluded: Vec<u32>,
+    /// What Session says about the desktop profile.
+    profile: Option<String>,
 }
 
 /// One worker owns all untrusted byte streams. The owner loop never parses
@@ -295,6 +297,7 @@ impl ControlService {
                     commands: Vec::new(),
                 }),
                 excluded: Vec::new(),
+                profile: None,
             }));
             let stop = Arc::new(AtomicBool::new(false));
             let (tx, requests) = sync_channel(CONTROL_MAX_PENDING);
@@ -388,6 +391,12 @@ impl ControlService {
         drop(view);
         wake(&self.wake);
         true
+    }
+    /// The file `profile`. Without it there is none.
+    pub fn set_profile(&self, text: String) {
+        if let Ok(mut view) = self.view.lock() {
+            view.profile = Some(text);
+        }
     }
     pub fn agent_record(&self) -> Option<&AgentRecord> {
         self.agent.as_ref().map(|agent| &agent.record)

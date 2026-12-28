@@ -231,6 +231,7 @@ pub(super) fn serve_operator(
         view: Arc::new(Mutex::new(View {
             catalog: Arc::new(catalog),
             excluded: Vec::new(),
+            profile: None,
         })),
         requests,
         wake,

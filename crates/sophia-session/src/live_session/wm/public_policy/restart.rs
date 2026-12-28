@@ -1,3 +1,11 @@
+/// With the reason why there was a restart at all, if it was the configuration.
+fn restart_failure(error: &str, rejection: Option<&str>) -> String {
+    match rejection {
+        Some(rejection) => format!("{error}; the window manager's configuration was rejected: {rejection}"),
+        None => error.to_owned(),
+    }
+}
+
 impl LiveWmSession {
     /// The supervisor while the next `poll_public_restart` reaches its
     /// ordinary reap with no restart, proof or authentication in progress.
@@ -90,6 +98,8 @@ impl LiveWmSession {
         if let Some(spec) = replacement {
             self.supervisor = ProcessSupervisor::new(SupervisedProcessKind::WindowManager, spec);
         }
+        // It is the reason for this restart and for no later one.
+        let rejection = self.configuration_rejection.take();
         let mut public = self.public.take().expect("public WM state is present");
         public.worker.take();
         self.pending_policy_configuration = None;
@@ -119,17 +129,18 @@ impl LiveWmSession {
             let supervisor = std::mem::replace(&mut self.supervisor, placeholder);
             auth.pending = Some(WmAuthenticatedReplacement {
                 supervisor: Some(supervisor), command, transport: Some(transport),
-                epoch: next_epoch, startup: None,
+                epoch: next_epoch, startup: None, rejection,
             });
             public.transport_unavailable = true;
             public.configured = false;
             self.public = Some(public);
             return Ok(None);
         }
-        let started = match self.supervisor.apply(command) {
-            Ok(Some(started)) => started,
-            Ok(None) => return Err("public WM supervisor did not restart the policy process".into()),
+        let started = self.supervisor.apply(command).map_err(|error| format!("{error:?}"));
+        let started = match started.and_then(|started| started.ok_or_else(|| "public WM restarts are used up".into())) {
+            Ok(started) => started,
             Err(error) => {
+                let error = restart_failure(&error, rejection.as_deref());
                 if self.desktop_reload.is_some() {
                     self.public = Some(public);
                     self.pending_policy_launch_spec = self.rollback_desktop_reload();
@@ -142,7 +153,7 @@ impl LiveWmSession {
                 self.degraded = true;
                 self.public = Some(public);
                 crate::session_println!(
-                    "sophia_live_wm schema=4 status=degraded adapter={} reason=restart_failed preserved_layout=true error={error:?}",
+                    "sophia_live_wm schema=4 status=degraded adapter={} reason=restart_failed preserved_layout=true error={error}",
                     self.policy_wire_name(),
                 );
                 return Ok(None);

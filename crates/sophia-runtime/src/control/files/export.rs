@@ -17,6 +17,7 @@ pub(super) enum Node {
     Status,
     Ctl,
     Api,
+    Profile,
     Agent,
     AgentLog,
 }
@@ -27,11 +28,10 @@ const FILES: &[(&[u8], Node)] = &[
     (b"status", Node::Status),
     (b"ctl", Node::Ctl),
     (b"api", Node::Api),
+    (b"profile", Node::Profile),
     (b"agent", Node::Agent),
     (b"agent-log", Node::AgentLog),
 ];
-/// The last ones exist only where the desktop's config allows an agent.
-const AGENT_FILES: usize = 2;
 
 pub(super) struct Snapshot {
     qid: u64,
@@ -116,12 +116,23 @@ impl AdminExport {
             && (self.ever_attached || now.duration_since(self.last_activity) < FRAME_TIMEOUT)
     }
 
-    fn files(&self) -> &'static [(&'static [u8], Node)] {
-        let hidden = match self.shared.borrow().agent {
-            Some(_) => 0,
-            None => AGENT_FILES,
+    /// The agent's files exist only where the desktop's config allows one. What
+    /// the profile says is for host programs, and only once Session has said it.
+    fn files(&self) -> Vec<(&'static [u8], Node)> {
+        let shared = self.shared.borrow();
+        let agent = shared.agent.is_some();
+        let profile = matches!(self.peer, Admission::Host(..))
+            && shared.view.lock().is_ok_and(|view| view.profile.is_some());
+        let exists = |node| match node {
+            Node::Profile => profile,
+            Node::Agent | Node::AgentLog => agent,
+            _ => true,
         };
-        &FILES[..FILES.len() - hidden]
+        FILES
+            .iter()
+            .copied()
+            .filter(|(_, node)| exists(*node))
+            .collect()
     }
 
     fn invoke(&mut self, data: &[u8]) -> Result<u32, Errno> {
@@ -337,6 +348,11 @@ impl Export for AdminExport {
             Node::Commands => {
                 let view = shared.view.lock().map_err(|_| Errno::EIO)?;
                 (encode_admin_catalog(&view.catalog), view.catalog.generation)
+            }
+            Node::Profile => {
+                let view = shared.view.lock().map_err(|_| Errno::EIO)?;
+                let text = view.profile.clone().ok_or(Errno::ENOENT)?;
+                (Ok(text.into_bytes()), 0)
             }
             Node::Agent | Node::AgentLog => {
                 let record = shared.agent.as_ref().ok_or(Errno::ENOENT)?;

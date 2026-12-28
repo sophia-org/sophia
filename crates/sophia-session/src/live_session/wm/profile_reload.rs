@@ -213,6 +213,7 @@ impl LiveWmSession {
         config.dropped_shortcuts.clear();
         public.dropped_default_shortcuts.clear();
         config.desktop_profile = launch.profile;
+        self.profile_report.applied();
         if let Some(output) = output {
             config.output_profile = output;
             public.output_topology_reload_pending = true;
@@ -239,6 +240,8 @@ impl LiveWmSession {
     fn rollback_desktop_reload(&mut self) -> Option<ProcessLaunchSpec> {
         let pending = self.desktop_reload.take()?;
         self.desktop_reload_rollbacks += 1;
+        let rejection = self.configuration_rejection.take();
+        self.profile_report.refuse("window-manager", rejection.as_deref().unwrap_or("it did not take the profile"));
         let public = self.public.as_mut()?;
         public._profile_fragments = pending.previous.fragments;
         public._profile_slot = pending.previous.profile;
@@ -358,10 +361,12 @@ impl LiveWmSession {
                 crate::session_eprintln!(
                     "sophia_live_desktop_profile schema=2 status=reload_declined reason=invalid detail={error}"
                 );
+                self.profile_report.refuse("invalid", &error.to_string());
                 return Ok(DesktopProfileReloadOutcome::Declined);
             }
         };
         if loaded.profile.digest == config.desktop_profile.digest {
+            self.profile_report.unchanged();
             return Ok(DesktopProfileReloadOutcome::Unchanged);
         }
         let policy_changed =
@@ -376,6 +381,7 @@ impl LiveWmSession {
                 crate::session_eprintln!(
                     "sophia_live_desktop_profile schema=2 status=reload_declined reason=launch_preparation detail={error}"
                 );
+                self.profile_report.refuse("launch-preparation", &error.to_string());
                 return Ok(DesktopProfileReloadOutcome::Declined);
             }
         };
@@ -385,6 +391,7 @@ impl LiveWmSession {
             crate::session_eprintln!(
                 "sophia_live_desktop_profile schema=2 status=reload_declined reason=gpu_admission_identity"
             );
+            self.profile_report.refuse("next-login", "the excluded GPUs changed");
             return Ok(DesktopProfileReloadOutcome::Declined);
         }
         if launch
@@ -395,6 +402,7 @@ impl LiveWmSession {
             crate::session_eprintln!(
                 "sophia_live_desktop_profile schema=2 status=reload_declined reason=output_identity"
             );
+            self.profile_report.refuse("next-login", "the policy keys of the outputs changed");
             return Ok(DesktopProfileReloadOutcome::Declined);
         }
         launch.commands = launch
@@ -417,6 +425,7 @@ impl LiveWmSession {
                     crate::session_eprintln!(
                         "sophia_live_desktop_profile schema=2 status=reload_declined reason={reason}"
                     );
+                    self.profile_report.refuse("shortcuts", &shortcut_refusal(&launch.shortcuts, &configuration, reason));
                     return Ok(DesktopProfileReloadOutcome::Declined);
                 }
             };
@@ -458,6 +467,7 @@ impl LiveWmSession {
                 crate::session_eprintln!(
                     "sophia_live_desktop_profile schema=2 status=reload_declined reason=staging detail={error}"
                 );
+                self.profile_report.refuse("staging", &error.to_string());
                 return Ok(DesktopProfileReloadOutcome::Declined);
             }
         };
@@ -523,8 +533,9 @@ impl LiveWmSession {
                 .as_ref()
                 .and_then(|public| public.accepted_configuration.as_ref())
                 .ok_or("core launch reload has no accepted policy configuration")?;
+            // Those that the login left out stay out.
             let registry = resolve_public_shortcuts_with_dropped_defaults(
-                &config.shortcut_profile_candidate,
+                &without_unknown_actions(&config.shortcut_profile_candidate, configuration).0,
                 configuration,
                 configuration.generation,
                 &commands,
@@ -593,13 +604,22 @@ impl LiveWmSession {
                 missing_slots.split(',').count(),
             );
         }
+        let candidate = public
+            .shortcut_profile_slot
+            .candidate()
+            .expect("public policy retains its prepared shortcut candidate");
+        // A mistyped action costs its bind and not the desktop. A reload has a
+        // desktop to go on with, so it takes the profile whole or not at all.
+        let reduced = self
+            .desktop_reload
+            .is_none()
+            .then(|| without_unknown_actions(candidate, &configuration));
+        self.configuration_rejection =
+            (!slots_valid).then(|| "it names an unavailable session operation".into());
         let registry = slots_valid
             .then(|| {
                 resolve_public_shortcuts_with_dropped_defaults(
-                    public
-                        .shortcut_profile_slot
-                        .candidate()
-                        .expect("public policy retains its prepared shortcut candidate"),
+                    reduced.as_ref().map_or(candidate, |(kept, _)| kept),
                     &configuration,
                     // Profile activation and the action catalog have separate
                     // generation namespaces. A replacement WM may restart its
@@ -621,6 +641,8 @@ impl LiveWmSession {
                     crate::session_eprintln!(
                         "sophia_live_wm_configuration schema=1 status=rejected reason={reason:?}"
                     );
+                    self.configuration_rejection =
+                        Some(shortcut_refusal(candidate, &configuration, reason));
                 }
                 result.ok()
             });
@@ -630,6 +652,9 @@ impl LiveWmSession {
                     pending.accepted = Some((configuration.clone(), registry));
                 } else {
                     self.pending_policy_configuration = Some((configuration.clone(), registry));
+                }
+                if let Some((kept, left_out)) = reduced {
+                    self.profile_report.leave_out(kept, left_out);
                 }
                 // Invalidate queued scripts in this same turn, before another cause can dispatch.
                 public.control_generation = 0;

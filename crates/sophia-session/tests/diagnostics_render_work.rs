@@ -171,6 +171,17 @@ fn wire_admission_measurements_preserve_only_numeric_values() {
 }
 
 #[test]
+fn left_out_shortcuts_are_stored_as_a_count_alone() {
+    let line = "sophia_live_wm_shortcuts schema=1 status=left_out count=2";
+    assert_eq!(
+        reduced_record(&format!("{line} bind=Super+k action=secret")),
+        Some(line.to_owned())
+    );
+    let named = "Session: left-out Super+K unknown policy action fcous";
+    assert_eq!(reduced_record(named), None);
+}
+
+#[test]
 fn damage_attribution_keeps_every_named_counter_and_rejects_payloads() {
     let records = [
         (

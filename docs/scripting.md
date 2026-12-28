@@ -80,6 +80,7 @@ session ownership even when a WM exposes bindings that request them.
 sophia msg api
 sophia msg commands
 sophia msg policy 'registered action name'
+sophia msg session
 sophia msg session restart-wm
 sophia msg session reload-profile
 sophia msg session logout
@@ -174,6 +175,23 @@ delivered it, not what the application did. A key that closes the window gives
 the person pauses. Never repeat a request whose answer did not come. After access has
 ended, the command ends at its next request. It uses the
 [driver files](sophia-driver-files.md#a-host-programs-grant).
+
+### What of the profile does not hold
+
+`sophia msg session` prints the file `profile` beside the
+[administrative ones](sophia-admin-files.md):
+
+```text
+left-out Super+K unknown policy action fcous
+left-out-sequence Super+W ... unknown policy action hnit
+reload-refused 2026-12-27T14:03:11Z shortcuts Super+L names the unknown policy action nope
+```
+
+`complete` stands there when no bind was left out. After 64 lines,
+`left-out-more N` counts the others. `reload-refused` stays until a reload
+succeeds or the file again holds the active profile. The file is read-only text
+outside the version 1 line grammar, and is not listed in `api`. Remote
+operators do not see it. Later versions may add lines, so ignore unknown ones.
 
 ### What an agent did
 

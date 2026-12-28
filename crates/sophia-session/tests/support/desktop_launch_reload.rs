@@ -70,6 +70,9 @@ mod output_loss_policy;
 #[path = "focused_label_facts.rs"]
 mod focused_label_facts;
 
+#[path = "wm_restart_budget.rs"]
+mod wm_restart_budget;
+
 struct ReloadFixture {
     // Fragments and their directory must be released before the fixture root.
     wm: LiveWmSession,
@@ -248,6 +251,8 @@ impl ReloadFixture {
             command_registry: commands,
             desktop_reload: None,
             desktop_reload_rollbacks: 0,
+            profile_report: Default::default(),
+            configuration_rejection: None,
             _other_authority_fragments: None,
             pending_policy_launch_spec: None,
             pending_policy_configuration: None,

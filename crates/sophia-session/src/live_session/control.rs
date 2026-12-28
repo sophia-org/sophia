@@ -108,6 +108,8 @@ struct LiveControlState {
     operator_host: Option<Box<dyn OperatorHost>>,
     operator: Option<crate::operator::AuthenticatedSeat>,
     agent: Option<agent_access::AgentAccess>,
+    /// The revision of the profile report that the file has.
+    profile_revision: Option<u64>,
     passphrase: Option<passphrase::PassphrasePrompts>,
     /// The entry at login. Later ones wait for the next.
     agent_entry: Option<Result<sophia_config::AgentAccessConfig, String>>,
@@ -233,6 +235,7 @@ impl LiveControlState {
             operator_host: None,
             operator: None,
             agent: None,
+            profile_revision: None,
             passphrase: None,
             agent_entry: None,
             service,
@@ -435,6 +438,12 @@ impl LiveControlState {
             self.operator_policy_unavailable();
             return;
         };
+        if let Some(service) = &self.service
+            && self.profile_revision != Some(wm.profile_report.revision)
+        {
+            self.profile_revision = Some(wm.profile_report.revision);
+            service.set_profile(wm.profile_report.text());
+        }
         let replacement_pending = wm.control_restart.is_some()
             || wm.authenticated_restart_pending()
             || (wm.authentication.is_some() && wm.force_transport_restart);

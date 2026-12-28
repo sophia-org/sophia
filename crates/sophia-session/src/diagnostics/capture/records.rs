@@ -61,6 +61,15 @@ pub fn reduced_record(line: &str) -> Option<String> {
             }
             continue;
         }
+        if name == "sophia_live_wm_shortcuts" {
+            if (matches!(key, "schema" | "count") && value.parse::<u64>().is_ok())
+                || (key == "status" && value == "left_out")
+            {
+                result.push(' ');
+                result.push_str(field);
+            }
+            continue;
+        }
         if name == "sophia_live_damage_causes" {
             if !matches!(key, "full_schema" | "full_observed_monotonic_usec")
                 && matches!(

@@ -2,6 +2,7 @@ include!("wm/policy_map.rs");
 include!("wm/policy_session_directory.rs");
 include!("wm/application_commands.rs");
 include!("wm/shortcut_resolution.rs");
+include!("wm/profile_report.rs");
 include!("wm/public_policy.rs");
 include!("wm/presentation.rs");
 include!("wm/profile_preparation.rs");
@@ -28,6 +29,7 @@ impl LiveWmSession {
 
     fn reference_shortcuts(&self) -> Option<&sophia_config::DesktopShortcutCandidate> {
         let public=self.public.as_ref().filter(|p|p.configured)?;
+        if self.profile_report.shortcuts.is_some() { return self.profile_report.shortcuts.as_ref(); }
         public.shortcut_profile_slot.active().or_else(||public.shortcut_profile_slot.candidate())
     }
 }

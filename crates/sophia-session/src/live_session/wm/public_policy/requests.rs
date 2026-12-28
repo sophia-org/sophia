@@ -27,18 +27,6 @@ impl LiveWmSession {
                 if let Some(key) = public.profile_key {
                     crate::session_println!("sophia_session_profile schema=1 status=activated role=wm epoch={} generation={} digest={}", public.connection_epoch, key.generation().raw(), key.digest());
                 }
-                // A client that negotiated is a client that works, so the
-                // restart budget starts over. Without this the count only ever
-                // rises: ProcessHealthy is the one event that clears it and
-                // nothing emitted it, so three restarts across an entire
-                // session -- however many hours apart, however deliberate --
-                // ended the desktop on the third.
-                let (state, _) = update_supervisor(
-                    self.supervisor_state.clone(),
-                    SupervisorEvent::ProcessHealthy,
-                    self.restart_policy,
-                );
-                self.supervisor_state = state;
                 None
             }
             Ok(Some(PolicyTransportEvent::ReadyForCycle { capabilities })) => {
@@ -61,7 +49,18 @@ impl LiveWmSession {
                         generation: configuration.generation,
                         outcome,
                     })?;
-                if outcome != sophia_protocol::PolicyProjectionOutcome::Committed {
+                if outcome == sophia_protocol::PolicyProjectionOutcome::Committed {
+                    // A client whose configuration is accepted works, so the
+                    // restart budget starts over: restarts that are hours
+                    // apart must not add up. Negotiating is not enough. One
+                    // that is rejected each time would restart without end.
+                    let (state, _) = update_supervisor(
+                        self.supervisor_state.clone(),
+                        SupervisorEvent::ProcessHealthy,
+                        self.restart_policy,
+                    );
+                    self.supervisor_state = state;
+                } else {
                     transport_failed = Some("invalid_configuration".to_owned());
                 }
                 None

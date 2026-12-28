@@ -207,6 +207,11 @@ fn malformed_shapes_are_refused_by_name() {
             "bind \"Super+w k\" \"policy:a\"\nbind \"super+W K\" \"policy:b\"",
             "duplicate",
         ),
+        // A lock key that does nothing is worse than a refused profile.
+        (
+            "bind \"Super+l\" \"session:lokc\"",
+            "unknown session shortcut",
+        ),
         // Leaders.
         ("leader \"Super+w\" \"policy:hint\"", "prefix a sequence"),
         (

@@ -21,6 +21,8 @@ struct WmAuthenticatedReplacement {
     transport: Option<PublicPolicyTransport>,
     epoch: u64,
     startup: Option<crate::launch_authentication::startup::Startup>,
+    /// The rejected configuration that this restart comes from.
+    rejection: Option<String>,
 }
 
 struct AuthenticatedWmProcess {
@@ -209,6 +211,7 @@ impl LiveWmSession {
                 self.finish_public_restart(public, worker, epoch, layout, output)?;
             }
             Err(error) => {
+                let error = restart_failure(&error.to_string(), pending.rejection.as_deref());
                 auth.pending = None;
                 if let Some(registration) = auth.registration.take() {
                     let _ = launches.revoke(registration, now);
@@ -220,7 +223,7 @@ impl LiveWmSession {
                     self.pending_policy_launch_spec = self.rollback_desktop_reload();
                     self.force_transport_restart = true;
                 } else if self.committed == 0 {
-                    return Err(error);
+                    return Err(error.into());
                 } else {
                     self.degraded = true;
                     tracing::error!(

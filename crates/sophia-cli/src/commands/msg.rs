@@ -54,7 +54,7 @@ pub(super) fn run(args: &[String]) -> i32 {
             }
             "--help" | "-h" => {
                 println!(
-                    "sophia msg [--transport 9p2000.L] [--socket PATH] [--json] api|commands\nsophia msg [--transport 9p2000.L] [--socket PATH] [--json] policy <registered-name>\nsophia msg [--transport 9p2000.L] [--socket PATH] [--json] session restart-wm|reload-profile|logout"
+                    "sophia msg [--transport 9p2000.L] [--socket PATH] [--json] api|commands\nsophia msg [--transport 9p2000.L] [--socket PATH] [--json] policy <registered-name>\nsophia msg [--transport 9p2000.L] [--socket PATH] [--json] session [restart-wm|reload-profile|logout]"
                 );
                 return 0;
             }
@@ -64,7 +64,7 @@ pub(super) fn run(args: &[String]) -> i32 {
         index += 1;
     }
     let command = match positionals.as_slice() {
-        ["api" | "commands"] => None,
+        ["api" | "commands" | "session"] => None,
         [owner @ ("policy" | "session"), name] => Some(ControlCommand {
             owner: if *owner == "policy" {
                 ControlOwner::Policy
@@ -75,7 +75,7 @@ pub(super) fn run(args: &[String]) -> i32 {
         }),
         _ => {
             return failure(
-                "expected api, commands, policy <registered-name>, or session restart-wm|reload-profile|logout",
+                "expected api, commands, policy <registered-name>, or session [restart-wm|reload-profile|logout]",
                 false,
                 json,
             );
@@ -90,6 +90,19 @@ pub(super) fn run(args: &[String]) -> i32 {
     };
     if positionals == ["api"] {
         return api(AdminClient::api(&path), json);
+    }
+    if positionals == ["session"] {
+        return match AdminClient::profile(&path) {
+            Ok(text) if json => {
+                println!("{{\"profile\":{}}}", quoted(&text));
+                0
+            }
+            Ok(text) => {
+                print!("{text}");
+                0
+            }
+            Err(error) => failure(&error.to_string(), false, json),
+        };
     }
     execute(AdminClient::connect(&path), command, json)
 }

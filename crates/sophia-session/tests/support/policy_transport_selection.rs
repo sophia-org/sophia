@@ -380,6 +380,9 @@ fn drive_replacement(
                 .is_none()
         );
     }
+    // This peer never sends a configuration. An accepted one starts the count of
+    // restarts over; without it the fourth replacement here would be refused.
+    wm.supervisor_state.restart_attempts = 0;
 }
 
 #[test]

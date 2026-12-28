@@ -525,3 +525,88 @@ fn a_resolved_profile_routes_each_shape_as_its_shape() {
     let (consumed, fired, _) = route_test_key(&mut router, seat, device, k, true, 7_100);
     assert!(!consumed && fired.is_none());
 }
+
+#[test]
+fn an_unknown_leader_takes_its_whole_sequence_out_and_is_reported_once() {
+    let policy = |name: &str| sophia_config::DesktopShortcutTarget::PolicyAction(name.to_owned());
+    let sequence = |first: &str, target| {
+        let mut binding = key_shortcut(first, target);
+        let mut next = binding.chord.clone();
+        next.modifiers = sophia_config::DesktopShortcutModifiers::NONE;
+        next.trigger = "k".to_owned();
+        binding.steps.push(next);
+        binding
+    };
+    let leader = |first: &str, action: &str| sophia_config::DesktopShortcutLeader {
+        chord: key_shortcut(first, policy(action)).chord,
+        steps: Vec::new(),
+        action: action.to_owned(),
+        label: None,
+        group: None,
+    };
+    let mut pointer = key_shortcut("left", policy("move"));
+    pointer.chord.kind = sophia_config::DesktopShortcutBindingKind::Pointer;
+    let mut candidate = shortcut_candidate(vec![
+        key_shortcut("j", policy("focus")),
+        // Out by its leader, whatever it names.
+        sequence("w", policy("focus")),
+        sequence("w", policy("nope")),
+        sequence("e", policy("focus")),
+        key_shortcut("x", policy("terminal")),
+        pointer,
+    ]);
+    candidate.leaders = vec![leader("w", "hnit"), leader("e", "hint")];
+    let registration = |raw, name: &str, slot| sophia_protocol::PolicyActionRegistration {
+        action: WmActionId::from_raw(raw),
+        name: name.to_owned(),
+        session_operation_slot: slot,
+    };
+    let configuration = sophia_protocol::PolicyConfiguration {
+        action_lifecycles: Vec::new(),
+        connection_epoch: 1,
+        generation: 1,
+        actions: vec![
+            registration(1, "focus", None),
+            registration(2, "hint", None),
+            // The session's own operations are no policy actions.
+            registration(3, "terminal", Some(1)),
+        ],
+        chrome: sophia_protocol::WmChromePolicy::default(),
+    };
+    let (kept, left_out) = without_unknown_actions(&candidate, &configuration);
+    let mut report = ProfileReport::default();
+    assert_eq!(report.text(), "complete\n");
+    report.leave_out(kept.clone(), left_out);
+    assert_eq!(
+        report.text(),
+        "left-out-sequence Super+W ... unknown policy action hnit\n\
+         left-out Super+X unknown policy action terminal\n"
+    );
+    assert_eq!((kept.bindings.len(), kept.leaders.len()), (3, 1));
+    let commands =
+        SessionCommandRegistry::prepare(1, &SessionApplicationConfig::default()).unwrap();
+    resolve_public_shortcuts(&kept, &configuration, 1, &commands).unwrap();
+    assert!(resolve_public_shortcuts(&candidate, &configuration, 1, &commands).is_err());
+}
+
+#[test]
+fn an_unavailable_session_action_is_never_left_out() {
+    let candidate = shortcut_candidate(vec![key_shortcut(
+        "q",
+        sophia_config::DesktopShortcutTarget::Session(
+            sophia_config::DesktopSessionShortcut::Logout,
+        ),
+    )]);
+    let configuration = sophia_protocol::PolicyConfiguration {
+        action_lifecycles: Vec::new(),
+        connection_epoch: 1,
+        generation: 1,
+        actions: Vec::new(),
+        chrome: sophia_protocol::WmChromePolicy::default(),
+    };
+    let (kept, left_out) = without_unknown_actions(&candidate, &configuration);
+    assert_eq!((kept.bindings.len(), left_out.len()), (1, 0));
+    let commands =
+        SessionCommandRegistry::prepare(1, &SessionApplicationConfig::default()).unwrap();
+    assert!(resolve_public_shortcuts(&kept, &configuration, 1, &commands).is_err());
+}
