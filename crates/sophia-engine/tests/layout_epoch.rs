@@ -378,7 +378,7 @@ fn minimum_extent_is_repositioned_inside_output_bounds() {
         surface,
         Rect {
             x: 900,
-            y: 700,
+            y: 600,
             width: 100,
             height: 100,
         },
@@ -771,4 +771,93 @@ fn an_accepted_size_keeps_its_position_outside_the_bounds() {
         reconciled.transaction.render_positions[0].geometry, offscreen,
         "a column placed past the right edge must stay there"
     );
+}
+
+/// Each axis alone: a surface that lay inside is moved back if growing pushed
+/// it out, and one that covered the bounds is placed in them. Every other one
+/// stays: moved back, a column past the edge would cover its neighbour.
+#[test]
+fn only_a_surface_inside_or_covering_the_bounds_is_moved() {
+    let bounds = Rect {
+        x: 0,
+        y: 24,
+        width: 1280,
+        height: 776,
+    };
+    // Minimum and maximum, the place it is given, and the one it gets.
+    for (case, min, max, given, kept) in [
+        (
+            "a fixed height past the right edge",
+            size(400, 200),
+            size(400, 200),
+            (1278, 32, 400, 758),
+            (1278, 32, 400, 200),
+        ),
+        (
+            "over the whole screen, made to fit below the strip",
+            size(100, 100),
+            size(2000, 776),
+            (0, 0, 1280, 800),
+            (0, 24, 1280, 776),
+        ),
+        (
+            "higher than the bounds, but begun inside them",
+            size(100, 100),
+            size(2000, 776),
+            (100, 100, 400, 900),
+            (100, 100, 400, 776),
+        ),
+        (
+            "wider, inside",
+            size(640, 100),
+            size(2000, 2000),
+            (900, 32, 300, 758),
+            (640, 32, 640, 758),
+        ),
+        (
+            "wider, past the right edge",
+            size(640, 100),
+            size(2000, 2000),
+            (1278, 32, 300, 758),
+            (1278, 32, 640, 758),
+        ),
+        (
+            "wider, past the left edge",
+            size(640, 100),
+            size(2000, 2000),
+            (-308, 32, 300, 758),
+            (-308, 32, 640, 758),
+        ),
+        (
+            "higher, at the bottom edge, in a column past the right edge",
+            size(100, 480),
+            size(2000, 2000),
+            (1278, 700, 400, 100),
+            (1278, 320, 400, 480),
+        ),
+    ] {
+        let rect = |(x, y, width, height)| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let surface = SurfaceId::new(18, 1);
+        let mut coordinator = LayoutEpochCoordinator::default();
+        coordinator.set_declared_constraints(
+            surface,
+            SurfaceConstraints {
+                min_size: Some(min),
+                max_size: Some(max),
+            },
+        );
+        let reconciled = coordinator
+            .reconcile_transaction(&layout_transaction([(surface, rect(given))]), bounds)
+            .unwrap();
+        assert_eq!(
+            reconciled.transaction.render_positions[0].geometry,
+            rect(kept),
+            "{case}"
+        );
+    }
 }

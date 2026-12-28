@@ -270,29 +270,19 @@ impl LayoutEpochCoordinator {
                     surface: placement.surface,
                 },
             )?;
-            // Reposition only a surface we resized. Growing one to its
-            // minimum can push it past the edge, and moving it back is the
-            // only way to honour both the minimum and the bounds -- that is
-            // what this clamp is for.
-            //
-            // A surface whose size was accepted keeps the position it was
-            // given, outside these bounds included. A scrolling layout puts
-            // columns past the edge on purpose, and clamping them back does
-            // not keep anything safe: it silently rewrites the layout and
-            // lands a new column on top of one already on screen.
-            let resized =
-                reconciled.width != proposed.width || reconciled.height != proposed.height;
             let geometry = Rect {
-                x: if resized {
-                    placement.geometry.x.clamp(bounds.x, max_x.max(bounds.x))
-                } else {
-                    placement.geometry.x
-                },
-                y: if resized {
-                    placement.geometry.y.clamp(bounds.y, max_y.max(bounds.y))
-                } else {
-                    placement.geometry.y
-                },
+                x: resized_position(
+                    placement.geometry.x,
+                    (proposed.width, reconciled.width),
+                    (bounds.x, bounds_right),
+                    max_x,
+                ),
+                y: resized_position(
+                    placement.geometry.y,
+                    (proposed.height, reconciled.height),
+                    (bounds.y, bounds_bottom),
+                    max_y,
+                ),
                 width: reconciled.width,
                 height: reconciled.height,
             };
@@ -766,5 +756,27 @@ impl LayoutEpochCoordinator {
             return Err(LayoutConstraintError::ExtentExceedsBounds { surface, size });
         }
         Ok(size)
+    }
+}
+
+/// Where a surface goes on one axis once its size there is settled.
+///
+/// One that lay wholly inside the bounds is moved back if growing pushed it out,
+/// and one that covered them is placed in them. Any other stays, even past the
+/// edge: a scrolling layout puts columns there on purpose, and one moved back
+/// would cover its neighbour.
+fn resized_position(
+    position: i32,
+    (proposed, reconciled): (i32, i32),
+    (low, high): (i32, i32),
+    last: i32,
+) -> i32 {
+    let end = position.saturating_add(proposed);
+    let inside = position >= low && end <= high;
+    let covering = position <= low && end >= high;
+    if reconciled != proposed && (inside || covering) {
+        position.clamp(low, last.max(low))
+    } else {
+        position
     }
 }
