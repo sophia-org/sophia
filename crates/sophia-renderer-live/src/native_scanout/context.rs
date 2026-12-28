@@ -2,6 +2,18 @@ impl<T> NativeGbmRenderedScanoutContext<T>
 where
     T: AsFd,
 {
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-loan"))]
+    pub fn panel_read_pending(&self) -> bool {
+        self.inner.panel_read_pending()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-loan"))]
+    pub fn poll_panel_reads(&mut self) -> Result<bool, LiveRendererScanoutBufferExportDetail> {
+        self.inner
+            .poll_panel_reads()
+            .map_err(reduced_native_owned_scanout_buffer_export_detail)
+    }
+
     pub fn set_image_import_devices(
         &mut self,
         devices: Vec<std::os::fd::OwnedFd>,

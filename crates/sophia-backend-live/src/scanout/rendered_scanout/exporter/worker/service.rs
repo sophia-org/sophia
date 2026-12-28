@@ -13,6 +13,8 @@ use std::os::fd::AsFd;
 use std::sync::mpsc::Receiver;
 
 mod lease;
+#[cfg(all(target_os = "linux", feature = "experimental-panel-loan"))]
+mod panel_reads;
 use lease::lease_export;
 #[cfg(all(
     any(test, feature = "test-support"),
@@ -153,6 +155,8 @@ pub(super) fn run_worker<D>(
                 context_status,
                 observation_order,
             );
+            #[cfg(all(target_os = "linux", feature = "experimental-panel-loan"))]
+            let combined = panel_reads::service(context.as_mut(), combined);
             match commands.next(&command_receiver, combined) {
                 Ok(Some(command)) => command,
                 Ok(None) => continue,
@@ -191,6 +195,8 @@ pub(super) fn run_worker<D>(
             );
             #[cfg(not(feature = "experimental-combined-frame-job"))]
             let wait: Option<Option<Instant>> = None;
+            #[cfg(all(target_os = "linux", feature = "experimental-panel-loan"))]
+            let wait = panel_reads::service(context.as_mut(), wait);
             match captures.next(&command_receiver, wait.is_some(), wait.flatten()) {
                 Ok(Some(command)) => command,
                 Ok(None) => continue,
@@ -204,6 +210,20 @@ pub(super) fn run_worker<D>(
         #[cfg(not(any(
             feature = "experimental-shell-capture",
             feature = "experimental-combined-frame-job"
+        )))]
+        #[cfg(all(target_os = "linux", feature = "experimental-panel-loan"))]
+        let command = match panel_reads::next(
+            &command_receiver,
+            panel_reads::service(context.as_mut(), None),
+        ) {
+            Ok(Some(command)) => command,
+            Ok(None) => continue,
+            Err(()) => break,
+        };
+        #[cfg(not(any(
+            feature = "experimental-shell-capture",
+            feature = "experimental-combined-frame-job",
+            all(target_os = "linux", feature = "experimental-panel-loan")
         )))]
         let Ok(command) = command_receiver.recv() else {
             break;
