@@ -1377,8 +1377,13 @@ of the implementation. Native exit-0 acceptance remains pending; t081 stays open
 
 ### t409
 
-**2026-12-27:** Sophia keeps the exact next generation. The cure is a change in Lom, which is on a branch there and
-has not landed. Left: land it in Lom, then one guest run.
+**2026-12-27:** Sophia keeps the exact next generation. The cure landed in Lom as `aac8b67`: a refused frame no longer
+spends a generation, an identity that was never admitted is dropped, and Lom counts distinct identities against the limit
+as Sophia does. Lom's scripted peer reproduces both forms of the fault, and its whole check passed.
+
+Not shown in a login. Three guest attempts did not count, because the forced mistake was stopped inside Lom's own client
+and Session never saw it. Left: an installed release with this Lom in ordinary use, where the panel draws on the GPU,
+without a restart after a refusal.
 
 Identify the check that rejected Lom's image as stale in the
 [installed navigation and workload runs](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#installed-retry-and-image-rejection).
