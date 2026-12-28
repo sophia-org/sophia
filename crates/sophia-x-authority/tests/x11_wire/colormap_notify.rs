@@ -19,7 +19,7 @@ mod colormap_notify {
 
     include!("colormap_install.rs");
 
-    fn routed_service(name: &str, clients: usize) -> (std::path::PathBuf, thread::JoinHandle<Result<(), X11SetupSocketError>>) {
+    pub(super) fn routed_service(name: &str, clients: usize) -> (std::path::PathBuf, thread::JoinHandle<Result<(), X11SetupSocketError>>) {
         let socket_path = std::env::temp_dir().join(format!(
             "sophia-x-cmap-{name}-{}-{}.sock",
             std::process::id(),
@@ -48,7 +48,7 @@ mod colormap_notify {
         (socket_path, server)
     }
 
-    fn connected(socket_path: &std::path::Path, byte_order: XByteOrder) -> (std::os::unix::net::UnixStream, u32) {
+    pub(super) fn connected(socket_path: &std::path::Path, byte_order: XByteOrder) -> (std::os::unix::net::UnixStream, u32) {
         let mut client = connect_x_socket(socket_path);
         client.write_all(&setup_request(byte_order, 11, 0, b"", b"")).unwrap();
         let base = read_setup_resource_id_base(&mut client, byte_order);
@@ -66,7 +66,7 @@ mod colormap_notify {
     }
 
     /// Everything up to a GetInputFocus reply: events, and errors as `0`.
-    fn sync(byte_order: XByteOrder, client: &mut std::os::unix::net::UnixStream) -> Vec<[u8; 32]> {
+    pub(super) fn sync(byte_order: XByteOrder, client: &mut std::os::unix::net::UnixStream) -> Vec<[u8; 32]> {
         let mut records = Vec::new();
         client.write_all(&request(byte_order, 43, 0, &[])).unwrap();
         loop {
@@ -80,7 +80,7 @@ mod colormap_notify {
 
     /// The next record, which must be an event: a routed event reaches a
     /// peer behind that peer's own writer, so it is waited for, not synced.
-    fn next_event(byte_order: XByteOrder, client: &mut std::os::unix::net::UnixStream) -> [u8; 32] {
+    pub(super) fn next_event(byte_order: XByteOrder, client: &mut std::os::unix::net::UnixStream) -> [u8; 32] {
         let record = read_x_record(client);
         assert!(record[0] >= 2, "{byte_order:?}: not an event: {record:?}");
         record

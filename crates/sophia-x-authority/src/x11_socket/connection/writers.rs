@@ -554,6 +554,7 @@ fn set_x11_protocol_event_sequence(event: &mut XClientEvent, value: u16) {
         | XClientEvent::VisibilityNotify { sequence, .. }
         | XClientEvent::GravityNotify { sequence, .. }
         | XClientEvent::ColormapNotify { sequence, .. }
+        | XClientEvent::ShapeNotify { sequence, .. }
         | XClientEvent::Expose { sequence, .. }
         | XClientEvent::RandrScreenChange { sequence, .. }
         | XClientEvent::RandrCrtcChange { sequence, .. }

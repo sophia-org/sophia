@@ -368,6 +368,23 @@ impl XAuthorityRuntime {
         Ok(self.shape_selections.contains(&(client, window)))
     }
 
+    /// Every client that selected shape changes on the window.
+    pub(crate) fn shape_watchers(
+        &self,
+        window: crate::XResourceId,
+    ) -> impl Iterator<Item = u64> + '_ {
+        self.shape_selections
+            .iter()
+            .filter(move |(_, id)| *id == window)
+            .map(|(client, _)| *client)
+    }
+
+    /// A departed client's number may be given out again. Its successor must
+    /// not be told of windows it never asked about.
+    pub(crate) fn forget_client_shape_selections(&mut self, client: u64) {
+        self.shape_selections.retain(|(id, _)| *id != client);
+    }
+
     /// Drop everything a window's shapes and subscriptions held.
     pub(crate) fn forget_window_shapes(&mut self, window: crate::XResourceId) {
         self.window_shapes.remove(&window);

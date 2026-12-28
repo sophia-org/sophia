@@ -193,6 +193,7 @@ include!("x11_socket/connection/clipboard_capture.rs");
 include!("x11_socket/connection/xdnd.rs");
 include!("x11_socket/connection/clipboard_recipient.rs");
 include!("x11_socket/connection/colormap_routing.rs");
+include!("x11_socket/connection/shape_routing.rs");
 include!("x11_socket/connection/lifetime.rs");
 include!("x11_socket/connection/pixmap_publication.rs");
 include!("x11_socket/connection/xtest.rs");

@@ -125,6 +125,7 @@ include!("x11_wire/client_ranges.rs");
 include!("x11_wire/input_maps.rs");
 include!("x11_wire/reparent_notify.rs");
 include!("x11_wire/colormap_notify.rs");
+include!("x11_wire/shape_notify.rs");
 include!("x11_wire/window_background_tile.rs");
 include!("x11_wire/window_attribute_refusals.rs");
 include!("x11_wire/bit_gravity.rs");

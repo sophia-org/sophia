@@ -236,5 +236,6 @@ fn release_x11_connection_obligations(state: &X11CoreSocketServerState,
         .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
     runtime.cancel_client_prepared_presents(client.raw());
     runtime.release_client_device_bundle(client.raw());
+    runtime.forget_client_shape_selections(client.raw());
     Ok(())
 }

@@ -2199,6 +2199,8 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             .collect()
                     };
 
+                    route_shape_events(protocol_routing.as_ref(), &runtime, client, &mut output)?;
+
                     // Selection changes are told here, where this client's own
                     // outputs are still open. A watcher that is also the client
                     // that caused the change must receive the event against
