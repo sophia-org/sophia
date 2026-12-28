@@ -43,6 +43,13 @@ mod descriptor;
 mod descriptor_files;
 mod descriptor_state;
 mod files;
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+pub use files::sheet::PanelSheetBinding;
 #[cfg(feature = "experimental-panel-transfer")]
 pub use files::{PanelChannel, PanelFault, PanelOutput, PanelStop};
 #[cfg(feature = "experimental-native-frame-transaction")]

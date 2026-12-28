@@ -14,6 +14,7 @@ experimental-native-frame-transaction = []
 # Disposable, explicitly supplied panel channel. No negotiation or grant.
 experimental-panel-transfer = []
 experimental-panel-exchange = []
+experimental-panel-loan = ["experimental-panel-exchange", "experimental-resident-transfer", "sophia-9p/panel-control-ring", "sophia-linux-peer/experimental-panel-exchange"]
 experimental-resident-transfer = ["experimental-panel-transfer", "sophia-linux-peer/experimental-resident-transfer"]
 experimental-draw = ["dep:sophia-draw", "rustix/fs"]
 experimental-shell-capture = ["dep:sophia-renderer-image", "sophia-renderer-image/experimental-shell-capture", "rustix/fs"]

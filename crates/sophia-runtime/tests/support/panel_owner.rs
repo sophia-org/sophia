@@ -70,11 +70,15 @@ impl Bound {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut state = ShellComponentTransport::bind_for_supervised_uid(
+        let state = ShellComponentTransport::bind_for_supervised_uid(
             path,
             rustix::process::geteuid().as_raw(),
         )
         .unwrap();
+        Self::with_transport(f, state)
+    }
+
+    fn with_transport(f: Fixture, mut state: ShellComponentTransport) -> Self {
         let limits = ContentLimits::prototype(GRANT);
         let mut epochs = ContentEpochRegistry::new(limits.max_session_retiring_bytes).unwrap();
         epochs.admit(limits.clone()).unwrap();
@@ -511,3 +515,12 @@ mod life;
 
 #[path = "panel_sleep.rs"]
 mod sleep;
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "panel_sheet.rs"]
+mod sheet;

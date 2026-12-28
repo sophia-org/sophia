@@ -31,6 +31,13 @@ pub use panel::{PanelChannel, PanelFault, PanelOutput, PanelStop};
 mod export;
 mod image;
 mod readiness;
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+pub(super) mod sheet;
 pub use readiness::{ShellPollRole, ShellReadinessObservation, ShellReadinessSubscription};
 mod journal;
 #[path = "../../tests/support/panel_trial.rs"]

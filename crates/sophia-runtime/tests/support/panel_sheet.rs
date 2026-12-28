@@ -1,0 +1,193 @@
+use super::*;
+
+// Only admission and placement are supplied. The pipeline owns the real control peer.
+fn one_panel() -> (Bound, Pipeline) {
+    let (mut state, _) = crate::shell_transport::negotiation_panel_tests::base();
+    state.prepare_panel_listener().unwrap();
+    crate::shell_transport::negotiation_panel_tests::authorize(&mut state, std::process::id());
+    let peer = UnixStream::connect(state.socket_path()).unwrap();
+    let accepted = state.endpoint.poll_expected().unwrap().unwrap();
+    let (f, client, _) = Fixture::attach_over(1024, (accepted, peer));
+    let mut b = Bound::with_transport(f, state);
+    let state = &mut b.state;
+    state.store_grant = GRANT;
+    state.connection_epoch = GRANT.connection_epoch;
+    assert!(state.bind_panel_sheet(&b.epochs).is_err());
+    let store = b.epochs.allocations_mut(GRANT).unwrap();
+    store
+        .invalidate(
+            tx(90),
+            snapshot(1).allocation,
+            ContentReason::AllocationLost,
+        )
+        .unwrap();
+    store
+        .publish_outputs(tx(91), TOPOLOGY + 1, store.outputs()[..1].to_vec())
+        .unwrap();
+    (b, client)
+}
+
+#[test]
+fn sheet_rechecks_live_admission_even_when_the_context_is_unchanged() {
+    let (mut b, _client) = one_panel();
+    let binding = b.state.bind_panel_sheet(&b.epochs).unwrap();
+    assert_eq!(binding.snapshot(), &snapshot(0));
+    b.state.check_panel_sheet(&b.epochs, &binding).unwrap();
+    b.live.store(false, Ordering::SeqCst);
+    assert_eq!(
+        b.state.check_panel_sheet(&b.epochs, &binding),
+        Err(PanelStop::Custody(Errno::EACCES))
+    );
+    assert!(b.state.bind_panel_sheet(&b.epochs).is_err());
+}
+
+#[test]
+fn sheet_requires_the_attached_private_peer_and_exclusive_grant() {
+    for cause in [
+        "public",
+        "peer",
+        "closed",
+        "root",
+        "connection",
+        "grant",
+        "store",
+        "profile",
+        "listener",
+    ] {
+        let (mut b, _client) = one_panel();
+        let binding = b.state.bind_panel_sheet(&b.epochs).unwrap();
+        match cause {
+            "public" => b.state.endpoint.restore_ordinary(),
+            "peer" => b
+                .state
+                .endpoint
+                .release_peer(b.state.endpoint.active_peer().unwrap())
+                .unwrap(),
+            "closed" => b.state.peer_closed = true,
+            "root" => b.wire().export_mut().revoke(),
+            "connection" => b.wire().connection.0 += 1,
+            "grant" => b.state.content_grant.as_mut().unwrap().content_grant_epoch += 1,
+            "store" => assert!(b.epochs.disconnect(GRANT)),
+            "profile" => b.state.capabilities = 0,
+            "listener" => b
+                .state
+                .arm_panel_stream(b.budget.clone(), std::sync::mpsc::sync_channel(1).0)
+                .unwrap(),
+            _ => unreachable!(),
+        }
+        assert!(
+            b.state.check_panel_sheet(&b.epochs, &binding).is_err(),
+            "{cause}"
+        );
+        assert!(b.state.bind_panel_sheet(&b.epochs).is_err(), "{cause}");
+    }
+}
+
+#[test]
+fn changing_topology_or_replacing_the_same_size_bar_ends_continuity() {
+    let (mut b, _client) = one_panel();
+    let first = b.state.bind_panel_sheet(&b.epochs).unwrap();
+    let store = b.epochs.allocations_mut(GRANT).unwrap();
+    store
+        .publish_outputs(tx(92), TOPOLOGY + 2, store.outputs().to_vec())
+        .unwrap();
+    assert_eq!(
+        b.state.check_panel_sheet(&b.epochs, &first),
+        Err(PanelStop::OutputChange)
+    );
+    let binding = b.state.bind_panel_sheet(&b.epochs).unwrap();
+    let mut next = snapshot(0);
+    for edge in [1, 3] {
+        let store = b.epochs.allocations_mut(GRANT).unwrap();
+        let n = 3 + u64::from(edge);
+        store
+            .request(
+                tx(92 + n),
+                ContentAllocationRequest {
+                    grant: GRANT,
+                    output: next.output,
+                    allocation_request_id: n,
+                    operation: 2,
+                    role: 1,
+                    edge,
+                    prior: next.allocation,
+                    parent: Default::default(),
+                    parent_presentation_epoch: 0,
+                    anchor_parent_rect: Default::default(),
+                    desired_width: next.logical.width,
+                    desired_height: next.logical.height,
+                    margins: Default::default(),
+                },
+                &[],
+                0,
+            )
+            .unwrap();
+        next.allocation.generation += 1;
+        next.edge = edge;
+        store.grant(n, next.clone(), &[]).unwrap();
+        assert_eq!(
+            b.state.check_panel_sheet(&b.epochs, &binding),
+            Err(PanelStop::AllocationLost)
+        );
+        assert_eq!(b.state.bind_panel_sheet(&b.epochs).is_ok(), edge == 1);
+    }
+}
+
+#[test]
+fn closed_control_ends_the_binding_before_the_next_service_turn() {
+    let (mut b, client) = one_panel();
+    let binding = b.state.bind_panel_sheet(&b.epochs).unwrap();
+    drop(client);
+    assert!(!b.state.peer_closed);
+    assert_eq!(
+        b.state.check_panel_sheet(&b.epochs, &binding),
+        Err(PanelStop::PeerClosed)
+    );
+    assert!(b.state.bind_panel_sheet(&b.epochs).is_err());
+}
+
+#[test]
+fn another_role_stream_cannot_continue_the_binding_even_for_the_same_process() {
+    let (mut b, _client) = one_panel();
+    let binding = b.state.bind_panel_sheet(&b.epochs).unwrap();
+    let (mut other, _other_client) = one_panel();
+    assert_eq!(b.wire().connection, other.wire().connection);
+    assert!(
+        other
+            .state
+            .check_panel_sheet(&other.epochs, &binding)
+            .is_err()
+    );
+}
+
+#[test]
+fn an_unprotected_wire_cannot_supply_the_control() {
+    let (mut b, _client) = one_panel();
+    let (f, _pair, _) = Fixture::attach(1024);
+    *b.wire() = f.wire;
+    assert!(b.state.bind_panel_sheet(&b.epochs).is_err());
+}
+
+#[test]
+fn control_credentials_must_match_the_protected_endpoint() {
+    const PATH: &str = "SOPHIA_TEST_SHEET_ENDPOINT";
+    if let Some(path) = std::env::var_os(PATH) {
+        UnixStream::connect(path).unwrap();
+        return;
+    }
+    let (mut b, _client) = one_panel();
+    // Keep the authenticated wire alive while supplying another process as the active peer.
+    let (mut other, _) = crate::shell_transport::negotiation_panel_tests::base();
+    other.prepare_panel_listener().unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .arg("control_credentials_must_match_the_protected_endpoint")
+        .env(PATH, other.socket_path())
+        .spawn()
+        .unwrap();
+    crate::shell_transport::negotiation_panel_tests::authorize(&mut other, child.id());
+    let accepted = other.endpoint.accept_expected_timeout(WAIT);
+    assert!(child.wait().unwrap().success());
+    let _accepted = accepted.unwrap();
+    b.state.endpoint = other.endpoint;
+    assert!(b.state.bind_panel_sheet(&b.epochs).is_err());
+}

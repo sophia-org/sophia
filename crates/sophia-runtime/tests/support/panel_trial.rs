@@ -181,8 +181,11 @@ struct Fixture {
 }
 impl Fixture {
     fn new(reserve_bytes: usize) -> (Self, UnixStream) {
+        Self::over(reserve_bytes, UnixStream::pair().unwrap())
+    }
+
+    fn over(reserve_bytes: usize, (local, peer): (UnixStream, UnixStream)) -> (Self, UnixStream) {
         let live = Arc::new(AtomicBool::new(true));
-        let (local, peer) = UnixStream::pair().unwrap();
         let files = ShellFiles::awaiting_negotiation(
             1,
             "bar",
@@ -287,7 +290,14 @@ impl Fixture {
         outcome
     }
     fn attach(reserve: usize) -> (Self, Pipeline, sophia_9p_client::records::Fid) {
-        let (mut f, peer) = Self::new(reserve);
+        Self::attach_over(reserve, UnixStream::pair().unwrap())
+    }
+
+    fn attach_over(
+        reserve: usize,
+        streams: (UnixStream, UnixStream),
+    ) -> (Self, Pipeline, sophia_9p_client::records::Fid) {
+        let (mut f, peer) = Self::over(reserve, streams);
         let end = Instant::now() + WAIT;
         let client = std::thread::spawn(move || {
             Pipeline::over(peer, PipelineLimits::default(), WAIT).unwrap()
