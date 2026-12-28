@@ -70,6 +70,8 @@ pub struct XAuthorityResponsePacket {
     pub transactions: Vec<SurfaceTransaction>,
     pub portal_commands: Vec<XAuthorityPortalCommand>,
     pub selection_artifacts: Vec<XAuthoritySelectionArtifact>,
+    /// Input regions that changed without a transaction to carry them.
+    pub input_regions: Vec<sophia_protocol::AuthoritySurfaceInputRegion>,
 }
 
 impl XAuthorityResponsePacket {
@@ -82,6 +84,7 @@ impl XAuthorityResponsePacket {
             transactions: Vec::new(),
             portal_commands: Vec::new(),
             selection_artifacts: Vec::new(),
+            input_regions: Vec::new(),
         }
     }
 
@@ -94,6 +97,7 @@ impl XAuthorityResponsePacket {
             transactions: Vec::new(),
             portal_commands: Vec::new(),
             selection_artifacts: Vec::new(),
+            input_regions: Vec::new(),
         }
     }
 }

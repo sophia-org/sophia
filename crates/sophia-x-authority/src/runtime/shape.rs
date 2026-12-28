@@ -393,6 +393,30 @@ impl XAuthorityRuntime {
 }
 
 impl XAuthorityRuntime {
+    /// The input region of a window whose input shape moved, with no pixels.
+    ///
+    /// A child window is not a surface of its own on the screen, so its input
+    /// shape is stored and reported and reaches nobody else.
+    pub(crate) fn publish_input_shape(
+        &self,
+        transaction: TransactionId,
+        window: crate::XResourceId,
+    ) -> Option<XAuthorityResponsePacket> {
+        let (top, _, _) = self.windows.presentation_root_and_offset(window).ok()?;
+        if top != window {
+            return None;
+        }
+        let (shaped, rects) = self.effective_shape(window, crate::X_SHAPE_KIND_INPUT);
+        let mut response = XAuthorityResponsePacket::accepted(transaction);
+        response
+            .input_regions
+            .push(sophia_protocol::AuthoritySurfaceInputRegion {
+                surface: self.windows.get(window)?.surface,
+                region: shaped.then_some(Region { rects }),
+            });
+        Some(response)
+    }
+
     /// Republish a window whose bounding shape moved.
     ///
     /// Drawing is what normally carries a shape to the screen, and a client

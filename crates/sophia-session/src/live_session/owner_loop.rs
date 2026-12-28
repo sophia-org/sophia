@@ -846,9 +846,9 @@ fn run_session_loop_inner(
     let mut startup_topology_recovery_pending = false;
     let mut startup_outputs_ready_reported = false;
     let mut pending_authority_batches = VecDeque::new();
-    // Advisory raster demand is latest-wins per protocol-neutral SurfaceId.
-    // A busy client must not turn an authority-route stall into an unbounded
-    // generation queue.
+    let mut pending_input_regions = PendingInputRegions::default();
+    // Raster demand is advisory and latest-wins for each SurfaceId: a busy
+    // client must not turn an authority-route stall into an unbounded queue.
     let mut pending_surface_raster_requirements = BTreeMap::new();
     let mut seat_state = sophia_backend_live::LiveSeatState::Active;
     let mut pending_virtual_terminal: Option<(u8, Instant)> = None;

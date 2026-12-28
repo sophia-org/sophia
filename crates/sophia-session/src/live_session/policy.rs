@@ -450,7 +450,9 @@ fn software_batch_may_coalesce(batch: &AuthorityObservedTransactionBatch) -> boo
         && batch.software_present_submissions.is_empty()
         && batch.released_dma_bufs.is_empty()
         && batch.released_fences.is_empty()
-        && (!batch.transactions.is_empty() || !batch.cpu_buffer_updates.is_empty())
+        && (!batch.transactions.is_empty()
+            || !batch.cpu_buffer_updates.is_empty()
+            || !batch.input_regions.is_empty())
 }
 
 /// Queued batches one authority drain may buffer.

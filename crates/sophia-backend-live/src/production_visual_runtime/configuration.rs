@@ -40,6 +40,7 @@ impl LiveProductionVisualRuntime {
             production,
             outputs: output_runtimes,
             surface_metadata: BTreeMap::new(),
+            input_regions: BTreeMap::new(),
             input_projections,
             presentation_feedback: Default::default(),
             present_scheduler: LiveProductionPresentScheduler::default(),

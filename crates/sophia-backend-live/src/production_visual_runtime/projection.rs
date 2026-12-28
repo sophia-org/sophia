@@ -56,9 +56,7 @@ use content::{content_binding_from_frame, presented_content_bindings, same_conte
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct LiveSurfaceProjectionMetadata {
     namespace: Option<NamespaceId>,
-    /// The SHAPE input region the authority committed with the surface
-    /// (t064): every authority transaction carries the effective region at
-    /// that commit, so this is as fresh as the last commit. Both input
+    /// The surface's newest SHAPE input region (t064, t404). Both input
     /// projections carry it into the hit test, which skips the layer outside
     /// it; without it a shaped panel took every click over its bounds.
     input_region: Option<Region>,
@@ -80,14 +78,62 @@ impl LiveProductionVisualRuntime {
     ) {
         self.surface_metadata
             .retain(|surface, _| !removed_surfaces.contains(surface));
+        self.input_regions
+            .retain(|surface, _| !removed_surfaces.contains(surface));
         for transaction in transactions {
             self.surface_metadata.insert(
                 transaction.surface,
                 LiveSurfaceProjectionMetadata {
                     namespace: transaction.namespace,
-                    input_region: transaction.input_region.clone(),
+                    // Not the transaction's own: it may have waited behind a
+                    // fence while the client shaped the window again.
+                    input_region: self.input_regions.get(&transaction.surface).cloned(),
                 },
             );
+        }
+    }
+
+    /// Where surfaces answer the pointer from now on, `None` for all of one.
+    ///
+    /// Takes effect on what is on screen at once and makes no frame: a region
+    /// chooses among pixels that are already there and changes none. A region
+    /// equal to the present one changes nothing, not even the epoch.
+    pub fn observe_input_regions(
+        &mut self,
+        regions: impl IntoIterator<Item = (SurfaceId, Option<Region>)>,
+    ) {
+        let mut changed = BTreeSet::new();
+        for (surface, region) in regions {
+            if self.input_regions.get(&surface) == region.as_ref() {
+                continue;
+            }
+            if let Some(metadata) = self.surface_metadata.get_mut(&surface) {
+                metadata.input_region = region.clone();
+            }
+            match region {
+                Some(region) => self.input_regions.insert(surface, region),
+                None => self.input_regions.remove(&surface),
+            };
+            changed.insert(surface);
+        }
+        if changed.is_empty() {
+            return;
+        }
+        for projection in &mut self.input_projections {
+            let mut moved = false;
+            for layer in &mut projection.layers {
+                let region = self.input_regions.get(&layer.surface);
+                if changed.contains(&layer.surface) && layer.input_region.as_ref() != region {
+                    layer.input_region = region.cloned();
+                    moved = true;
+                }
+            }
+            if moved {
+                projection.epoch = projection
+                    .epoch
+                    .checked_add(1)
+                    .expect("presented input epoch exhausted");
+            }
         }
     }
 

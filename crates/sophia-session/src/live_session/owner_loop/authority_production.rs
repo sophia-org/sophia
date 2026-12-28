@@ -27,6 +27,7 @@
                     .as_mut()
                     .expect("persistent backend runtime was initialized above");
                 runtime.set_transitions_enabled(window_transitions_enabled);
+                pending_input_regions.give(runtime);
                 if let Some(update) = wm_update.as_ref() {
                     match update.commit.outcome {
                         TransactionOutcome::Committed => {

@@ -357,19 +357,22 @@ fn dispatch_shape_request(
     })
 }
 
-/// Republish a window whose bounding shape moved, so the new outline reaches
-/// the screen without waiting for the client to draw again.
-///
-/// Only bounding changes the pixels. Clip is consumed by nothing here, and
-/// input shapes never affect what is composed.
+/// What a shape change sends to Session without waiting for the client to
+/// draw again: a bounding shape republishes the window, whose pixels it
+/// changes; an input shape sends its region alone. Clip is consumed by nothing.
 fn shape_republish(
     context: XDispatchContext,
     runtime: &mut XAuthorityRuntime,
     change: Option<crate::XShapeChange>,
 ) -> Option<XAuthorityResponsePacket> {
     let change = change?;
-    if change.kind != crate::X_SHAPE_KIND_BOUNDING {
-        return None;
+    match change.kind {
+        crate::X_SHAPE_KIND_BOUNDING => {
+            runtime.republish_shaped_window(context.transaction, context.namespace, change.window)
+        }
+        crate::X_SHAPE_KIND_INPUT => {
+            runtime.publish_input_shape(context.transaction, change.window)
+        }
+        _ => None,
     }
-    runtime.republish_shaped_window(context.transaction, context.namespace, change.window)
 }

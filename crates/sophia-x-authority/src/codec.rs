@@ -237,6 +237,11 @@ fn encode_response_payload(
     for artifact in &response.selection_artifacts {
         encode_selection_artifact(artifact, out);
     }
+    encode_count(response.input_regions.len(), out)?;
+    for input in &response.input_regions {
+        encode_surface_id(input.surface, out);
+        encode_input_region(input.region.as_ref(), out)?;
+    }
     Ok(())
 }
 
@@ -270,6 +275,14 @@ fn decode_response_payload(
     for _ in 0..artifact_count {
         selection_artifacts.push(decode_selection_artifact(cursor)?);
     }
+    let region_count = decode_count(cursor)?;
+    let mut input_regions = Vec::with_capacity(region_count);
+    for _ in 0..region_count {
+        input_regions.push(sophia_protocol::AuthoritySurfaceInputRegion {
+            surface: decode_surface_id(cursor)?,
+            region: decode_input_region(cursor)?,
+        });
+    }
 
     Ok(XAuthorityResponsePacket {
         transaction,
@@ -279,6 +292,7 @@ fn decode_response_payload(
         transactions,
         portal_commands,
         selection_artifacts,
+        input_regions,
     })
 }
 
@@ -398,14 +412,36 @@ fn encode_surface_transaction(
     // the window manager is a different wire and is deliberately untouched --
     // a blind WM has no use for an input shape, and bumping its revision
     // would refuse every client built against the current one.
-    match &transaction.input_region {
+    encode_input_region(transaction.input_region.as_ref(), out)
+}
+
+fn encode_input_region(
+    region: Option<&sophia_protocol::Region>,
+    out: &mut Vec<u8>,
+) -> Result<(), IpcCodecError> {
+    match region {
         Some(region) => {
             push_u16(out, 1);
-            encode_region(region, out)?;
+            encode_region(region, out)
         }
-        None => push_u16(out, 0),
+        None => {
+            push_u16(out, 0);
+            Ok(())
+        }
     }
-    Ok(())
+}
+
+fn decode_input_region(
+    cursor: &mut Cursor<'_>,
+) -> Result<Option<sophia_protocol::Region>, IpcCodecError> {
+    match cursor.u16()? {
+        0 => Ok(None),
+        1 => Ok(Some(decode_region(cursor)?)),
+        other => Err(IpcCodecError::InvalidEnum {
+            field: "surface_input_region",
+            value: u32::from(other),
+        }),
+    }
 }
 
 fn decode_surface_transaction(
@@ -431,16 +467,7 @@ fn decode_surface_transaction(
         readiness: decode_readiness(cursor.u16()?)?,
         timeout_msec: cursor.u32()?,
         previous_committed_generation: cursor.u64()?,
-        input_region: match cursor.u16()? {
-            0 => None,
-            1 => Some(decode_region(cursor)?),
-            other => {
-                return Err(IpcCodecError::InvalidEnum {
-                    field: "surface_input_region",
-                    value: u32::from(other),
-                });
-            }
-        },
+        input_region: decode_input_region(cursor)?,
     })
 }
 

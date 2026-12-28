@@ -453,6 +453,7 @@ fn resize_projection_preserves_generation_chain_and_cpu_updates() {
         surface_output_reservations: Vec::new(),
         cpu_buffer_updates: vec![update.clone()],
         raster_responses: Vec::new(),
+        input_regions: Vec::new(),
         dma_buf_registrations: Vec::new(),
         fence_registrations: Vec::new(),
         present_submissions: Vec::new(),

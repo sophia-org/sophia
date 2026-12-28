@@ -195,6 +195,7 @@ include!("live_session/input.rs");
 include!("live_session/input_capacity.rs");
 include!("live_session/client_keys.rs");
 include!("live_session/policy.rs");
+include!("live_session/input_regions.rs");
 mod demo_window;
 mod window_allocation;
 mod window_images;

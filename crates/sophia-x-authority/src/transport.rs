@@ -93,6 +93,7 @@ pub fn observed_batch_from_dispatch_result(
     if response.transactions.is_empty()
         && response.surfaces.is_empty()
         && response.removed_surfaces.is_empty()
+        && response.input_regions.is_empty()
     {
         return None;
     }
@@ -133,6 +134,7 @@ pub(crate) fn observed_batch_from_authority_response(
         surface_output_reservations: Vec::new(),
         cpu_buffer_updates: Vec::new(),
         raster_responses: Vec::new(),
+        input_regions: response.input_regions.clone(),
         dma_buf_registrations: Vec::new(),
         fence_registrations: Vec::new(),
         present_submissions: Vec::new(),
@@ -242,6 +244,9 @@ pub fn observed_batch_from_dispatch_observation(
     let removed_surfaces = response
         .map(|response| response.removed_surfaces.clone())
         .unwrap_or_default();
+    let input_regions = response
+        .map(|response| response.input_regions.clone())
+        .unwrap_or_default();
     let presentation_intents = surface_presentations
         .iter()
         .filter_map(|surface| {
@@ -299,6 +304,7 @@ pub fn observed_batch_from_dispatch_observation(
         && surface_presentations.is_empty()
         && presentation_intents.is_empty()
         && removed_surfaces.is_empty()
+        && input_regions.is_empty()
         && dma_buf_registrations.is_empty()
         && fence_registrations.is_empty()
         && trace.present_submission.is_none()
@@ -326,6 +332,7 @@ pub fn observed_batch_from_dispatch_observation(
         surface_output_reservations: trace.surface_output_reservations.clone(),
         cpu_buffer_updates: trace.cpu_buffer_updates.clone(),
         raster_responses: Vec::new(),
+        input_regions,
         dma_buf_registrations,
         fence_registrations,
         present_submissions: trace.present_submission.into_iter().collect(),
@@ -356,6 +363,7 @@ pub fn observed_batch_from_raster_response(
         surface_output_reservations: Vec::new(),
         cpu_buffer_updates: response.cpu_buffer_updates,
         raster_responses: vec![response.identity],
+        input_regions: Vec::new(),
         dma_buf_registrations: Vec::new(),
         fence_registrations: Vec::new(),
         present_submissions: Vec::new(),
@@ -388,6 +396,7 @@ pub fn observed_batch_from_pointer_cursor(
         surface_output_reservations: Vec::new(),
         cpu_buffer_updates: Vec::new(),
         raster_responses: Vec::new(),
+        input_regions: Vec::new(),
         dma_buf_registrations: Vec::new(),
         fence_registrations: Vec::new(),
         present_submissions: Vec::new(),

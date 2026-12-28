@@ -180,6 +180,8 @@ mod direct_overlay_proof_tests;
 mod frontend_service_adapter_tests;
 #[path = "live_session/input_policy_tests.rs"]
 mod input_policy_tests;
+#[path = "live_session/input_region_tests.rs"]
+mod input_region_tests;
 #[path = "live_session/metadata_shell_tests.rs"]
 mod metadata_shell_tests;
 #[path = "live_session/output_proof_tests.rs"]

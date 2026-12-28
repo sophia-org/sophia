@@ -436,6 +436,9 @@ pub struct LiveProductionVisualRuntime {
     production: sophia_engine::ProductionSessionCoordinator,
     outputs: LiveProductionOutputRuntimeSet,
     surface_metadata: BTreeMap<SurfaceId, projection::LiveSurfaceProjectionMetadata>,
+    /// The newest input region of every shaped surface, from the moment it was
+    /// said and until the surface is removed.
+    input_regions: BTreeMap<SurfaceId, sophia_protocol::Region>,
     input_projections: Vec<LivePresentedInputProjection>,
     presentation_feedback: crate::LiveProductionPresentFeedbackCoordinator,
     present_scheduler: LiveProductionPresentScheduler,

@@ -28,6 +28,7 @@ include!("x11_wire/render_dispatch.rs");
 include!("x11_wire/clip_lists.rs");
 include!("x11_wire/xfixes_dispatch.rs");
 include!("x11_wire/shape_dispatch.rs");
+include!("x11_wire/input_shape.rs");
 include!("x11_wire/render_sampling_dispatch.rs");
 include!("x11_wire/xtest_decode.rs");
 include!("x11_wire/xtest_admission_socket.rs");

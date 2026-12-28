@@ -40,6 +40,16 @@ pub struct AuthoritySurfacePresentationObservation {
     pub generation: u64,
 }
 
+/// Where one surface answers the pointer from now on, `None` for all of it.
+///
+/// Said on its own when a client changes only this: the surface keeps its
+/// pixels and its generation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuthoritySurfaceInputRegion {
+    pub surface: SurfaceId,
+    pub region: Option<crate::Region>,
+}
+
 #[derive(Clone, Debug)]
 pub struct AuthorityDmaBufRegistration {
     pub pixmap: AuthorityLocalId,
@@ -106,6 +116,8 @@ pub struct AuthorityObservedTransactionBatch {
     /// Exact identities for authority-generated raster responses in this
     /// batch. Ordinary client request batches leave this empty.
     pub raster_responses: Vec<crate::SurfaceRasterResponseIdentity>,
+    /// Input regions that changed without a transaction to carry them.
+    pub input_regions: Vec<AuthoritySurfaceInputRegion>,
     pub dma_buf_registrations: Vec<AuthorityDmaBufRegistration>,
     pub fence_registrations: Vec<AuthorityFenceRegistration>,
     pub present_submissions: Vec<crate::AuthorityPresentSubmission>,

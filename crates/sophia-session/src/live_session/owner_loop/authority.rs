@@ -203,6 +203,7 @@
                         batch.raster_responses.clear();
                     }
                 }
+                pending_input_regions.take_in(&authority_run, &layout, runtime.as_mut());
                 if let Some(broker) = metadata_broker.as_mut() {
                     for batch in &authority_run {
                         for route in &batch.surface_routes {

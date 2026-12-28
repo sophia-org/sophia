@@ -581,6 +581,7 @@ fn x11_core_socket_channel_sees_sophia_present_transaction_batch() {
         surface_output_reservations: Vec::new(),
         cpu_buffer_updates: Vec::new(),
         raster_responses: Vec::new(),
+        input_regions: Vec::new(),
         dma_buf_registrations: Vec::new(),
         fence_registrations: Vec::new(),
         present_submissions: Vec::new(),
