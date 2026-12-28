@@ -1,17 +1,31 @@
+/// One output's first picture, from its start until a commit takes it over.
+pub(crate) struct LiveProductionFirstPicture {
+    frame: LiveProductionNativeFrameId,
+    identities: BTreeMap<sophia_engine::RenderHeadId, (u64, u64, sophia_protocol::OutputHeadMapping)>,
+    workers: BTreeSet<sophia_engine::RenderHeadId>,
+    prepared: BTreeMap<sophia_engine::RenderHeadId, LiveProductionPreparedTopologyHead>,
+}
+
 impl LiveProductionNativeScanout {
-    /// Establishes the first displayed generation of a logical output from
-    /// independently lowered semantic frames.
-    ///
-    /// Renderer workers are enabled before any export. Every framebuffer and
-    /// modeset property owner is then prepared without KMS mutation. Because a
-    /// mirror group is card-local, one blocking card-scoped atomic commit makes
-    /// the complete set visible; no head can expose a prepared prefix.
-    pub(super) fn initialize_semantic_head_transaction(
+    /// Starts the first pictures of several outputs together and waits for all
+    /// of them within one limit. Nothing is shown yet. A failure releases them
+    /// all and names every head that gave none.
+    pub(crate) fn prepare_first_pictures(
+        &mut self,
+        batches: Vec<(OutputId, Vec<LiveProductionHeadCompositionFrame>)>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let result = batches
+            .into_iter()
+            .try_for_each(|(output, frames)| self.start_first_picture(output, frames))
+            .and_then(|()| self.wait_for_first_pictures());
+        result.map_err(|error| self.abandon_first_pictures(error))
+    }
+
+    fn start_first_picture(
         &mut self,
         output: OutputId,
-        runtime: &mut crate::LiveBackendRuntimeAssembly,
         frames: Vec<LiveProductionHeadCompositionFrame>,
-    ) -> Result<LiveProductionNativeFrameId, Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let indices = self.head_indices(output);
         if indices.is_empty() {
             return Err("semantic startup requires at least one head".into());
@@ -21,14 +35,6 @@ impl LiveProductionNativeScanout {
             !custody.can_adopt_displayed() || custody.cleanup_pending()
         }) {
             return Err("semantic startup found pre-existing native head custody".into());
-        }
-        let singleton = indices.len() == 1;
-        if singleton
-            && (runtime.rendered_primary_plane_scanout_displayed()
-                || runtime.rendered_primary_plane_scanout_in_flight()
-                || runtime.rendered_primary_plane_scanout_cleanup_pending())
-        {
-            return Err("semantic singleton startup found pre-existing runtime ownership".into());
         }
         let group = self.heads[indices[0]].group;
         if indices
@@ -51,12 +57,17 @@ impl LiveProductionNativeScanout {
             })
             .collect::<BTreeMap<_, _>>();
         let frame = self.queue_initial_head_composition_frames(output, frames)?;
-        let required = indices
-            .iter()
-            .map(|index| self.heads[*index].head)
-            .collect::<Vec<_>>();
-        let mut workers = BTreeSet::new();
-        for index in indices.iter().copied() {
+        // Registered before a worker can take work, so a failure finds it.
+        self.first_pictures.insert(
+            output,
+            LiveProductionFirstPicture {
+                frame,
+                identities,
+                workers: BTreeSet::new(),
+                prepared: BTreeMap::new(),
+            },
+        );
+        for index in indices {
             self.enable_head_renderer_worker(index)?;
             if !self.exporters[index].worker_enabled() {
                 return Err("semantic startup renderer worker was not established".into());
@@ -70,54 +81,124 @@ impl LiveProductionNativeScanout {
                 output.raw(),
                 self.heads[index].head.raw(),
             );
-            workers.insert(self.heads[index].head);
+            let head = self.heads[index].head;
+            self.first_pictures
+                .get_mut(&output)
+                .expect("just registered")
+                .workers
+                .insert(head);
         }
+        Ok(())
+    }
 
-        let mut prepared =
-            BTreeMap::<sophia_engine::RenderHeadId, LiveProductionPreparedTopologyHead>::new();
+    fn wait_for_first_pictures(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let limit = self.first_picture_limit;
-        let ready =
-            live_production_poll_within(limit, Instant::now, || {
-                for index in indices.iter().copied() {
-                    let head = self.heads[index].head;
-                    if prepared.contains_key(&head) {
-                        continue;
-                    }
-                    let selection = self.heads[index].selection;
-                    let vrr_enabled = topology_vrr_enabled(self.heads[index].vrr);
-                    if let Some(owner) =
-                        self.prepare_output_topology_head(head, selection, vrr_enabled)?
-                    {
-                        prepared.insert(head, owner);
-                    }
-                }
-                Ok::<_, Box<dyn std::error::Error>>(prepared.len() == indices.len())
-            });
-        let failure: Option<Box<dyn std::error::Error>> = match ready {
-            Ok(true) => None,
-            Ok(false) => required
-                .iter()
-                .find(|head| !prepared.contains_key(head))
-                .map(|head| LiveFirstPictureTimeout { head: *head, limit, cleanup: None }.into()),
-            Err(error) => Some(error),
-        };
-        if let Some(error) = failure {
-            self.cancel_semantic_startup_resources(group, prepared);
-            return Err(error);
+        let mut pictures = std::mem::take(&mut self.first_pictures);
+        let waiting = pictures
+            .keys()
+            .flat_map(|output| {
+                self.head_indices(*output)
+                    .into_iter()
+                    .map(|index| (*output, index))
+            })
+            .collect();
+        let missing = live_production_poll_all_within(
+            limit,
+            Instant::now,
+            waiting,
+            |(output, index)| {
+                let head = self.heads[*index].head;
+                let selection = self.heads[*index].selection;
+                let vrr_enabled = topology_vrr_enabled(self.heads[*index].vrr);
+                let Some(owner) = self.prepare_output_topology_head(head, selection, vrr_enabled)?
+                else {
+                    return Ok::<_, Box<dyn std::error::Error>>(false);
+                };
+                pictures
+                    .get_mut(output)
+                    .expect("this output is waited for")
+                    .prepared
+                    .insert(head, owner);
+                Ok(true)
+            },
+        );
+        self.first_pictures = pictures;
+        let missing = missing?;
+        if missing.is_empty() {
+            return Ok(());
         }
+        Err(LiveFirstPictureTimeout {
+            heads: missing
+                .into_iter()
+                .map(|(_, index)| self.heads[index].head)
+                .collect(),
+            limit,
+            cleanup: None,
+        }
+        .into())
+    }
 
-        let prepared_heads = prepared.keys().copied().collect::<BTreeSet<_>>();
-        if reduce_live_production_semantic_startup_barrier(&required, &workers, &prepared_heads)
+    /// Releases every picture that no commit took over and returns `error`,
+    /// with what went wrong meanwhile.
+    pub(crate) fn abandon_first_pictures(
+        &mut self,
+        mut error: Box<dyn std::error::Error>,
+    ) -> Box<dyn std::error::Error> {
+        for (output, picture) in std::mem::take(&mut self.first_pictures) {
+            self.cancel_semantic_startup_resources(picture.prepared);
+            if let Err(abort) = self.abort_semantic_startup_head_work(output) {
+                error = live_production_initialization_error(
+                    error,
+                    "renderer abort",
+                    &abort.to_string(),
+                );
+            }
+        }
+        error
+    }
+
+    /// Establishes the first displayed generation of a logical output from
+    /// its prepared pictures.
+    ///
+    /// Every framebuffer and modeset property owner was prepared without KMS
+    /// mutation. Because a mirror group is card-local, one blocking card-scoped
+    /// atomic commit makes the complete set visible; no head can expose a
+    /// prepared prefix.
+    pub(super) fn present_semantic_head_transaction(
+        &mut self,
+        output: OutputId,
+        runtime: &mut crate::LiveBackendRuntimeAssembly,
+    ) -> Result<LiveProductionNativeFrameId, Box<dyn std::error::Error>> {
+        let indices = self.head_indices(output);
+        let singleton = indices.len() == 1;
+        if singleton
+            && (runtime.rendered_primary_plane_scanout_displayed()
+                || runtime.rendered_primary_plane_scanout_in_flight()
+                || runtime.rendered_primary_plane_scanout_cleanup_pending())
+        {
+            return Err("semantic singleton startup found pre-existing runtime ownership".into());
+        }
+        let picture = self
+            .first_pictures
+            .get(&output)
+            .ok_or("the output has no prepared first picture")?;
+        let required = indices
+            .iter()
+            .map(|index| self.heads[*index].head)
+            .collect::<Vec<_>>();
+        let prepared_heads = picture.prepared.keys().copied().collect::<BTreeSet<_>>();
+        if reduce_live_production_semantic_startup_barrier(&required, &picture.workers, &prepared_heads)
             != LiveProductionSemanticStartupBarrier::Ready
         {
-            self.cancel_semantic_startup_resources(group, prepared);
             return Err("semantic multi-head startup prepare barrier was incomplete".into());
         }
+        let group = self.heads[indices[0]].group;
 
         let changes = indices
             .iter()
             .map(|index| {
-                let owner = prepared
+                let owner = picture
+                    .prepared
                     .get(&self.heads[*index].head)
                     .expect("semantic startup prepared complete head coverage");
                 crate::LibdrmNativeAtomicTopologyChange::Enabled(owner.atomic_head())
@@ -132,12 +213,15 @@ impl LiveProductionNativeScanout {
             )
         })?;
         if outcome != crate::NativeTopologySubmitOutcome::Accepted {
-            self.cancel_semantic_startup_resources(group, prepared);
             return Err(
                 format!("semantic multi-head startup atomic commit failed: {outcome:?}").into(),
             );
         }
 
+        let LiveProductionFirstPicture { frame, identities, mut prepared, .. } = self
+            .first_pictures
+            .remove(&output)
+            .expect("the commit used this picture");
         let mut adoption_errors = Vec::new();
         for index in indices {
             let head_id = self.heads[index].head;
@@ -244,23 +328,18 @@ impl LiveProductionNativeScanout {
 
     fn cancel_semantic_startup_resources(
         &mut self,
-        group: usize,
         prepared: BTreeMap<sophia_engine::RenderHeadId, LiveProductionPreparedTopologyHead>,
     ) {
         for (head, owner) in prepared {
+            let index = self.head_index_for_head(head).expect("prepared on this head");
             let cancelled = crate::cancel_prepared_rendered_topology_head(
-                self.groups[group].session.card(),
+                self.groups[self.heads[index].group].session.card(),
                 owner,
             );
             if let Some(cleanup) = cancelled.cleanup {
                 let cleanup =
                     cleanup.map_scanout_buffer(|owner| Box::new(owner) as Box<dyn std::any::Any>);
-                if let Some(index) = self.head_index_for_head(head) {
-                    if let Err(cleanup) = self.heads[index].scanout_custody.accept_cleanup(cleanup)
-                    {
-                        self.output_topology_cleanup.push((head, cleanup));
-                    }
-                } else {
+                if let Err(cleanup) = self.heads[index].scanout_custody.accept_cleanup(cleanup) {
                     self.output_topology_cleanup.push((head, cleanup));
                 }
             }
@@ -276,7 +355,7 @@ impl LiveProductionNativeScanout {
     /// A worker command is affine even before framebuffer preparation. It must
     /// be polled to a terminal owner and dropped; merely clearing the head's
     /// passive bookkeeping would detach that renderer lease from cleanup.
-    pub(super) fn abort_semantic_startup_head_work(
+    fn abort_semantic_startup_head_work(
         &mut self,
         output: OutputId,
     ) -> Result<(), Box<dyn std::error::Error>> {

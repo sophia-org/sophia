@@ -575,6 +575,7 @@ fn run_session_loop_inner(
         .is_ok_and(|value| value == "0");
     let runtime = &mut render_owners.runtime;
     let mut initial_native_activation_failure = None;
+    let mut silent_monitors = output_replacement::SilentMonitors::default();
     if initialize_empty_runtime {
         include!("owner_loop/initial_runtime.rs");
     }
@@ -830,7 +831,6 @@ fn run_session_loop_inner(
         }};
         ($reason:literal) => { close_native_owner!($reason, RetirementMode::Drained) };
     }
-
 
     // Inert unless the session asked for it; see `direct_overlay_proof`.
     let mut direct_overlay_proof =

@@ -155,6 +155,21 @@ impl LiveProductionOutputRuntimeSet {
         self.initialize_head_composition_on_target(native_scanout, output, frames)
     }
 
+    /// Shows the first picture that `prepare_first_pictures` left on the scanout.
+    pub(crate) fn present_native_first_picture(
+        &mut self,
+        native_scanout: &mut LiveProductionNativeScanout,
+        output: OutputId,
+    ) -> Result<(), Box<dyn Error>> {
+        let output_runtime = self
+            .outputs
+            .get_mut(&output)
+            .ok_or("production output was not registered")?;
+        native_scanout.present_first_picture(output, &mut output_runtime.runtime)?;
+        output_runtime.native_initialized = true;
+        Ok(())
+    }
+
     pub(crate) fn initialize_head_composition_on_target<
         T: crate::production_visual_runtime::NativeCycleTarget,
     >(

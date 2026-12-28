@@ -30,7 +30,9 @@
             scene, None, None, LiveProductionCursorPresentation::HardwarePlane, &outputs, native,
         )
     {
-        if !may_recover { return Err(error); }
+        // One silent monitor does not end a login that has another, whatever
+        // the profile demands of connected monitors.
+        if !may_recover && !error.is::<sophia_backend_live::LiveFirstPictureTimeout>() { return Err(error); }
         initial_native_activation_failure = Some(error);
     }
 }

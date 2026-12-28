@@ -909,10 +909,13 @@ Invalid profiles still refuse. Startup resolves admitted connectors before
 constructing renderers, so excluded outputs cannot consume the selected heads'
 CRTCs or planes.
 
-At login each monitor has 10 seconds to get its first picture. If one takes
-longer, a `strict` login ends and its failure record says `first_picture_timeout`;
-an `adaptive` login begins the recovery below. When a running session rebuilds its
-monitors, the limit is 2 seconds. A later picture that is not on the screen after 10
+At login the monitors have 10 seconds together to get their first pictures. A
+monitor that takes longer is left out, and the login goes on with the others and
+their own settings, for `strict` and `adaptive` alike. A plug event, a seat return
+or a changed profile brings it back. The login ends, and its failure record says
+`first_picture_timeout`, only if no other monitor is left, or if the renderer of the
+silent one does not end within a few seconds after that. When a running session
+rebuilds its monitors, the limit is 2 seconds. A later picture that is not on the screen after 10
 seconds ends the session with `page_flip_hard_stall`; until then input, the lock and
 the other monitors go on.
 

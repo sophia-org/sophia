@@ -1,0 +1,173 @@
+#![cfg(test)]
+
+use super::super::tests::{probe, profile};
+use super::*;
+use sophia_config::{
+    DesktopNamedOutputCandidate, DesktopOutputAvailability, DesktopOutputMode, DesktopOutputScale,
+};
+
+const FIRST: &str = "pci-0000:03:00.0/DP-1";
+const SECOND: &str = "pci-0000:16:00.0/HDMI-A-1";
+
+fn two_probes() -> Vec<LiveNativeOutputProbe> {
+    let mut second = probe(SECOND);
+    second.gpu_identity = Some("pci-0000:16:00.0".into());
+    second
+        .modes
+        .push(LibdrmNativeOutputTiming::new(2560, 1440, 120_000));
+    vec![probe(FIRST), second]
+}
+
+fn named(connector: &str, key: u64, position: i32) -> DesktopNamedOutputCandidate {
+    DesktopNamedOutputCandidate {
+        connector: connector.into(),
+        policy_key: Some(key),
+        mode: None,
+        scale: Some(DesktopOutputScale::FixedMilli(1_000)),
+        position: Some((position, 0)),
+        transform: None,
+        enabled: Some(true),
+        focus_at_startup: Some(connector == FIRST),
+        vrr: None,
+        mirror_fit: None,
+        mirror: Vec::new(),
+    }
+}
+
+/// Two monitors, the first with the focus, the second away from 60 Hz.
+fn two_named(availability: DesktopOutputAvailability) -> DesktopOutputCandidate {
+    let mut profile = profile();
+    profile.availability = availability;
+    profile.fallback_policy_key = None;
+    let mut second = named(SECOND, 2, 1920);
+    second.mode = Some(DesktopOutputMode::Exact {
+        width: 2560,
+        height: 1440,
+        refresh_millihz: 120_000,
+    });
+    profile.named = vec![named(FIRST, 1, 0), second];
+    profile
+}
+
+fn silent(connectors: &[&str]) -> SilentMonitors {
+    let late = LiveFirstPictureTimeout {
+        heads: Vec::new(),
+        limit: std::time::Duration::from_secs(10),
+        cleanup: None,
+    };
+    let mut silent = SilentMonitors::default();
+    for connector in connectors {
+        silent.note((*connector).to_owned(), &late);
+    }
+    silent
+}
+
+fn choose(
+    silent: &SilentMonitors,
+    probes: &[LiveNativeOutputProbe],
+    profile: &DesktopOutputCandidate,
+) -> Option<DesktopOutputReconciliation> {
+    let resolution = resolve_probe_policy(probes, profile, None).unwrap();
+    match silent.leave_out(resolution, probes, profile, None).unwrap() {
+        DesktopOutputResolution::Active(chosen) => Some(chosen),
+        DesktopOutputResolution::Waiting { .. } => None,
+    }
+}
+
+fn lit(chosen: &DesktopOutputReconciliation) -> Vec<&str> {
+    chosen
+        .outputs
+        .iter()
+        .filter(|output| output.enabled)
+        .map(|output| output.connector.as_str())
+        .collect()
+}
+
+const BOTH: [DesktopOutputAvailability; 2] = [
+    DesktopOutputAvailability::Strict,
+    DesktopOutputAvailability::Adaptive,
+];
+
+#[test]
+fn the_other_monitor_is_chosen_with_its_own_settings_even_if_the_silent_one_has_the_focus() {
+    let probes = two_probes();
+    for availability in BOTH {
+        let profile = two_named(availability);
+        let chosen = choose(&silent(&[FIRST]), &probes, &profile).unwrap();
+        assert_eq!(lit(&chosen), [SECOND], "{availability:?}");
+        let second = chosen
+            .outputs
+            .iter()
+            .find(|output| output.connector == SECOND)
+            .unwrap();
+        assert_eq!(second.mode, DesktopOutputTiming::new(2560, 1440, 120_000));
+        assert_eq!(chosen.policy_keys, [(SECOND.to_owned(), 2)].into());
+        let requests = resolved_requests(&probes, &chosen).unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].connector, SECOND);
+
+        let chosen = choose(&silent(&[SECOND]), &probes, &profile).unwrap();
+        assert_eq!(lit(&chosen), [FIRST], "{availability:?}");
+    }
+}
+
+#[test]
+fn a_cleared_list_brings_the_silent_monitor_back() {
+    let probes = two_probes();
+    for availability in BOTH {
+        let profile = two_named(availability);
+        let mut silent = silent(&[FIRST]);
+        silent.clear();
+        assert_eq!(
+            lit(&choose(&silent, &probes, &profile).unwrap()),
+            [FIRST, SECOND]
+        );
+        assert!(silent.ends_login("nothing is silent").is_none());
+    }
+}
+
+#[test]
+fn a_login_without_any_other_monitor_ends_with_the_first_time_out() {
+    let probes = two_probes();
+    for availability in BOTH {
+        let silent = silent(&[FIRST, SECOND]);
+        assert!(choose(&silent, &probes, &two_named(availability)).is_none());
+        let error = silent.ends_login("no other monitor is left").unwrap();
+        assert_eq!(
+            crate::diagnostics::failure_code(error.as_ref()),
+            "first_picture_timeout"
+        );
+    }
+}
+
+#[test]
+fn strict_still_demands_connected_monitors_and_lights_none_it_does_not_name() {
+    let mut profile = two_named(DesktopOutputAvailability::Strict);
+    let mut absent = two_probes();
+    absent[1].connected = false;
+    assert!(
+        resolve_probe_policy(&absent, &profile, None).is_err(),
+        "a missing monitor is refused as before"
+    );
+    profile.named.pop();
+    assert!(choose(&silent(&[FIRST]), &two_probes(), &profile).is_none());
+    profile.availability = DesktopOutputAvailability::Adaptive;
+    let chosen = choose(&silent(&[FIRST]), &two_probes(), &profile).unwrap();
+    assert_eq!(lit(&chosen), [SECOND], "adaptive has its fallback");
+}
+
+#[test]
+fn a_mirror_group_goes_as_a_whole() {
+    let mut mirror = probe("pci-0000:03:00.0/DP-3");
+    mirror.connector_id = 3;
+    let mut probes = two_probes();
+    probes.push(mirror);
+    // A mirror group needs its primary's preferred mode.
+    probes[0].preferred_mode = probes[0].modes.first().copied();
+    for availability in BOTH {
+        let mut profile = two_named(availability);
+        profile.named[0].mirror = vec!["pci-0000:03:00.0/DP-3".into()];
+        let chosen = choose(&silent(&["pci-0000:03:00.0/DP-3"]), &probes, &profile).unwrap();
+        assert_eq!(lit(&chosen), [SECOND], "{availability:?}");
+    }
+}

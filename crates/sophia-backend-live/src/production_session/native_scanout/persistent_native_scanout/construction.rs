@@ -472,6 +472,7 @@ impl LiveProductionNativeScanout {
             callback_queue_saturated: 0,
             nonzero_exports: 0,
             first_picture_limit: LIVE_PRODUCTION_FIRST_PICTURE_LIMIT,
+            first_pictures: BTreeMap::new(),
             exporters,
             image_import_devices: Vec::new(),
             render_devices: render_devices::LiveRenderDeviceState::new(),

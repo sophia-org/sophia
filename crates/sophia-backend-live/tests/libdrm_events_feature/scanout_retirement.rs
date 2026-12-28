@@ -701,11 +701,43 @@ fn the_start_waits_for_a_late_first_picture_and_gives_up_on_a_missing_one() {
 
 #[cfg(feature = "gbm-probe")]
 #[test]
+fn the_monitors_of_a_login_share_one_limit_and_only_the_silent_ones_are_named() {
+    use sophia_backend_live::{LIVE_PRODUCTION_FIRST_PICTURE_LIMIT, live_production_poll_all_within};
+    use std::{cell::Cell, time::Duration};
+
+    let started = std::time::Instant::now();
+    // Each monitor answers at its own time; a question takes 100 ms.
+    let wait = |answers: &[Option<u64>]| {
+        let elapsed = Cell::new(Duration::ZERO);
+        let missing = live_production_poll_all_within(
+            LIVE_PRODUCTION_FIRST_PICTURE_LIMIT,
+            || started + elapsed.get(),
+            (0..answers.len()).collect(),
+            |monitor| {
+                elapsed.set(elapsed.get() + Duration::from_millis(100));
+                Ok::<_, ()>(
+                    answers[*monitor].is_some_and(|at| elapsed.get() >= Duration::from_millis(at)),
+                )
+            },
+        )
+        .unwrap();
+        (missing, elapsed.get())
+    };
+    let limit = Duration::from_secs(10);
+    assert_eq!(wait(&[Some(200), Some(2_400)]).0, Vec::<usize>::new());
+    // The silent one comes first and still does not cost the other its turn.
+    assert_eq!(wait(&[None, Some(9_000)]), (vec![0], limit));
+    // Two silent ones take no longer than one.
+    assert_eq!(wait(&[None, None]), (vec![0, 1], limit));
+}
+
+#[cfg(feature = "gbm-probe")]
+#[test]
 fn a_late_first_picture_keeps_its_type_through_a_failed_cleanup() {
     use sophia_backend_live::{LiveFirstPictureTimeout, live_production_initialization_error};
 
     let late = LiveFirstPictureTimeout {
-        head: RenderHeadId::from_raw(2),
+        heads: vec![RenderHeadId::from_raw(2), RenderHeadId::from_raw(3)],
         limit: std::time::Duration::from_secs(10),
         cleanup: None,
     };
@@ -717,6 +749,6 @@ fn a_late_first_picture_keeps_its_type_through_a_failed_cleanup() {
     assert!(settled.is::<LiveFirstPictureTimeout>());
     assert_eq!(
         settled.to_string(),
-        "the first picture of head 2 was not ready within 10000 ms; renderer abort failed: still at work; rollback failed: held"
+        "the first picture of head 2, 3 was not ready within 10000 ms; renderer abort failed: still at work; rollback failed: held"
     );
 }

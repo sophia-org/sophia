@@ -186,8 +186,9 @@ pub struct LiveProductionNativeScanout {
     pub callback_rejected: usize,
     pub callback_queue_saturated: usize,
     pub nonzero_exports: usize,
-    /// How long `initialize_head_composition` waits for the first pictures.
+    /// How long `prepare_first_pictures` waits for them.
     pub(crate) first_picture_limit: Duration,
+    pub(crate) first_pictures: BTreeMap<OutputId, LiveProductionFirstPicture>,
     /// One scanout buffer exporter per head, parallel to `heads`.
     ///
     /// Per head because each connector scans out its own buffer at its own

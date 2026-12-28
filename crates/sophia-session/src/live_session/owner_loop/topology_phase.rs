@@ -107,6 +107,7 @@
         output_topology_retry_attempts = 0;
         output_topology_waiting_attempts = 0;
         output_recovery = output_replacement::OutputRecovery::default();
+        silent_monitors.clear();
         if advance_security_epoch {
             let revoked_input_leases = advance_application_epoch!()?;
             revoke_floating_pointer_interaction!("output_topology");
@@ -149,6 +150,7 @@
         output_topology_retry_attempts = 0;
         output_topology_waiting_attempts = 0;
         output_recovery = output_replacement::OutputRecovery::default();
+        silent_monitors.clear();
     }
     if (hotplug_quarantined || deferred_notice)
         && probe_allowed
@@ -223,6 +225,7 @@
                 replacement_head_mapping,
                 &config.cursor_resolution.asset,
                 output_recovery,
+                &silent_monitors,
             ),
             None => output_replacement::RuntimeOutputReplacement::Refused(
                 output_replacement::RuntimeOutputRefusal::new("seat", &std::io::Error::other(
@@ -232,6 +235,12 @@
         match replacement {
             output_replacement::RuntimeOutputReplacement::Waiting
             | output_replacement::RuntimeOutputReplacement::Refused(_) => {
+                if startup_topology_recovery_pending
+                    && matches!(replacement, output_replacement::RuntimeOutputReplacement::Waiting)
+                    && let Some(error) = silent_monitors.ends_login("no other monitor is left")
+                {
+                    return Err(error);
+                }
                 let _ = output_topology_owner.observe_rebuild(Vec::new(), Vec::new())?;
                 let available = match &replacement {
                     output_replacement::RuntimeOutputReplacement::Refused(error) => error.observed_availability(),
@@ -342,6 +351,8 @@
                         .unwrap_or_default();
                     scene.compose(&committed, None, pointer.position())?;
                 }
+                // Before the first picture of a login nothing waits for the loop.
+                if !startup_topology_recovery_pending { replacement.limit_rebuild_pictures(); }
                 let attempt = try_resume_native_scanout_from_scene_at(
                     runtime.as_mut().ok_or("DRM topology rescan lost the visual runtime")?,
                     replacement,
@@ -354,15 +365,23 @@
                     ResumeAttempt::Resumed(restored) => restored,
                     ResumeAttempt::Abandoned { error, mode } => {
                         output_realization.abandon();
+                        let silent = startup_topology_recovery_pending
+                            && silent_monitors.observe(error.as_ref(), native_scanout.as_ref());
                         close_native_owner!("replacement_refused", mode);
-                        native_owner_retirement::finish_before_replacement(runtime.as_ref(), native_retirement)?;
+                        if let Err(held) = native_owner_retirement::finish_before_replacement(runtime.as_ref(), native_retirement) {
+                            return Err(silent.then(|| silent_monitors.ends_login(&held.to_string())).flatten().unwrap_or(held));
+                        }
                         if scene.reconfigure_output_descriptors(&outputs)? {
                             let committed = runtime.as_ref().expect("retained runtime").committed_surfaces().to_vec();
                             scene.compose(&committed, None, pointer.position())?;
                         }
-                        output_topology_retry_at = output_replacement::runtime_output_retry_after_failure(
-                            &mut output_recovery, config.output_profile.current(), &mut output_topology_retry_attempts,
-                        ).map(|delay| Instant::now() + delay);
+                        output_topology_retry_at = if silent {
+                            Some(Instant::now())
+                        } else {
+                            output_replacement::runtime_output_retry_after_failure(
+                                &mut output_recovery, config.output_profile.current(), &mut output_topology_retry_attempts,
+                            ).map(|delay| Instant::now() + delay)
+                        };
                         output_recovery.record_exhausted_after("runtime", output_topology_retry_attempts);
                         let refusal = output_replacement::RuntimeOutputRefusal::new("resume", error.as_ref());
                         tracing::warn!(target: "sophia_scanout_evidence",

@@ -89,7 +89,14 @@ impl LiveProductionVisualRuntime {
         let surface_metadata = &self.surface_metadata;
         let ordinary_repaints_pending = &mut self.ordinary_repaints_pending;
         let outputs = &mut self.outputs;
-        let mut head_batches = head_batches.into_iter().collect::<BTreeMap<_, _>>();
+        // First pictures are drawn side by side: a late one holds up no other.
+        let (first, ready): (Vec<_>, Vec<_>) = head_batches
+            .into_iter()
+            .partition(|(output, _)| !outputs.native_initialized(*output));
+        if !first.is_empty() {
+            native_scanout.prepare_first_pictures(first)?;
+        }
+        let mut head_batches = ready.into_iter().collect::<BTreeMap<_, _>>();
         let primary_logical_target = std::cell::Cell::new(None);
         let primary_logical_target_ref = &primary_logical_target;
         let mut adapter = crate::LiveProductionOutputRuntimeAdapter::new(
@@ -98,20 +105,20 @@ impl LiveProductionVisualRuntime {
                 let output_id = outputs
                     .output_id(index)
                     .ok_or("production output index was not registered")?;
-                let frames = head_batches
-                    .remove(&output_id)
-                    .ok_or("CPU repaint omitted a logical-output head cohort")?;
-                let logical_checksum = frames
-                    .first()
-                    .map(|frame| frame.logical_content_checksum)
-                    .ok_or("CPU repaint produced an empty head cohort")?;
-                if frames
-                    .iter()
-                    .any(|frame| frame.logical_content_checksum != logical_checksum)
-                {
-                    return Err("CPU repaint heads disagree on logical content checksum".into());
-                }
                 if outputs.native_initialized(output_id) {
+                    let frames = head_batches
+                        .remove(&output_id)
+                        .ok_or("CPU repaint omitted a logical-output head cohort")?;
+                    let logical_checksum = frames
+                        .first()
+                        .map(|frame| frame.logical_content_checksum)
+                        .ok_or("CPU repaint produced an empty head cohort")?;
+                    if frames
+                        .iter()
+                        .any(|frame| frame.logical_content_checksum != logical_checksum)
+                    {
+                        return Err("CPU repaint heads disagree on logical content checksum".into());
+                    }
                     let frame = ordinary_repaint::admit(
                         ordinary_repaints_pending,
                         native_scanout,
@@ -125,11 +132,7 @@ impl LiveProductionVisualRuntime {
                             }));
                     }
                 } else {
-                    outputs.initialize_native_head_composition(
-                        native_scanout,
-                        output_id,
-                        frames,
-                    )?;
+                    outputs.present_native_first_picture(native_scanout, output_id)?;
                 }
                 outputs.run_output(index, snapshot, |runtime| {
                     let input = compositor_tick_input_for_committed(
@@ -147,8 +150,9 @@ impl LiveProductionVisualRuntime {
                 })
             },
         );
-        let tick = production
-            .run_outputs(&mut adapter)?
+        let ran = production.run_outputs(&mut adapter);
+        let tick = ran
+            .map_err(|error| native_scanout.abandon_first_pictures(error))?
             .into_iter()
             .next()
             .ok_or("persistent backend runtime has no outputs")?;

@@ -39,7 +39,7 @@ fn a_settled_error_keeps_the_code_of_the_original() {
         retirements: 8,
     };
     let late = sophia_backend_live::LiveFirstPictureTimeout {
-        head: sophia_engine::RenderHeadId::from_raw(1),
+        heads: vec![sophia_engine::RenderHeadId::from_raw(1)],
         limit: std::time::Duration::from_secs(10),
         cleanup: Some("renderer abort failed: still at work".to_owned()),
     };

@@ -40,10 +40,10 @@ pub const LIVE_PRODUCTION_FIRST_PICTURE_LIMIT: Duration = crate::LIVE_RENDERER_W
 /// owner loop, so neither input nor the lock is served meanwhile.
 pub(crate) const LIVE_PRODUCTION_REBUILD_PICTURE_LIMIT: Duration = Duration::from_secs(2);
 
-/// A monitor's renderer did not finish its first picture within the limit.
+/// Monitors whose renderer did not finish a first picture within the limit.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LiveFirstPictureTimeout {
-    pub head: RenderHeadId,
+    pub heads: Vec<RenderHeadId>,
     pub limit: Duration,
     /// What went wrong while the start was undone, if anything did.
     pub cleanup: Option<String>,
@@ -54,7 +54,11 @@ impl std::fmt::Display for LiveFirstPictureTimeout {
         write!(
             formatter,
             "the first picture of head {} was not ready within {} ms",
-            self.head.raw(),
+            self.heads
+                .iter()
+                .map(|head| head.raw().to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
             self.limit.as_millis(),
         )?;
         self.cleanup
@@ -86,6 +90,29 @@ pub fn live_production_initialization_error(
                 .into()
         }
     }
+}
+
+/// Repeats `poll` for each of `waiting` until all are complete or `limit` has
+/// passed for all together, and returns those still missing. Every turn asks
+/// every one, so a late one holds up no other.
+pub fn live_production_poll_all_within<T, E>(
+    limit: Duration,
+    now: impl FnMut() -> Instant,
+    mut waiting: Vec<T>,
+    mut poll: impl FnMut(&T) -> Result<bool, E>,
+) -> Result<Vec<T>, E> {
+    live_production_poll_within(limit, now, || {
+        let mut index = 0;
+        while index < waiting.len() {
+            if poll(&waiting[index])? {
+                waiting.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+        Ok(waiting.is_empty())
+    })?;
+    Ok(waiting)
 }
 
 /// Repeats `poll` until it reports completion or `limit` has passed since the

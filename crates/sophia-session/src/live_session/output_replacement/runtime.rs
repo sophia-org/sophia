@@ -88,6 +88,7 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
     mapping: sophia_protocol::OutputHeadMapping,
     cursor: &sophia_engine::CursorAsset,
     recovery: OutputRecovery,
+    silent: &SilentMonitors,
 ) -> RuntimeOutputReplacement {
     if recovery == OutputRecovery::Exhausted {
         return RuntimeOutputReplacement::Waiting;
@@ -99,6 +100,9 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
         }
     };
     let resolution = resolve_runtime_probe_policy(discovery.connectors(), profile, previous)
+        .and_then(|resolution| {
+            silent.leave_out(resolution, discovery.connectors(), profile, previous)
+        })
         .and_then(|resolution| {
             prepare_output_replacement(discovery, profile, recovery, resolution)
         });

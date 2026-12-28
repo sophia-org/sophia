@@ -1,23 +1,31 @@
 impl LiveProductionNativeScanout {
+    /// For a rebuild in a running session, which holds the owner loop.
+    pub fn limit_rebuild_pictures(&mut self) {
+        self.first_picture_limit = LIVE_PRODUCTION_REBUILD_PICTURE_LIMIT;
+    }
+
     pub fn initialize_head_composition(
         &mut self,
         output: OutputId,
         runtime: &mut crate::LiveBackendRuntimeAssembly,
         frames: Vec<LiveProductionHeadCompositionFrame>,
     ) -> Result<LiveProductionNativeFrameId, Box<dyn std::error::Error>> {
+        self.prepare_first_pictures(vec![(output, frames)])?;
+        self.present_first_picture(output, runtime)
+    }
+
+    /// Shows an output's prepared first picture. A failure releases the
+    /// prepared pictures of the other outputs too.
+    pub(crate) fn present_first_picture(
+        &mut self,
+        output: OutputId,
+        runtime: &mut crate::LiveBackendRuntimeAssembly,
+    ) -> Result<LiveProductionNativeFrameId, Box<dyn std::error::Error>> {
         let has_head = !self.head_indices(output).is_empty();
-        let initialized = self.initialize_semantic_head_transaction(output, runtime, frames);
-        match initialized {
+        match self.present_semantic_head_transaction(output, runtime) {
             Ok(frame) => Ok(frame),
             Err(error) => {
-                let error = match self.abort_semantic_startup_head_work(output) {
-                    Ok(()) => error,
-                    Err(abort) => live_production_initialization_error(
-                        error,
-                        "renderer abort",
-                        &abort.to_string(),
-                    ),
-                };
+                let error = self.abandon_first_pictures(error);
                 finish_live_production_native_initialization(Err(error), has_head, || {
                     self.release_displayed_output(output, runtime)
                 })?;
