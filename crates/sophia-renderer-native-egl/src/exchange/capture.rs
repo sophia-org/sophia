@@ -39,7 +39,7 @@ pub enum Receipt {
 
 pub trait Capture {
     /// One zero-time writable look, including prior readers.
-    fn writable(&mut self) -> Result<bool, Uncertain>;
+    fn writable(&mut self, slot: Slot) -> Result<bool, Uncertain>;
     fn submit(&mut self, slot: Slot) -> Result<(), Uncertain>;
     /// Only success of this job's own copy fence is Complete.
     fn inspect_copy(&mut self) -> Observation;
@@ -74,7 +74,7 @@ impl Worker {
             return Ok(());
         }
         // Owner stop disconnects the sender. A queued job drains first, so
-        // a pre-submit cancellation still produces its exact unused receipt.
+        // a pre-submit cancellation still produces its matching withdrawal or late receipt.
         while let Ok(work) = self.commands.recv() {
             match execute(backend, &work, stop) {
                 Ok(copied) => {
@@ -102,7 +102,7 @@ fn execute(backend: &mut impl Capture, work: &Work, stop: &AtomicBool) -> Result
         if cancelled() {
             return Ok(false);
         }
-        if backend.writable()? {
+        if backend.writable(work.job.slot)? {
             break;
         }
         thread::sleep(PROBE);

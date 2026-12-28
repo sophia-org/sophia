@@ -46,4 +46,4 @@ include!("scanout/candidates.rs");
 #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
 mod sheet;
 #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
-pub use sheet::{NativeSheet, SheetRequest, clear_native_sheet};
+pub use sheet::{CopyBudget, NativeSheet, SheetRequest, clear_native_sheet, start_native_copy};

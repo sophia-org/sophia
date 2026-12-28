@@ -1,7 +1,9 @@
 //! Session-created storage. No producer file, re-import, readback, capture-pool
 //! insertion or descriptor send. The one writable mapping precedes lending.
 use super::*;
+mod copy;
 use crate::exchange::{self, Clear, ClearOwner, Initialization, Layout, Uncertain};
+pub use copy::{CopyBudget, start_native_copy};
 use std::mem::ManuallyDrop;
 use std::{rc::Rc, sync::atomic::AtomicBool};
 
@@ -20,6 +22,7 @@ pub struct SheetRequest {
 /// One non-Send retained view. Its fields drop before the private display.
 /// No API for exporting a display destination or clearing the source twice.
 pub struct NativeSheet {
+    targets: [Option<NativeCaptureAllocation>; 2],
     allocation: NativeCaptureAllocation,
     layout: Layout,
     display: ManuallyDrop<WorkerDisplay>,
@@ -60,6 +63,7 @@ pub fn clear_native_sheet<H: Send + 'static>(
             };
             Ok(Some(Fresh {
                 sheet: NativeSheet {
+                    targets: [None, None],
                     allocation,
                     layout,
                     display,
@@ -231,10 +235,12 @@ fn allocate(
 impl<H> Clear for Fresh<H> {
     fn retire(self) -> Result<(), Uncertain> {
         let NativeSheet {
+            targets,
             allocation,
             display,
             ..
         } = self.sheet;
+        drop(targets);
         drop(allocation);
         retire(display, self.reservation)
     }
@@ -257,7 +263,7 @@ impl<H> Clear for Fresh<H> {
                 crate::dmabuf_sync::write_only(fd, end)
             })
         }?;
-        // No GPU work was submitted. The exporter bracket, full write and
+        // Initialization needs no GL clear submission. The exporter bracket, full write and
         // successful unmap are the entire proof of this initialization.
         Ok(Initialization::Complete(bytes))
     }

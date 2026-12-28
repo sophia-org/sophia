@@ -50,7 +50,7 @@ impl Clear for Driver {
     }
 }
 impl Capture for Driver {
-    fn writable(&mut self) -> Result<bool, Uncertain> {
+    fn writable(&mut self, _slot: Slot) -> Result<bool, Uncertain> {
         match self.wait("look") {
             Observation::Complete => Ok(true),
             Observation::Pending => Ok(false),
@@ -336,4 +336,25 @@ fn lock_after_exact_success_before_report_withdraws_the_result() {
     r.lane.withdraw();
     assert_eq!(r.completion(), Receipt::Withdrawn(JOB));
     assert!(r.lane.available());
+}
+
+#[test]
+fn receipt_at_unknown_deadline_returns_custody_but_never_reopens_capture() {
+    let mut r = Rig::new();
+    r.begin();
+    r.success();
+    r.step("submit");
+    r.success();
+    r.step("fence");
+    let at = r.lane.deadline().unwrap() + Duration::from_millis(1500);
+    r.wake.clear().unwrap();
+    r.success();
+    assert!(r.wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+    assert_eq!(r.lane.visit(at), Some(Receipt::Withdrawn(JOB)));
+    assert!(r.lane.unknown());
+    assert_eq!(r.lane.pending(), None);
+    assert!(!r.lane.offer(Job {
+        serial: 2,
+        slot: Slot::B
+    }));
 }

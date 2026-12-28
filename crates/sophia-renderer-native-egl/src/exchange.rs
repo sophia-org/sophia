@@ -292,3 +292,6 @@ mod tests;
 pub(crate) mod initialize;
 
 pub mod capture;
+
+#[cfg(any(test, feature = "experimental-native-exchange"))]
+pub(crate) mod copy_check;
