@@ -548,7 +548,7 @@ impl ShellComponentTransport {
         }
         match self.negotiation.as_ref().map(|pending| &pending.stage) {
             None => {}
-            Some(Stage::Waiting) => {
+            Some(Stage::Waiting(_)) => {
                 if let Some(listener) = self.endpoint.accept_readiness() {
                     visit(
                         ShellPollRole::Negotiation,

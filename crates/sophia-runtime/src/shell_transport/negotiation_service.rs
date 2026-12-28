@@ -9,6 +9,10 @@ use std::time::Instant;
 pub(super) const REPLY_BYTES: usize = 512;
 pub(super) const REPLY_RECORDS: usize = 2;
 
+/// How long a program may take to connect, which it does only once it is loaded.
+/// From a cold or busy disk that alone can take longer than any handshake.
+const START_LIMIT: Duration = Duration::from_secs(30);
+
 /// `body "Negotiate" size=16`.
 const NEGOTIATE_BODY_BYTES: usize = 16;
 
@@ -27,8 +31,8 @@ pub(super) struct PendingNegotiation {
 }
 
 pub(super) enum Stage {
-    /// No peer accepted yet.
-    Waiting,
+    /// No peer accepted yet, and how long the handshake may take after that.
+    Waiting(Duration),
     /// A file peer accepted but not yet served as an export.
     Accepted(UnixStream),
     Files(Box<files::ShellFileWire>),
@@ -139,14 +143,15 @@ impl ShellComponentTransport {
         }) {
             return Err(ShellTransportError::WrongContentGrant);
         }
-        let deadline = Instant::now()
+        let deadline = Instant::now() + START_LIMIT;
+        deadline
             .checked_add(timeout)
             .ok_or_else(|| ShellTransportError::Io("negotiation deadline out of range".into()))?;
         self.negotiation = Some(PendingNegotiation {
             deadline,
             epoch: connection_epoch,
             policy,
-            stage: Stage::Waiting,
+            stage: Stage::Waiting(timeout),
             refusal: None,
             descriptor: false,
             frame_transactions: false,
@@ -163,6 +168,15 @@ impl ShellComponentTransport {
             .as_mut()
             .expect("pending handshake")
             .deadline = Instant::now();
+    }
+
+    /// As if this much time had gone by.
+    #[cfg(feature = "test-support")]
+    pub fn age_negotiation_for_test(&mut self, by: Duration) {
+        self.negotiation
+            .as_mut()
+            .expect("pending handshake")
+            .deadline -= by;
     }
 
     /// At most one accept. A positive budget runs bounded 9P server turns.
@@ -193,9 +207,9 @@ impl ShellComponentTransport {
             .as_mut()
             .ok_or(ShellTransportError::NotConnected)?;
         if Instant::now() >= pending.deadline {
-            // One deadline spans accept, attach and the file handshake.
+            // One deadline until accept, and one that spans attach and the file handshake.
             return Err(match &pending.stage {
-                Stage::Waiting => RoleEndpointError::AcceptTimedOut.into(),
+                Stage::Waiting(_) => RoleEndpointError::AcceptTimedOut.into(),
                 Stage::Files(_) if pending.refusal.is_some() => {
                     ShellTransportError::RefusalAckTimedOut
                 }
@@ -208,16 +222,17 @@ impl ShellComponentTransport {
         if budget == 0 {
             return Ok(None);
         }
-        if matches!(pending.stage, Stage::Waiting) {
+        if let Stage::Waiting(timeout) = pending.stage {
             let Some(stream) = self.endpoint.poll_expected()? else {
                 return Ok(None);
             };
             let pending = self.negotiation.as_mut().expect("visit retains handshake");
             // Store before the fallible mode change. Returned-error cleanup owns it.
             pending.stage = Stage::Accepted(stream);
+            pending.deadline = Instant::now() + timeout;
             let stream = match &pending.stage {
                 Stage::Accepted(stream) => stream,
-                Stage::Waiting | Stage::Files(_) => unreachable!("just accepted"),
+                Stage::Waiting(_) | Stage::Files(_) => unreachable!("just accepted"),
             };
             stream
                 .set_nonblocking(true)
@@ -263,7 +278,8 @@ impl ShellComponentTransport {
         let file_qids = self.file_qids;
         let pending = self.negotiation.as_mut().expect("visit retains handshake");
         if let Stage::Accepted(_) = pending.stage {
-            let Stage::Accepted(stream) = std::mem::replace(&mut pending.stage, Stage::Waiting)
+            let Stage::Accepted(stream) =
+                std::mem::replace(&mut pending.stage, Stage::Waiting(Duration::ZERO))
             else {
                 unreachable!("matched above");
             };

@@ -349,7 +349,7 @@ fn malformed_and_eof_revoke_only_the_pending_reservation() {
     }
 }
 #[test]
-fn deadline_and_explicit_disconnect_release_pending_owner() {
+fn explicit_disconnect_releases_pending_owner() {
     let mut registry = ContentEpochRegistry::new(64 * 1024 * 1024).unwrap();
     let mut host = Host::new(&mut registry, 1, granted());
     host.server.disconnect(&mut registry).unwrap();
@@ -358,21 +358,68 @@ fn deadline_and_explicit_disconnect_release_pending_owner() {
             .collect_content_accounting(&mut registry)
             .quiescent()
     );
-    host.server
-        .begin_file_negotiation(
-            &registry,
-            2,
-            Duration::ZERO,
-            ShellContentAdmissionPolicy::Unavailable,
-        )
-        .unwrap();
+}
+
+/// A menu once needed almost 5 s to answer, the handshake's own limit.
+#[cfg(feature = "test-support")]
+#[test]
+fn a_program_may_load_for_30_seconds_and_then_has_the_time_of_a_handshake() {
+    let second = Duration::from_secs(1);
+    let mut registry = ContentEpochRegistry::new(64 * 1024 * 1024).unwrap();
+    let finish = |registry: &mut ContentEpochRegistry, host: &mut Host| {
+        let (socket, epoch) = (host.server.socket_path().to_owned(), host.epoch);
+        let worker = std::thread::spawn(move || {
+            let mut peer = Peer::connect(&socket);
+            peer.setup();
+            peer.submit_acknowledged(&offer(epoch), 1);
+            peer
+        });
+        let end = Instant::now() + WAIT;
+        while host.welcome.is_none() || !worker.is_finished() {
+            host.turn(registry, 65536).unwrap();
+            assert!(Instant::now() < end, "no welcome");
+            std::thread::yield_now();
+        }
+        worker.join().unwrap()
+    };
+    let mut slow = Host::new(&mut registry, 1, granted());
+    slow.server.age_negotiation_for_test(WAIT + second);
+    slow.turn(&mut registry, 65536).unwrap();
+    // One that loads holds up nobody beside it.
+    let mut neighbor = Host::new(&mut registry, 2, granted());
+    let _connected = finish(&mut registry, &mut neighbor);
+    slow.server.age_negotiation_for_test(23 * second);
+    slow.turn(&mut registry, 65536).unwrap();
+    let _served = finish(&mut registry, &mut slow);
+    for host in [&mut slow, &mut neighbor] {
+        host.server.disconnect(&mut registry).unwrap();
+        host.server.collect_content_accounting(&mut registry);
+    }
+
+    // Connected, and then silent.
+    let mut silent = Host::new(&mut registry, 3, granted());
+    let _peer = Peer::connect(silent.server.socket_path());
+    silent.turn(&mut registry, 65536).unwrap();
+    silent.server.age_negotiation_for_test(WAIT - second);
+    silent.turn(&mut registry, 65536).unwrap();
+    silent.server.age_negotiation_for_test(second);
     assert_eq!(
-        host.server.poll_negotiation(&mut registry, 0),
+        silent.turn(&mut registry, 65536),
+        Err(ShellTransportError::AttachTimedOut)
+    );
+
+    // Never there.
+    let mut absent = Host::new(&mut registry, 4, granted());
+    absent.server.age_negotiation_for_test(29 * second);
+    absent.turn(&mut registry, 65536).unwrap();
+    absent.server.age_negotiation_for_test(second);
+    assert_eq!(
+        absent.turn(&mut registry, 0),
         Err(ShellTransportError::Endpoint(
             PolicyRoleEndpointError::AcceptTimedOut
         ))
     );
-    assert!(host.server.content_accounting(&registry).quiescent());
+    assert!(absent.server.content_accounting(&registry).quiescent());
 }
 #[cfg(feature = "test-support")]
 #[test]
