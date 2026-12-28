@@ -149,6 +149,11 @@ impl ManagedSessionChild {
     }
 
     pub(super) fn terminate(&mut self, grouped: bool) -> Result<(), Box<dyn std::error::Error>> {
+        self.tell_to_end(grouped)?;
+        self.end_by(grouped, Instant::now() + END_WAIT)
+    }
+
+    fn tell_to_end(&mut self, grouped: bool) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(ticket) = self.developer_launch.take() {
             ticket.finish(
                 sophia_protocol::developer_launch::DeveloperLaunchStatus::Unavailable,
@@ -156,10 +161,26 @@ impl ManagedSessionChild {
             );
         }
         if let Some(child) = self.child.host_mut() {
-            terminate_session_child(child, grouped, self.diagnostic)
+            if grouped {
+                let _ = rustix::process::kill_process_group(
+                    process_group(child)?,
+                    rustix::process::Signal::TERM,
+                );
+            }
         } else {
             self.child.cancel_namespace();
-            Ok(())
+        }
+        Ok(())
+    }
+
+    fn end_by(
+        &mut self,
+        grouped: bool,
+        deadline: Instant,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        match self.child.host_mut() {
+            Some(child) => end_session_child(child, grouped, self.diagnostic, deadline),
+            None => Ok(()),
         }
     }
 }
@@ -208,10 +229,19 @@ pub(super) const fn managed_child_exit_is_nonfatal(
     normal_session || launch_transaction.is_some()
 }
 
-pub(super) fn terminate_session_child(
+/// How long programs may take to end once told to.
+const END_WAIT: Duration = Duration::from_secs(2);
+
+fn process_group(child: &Child) -> Result<rustix::process::Pid, Box<dyn std::error::Error>> {
+    Ok(rustix::process::Pid::from_raw(child.id() as i32).ok_or("session child PID is invalid")?)
+}
+
+/// A group has been told to end; what still runs of it at `deadline` is killed.
+fn end_session_child(
     child: &mut Child,
     grouped: bool,
     diagnostic: Option<crate::diagnostics::application::LaunchTicket>,
+    deadline: Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let status = child.try_wait()?;
     if let Some(status) = status {
@@ -219,9 +249,7 @@ pub(super) fn terminate_session_child(
     }
     let leader_exited = status.is_some();
     if grouped {
-        let pid = rustix::process::Pid::from_raw(child.id() as i32)
-            .ok_or("session child PID is invalid")?;
-        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::TERM);
+        let pid = process_group(child)?;
         if leader_exited {
             // A launcher can exit before helpers in its process group. The
             // group remains addressable by its original PGID even after the
@@ -230,7 +258,6 @@ pub(super) fn terminate_session_child(
             let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
             return Ok(());
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
             if let Some(status) = child.try_wait()? {
                 crate::diagnostics::application::exited(diagnostic, status);
@@ -292,11 +319,17 @@ impl SessionProcessGuard {
     }
 
     pub(super) fn terminate(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(mut child) = self.child.take() {
-            child.terminate(self.grouped)?;
+        // All are told before any is waited for, so that the time is shared. One
+        // that cannot be ended does not keep the others running.
+        let mut children: Vec<_> = self.child.take().into_iter().collect();
+        children.append(&mut self.secondary_children);
+        let mut ended = Ok(());
+        for child in &mut children {
+            ended = ended.and(child.tell_to_end(self.grouped));
         }
-        for mut child in self.secondary_children.drain(..) {
-            child.terminate(self.grouped)?;
+        let deadline = Instant::now() + END_WAIT;
+        for child in &mut children {
+            ended = ended.and(child.end_by(self.grouped, deadline));
         }
         if let Some(socket_path) = self.socket_path.as_ref() {
             match std::fs::remove_file(socket_path) {
@@ -305,7 +338,7 @@ impl SessionProcessGuard {
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok(())
+        ended
     }
 }
 

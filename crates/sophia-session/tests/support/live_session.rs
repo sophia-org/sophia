@@ -184,6 +184,8 @@ mod input_policy_tests;
 mod metadata_shell_tests;
 #[path = "live_session/output_proof_tests.rs"]
 mod output_proof_tests;
+#[path = "live_session/process_end_tests.rs"]
+mod process_end_tests;
 #[path = "live_session/route_lease_capacity_tests.rs"]
 mod route_lease_capacity_tests;
 
