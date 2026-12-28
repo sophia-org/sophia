@@ -121,13 +121,28 @@ impl ImageCharge {
     #[cfg(any(
         test,
         feature = "test-support",
-        feature = "experimental-panel-transfer"
+        feature = "experimental-panel-transfer",
+        feature = "experimental-panel-exchange"
     ))]
     pub(crate) fn split(&mut self, bytes: u64) -> Option<Self> {
         let remaining = self.bytes.checked_sub(bytes)?;
         let totals = self.totals.clone();
         self.bytes = remaining;
         Some(Self { totals, bytes })
+    }
+
+    /// Move an extent from a live reservation into the same totals' lasting
+    /// charge. No gap or double count, even with a concurrent reservation.
+    #[cfg(feature = "experimental-panel-exchange")]
+    pub fn retain_external(&mut self, bytes: u64) -> bool {
+        if bytes == 0 {
+            return false;
+        }
+        let Some(source) = self.split(bytes) else {
+            return false;
+        };
+        source.sent();
+        true
     }
 
     /// The handle of this source was sent. No host shows when its memory is

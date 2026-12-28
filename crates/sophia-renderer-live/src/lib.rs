@@ -31,6 +31,8 @@ mod cursor_theme;
 mod frame_target;
 mod import;
 mod indicator_strip;
+#[cfg(all(target_os = "linux", feature = "experimental-panel-exchange"))]
+pub mod panel_exchange;
 mod presentation;
 mod production_cpu_scene;
 mod renderer_image;

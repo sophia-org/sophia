@@ -13,6 +13,7 @@ panel-control-ring = ["sophia-9p/panel-control-ring", "dep:sophia-ring-transport
 experimental-native-frame-transaction = []
 # Disposable, explicitly supplied panel channel. No negotiation or grant.
 experimental-panel-transfer = []
+experimental-panel-exchange = []
 experimental-resident-transfer = ["experimental-panel-transfer", "sophia-linux-peer/experimental-resident-transfer"]
 experimental-draw = ["dep:sophia-draw", "rustix/fs"]
 experimental-shell-capture = ["dep:sophia-renderer-image", "sophia-renderer-image/experimental-shell-capture", "rustix/fs"]

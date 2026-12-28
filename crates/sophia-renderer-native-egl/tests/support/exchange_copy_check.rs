@@ -48,6 +48,9 @@ fn reservation_must_match_the_whole_set_before_start() {
         fn bytes(&self) -> u64 {
             self.0
         }
+        fn retain_source(&mut self, _: u64) -> bool {
+            false
+        }
     }
     let cap = 4 * 1024 * 1024;
     for bytes in [cap, 3 * cap - 1, 3 * cap + 1] {

@@ -23,6 +23,7 @@ xcursor.workspace = true
 [features]
 default = []
 gbm-probe = ["dep:gbm", "dep:sophia-renderer-native-egl", "sophia-renderer-native-egl/gbm-platform"]
+experimental-panel-exchange = ["gbm-probe", "sophia-renderer-native-egl/experimental-native-exchange", "sophia-runtime/experimental-panel-exchange", "dep:sophia-wake"]
 experimental-shell-capture = ["sophia-runtime/experimental-shell-capture", "gbm-probe", "sophia-renderer-native-egl/experimental-shell-capture", "dep:sophia-wake"]
 egl-probe = ["dep:sophia-renderer-native-egl"]
 # Validated shell pixels bound into a combined frame job (n7fj3c2p, G3-2).

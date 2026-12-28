@@ -17,6 +17,7 @@ pub struct CopyBudget {
 }
 
 pub fn start_native_copy<H: exchange::Reservation>(
+    _attempt: exchange::Attempt,
     request: SheetRequest,
     budget: CopyBudget,
     reservation: H,

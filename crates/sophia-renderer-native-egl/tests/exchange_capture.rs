@@ -416,3 +416,44 @@ fn target_refusal_is_known_during_teardown() {
 fn target_reservation_counts_from_start_through_retirement() {
     refusal_before_teardown(true);
 }
+
+#[test]
+fn attempt_stays_spent_after_late_withdrawn_and_retired() {
+    // This is the only process claim in this test executable.
+    let _permit = exchange::Attempt::take().unwrap();
+    assert!(exchange::Attempt::spent());
+    let mut r = Rig::new();
+    r.begin();
+    r.success();
+    r.step("submit");
+    r.success();
+    r.step("fence");
+    assert!(r.lane.visit(r.lane.deadline().unwrap()).is_none());
+    r.success();
+    assert_eq!(r.completion(), Receipt::Late(JOB));
+    assert!(exchange::Attempt::take().is_none());
+    let second = Job {
+        serial: 2,
+        slot: Slot::B,
+    };
+    assert!(r.lane.offer(second));
+    r.step("look");
+    r.lane.withdraw();
+    r.success();
+    assert_eq!(r.completion(), Receipt::Withdrawn(second));
+    assert!(exchange::Attempt::take().is_none());
+    r.lane.stop();
+    r.step("retired");
+    let until = Instant::now() + LIMIT;
+    while r.lane.clear_state(Instant::now()) != State::Retired {
+        assert!(r.wake.wait(Some(until)).unwrap());
+        r.wake.clear().unwrap();
+    }
+    assert_eq!(r.lane.held(), 0);
+    drop(r);
+    assert!(
+        thread::spawn(|| exchange::Attempt::take().is_none())
+            .join()
+            .unwrap()
+    );
+}

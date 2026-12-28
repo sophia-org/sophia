@@ -47,9 +47,28 @@ pub enum Observation {
 #[derive(Debug)]
 pub struct Uncertain;
 
+/// One non-recoverable claim for the lifetime of this Session process.
+/// Claim before any reservation, device open or other setup. No reset API.
+pub struct Attempt(());
+
+static SPENT: AtomicBool = AtomicBool::new(false);
+
+impl Attempt {
+    pub fn take() -> Option<Self> {
+        (!SPENT.swap(true, Ordering::AcqRel)).then_some(Self(()))
+    }
+
+    pub fn spent() -> bool {
+        SPENT.load(Ordering::Acquire)
+    }
+}
+
 /// The guard is the caller's actual debit and lives on the worker.
 pub trait Reservation: Send + 'static {
     fn bytes(&self) -> u64;
+    /// Commit the actual extent permanently before any possible send.
+    /// A second commitment must fail, even if the first send failed.
+    fn retain_source(&mut self, bytes: u64) -> bool;
 }
 
 /// Worker-local allocation and debit. Initialization is synchronous here.

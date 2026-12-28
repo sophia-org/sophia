@@ -274,6 +274,10 @@ impl Lane {
             self.poison();
         }
         self.clear_state(now);
+        self.collect_report()
+    }
+
+    fn collect_report(&mut self) -> Option<Receipt> {
         match self.reports.try_recv() {
             Ok(Report::Refused) if !self.online && self.pending.is_none() => {
                 self.refused = true;
@@ -305,8 +309,17 @@ impl Lane {
                 );
             }
             Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected)
-                if self.commands.is_none() && self.pending.is_none() => {}
+            Err(TryRecvError::Disconnected) if self.pending.is_none() => {
+                // On an opening refusal, the clear worker publishes Retired
+                // before dropping its unused continuation. Both can happen
+                // after visit's first read. Sample again on this edge only.
+                if self.commands.is_some() {
+                    self.clear_state(Instant::now());
+                    if self.commands.is_some() {
+                        self.poison();
+                    }
+                }
+            }
             _ => self.poison(),
         }
         None
@@ -317,3 +330,7 @@ impl Drop for Lane {
         self.stop();
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/exchange_open.rs"]
+mod tests;
