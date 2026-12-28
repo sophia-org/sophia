@@ -178,8 +178,10 @@ fn protected_exchange(external: Option<PathBuf>) {
     )
     .unwrap();
     let worker = PolicyTransportWorker::spawn(adapter, 9, None).unwrap();
+    // The peer's file exists before its text is in it, so wait for the text.
+    let text = |path: &std::path::Path| std::fs::read(path).unwrap_or_default();
     let mut negotiated = false;
-    while !report.exists() || !negotiated {
+    while text(&report).is_empty() || !negotiated {
         assert!(
             Instant::now() < end,
             "authenticated WM negotiation deadline"
@@ -203,7 +205,7 @@ fn protected_exchange(external: Option<PathBuf>) {
             .revoke(started.registration, Instant::now())
             .unwrap();
         let revoked = report.with_extension("revoked");
-        while !revoked.exists() {
+        while text(&revoked).is_empty() {
             assert!(Instant::now() < end, "native WM revocation deadline");
             auth.tick();
             std::thread::sleep(Duration::from_millis(1));
