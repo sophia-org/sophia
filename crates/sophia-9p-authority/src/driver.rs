@@ -142,6 +142,8 @@ struct Peer {
     deadline: Instant,
     sequence: u64,
     cell: Option<Cell>,
+    /// It has not read `windows` since the last pause.
+    unread: bool,
 }
 
 impl Peer {
@@ -204,6 +206,7 @@ struct Files {
     session: u64,
     epoch: u64,
     active: bool,
+    paused: bool,
     injection: InjectionSeat,
     peers: BTreeMap<ConnectionId, Peer>,
     windows: BTreeMap<Window, Target>,
@@ -282,6 +285,12 @@ impl Files {
         }
         if !self.active {
             return Err(Errno::EACCES);
+        }
+        if self.paused {
+            return Err(Errno(16));
+        }
+        if peer.unread {
+            return Err(Errno::EAGAIN);
         }
         if peer.cell.is_some() || self.pending.len() == self.capacity {
             return Err(Errno::EAGAIN);
@@ -378,6 +387,16 @@ impl Files {
         peer.capture = None;
     }
 
+    /// Whatever was accepted before never comes to a window.
+    fn new_epoch(&mut self) {
+        self.delivery.release_all();
+        self.drain_releases();
+        self.epoch = self.epoch.checked_add(1).expect("seat epoch exhausted");
+        while let Some(request) = self.pending.pop_front() {
+            self.finish(request, Outcome::EpochChanged);
+        }
+    }
+
     fn advance(&mut self, now: Instant) {
         self.drain_releases();
         while let Some((&id, _)) = self
@@ -424,6 +443,7 @@ impl DriverService {
             session,
             epoch: 0,
             active: false,
+            paused: false,
             injection: InjectionSeat::new(seat),
             peers: BTreeMap::new(),
             windows: BTreeMap::new(),
@@ -450,18 +470,30 @@ impl DriverService {
             return;
         }
         f.active = active;
-        f.delivery.release_all();
-        f.drain_releases();
-        f.epoch = f.epoch.checked_add(1).expect("seat epoch exhausted");
-        while let Some(request) = f.pending.pop_front() {
-            f.finish(request, Outcome::EpochChanged);
-        }
+        f.new_epoch();
         let requests = f.peers.values_mut();
         for asked in requests
             .flat_map(|p| [&mut p.launch, &mut p.act, &mut p.capture])
             .flatten()
         {
-            asked.drop_asked();
+            asked.drop_asked(Launched::Failed);
+        }
+    }
+
+    /// The person uses the desktop. What waits or is held ends once, and nothing of
+    /// it comes later. A host program has to read `windows` after it, since the
+    /// focus can be anywhere by then. Only `capture` goes on.
+    pub fn pause(&mut self, paused: bool) {
+        let f = self.0.export_mut();
+        if std::mem::replace(&mut f.paused, paused) == paused || !paused {
+            return;
+        }
+        f.new_epoch();
+        for peer in f.peers.values_mut() {
+            peer.unread = true;
+            for asked in [&mut peer.launch, &mut peer.act].into_iter().flatten() {
+                asked.drop_asked(Launched::Busy);
+            }
         }
     }
 
@@ -816,7 +848,7 @@ impl DriverService {
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let (seat, session) = (f.seat, f.session);
+        let (seat, session, unread) = (f.seat, f.session, f.paused);
         let slot = f
             .injection
             .switch(namespace)
@@ -851,6 +883,7 @@ impl DriverService {
                 slot: Some(slot),
                 cell: None,
                 sequence: 0,
+                unread,
             },
         );
         Ok(grant)

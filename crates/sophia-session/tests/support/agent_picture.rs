@@ -320,7 +320,7 @@ fn a_frame_that_is_never_shown_ends_in_failed() {
     }
     assert_eq!(screens.composed, 2);
     screens.replaced = false;
-    std::thread::sleep(QUIET_AND_MORE);
+    std::thread::sleep(LATE);
     login.pass(&mut screens);
     assert_eq!(login.told(&mut agent, file), "failed\n");
     assert!(login.log().contains("picture failed reason=late"));
@@ -357,7 +357,7 @@ fn a_picture_that_is_ready_when_access_ends_is_gone() {
                         agent = None;
                         login.until("disconnected");
                     }
-                    "late" => std::thread::sleep(QUIET_AND_MORE),
+                    "late" => std::thread::sleep(LATE),
                     _ => {}
                 }
                 // Before any other turn, as the seat's end waits for one.

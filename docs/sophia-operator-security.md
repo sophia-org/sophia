@@ -1473,8 +1473,10 @@ focus, and start a listed application. Session guarantees:
   limit end access. Held keys and buttons are released in their own window first. The
   next access is a new one, and an old connection or window name has no part in it.
 - The person goes first. Their input releases what the agent holds and drops what it
-  still waits to do. An agent's input waits while the person holds a key or button in
-  any window. An application starts only after 2 seconds without their input.
+  still waits to do. The agent can then type, click and start nothing until the person has
+  let go of every key and button and done nothing for `quiet-seconds`, 2 by default. It has
+  to read the list of windows again before it goes on. A pointer that moves less than 3
+  pixels from where it was last counted is not input. The time limit runs on.
 - A listed name keeps the program and arguments it had at login. If a profile reload
   changes them, access ends and stays off until the next login.
 - At most four applications that an agent started run at the same time.
@@ -1517,13 +1519,13 @@ ends access. It adds:
 
 Session guarantees:
 
-- An action, a close or a start is taken only after 2 seconds without the person's
-  input, and only one action at a time.
+- An action, a close or a start is taken only outside such a pause, and only one action at
+  a time.
 - An action that the window manager does not have yet is cancelled by the person's
   input and by everything that ends access. One that it has may still finish.
 - A window that is kept from the agent has no name for it. An answer never says that
-  there is such a window. While it has the focus, actions and starts answer `busy`, as they
-  do while the person types.
+  there is such a window. While it has the focus, the agent is paused, as it is
+  while the person types.
 - There is no picture while access is off, under the lock, or while a window that is kept
   from the agent is on any screen, also as a preview or where another window covers it.
   The answer is `busy`. A window that has closed counts until it has left the screen, and so
@@ -1537,7 +1539,7 @@ Session guarantees:
 Know these limits as well:
 
 - **It has the authority of your account.** A terminal takes any command, and the
-  2 seconds and the time limit do not bound what a command started.
+  pause and the time limit do not bound what a command started.
 - The window manager's actions work on the focused window, whatever it is. They can
   move the focus from or onto an X window, and can move or resize one. That includes a
   passphrase prompt that is an X program without the mark, such as today's pinentry. The

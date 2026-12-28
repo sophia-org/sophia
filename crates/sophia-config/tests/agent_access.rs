@@ -22,17 +22,18 @@ fn without_the_entry_there_is_no_access() {
 
 #[test]
 fn an_entry_names_the_chord_the_time_and_the_applications() {
-    let entry = "agent-access chord=\"Super+F12\" minutes=20 { application \"focus-demo\"; application \"other\"; };";
+    let entry = "agent-access chord=\"Super+F12\" minutes=20 quiet-seconds=5 { application \"focus-demo\"; application \"other\"; };";
     let access = read("full", entry).unwrap().unwrap();
     assert_eq!(access.chord.modifiers, DesktopShortcutModifiers::SUPER);
     assert_eq!(
         desktop_shortcut_evdev_keycode(&access.chord.trigger),
         Some(88)
     );
-    assert_eq!(access.minutes, 20);
+    assert_eq!((access.minutes, access.quiet_seconds), (20, 5));
     assert_eq!(access.applications, ["focus-demo", "other"]);
     let short = "agent-access chord=\"Super+F12\" { application \"focus-demo\"; };";
-    assert_eq!(read("short", short).unwrap().unwrap().minutes, 15);
+    let access = read("short", short).unwrap().unwrap();
+    assert_eq!((access.minutes, access.quiet_seconds), (15, 2));
 }
 
 #[test]
@@ -62,6 +63,18 @@ fn a_wrong_entry_is_kept_as_its_reason() {
         (
             "chord=\"Super+F12\" minutes=\"5\" { application \"a\"; }",
             "1 to 60",
+        ),
+        (
+            "chord=\"Super+F12\" quiet-seconds=0 { application \"a\"; }",
+            "quiet-seconds must be 1 to 60",
+        ),
+        (
+            "chord=\"Super+F12\" quiet-seconds=61 { application \"a\"; }",
+            "quiet-seconds must be 1 to 60",
+        ),
+        (
+            "chord=\"Super+F12\" quiet-seconds=1.5 { application \"a\"; }",
+            "quiet-seconds must be 1 to 60",
         ),
         (
             "chord=\"Super+F12\" hours=1 { application \"a\"; }",

@@ -7,13 +7,17 @@ use crate::shortcut_candidate::parse_key_chord;
 
 /// How long access lasts when the entry does not say.
 const DEFAULT_MINUTES: u8 = 15;
-const MINUTES: std::ops::RangeInclusive<i128> = 1..=60;
+/// 1 to 60 both for the minutes and for the seconds.
+const RANGE: std::ops::RangeInclusive<i128> = 1..=60;
+/// How long the person has to do nothing before an agent goes on.
+const DEFAULT_QUIET_SECONDS: u8 = 2;
 const APPLICATIONS: usize = 16;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentAccessConfig {
     pub chord: DesktopShortcutChord,
     pub minutes: u8,
+    pub quiet_seconds: u8,
     /// Empty only with `desktop`.
     pub applications: Vec<String>,
     /// `reach="desktop"`: every native window and every registered application.
@@ -23,14 +27,18 @@ pub struct AgentAccessConfig {
 pub(crate) fn parse(node: &KdlNode) -> Result<AgentAccessConfig, String> {
     let mut chord = None;
     let mut minutes = None;
+    let mut quiet = None;
     let mut reach = None;
     for entry in node.entries() {
         let slot = match entry.name().map(|name| name.value()) {
             Some("chord") => &mut chord,
             Some("minutes") => &mut minutes,
+            Some("quiet-seconds") => &mut quiet,
             Some("reach") => &mut reach,
             Some(other) => return Err(format!("unknown property {other:?}")),
-            None => return Err("only chord, minutes and reach are properties".into()),
+            None => {
+                return Err("only chord, minutes, quiet-seconds and reach are properties".into());
+            }
         };
         if entry.ty().is_some() || slot.replace(entry.value()).is_some() {
             return Err("a property is typed or repeated".into());
@@ -44,14 +52,14 @@ pub(crate) fn parse(node: &KdlNode) -> Result<AgentAccessConfig, String> {
     if chord.modifiers.bits() & !shift == 0 {
         return Err("chord needs Super, Ctrl or Alt".into());
     }
-    let minutes = match minutes {
-        None => DEFAULT_MINUTES,
-        Some(value) => value
-            .as_integer()
-            .filter(|minutes| MINUTES.contains(minutes))
-            .and_then(|minutes| u8::try_from(minutes).ok())
-            .ok_or("minutes must be 1 to 60")?,
+    let number = |value: &kdl::KdlValue| {
+        let whole = value.as_integer().filter(|number| RANGE.contains(number));
+        whole.and_then(|number| u8::try_from(number).ok())
     };
+    let minutes = minutes.map_or(Some(DEFAULT_MINUTES), number);
+    let minutes = minutes.ok_or("minutes must be 1 to 60")?;
+    let quiet_seconds = quiet.map_or(Some(DEFAULT_QUIET_SECONDS), number);
+    let quiet_seconds = quiet_seconds.ok_or("quiet-seconds must be 1 to 60")?;
     let desktop = match reach.map(|value| value.as_string()) {
         None => false,
         Some(Some("desktop")) => true,
@@ -79,6 +87,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<AgentAccessConfig, String> {
     Ok(AgentAccessConfig {
         chord,
         minutes,
+        quiet_seconds,
         applications,
         desktop,
     })

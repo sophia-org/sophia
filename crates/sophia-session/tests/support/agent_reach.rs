@@ -73,7 +73,8 @@ fn group(id: u32) -> u64 {
 fn with_policy<'a>(name: &'a str, policy: &str) -> (Login, impl Sized + use<'a>) {
     let (mut login, kept) = login(name, LONG);
     let names = ["focus-demo", "prompt", "shell"];
-    let (settings, applications) = settings(&login._root, WHOLE, policy, &names).unwrap();
+    let (mut settings, applications) = settings(&login._root, WHOLE, policy, &names).unwrap();
+    settings.quiet = QUIET;
     let mut driver = admission(7, 9);
     driver.namespace.profile = NamespaceProfile::ClassicShared;
     let record = login.service.agent_record().unwrap().clone();
@@ -217,7 +218,7 @@ fn a_recipe_kept_from_agents_has_no_window_no_launch_and_no_close() {
 
         let act = login.open(&mut agent, &[b"act"], 2).unwrap();
         let launch = login.open(&mut agent, &[b"launch"], 2).unwrap();
-        std::thread::sleep(QUIET_AND_MORE);
+        login.rested(&mut agent);
         login.request(&mut agent, launch, "prompt");
         let mut started = Vec::new();
         login.access.launch(|name| {
@@ -268,6 +269,52 @@ fn a_recipe_kept_from_agents_has_no_window_no_launch_and_no_close() {
     }
 }
 
+/// To the agent, a window that is kept from it and a person who types look alike.
+#[test]
+fn a_kept_window_with_the_focus_and_a_typing_person_give_the_same_answers() {
+    let seen = |name: &str, typing: bool| {
+        let (mut login, _windows) = whole(name, "agent-access=\"never\"");
+        login.chord();
+        let mut agent = login.connect().unwrap();
+        login.rested(&mut agent);
+        let id = login.lines(&mut agent).remove(0)[..16].to_owned();
+        let input = login.input_of(&mut agent, &id).unwrap();
+        let act = login.open(&mut agent, &[b"act"], 2).unwrap();
+        let launch = login.open(&mut agent, &[b"launch"], 2).unwrap();
+        let first = login.desktop.target.surface;
+        if typing {
+            login.person(vec![key(30, true)]);
+        } else {
+            login.focus(login.desktop.other.surface);
+            login.act(|| panic!("asked nothing"));
+        }
+        let mut told = Vec::new();
+        for round in 0..3 {
+            if round == 1 && typing {
+                login.person(vec![key(30, false)]);
+            } else if round == 1 {
+                login.focus(first);
+                login.act(|| panic!("asked nothing"));
+            } else if round == 2 {
+                std::thread::sleep(QUIET_AND_MORE);
+                login.turn();
+            }
+            agent.pipe.write(input, 0, &press(SECRET, true)).unwrap();
+            told.push(format!("{:?}", login.answer(&mut agent.pipe)));
+            for (file, text) in [(launch, "shell"), (act, "policy focus-next")] {
+                login.request(&mut agent, file, text);
+                told.push(login.told(&mut agent, file));
+            }
+            told.push(login.status().contains("\npaused\n").to_string());
+        }
+        told
+    };
+    let typing = seen("reach-typing", true);
+    assert_eq!(typing, seen("reach-prompt", false));
+    let paused: Vec<_> = typing.iter().skip(3).step_by(4).collect();
+    assert_eq!(paused, ["true", "true", "false"]);
+}
+
 /// An X window is known by its group alone. The same window without the mark, or
 /// one of another group, holds nothing back.
 #[test]
@@ -288,9 +335,12 @@ fn an_x_group_kept_from_agents_holds_actions_and_starts_while_it_has_the_focus()
         assert_eq!(login.status().contains(" prompt "), !kept);
         let act = login.open(&mut agent, &[b"act"], 2).unwrap();
         let launch = login.open(&mut agent, &[b"launch"], 2).unwrap();
-        std::thread::sleep(QUIET_AND_MORE);
         for (window, held) in [(first, kept), (second, kept), (stranger, false)] {
             login.focus(window);
+            login.act(|| panic!("asked nothing"));
+            if !held {
+                login.rested(&mut agent);
+            }
             let (told, handed) = login.ask(&mut agent, act, "policy focus-next", Handed::Done);
             let wanted = if held { "busy\n" } else { "done\n" };
             assert_eq!((told.as_str(), handed.is_none()), (wanted, held));
@@ -320,7 +370,7 @@ fn an_action_waits_for_the_person_and_for_the_window_manager() {
     let act = login.open(&mut agent, &[b"act"], 2).unwrap();
     let busy = login.ask(&mut agent, act, "policy focus-next", Handed::Done);
     assert_eq!(busy, ("busy\n".into(), None));
-    std::thread::sleep(QUIET_AND_MORE);
+    login.rested(&mut agent);
     for unknown in ["policy", "logout", "close x", "policy logout"] {
         let (told, handed) = login.ask(&mut agent, act, unknown, Handed::Unknown);
         assert_eq!(told, "not-listed\n", "{unknown}");
@@ -348,7 +398,7 @@ fn an_action_waits_for_the_person_and_for_the_window_manager() {
     login.request(&mut agent, act, "policy focus-next");
     login.act(|| Ok(Handed::Waits(handed)));
     assert!(sent.claim());
-    std::thread::sleep(QUIET_AND_MORE);
+    std::thread::sleep(LATE);
     login.act(|| panic!("asked nothing"));
     assert_eq!(login.told(&mut agent, act), "failed\n");
     assert!(sent.outcome().is_none());
@@ -376,7 +426,7 @@ fn every_end_cancels_an_action_that_waits() {
                 login.chord();
                 let mut agent = login.connect().unwrap();
                 let act = login.open(&mut agent, &[b"act"], 2).unwrap();
-                std::thread::sleep(QUIET_AND_MORE);
+                login.rested(&mut agent);
                 login.request(&mut agent, act, "policy focus-next");
                 let sent = ticket();
                 let handed = sent.clone();
@@ -416,7 +466,7 @@ fn nothing_is_handed_on_once_access_is_about_to_end() {
         login.chord();
         let mut agent = login.connect().unwrap();
         let act = login.open(&mut agent, &[b"act"], 2).unwrap();
-        std::thread::sleep(QUIET_AND_MORE);
+        login.rested(&mut agent);
         login.request(&mut agent, act, "policy focus-next");
         match reason {
             "seat" => login.access.interrupt(),

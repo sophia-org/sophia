@@ -670,6 +670,9 @@ session {
   Pause also ends it. The chord must not be bound to anything else, and none of its
   modifiers may be bound alone.
 - `minutes` is 1 to 60, by default 15. Then access ends by itself.
+- `quiet-seconds` is 1 to 60, by default 2. The agent pauses while you use the desktop, and until
+  you have done nothing for this long. The chord counts as well, so each access begins with
+  such a pause.
 - `application` names 1 to 16 registered applications. Each needs a recipe
   with `profile="native"` in the core config, and that recipe must start nothing that
   is not listed here.

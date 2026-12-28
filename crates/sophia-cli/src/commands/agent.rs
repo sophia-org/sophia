@@ -230,6 +230,12 @@ impl Agent {
     fn request(&mut self, name: &[u8], request: &str) -> Result<Value> {
         Ok(match self.ask(name, request)? {
             Ok(answer) if matches!(&*answer, "started" | "done") => json!({"ok": true}),
+            // A program that only repeats would wait until its access ends.
+            Ok(answer) if answer == "busy" => {
+                let mut busy = refused(answer);
+                busy["reason"] = "paused: ask for windows, then try again".into();
+                busy
+            }
             Ok(answer) => refused(answer),
             Err(refusal) => refusal,
         })
@@ -275,6 +281,14 @@ impl Agent {
                     answer = refused(CLOSED);
                     break;
                 }
+                Reply::Error(Errno(16)) => {
+                    answer = refused("paused");
+                    break;
+                }
+                Reply::Error(Errno::EAGAIN) => {
+                    answer = refused("look at windows first");
+                    break;
+                }
                 Reply::Error(error) => {
                     answer = refused(format!("errno {}", error.0));
                     break;
@@ -292,7 +306,7 @@ impl Agent {
                 answer = refused(match cause {
                     1 => "not focused or not shown",
                     2 => "protected",
-                    3 => "seat changed",
+                    3 => "paused",
                     4 => "access ended",
                     5 => CLOSED,
                     6 => "expired",

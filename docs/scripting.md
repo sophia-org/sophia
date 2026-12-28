@@ -171,8 +171,15 @@ shows what the screen shows, without the pointer. It does not wait until the per
 
 An answer has `"ok":true`, or `"ok":false` with `error`. `ok` for input says that Session
 delivered it, not what the application did. A key that closes the window gives
-`window closed, perhaps by this input`. Input needs the window to have the focus. After `busy`, wait until
-the person pauses. Never repeat a request whose answer did not come. After access has
+`window closed, perhaps by this input`. Input needs the window to have the focus.
+
+The agent pauses while the person uses the desktop, and until they have done nothing for
+[`quiet-seconds`](configuration.md#agent-access). Input then gives `paused`, and `launch`, `policy` and
+`close` give `busy`. A key or click that was cut short gives `paused` too, and nothing of it is
+played later. After the pause, input gives `look at windows first` until a `windows` request,
+because the focus can have moved. Before that request the others stay `busy`: after
+each `busy`, ask for `windows` before you try again, or it never ends. The `reason` beside
+`busy` says so too. Never repeat a request whose answer did not come. After access has
 ended, the command ends at its next request. It uses the
 [driver files](sophia-driver-files.md#a-host-programs-grant).
 
@@ -217,13 +224,15 @@ last 2026-12-27T14:03:20Z connected client=4711 program=/usr/bin/sophia
 With `reach="desktop"` the first line is `state on reach desktop`, and `apps` has every
 application that the agent may start.
 
+The line `paused` stands there while the agent waits for the person.
+
 While access is off, `state off` stands alone or is followed by `ended` with the time and the
 reason. A `barred` line says that a listed application changed, and that access stays off
 until the next login. `client none` means that no agent is connected. Later versions may add
 lines, so ignore unknown ones.
 
 `agent-log` keeps the last 256 lines of this login. The first line, `older N`, counts
-those that are gone. It records switching on and off, connections, refusals, launches, named actions,
+those that are gone. It records switching on and off, pauses, connections, refusals, launches, named actions,
 windows, and the kind and outcome of each input event. Refusals get one line a second,
 and `refused more=N unrecorded=M` counts the others. It never records which key or where
 a click was. Open a file again to read it anew. The file ends with the login. The

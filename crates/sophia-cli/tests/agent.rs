@@ -149,13 +149,11 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
 
     let id = window.name();
     let to = |rest: &str| format!(r#"{{"window":"{id}",{rest}}}"#);
+    let listed = format!(
+        r#"{{"ok":true,"windows":[{{"application":"demo","focused":true,"height":480,"id":"{id}","width":640}}]}}"#
+    );
     let cases = [
-        (
-            r#"{"op":"windows"}"#.into(),
-            format!(
-                r#"{{"ok":true,"windows":[{{"application":"demo","focused":true,"height":480,"id":"{id}","width":640}}]}}"#
-            ),
-        ),
+        (r#"{"op":"windows"}"#.into(), listed.clone()),
         (
             r#"{"op":"launch","application":"demo"}"#.into(),
             r#"{"ok":true}"#.into(),
@@ -201,6 +199,29 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
             r#"{"op":"capture","screen":"DP-3"}"#.into(),
             r#"{"error":"the picture was not handed over","ok":false}"#.into(),
         ),
+        // DP-4 begins a pause of the person's input, and DP-5 ends it.
+        (
+            r#"{"op":"capture","screen":"DP-4"}"#.into(),
+            r#"{"error":"busy","ok":false}"#.into(),
+        ),
+        (
+            to(r#""op":"key","key":"space""#),
+            r#"{"error":"paused","ok":false}"#.into(),
+        ),
+        (
+            r#"{"op":"launch","application":"demo"}"#.into(),
+            r#"{"error":"busy","ok":false,"reason":"paused: ask for windows, then try again"}"#
+                .into(),
+        ),
+        (
+            r#"{"op":"capture","screen":"DP-5"}"#.into(),
+            r#"{"error":"busy","ok":false}"#.into(),
+        ),
+        (
+            to(r#""op":"click","x":5,"y":6"#),
+            r#"{"error":"look at windows first","ok":false}"#.into(),
+        ),
+        (r#"{"op":"windows"}"#.into(), listed),
         // The application closes on Escape. The client goes on.
         (
             to(r#""op":"key","key":"escape""#),
@@ -238,6 +259,10 @@ fn each_request_reaches_the_listed_window_and_says_how_it_ended() {
             let pictures = pictures.try_clone().unwrap();
             let answer = match &*screen {
                 "DP-2" => Launched::Busy,
+                "DP-4" | "DP-5" => {
+                    driver.pause(screen == "DP-4");
+                    Launched::Busy
+                }
                 "DP-3" => {
                     std::thread::spawn(move || drop(pictures.accept().unwrap()));
                     Launched::Ready(7)

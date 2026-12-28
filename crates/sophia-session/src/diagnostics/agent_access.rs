@@ -53,6 +53,8 @@ fn allowed(field: &str) -> bool {
                 | "opened"
                 | "closed"
                 | "input"
+                | "paused"
+                | "resumed"
                 | "action"
                 | "close"
                 | "picture"

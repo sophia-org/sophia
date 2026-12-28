@@ -21,15 +21,13 @@ use sophia_runtime::{AgentArrival, AgentProcess, AgentRecord, ControlService, ut
 use std::time::SystemTime;
 
 mod act;
+mod pause;
 pub(super) use act::{Act, Handed};
 pub(super) mod picture;
 
 const DEVICE: DeviceId = DeviceId::from_raw(SESSION_DEMO_DEVICE_RAW);
 /// How long an event may wait, such as while the person holds a key.
 const STEP_LIMIT: Duration = Duration::from_secs(2);
-/// An application comes up only after the person has done nothing for this long.
-/// It takes the focus, and their next keys would go to it.
-const QUIET: Duration = Duration::from_secs(2);
 /// Between two events, and what bounds the log together with the two below.
 const PACE: Duration = Duration::from_millis(20);
 /// From one agent's leaving to the next one's coming in.
@@ -45,6 +43,8 @@ pub(super) struct AgentSettings {
     modifiers: u8,
     keycode: u32,
     pub(super) lasts: Duration,
+    /// An agent waits until the person has done nothing for this long.
+    pub(super) quiet: Duration,
     /// Every native window, every registered application, and `act`.
     desktop: bool,
     /// With the whole desktop, the recipes that are kept from an agent.
@@ -177,6 +177,7 @@ impl AgentSettings {
             modifiers: entry.chord.modifiers.bits(),
             keycode: keycode(&entry.chord.trigger).ok_or("unknown-key")?,
             lasts: Duration::from_secs(u64::from(entry.minutes) * 60),
+            quiet: Duration::from_secs(entry.quiet_seconds.into()),
             recipes,
             programs,
         })
@@ -232,6 +233,7 @@ struct On {
     picture: Option<picture::Picturing>,
     /// A window that is kept from agents has the focus.
     kept: bool,
+    paused: bool,
 }
 
 /// What the log has room for only as a number.
@@ -249,8 +251,7 @@ pub(super) struct AgentAccess {
     record: AgentRecord,
     chord: AgentChord,
     started: Instant,
-    /// The person's last input.
-    touched: Option<Instant>,
+    person: pause::Person,
     on: Option<On>,
     last: String,
     /// When access last ended, and why.
@@ -285,7 +286,7 @@ impl AgentAccess {
             driver,
             record,
             started: Instant::now(),
-            touched: None,
+            person: Default::default(),
             on: None,
             last: "none".into(),
             ended: None,
@@ -376,6 +377,9 @@ impl AgentAccess {
         if let Some(name) = &self.barred {
             text += &format!("barred until the next login, {name} has changed\n");
         }
+        if self.on.as_ref().is_some_and(|on| on.paused) {
+            text += "paused\n";
+        }
         text += &format!("apps {}\n", names.join(" "));
         text += &match self.on.as_ref().and_then(|on| on.agent.as_ref()) {
             None => "client none\n".into(),
@@ -420,6 +424,7 @@ impl AgentAccess {
             acting: None,
             picture: None,
             kept: false,
+            paused: false,
         });
         self.log(&format!(
             "on minutes={}",
@@ -427,6 +432,7 @@ impl AgentAccess {
         ));
         self.record.set_open(true);
         self.tell();
+        self.rest();
     }
 
     /// Final for this agent. What it holds comes up in its window first.
@@ -453,6 +459,7 @@ impl AgentAccess {
 
     pub(super) fn input_reopened(&mut self) {
         self.chord.forget_devices();
+        self.person.forget_devices();
     }
 
     /// The person's own input, before any of it is routed. An event of the
@@ -463,14 +470,8 @@ impl AgentAccess {
         refused: bool,
         input: &impl RoutedInputIngress,
     ) {
-        let theirs = events.iter().any(|event| {
-            !matches!(
-                event.kind,
-                InputEventKind::DeviceAdded { .. } | InputEventKind::DeviceRemoved
-            )
-        });
-        if theirs {
-            self.touched = Some(Instant::now());
+        if self.person.follow(events) {
+            self.rest();
             if let Some(on) = &mut self.on {
                 if let Some(acting) = &on.acting {
                     acting.cancel();
@@ -532,6 +533,7 @@ impl AgentAccess {
         if let Some(reason) = reason {
             self.end(reason, input);
         }
+        self.rest();
         if self.untold.told.is_none_or(|at| at.elapsed() >= TOLD) {
             self.tell_untold();
         }
@@ -546,6 +548,9 @@ impl AgentAccess {
             on.follow(desktop);
             on.deliver(self.started, desktop, input);
             on.release(self.started, input);
+            if on.paused {
+                on.holding = None;
+            }
             // A release that came to nothing would leave a key down.
             if self.journal(&mut on) {
                 on.let_go();
@@ -742,19 +747,11 @@ impl AgentAccess {
         let Some((grant, name)) = self.on.as_mut().and_then(|on| on.service.take_launch()) else {
             return;
         };
-        // What starts takes the focus, also from a window that is kept from agents.
-        let kept = self.on.as_ref().is_some_and(|on| on.kept);
-        let quiet = !kept && self.touched.is_none_or(|at| at.elapsed() >= QUIET);
         let (result, line) = if !self.settings.programs.contains_key(&name) {
             // The name is the agent's own text. It stays out of the log.
             (
                 Launched::NotListed,
                 "launch refused reason=not-listed".into(),
-            )
-        } else if !quiet {
-            (
-                Launched::Busy,
-                format!("launch refused reason=busy app={name}"),
             )
         } else if !self
             .on
@@ -843,6 +840,7 @@ impl AgentAccess {
         } else {
             on.until
         };
+        let next = self.rested().map_or(next, |at| next.min(at));
         Some(next.saturating_duration_since(now))
     }
 }

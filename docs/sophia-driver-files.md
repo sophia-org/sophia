@@ -66,8 +66,8 @@ request. A count below 16 gives `EINVAL` and consumes nothing.
 | 8 | 4 | Outcome, 1 applied, 2 cancelled |
 | 12 | 4 | Cause, zero for applied, 1–7 for cancelled |
 
-Cancellation causes are 1 not targetable, 2 protected action, 3 epoch
-changed, 4 grant ended, 5 target retired, 6 expired, 7 delivery unavailable.
+Cancellation causes are 1 not targetable, 2 protected action, 3 the seat
+changed or the person took it, 4 grant ended, 5 target retired, 6 expired, 7 delivery unavailable.
 Reject unknown values and mismatched outcomes and causes. Applied means
 the delivery owner committed the transition. Observe the application's
 response separately. Revocation can prevent even a terminal reply from
@@ -108,6 +108,12 @@ namespace. Everything above applies, with these differences:
 - `capture` comes with `act` and works as `launch` does. A request is the connector name of
   a screen, or `focused`. The answer is `ready SERIAL`, `not-listed`, `busy` or `failed`.
   The pixels never pass through these files. See [one picture](#one-picture).
+
+Session pauses its host program while the person uses the desktop. What waits ends with
+cause 3, or with `busy`, and what the program holds is released. Until the pause is over,
+a write to `input` gives `EBUSY`. After it, a write gives `EAGAIN` until the program has
+read `windows` again, because the focus can have moved. Reading during the pause does not
+count. In both cases `launch` and `act` answer `busy`. `windows` and `capture` go on.
 
 At most one host program is admitted at a time. A confined driver sees
 none of `windows`, `launch`, `act` and `capture`.

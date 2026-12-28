@@ -72,10 +72,10 @@ impl Launch {
         Some(name)
     }
 
-    /// The owner has stopped, and never takes this one.
-    pub(super) fn drop_asked(&mut self) {
+    /// The owner never takes this one.
+    pub(super) fn drop_asked(&mut self, result: Launched) {
         if let Self::Asked(open, _) = self {
-            *self = Self::Done(*open, Launched::Failed);
+            *self = Self::Done(*open, result);
         }
     }
 
@@ -318,6 +318,8 @@ impl Export for Files {
                 text.clear();
             } else if (count as usize) < text.len() {
                 return Err(Errno::EINVAL);
+            } else if let Some(peer) = self.peers.get_mut(&node.connection) {
+                peer.unread &= self.paused;
             }
             return Ok(ReadOutcome::Ready(text.into_bytes()));
         }
@@ -423,6 +425,7 @@ impl Export for Files {
 impl Files {
     fn ask(&mut self, node: &Node, open: u64, name: &[u8]) -> Result<u32, Errno> {
         let peer = self.peers.get_mut(&node.connection).ok_or(Errno::ESTALE)?;
+        let waits = (self.paused || peer.unread) && node.path != Path::Capture;
         let launch = node.path.requests(peer).ok_or(Errno::ESTALE)?;
         if !self.active {
             return Err(Errno::EACCES);
@@ -434,6 +437,9 @@ impl Files {
             .ok()
             .filter(|name| (1..=NAME).contains(&name.len()) && !name.chars().any(char::is_control));
         *launch = Launch::Asked(open, asked.ok_or(Errno::EINVAL)?.to_owned());
+        if waits {
+            launch.drop_asked(Launched::Busy);
+        }
         Ok(name.len() as u32)
     }
 }

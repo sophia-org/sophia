@@ -51,8 +51,7 @@ impl AgentAccess {
         let kept = self
             .kept(windows, routes)
             .any(|surface| focused == Some(surface));
-        let Some(on) = &mut self.on else { return };
-        on.kept = kept;
+        self.keep(kept);
         self.settle();
         let over = self.interrupted || self.over();
         let Some(on) = self.on.as_mut().filter(|on| !over && on.acting.is_none()) else {
@@ -82,16 +81,11 @@ impl AgentAccess {
             // The agent's own text stays out of the log.
             None => "action".into(),
         };
-        let quiet = self.touched.is_none_or(|at| at.elapsed() >= QUIET);
-        let busy = !quiet || (kept && matches!(act, Some(Act::Policy(_))));
         let (result, line) = match act {
             None => (
                 Launched::NotListed,
                 "action refused reason=not-listed".into(),
             ),
-            // Why is not said. A window that is kept from the agent looks the
-            // same to it as a person who types.
-            Some(_) if busy => (Launched::Busy, "action refused reason=busy".into()),
             Some(_) if !on.service.may_launch(grant) => {
                 (Launched::Failed, "action refused reason=ended".into())
             }

@@ -13,6 +13,8 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+#[path = "agent_pause.rs"]
+mod pause;
 #[path = "agent_reach.rs"]
 mod reach;
 
@@ -109,6 +111,14 @@ struct Login {
     _root: Root,
 }
 
+/// A key event as the agent writes it.
+fn press(code: u32, pressed: bool) -> [u8; 16] {
+    let mut record = [0; 16];
+    (record[0], record[2], record[3]) = (16, 1, pressed.into());
+    record[4..8].copy_from_slice(&code.to_le_bytes());
+    record
+}
+
 struct Agent {
     pipe: Pipeline,
     root: Fid,
@@ -120,7 +130,7 @@ fn login(name: &str, lasts: Duration) -> (Login, impl Sized) {
     let root = Root::new(name);
     let service = ControlService::bind_files_for_agent(&root.0).unwrap();
     let (mut settings, applications) = resolved(&root, ENTRY, "", &[DEMO]).unwrap();
-    settings.lasts = lasts;
+    (settings.lasts, settings.quiet) = (lasts, QUIET);
     let mut driver = admission(7, 9);
     driver.namespace.profile = NamespaceProfile::ClassicShared;
     let desktop = Desktop::new(4);
@@ -290,11 +300,17 @@ impl Login {
         text.lines().map(named).collect()
     }
 
+    /// The person has paused, and the agent has looked anew.
+    fn rested(&mut self, agent: &mut Agent) {
+        std::thread::sleep(QUIET_AND_MORE);
+        self.turn();
+        let file = self.open(agent, &[b"windows"], 0).unwrap();
+        agent.pipe.read(file, 0, 4096).unwrap();
+        assert!(matches!(self.answer(&mut agent.pipe), Reply::Read(_)));
+    }
+
     fn write(&mut self, agent: &mut Agent, file: Fid, code: u32, pressed: bool) {
-        let mut record = [0; 16];
-        (record[0], record[2], record[3]) = (16, 1, pressed.into());
-        record[4..8].copy_from_slice(&code.to_le_bytes());
-        agent.pipe.write(file, 0, &record).unwrap();
+        agent.pipe.write(file, 0, &press(code, pressed)).unwrap();
         assert!(matches!(self.answer(&mut agent.pipe), Reply::Write(16)));
     }
 
@@ -319,6 +335,7 @@ impl Login {
     fn holding(&mut self) -> (Agent, Fid) {
         self.chord();
         let mut agent = self.connect().unwrap();
+        self.rested(&mut agent);
         let [window] = &self.windows(&mut agent)[..] else {
             panic!("one window")
         };
@@ -331,7 +348,11 @@ impl Login {
 }
 
 const LONG: Duration = Duration::from_secs(600);
-const QUIET_AND_MORE: Duration = Duration::from_millis(2100);
+/// Shorter than any config allows, for the tests' sake.
+const QUIET: Duration = Duration::from_millis(300);
+const QUIET_AND_MORE: Duration = Duration::from_millis(350);
+/// Longer than an event, an action or a picture may wait.
+const LATE: Duration = Duration::from_millis(2100);
 
 #[test]
 fn an_entry_that_cannot_work_says_why() {
@@ -518,6 +539,8 @@ fn the_persons_input_lets_go_and_holds_presses_back_but_ends_nothing() {
         2
     );
     assert_eq!(login.sent(), [key(SECRET, false)]);
+    login.person(vec![key(30, false)]);
+    login.rested(&mut agent);
     // The window says that the person holds a key there.
     login.input.accepts.set(false);
     login.write(&mut agent, file, SECRET, true);
@@ -537,7 +560,7 @@ fn an_application_starts_only_if_listed_and_while_the_person_rests() {
     login.chord();
     let mut agent = login.connect().unwrap();
     let file = login.open(&mut agent, &[b"launch"], 2).unwrap();
-    let mut ask = |login: &mut Login, name: &str, starts: Result<(), String>| {
+    let ask = |login: &mut Login, agent: &mut Agent, name: &str, starts: Result<(), String>| {
         agent.pipe.write(file, 0, name.as_bytes()).unwrap();
         assert!(matches!(login.answer(&mut agent.pipe), Reply::Write(_)));
         let mut started = Vec::new();
@@ -553,25 +576,24 @@ fn an_application_starts_only_if_listed_and_while_the_person_rests() {
     };
     let none = Vec::<String>::new;
     assert_eq!(
-        ask(&mut login, "focus-demo", Ok(())),
+        ask(&mut login, &mut agent, "focus-demo", Ok(())),
         ("busy\n".into(), none())
     );
-    std::thread::sleep(QUIET_AND_MORE);
+    login.rested(&mut agent);
     assert_eq!(
-        ask(&mut login, "other", Ok(())),
+        ask(&mut login, &mut agent, "other", Ok(())),
         ("not-listed\n".into(), none())
     );
     std::thread::sleep(Duration::from_secs(1));
     let demo = || vec!["focus-demo".to_owned()];
     assert_eq!(
-        ask(&mut login, "focus-demo", Ok(())),
+        ask(&mut login, &mut agent, "focus-demo", Ok(())),
         ("started\n".into(), demo())
     );
-    let failed = ask(&mut login, "focus-demo", Err("gone".into()));
+    let failed = ask(&mut login, &mut agent, "focus-demo", Err("gone".into()));
     assert_eq!(failed, ("failed\n".into(), demo()));
     let log = login.log();
     for line in [
-        "launch refused reason=busy app=focus-demo\n",
         "launch refused reason=not-listed\n",
         "launch started app=focus-demo\n",
         "launch failed app=focus-demo error=gone\n",
@@ -596,7 +618,7 @@ fn nothing_starts_once_access_is_about_to_end() {
                 let begun = Instant::now();
                 let mut agent = login.connect().unwrap();
                 let file = login.open(&mut agent, &[b"launch"], 2).unwrap();
-                std::thread::sleep(QUIET_AND_MORE);
+                login.rested(&mut agent);
                 agent.pipe.write(file, 0, b"focus-demo").unwrap();
                 assert!(matches!(login.answer(&mut agent.pipe), Reply::Write(_)));
                 // No turn from here on: only the launch looks at the end.
@@ -723,6 +745,7 @@ fn a_motion_waits_while_the_person_holds_something_unless_the_agent_does() {
     // Now it is the person's, in another window.
     login.person(vec![InputEventKind::PointerMotion]);
     assert_eq!(login.sent(), [key(SECRET, false)]);
+    login.rested(&mut agent);
     assert!(motion(&mut login, &mut agent).is_empty());
     login.input.accepts.set(true);
     assert_eq!(login.result(&mut agent, file), 0);
