@@ -75,7 +75,6 @@ Hold Present fence-waiter scrapping until a real client trace shows use of a wai
 2026-12-27 Find where a held drag loses its release when the pointer jumps to the neighbouring window. +deferred @development id:t513 order:513 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t513)
 2026-12-27 `vrr 1` is accepted but never switches variable refresh on. +deferred @development id:t514 order:514 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t514)
 2026-12-27 Accept a grab request that arrives between the X side's release and Session's. +deferred @development id:t515 order:515 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t515)
-(B) 2026-12-27 A slow first picture must not end the login after 2 seconds. +parallel @development id:t517 order:517 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t517)
 (B) 2026-12-27 A late page flip must not cost the person the login. +parallel @planning id:t518 order:518 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t518)
 2026-12-27 A quick press on another client of the same namespace can go to the first client or lose its lease. +deferred @development id:t519 order:519 [details](docs/notes/plans/queue-13-authority-and-lifecycle-hardening.md#t519)
 2026-12-27 Share a screen or one window in a video call from an X11 browser, only with the permission of the person. +deferred +x11 +security @development id:t532 order:532 [details](docs/notes/plans/r01dsktp-a-stable-everyday-desktop.md#t532)

@@ -3287,6 +3287,10 @@ comment in device_lifecycle.rs).
 
 ## t517
 
+**Closed on 2026-12-28** at `dd52b48e4`: the monitors share 10 seconds for their first pictures, one without a picture is left
+out, and the login goes on with the others, for `strict` and `adaptive` alike. The choice and the shared limit have tests; no
+login with a really silent monitor was run. A rebuild in a running session, with its 2 seconds, belongs to [t518](#t518).
+
 **Part one done on 2026-12-27:** at login a monitor has 10 seconds for its first picture, and a missing one is
 recorded as `first_picture_timeout`. Unit tests with supplied time; no login with a held-back renderer was run. Left:
 going on with the monitor that works, and the 2 seconds of a rebuild in a running session, both with t518.
