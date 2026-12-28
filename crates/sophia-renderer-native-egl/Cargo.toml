@@ -19,7 +19,7 @@ tracing.workspace = true
 default = []
 gbm-platform = ["dep:gbm"]
 experimental-shell-capture = ["gbm-platform", "sophia-renderer-image/experimental-shell-capture", "dep:sophia-wake"]
-experimental-panel-exchange = ["dep:sophia-wake", "rustix/mm", "rustix/event", "rustix/net"]
+experimental-panel-exchange = ["dep:sophia-linux-peer", "dep:sophia-wake", "rustix/mm", "rustix/event", "rustix/net"]
 experimental-native-exchange = ["experimental-panel-exchange", "gbm-platform"]
 
 [dev-dependencies]
@@ -30,3 +30,6 @@ unsafe_code = "allow"
 
 [lints.clippy]
 new_without_default = "allow"
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dependencies]
+sophia-linux-peer = { path = "../sophia-linux-peer", optional = true, features = ["experimental-panel-exchange"] }

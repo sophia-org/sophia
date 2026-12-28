@@ -43,7 +43,7 @@ fn pair(limit: u64) -> (Endpoint, Guard) {
     observe.set_nonblocking(true).unwrap();
     (
         Endpoint {
-            socket,
+            socket: Socket::Fixture(socket),
             layout: LAYOUT,
         },
         Guard {
@@ -80,17 +80,12 @@ fn over_the_source_reservation_no_handle_leaves() {
     );
 }
 
-#[test]
-fn one_charged_handle_first_debit_then_one_marker() {
-    let (source, _) = UnixStream::pair().unwrap();
-    let (endpoint, mut guard) = pair(LAYOUT.bytes);
-    assert!(attempt(&mut guard, endpoint, source.as_fd()));
-    assert_eq!(guard.held, LAYOUT.bytes);
+fn check_received(socket: BorrowedFd<'_>, source: BorrowedFd<'_>) {
     let mut token = [0; 2];
     let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
     let mut control = RecvAncillaryBuffer::new(&mut storage);
     let msg = recvmsg(
-        &guard.observe,
+        socket,
         &mut [IoSliceMut::new(&mut token)],
         &mut control,
         RecvFlags::CMSG_CLOEXEC,
@@ -111,12 +106,21 @@ fn one_charged_handle_first_debit_then_one_marker() {
         let stat = rustix::fs::fstat(fd).unwrap();
         (stat.st_dev, stat.st_ino)
     };
-    assert_eq!(object(source.as_fd()), object(received.as_fd()));
+    assert_eq!(object(source), object(received.as_fd()));
     assert!(
         rustix::io::fcntl_getfd(&received)
             .unwrap()
             .contains(rustix::io::FdFlags::CLOEXEC)
     );
+}
+
+#[test]
+fn one_charged_handle_first_debit_then_one_marker() {
+    let (source, _) = UnixStream::pair().unwrap();
+    let (endpoint, mut guard) = pair(LAYOUT.bytes);
+    assert!(attempt(&mut guard, endpoint, source.as_fd()));
+    assert_eq!(guard.held, LAYOUT.bytes);
+    check_received(guard.observe.as_fd(), source.as_fd());
     assert_eq!(guard.observe.read(&mut [0]).unwrap(), 0);
 }
 
@@ -175,4 +179,140 @@ fn stop_during_charge_suppresses_send_without_refunding() {
     assert!(!loan.deliver(endpoint, &stop, Instant::now() + Duration::from_secs(2)));
     assert_eq!(guard.held, LAYOUT.bytes);
     assert_eq!(guard.observe.read(&mut [0]).unwrap(), 0);
+}
+
+#[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+#[test]
+fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
+    use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    use sophia_linux_peer::{byte_stream, panel_sheet::Listener};
+    struct Debit {
+        held: u64,
+        interrupt: Option<std::os::fd::OwnedFd>,
+    }
+    impl Reservation for Debit {
+        fn bytes(&self) -> u64 {
+            LAYOUT.bytes
+        }
+        fn retain_source(&mut self, bytes: u64) -> bool {
+            assert_eq!(self.held, 0);
+            self.held = bytes;
+            if let Some(socket) = self.interrupt.take() {
+                net::send(socket, b"x", SendFlags::NOSIGNAL).unwrap();
+            }
+            true
+        }
+    }
+
+    for interrupt in [true, false] {
+        let (role, _panel) = UnixStream::pair().unwrap();
+        byte_stream::restrict(role.as_fd()).unwrap();
+        let path = std::env::temp_dir().join(format!("egl-sheet-{}", std::process::id()));
+        let listener = Listener::bind(&path).unwrap();
+        let socket = net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::SEQPACKET,
+            SocketFlags::CLOEXEC,
+            None,
+        )
+        .unwrap();
+        net::connect(&socket, &SocketAddrUnix::new(&path).unwrap()).unwrap();
+        let endpoint = Endpoint::paired(listener.join(role.as_fd()).unwrap(), LAYOUT);
+        let mut debit = Debit {
+            held: 0,
+            interrupt: interrupt.then(|| socket.try_clone().unwrap()),
+        };
+        let source = std::fs::File::open("/dev/null").unwrap();
+        let loan = Loan {
+            source: source.as_fd(),
+            layout: LAYOUT,
+            reservation: &mut debit,
+        };
+        assert_eq!(
+            loan.deliver(
+                endpoint,
+                &AtomicBool::new(false),
+                Instant::now() + Duration::from_secs(2)
+            ),
+            !interrupt
+        );
+        assert_eq!(debit.held, LAYOUT.bytes);
+        if !interrupt {
+            check_received(socket.as_fd(), source.as_fd());
+            continue;
+        }
+        let mut token = [0; 2];
+        let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+        let mut control = RecvAncillaryBuffer::new(&mut storage);
+        let msg = recvmsg(
+            &socket,
+            &mut [IoSliceMut::new(&mut token)],
+            &mut control,
+            RecvFlags::CMSG_CLOEXEC | RecvFlags::DONTWAIT,
+        );
+        assert!(
+            matches!(msg, Ok(ref m) if m.bytes == 0)
+                || matches!(msg, Err(rustix::io::Errno::CONNRESET))
+        );
+        assert!(control.drain().next().is_none());
+    }
+}
+
+/// The separate receiver supplies the client's own receive code. A/K
+/// synchronize the two sides on a mock role, never on the lending socket.
+#[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+#[test]
+#[ignore = "requires the disposable panel sheet receiver"]
+fn two_process_sheet_marker_delivered_once() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    use sophia_linux_peer::{byte_stream, panel_sheet::Listener};
+    use std::io::{Seek, Write};
+    use std::os::unix::net::UnixListener;
+    use std::process::Command;
+    let command = std::env::var_os("SOPHIA_PANEL_SHEET_PEER").unwrap();
+    let directory = std::env::temp_dir().join(format!("paired-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let role = directory.join("role.9p");
+    let control = net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )
+    .unwrap();
+    byte_stream::restrict(control.as_fd()).unwrap();
+    net::bind(&control, &SocketAddrUnix::new(&role).unwrap()).unwrap();
+    net::listen(&control, 1).unwrap();
+    let listener = UnixListener::from(control);
+    let pending = Listener::bind(&directory.join("t533.sheet")).unwrap();
+    let mut file = std::fs::File::create_new(directory.join("marker")).unwrap();
+    std::fs::remove_file(directory.join("marker")).unwrap();
+    file.write_all(b"sheet61").unwrap();
+    file.rewind().unwrap();
+    let mut child = Command::new(command).arg(&role).spawn().unwrap();
+    let timeout = Timespec {
+        tv_sec: 2,
+        tv_nsec: 0,
+    };
+    assert_eq!(
+        poll(&mut [PollFd::new(&listener, PollFlags::IN)], Some(&timeout)).unwrap(),
+        1
+    );
+    let (mut stream, _) = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut signal = [0u8];
+    stream.read_exact(&mut signal).unwrap();
+    assert_eq!(&signal, b"A");
+    let endpoint = Endpoint::paired(pending.join(stream.as_fd()).unwrap(), LAYOUT);
+    let (_unused, mut guard) = pair(LAYOUT.bytes);
+    assert!(attempt(&mut guard, endpoint, file.as_fd()));
+    assert_eq!(guard.held, LAYOUT.bytes);
+    stream.read_exact(&mut signal).unwrap();
+    assert_eq!(&signal, b"K");
+    assert!(child.wait().unwrap().success());
+    std::fs::remove_file(role).unwrap();
+    std::fs::remove_dir(directory).unwrap();
 }

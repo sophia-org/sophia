@@ -7,6 +7,7 @@ rust-version.workspace = true
 authors.workspace = true
 
 [features]
+experimental-panel-exchange = ["dep:linux-raw-sys", "dep:rustix", "dep:sophia-ring-transport"]
 experimental-resident-transfer = ["dep:linux-raw-sys"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -18,3 +19,7 @@ libc = "0.2"
 [lints.rust]
 # Narrow Linux socket ABI adapters; consumers retain unsafe_code = forbid.
 unsafe_code = "allow"
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dependencies]
+rustix = { workspace = true, features = ["std", "event", "net"], optional = true }
+sophia-ring-transport = { path = "../../vendor/rust-desktop-sdk/source/crates/sophia-ring-transport", optional = true }

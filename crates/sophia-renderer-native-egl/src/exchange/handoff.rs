@@ -1,16 +1,47 @@
-//! Once-only loan from the clear worker. There is no public constructor
-//! for an admitted endpoint and no way to extract the source handle.
+//! One outgoing handle per charged source. Only a kernel-paired side
+//! channel can reach this worker. Session checks its own grant separately.
 use super::{AtomicBool, Layout, Ordering, Reservation};
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+#[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+use sophia_linux_peer::panel_sheet::Peer;
 use std::io::IoSlice;
 use std::mem::MaybeUninit;
 use std::os::fd::BorrowedFd;
+#[cfg(test)]
 use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
 pub struct Endpoint {
-    socket: UnixStream,
+    socket: Socket,
     layout: Layout,
+}
+
+enum Socket {
+    #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+    Paired(Peer),
+    #[cfg(test)]
+    Fixture(UnixStream),
+}
+
+impl Endpoint {
+    #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+    pub fn paired(peer: Peer, layout: Layout) -> Self {
+        Self {
+            socket: Socket::Paired(peer),
+            layout,
+        }
+    }
+
+    fn checked(&self) -> Option<BorrowedFd<'_>> {
+        match &self.socket {
+            #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+            Socket::Paired(peer) => peer.checked_socket().ok(),
+            #[cfg(test)]
+            Socket::Fixture(socket) => Some(std::os::fd::AsFd::as_fd(socket)),
+            #[cfg(not(any(test, all(target_pointer_width = "64", target_has_atomic = "64"))))]
+            _ => None,
+        }
+    }
 }
 
 pub(crate) struct Loan<'a> {
@@ -29,6 +60,7 @@ impl Loan<'_> {
         let cancelled = || stop.load(Ordering::Acquire) || Instant::now() >= until;
         if endpoint.layout != self.layout
             || !self.layout.fits(self.reservation.bytes())
+            || endpoint.checked().is_none()
             || cancelled()
         {
             return false;
@@ -42,21 +74,27 @@ impl Loan<'_> {
             source: self.source,
             endpoint,
         }
-        .send()
+        .send(stop, until)
     }
 }
 
 impl Charged<'_> {
-    fn send(self) -> bool {
+    fn send(self, stop: &AtomicBool, until: Instant) -> bool {
         let rights = [self.source];
         let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut ancillary = SendAncillaryBuffer::new(&mut space);
         if !ancillary.push(SendAncillaryMessage::ScmRights(&rights)) {
             return false;
         }
+        let Some(socket) = self.endpoint.checked() else {
+            return false;
+        };
+        if stop.load(Ordering::Acquire) || Instant::now() >= until {
+            return false;
+        }
         matches!(
             sendmsg(
-                &self.endpoint.socket,
+                socket,
                 &[IoSlice::new(b"S")],
                 &mut ancillary,
                 SendFlags::DONTWAIT | SendFlags::NOSIGNAL,

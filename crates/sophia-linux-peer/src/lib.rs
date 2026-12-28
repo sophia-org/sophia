@@ -8,7 +8,13 @@
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
-#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+#[cfg(all(
+    target_os = "linux",
+    any(
+        feature = "experimental-resident-transfer",
+        feature = "experimental-panel-exchange"
+    )
+))]
 pub mod byte_stream;
 #[cfg(target_os = "macos")]
 mod darwin_fifo;
@@ -17,6 +23,13 @@ mod darwin_launch;
 mod exec_gate;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 mod exit_handle;
+#[cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64",
+    feature = "experimental-panel-exchange"
+))]
+pub mod panel_sheet;
 mod pixel_source;
 #[cfg(feature = "experimental-resident-transfer")]
 mod resident_pixels;
