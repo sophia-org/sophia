@@ -202,63 +202,13 @@ fn input_projection_for_pointer<'a>(
         )
 }
 
-fn application_route_lease_for_request(
-    request: &sophia_protocol::RoutedInputRequest,
-    client_routes: &AuthorityClientSurfaceRoutes,
-    state: &mut ApplicationRouteLeaseState,
-    input_output: Option<sophia_protocol::OutputId>,
-    input_presentation_epoch: u64,
-) -> Result<Option<sophia_protocol::ApplicationRouteLeaseIdentity>, Box<dyn std::error::Error>> {
-    if let Some(lease) = state.lease(request.seat) {
-        let is_initiating_boundary = matches!(
-            request.kind,
-            sophia_protocol::InputEventKind::PointerButton { button, .. }
-                if lease.initiating_button == Some(button)
-                    && lease.initiating_device == Some(request.device)
-        );
-        return Ok(is_initiating_boundary.then_some(lease.identity));
-    }
-    let sophia_protocol::InputEventKind::PointerButton {
-        button,
-        pressed: true,
-    } = request.kind
-    else {
-        return Ok(None);
-    };
-    let Some(admission) = client_routes.admission_for_surface(request.target_surface) else {
-        return Ok(None);
-    };
-    let Some(output) = input_output else {
-        return Ok(None);
-    };
-    if input_presentation_epoch == 0 {
-        return Ok(None);
-    }
-    let lease = state
-        .begin_provisional(ApplicationRouteLeaseCandidate {
-            seat: request.seat,
-            origin: sophia_engine::ApplicationRouteLeaseOrigin::PointerBoundary,
-            target_surface: request.target_surface,
-            admission: admission.client_id,
-            scope: ApplicationRouteScope {
-                profile: admission.namespace.profile,
-                authority: admission.namespace.id,
-            },
-            authority_session_epoch: admission.auth_provenance.session_generation,
-            binding: sophia_engine::ApplicationRouteLeaseBinding::Bound { output, revision: input_presentation_epoch },
-            initiating_device: Some(request.device),
-            initiating_button: Some(button),
-        })
-        .map_err(|error| format!("failed to begin application route lease: {error:?}"))?;
-    Ok(Some(lease.identity))
-}
-
 /// Stamps a physical request with the lease boundary it is, offers it to the
 /// authority, and keeps the lease honest about the answer (t390): an accepted
 /// release of the initiating button settles the lease, so nothing more is
 /// owed its client if the device then leaves; a refused press that had just
 /// begun a lease takes that lease back, since its client never saw a press to
-/// release. Returns whether the ingress accepted the request.
+/// release, and the finished click that it followed is the seat's again.
+/// Returns whether the ingress accepted the request.
 #[allow(clippy::too_many_arguments)]
 fn route_leased_input(
     sender: &impl RoutedInputIngress,
@@ -271,7 +221,7 @@ fn route_leased_input(
     saturation: &mut RoutedInputIngressSaturation,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let (seat, kind) = (request.seat, request.kind);
-    let began_lease = state.as_deref().is_some_and(|state| state.lease(seat).is_none());
+    let before = state.as_deref().and_then(|state| state.lease(seat));
     let route_lease = match state.as_deref_mut() {
         Some(state) => application_route_lease_for_request(
             &request,
@@ -282,6 +232,7 @@ fn route_leased_input(
         )?,
         None => None,
     };
+    let began_lease = route_lease.is_some() && route_lease != before.map(|lease| lease.identity);
     let native = is_native_window(client_routes, request.target_surface);
     let accepted = route_bounded_input(
         sender,
@@ -304,7 +255,7 @@ fn route_leased_input(
             sophia_protocol::InputEventKind::PointerButton { pressed: true, .. }
                 if !accepted && began_lease =>
             {
-                let _ = state.reject(identity);
+                state.take_back_press(identity, before);
             }
             _ => {}
         }
@@ -346,6 +297,7 @@ fn advance_application_input_security_epoch(
         // not the security barrier itself.
         let _ = release_sender.try_send(AuthorityRouteLeaseRelease {
             identity: lease.identity,
+            run_start: lease.run_start,
             admission,
         });
     }

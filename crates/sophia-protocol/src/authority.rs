@@ -117,6 +117,8 @@ pub struct AuthorityRouteLeaseUpdate {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AuthorityRouteLeaseRelease {
     pub identity: ApplicationRouteLeaseIdentity,
+    /// The `frontend_sequence` of the oldest lease that ends with this one.
+    pub run_start: u64,
     pub admission: ClientAdmissionContext,
 }
 

@@ -468,6 +468,13 @@ reservation/input lifetime, cancellation, and rejection of late responses.
 Its negative controls exercise missing-prerequisite authorization and cancelled
 reservation resurrection.
 
+`validation/tla/PointerClickLease.tla` covers the lease of a press that follows
+a click before the frontend's notices of that click were read, and the grab
+request that names an earlier press of the same run. The rule holds for
+presses on the same client. Known limit: a quick press on another client of the
+same namespace, sent before the release of the click is read, can go to the
+first client's target or lose its lease.
+
 `validation/architecture/alloy/PresentedTargetTopology.als` separately searches
 bounded static ownership, occlusion, trust-order, modal, identity, and grant
 relations. `validation/architecture/smt/TargetGeometryAndDisclosure.smt2`

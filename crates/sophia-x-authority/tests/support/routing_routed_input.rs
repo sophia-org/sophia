@@ -132,6 +132,7 @@ fn routed_pointer_grab_reports_sanitized_lease_confirmation_and_release() {
         .route_lease_release_sender()
         .send(AuthorityRouteLeaseRelease {
             identity,
+            run_start: identity.frontend_sequence,
             admission,
         })
         .unwrap();

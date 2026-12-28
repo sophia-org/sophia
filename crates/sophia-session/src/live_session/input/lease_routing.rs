@@ -487,7 +487,7 @@ pub(in crate::live_session) fn request_application_route_lease_release(
         let _ = state.acknowledge_release(lease.identity, lease.admission);
         return Ok(());
     };
-    match sender.try_send(AuthorityRouteLeaseRelease { identity: lease.identity, admission }) {
+    match sender.try_send(AuthorityRouteLeaseRelease { identity: lease.identity, run_start: lease.run_start, admission }) {
         Ok(()) => {}
         Err(std::sync::mpsc::TrySendError::Full(_)) => {
             // Releasing is already non-routable. The existing bounded release
@@ -499,4 +499,80 @@ pub(in crate::live_session) fn request_application_route_lease_release(
         }
     }
     Ok(())
+}
+
+/// The lease a request is sent under: a press begins one, and the button that
+/// began it names it again.
+pub(super) fn application_route_lease_for_request(
+    request: &sophia_protocol::RoutedInputRequest,
+    client_routes: &AuthorityClientSurfaceRoutes,
+    state: &mut ApplicationRouteLeaseState,
+    input_output: Option<sophia_protocol::OutputId>,
+    input_presentation_epoch: u64,
+) -> Result<Option<sophia_protocol::ApplicationRouteLeaseIdentity>, Box<dyn std::error::Error>> {
+    let admission = client_routes.admission_for_surface(request.target_surface);
+    // A press after a finished click of the same client gets a lease of its
+    // own, whichever button it is. The frontend may still have a grab for the
+    // click, because another button is down; it then hands that grab on to the
+    // new lease. Another client's press may not take over that grab.
+    // shortcut: a quick press on another client of the same namespace, sent
+    // before the click's release is read, can go to the target of the click's
+    // client or lose its lease; choose target and lease anew then (t519).
+    let follows_click = matches!(
+        request.kind,
+        sophia_protocol::InputEventKind::PointerButton { pressed: true, .. }
+    ) && input_output.is_some()
+        && input_presentation_epoch != 0
+        && state.finished_click(request.seat).is_some_and(|click| {
+            admission.is_some_and(|admission| {
+                click.admission == admission.client_id
+                    && click.authority_session_epoch == admission.auth_provenance.session_generation
+            })
+        });
+    if let Some(lease) = state.lease(request.seat).filter(|_| !follows_click) {
+        let is_initiating_boundary = matches!(
+            request.kind,
+            sophia_protocol::InputEventKind::PointerButton { button, .. }
+                if lease.initiating_button == Some(button)
+                    && lease.initiating_device == Some(request.device)
+        );
+        return Ok(is_initiating_boundary.then_some(lease.identity));
+    }
+    let sophia_protocol::InputEventKind::PointerButton {
+        button,
+        pressed: true,
+    } = request.kind
+    else {
+        return Ok(None);
+    };
+    let Some(admission) = admission else {
+        return Ok(None);
+    };
+    let Some(output) = input_output else {
+        return Ok(None);
+    };
+    if input_presentation_epoch == 0 {
+        return Ok(None);
+    }
+    let candidate = ApplicationRouteLeaseCandidate {
+        seat: request.seat,
+        origin: sophia_engine::ApplicationRouteLeaseOrigin::PointerBoundary,
+        target_surface: request.target_surface,
+        admission: admission.client_id,
+        scope: ApplicationRouteScope {
+            profile: admission.namespace.profile,
+            authority: admission.namespace.id,
+        },
+        authority_session_epoch: admission.auth_provenance.session_generation,
+        binding: sophia_engine::ApplicationRouteLeaseBinding::Bound { output, revision: input_presentation_epoch },
+        initiating_device: Some(request.device),
+        initiating_button: Some(button),
+    };
+    let lease = if follows_click {
+        state.follow_finished_click(candidate)
+    } else {
+        state.begin_provisional(candidate)
+    }
+        .map_err(|error| format!("failed to begin application route lease: {error:?}"))?;
+    Ok(Some(lease.identity))
 }

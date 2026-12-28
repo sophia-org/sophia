@@ -39,7 +39,7 @@ fi
 
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
-for model in RetainedCompositionAdmission NativeSessionLifecycle TabDescriptorPresentation VisualRetirement VisualRetirementSlots VisualDamageHistory StableBackingLease AdmissionRecovery PresentFrameOwnership PresentCopyOwnership PresentFlipOwnership PresentMixedOwnership SurfaceContentStream GeometryFeedback PolicyConnection PolicyProjection PolicyLifecycle PolicySettlementRecovery PolicyOutputSettlement PolicyRefreshLifecycle OutputTopologyLifecycle ShellObservation ShellDescriptorLifecycle ShellWorkAreaCoordination IndicatorTransfer IndicatorAction TargetResolvedInput TargetInputPacing InputAuthorityArbitration PointerGrabAdmission FrameServiceArbitration PageFlipCompletionPump PageFlipPresentationTracker SharedWorkerService CursorPlaneTransactionOwner MirrorHeadPacing PixelSilentAdmission ContinuousContentPresentation ShellContentLifecycle ShellContentBundleComposition ShellPresentedContentAction ShellContentOutbox ShellComponentAdmission NativeTextFocus PortalPolicyPrompt PortalHandoff PortalNotifications ShellGpuLaunchAdmission InputDeliveryRecovery XAuthorityShutdown X11ClientOutputSpill SessionLock OperatorRemoteControl; do
+for model in RetainedCompositionAdmission NativeSessionLifecycle TabDescriptorPresentation VisualRetirement VisualRetirementSlots VisualDamageHistory StableBackingLease AdmissionRecovery PresentFrameOwnership PresentCopyOwnership PresentFlipOwnership PresentMixedOwnership SurfaceContentStream GeometryFeedback PolicyConnection PolicyProjection PolicyLifecycle PolicySettlementRecovery PolicyOutputSettlement PolicyRefreshLifecycle OutputTopologyLifecycle ShellObservation ShellDescriptorLifecycle ShellWorkAreaCoordination IndicatorTransfer IndicatorAction TargetResolvedInput TargetInputPacing InputAuthorityArbitration PointerGrabAdmission PointerClickLease FrameServiceArbitration PageFlipCompletionPump PageFlipPresentationTracker SharedWorkerService CursorPlaneTransactionOwner MirrorHeadPacing PixelSilentAdmission ContinuousContentPresentation ShellContentLifecycle ShellContentBundleComposition ShellPresentedContentAction ShellContentOutbox ShellComponentAdmission NativeTextFocus PortalPolicyPrompt PortalHandoff PortalNotifications ShellGpuLaunchAdmission InputDeliveryRecovery XAuthorityShutdown X11ClientOutputSpill SessionLock OperatorRemoteControl; do
     cp "$MODEL_DIR/$model.tla" "$TEMP_DIR/"
     cp "$MODEL_DIR/$model.cfg" "$TEMP_DIR/"
     (
@@ -59,7 +59,9 @@ for control in ShellGpuLaunchAdmissionKeepsLostGrant ShellGpuLaunchAdmissionReus
     NativeTextFocusStaleAnswer NativeTextFocusLateRead NativeTextFocusRenewed NativeTextFocusRelease \
     PortalPolicyPromptForeign PortalPolicyPromptOldRead PortalPolicyPromptReopened PortalPolicyPromptBlocking \
     PortalHandoffExtra PortalHandoffCollision PortalHandoffDelayed PortalHandoffLease PortalHandoffReplay \
-    PortalNotificationsOldRead PortalNotificationsTarget PortalNotificationsReplace PortalNotificationsRetire PortalNotificationsRepeat; do
+    PortalNotificationsOldRead PortalNotificationsTarget PortalNotificationsReplace PortalNotificationsRetire PortalNotificationsRepeat \
+    PointerClickLeaseReuseSettled PointerClickLeaseInitiatingOnly PointerClickLeaseNoTakeover \
+    PointerClickLeaseExactReplace PointerClickLeaseExactInstall PointerClickLeaseOtherClient; do
     case "$control" in
         ShellGpuLaunchAdmission*) model=ShellGpuLaunchAdmission ;;
         ShellComponentAdmission*) model=ShellComponentAdmission ;;
@@ -67,6 +69,7 @@ for control in ShellGpuLaunchAdmissionKeepsLostGrant ShellGpuLaunchAdmissionReus
         PortalPolicyPrompt*) model=PortalPolicyPrompt ;;
         PortalHandoff*) model=PortalHandoff ;;
         PortalNotifications*) model=PortalNotifications ;;
+        PointerClickLease*) model=PointerClickLease ;;
     esac
     control_dir="$TEMP_DIR/$control"
     mkdir "$control_dir"
@@ -103,6 +106,12 @@ for control in ShellGpuLaunchAdmissionKeepsLostGrant ShellGpuLaunchAdmissionReus
         PortalNotificationsReplace) invariant=SamePublication ;;
         PortalNotificationsRetire) invariant=LiveResult ;;
         PortalNotificationsRepeat) invariant=OneResult ;;
+        PointerClickLeaseReuseSettled) invariant=HeldButtonHasItsLease ;;
+        PointerClickLeaseInitiatingOnly) invariant=NoLeaseLeftBehind ;;
+        PointerClickLeaseNoTakeover) invariant=HeldButtonHasItsLease ;;
+        PointerClickLeaseExactReplace) invariant=GrabOfTheClickIsNotRefused ;;
+        PointerClickLeaseExactInstall) invariant=HeldButtonHasItsLease ;;
+        PointerClickLeaseOtherClient) invariant=HeldButtonHasItsLease ;;
     esac
     grep -Eq "Invariant $invariant is violated(\.| by the initial state:)" "$log" || { cat "$log"; exit 1; }
 done

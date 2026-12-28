@@ -125,6 +125,45 @@ impl XServerFrontendRouteRegistry {
         self.route_pointer_to_root(namespace, event, &[])
     }
 
+    fn release_route_lease(
+        &self,
+        release: AuthorityRouteLeaseRelease,
+    ) -> Result<(), XServerFrontendRouteError> {
+        let notification = self.route_lease_updates.reserve()?;
+        let client = self
+            .clients
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .iter()
+            .find_map(|(client, route)| {
+                (route.admission == Some(release.admission)).then_some(*client)
+            });
+        if let Some(client) = client {
+            self.release_held_buttons(&release, client)?;
+            self.input_authority
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                .ungrab_pointer(release.admission.namespace.id, client.raw());
+        }
+        let Some(notification) = notification else {
+            return Ok(());
+        };
+        notification.commit(AuthorityRouteLeaseUpdate {
+            identity: release.identity,
+            target_surface: self
+                .surfaces
+                .lock()
+                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                .iter()
+                .find_map(|(surface, route)| {
+                    (route.admission == Some(release.admission)).then_some(*surface)
+                })
+                .unwrap_or(SurfaceId::INVALID),
+            admission: release.admission,
+            kind: AuthorityRouteLeaseUpdateKind::Released,
+        })
+    }
+
     /// Session ends a lease while a button is down, because the pointer went
     /// where the lease does not reach: the bar, the empty desktop, a native
     /// window, another namespace. The real release will not come here, so the
@@ -157,7 +196,14 @@ impl XServerFrontendRouteRegistry {
             // The buttons are those of another lease's grab.
             if authority.explicit_pointer_grab(namespace).is_some() || grab.is_some_and(|grab| {
                 grab.route_lease
-                    .map_or(grab.owner != client.raw(), |lease| lease != release.identity)
+                    .map_or(grab.owner != client.raw(), |lease| {
+                        // Or of an earlier press of the same run: the
+                        // newest one has not been read here yet.
+                        lease != release.identity
+                            && (lease.seat != seat
+                                || !(release.run_start..release.identity.frontend_sequence)
+                                    .contains(&lease.frontend_sequence))
+                    })
             }) {
                 return Ok(());
             }

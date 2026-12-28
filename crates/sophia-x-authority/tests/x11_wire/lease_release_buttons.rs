@@ -165,6 +165,7 @@ fn dragging(
     heard(client);
     let release = sophia_protocol::AuthorityRouteLeaseRelease {
         identity,
+        run_start: identity.frontend_sequence,
         admission: confirmed.admission,
     };
     (window, surface, release)

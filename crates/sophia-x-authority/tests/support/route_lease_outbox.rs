@@ -226,6 +226,7 @@ fn route_lease_broker_release_retains_full_channel_update_until_retry() {
             .registry
             .release_route_lease(AuthorityRouteLeaseRelease {
                 identity: update.identity,
+                run_start: update.identity.frontend_sequence,
                 admission: update.admission,
             })
             .unwrap();
@@ -239,6 +240,7 @@ fn route_lease_broker_release_retains_full_channel_update_until_retry() {
                 .registry
                 .release_route_lease(AuthorityRouteLeaseRelease {
                     identity: refused.identity,
+                    run_start: refused.identity.frontend_sequence,
                     admission: refused.admission,
                 }),
             Err(XServerFrontendRouteError::RouteLeaseQueueFull)
@@ -393,4 +395,109 @@ fn route_lease_broker_press_retains_confirmation_and_refuses_before_effect_at_bo
             assert_eq!(lease_receiver.try_recv().unwrap(), expected);
         }
     }
+}
+
+/// The last release may end a lease that it does not name (t516). With no room
+/// to say so, it is refused before the grab changes, and not lost with it.
+#[test]
+fn a_release_that_ends_an_unnamed_lease_needs_room_for_its_notice() {
+    let mut update = route_lease_update_fixture(1);
+    let (client, namespace) = (
+        AuthorityClientId::from_raw(17),
+        update.admission.namespace.id,
+    );
+    let surface = SurfaceId::new(31, 2);
+    let (ack_sender, _ack_receiver) = sync_channel(1);
+    let (delivery_sender, _delivery_receiver) = std::sync::mpsc::channel();
+    let (lease_sender, lease_receiver) = sync_channel(1);
+    let mut broker = XServerFrontendRouteBroker::with_route_capacities_xkb_and_lease_updates(
+        XServerFrontendRouteCapacities::uniform(NonZeroUsize::new(8).unwrap()),
+        ack_sender,
+        delivery_sender,
+        lease_sender,
+        crate::XkbRmlvoConfig::default(),
+    )
+    .unwrap();
+    let (_registration, _channels) = broker
+        .registry
+        .register_client_with_admission(client, Some(update.admission))
+        .unwrap();
+    broker
+        .registry
+        .register_surface(client, namespace, surface, XResourceId::new(0x200001, 1))
+        .unwrap();
+    assert!(
+        broker
+            .routed_input_sender()
+            .advance_control_epoch(update.identity.control_epoch)
+    );
+    broker.route_pending().unwrap();
+    let button = |broker: &mut XServerFrontendRouteBroker, button, pressed, route_lease| {
+        broker
+            .routed_input_sender()
+            .send(AuthorityRoutedInput {
+                request: RoutedInputRequest {
+                    serial: 1,
+                    seat: SeatId::from_raw(1),
+                    device: DeviceId::from_raw(2),
+                    time_msec: 1,
+                    target_surface: surface,
+                    global_position: Point::default(),
+                    local_position: Point::default(),
+                    kind: InputEventKind::PointerButton { button, pressed },
+                },
+                route_lease,
+                delivery: None,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: AuthorityRoutedInputOrigin::Physical,
+                seat_layout: None,
+            })
+            .unwrap();
+        let routed = broker.route_pending();
+        let grabbed = broker
+            .registry
+            .input_authority
+            .lock()
+            .unwrap()
+            .pointer_grab(namespace)
+            .is_some();
+        (routed.is_ok(), grabbed)
+    };
+    assert_eq!(
+        button(&mut broker, 0x110, true, Some(update.identity)),
+        (true, true)
+    );
+    assert_eq!(button(&mut broker, 0x111, true, None), (true, true));
+    assert_eq!(
+        button(&mut broker, 0x110, false, Some(update.identity)),
+        (true, true)
+    );
+    update.target_surface = surface;
+    update.kind = AuthorityRouteLeaseUpdateKind::Confirmed;
+    // Nobody reads: the channel holds the first notice, these fill the rest.
+    let outbox = broker.registry.route_lease_updates.clone();
+    let mut fill = 0;
+    while let Ok(room) = outbox.reserve() {
+        room.unwrap().commit(route_lease_update_fixture(9)).unwrap();
+        fill += 1;
+    }
+    let _ = button(&mut broker, 0x111, false, None);
+    assert!(
+        broker
+            .registry
+            .input_authority
+            .lock()
+            .unwrap()
+            .pointer_grab(namespace)
+            .is_some(),
+        "the grab ended and Session cannot hear of it"
+    );
+    assert_eq!(lease_receiver.try_recv().unwrap(), update);
+    for _ in 0..fill {
+        outbox.flush().unwrap();
+        let _ = lease_receiver.try_recv().unwrap();
+    }
+    assert_eq!(button(&mut broker, 0x111, false, None), (true, false));
+    update.kind = AuthorityRouteLeaseUpdateKind::Released;
+    assert_eq!(lease_receiver.try_recv().unwrap(), update);
 }

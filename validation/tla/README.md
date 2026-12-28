@@ -649,6 +649,19 @@ The [scenario coverage and boundary map](pointer-grab/brief-coverage.md) record
 the model's abstractions and limits. These checks validate the intended
 contract, not an execution-trace refinement of the Rust implementation.
 
+`PointerClickLease.tla` covers the route lease of a click while Session and the
+X frontend disagree about the click before it. A press after a finished click
+begins a lease of its own, a running automatic grab takes that lease over, and
+the last button ends the lease that the grab holds, whichever button it is. A
+client's grab may name any press of the run. The bounded configuration has two
+buttons, four presses and two clients of one namespace. It explores 1,002,191
+generated states and 399,995 distinct states to depth 27. Six retained negative
+configurations each bring back one rule that loses a lease, leaves one behind,
+or refuses the client's own grab. The model
+stops at the known limit, a press on the other client after X's grab for the
+click is over. It has no window that goes away and no epoch change; tests of the
+implementation cover those.
+
 The first connection run found that `(client, connection epoch)` was not a
 unique transfer identity when one connection reused it for later work. The
 model now includes the transaction in that identity and rejects transaction

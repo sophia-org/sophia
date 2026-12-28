@@ -114,6 +114,10 @@ pub struct ApplicationRouteTargetEvidence {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ApplicationRouteLease {
     pub identity: ApplicationRouteLeaseIdentity,
+    /// The `frontend_sequence` of the first of the presses that followed each
+    /// other without a gap up to this lease. The frontend may still name that
+    /// lease, or one between, until it has read the press of this one.
+    pub run_start: u64,
     pub origin: ApplicationRouteLeaseOrigin,
     pub phase: ApplicationRouteLeasePhase,
     pub target_surface: SurfaceId,
@@ -366,6 +370,7 @@ impl ApplicationRouteLeaseState {
                 frontend_sequence: sequence,
                 control_epoch: self.control_epoch,
             },
+            run_start: sequence,
             origin: candidate.origin,
             phase: ApplicationRouteLeasePhase::Provisional,
             target_surface: candidate.target_surface,
@@ -380,6 +385,63 @@ impl ApplicationRouteLeaseState {
         Ok(lease)
     }
 
+    /// The seat's lease if its click is over: its client was sent the release,
+    /// and only the frontend's notice is outstanding.
+    pub fn finished_click(&self, seat: SeatId) -> Option<ApplicationRouteLease> {
+        self.lease(seat).filter(|lease| {
+            lease.origin == ApplicationRouteLeaseOrigin::PointerBoundary
+                && !matches!(lease.phase, ApplicationRouteLeasePhase::Releasing { .. })
+                && self.boundary_settled(lease.identity)
+        })
+    }
+
+    /// Begins the lease of a press that follows a finished click of the same
+    /// client. The late notices of that click name another lease and change
+    /// nothing.
+    pub fn follow_finished_click(
+        &mut self,
+        candidate: ApplicationRouteLeaseCandidate,
+    ) -> Result<ApplicationRouteLease, ApplicationRouteLeaseError> {
+        let finished = self
+            .finished_click(candidate.seat)
+            .ok_or(ApplicationRouteLeaseError::InvalidPhase)?;
+        if finished.admission != candidate.admission
+            || finished.scope != candidate.scope
+            || finished.authority_session_epoch != candidate.authority_session_epoch
+        {
+            return Err(ApplicationRouteLeaseError::IdentityMismatch);
+        }
+        self.leases.remove(&candidate.seat);
+        match self.begin_provisional(candidate) {
+            Ok(mut lease) => {
+                lease.run_start = finished.run_start;
+                self.leases.insert(candidate.seat, lease);
+                Ok(lease)
+            }
+            Err(error) => {
+                self.leases.insert(candidate.seat, finished);
+                Err(error)
+            }
+        }
+    }
+
+    /// Takes back the lease of a press that was never sent, and puts back the
+    /// finished click that it followed.
+    pub fn take_back_press(
+        &mut self,
+        identity: ApplicationRouteLeaseIdentity,
+        finished: Option<ApplicationRouteLease>,
+    ) {
+        if self.reject(identity).is_ok()
+            && let Some(finished) = finished
+        {
+            self.leases.insert(identity.seat, finished);
+        }
+    }
+
+    /// Replaces the client's click by its explicit grab. `identity` is the
+    /// lease of the click as the frontend knows it, which a later press of the
+    /// same run may have followed already.
     pub fn replace_explicit_provisional(
         &mut self,
         identity: ApplicationRouteLeaseIdentity,
@@ -389,7 +451,20 @@ impl ApplicationRouteLeaseState {
         {
             return Err(ApplicationRouteLeaseError::InvalidCandidate);
         }
-        let existing = *self.exact_mut(identity)?;
+        let existing = self
+            .leases
+            .get(&identity.seat)
+            .copied()
+            .ok_or(ApplicationRouteLeaseError::NoLease)?;
+        if identity.control_epoch != self.control_epoch {
+            return Err(ApplicationRouteLeaseError::StaleControlEpoch);
+        }
+        let earlier_in_run = existing.origin == ApplicationRouteLeaseOrigin::PointerBoundary
+            && (existing.run_start..existing.identity.frontend_sequence)
+                .contains(&identity.frontend_sequence);
+        if existing.identity != identity && !earlier_in_run {
+            return Err(ApplicationRouteLeaseError::IdentityMismatch);
+        }
         // The frontend may ask to promote the click before its delivery
         // acknowledgement reaches the owner loop. Its exact lease identity
         // and admission still bind that promotion to the initiating client.

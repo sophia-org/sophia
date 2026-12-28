@@ -74,7 +74,8 @@ mod pointer_queries {
                 .with_policy_map_deferred(defer_maps)
                 .with_max_concurrent_clients(NonZeroUsize::new(4).unwrap());
             if confined {
-                let namespaces = [986, 987].map(|id| {
+                // The third client shares the namespace of the first.
+                let namespaces = [986, 987, 986].map(|id| {
                     NamespaceContext::new(
                         NamespaceId::from_raw(id),
                         NamespaceProfile::Confined,
@@ -612,5 +613,6 @@ mod pointer_queries {
     }
     include!("pointer_grab_lifecycle.rs");
     include!("lease_release_buttons.rs");
+    include!("second_press_lease.rs");
     include!("xi_virtual_source_routing.rs");
 }

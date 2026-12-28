@@ -100,6 +100,7 @@ impl Fixture {
         self.lease_release
             .send(AuthorityRouteLeaseRelease {
                 identity: lease.identity,
+                run_start: lease.identity.frontend_sequence,
                 admission: lease.admission,
             })
             .unwrap();

@@ -113,45 +113,6 @@ impl XServerFrontendRouteRegistry {
         Ok(count)
     }
 
-    fn release_route_lease(
-        &self,
-        release: AuthorityRouteLeaseRelease,
-    ) -> Result<(), XServerFrontendRouteError> {
-        let notification = self.route_lease_updates.reserve()?;
-        let client = self
-            .clients
-            .lock()
-            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-            .iter()
-            .find_map(|(client, route)| {
-                (route.admission == Some(release.admission)).then_some(*client)
-            });
-        if let Some(client) = client {
-            self.release_held_buttons(&release, client)?;
-            self.input_authority
-                .lock()
-                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-                .ungrab_pointer(release.admission.namespace.id, client.raw());
-        }
-        let Some(notification) = notification else {
-            return Ok(());
-        };
-        notification.commit(AuthorityRouteLeaseUpdate {
-            identity: release.identity,
-            target_surface: self
-                .surfaces
-                .lock()
-                .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-                .iter()
-                .find_map(|(surface, route)| {
-                    (route.admission == Some(release.admission)).then_some(*surface)
-                })
-                .unwrap_or(SurfaceId::INVALID),
-            admission: release.admission,
-            kind: AuthorityRouteLeaseUpdateKind::Released,
-        })
-    }
-
     /// Route an event whose admission has already been decided.
     ///
     /// The decision is a parameter because comparing two epochs is only how it
@@ -166,7 +127,7 @@ impl XServerFrontendRouteRegistry {
     ) -> Result<(), XServerFrontendRouteError> {
         // Reserve before routing or grab mutation. An unused reservation is
         // returned on every early refusal and on routes producing no update.
-        let notification = if admitted && route.route_lease.is_some() {
+        let mut notification = if admitted && route.route_lease.is_some() {
             self.route_lease_updates.reserve()?
         } else {
             None
@@ -268,6 +229,7 @@ impl XServerFrontendRouteRegistry {
         }
         let mut client = surface_route.client;
         let mut button_lease_update = None;
+        let mut ended_lease = None;
         let mut grab_crossing: Option<crate::XPointerGrabCrossing> = None;
         let mut fan_out_confined;
         let mut grab_target: Option<crate::XPointerGrabTarget> = None;
@@ -397,6 +359,12 @@ impl XServerFrontendRouteRegistry {
                         authority.pointer_grab_is_implicit(surface_route.namespace),
                     )
                 };
+                // Its release may end a lease that it does not name.
+                if !pressed && implicit && notification.is_none()
+                    && pointer_grab_before.is_some_and(|grab| grab.route_lease.is_some())
+                {
+                    notification = self.route_lease_updates.reserve()?;
+                }
                 if let Some(grab) = pointer_grab_before {
                     client = AuthorityClientId::from_raw(grab.owner);
                     // The surface's own client keeps the surface as the
@@ -505,7 +473,17 @@ impl XServerFrontendRouteRegistry {
                         .input_authority
                         .lock()
                         .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-                    if authority.pointer_grab(surface_route.namespace).is_none() {
+                    let running = authority.pointer_grab(surface_route.namespace);
+                    // Another button kept the automatic grab: Session gave this
+                    // press the lease that holds the seat now.
+                    if let Some(grab) = running
+                        && authority.pointer_grab_is_implicit(surface_route.namespace)
+                        && let Some(next) = route.route_lease.filter(|next| grab.route_lease != Some(*next))
+                    {
+                        let _ = authority.set_pointer_route_lease(surface_route.namespace, grab.owner, next);
+                        button_lease_update = Some(AuthorityRouteLeaseUpdateKind::Confirmed);
+                    }
+                    if running.is_none() {
                         button_lease_update = Some(AuthorityRouteLeaseUpdateKind::Confirmed);
                     }
                     let delivered = implicit.is_some();
@@ -551,12 +529,16 @@ impl XServerFrontendRouteRegistry {
                         .lock()
                         .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
                     let pointer_window = authority.pointer_window(surface_route.namespace);
-                    if let Some((ended, false)) =
-                        authority.release_button(surface_route.namespace, button, pointer.state() == 0)
-                        && let Some(pointer_window) = pointer_window
-                        && ended.window != pointer_window
-                    {
-                        grab_crossing = Some(crate::XPointerGrabCrossing { window: ended.window, mode: 2 });
+                    match authority.release_button(surface_route.namespace, button, pointer.state() == 0) {
+                        // Session names a lease only with its initiating
+                        // button, and any button may be the last.
+                        Some((ended, true)) => ended_lease = ended.route_lease,
+                        Some((ended, false))
+                            if pointer_window.is_some_and(|window| ended.window != window) =>
+                        {
+                            grab_crossing = Some(crate::XPointerGrabCrossing { window: ended.window, mode: 2 });
+                        }
+                        _ => {}
                     }
                     if authority.pointer_grab(surface_route.namespace).is_none() {
                         button_lease_update = Some(AuthorityRouteLeaseUpdateKind::Released);
@@ -718,7 +700,7 @@ impl XServerFrontendRouteRegistry {
             }
         };
         drop(pointers);
-        let lease_update = route.route_lease.and_then(|identity| {
+        let lease_update = ended_lease.or(route.route_lease).and_then(|identity| {
             let kind = button_lease_update?;
             let admission = self.client_senders(client).ok()?.admission?;
             Some((identity, kind, admission))

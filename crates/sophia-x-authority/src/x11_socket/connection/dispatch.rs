@@ -30,7 +30,6 @@ enum X11ExplicitPointerGrabPreparation {
     Prepared {
         identity: sophia_protocol::ApplicationRouteLeaseIdentity,
         anchor: crate::AuthorityExplicitPointerGrabAnchor,
-        replaces: Option<sophia_protocol::ApplicationRouteLeaseIdentity>,
     },
 }
 
@@ -176,7 +175,6 @@ fn x11_prepare_explicit_pointer_grab(
             X11ExplicitPointerGrabPreparation::Prepared {
                 identity,
                 anchor,
-                replaces,
             }
         }
         crate::AuthorityExplicitPointerGrabResponse::Rejected(
@@ -1736,12 +1734,14 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     if let X11ExplicitPointerGrabPreparation::Prepared {
                         identity,
                         anchor,
-                        replaces,
                     } = explicit_pointer_preparation
                     {
-                        let current = runtime.input_authority_mut().pointer_grab(namespace);
-                        let same_grab = current.is_none_or(|grab| grab.owner == client.raw())
-                            && current.and_then(|grab| grab.route_lease) == replaces;
+                        // The client's own click may have ended meanwhile, or a
+                        // new one begun: Session has given up both for this grab.
+                        let not_anothers = runtime
+                            .input_authority_mut()
+                            .pointer_grab(namespace)
+                            .is_none_or(|grab| grab.owner == client.raw());
                         let same_surface = match anchor {
                             crate::AuthorityExplicitPointerGrabAnchor::AdmissionDefault => true,
                             crate::AuthorityExplicitPointerGrabAnchor::Surface(surface) => {
@@ -1761,7 +1761,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         let same_epoch = protocol_routing.as_ref().is_some_and(|routing| {
                             routing.input_control_epoch.load(Ordering::Acquire) == identity.control_epoch
                         });
-                        if !same_grab || !same_surface || !same_epoch {
+                        if !not_anothers || !same_surface || !same_epoch {
                             explicit_pointer_completion = Some((identity, false, anchor));
                             explicit_pointer_preparation =
                                 X11ExplicitPointerGrabPreparation::Rejected(if same_surface { 1 } else { 3 });
@@ -2158,7 +2158,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         .outputs
                         .extend(withheld_map_requests.into_iter().map(crate::XClientOutput::Event));
                     if let X11ExplicitPointerGrabPreparation::Prepared {
-                        identity, anchor, ..
+                        identity, anchor,
                     } = explicit_pointer_preparation
                     {
                         let local_admitted = output.outputs.iter().any(|output| {
@@ -3318,6 +3318,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     for output in &mut output.outputs {
                         if let crate::XClientOutput::Reply(reply) = output
                             && let Some(status) = reply.grab_status_mut()
+                            && *status == 0
                         {
                             *status = 1;
                         }
