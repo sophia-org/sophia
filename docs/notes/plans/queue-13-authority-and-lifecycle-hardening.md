@@ -2871,6 +2871,11 @@ chord as t472, where the config decides how far it goes. The parts:
   Left as it is: an X program is not told when a native window takes the focus, so it may look focused meanwhile.
 - **F4.** X menus, popups, scrolling and drags.
 
+**On the critical path since 2026-12-28**, on niltempus's word: the `passphrase` entry on the desktop in daily use.
+It needs a pinentry with a window of its own, installed by root, and gpg-agent set to `sophia passphrase`. A prompt in a
+terminal cannot be kept from an agent. Try a common pinentry with a throwaway key in a guest first, and keep the old
+setting at hand as the way back.
+
 ## t498
 
 **Closed on 2026-12-27** at `c7fdb67e2`. Session asks Engine for images that nobody needs. A hidden window goes through
