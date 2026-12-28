@@ -402,6 +402,11 @@ it takes precedence over an open application launcher or shortcut reference.
 While the lock covers the desktop, Session keeps servicing existing shell
 components and defers new component launches until unlock.
 
+After an unlock the keyboard belongs to the window that had it before the lock.
+A window that was shown during the lock gets it once you choose that window: by a
+click, by a window manager key, or by moving the pointer into it. If the window
+from before is gone, no window has the keyboard until you choose one.
+
 The desktop profile recognizes `session:window-switcher` as a session-owned
 action; it is not registered by the WM. The compiled profile enables the shell
 and binds the action to `Super+P`. Core and admitted XI explicit pointer grabs
