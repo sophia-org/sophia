@@ -1,0 +1,301 @@
+//! One capture lane on the clear worker. The owner never touches a driver
+//! object. The caller must still hold both target leases, journal credits,
+//! authority and the current output binding. This layer never publishes.
+use super::{ClearOwner, LIMIT, Observation, PROBE, State, Uncertain};
+use sophia_wake::Notifier;
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, SyncSender, TryRecvError},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+const INTEREST: Duration = Duration::from_millis(500);
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Slot {
+    A,
+    B,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Job {
+    pub serial: u64,
+    pub slot: Slot,
+}
+
+/// Receipt for this lane's single pending job. All ages include readiness.
+/// Unknown is never a receipt. A retired job does not prove end of a loan.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Receipt {
+    Unused(Job),
+    Copied(Job),
+    Late(Job),
+    Withdrawn(Job),
+}
+
+pub trait Capture {
+    /// One zero-time writable look, including prior readers.
+    fn writable(&mut self) -> Result<bool, Uncertain>;
+    fn submit(&mut self, slot: Slot) -> Result<(), Uncertain>;
+    /// Only success of this job's own copy fence is Complete.
+    fn inspect_copy(&mut self) -> Observation;
+}
+
+struct Work {
+    job: Job,
+    start: Instant,
+    withdrawn: Arc<AtomicBool>,
+}
+enum Report {
+    Online,
+    Done(Job, bool),
+    Unknown,
+}
+pub struct Worker {
+    commands: Receiver<Work>,
+    reports: SyncSender<Report>,
+    wake: Notifier,
+}
+
+impl Worker {
+    fn report(&self, report: Report) -> bool {
+        let sent = self.reports.try_send(report).is_ok();
+        self.wake.notify();
+        sent
+    }
+
+    /// Run only in the clear continuation, borrowing its non-Send driver.
+    pub fn run(self, backend: &mut impl Capture, stop: &AtomicBool) -> Result<(), Uncertain> {
+        if !self.report(Report::Online) {
+            return Ok(());
+        }
+        // Owner stop disconnects the sender. A queued job drains first, so
+        // a pre-submit cancellation still produces its exact unused receipt.
+        while let Ok(work) = self.commands.recv() {
+            match execute(backend, &work, stop) {
+                Ok(copied) => {
+                    if !self.report(Report::Done(work.job, copied)) {
+                        break;
+                    }
+                }
+                Err(unknown) => {
+                    self.report(Report::Unknown);
+                    return Err(unknown);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn execute(backend: &mut impl Capture, work: &Work, stop: &AtomicBool) -> Result<bool, Uncertain> {
+    let cancelled = || {
+        stop.load(Ordering::Acquire)
+            || work.withdrawn.load(Ordering::Acquire)
+            || work.start.elapsed() >= INTEREST
+    };
+    loop {
+        if cancelled() {
+            return Ok(false);
+        }
+        if backend.writable()? {
+            break;
+        }
+        thread::sleep(PROBE);
+    }
+    // The look itself may have blocked. A ready snapshot is not a fence.
+    if cancelled() {
+        return Ok(false);
+    }
+    backend.submit(work.job.slot)?;
+    loop {
+        if work.start.elapsed() >= LIMIT {
+            return Err(Uncertain);
+        }
+        match backend.inspect_copy() {
+            Observation::Complete => return Ok(true),
+            Observation::Pending => thread::sleep(PROBE),
+            Observation::Failed => return Err(Uncertain),
+        }
+    }
+}
+
+pub struct Lane {
+    clear: ClearOwner,
+    commands: Option<SyncSender<Work>>,
+    reports: Receiver<Report>,
+    opening: Option<Instant>,
+    online: bool,
+    unknown: bool,
+    expired: bool,
+    serial: u64,
+    pending: Option<Work>,
+}
+
+/// Bind the mailboxes to one clear. No shared mailbox across attempts.
+pub fn launch(
+    wake: Notifier,
+    start: impl FnOnce(Worker) -> io::Result<ClearOwner>,
+) -> io::Result<Lane> {
+    let (commands, receive) = mpsc::sync_channel(1);
+    let (send, reports) = mpsc::sync_channel(2);
+    let clear = start(Worker {
+        commands: receive,
+        reports: send,
+        wake,
+    })?;
+    Ok(Lane {
+        clear,
+        commands: Some(commands),
+        reports,
+        opening: None,
+        online: false,
+        unknown: false,
+        expired: false,
+        serial: 0,
+        pending: None,
+    })
+}
+
+impl Lane {
+    pub fn clear_state(&mut self, now: Instant) -> State {
+        let state = self.clear.visit(now);
+        if matches!(state, State::Unknown | State::Retired) {
+            self.commands = None;
+            self.opening = None;
+        }
+        state
+    }
+    pub fn proceed(&mut self) -> bool {
+        if !self.clear.accept(Instant::now()) {
+            return false;
+        }
+        self.opening = Some(Instant::now() + LIMIT);
+        true
+    }
+    pub fn available(&self) -> bool {
+        self.online && self.commands.is_some() && self.pending.is_none()
+    }
+    pub fn unknown(&self) -> bool {
+        self.unknown
+    }
+    pub fn pending(&self) -> Option<Job> {
+        self.pending.as_ref().map(|w| w.job)
+    }
+    pub fn held(&self) -> u64 {
+        self.clear.held()
+    }
+    pub fn deadline(&self) -> Option<Instant> {
+        if self.unknown {
+            return None;
+        }
+        if let Some(work) = &self.pending {
+            return Some(work.start + if self.expired { LIMIT } else { INTEREST });
+        }
+        self.clear.deadline().or(self.opening)
+    }
+
+    /// False means no transfer of custody. Answer the request synchronously.
+    pub fn offer(&mut self, job: Job) -> bool {
+        if !self.available() || job.serial <= self.serial {
+            return false;
+        }
+        let start = Instant::now();
+        let withdrawn = Arc::new(AtomicBool::new(false));
+        let work = Work {
+            job,
+            start,
+            withdrawn: withdrawn.clone(),
+        };
+        if self
+            .commands
+            .as_ref()
+            .is_none_or(|q| q.try_send(work).is_err())
+        {
+            self.stop();
+            return false;
+        }
+        self.expired = false;
+        self.serial = job.serial;
+        self.pending = Some(Work {
+            job,
+            start,
+            withdrawn,
+        });
+        true
+    }
+
+    pub fn withdraw(&self) {
+        if let Some(work) = &self.pending {
+            work.withdrawn.store(true, Ordering::Release);
+        }
+    }
+    pub fn stop(&mut self) {
+        self.withdraw();
+        self.clear.stop();
+        self.commands = None;
+        self.opening = None;
+    }
+    fn poison(&mut self) {
+        self.unknown = true;
+        self.stop();
+    }
+
+    /// One bounded owner visit. Even after stop a late proof can settle
+    /// the original job. The caller must recheck grant and output before use.
+    pub fn visit(&mut self, now: Instant) -> Option<Receipt> {
+        let now = now.max(Instant::now());
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|work| now >= work.start + INTEREST)
+        {
+            self.expired = true;
+        }
+        if self.deadline().is_some_and(|at| now >= at) {
+            self.poison();
+        }
+        self.clear_state(now);
+        match self.reports.try_recv() {
+            Ok(Report::Online) => {
+                self.opening = None;
+                self.online = self.commands.is_some();
+            }
+            Ok(Report::Done(job, copied)) if self.pending() == Some(job) => {
+                // Use the observation time, even if the owner was descheduled
+                // between inspecting its deadline and taking the receipt.
+                let age = self.pending.as_ref().expect("matching job").start.elapsed();
+                if age >= LIMIT {
+                    self.poison();
+                }
+                let work = self.pending.take().expect("matching job");
+                return Some(
+                    if self.commands.is_none() || work.withdrawn.load(Ordering::Acquire) {
+                        Receipt::Withdrawn(job)
+                    } else if self.expired || age >= INTEREST {
+                        Receipt::Late(job)
+                    } else if copied {
+                        Receipt::Copied(job)
+                    } else {
+                        Receipt::Unused(job)
+                    },
+                );
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected)
+                if self.commands.is_none() && self.pending.is_none() => {}
+            _ => self.poison(),
+        }
+        None
+    }
+}
+impl Drop for Lane {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

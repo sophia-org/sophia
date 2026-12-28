@@ -277,3 +277,5 @@ mod tests;
 
 #[cfg(any(test, feature = "experimental-native-exchange"))]
 pub(crate) mod initialize;
+
+pub mod capture;
