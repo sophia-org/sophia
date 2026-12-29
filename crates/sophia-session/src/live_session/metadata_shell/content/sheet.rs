@@ -134,7 +134,7 @@ impl PanelComponentService {
         wire: &mut ShellTransportConnection<'_>,
         output: HeadlessOutput,
         node: &LiveRenderDeviceIdentitySnapshot,
-        admission: (Supervision, Option<UnixStream>),
+        admission: (Supervision, UnixStream),
         wake: sophia_wake::Notifier,
         clock: PanelClock,
     ) -> Result<(), &'static str> {
@@ -158,7 +158,7 @@ impl PanelComponentService {
             node: node.clone(),
             budget: ImageBudget::new(3 * EXTENT),
             supervision: Some(admission.0),
-            verifier: admission.1,
+            verifier: Some(admission.1),
             wake,
             covered: clock.locked(),
             clock: Some(clock),

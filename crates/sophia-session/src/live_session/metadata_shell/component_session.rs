@@ -521,7 +521,10 @@ impl ShellComponentSession {
             );
             "sheet launch authority unavailable"
         })?;
-        let verifier = self.sheet_start.take_verifier(key, output);
+        let verifier = self
+            .sheet_start
+            .take_verifier(key, output)
+            .ok_or("sheet verifier unavailable")?;
         let clock = self.sheet_clocks[key.slot]
             .take()
             .filter(|(active, _)| *active == key)
@@ -628,6 +631,7 @@ impl ShellComponentSession {
         target_has_atomic = "64"
     ))]
     fn stop_sheet(&mut self, key: ComponentConnectionKey) {
+        self.sheet_start.stop(key);
         if let Some(ready) = self.ready.get_mut(key.slot).and_then(Option::as_mut)
             && ready.key == key
             && let ShellComponentService::Bar(bar) = &mut ready.service
@@ -670,6 +674,13 @@ impl ShellComponentSession {
         self.stop_all()
     }
     fn stop_all(&mut self) -> Result<()> {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        self.sheet_start.cancel();
         self.portal_edge = None;
         let mut first = None;
         for slot in 0..self.plans.len() {

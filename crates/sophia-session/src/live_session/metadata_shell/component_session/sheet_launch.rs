@@ -2,18 +2,14 @@
 //! the original component plan and its unchanged lean-frame options.
 use super::*;
 use sophia_engine::HeadlessOutput;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Only a release with an independently verified launch and image handoff
 /// can be reviewed here. The previous transfer digest is unrelated. There
 /// is no approved build, issuer or restart policy in the private stack.
-type LoginOwner = fn(ComponentConnectionKey) -> Option<std::os::unix::net::UnixStream>;
-
 struct Release {
-    // Takes an already authenticated, exclusively owned channel without
-    // blocking. There is no production provider in this private build.
-    login_owner: LoginOwner,
     file: &'static str,
     digest: [u8; 32],
 }
@@ -23,12 +19,23 @@ const APPROVED: Option<Release> = None;
 // a separate claim that must precede its own memory reservation.
 static CLAIMED: AtomicBool = AtomicBool::new(false);
 
+enum Stage {
+    Candidate(PathBuf),
+    Launching(HeadlessOutput),
+    Started(ComponentConnectionKey, HeadlessOutput),
+}
+
+struct Selection {
+    slot: usize,
+    // The trusted caller must already own this exclusive login channel.
+    verifier: UnixStream,
+    stage: Stage,
+}
+
 pub(super) struct Startup {
-    login_owner: Option<LoginOwner>,
-    candidate: Option<(usize, PathBuf)>,
+    selected: Option<Selection>,
     lean: bool,
     output: Option<HeadlessOutput>,
-    started: Option<(ComponentConnectionKey, HeadlessOutput)>,
 }
 
 fn record(slot: usize, cause: &'static str) {
@@ -44,6 +51,7 @@ impl Startup {
             roles,
             policy,
             APPROVED,
+            None,
             crate::namespace_launch::reviewed_programs::ReviewedPrograms::panel,
         )
     }
@@ -52,10 +60,10 @@ impl Startup {
         roles: &[ShellComponentConfig],
         policy: ShellContentAdmissionPolicy,
         release: Option<Release>,
+        owner: Option<UnixStream>,
         check: impl FnOnce(&Path, [u8; 32]) -> bool,
     ) -> Self {
-        let login_owner = release.as_ref().map(|r| r.login_owner);
-        let candidate = release.and_then(|release| {
+        let selected = release.zip(owner).and_then(|(release, verifier)| {
             let mut bars = roles
                 .iter()
                 .enumerate()
@@ -88,14 +96,16 @@ impl Startup {
                 record(slot, "program");
                 return None;
             }
-            Some((slot, program))
+            Some(Selection {
+                slot,
+                verifier,
+                stage: Stage::Candidate(program),
+            })
         });
         Self {
-            login_owner: candidate.as_ref().and(login_owner),
-            candidate,
+            selected,
             lean: false,
             output: None,
-            started: None,
         }
     }
 
@@ -109,7 +119,12 @@ impl Startup {
     }
 
     fn claim(&mut self, slot: usize, claimed: &AtomicBool) -> Option<(PathBuf, HeadlessOutput)> {
-        let (_, program) = self.candidate.take_if(|(selected, _)| *selected == slot)?;
+        // An ordinary retry of this slot closes any earlier attempt.
+        let mut selected = self.selected.take_if(|s| s.slot == slot)?;
+        let Stage::Candidate(program) = selected.stage else {
+            return None;
+        };
+
         if !self.lean {
             record(slot, "recovery");
             return None;
@@ -122,6 +137,8 @@ impl Startup {
             record(slot, "spent");
             return None;
         }
+        selected.stage = Stage::Launching(output);
+        self.selected = Some(selected);
         record(slot, "selected");
         Some((program, output))
     }
@@ -132,20 +149,36 @@ impl Startup {
         output: HeadlessOutput,
         key: Option<ComponentConnectionKey>,
     ) {
-        if let Some(key) = key {
-            self.started = Some((key, output));
+        let Some(selected) = self.selected.as_mut().filter(|s| s.slot == slot) else {
+            return;
+        };
+        if let Some(key) = key
+            && key.slot == slot
+            && matches!(selected.stage, Stage::Launching(expected) if expected == output)
+        {
+            selected.stage = Stage::Started(key, output);
         } else {
+            self.cancel();
             record(slot, "launch");
         }
+    }
+
+    pub(super) fn stop(&mut self, key: ComponentConnectionKey) {
+        self.selected
+            .take_if(|s| matches!(s.stage, Stage::Started(active, _) if active == key));
+    }
+
+    pub(super) fn cancel(&mut self) {
+        self.selected = None;
     }
 
     pub(super) fn take_verifier(
         &mut self,
         key: ComponentConnectionKey,
         output: HeadlessOutput,
-    ) -> Option<std::os::unix::net::UnixStream> {
+    ) -> Option<UnixStream> {
         self.check_output(key, output).ok()?;
-        self.login_owner.take()?(key)
+        self.selected.take().map(|selected| selected.verifier)
     }
 
     pub(super) fn check_output(
@@ -153,7 +186,9 @@ impl Startup {
         key: ComponentConnectionKey,
         output: HeadlessOutput,
     ) -> Result<()> {
-        if self.started != Some((key, output)) {
+        if !matches!(self.selected.as_ref().map(|s| &s.stage),
+            Some(Stage::Started(active, expected)) if *active == key && *expected == output)
+        {
             return Err("sheet launch changed before join".into());
         }
         Ok(())
@@ -162,7 +197,10 @@ impl Startup {
 
 impl ShellComponentSession {
     pub(in crate::live_session) fn sheet_start_outputs(&mut self, outputs: &[HeadlessOutput]) {
-        if self.sheet_start.candidate.is_some() {
+        if matches!(
+            self.sheet_start.selected.as_ref().map(|s| &s.stage),
+            Some(Stage::Candidate(_))
+        ) {
             self.sheet_start.output = match outputs {
                 [one] => Some(*one),
                 _ => None,

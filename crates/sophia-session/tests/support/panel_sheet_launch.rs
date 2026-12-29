@@ -20,42 +20,60 @@ fn bar() -> ShellComponentConfig {
 
 fn release() -> Option<Release> {
     Some(Release {
-        login_owner: |_| None,
         file: "bar-sheet",
         digest: [0x42; 32],
     })
 }
 
+fn owner() -> Option<UnixStream> {
+    Some(UnixStream::pair().unwrap().0)
+}
+
 fn selected() -> Startup {
-    let mut s = Startup::select(&[bar()], POLICY, release(), |path, digest| {
-        assert_eq!(path, Path::new("/opt/release/bar-sheet"));
-        assert_eq!(digest, [0x42; 32]);
-        true
-    });
-    assert!(s.candidate.is_some());
+    paired().0
+}
+
+fn paired() -> (Startup, UnixStream) {
+    let (verifier, peer) = UnixStream::pair().unwrap();
+    let mut s = Startup::select(
+        &[bar()],
+        POLICY,
+        release(),
+        Some(verifier),
+        |path, digest| {
+            assert_eq!(path, Path::new("/opt/release/bar-sheet"));
+            assert_eq!(digest, [0x42; 32]);
+            true
+        },
+    );
+    assert!(s.selected.is_some());
     s.output = Some(HeadlessOutput::deterministic());
     s.lean = true;
-    s
+    (s, peer)
 }
 
 #[test]
 fn no_production_release_and_no_substitution_of_the_recovery_program() {
-    assert!(Startup::configured(&[bar()], POLICY).candidate.is_none());
+    assert!(Startup::configured(&[bar()], POLICY).selected.is_none());
     for name in ["", "/bin/tool", "../other", "nested/bar", ".", "..", "bar"] {
         let mut review = release().unwrap();
         review.file = name;
         assert!(
-            Startup::select(&[bar()], POLICY, Some(review), |_, _| panic!())
-                .candidate
+            Startup::select(&[bar()], POLICY, Some(review), owner(), |_, _| panic!())
+                .selected
                 .is_none()
         );
     }
     let profile = bar();
     assert!(
-        Startup::select(std::slice::from_ref(&profile), POLICY, release(), |_, _| {
-            false
-        })
-        .candidate
+        Startup::select(
+            std::slice::from_ref(&profile),
+            POLICY,
+            release(),
+            owner(),
+            |_, _| false
+        )
+        .selected
         .is_none()
     );
     assert_eq!(profile.executable, Path::new("/opt/release/bar"));
@@ -65,8 +83,8 @@ fn no_production_release_and_no_substitution_of_the_recovery_program() {
 fn requires_one_direct_bar_with_discrete_input() {
     let refused = |roles: &[ShellComponentConfig], policy| {
         assert!(
-            Startup::select(roles, policy, release(), |_, _| panic!())
-                .candidate
+            Startup::select(roles, policy, release(), owner(), |_, _| panic!())
+                .selected
                 .is_none()
         );
     };
@@ -91,7 +109,7 @@ fn requires_one_direct_bar_with_discrete_input() {
 #[test]
 fn refusal_before_launch_leaves_only_ordinary_scheduling() {
     for skip in [true, false] {
-        let mut s = selected();
+        let (mut s, peer) = paired();
         let claimed = AtomicBool::new(false);
         if skip {
             s.lean = false;
@@ -103,6 +121,7 @@ fn refusal_before_launch_leaves_only_ordinary_scheduling() {
         s.output = Some(HeadlessOutput::deterministic());
         assert!(s.claim(0, &claimed).is_none());
         assert!(!claimed.load(Ordering::Acquire));
+        closed(peer);
     }
 }
 
@@ -116,7 +135,9 @@ fn one_attempt_even_on_failure_and_owner_replacement() {
     assert_eq!(file, Path::new("/opt/release/bar-sheet"));
     s.started(0, output, None);
     assert!(s.claim(0, &claimed).is_none());
-    assert!(selected().claim(0, &claimed).is_none());
+    let (mut next, peer) = paired();
+    assert!(next.claim(0, &claimed).is_none());
+    closed(peer);
 }
 
 #[test]
@@ -189,7 +210,8 @@ fn scheduler_spends_unauthenticated_sheet_before_reserving_and_retries_ordinary(
     // Canonicalization at prepare must fail before either ordinary launch.
     fs::remove_file(&config).unwrap();
     let missing = config.canonicalize().unwrap_err();
-    owner.sheet_start = Startup::select(&roles, POLICY, release(), |_, _| true);
+    let (verifier, peer) = UnixStream::pair().unwrap();
+    owner.sheet_start = Startup::select(&roles, POLICY, release(), Some(verifier), |_, _| true);
     owner.enable_frame_transactions(false, true).unwrap();
     let outputs = [HeadlessOutput::deterministic()];
     owner.sheet_start_outputs(&outputs);
@@ -207,8 +229,8 @@ fn scheduler_spends_unauthenticated_sheet_before_reserving_and_retries_ordinary(
         "panel sheet requires fresh authentication"
     );
     assert!(CLAIMED.load(Ordering::Acquire));
-    assert!(owner.sheet_start.candidate.is_none());
-    assert!(owner.sheet_start.started.is_none());
+    assert!(owner.sheet_start.selected.is_none());
+    closed(peer);
     assert!(owner.processes.attempt(0).is_none());
     assert!(owner.collect().quiescent());
     assert_eq!(owner.failures[..2], [1, 0]);
@@ -236,33 +258,128 @@ fn scheduler_spends_unauthenticated_sheet_before_reserving_and_retries_ordinary(
         assert_eq!(owner.settle_revocations(Some(&mut runtime)).unwrap(), 1);
     }
     assert_eq!(owner.failures[..2], [2, 1]);
+
+    // Stop also covers a launch that has no ready bar service yet.
+    let (mut pending, peer) = paired();
+    let (_, out) = pending.claim(0, &AtomicBool::new(false)).unwrap();
+    pending.started(0, out, Some(key()));
+    owner.sheet_start = pending;
+    owner.stop_sheet(key());
+    closed(peer);
+    let (pending, peer) = paired();
+    owner.sheet_start = pending;
+    owner.request_shutdown().unwrap();
+    closed(peer);
     drop(owner);
     fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn verifier_is_consumed_only_by_the_selected_attempt_and_output() {
-    let mut s = selected();
-    s.login_owner = Some(|key| {
-        assert_eq!(key.grant.content_grant_epoch, 17);
-        Some(std::os::unix::net::UnixStream::pair().unwrap().0)
-    });
-    let mut key = ComponentConnectionKey {
+    use std::os::fd::AsRawFd;
+    let (mut s, peer) = paired();
+    let original = s.selected.as_ref().unwrap().verifier.as_raw_fd();
+    let claimed = AtomicBool::new(false);
+    assert!(s.claim(1, &claimed).is_none());
+    let (_, out) = s.claim(0, &claimed).unwrap();
+    let k = key();
+    assert!(s.take_verifier(k, out).is_none());
+    s.started(0, out, Some(k));
+    assert!(s.claim(1, &claimed).is_none());
+    for n in 0..3 {
+        let mut wrong = k;
+        match n {
+            0 => wrong.slot += 1,
+            1 => wrong.grant.connection_epoch += 1,
+            _ => wrong.grant.content_grant_epoch += 1,
+        }
+        assert!(s.take_verifier(wrong, out).is_none());
+        s.stop(wrong);
+    }
+    let mut changed = out;
+    changed.scale += 1;
+    assert!(s.take_verifier(k, changed).is_none());
+    let received = s.take_verifier(k, out).unwrap();
+    assert_eq!(received.as_raw_fd(), original);
+    assert!(s.take_verifier(k, out).is_none());
+    drop(received);
+    closed(peer);
+}
+
+fn closed(mut peer: UnixStream) {
+    use std::io::Read;
+    peer.set_nonblocking(true).unwrap();
+    assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+}
+
+#[test]
+fn neither_review_nor_channel_alone_selects_a_sheet() {
+    let mut s = Startup::select(&[bar()], POLICY, release(), None, |_, _| true);
+    s.lean = true;
+    s.output = Some(HeadlessOutput::deterministic());
+    assert!(s.claim(0, &AtomicBool::new(false)).is_none());
+    let (verifier, peer) = UnixStream::pair().unwrap();
+    let s = Startup::select(&[bar()], POLICY, None, Some(verifier), |_, _| panic!());
+    assert!(s.selected.is_none());
+    closed(peer);
+}
+
+#[test]
+fn stop_and_shutdown_close_before_handoff() {
+    let (mut s, peer) = paired();
+    s.cancel();
+    closed(peer);
+    let (mut s, peer) = paired();
+    let (_, out) = s.claim(0, &AtomicBool::new(false)).unwrap();
+    s.started(0, out, Some(key()));
+    s.stop(key());
+    closed(peer);
+    assert!(s.take_verifier(key(), out).is_none());
+}
+
+fn key() -> ComponentConnectionKey {
+    ComponentConnectionKey {
         slot: 0,
         grant: ContentGrant {
             connection_epoch: 1,
             content_grant_epoch: 17,
         },
-    };
+    }
+}
+
+#[test]
+fn launch_cannot_relabel_a_selected_output_or_slot() {
+    for wrong_slot in [false, true] {
+        let (mut s, peer) = paired();
+        let (_, mut out) = s.claim(0, &AtomicBool::new(false)).unwrap();
+        let mut k = key();
+        if wrong_slot {
+            k.slot += 1;
+        } else {
+            out.scale += 1;
+        }
+        s.started(0, out, Some(k));
+        assert!(s.check_output(k, out).is_err());
+        closed(peer);
+    }
+}
+
+#[test]
+fn ordinary_retry_cannot_keep_the_prior_binding() {
+    let (mut s, peer) = paired();
     let (_, out) = s.claim(0, &AtomicBool::new(false)).unwrap();
-    assert!(s.take_verifier(key, out).is_none());
-    s.started(0, out, Some(key));
-    key.grant.content_grant_epoch += 1;
-    assert!(s.take_verifier(key, out).is_none());
-    key.grant.content_grant_epoch -= 1;
-    let mut changed = out;
-    changed.scale += 1;
-    assert!(s.take_verifier(key, changed).is_none());
-    assert!(s.take_verifier(key, out).is_some());
-    assert!(s.take_verifier(key, out).is_none());
+    s.started(0, out, Some(key()));
+    assert!(s.claim(0, &AtomicBool::new(false)).is_none());
+    assert!(s.check_output(key(), out).is_err());
+    closed(peer);
+}
+
+#[test]
+fn launch_failure_cannot_be_rebound() {
+    let (mut s, peer) = paired();
+    let (_, out) = s.claim(0, &AtomicBool::new(false)).unwrap();
+    s.started(0, out, None);
+    s.started(0, out, Some(key()));
+    assert!(s.check_output(key(), out).is_err());
+    closed(peer);
 }
