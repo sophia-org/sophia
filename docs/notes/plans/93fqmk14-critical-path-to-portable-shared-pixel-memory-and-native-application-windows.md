@@ -621,6 +621,14 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, portable accounting.** [Queue retirement](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#portable-queue-accounting)
+and the supplied receiver passed the same checks on Linux, macOS,
+FreeBSD and PureDarwin. Keep process and transport limits in host
+code. [Both SDKs ran within guest limits](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#linux-guest-launch-limits)
+on the existing Unix stream. Step 6 still needs a bound on all
+transport costs, final writer evidence and protected application
+admission on one path. Keep step 7 open.
+
 **2026-12-29, confined sender.** The [private Linux test](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-confined-sender-per-queue)
 checked cancellation and final writer retirement with one confined
 task per queue. A missing retirement receipt left a lasting charge.

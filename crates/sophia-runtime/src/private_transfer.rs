@@ -12,6 +12,8 @@ use std::io::{self, IoSliceMut};
 use std::time::Instant;
 mod funding;
 pub(crate) use funding::Funding;
+mod queue;
+pub(crate) use queue::QueueCharge;
 mod receive;
 #[cfg(feature = "experimental-resident-transfer")]
 mod reservation;
@@ -113,7 +115,7 @@ pub enum Failure {
 /// exactly two destinations. Reuse requires the last reader to let go.
 pub struct Receiver<I> {
     input: Option<I>,
-    _queue: std::sync::Arc<ImageCharge>,
+    _queue: std::sync::Arc<QueueCharge>,
     grant: Grant,
     free: Vec<WindowImageStorage>,
     incoming: Option<Incoming>,

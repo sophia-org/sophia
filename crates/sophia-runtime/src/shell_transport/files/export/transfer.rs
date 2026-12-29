@@ -48,7 +48,7 @@ struct Stream(Arc<ChargedSocket>);
 // Keep this field order on setup failure as well as normal teardown.
 struct ChargedSocket {
     socket: UnixStream,
-    _queue: Arc<crate::image_budget::ImageCharge>,
+    _queue: Arc<crate::private_transfer::QueueCharge>,
 }
 
 #[cfg(not(feature = "experimental-resident-transfer"))]
@@ -97,7 +97,7 @@ pub(in crate::shell_transport) struct Supplied {
     pub sites: Vec<Site>,
     pub budget: PanelBudget,
     pub socket: UnixStream,
-    pub prepaid: Option<Arc<crate::image_budget::ImageCharge>>,
+    pub prepaid: Option<Arc<crate::private_transfer::QueueCharge>>,
     pub wake: Wake,
     pub work: Option<sophia_wake::Notifier>,
     pub store_engine: Option<EngineInstance>,

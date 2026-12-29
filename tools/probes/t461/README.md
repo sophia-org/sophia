@@ -1,6 +1,50 @@
-# Linux pixel queue and resident panel checks
+# Pixel queue and resident panel checks
 
-Run from the root of the Sophia checkout. These are independent,
+## Portable queue accounting and receiver
+
+From the checkout run the same checks on each Unix host with the
+repository Rust toolchain, Python 3 and the locked dependencies cached.
+
+```sh
+sh tools/probes/t461/check-portable.sh
+```
+
+The runner builds the Runtime library with test support and links the
+existing sixteen receiver checks. It also compiles the budget and
+queue modules directly with their six unit tests. Expect 22 passes.
+This avoids the full workspace's platform-specific development
+dependencies. The receiver checks use supplied backing and a Unix
+stream or test input. The queue accounting itself needs no OS resource
+API, file descriptor or process ID.
+
+To run the same executable in a guest, use a new output path. With
+two more arguments the script cross-compiles for that Rust target
+using the specified linker. Install the target libraries and provide
+a linker with the guest's system libraries. On Mini the arm64 build
+also ran in PureDarwin. The FreeBSD guest used a Zig linker wrapper
+with the matching sysroot.
+
+```sh
+sh tools/probes/t461/check-portable.sh --build-only "$native_test"
+sh tools/probes/t461/check-portable.sh --build-only "$bsd_test" x86_64-unknown-freebsd "$bsd_linker"
+```
+
+Run the resulting file with `--test-threads=1` on the matching system.
+Require the 22 named passes and a successful exit.
+
+The owner reserves one queue allowance before setup. It can give up a
+local reservation on rollback. Before a writer can escape, its host
+adapter takes one retirement obligation. All local readers share the
+original reservation. A confirmed retirement releases the writer's
+share. A missing confirmation converts the allowance into a lasting
+charge when the final share goes away. Image readers keep their own
+charges throughout. A port must supply its own writer and release
+evidence. Only the confined test currently exercises an external
+handoff. See the [portable checks](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#portable-queue-accounting).
+
+## Linux experiments
+
+Run the following checks from the root of the checkout. They are independent,
 screenless checks. Read the
 [qualification result](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#two-message-queues-on-crunch)
 before interpreting a successful exit.
@@ -103,3 +147,38 @@ replace a role's offer and grant, and the test supplies the expiry
 time for the short frame. This exercise gives no evidence of the full
 kernel allocation cost, an authenticated application launch or actual
 presentation. See the [recorded results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-confined-sender-per-queue).
+
+## Linux guest launch limits
+
+Use a Linux x86-64 machine with KVM, QEMU, Bubblewrap, a static C
+toolchain, Python 3, cpio, gzip and a local kernel with built-in cgroup
+v2, memory, pids, POSIX message queues, devtmpfs and a serial console.
+Use trusted local binaries only. The runner reads their dynamic
+dependencies with `ldd`. See [the SDK build commands](../../../docs/notes/investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#repeating-revision-18).
+Build each Session test executable from the current tree and keep
+both output paths.
+
+```sh
+for storage in experimental-panel-transfer experimental-resident-transfer
+do
+  cargo test --locked --offline -p sophia-session --lib --no-run \
+    --features "$storage,experimental-native-frame-transaction"
+done
+bash tools/probes/t461/linux/run.sh "$kernel" "$supplied" "$resident" "$c_peer" "$rust_peer"
+```
+
+The runner creates a temporary initramfs. Only its init process sets
+limits, inside the disposable guest. Session and each SDK run as an
+ordinary user. The VM has no network, host filesystem share, writable
+disk or display. The guest grants four tasks and 32 MiB to each fresh
+SDK cgroup. It checks the limits before executing the SDK,
+verifies the same PID after exec and waits for the group to empty.
+It records the group's charge at exit independently of task count.
+Guest init prints each test's output after collecting its launch
+records so the two streams cannot split a line.
+
+Expect one four-task control, eight named Session cases, sixteen SDK
+launches and a successful check of the serial log. The control uses
+a POSIX queue. The SDKs keep the revision 18 Unix stream. Do not
+combine their results into a claim about a single transport.
+See [the guest results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#linux-guest-launch-limits).

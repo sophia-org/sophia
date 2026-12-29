@@ -198,7 +198,7 @@ impl ShellFileWire {
         epochs: &ContentEpochRegistry,
         config: PanelChannel,
         now: Instant,
-        prepaid: Option<std::sync::Arc<crate::image_budget::ImageCharge>>,
+        prepaid: Option<std::sync::Arc<crate::private_transfer::QueueCharge>>,
     ) -> Result<(), PanelStop> {
         if self.panel.is_some() || self.image.is_some() {
             return Err(PanelStop::Custody(Errno::EACCES));

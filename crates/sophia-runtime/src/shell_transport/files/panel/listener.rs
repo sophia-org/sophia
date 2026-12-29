@@ -27,14 +27,14 @@ pub(in crate::shell_transport::files) struct Pending {
 pub(in crate::shell_transport) struct Listening {
     path: PathBuf,
     pub(in crate::shell_transport) listener: UnixListener,
-    queue: Arc<crate::image_budget::ImageCharge>,
+    queue: Arc<crate::private_transfer::QueueCharge>,
 }
 
 // Drop the accepted socket before returning its allowance on any
 // credential, grant or allocation error.
 pub(in crate::shell_transport) struct Accepted {
     socket: UnixStream,
-    queue: Arc<crate::image_budget::ImageCharge>,
+    queue: Arc<crate::private_transfer::QueueCharge>,
 }
 
 impl Drop for Listening {
@@ -66,7 +66,7 @@ impl Listening {
             PanelPlan::queue(&fd).map_err(|_| ShellTransportError::WrongContentGrant)?;
         #[cfg(not(feature = "experimental-resident-transfer"))]
         let allowance = crate::shell_transport::files::export::transfer::SUPPLIED_QUEUE;
-        let queue = Arc::new(
+        let queue = crate::private_transfer::QueueCharge::local(
             bytes
                 .reserve(allowance)
                 .map_err(|_| ShellTransportError::ContentQueueSaturated)?,

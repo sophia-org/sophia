@@ -1,5 +1,6 @@
 //! Private Linux lab. The test binary and its two single-task children
 //! run alone in a disposable IPC namespace. See tools/probes/t461.
+use super::queue::retirement::Writer;
 use super::*;
 use sophia_linux_peer::{
     ResidentPixels,
@@ -9,7 +10,6 @@ use sophia_protocol::{Size, pixel_ring::RingRefusedReason};
 use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::time::Duration;
 
 // The fixture reserves a queue allowance, not a measured kernel ceiling.
@@ -53,7 +53,7 @@ fn until(mut done: impl FnMut() -> bool) {
 struct Lane {
     receiver: Option<Receiver<Messages>>,
     writer: Child,
-    debit: Option<Arc<ImageCharge>>,
+    debit: Option<Writer>,
     scope: Scope,
 }
 
@@ -72,7 +72,7 @@ impl Lane {
             capacity: BYTES,
             queue_bytes: QUEUE,
         };
-        let debit = Arc::new(account.reserve(QUEUE).unwrap());
+        let debit = QueueCharge::local(account.reserve(QUEUE).unwrap());
         let [funds] = Funding::resident([grant], account, Some(&debit)).unwrap();
         let (reader, writer) = queue_test::pair().unwrap();
         let mut rx = Receiver::resident_on(Messages(reader), funds, || {}).unwrap();
@@ -83,6 +83,7 @@ impl Lane {
             }),
         }
         .unwrap();
+        let debit = QueueCharge::before_handoff(&debit).unwrap();
         let writer = Command::new("/sender")
             .stdin(Stdio::piped())
             .stdout(Stdio::from(writer))
@@ -216,7 +217,7 @@ impl Lane {
         if self.receiver.is_some() || self.writer.try_wait().unwrap().is_none() {
             return false;
         }
-        drop(self.debit.take().unwrap());
+        self.debit.take().unwrap().retired();
         true
     }
 }
@@ -227,9 +228,7 @@ impl Drop for Lane {
             drop(self.receiver.take());
             // No receipt from this owner. Even later cleanup by the test
             // harness cannot give this credit to another launch.
-            Arc::into_inner(debit)
-                .expect("reader still holds the queue")
-                .sent();
+            drop(debit);
             let _ = self.writer.kill();
             let _ = self.writer.wait();
         }

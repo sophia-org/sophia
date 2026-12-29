@@ -111,7 +111,9 @@ them.
 | What an X client makes of the served keyboard, read with libX11 | `tools/probes/x11_keymap.c`, driven by `cargo test -p sophia-x-authority --test keymap_reader` | the header of each |
 | The X Test Suite (XTS5) against the X authority | `tools/probes/x11_conformance/xts.py` with a built `~/src/xts` | the same section |
 | Shell pixel ring frames: exact pixels and settlement, in one process with no display | `cargo test -p sophia-runtime --test shell_ring_workload` | the header of `crates/sophia-runtime/tests/support/ring_workload.rs` |
-| A full Linux message queue, writer lifetime and locked panel replacement | `sh tools/probes/t461/check.sh` and the isolated Rust tests | [Linux pixel queue and resident panel checks](../tools/probes/t461/README.md) |
+| Shared queue accounting and receiver behavior across Unix hosts | `sh tools/probes/t461/check-portable.sh` | [Portable queue accounting and receiver](../tools/probes/t461/README.md#portable-queue-accounting-and-receiver) |
+| SDK task and memory limits in a disposable Linux guest | `tools/probes/t461/linux/run.sh` | [Linux guest launch limits](../tools/probes/t461/README.md#linux-guest-launch-limits) |
+| A full Linux message queue, writer lifetime and locked panel replacement | `sh tools/probes/t461/check.sh` and the isolated Rust tests | [Pixel queue and resident panel checks](../tools/probes/t461/README.md) |
 | Two confined Linux senders, queue charges and retirement in either order | `sh tools/probes/t461/check-confined.sh` | [One confined sender per queue](../tools/probes/t461/README.md#one-confined-sender-per-queue) |
 | Three shared slots with a cooperating producer, snapshot or direct read, software only | `tools/probes/t466/check.sh` with the reference fill | [Three shared slots](../tools/probes/t466/README.md) |
 | Compare eventfd writes on the same software frame queue | `tools/probes/t466/check-wake.sh` with the reference fill on Linux | [Wake policies](../tools/probes/t466/README.md#compare-wake-policies-on-linux) |

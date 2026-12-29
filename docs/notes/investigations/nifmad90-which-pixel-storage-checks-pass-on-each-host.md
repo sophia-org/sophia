@@ -285,6 +285,91 @@ The final isolated run is in `script-third.log`, repetitions in
 `bounded461/proof.sha256` from `source461/`. The source patch applies to
 Sophia `3cc6f0bd8`.
 
+## Portable queue accounting
+
+On 2026-12-29 the [same 22 tests](../../../tools/probes/t461/README.md#portable-queue-accounting-and-receiver)
+passed on four systems. The logs agree on every test name.
+
+| System | Execution | Budget and retirement | Receiver with supplied storage |
+| --- | --- | --- | --- |
+| Linux on Crunch | Native x86-64 | 6/6 | 16/16 |
+| macOS on Mini | Native arm64 | 6/6 | 16/16 |
+| FreeBSD 15.2 | Guest on Mini, cross-built for amd64 | 6/6 | 16/16 |
+| PureDarwin | Guest on Mini, same arm64 executable as macOS | 6/6 | 16/16 |
+
+The shared code charges each queue once. While setup stays local,
+rollback returns its allowance. Before passing a writer to a client,
+the host takes a single obligation to account for every writer.
+The last local reference and the host's confirmation can arrive in
+either order. Both are necessary to return the allowance. Losing
+the confirmation leaves a lasting debit in the grant, launch entry
+and parent. Other image storage can still return its own credit.
+
+On Mini the tests rejected four altered builds that returned credit
+early, reused the writer, ignored retirement or accepted a second use
+of the original debit. See `owner-controls.log`.
+
+The confined Linux test exercises the handoff. The other platforms
+exercise the same accounting with supplied outcomes. Each port still
+needs to bound its transport and establish when the last writer is
+gone. A successful close or an empty process group alone cannot
+establish that. No host gains admission from these checks.
+
+The harness links the Runtime library and compiles the budget and
+queue unit tests separately. On Mini the full Runtime test build
+stopped in the existing `sophia-isb` dependency on Linux memory file
+seals and `LinuxDontFork`. The macOS and FreeBSD library builds each
+reported 15 warnings. The standalone test driver built with warnings
+denied. See `hosts.log`, `mini-prod.log`, `linux-prod.log`,
+`bsd/portable.serial` and `pure.serial` in the records below.
+
+## Linux guest launch limits
+
+The [disposable guest](../../../tools/probes/t461/README.md#linux-guest-launch-limits)
+used Crunch's Linux 6.18.71_1 kernel. Its common cgroup allowed 128
+tasks and 512 MiB. The Session group allowed 64 tasks and 384 MiB.
+Each new SDK group allowed four tasks and 32 MiB. All disabled swap.
+Session and the SDKs ran as an ordinary user with a 1 MiB lock limit.
+These are guest test settings. The application ceilings and host
+configuration did not change.
+
+Before each SDK exec, guest init checked the launcher's parent,
+placed the single-threaded stub in an empty group and read back the
+limits and membership. Init then checked the executable and membership
+of that same PID. The Session test waited for a successful child exit.
+Init required an empty group before accepting the next launch.
+
+Two boots of the final build each passed eight cases with 16 SDK
+launches. Both C and Rust used revision 18 with supplied and registered
+destinations. Each combination ran 120 frames beside a partial window,
+200 beside a stalled panel, 50 beside a busy panel and two retained
+frame transactions with a predecessor release. The window, time and
+renderer callbacks came from the fixture. The SDKs used the existing
+9P role and Unix pixel stream. The test launcher bypassed protected
+application startup.
+
+In `final.log` every C group peaked at one task and every Rust group
+at two. No SDK group hit its task or memory limit. After each group
+emptied, `memory.current` still read 208,896 to 684,032 bytes.
+The sampled `sock` counter stayed at zero. Neither counter isolates
+all transport allocations or proves the final release. The parent
+and Session peaks accumulate across cases within a boot.
+
+A separate control in each boot admitted four tasks and refused a
+fifth with `EAGAIN`. Four senders transferred 32,768 bytes through a
+two-message POSIX queue. The receiver waited for a full queue before
+draining it. No SDK used this queue. This bounds the number of tasks
+in this control. Costs of concurrent calls, kernel allocations and
+outstanding references still need a bound for the chosen carrier.
+
+Both machines keep `source461/cg461/` under the [evidence directories](#evidence).
+Verify `cg461/proof.sha256` from `source461/`. The patch applies to
+Sophia `641f11072`. See `final.log`, `repeat.log` and `summary.log`.
+The verifier refused 12 altered logs. Earlier packaging attempts
+missed a library path. Rehearsals included a cached build and
+interleaved serial output. Only the final two boots used the rebuilt
+executables and separate test output.
+
 ## Resident panel replacement on Crunch
 
 These tests use the private Session receiver and its existing fixture

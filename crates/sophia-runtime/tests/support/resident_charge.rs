@@ -220,14 +220,14 @@ fn prepaid_stream_must_match_the_amount_and_owning_branch() {
         (&owner, plan.queue - 1),
         (&owner, plan.queue + 1),
     ] {
-        let wrong = Arc::new(account.reserve(size).unwrap());
+        let wrong = super::QueueCharge::local(account.reserve(size).unwrap());
         assert!(matches!(
             Funding::resident(grants, &images, Some(&wrong)),
             Err(Failure::Invalid)
         ));
         assert_eq!(root.used(), size);
     }
-    let debit = Arc::new(owner.reserve(plan.queue).unwrap());
+    let debit = super::QueueCharge::local(owner.reserve(plan.queue).unwrap());
     let both = Funding::resident(grants, &images, Some(&debit)).unwrap();
     assert_eq!(root.used(), plan.charge);
     assert!(both.iter().all(|lane| Arc::ptr_eq(&debit, &lane.queue)));

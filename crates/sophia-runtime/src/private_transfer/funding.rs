@@ -1,11 +1,13 @@
 //! A transfer owns one queue and two destinations per target. Reserve
 //! the set once, then give each image its own debit and return place.
-use super::{Failure, Grant, ImageBudget, ImageCharge, SurfaceId, Target, image_charge};
+use super::{
+    Failure, Grant, ImageBudget, ImageCharge, QueueCharge, SurfaceId, Target, image_charge,
+};
 use std::sync::Arc;
 
 pub(crate) struct Funding<T> {
     pub(crate) grant: Grant,
-    pub(crate) queue: Arc<ImageCharge>,
+    pub(crate) queue: Arc<QueueCharge>,
     pub(crate) source: Option<ImageCharge>,
     pub(super) surface: SurfaceId,
     pub(super) allowance: usize,
@@ -16,7 +18,7 @@ impl Funding<()> {
     pub(crate) fn supplied<const N: usize>(
         grants: [Grant; N],
         budget: &ImageBudget,
-        prepaid: Option<&Arc<ImageCharge>>,
+        prepaid: Option<&Arc<QueueCharge>>,
     ) -> Result<[Self; N], Failure> {
         Self::reserve(grants, budget, prepaid, |_| Ok(0), || Ok(()))
     }
@@ -27,7 +29,7 @@ impl Funding<crate::window_image::disposal::Ticket> {
     pub(crate) fn resident<const N: usize>(
         grants: [Grant; N],
         budget: &ImageBudget,
-        prepaid: Option<&Arc<ImageCharge>>,
+        prepaid: Option<&Arc<QueueCharge>>,
     ) -> Result<[Self; N], Failure> {
         Self::reserve(
             grants,
@@ -50,7 +52,7 @@ impl<T> Funding<T> {
     fn reserve<const N: usize>(
         grants: [Grant; N],
         budget: &ImageBudget,
-        prepaid: Option<&Arc<ImageCharge>>,
+        prepaid: Option<&Arc<QueueCharge>>,
         extent: impl Fn(usize) -> Result<usize, Failure>,
         mut place: impl FnMut() -> Result<T, Failure>,
     ) -> Result<[Self; N], Failure> {
@@ -94,7 +96,7 @@ impl<T> Funding<T> {
         let mut debit = budget.reserve(required).map_err(|_| Failure::Budget)?;
         let queue = match prepaid {
             Some(queue) => queue.clone(),
-            None => Arc::new(debit.split(first.queue_bytes).ok_or(Failure::Invalid)?),
+            None => QueueCharge::local(debit.split(first.queue_bytes).ok_or(Failure::Invalid)?),
         };
         let mut funded = Vec::with_capacity(N);
         for (grant, surface, charge) in plans {
