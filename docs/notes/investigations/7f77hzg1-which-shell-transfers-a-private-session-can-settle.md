@@ -7,7 +7,104 @@ tags: [investigation, rendering, session]
 ---
 # Which shell transfers a private Session can settle
 
-## Result
+## Revision 18 on Crunch, 2026-12-29
+
+The [transfer profile](../../sophia-shell-transfer-v1.md) and
+[retained frames](../../sophia-shell-transfer-frames-v1.md) now have a
+joined Session test. The two SDKs use independent codecs. The owner and
+each child must select the same profile. Neither the ordinary owner nor
+an installed Session with experimental features can grant the test path.
+The revision 17 sheet and revision 13 owned-ring negotiation stay separate.
+
+| Private tree | Signed revision |
+| --- | --- |
+| Sophia transfer contract | `d888030ccdf443dffd9d3d8b29843229cb7b08c3` |
+| Sophia frame supplement | `fe8664e383cab950f199212535ed4488cb630150` |
+| Sophia owner and tests | `fdf0ee01ff4d9cc8e4ea011d6c88ef9c65992250` |
+| C SDK | `bc527a8f16d04064759cbf575c82d58fe3daaa2b` |
+| Rust SDK | `6bb8732545aca571ef852291300e00b9d45acdff` |
+
+Each SDK pins both sets of contract text, KDL and golden bytes. The
+transfer-only handshake requires `0x08000781`. The retained profile adds
+bit 18 and requires `0x08040781`. Each welcome adds only bit 1. Single-bit
+changes fail. The retained receiver accepts four request layouts from
+the frame corpus and refuses both embedded ring offers. The transfer-only
+receiver refuses all six. Revision 16 and its PT3 offers have no fallback.
+
+| Producer | Storage | Partial window | Stalled revision 10 | Busy revision 10 | Retained scenes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| C | Supplied | 120 | 200 | 50 | 2 |
+| Rust | Supplied | 120 | 200 | 50 | 2 |
+| C | Resident | 120 | 200 | 50 | 2 |
+| Rust | Resident | 120 | 200 | 50 | 2 |
+
+The first three counts are accepted full frames of 1920 × 24 with pixels
+checked. The last column is a separate two-scene test. Each child holds
+an accepted destination after source release. It opens a stream and
+commits that destination. It then commits a replacement with a predecessor
+retirement. Session verifies the pixels and supplies Prepared and Presented
+callbacks. A reader holds the first image through the second presentation.
+The peer requires the second terminal before the predecessor return and
+waits for both that return and explicit stream closure. The current image
+remains with Session until disconnect. A separate 9P peer receives a failed
+second terminal. After dropping the test readers, Session can still acquire
+the first resource and verify every pixel.
+
+Two controls found mismatches in the initial peers. C accepted a missing
+second credit. Rust accepted zero work-area or window-manager generation.
+Both now require nonzero generations and renewed credit on both successful
+terminals in this two-frame case. Both require zero credit on Prepared.
+
+The Runtime tests also matched the revision 10 pixels for the 1920 × 24
+bar in both builds and the 1920 × 512 bar in the supplied build. The
+larger resident pair exceeds the existing lock allowance. The 60 Hz
+and burst CPU comparisons for revision 18 remain unmeasured. A separate
+caller linked the non-test Runtime library built with both experimental
+features and no test support. Both entry points returned
+`UnsupportedRevision` before creating a pixel listener or reserving bytes.
+
+The tests supply authority, allocation and display completions. They cover
+one target, equal launch epochs, full frames and the base frame profile.
+They do not establish general desktop parity, a public application path,
+physical presentation or a CPU or latency result. No host has all four
+guarantees. Revision 10 removal remains gated.
+
+### Repeating revision 18
+
+Build the C peer with `make check-st1` in the C SDK. In the Rust SDK use
+`cargo-slot sophia-desktop-sdk-rs cargo build --offline --locked -p sophia-shell-client --features experimental-panel-st1 --example private-panel-st1`.
+Set `SOPHIA_PRIVATE_PANEL_PEER` to the absolute path of `build/st1-peer`
+or `private-panel-st1` and repeat for the other producer. The Session
+test supplies `--frames` only for the retained case.
+
+```sh
+for storage in experimental-panel-transfer experimental-resident-transfer
+do
+  features="$storage,experimental-native-frame-transaction"
+  cargo-slot sophia cargo test --locked --offline -p sophia-runtime --features "$features" --lib
+  cargo-slot sophia cargo test --locked --offline -p sophia-session --features "$features" --lib -- shell_component_connections::panel::tests --test-threads=1
+  cargo-slot sophia cargo test --locked --offline -p sophia-session --features "$features" --lib -- --ignored sdk_retained_frames sdk_panel_with_window_and_neighbours --test-threads=1
+done
+```
+
+On Crunch a resident Runtime run reported 20 failures and the first
+workspace check reported 19. The fixture maps a failed destination
+registration to `EOPNOTSUPP`. The same Runtime binary passed all 24
+active panel cases on each of ten solo runs with three or six threads.
+Running two copies concurrently failed in both processes on each of
+three attempts. This isolates a conflict between simultaneous tests.
+It does not establish which kernel limit caused it. Run one resident
+test process at a time for conformance on this machine. Keep runtime
+refusals and lock limits intact. A C portal check in the first SDK suite
+failed at the child exit assertion. Three direct repeats and
+both suites then passed without a source change. Its cause is unknown.
+
+The directories below contain `frames-final-*.log` for the joined runs,
+`frames-solo-*.log` and `frames-overlap-*.log` for the isolation controls,
+`frames-admission.log` for the production refusal control and
+`frames2-c.txt` and `frames2-rs.txt` for peer checks and digests.
+
+## Earlier revision 16 result
 
 On Crunch, two independent Linux producers sent full frames to the
 [private CPU panel](../plans/xzv9dytc-keep-display-pixels-in-session-owned-storage.md#private-linux-rehearsal).
@@ -17,7 +114,7 @@ These tests use Session owners with supplied authority. No installed
 session or physical display took part.
 
 The [shell migration](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
-still needs a public transfer contract and a qualified host. The
+at that point needed a distinct transfer contract and a qualified host. The
 [allocation ledger](../../../protocol/sophia-shell-allocations.md)
 reserves revision 14 and bit 23 for a mapped ring. [Section 9](../../sophia-shared-pixel-memory.md#9-versioning-and-negotiation)
 excludes frame transactions from that revision. The [storage
@@ -140,7 +237,7 @@ the revision 10 workload. Distinguish the new storage permissions at
 negotiation and test the replacement for frame transactions before
 [removing the old carrier](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t492).
 
-## Repeat on Linux
+## Repeat the historical revision 16 build on Linux
 
 In the C SDK run `make check-pt3`. In the Rust SDK run
 `cargo-slot sophia-desktop-sdk-rs cargo build --locked --offline -p sophia-shell-client --features experimental-panel-pt3 --example private-panel-pt3`.

@@ -621,6 +621,14 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, revision 18.** [Both producers and the Session owner](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#revision-18-on-crunch-2026-12-29)
+pass the transfer and retained frame cases in disposable builds. The
+explicit [retained profile](../../sophia-shell-transfer-frames-v1.md)
+uses accepted CPU resources with no ring offer. The comparison still
+needs the full step 7 workload, a qualified host and step 6 application
+admission. Keep t461 open. Deployment and revision 10 removal remain
+separate decisions.
+
 **2026-12-29, approved change of carrier.** Use
 [revision 18 and bit 27](../../sophia-shell-transfer-v1.md) for
 [Session-owned storage](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md).
@@ -630,12 +638,12 @@ Revision 14 stays frozen. The initial transfer profile excludes frame
 transactions. Require an explicit replacement and demonstrate parity
 before t492. Keep all host, application and workload gates below.
 
-**2026-12-29, private build.** [The Session checks](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md)
+**2026-12-29, earlier revision 16 build.** [The Session checks](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md)
 cover 16 sources per component, 32 across Session and one 64 MiB
 receiver budget across replacements. Both private SDK producers ran
 beside revision 10. The frame tests use an internal owner. Revision 14
 remains frozen to a mapped ring. Public negotiation, the application
-gate, host evidence and end-to-end frame transactions remain open.
+gate, host evidence and end-to-end frame transactions were open in that build.
 
 **2026-12-29.** The [t466 decision](#t466) clears the comparison
 dependency for development. Keep the private snapshot. Decide and
