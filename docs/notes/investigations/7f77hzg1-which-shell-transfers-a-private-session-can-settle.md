@@ -7,6 +7,65 @@ tags: [investigation, rendering, session]
 ---
 # Which shell transfers a private Session can settle
 
+## Pixel listener and window checks on Crunch, 2026-12-29
+
+At `35e4516b4`, a peer could connect to `pixel-v1.sock` before Session
+had charged the panel budget. The regression test observed no debit for
+the pending connection. In `fc392a59aa82bc0813e97126094b754e67a57246`,
+Session reserves one queue allowance before binding the socket. The
+listener closes on the first accept. The same reservation follows the
+socket through the identity check, setup and teardown. Session checks
+the amount and the accounts before reserving two images per target.
+
+On Crunch the supplied allowance was 131,072 bytes and the resident
+allowance was 212,992 bytes. Tests checked the debit independently before
+the first allocation. They cancelled one attempt with a connected peer
+and joined another with room for exactly the queue and two images.
+A separate 777-byte reservation survived both attempts. Killing a
+producer left exactly one image charged through its last reader.
+
+Session refused to bind when the budget fell one byte short. A second
+bind preserved the existing path. A second nonblocking connection
+returned `EAGAIN` while the first was queued. Session refused EOF and
+bytes already present at accept. An admitted child submitted a real
+9P allocation while its parent held the pixel socket. Session refused
+the different PID, removed the path and returned the reservation.
+The older `SOPHIA_PANEL_HELLO` test now leaves the sibling socket
+free for the foreign process. That test stayed disabled because this
+Rust SDK lacks the separate peer it expects.
+
+The [same SDK revisions](#revision-18-on-crunch-2026-12-29) passed
+both joined tests in both builds, eight cases in all. The application
+withheld the last byte of frame two through both panel presentations
+and the release of the first panel image. The window kept frame one
+through expiry. The resident build now uses [registered window destinations](btvms1il-when-a-native-window-stops-sending-pixels.md#resident-window-on-crunch-2026-12-29)
+alongside the panel. The fixtures still supply admission, the window
+clock and the display callbacks.
+
+This fixes the timing of the debit. The [Linux queue counterexample](nifmad90-which-pixel-storage-checks-pass-on-each-host.md)
+still applies. A sender queued 507,904 bytes against a receiver
+allowance of 212,992. Backlog limits connections. The check at accept
+only observes the queue at that instant. Neither establishes a bound
+on aggregate kernel memory or scheduling delay. Host admission stays
+closed.
+
+The supplied and resident Runtime suites passed 358 and 373 tests
+respectively. Session passed 11 and 12 focused tests before running
+the two external SDK cases separately for each language.
+With test support disabled, both Runtime builds refused both profiles
+with `UnsupportedRevision`. Neither created a pixel listener or reserved
+epoch bytes. The private queue and window checks change no SDK pin.
+The default workspace run passed 7,413 tests with 133 ignored.
+`cargo xtask check` passed on Crunch. See `host-default-final.log`
+and `host-gate.log`.
+
+Use the [revision 18 commands](#repeating-revision-18) below.
+`host-red.log` captures the original failure. `host-rt-*.log`,
+`host-joined-*.log`, `host-final-*.log` and `host-window.log`
+record the focused runs. `host-admission*.log` records the four
+non-test refusals. The two machines keep the same
+`host-proof.sha256` in the evidence directories below.
+
 ## Revision 18 on Crunch, 2026-12-29
 
 The [transfer profile](../../sophia-shell-transfer-v1.md) and

@@ -621,6 +621,15 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, private Linux checks.** Session now
+[charges the pixel queue before bind](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#pixel-listener-and-window-checks-on-crunch-2026-12-29).
+Both SDKs settled retained frames beside a stalled window. The
+[registered window test](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#resident-window-on-crunch-2026-12-29)
+checked the last reader, wake and replacement under one launch account.
+The sender can still exceed the queue allowance. Keep host admission
+closed. Step 6 needs a bounded channel and application admission through
+the launch dispatcher. The full step 7 comparison remains outstanding.
+
 **2026-12-29, revision 18.** [Both producers and the Session owner](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#revision-18-on-crunch-2026-12-29)
 pass the transfer and retained frame cases in disposable builds. The
 explicit [retained profile](../../sophia-shell-transfer-frames-v1.md)

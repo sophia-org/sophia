@@ -74,6 +74,40 @@ with three ignored. The runtime test target pulls in Linux-only
 `crates/sophia-runtime/tests/support/private_transfer.rs` passed all 16
 tests. These checks do not exercise the Linux Session on macOS.
 
+## Resident window on Crunch, 2026-12-29
+
+In `fc392a59aa82bc0813e97126094b754e67a57246` the private Session
+fixture registered both destinations of a 9 × 5 window on Linux.
+The receiver used the configured surface and the window grant's
+budget. The fixture disabled descriptor passing before handing the
+other socket to the test producer. A registration failure ends setup.
+
+With two readers of frame one, the owner presented frame two.
+Dropping one reader left frame three busy and the wake descriptor
+quiet. Dropping the last reader on another thread notified the owner.
+The test then retried frame three successfully. A reader retained
+through shutdown kept all 180 bytes readable. After the disposal
+worker drained, the grant and launch account still paid for that
+image. The charge was 8,192 bytes on this host. The check takes the
+larger of the accounting floor and the native mapping extent.
+
+A fresh owner under the same launch account could not fund a
+replacement while that reader lived. It still failed with one byte
+withheld after the reader dropped. Restoring that byte admitted the
+new grant, which displayed a different picture. After disposal the
+account returned to zero. Run this test alone on Crunch.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-session --features experimental-resident-transfer,experimental-native-frame-transaction --lib -- resident_window_holds --ignored --test-threads=1
+```
+
+The [joined shell checks](7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#pixel-listener-and-window-checks-on-crunch-2026-12-29)
+used these destinations with a stalled window. Application admission,
+the socket pair, offers and presentation decisions remain fixture
+inputs. The wake test retries manually. The launched application
+dispatcher still selects the existing ring. A public transfer grant,
+SDK records and a bounded host channel remain open.
+
 ## Current resumption
 
 For [t466](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466),
