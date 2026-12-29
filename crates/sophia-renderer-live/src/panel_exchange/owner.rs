@@ -109,6 +109,14 @@ impl<T> Copies<T> {
         }
     }
 
+    fn wait_initial(&mut self, locked: bool, now: Instant) -> Result<()> {
+        self.lock(locked, now);
+        if self.pending.is_some() || self.collect(now)?.is_some() {
+            return Err(UNKNOWN);
+        }
+        Ok(())
+    }
+
     fn lock(&mut self, locked: bool, now: Instant) {
         if locked == self.timing.locked() {
             return;
@@ -431,6 +439,20 @@ impl Controller {
             self.stop(reason);
         }
         result
+    }
+
+    /// Observe deadlines while the login owner collects the receipt. Do not
+    /// remove an offer already waiting in the 9P queue until that receipt.
+    pub fn await_initial_receipt(&mut self, locked: bool, now: Instant) -> Result<()> {
+        if self.stopped.is_some() {
+            // A negative decision has already closed the worker. Its sole
+            // remaining input is the verifier's refusal receipt.
+            return Ok(());
+        }
+        if !self.initial.confirmed() {
+            return Err("sheet_refused");
+        }
+        self.copies.wait_initial(locked, now)
     }
 
     pub fn bound(&self) -> bool {

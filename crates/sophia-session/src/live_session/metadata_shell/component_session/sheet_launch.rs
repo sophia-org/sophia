@@ -8,7 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Only a release with an independently verified launch and image handoff
 /// can be reviewed here. The previous transfer digest is unrelated. There
 /// is no approved build, issuer or restart policy in the private stack.
+type LoginOwner = fn(ComponentConnectionKey) -> Option<std::os::unix::net::UnixStream>;
+
 struct Release {
+    // Takes an already authenticated, exclusively owned channel without
+    // blocking. There is no production provider in this private build.
+    login_owner: LoginOwner,
     file: &'static str,
     digest: [u8; 32],
 }
@@ -19,6 +24,7 @@ const APPROVED: Option<Release> = None;
 static CLAIMED: AtomicBool = AtomicBool::new(false);
 
 pub(super) struct Startup {
+    login_owner: Option<LoginOwner>,
     candidate: Option<(usize, PathBuf)>,
     lean: bool,
     output: Option<HeadlessOutput>,
@@ -48,6 +54,7 @@ impl Startup {
         release: Option<Release>,
         check: impl FnOnce(&Path, [u8; 32]) -> bool,
     ) -> Self {
+        let login_owner = release.as_ref().map(|r| r.login_owner);
         let candidate = release.and_then(|release| {
             let mut bars = roles
                 .iter()
@@ -84,6 +91,7 @@ impl Startup {
             Some((slot, program))
         });
         Self {
+            login_owner: candidate.as_ref().and(login_owner),
             candidate,
             lean: false,
             output: None,
@@ -129,6 +137,15 @@ impl Startup {
         } else {
             record(slot, "launch");
         }
+    }
+
+    pub(super) fn take_verifier(
+        &mut self,
+        key: ComponentConnectionKey,
+        output: HeadlessOutput,
+    ) -> Option<std::os::unix::net::UnixStream> {
+        self.check_output(key, output).ok()?;
+        self.login_owner.take()?(key)
     }
 
     pub(super) fn check_output(

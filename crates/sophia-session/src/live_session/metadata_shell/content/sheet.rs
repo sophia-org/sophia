@@ -6,11 +6,17 @@ use sophia_backend_live::sheet_cadence::{self, Phase};
 use sophia_backend_live::{LiveProductionVisualRuntime, LiveRenderDeviceIdentitySnapshot};
 use sophia_linux_peer::panel_sheet::Supervision;
 use sophia_protocol::{ContentAllocationRequest, ContentGrant, TransactionId};
+use sophia_renderer_live::panel_exchange::InitialClaim;
 use sophia_renderer_live::panel_exchange::{
     Controller, CopyBudget, Launch, PanelClock, Placement, Record, SheetRequest,
 };
 use sophia_runtime::{ContentResourceLease, image_budget::ImageBudget};
+use std::os::unix::net::UnixStream;
 use std::time::Instant;
+
+mod admission;
+mod verification;
+use admission::Admission;
 
 type Request = (TransactionId, ContentAllocationRequest);
 const EXTENT: u64 = 4 * 1024 * 1024;
@@ -56,6 +62,7 @@ impl Drop for Cadence {
 }
 
 struct Running {
+    admission: Admission,
     cadence: Cadence,
     controller: Controller,
     _record: Record,
@@ -106,6 +113,7 @@ pub(super) struct Sheet {
     node: LiveRenderDeviceIdentitySnapshot,
     budget: ImageBudget,
     supervision: Option<Supervision>,
+    verifier: Option<UnixStream>,
     wake: sophia_wake::Notifier,
     clock: Option<PanelClock>,
     covered: bool,
@@ -126,7 +134,7 @@ impl PanelComponentService {
         wire: &mut ShellTransportConnection<'_>,
         output: HeadlessOutput,
         node: &LiveRenderDeviceIdentitySnapshot,
-        supervision: Supervision,
+        admission: (Supervision, Option<UnixStream>),
         wake: sophia_wake::Notifier,
         clock: PanelClock,
     ) -> Result<(), &'static str> {
@@ -149,7 +157,8 @@ impl PanelComponentService {
             output,
             node: node.clone(),
             budget: ImageBudget::new(3 * EXTENT),
-            supervision: Some(supervision),
+            supervision: Some(admission.0),
+            verifier: admission.1,
             wake,
             covered: clock.locked(),
             clock: Some(clock),
@@ -173,6 +182,18 @@ impl PanelComponentService {
             sheet.stop(reason);
         }
     }
+    pub(in crate::live_session::metadata_shell) fn panel_sheet_wait_fd(
+        &self,
+    ) -> Option<rustix::event::PollFd<'_>> {
+        self.content
+            .sheet
+            .as_ref()?
+            .running
+            .as_ref()?
+            .admission
+            .wait_fd()
+    }
+
     pub fn panel_sheet_deadline(&self) -> Option<Instant> {
         let sheet = self.content.sheet.as_ref()?;
         if sheet.stopped.is_some() {
@@ -180,7 +201,12 @@ impl PanelComponentService {
         }
         match &sheet.running {
             None => sheet.clock.as_ref()?.deadline(),
-            Some(owner) => owner.controller.deadline(),
+            Some(owner) => owner
+                .controller
+                .deadline()
+                .into_iter()
+                .chain(owner.admission.deadline(Instant::now()))
+                .min(),
         }
     }
 
@@ -324,6 +350,7 @@ impl Sheet {
         }
         self.stopped = Some(reason);
         self.supervision = None;
+        self.verifier = None;
         crate::session_println!(
             "sophia_panel_sheet schema=1 status=stop connection_epoch={} content_grant_epoch={} cause={reason}",
             self.grant.connection_epoch,
@@ -344,6 +371,7 @@ impl Sheet {
                 stats.longest_streak,
             );
             sheet_cadence::phase(Phase::Retirement);
+            owner.admission.stop();
             owner.controller.stop(reason);
             owner.report(self.grant);
         }
@@ -376,6 +404,15 @@ impl Sheet {
             if let Some(reason) = clock.expired(now) {
                 return Err(reason);
             }
+        }
+        // A decision and its receipt go over a different stream than 9P.
+        // Do not consume a queued offer until the issue receipt arrives.
+        // A negative decision may already have stopped the controller.
+        if let Some(owner) = &mut self.running
+            && owner.admission.check_before_service()
+            && !owner.admission.turn(now, |_| Err("sheet_refused"))?
+        {
+            return owner.controller.await_initial_receipt(locked, now);
         }
         let pending = wire.next_content_allocation_request();
         let bound = self.running.as_ref().is_some_and(|a| a.controller.bound());
@@ -416,8 +453,10 @@ impl Sheet {
                 per_target: EXTENT,
                 total: 3 * EXTENT,
             };
-            let (launch, record) =
-                Launch::prepare(&self.budget, device, budget).map_err(|_| "sheet_refused")?;
+            let link = self.verifier.take().ok_or("verifier_missing")?;
+            let (admission, register) = Admission::begin(link, now);
+            let (launch, record) = Launch::prepare(&self.budget, device, budget, register)
+                .map_err(|_| "sheet_refused")?;
             sheet_cadence::begin();
             let cadence = Cadence(self.grant);
             let controller = Controller::begin(
@@ -428,6 +467,7 @@ impl Sheet {
             )
             .map_err(|_| "sheet_refused")?;
             self.running = Some(Running {
+                admission,
                 cadence,
                 controller,
                 _record: record,
@@ -442,6 +482,11 @@ impl Sheet {
             snapshot,
         });
         controller.turn(wire, &device, placement, locked)?;
+        if !owner.admission.check_before_service() {
+            owner.admission.turn(Instant::now(), |claim| {
+                controller.confirm_initial_sheet(wire, claim)
+            })?;
+        }
         if controller.worker_online() {
             sheet_cadence::phase(if controller.copy_outstanding() {
                 Phase::Copy
@@ -498,3 +543,7 @@ impl Sheet {
 #[cfg(test)]
 #[path = "../../../../tests/support/panel_allocation.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/support/panel_verification.rs"]
+mod verification_tests;

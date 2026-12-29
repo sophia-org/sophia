@@ -20,6 +20,7 @@ fn bar() -> ShellComponentConfig {
 
 fn release() -> Option<Release> {
     Some(Release {
+        login_owner: |_| None,
         file: "bar-sheet",
         digest: [0x42; 32],
     })
@@ -237,4 +238,31 @@ fn scheduler_spends_unauthenticated_sheet_before_reserving_and_retries_ordinary(
     assert_eq!(owner.failures[..2], [2, 1]);
     drop(owner);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn verifier_is_consumed_only_by_the_selected_attempt_and_output() {
+    let mut s = selected();
+    s.login_owner = Some(|key| {
+        assert_eq!(key.grant.content_grant_epoch, 17);
+        Some(std::os::unix::net::UnixStream::pair().unwrap().0)
+    });
+    let mut key = ComponentConnectionKey {
+        slot: 0,
+        grant: ContentGrant {
+            connection_epoch: 1,
+            content_grant_epoch: 17,
+        },
+    };
+    let (_, out) = s.claim(0, &AtomicBool::new(false)).unwrap();
+    assert!(s.take_verifier(key, out).is_none());
+    s.started(0, out, Some(key));
+    key.grant.content_grant_epoch += 1;
+    assert!(s.take_verifier(key, out).is_none());
+    key.grant.content_grant_epoch -= 1;
+    let mut changed = out;
+    changed.scale += 1;
+    assert!(s.take_verifier(key, changed).is_none());
+    assert!(s.take_verifier(key, out).is_some());
+    assert!(s.take_verifier(key, out).is_none());
 }

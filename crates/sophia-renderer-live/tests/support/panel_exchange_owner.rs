@@ -444,3 +444,27 @@ fn refused_or_changed_opening_cannot_recover_by_repeating() {
         assert!(i.confirm(&mut wire, None, Worker::Pending, CLAIM).is_err());
     }
 }
+
+#[test]
+fn pending_issue_receipt_observes_first_show_deadline_without_an_offer() {
+    let mut r = Rig::new();
+    let deadline = r.c.timing.deadline().unwrap();
+    assert_eq!(r.c.wait_initial(false, deadline), Err("first_shown"));
+    assert!(r.issued.try_recv().is_err());
+}
+
+#[test]
+fn receipt_wait_carries_only_the_unlocked_remaining_budget() {
+    let mut r = Rig::new();
+    let deadline = r.c.timing.deadline().unwrap();
+    r.c.wait_initial(true, deadline - Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(r.c.timing.deadline(), None);
+    r.c.wait_initial(false, deadline + Duration::from_secs(2))
+        .unwrap();
+    assert_eq!(
+        r.c.wait_initial(false, deadline + Duration::from_secs(3)),
+        Err("first_shown")
+    );
+    assert!(r.issued.try_recv().is_err());
+}

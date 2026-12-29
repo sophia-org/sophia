@@ -89,7 +89,8 @@ pub(super) fn reduce(mut words: SplitWhitespace<'_>) -> Option<String> {
                 "allocation_lost" | "outputs_changed" | "peer_closed" | "custody_ended"
                 | "transfer_failed" | "registration" | "attempt_ended" | "device_changed"
                 | "sheet_refused" | "sheet_layout" | "copy_unknown" | "first_shown"
-                | "late_copies" | "spent" | "limit" | "budget" | "worker_start" => code,
+                | "verifier_missing" | "verifier_timeout" | "verifier_lost" | "late_copies"
+                | "spent" | "limit" | "budget" | "worker_start" => code,
                 _ => "other",
             };
             format!("cause={cause}")

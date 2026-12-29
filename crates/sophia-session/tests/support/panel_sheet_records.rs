@@ -4,6 +4,9 @@ use super::super::{notable_record, reduced_record};
 #[test]
 fn gpu_panel_custody_outlives_recovery_without_counting_the_lent_extent_twice() {
     for line in [
+        "sophia_panel_sheet schema=1 status=stop connection_epoch=3 content_grant_epoch=8 cause=verifier_missing",
+        "sophia_panel_sheet schema=1 status=stop connection_epoch=3 content_grant_epoch=8 cause=verifier_timeout",
+        "sophia_panel_sheet schema=1 status=stop connection_epoch=3 content_grant_epoch=8 cause=verifier_lost",
         "sophia_panel_sheet schema=1 status=start connection_epoch=3 content_grant_epoch=8 restart_scope=UNPROVEN",
         "sophia_panel_sheet schema=1 status=shown connection_epoch=3 content_grant_epoch=8 candidate=7 presentation_epoch=91",
         "sophia_panel_sheet schema=1 status=stop connection_epoch=3 content_grant_epoch=8 cause=copy_unknown",

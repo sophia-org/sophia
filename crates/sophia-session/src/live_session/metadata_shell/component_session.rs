@@ -521,6 +521,7 @@ impl ShellComponentSession {
             );
             "sheet launch authority unavailable"
         })?;
+        let verifier = self.sheet_start.take_verifier(key, output);
         let clock = self.sheet_clocks[key.slot]
             .take()
             .filter(|(active, _)| *active == key)
@@ -530,7 +531,14 @@ impl ShellComponentSession {
             let ShellComponentService::Bar(bar) = service else {
                 return Err("sheet requires the bar");
             };
-            bar.attach_panel_sheet(wire, output, &device, supervision, wake(), clock)
+            bar.attach_panel_sheet(
+                wire,
+                output,
+                &device,
+                (supervision, verifier),
+                wake(),
+                clock,
+            )
         })??;
         Ok(())
     }
@@ -1046,6 +1054,25 @@ impl ShellComponentSession {
         Ok(visit)
     }
 
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn verifier_wait(&self) -> Option<rustix::event::PollFd<'_>> {
+        if !self.available || self.stopping {
+            return None;
+        }
+        self.ready
+            .iter()
+            .flatten()
+            .find_map(|ready| match &ready.service {
+                ShellComponentService::Bar(bar) => bar.panel_sheet_wait_fd(),
+                _ => None,
+            })
+    }
+
     /// Readiness of wires and validation workers. Revoked wires disappear
     /// while paused or stopping, but workers retain their completion wakeups.
     pub fn poll_fds(&self) -> Vec<rustix::event::PollFd<'_>> {
@@ -1055,6 +1082,19 @@ impl ShellComponentSession {
     }
 
     pub fn visit_poll_fds<'a>(&'a self, visit: impl FnMut(rustix::event::PollFd<'a>)) {
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let visit = {
+            let mut visit = visit;
+            if let Some(fd) = self.verifier_wait() {
+                visit(fd);
+            }
+            visit
+        };
         self.processes.visit_poll_fds(visit)
     }
 
@@ -1062,6 +1102,16 @@ impl ShellComponentSession {
         &'a self,
         fds: &mut smallvec::SmallVec<[rustix::event::PollFd<'a>; 64]>,
     ) -> crate::shell_component_connections::ComponentWaits<'a> {
+        // ComponentWaits indexes its own entries from the length on entry.
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(fd) = self.verifier_wait() {
+            fds.push(fd);
+        }
         self.processes.subscribe_wait(fds)
     }
 
