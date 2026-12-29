@@ -492,18 +492,14 @@ attaches exactly one handle, before such a host is admitted.
 
 ### t466
 
-**Open on 2026-12-29.** The [transfer trial](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#two-processes-and-a-rendered-image-2026-12-29)
-now runs a separate producer, the private receiver, Engine and the
-native EGL renderer. On Crunch, all 114 headless compositions matched
-at 1080p and 1440p. The two altered images failed at the expected pixel
-row. The final build used 298 wake writes instead of 422 on 20 fixed
-workloads. That count gives no verdict on CPU cost.
-
-The paired controls and sampler worked with a supplied clock. The
-reference compositor cannot report the required tiled coordinates.
-Review the separate floating control and the paired pacing differences.
-Physical output, visibility, matched work and the balanced trials on
-Crunch and the x13 remain open. Keep the snapshot and all host gates.
+**Open on 2026-12-29.** The [1080p rehearsal on Crunch](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#one-dell-on-crunch-2026-12-29)
+compared two windows on each Sophia path and niri 26.04 for
+2,000 presentation intervals. Direct handled half the faster
+window's offers. Leave it unmatched. Keep the earlier clock and
+sampler refusals. Review visibility, placement, scheduling and
+display restoration. The single-window and wake comparisons,
+1440p checks and balanced blocks on Crunch and the x13 remain
+open. Keep the snapshot and all host gates.
 
 **2026-12-27, with t533:** the comparison also covers the transfer into storage that Session owns, beside the present
 paths. It counts sender, receiver, kernel work, bytes, repair, image age and latency. The old baseline, the limits and

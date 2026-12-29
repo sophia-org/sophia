@@ -302,18 +302,159 @@ Clippy with warnings denied, six Rust controls, 13 runner checks
 and 30 C cases passed. `final/` contains the resulting short runs.
 The assembler does not install the probe or acquire a display.
 
+## One Dell on Crunch, 2026-12-29
+
+These are unscored rehearsals. The runner used the crates at
+`a476170e8` and the private probe in the archive below. The active
+login was on tty3. The one monitor was a Dell P2319H on DP-2 at
+1920 × 1080, 60 Hz. The earlier 1440p trial used the same connector
+name on another setup. Keep the two series separate.
+
+A read-only DRM query before launch fixed the card (226:0),
+connector (103), CRTC (80) and mode. Each Sophia run bound the
+boot, server and producer identities before releasing the children.
+It checked the selected route, one active CRTC and disabled variable
+refresh at the first and last completions. The receipt includes the
+kernel sequence and time for every flip. The fixture has one
+outstanding submission. It cannot trace a per-commit kernel cookie.
+
+### Why the first run stopped
+
+The original probe required the timestamp to fall between submission
+and the callback observation. It stopped in the first transfer.
+The diagnostic build retained all 544 events across eight short runs.
+In 543, the timestamp followed the observation by up to 605,188 ns.
+All eight original timing exclusions stand.
+
+The running Linux 6.18.71_1 headers explain this ordering in
+`include/drm/drm_crtc.h`, lines 885–898. The driver can report the
+start of the next active scanline while still in vertical blanking.
+For this progressive mode the 45 blank lines each span 2,200 pixel
+clocks at 148.5 MHz. The new check allows a lead of at most
+666,666 ns, rounding down. Both the event and its observation must
+follow submission. The check keeps the kernel time unchanged and
+rejects a lead one nanosecond over the bound. The runner and the
+offline reader derive the limit separately from the selected mode.
+
+### Draw and repair
+
+The five single-window pixel checks each verified 68 images with the
+native EGL renderer. This checks the composition before display. It
+does not establish what a person saw. With a 64 × 64 patch and two
+destinations, transfer requested 17,670,144 bytes in all and the GPU
+uploaded 9,392,128. In the lost-frame control the producer also
+changed the last pixel of frame 4. The receiver skipped that frame,
+requested full images for 5 and 6 and resumed patches on 7. The GPU
+needed one full repair on 5. Totals rose to 34,226,176 and 17,670,144
+bytes respectively, excluding 16 bytes of framing per received image.
+
+After warmup, snapshot copied and uploaded 983,040 bytes in 60 small
+redraws. Direct skipped the copy and uploaded the same amount.
+The separate upload experiment sent 497,664,000 bytes to the GPU.
+It checked the private texture after overwriting the released slot.
+Pixel verification adds work. These runs cannot rank the paths.
+
+### The sampler lost time
+
+The first longer run overlapped workspace checks. The largest gaps
+between CPU samples were 85.0 ms for transfer, 205.0 ms for snapshot
+and 85.0 ms for niri. Reject those CPU readings under the 20 ms
+limit. Keep the 2,001 shared hardware timestamps from niri and the
+unmodified Sophia journals. The three direct slots limited the
+overproducer to 2,000 offers while the other paths took 4,000.
+
+Two samplers then watched the same three sleeping processes for
+38 seconds, twice, reversing launch order. Logs on the checkout
+filesystem had seven and nine gaps over 20 ms. Logs in the private
+runtime directory on tmpfs had none. The longest gaps there were
+6.905 and 7.207 ms. This control isolates the log destination for
+that load. It cannot attribute every lost sample in the frame runs
+to disk writes.
+
+### One longer rehearsal with memory logging
+
+After the workspace checks finished, the launcher staged the same
+5 ms samples on tmpfs and checked the saved copies byte for byte.
+It changed the log destination in both arms. This is a new
+rehearsal. Do not pool it with the earlier runs.
+
+The steady window and the faster window each occupied 960 × 1080
+pixels. Each lane showed 2,000 images after the anchor. Count the
+offers after the image shown at the lower anchor through the one
+shown at the upper anchor. A count of timer deadlines is different.
+The direct producer found all three slots busy on 4,000 deadlines
+but still issued 2,000 offers as slots returned. It advanced one
+serial per flip. The other paths advanced two. The direct path
+holds the current source until its replacement completes. Giving
+it another slot would start a different experiment.
+
+All 7,108 Sophia completions passed the new check. In 7,068 the
+callback preceded the timestamp. The largest lead was 597,657 ns.
+The five pixel cases verified 340 compositions. The three paired
+runs each supplied 120 warmup frames and 2,000 intervals. Neither
+Sophia nor niri had a late flip in those intervals. All four CPU
+traces stayed below the 20 ms gap limit. The largest gap was
+7.770 ms.
+
+The table gives milliseconds per output frame, including both
+applications and the server. The ranges bound the sampler's tick
+resolution for a single run. They do not measure variation across
+blocks. The p99 columns measure elapsed time from the start of fill
+to presentation in milliseconds.
+
+| Path | Faster window offers | Combined CPU | Steady p99 | Faster p99 |
+| --- | ---: | ---: | ---: | ---: |
+| niri 26.04 | 4,000 | 1.675–1.735 | 33.171 | 19.658 |
+| Snapshot | 4,000 | 2.125–2.185 | 33.695 | 21.640 |
+| Transfer | 4,000 | 3.760–3.820 | 32.608 | 22.654 |
+| Direct, unequal work | 2,000 | 1.390–1.450 | 33.820 | 33.816 |
+
+The niri reference used two real `wl_shm` clients. Its tiled IPC
+omits absolute positions. The separate floating setup reported
+the intended layout across 181 observations. Both clients had
+2,001 common hardware timestamps. The poller cannot prove
+continuous visibility. Its overhead, the timer rounding and
+Sophia's paired scheduling still need review. niri warned twice
+about DRM master and twice reported permission denied while
+restoring state. The processes returned zero. A separate check
+found tty3 active, the Dell on and the original route intact.
+This check does not prove complete restoration on both cards.
+
+In three short physical wake comparisons each policy delivered all
+682 notices. Snapshot used 205 writes or 136 with coalescing,
+direct 205 or 137 and transfer 272 or 204. The total fell from
+682 to 477. These counts include startup and shutdown. No CPU or
+latency verdict follows.
+
+The private snapshot remains required. The cooperative direct
+producer can still change its loan while Engine reads. Transfer
+keeps the destination private, with kernel queue costs and lifetime
+still unresolved. These measurements grant no host permission.
+
+### Recount the physical trials
+
+On Mini the archive is
+`~/.local/state/sophia-mini/t444-t466-bc63bcfb5/dp2-t466.tar.gz`.
+On Crunch use `sophia-mini-crunch` in that path. SHA-256 is
+`b5dec3b982f06ed980c2e469671beb536541e62711973cdf71f1600589dd5991`.
+Extract in an empty directory. Run `python3 -I -B replay.py` and
+`python3 -B metrics.py`. Both machines reproduced the same reports.
+See `README.md` for the original failure, display logs, offline
+controls and source overlays. The reports include per-process
+CPU bounds and fill and submission latency percentiles.
+
 ## Current resumption
 
 [t466](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466)
 still needs the [matched measurement method](../plans/oovhom2g-compare-orbital-style-pixel-transport-with-private-snapshots.md#frame-method).
 
-1. Rehearse on a dedicated Crunch seat. Confirm physical output,
-   timestamps, damage and lost-baseline repair for each path and
-   monitor. Independently bind the expected display route to each run.
-2. Verify the reference launch and visibility of both windows. Resolve
-   placement and the paired scheduling differences before treating
-   them as matched. Match sampling overhead and count actual work
-   over the common presentation interval. Keep late flips.
+1. Resolve the niri restoration errors and review the fixed floating
+   placement, continuous visibility, pacing and observer cost. Keep
+   the three-slot overload result as unequal work. Keep timing and
+   release evidence separate from counts of eventually settled loans.
+2. Complete the missing single-window and wake comparisons. Check
+   lost-baseline repair on the remaining paths. Repeat the corrected
+   instrumentation on the 1440p setup before scoring that display.
 3. Run the balanced blocks on Crunch, then the x13. Keep 1080p and
    1440p separate and 4K software only. Report sender, receiver and
    kernel costs, image age, latency, lost work and memory. Deliver the
