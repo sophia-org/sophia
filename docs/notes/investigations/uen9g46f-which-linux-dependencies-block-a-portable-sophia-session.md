@@ -550,3 +550,60 @@ Procage still rejects the case-sensitive volume.
 
 The Mini retained `guest-kc-1798566863.serial`, `stock.log`, `dev.log`
 and `previous.log` in `~/.local/state/sophia-mini/procage-freebsd/modes/`.
+
+## Strict channel profile in PureDarwin
+
+The Mini booted both ARM64 debug kernel collections built on Crunch.
+The [runner](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-channel-profile-in-puredarwin)
+checked the kernel bytes after copying them to each disposable disk.
+
+| Version | Local PureDarwin commit | Kernel SHA-256 |
+| --- | --- | --- |
+| 12 | `16617e5` | `2cc9f3ffa0dbfc3e9530c65eda8bc3f6ec10950e244910608319254457da4fb7` |
+| 13 | `09b34e7` | `684b31ce6ac438450965a598d2e33b82a059a895e1684fa24001932573f22e7e` |
+
+Version 12 confines process queries to the installed sandbox. The
+six operations in Procage's Seatbelt vocabulary map to the following
+checks in this XNU tree.
+
+| Operation | Guest check |
+| --- | --- |
+| `listpids` | A size request has no single target. The wildcard denies it. |
+| `pidinfo` | A short BSD record follows the existing PIDINFO rules inside the sandbox. |
+| `pidfdinfo` | The test inspects its own private pipe. |
+| `rusage` | The test requests resource usage for its own processes. |
+| `codesignature` | A status read exercises the separate code signature hook. |
+| `setcontrol` | XNU accepts only self. The test names its own thread. |
+
+All six test profiles passed, including a deny default with a
+same-sandbox PIDINFO exception. The restriction applies to queries
+routed through `mpo_proc_check_proc_info` and `mpo_proc_check_get_cs_info`.
+It does not cover arbitrary XNU interfaces. Coalition enumeration and
+foreground hardware eligibility follow separate paths. The strict
+compiler then reached line 35 of the channel policy.
+
+Version 13 interprets `(deny signal (target others))` conservatively.
+It denies non-self targets, including another process in the same
+sandbox. Four profiles passed twelve permission checks using signal
+zero. In a separate macOS control, the isolated rule under an allow
+default still permitted the test's parent checks. Do not assume
+identical signal behavior on the two systems.
+
+The pinned guest refused versions 12 and 13 after the version 6 control.
+Version 11 refused version 12 and version 12 refused version 13.
+The version 13 guest also passed the earlier kernel checks, including
+the two set-ID filesystems and Sophia's two private streams.
+
+The input from Procage 0.17.1 before host path resolution had SHA-256
+`8c2a5d01fba4638205fe2ba713ece057a2d90c843cfc38f04a176792860782be`.
+The ordinary compiler still refused line 19. The strict compiler
+accepted all 38 lines. The guest launcher installed the policy.
+The kernel logged a `process-exec` denial for `/signal-guest` and
+the launcher exited 126. The same executable ran in the controls.
+
+No executable grant was issued. The strict compiler currently treats
+extension filters as matching nothing. The kernel's compatibility
+handles confer no file access. A real Procage launch also still faces
+the case-sensitive volume check and the missing library in the
+pinned image. The Mini retained `signal/guest-kc-1798567406.serial`
+and the runner logs under `~/.local/state/sophia-mini/procage-freebsd/`.

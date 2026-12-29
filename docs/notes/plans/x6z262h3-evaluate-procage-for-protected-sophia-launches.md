@@ -62,13 +62,16 @@ qualifies. A failed launch must never retry with weaker protection.
 for the minimal ARM64 image's shared library. The
 [native sandbox check](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-sandbox-on-puredarwin)
 covers case-sensitive fixtures and grouped expressions. Procage still
-rejects the volume. The [execution tests](#test-execution-rules-in-puredarwin)
-also run the earlier kernel checks. The next strict compiler refusal
-is `(deny process-info* (require-not (target same-sandbox)))`.
-Identify which process queries the wildcard covers. Check each with
-a target in the caller's sandbox and one outside it. Account for calls
-without a single target. Keep refusing the wildcard until the kernel
-can enforce the whole denial. [Compare the compilers](#compare-the-puredarwin-compilers)
+rejects the volume. The [channel profile test](#test-the-channel-profile-in-puredarwin)
+installs the unmodified strict policy in the development guest and
+requires the kernel to deny execution without a grant.
+
+Next, establish a working `procage.exec.program` grant. The fork's
+compatibility handles confer no authority. Test one designated program,
+a different program, a different sandbox and retirement of the grant.
+Keep the existing negative control. Verify case-sensitive path handling
+and the launcher API before attempting a protected Session.
+[Compare the compilers](#compare-the-puredarwin-compilers)
 after each change. Preserve every denial. Build the three minimal ARM64
 images with the library and repeat the checks from a clean boot.
 Test a native implementation in the
@@ -288,3 +291,34 @@ guard denies every set-ID script. On the second filesystem each rule
 must deny only its own bit. For the previous kernel control, pass a
 version 10 collection and verify that installation fails after the
 task port trials. See the [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#set-id-execution-in-puredarwin).
+
+## Test the channel profile in PureDarwin
+
+Use the local `sandbox/strict-signal-others` branch at `09b34e7` and
+follow the [ARM64 build steps](#test-process-information-in-puredarwin).
+Set `PD` and `KC` as above. Run from the Sophia root on Apple silicon.
+
+```sh
+tools/darwin/run info-check "$PD"
+tools/darwin/run info-check "$PD" "$KC"
+tools/darwin/run signal-check "$PD"
+tools/darwin/run signal-check "$PD" "$KC"
+```
+
+Each pinned boot must run the version 6 control and refuse the new
+profile. The development boots repeat the earlier kernel checks.
+The process information trials compare the caller, an inherited
+sandbox and the outside parent. The signal trials check permission
+without delivering a signal. For the previous kernel controls, supply
+version 11 to `info-check` and version 12 to `signal-check`. Check that
+the prior suite finishes before installation of the new profile fails.
+
+With a development kernel, `signal-check` also runs the locked Procage
+example offline. Cache its dependencies first using the
+[compiler comparison](#compare-the-puredarwin-compilers). The runner
+prints the source digest and copies the resulting profile unchanged
+into the guest. Require strict compilation, a kernel denial for
+`/signal-guest` and launcher exit 126. Exit 71 means the launcher
+could not install the profile. A protected launch still needs the
+[positive grant test](#host-checks). See the
+[guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#strict-channel-profile-in-puredarwin).

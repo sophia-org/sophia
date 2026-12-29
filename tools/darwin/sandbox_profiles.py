@@ -1,4 +1,6 @@
 """Exercise strict profiles from the local PureDarwin fork in an isolated guest."""
+import hashlib
+import os
 from pathlib import Path
 import subprocess
 
@@ -13,6 +15,10 @@ PROFILES = {
                     "mach-priv-task-port mach-task-name mach-task-inspect mach-task-read", "yyyy"),
     "modes-check": (11, ("pidinfo", "sysctl", "mach", "ports", "modes"),
                     "process-exec* (file-mode #o2000)", "y"),
+    "info-check": (12, ("pidinfo", "sysctl", "mach", "ports", "modes", "info"),
+                   "process-info* (require-not (target same-sandbox))", "control"),
+    "signal-check": (13, ("pidinfo", "sysctl", "mach", "ports", "modes", "info", "signal"),
+                     "signal (target others)", "yyy"),
 }
 
 
@@ -50,6 +56,17 @@ class ProfileCheck:
         if "sysctl" in self.tests:
             subprocess.run([*compiler, *warnings, tests / "ioctl_command.c", "-o", "ioctl-command"], check=True)
             files.append("ioctl-command")
+        if self.kernel and "signal" in self.tests:
+            probe = Path(__file__).resolve().parents[1] / "probes/procage"
+            cargo = subprocess.check_output(["rustup", "which", "cargo"], cwd=probe, text=True).strip()
+            env = dict(os.environ, PATH=f"{Path(cargo).parent}:{os.environ['PATH']}", CARGO_SLOTS="1")
+            with open("probe.sb", "xb") as profile:
+                subprocess.run(["cargo-slot", "sophia-procage", "cargo", "run", "--locked", "--offline",
+                                "--example", "profile"], cwd=probe, env=env, stdout=profile, check=True)
+            digest = hashlib.sha256(Path("probe.sb").read_bytes()).hexdigest()
+            print(f"Procage channel profile SHA256 {digest}", flush=True)
+            subprocess.run([*compiler, *warnings, probe / "compare_sbpl.c", "-o", "compare"], check=True)
+            files.extend(["compare", "probe.sb"])
         return [(name, name) for name in files]
 
     def command(self):
@@ -58,6 +75,13 @@ class ProfileCheck:
             commands.append("/ioctl-command")
         if self.kernel:
             commands.extend(f"/{test}-guest /test-sandbox" for test in self.tests)
+            if "signal" in self.tests:
+                # The ordinary compiler may refuse the profile. Require strict success
+                # and a kernel denial for an executable without a grant.
+                commands.extend([
+                    "{ /compare /probe.sb; test $? -le 1; }",
+                    "{ /test-sandbox -f /probe.sb -- /signal-guest child yyy; test $? = 126; }",
+                ])
             if "modes" in self.tests:
                 # Device order varies. Only the boot disk has a second partition.
                 commands.extend([
@@ -85,6 +109,13 @@ class ProfileCheck:
             if marker.encode("ascii") not in lines:
                 raise RuntimeError(f"missing {marker!r}: {log[-1200:]!r}")
         if self.kernel:
+            if "signal" in self.tests:
+                if not any(line.startswith(b"policy strict: compiled ") for line in lines):
+                    raise RuntimeError("strict compiler refused the Procage profile")
+                if not any(line.startswith(b"Sandbox: test-sandbox(") and
+                           line.endswith(b" deny process-exec /signal-guest") for line in lines):
+                    raise RuntimeError("missing denial of ungranted executable")
+                print("PASS  Strict Procage profile installed and denied ungranted execution")
             if "modes" in self.tests:
                 for marker in (b"MODES guest nosuid=0", b"MODES guest nosuid=1"):
                     if lines.count(marker) != 1:
