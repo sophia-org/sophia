@@ -47,7 +47,7 @@ def verify(path, digest):
             raise ValueError(f"checksum mismatch: {path}")
 
 
-def desktop_files(binary, debugfs):
+def desktop_files(binary, debugfs, private=False):
     shutil.copy(binary, "payload")
     files = [("payload", "portable_scene"), ("virt-frame", "virt-frame")]
     # Engine links the Mac keyboard library even when using raw guest HID.
@@ -64,6 +64,7 @@ def desktop_files(binary, debugfs):
     fetch(GOP + "include/PDGOP.h", "37eef6a483eff5135dfc6dc5b018c0eefffd5fe25a66edba35fbef32f9b755b8")
     run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
     run("clang", "-O2", "-Wall", "-Werror", "-Wno-deprecated-declarations",
+        *(["-DSOPHIA_PRIVATE_WM"] if private else []),
         "-I", CACHE, source, HERE / "virt_frame.c", HERE / "frame_transfer.c",
         "-L.", "-lIOKitCF", "-o", "virt-frame")
     return files
@@ -107,9 +108,10 @@ def prepare(binary, profiles=None):
         if Path("root.ext4").stat().st_size != root_bytes:
             raise ValueError("missing guest root")
         debugfs = Path(subprocess.check_output(["brew", "--prefix", "e2fsprogs"], text=True).strip()) / "sbin/debugfs"
-        files = desktop_files(binary, debugfs) if binary else sandbox_files()
+        files = desktop_files(binary, debugfs, profiles is not None) if binary else sandbox_files()
         if profiles:
             files.extend(profiles.files())
+        if profiles and not binary:
             # Keep long suites off the serial input line. Verify the script with the binaries.
             Path("profile-tests").write_bytes(profiles.command() + b"\n")
             files.append(("profile-tests", "profile-tests"))
@@ -190,8 +192,9 @@ def guest_status(log):
     return None
 
 
-def interact(vm):
-    print("PureDarwin ready. Click to focus, Space steps, R resets, Return or Esc quits.", flush=True)
+def interact(vm, private=False):
+    keys = "Super+h/l move focus, R restarts the WM" if private else "Space steps, R resets"
+    print(f"PureDarwin ready. Click to focus, {keys}, Return or Esc quits.", flush=True)
     with open("serial", "rb") as serial:
         serial.seek(max(0, os.fstat(serial.fileno()).st_size - 1024))
         tail = b""
@@ -244,7 +247,7 @@ def exercise(vm, reference, sandbox, profiles=None):
     if b"DEBUG_ARM64_VIRT" not in log or b"IOVirtIOGPU" not in log:
         raise ValueError("wrong desktop kernel or framebuffer")
     if reference is None:
-        return interact(vm)
+        return interact(vm, profiles is not None)
     with socket.socket(socket.AF_UNIX) as monitor:
         monitor.settimeout(8)
         monitor.connect("qmp")
@@ -252,6 +255,10 @@ def exercise(vm, reference, sandbox, profiles=None):
             if "QMP" not in json.loads(stream.readline()):
                 raise ValueError("missing QMP greeting")
             command(stream, "qmp_capabilities")
+            if profiles:
+                profiles.check(stream, wait, command, compare)
+                vm.wait(timeout=8)
+                return
             for index, action in enumerate(SEQUENCE):
                 if index == 1:
                     check_tablet(stream, reference[len(SEQUENCE):])
@@ -313,6 +320,13 @@ if __name__ == "__main__":
     from sandbox_profiles import PROFILES, ProfileCheck, RustCheck
 
     profiles = None
+    if len(sys.argv) == 7 and sys.argv[1] in ("wm", "wm-check"):
+        from private_session import PrivateSession
+        session = PrivateSession(*sys.argv[2:])
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            boot(session.build(), True if sys.argv[1] == "wm-check" else None, session)
+        raise SystemExit(0)
     if len(sys.argv) in (4, 5) and sys.argv[1] == "rust-check":
         binary = None
         profiles = RustCheck(*sys.argv[2:])

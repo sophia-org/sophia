@@ -28,6 +28,9 @@ mod live_session {
     use sophia_runtime::authenticated_files::FileAuthenticationFactory;
     use std::os::unix::net::UnixStream;
 
+    #[path = "../../tests/headless-wm/interactive.rs"]
+    pub mod interactive;
+
     pub struct Desktop {
         qids: PolicyFilesystemQids,
         reducer: PolicyProjectionReducer,
@@ -183,7 +186,7 @@ mod live_session {
     }
 }
 
-pub use live_session::{Desktop, Run};
+pub use live_session::{Desktop, Run, interactive};
 pub const CAPS: u64 = SOPHIA_WM_CAPABILITY_CONFIGURATION
     | SOPHIA_WM_CAPABILITY_CHROME
     | SOPHIA_WM_CAPABILITY_PROFILE_ACTIVATION;

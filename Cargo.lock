@@ -1971,6 +1971,7 @@ dependencies = [
  "sophia-9p",
  "sophia-9p-authority",
  "sophia-9p-client",
+ "sophia-config",
  "sophia-factotum",
  "sophia-headless-wm-test",
  "sophia-launch-client",

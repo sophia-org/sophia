@@ -3,7 +3,9 @@
 Run Sophia's portable scene on an Apple silicon Mac in a disposable
 PureDarwin ARM64 guest. The scene uses Engine's layout, hit testing and
 focus, and the CPU renderer. Its two surfaces have synthetic contents.
-The VM starts no login session, window manager, shell or X server.
+The default demo runs without a window manager. A separate
+[protected WM check](#protected-wm-check) runs a policy process.
+Both leave login, the shell and the X server out of the guest session.
 
 ## Start the guest
 
@@ -44,3 +46,38 @@ resets. The test compares the complete 1280 × 800 RGB output with the
 native 640 × 360 scene at double size, including both black margins.
 It checks that Return exits successfully. All input goes to virtual
 devices. Physical input and display acceptance require separate tests.
+
+## Protected WM check
+
+Use the same Mac tools and pinned disk as above. Follow the
+[Rust launcher setup](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-rust-launcher-in-puredarwin)
+for the development kernel and strict compiler. Use Procage
+`darwin/native-program-probe` at `2c8188c` for the file grants. Cache the
+workspace dependencies before building offline. The runner builds with a
+local Procage patch and a copy of the lockfile in a Cargo slot.
+
+Supply an ARM64 guest policy client and a desktop profile. This experiment
+expects the profile to name `/wm`, use output key 1 and bind Super+h and
+Super+l to horizontal focus actions. The client must accept the private
+9P stream in `PROBE_ROLE_FD`, authenticate through `SOPHIA_LAUNCH_AUTH_FD`,
+activate the staged candidate and request a refresh after checkpoint
+recovery. There is no socket discovery. These are test launch conventions.
+
+```sh
+tools/darwin/run wm "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE"
+tools/darwin/run wm-check "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE"
+```
+
+In the window, click either surface or use Super+h and Super+l to move
+focus. The focused window has a gold border. R restarts the WM. Press
+Return or Escape to exit.
+
+The automated check drives the guest's USB devices through QEMU. It checks
+both columns and compares all display pixels with Engine's committed
+rectangles and focus, including the margins. It waits 47 seconds before
+the first key, clicks a surface, restarts the WM, waits for a fresh policy
+cycle and checks another key. Both launches must show the sandbox denial
+and retire before the guest exits. The CPU fixture paints synthetic content.
+This check covers a private Session worker with a shared Factotum owner on
+a virtual display. Physical input, login, lock and application rendering
+require separate tests.

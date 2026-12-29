@@ -688,3 +688,42 @@ headless Session remain unverified together in this guest.
 The Mini retained `runner-pinned.log`, `runner-dev.log`, `program.log`,
 `development-1798568641.serial` and `development-1798568646.serial` under
 `~/.local/state/sophia-mini/procage-freebsd/rust/`.
+
+## Protected WM on the PureDarwin virtual display
+
+On December 29, 2026, the [private Session check](../../puredarwin-vm.md#protected-wm-check)
+ran on the Mini with the ARM64 image above, kernel `5fce239` and Procage
+`2c8188c`. The runner linked the strict compiler and selected a single
+program with one policy input and one writable checkpoint directory.
+Sophia supervised the direct child. The pinned kernel still refused the
+grant in `rust-check`.
+
+The WM authenticated through the shared Factotum launch owner and the
+private 9P worker. It negotiated the required capabilities, activated the
+profile and committed two columns on a 640 × 360 output. Engine placed
+the surfaces at (8, 8) and (324, 8), each 308 × 344. The fixture painted
+only committed placements. QEMU returned six exact 1280 × 800 matches.
+
+| Action | Focus |
+| --- | --- |
+| First commit | Left |
+| Wait 47 seconds and press Super+l | Right |
+| Super+h | Left |
+| Click the right column | Right |
+| R, new launch and checkpoint refresh | Right |
+| Super+h in the new epoch | Left |
+
+The first trial missed the client's dirty request after restoration.
+The check now requires that request for the current epoch and output,
+admits its policy generation and commits the refresh before taking input.
+Both processes encountered the sandbox canary denial. Session withdrew
+each launch, reaped each child and verified retirement. Return exited
+successfully. A separate Cocoa run kept focus on the right through two
+restarts and exited on Escape. All inputs came from QEMU's virtual devices.
+
+This establishes a single-process fixture with a real WM client. The
+guest uses the private probe and Sophia's supervisor. General Procage
+lifetime handling, unexpected exits, public socket admission, a login
+session and physical devices remain separate work. The Mini retained
+`verified.log`, `cocoa.log` and the two display captures under
+`~/.local/state/sophia-mini/procage-freebsd/session/`.

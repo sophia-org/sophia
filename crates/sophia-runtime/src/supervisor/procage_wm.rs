@@ -7,12 +7,22 @@ use super::{
     ProtectionBackendKind, ProtectionDomainEvidence, ProtectionDomainLaunchError as Error,
     ProtectionDomainSpec, ProtectionPath,
 };
+#[cfg(all(
+    sophia_puredarwin,
+    not(all(target_arch = "aarch64", feature = "experimental-private-wm-test"))
+))]
+compile_error!("the PureDarwin guest requires the ARM64 private WM test build");
+
+#[cfg(not(sophia_puredarwin))]
 use procage::macos::CageExt;
 use procage::policy::{AbsPath, Access, Base, Exec, FsRule, Policy};
+#[cfg(not(sophia_puredarwin))]
 use procage::{Cage, SpawnArgs};
+#[cfg(not(sophia_puredarwin))]
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::Path;
+#[cfg(not(sophia_puredarwin))]
 use std::process::{Command, Stdio};
 
 fn failed(error: impl std::fmt::Display) -> Error {
@@ -145,38 +155,63 @@ pub(super) fn spawn(
     #[cfg(not(feature = "experimental-private-wm-test"))]
     let private = false;
     let policy = wm_policy(spec, domain, private)?;
-    let cage = Cage::new(&policy).map_err(failed)?;
-    if !cage.plan().degradations.is_empty()
-        || !cage.plan().waivers.is_empty()
-        || !cage.rewrites().is_empty()
-    {
-        return Err(failed("inexact WM policy"));
-    }
-    let mut command = Command::new(program);
-    command
-        .args(&spec.args)
-        .env_clear()
-        .envs(spec.environment.iter().cloned())
-        .env(LAUNCH_AUTH_FD_ENV, channel.child.as_raw_fd().to_string())
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let args = SpawnArgs::new().fd(channel.child.as_fd());
-    #[cfg(feature = "experimental-private-wm-test")]
-    let args = if let Some(stream) = &channel.probe_stream {
-        command.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());
-        args.fd(stream.as_fd())
-    } else {
-        args
+    #[cfg(sophia_puredarwin)]
+    let (pid, handle) = {
+        let role = channel
+            .probe_stream
+            .as_ref()
+            .ok_or_else(|| failed("private WM stream required"))?;
+        if !spec.args.is_empty() || !spec.process_group {
+            return Err(failed("unsupported guest launch"));
+        }
+        let child = procage::puredarwin::spawn_private_program(
+            program,
+            &[
+                (LAUNCH_AUTH_FD_ENV, &channel.child),
+                ("PROBE_ROLE_FD", role),
+            ],
+            &spec.environment,
+            &policy,
+        )
+        .map_err(failed)?;
+        (child.id(), ProcessHandle::Procage(child))
     };
-    let mut child = cage.spawn_with(&mut command, &args).map_err(failed)?;
-    let pid = child.id();
-    if child.program_id() != Some(pid) {
-        return Err(failed("expected a live direct child"));
-    }
+    #[cfg(not(sophia_puredarwin))]
+    let (pid, handle) = {
+        let cage = Cage::new(&policy).map_err(failed)?;
+        if !cage.plan().degradations.is_empty()
+            || !cage.plan().waivers.is_empty()
+            || !cage.rewrites().is_empty()
+        {
+            return Err(failed("inexact WM policy"));
+        }
+        let mut command = Command::new(program);
+        command
+            .args(&spec.args)
+            .env_clear()
+            .envs(spec.environment.iter().cloned())
+            .env(LAUNCH_AUTH_FD_ENV, channel.child.as_raw_fd().to_string())
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let args = SpawnArgs::new().fd(channel.child.as_fd());
+        #[cfg(feature = "experimental-private-wm-test")]
+        let args = if let Some(stream) = &channel.probe_stream {
+            command.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());
+            args.fd(stream.as_fd())
+        } else {
+            args
+        };
+        let mut child = cage.spawn_with(&mut command, &args).map_err(failed)?;
+        let pid = child.id();
+        if child.program_id() != Some(pid) {
+            return Err(failed("expected a live direct child"));
+        }
+        (pid, ProcessHandle::Procage(Box::new(child)))
+    };
     Ok(ProtectedProcess {
-        child: ProcessHandle::Procage(Box::new(child)),
+        child: handle,
         inside: None,
         launch_reservation: Some(channel.reservation()),
         evidence: ProtectionDomainEvidence {

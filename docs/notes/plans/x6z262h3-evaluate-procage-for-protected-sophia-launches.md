@@ -72,13 +72,13 @@ The [Rust launcher](#test-the-rust-launcher-in-puredarwin) exercises
 a separate single-process grant with both private streams. The fork's
 compatibility handles still confer no authority.
 
-Next, grant the WM read access to its candidate file and write access
-to its checkpoint directory in the same guest launch. Check case and
-normalization variants, unrelated files and the public socket. Keep
-rejecting paths whose identity the native backend cannot verify.
-Connect the verified launch to Procage's child supervision and exercise
-the [Session checks](#test-the-supervisor) in the guest. Keep the macOS
-token path separate.
+The [protected WM check](../../puredarwin-vm.md#protected-wm-check)
+now stages a read-only policy file and a writable checkpoint directory,
+authenticates both launches and drives two surfaces on the virtual head.
+It uses the single-process probe under Sophia's supervisor. Keep the
+macOS token path separate. Check case and normalization variants, unrelated
+files, public socket refusal and unplanned child loss before considering a
+general backend. Keep rejecting paths whose identity the backend cannot verify.
 
 [Compare the compilers](#compare-the-puredarwin-compilers)
 after each change. Preserve every denial. Build the three minimal ARM64

@@ -169,7 +169,17 @@ pub struct ProcessSupervisor {
 #[derive(Debug)]
 pub(super) enum ProcessHandle {
     Native(Child),
-    #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+    #[cfg(all(
+        sophia_puredarwin,
+        target_os = "macos",
+        feature = "experimental-procage-wm"
+    ))]
+    Procage(Child),
+    #[cfg(all(
+        not(sophia_puredarwin),
+        target_os = "macos",
+        feature = "experimental-procage-wm"
+    ))]
     Procage(Box<procage::Child>),
 }
 
@@ -193,8 +203,18 @@ impl ProcessHandle {
     fn kill(&mut self) -> std::io::Result<()> {
         match self {
             Self::Native(child) => child.kill(),
+            #[cfg(all(
+                sophia_puredarwin,
+                target_os = "macos",
+                feature = "experimental-procage-wm"
+            ))]
+            Self::Procage(child) => child.kill(),
             // Signal only the unreaped program. Procage's kill() also waits.
-            #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+            #[cfg(all(
+                not(sophia_puredarwin),
+                target_os = "macos",
+                feature = "experimental-procage-wm"
+            ))]
             Self::Procage(child) => child.signal_program(rustix::process::Signal::KILL.as_raw()),
         }
     }

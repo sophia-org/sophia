@@ -1,16 +1,9 @@
 //! Real shared Factotum owner; publication and monotonic time are supplied.
 use super::*;
 use crate::{Error, LaunchCoordinator, LaunchPolicy, Phase};
-use sophia_9p::{
-    Limits,
-    unix::{Server, Wake},
-};
-use sophia_factotum::{
-    client::SessionClient,
-    export::FactotumExport,
-    launch::queue::{self, ConnectionOwner},
-    proto::{ChannelClass, Settings},
-};
+#[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+use sophia_9p::{Limits, unix::Server};
+use sophia_factotum::launch::queue;
 use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
     SupervisedProcessKind,
@@ -25,81 +18,10 @@ use std::{
 #[path = "login_run.rs"]
 mod login_run;
 
-struct Agent {
-    ingress: Ingress,
-    owner: ConnectionOwner,
-    wake: Wake,
-    thread: Option<JoinHandle<()>>,
-}
-fn namespaces() -> std::sync::Arc<std::sync::Mutex<sophia_runtime::NamespaceRegistry>> {
-    use sophia_protocol::{NamespaceCapabilities, NamespaceContext, NamespaceId, NamespaceProfile};
-    std::sync::Arc::new(std::sync::Mutex::new(
-        sophia_runtime::NamespaceRegistry::with_namespace(
-            31,
-            NamespaceContext::new(
-                NamespaceId::from_raw(1),
-                NamespaceProfile::Confined,
-                NamespaceCapabilities::NONE,
-            )
-            .unwrap(),
-        )
-        .unwrap(),
-    ))
-}
-impl Agent {
-    fn new() -> Self {
-        let (client, stream) = UnixStream::pair().unwrap();
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let thread = std::thread::spawn(move || {
-            let mut server = Server::new(
-                FactotumExport::new(Settings {
-                    owner: "fixture".into(),
-                    pam_service: "fixture".into(),
-                }),
-                Limits::default(),
-            )
-            .unwrap();
-            let connection = server.adopt(stream).unwrap_or_else(|_| panic!("adopt"));
-            server.export_mut().admit(connection, ChannelClass::Session);
-            sender.send(server.wake()).unwrap();
-            while server.turn(Some(Duration::from_secs(1))).unwrap() {}
-        });
-        let wake = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
-        let client = SessionClient::over(client, Duration::from_secs(2)).unwrap();
-        let (ingress, owner) = queue::channel();
-        Self {
-            ingress,
-            owner: owner.connect(client),
-            wake,
-            thread: Some(thread),
-        }
-    }
-    fn until(
-        &mut self,
-        coordinator: &mut LaunchCoordinator,
-        done: impl Fn(&LaunchCoordinator) -> bool,
-    ) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !done(coordinator) {
-            assert!(
-                Instant::now() < deadline,
-                "shared launch coordinator progress deadline"
-            );
-            self.owner.poll(Instant::now()).unwrap();
-            coordinator.poll(Instant::now()).unwrap();
-            std::thread::yield_now();
-        }
-    }
-}
-impl Drop for Agent {
-    fn drop(&mut self) {
-        self.wake.stop();
-        let result = self.thread.take().unwrap().join();
-        if !std::thread::panicking() {
-            result.unwrap();
-        }
-    }
-}
+#[path = "agent.rs"]
+mod shared;
+use shared::{Agent, namespaces};
+
 fn policy(principal: u64) -> LaunchPolicy {
     LaunchPolicy {
         principal,

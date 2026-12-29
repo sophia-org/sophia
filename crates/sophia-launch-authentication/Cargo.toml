@@ -29,7 +29,12 @@ sophia-9p-client = { workspace = true }
 sophia-launch-client = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+sophia-config = { path = "../sophia-config" }
 sophia-headless-wm-test = { path = "../sophia-session/tests/headless-wm" }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "private_wm_session"
+required-features = ["experimental-private-wm-test"]
