@@ -1,4 +1,4 @@
-//! Supplied admission and placement, real SDK and Lom receiver in one child.
+//! Supplied admission and placement, real SDK and sheet receiver in one child.
 use super::*;
 use crate::ContentStoreProfile;
 use crate::shell_transport::negotiation_panel_tests::{POLICY, authorize, base, reserve};
@@ -28,14 +28,14 @@ fn exited(s: &ShellComponentTransport, child: &OwnedFd, until: Instant) -> bool 
 }
 
 #[test]
-#[ignore = "requires the disposable SDK and Lom sheet peer"]
-fn sheet_sdk_lom_peer_receives_one_marker() {
+#[ignore = "requires a disposable SDK sheet peer"]
+fn sheet_sdk_peer_receives_one_marker() {
     serve(&[]);
 }
 
 #[test]
-#[ignore = "requires the disposable SDK discovery and Lom sheet peer"]
-fn sheet_sdk_lom_discovers_the_same_layout() {
+#[ignore = "requires a disposable SDK sheet discovery peer"]
+fn sheet_sdk_discovers_the_same_layout() {
     serve(&["--sheet"]);
 }
 
@@ -52,8 +52,8 @@ fn sheet_sdk_presents_and_retires_two_copies() {
 }
 
 #[test]
-#[ignore = "requires the disposable Lom role peer"]
-fn sheet_lom_redraws_after_first_presentation() {
+#[ignore = "requires a disposable role peer responding to redraws"]
+fn sheet_role_redraws_after_first_presentation() {
     serve_peer(&["--candidate"], true);
 }
 
@@ -63,7 +63,7 @@ fn serve(args: &[&str]) {
 
 fn serve_peer(args: &[&str], redraw: bool) {
     let executable = if redraw {
-        "SOPHIA_PANEL_LOM_PEER"
+        "SOPHIA_PANEL_REDRAW_PEER"
     } else {
         "SOPHIA_PANEL_SHEET_PEER"
     };

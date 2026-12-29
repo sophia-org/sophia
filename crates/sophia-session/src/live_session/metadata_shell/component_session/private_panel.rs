@@ -46,6 +46,12 @@ pub(super) struct Pilot {
 #[cfg(feature = "experimental-panel-default")]
 mod selection;
 
+fn trial_sibling(ordinary: &Path) -> Option<std::path::PathBuf> {
+    let mut name = ordinary.file_name()?.to_owned();
+    name.push("-panel-trial");
+    Some(ordinary.with_file_name(name))
+}
+
 impl Pilot {
     #[cfg(feature = "experimental-panel-default")]
     pub(super) fn configured(
@@ -152,7 +158,7 @@ impl Pilot {
         }
         #[cfg(not(feature = "experimental-panel-default"))]
         {
-            Some(_ordinary.with_file_name("lom-panel-trial"))
+            trial_sibling(_ordinary)
         }
     }
 

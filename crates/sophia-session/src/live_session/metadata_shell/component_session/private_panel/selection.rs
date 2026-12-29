@@ -47,9 +47,7 @@ pub(super) fn choose(
     if !ordinary.is_absolute() {
         return Err("program");
     }
-    let mut name = ordinary.file_name().ok_or("program")?.to_owned();
-    name.push("-panel-trial");
-    let program = ordinary.with_file_name(name);
+    let program = trial_sibling(ordinary).ok_or("program")?;
     if !check(&program, digest) {
         return Err("program");
     }

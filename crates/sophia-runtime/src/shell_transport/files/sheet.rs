@@ -13,7 +13,7 @@ use std::os::fd::AsFd;
 use std::time::Instant;
 
 /// Supplied by the renderer for a single LINEAR XR24 plane at offset zero.
-/// Device identity comes from the newly opened render node, never from Lom.
+/// Device identity comes from the newly opened render node, never from the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PanelSheetLayout {
     pub render_major: u32,

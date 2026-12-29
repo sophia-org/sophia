@@ -9,11 +9,24 @@ impl Pilot {
         let pilot = Self::select(slot, mode)?;
         #[cfg(feature = "experimental-panel-default")]
         let pilot = Self {
-            program: Some("/lom-panel-trial".into()),
+            program: Some("/bar-panel-trial".into()),
             ..pilot
         };
         Some(pilot)
     }
+}
+
+#[cfg(not(feature = "experimental-panel-default"))]
+#[test]
+fn rehearsal_uses_the_selected_bar_sibling_once() {
+    let mut pilot = Pilot::select(1, "observe").unwrap();
+    let bar = Path::new("/opt/example/bin/top");
+    assert!(pilot.take_program(2, bar).is_none());
+    assert_eq!(
+        pilot.take_program(1, bar).as_deref(),
+        Some(Path::new("/opt/example/bin/top-panel-trial"))
+    );
+    assert!(pilot.take_program(1, bar).is_none());
 }
 
 fn key(epoch: u64) -> ComponentConnectionKey {

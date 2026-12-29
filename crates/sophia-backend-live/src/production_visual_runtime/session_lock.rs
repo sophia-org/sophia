@@ -39,7 +39,7 @@ impl LiveProductionVisualRuntime {
         let clearing = cover.is_none();
         // A covered sheet can never be recomposed. Drop only the retained
         // owner now. Native frames and readers keep their own leases until
-        // retirement. Otherwise Lom can be waiting for ResourceReleased
+        // retirement. Otherwise the panel can be waiting for ResourceReleased
         // before it can draw the very replacement that would release it.
         #[cfg(all(
             feature = "experimental-panel-loan",

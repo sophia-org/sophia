@@ -30,7 +30,7 @@ fn panel_default_wire_refuses_lean_then_negotiates_it_on_recovery() {
         roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
     };
     let wait = Duration::from_secs(5);
-    // The five ordinary Lom bar capabilities, owned ring and all lean options.
+    // The five ordinary bar capabilities, owned ring and all lean options.
     let mask = 0x781
         | sophia_shell_client::IMAGE_CAPABILITY_OWNED_RING
         | SHELL_FRAME_CAPABILITY
