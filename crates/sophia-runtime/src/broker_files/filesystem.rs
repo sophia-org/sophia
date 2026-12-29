@@ -97,6 +97,7 @@ impl<A: BrokerFileEffects> BrokerFileExport<A> {
             submitted: false,
         })
     }
+    #[cfg(target_os = "linux")]
     pub(super) fn bind_connection(&mut self, connection: ConnectionId) -> Result<(), Errno> {
         if self.attached || self.connection != ConnectionId(0) || connection == ConnectionId(0) {
             return Err(Errno::EACCES);
@@ -104,6 +105,7 @@ impl<A: BrokerFileEffects> BrokerFileExport<A> {
         self.connection = connection;
         Ok(())
     }
+    #[cfg(target_os = "linux")]
     pub(super) fn wait(&self, now: Instant, maximum: Duration) -> Duration {
         let mut wait = maximum;
         for due in [

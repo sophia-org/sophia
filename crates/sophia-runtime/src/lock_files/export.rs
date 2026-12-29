@@ -335,10 +335,12 @@ impl LockFileExport {
         &self.custody
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn custody_mut(&mut self) -> &mut LockFileCustody {
         &mut self.custody
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn connection(&self) -> Option<ConnectionId> {
         self.connection
     }

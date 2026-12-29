@@ -106,6 +106,7 @@ impl IsbLeases {
     }
 
     /// Every lease, retiring ones turned orphan.
+    #[cfg(target_os = "linux")]
     pub(super) fn take(&mut self) -> Vec<IsbLease> {
         let mut leases: Vec<_> = self
             .retiring
@@ -119,9 +120,11 @@ impl IsbLeases {
 
 /// Orphan leases held between connections. Each came from a live place of
 /// an ended epoch, so their number stays within the live-resource limit.
+#[cfg(target_os = "linux")]
 #[derive(Default)]
 pub(super) struct OrphanLeases(Vec<IsbLease>);
 
+#[cfg(target_os = "linux")]
 impl OrphanLeases {
     pub(super) fn len(&self) -> usize {
         self.0.len()

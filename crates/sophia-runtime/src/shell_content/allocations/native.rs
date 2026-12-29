@@ -62,6 +62,7 @@ impl ContentAllocationStore {
 impl ContentAllocationStore {
     /// Closing rejects proposals, but does not dispose live allocations before
     /// Session has removed their pixels. Each reserved reply remains charged.
+    #[cfg(target_os = "linux")]
     pub(crate) fn close_native_proposals(
         &mut self,
         opening: NativeLauncherOpening,
@@ -84,6 +85,7 @@ impl ContentAllocationStore {
 }
 
 impl ContentAllocationStore {
+    #[cfg(target_os = "linux")]
     pub(crate) fn reject_closed_native_request(
         &mut self,
         transaction: TransactionId,

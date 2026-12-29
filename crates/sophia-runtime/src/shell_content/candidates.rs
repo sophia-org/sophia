@@ -38,6 +38,7 @@ pub use credits::{FrameCandidateState, FrameCopyBinding};
 #[cfg(not(feature = "experimental-native-frame-transaction"))]
 type CandidateEvents = VecDeque<ContentCandidateEvent>;
 mod native;
+#[cfg(target_os = "linux")]
 mod native_close;
 mod persistent;
 #[cfg(feature = "experimental-native-frame-transaction")]
@@ -444,6 +445,7 @@ impl ContentCandidateStore {
         3 - usize::from(self.pending.contains_key(&output))
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn additional_demand_credits(&self, output: ContentOutputId) -> usize {
         // The standing demand already owns one reply.
         self.additional_permit_credits(output) - 1

@@ -1,16 +1,9 @@
-use std::ffi::OsStr;
 use std::fmt;
-use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::thread;
-use std::time::{Duration, Instant};
-
-const POLL_INTERVAL: Duration = Duration::from_millis(25);
-const QUIET_DEBOUNCE: Duration = Duration::from_millis(100);
-const MAX_DEBOUNCE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigWatchEvent {
@@ -83,6 +76,11 @@ impl Drop for ConfigWatcher {
 }
 
 #[cfg(target_os = "linux")]
+use std::ffi::OsStr;
+#[cfg(target_os = "linux")]
+use std::mem::MaybeUninit;
+
+#[cfg(target_os = "linux")]
 fn spawn_platform_watcher(
     parent: PathBuf,
     filename: std::ffi::OsString,
@@ -90,6 +88,11 @@ fn spawn_platform_watcher(
     stop: Arc<AtomicBool>,
 ) -> Result<thread::JoinHandle<()>, ConfigWatchError> {
     use std::os::unix::ffi::OsStrExt;
+    use std::time::{Duration, Instant};
+
+    const POLL_INTERVAL: Duration = Duration::from_millis(25);
+    const QUIET_DEBOUNCE: Duration = Duration::from_millis(100);
+    const MAX_DEBOUNCE: Duration = Duration::from_secs(1);
 
     use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 

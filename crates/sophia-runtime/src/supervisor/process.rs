@@ -236,6 +236,7 @@ struct ManagedChild {
     // Opened by the first `poll_after_owner_wait`, so only supervisors whose
     // owner uses that visit hold one. `exit_armed` records the one attempt.
     exit: Option<std::os::fd::OwnedFd>,
+    #[cfg(target_os = "linux")]
     exit_armed: bool,
     // Registration count above `EXIT_STATE` bits holding one of the states.
     exit_watch: AtomicU64,
@@ -576,6 +577,7 @@ impl ProcessSupervisor {
         self.child = Some(ManagedChild {
             peer_pid: child.id(),
             exit: None,
+            #[cfg(target_os = "linux")]
             exit_armed: false,
             exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
             child: ProcessHandle::Native(child),
@@ -914,6 +916,7 @@ impl ProcessSupervisor {
             ManagedChild {
                 peer_pid: protected.evidence.peer_pid,
                 exit: None,
+                #[cfg(target_os = "linux")]
                 exit_armed: false,
                 exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
                 child: protected.child,
@@ -948,6 +951,7 @@ impl ProcessSupervisor {
             ManagedChild {
                 peer_pid: child.id(),
                 exit: None,
+                #[cfg(target_os = "linux")]
                 exit_armed: false,
                 exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
                 child: ProcessHandle::Native(child),
