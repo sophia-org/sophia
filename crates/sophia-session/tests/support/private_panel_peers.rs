@@ -76,15 +76,20 @@ impl Drop for Producer {
 }
 
 fn sdk(session: &mut Session, frames: u64) -> Running {
+    sdk_profile(session, frames, false)
+}
+
+fn sdk_profile(session: &mut Session, frames: u64, retained: bool) -> Running {
     let mut child = Producer(
         Command::new(std::env::var_os("SOPHIA_PRIVATE_PANEL_PEER").unwrap())
+            .args(retained.then_some("--frames"))
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap(),
     );
-    let (key, path) = session.begin_private(child.0.id());
+    let (key, path) = session.begin_panel_profile(child.0.id(), retained);
     assert_eq!(key.grant.content_grant_epoch, key.grant.connection_epoch);
     let mut tx = child.0.stdin.take().unwrap();
     let mut replies = child.0.stdout.take().unwrap();
@@ -150,4 +155,87 @@ fn sdk_panel_with_window_and_neighbours() {
     session.close();
     stalled("sdk-stalled", sdk);
     flood("sdk-flood", sdk);
+}
+
+/// The Session owner and child use real files. This test supplies the
+/// renderer callbacks and keeps an extra reader through the second flip.
+#[cfg(feature = "experimental-native-frame-transaction")]
+#[test]
+#[ignore = "requires the opt-in SDK peer with --frames"]
+fn sdk_retained_frames() {
+    let _slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut session = Session::new("sdk-frames");
+    let panel = sdk_profile(&mut session, 2, true);
+    let key = session.held[0].key;
+    panel.go.send(()).unwrap();
+    let mut shown = 0;
+    let mut predecessor = None;
+    let mut replies = 0;
+    while replies < 2 {
+        session.turn();
+        let now = session.owner.content_clock_msec();
+        session
+            .owner
+            .with_connection(key, |transport| {
+                let snapshots = transport.content_allocation_snapshots();
+                let context = ContentCandidateContext {
+                    output: OUTPUT,
+                    facts_generation: 1,
+                    interaction_generation: 1,
+                    allocations: &snapshots,
+                };
+                transport
+                    .service_content_candidates(&[context], now)
+                    .unwrap();
+                if let Some((output, generation)) = transport.next_content_submission() {
+                    assert_eq!((output, generation), (OUTPUT, shown + 1));
+                    let render = transport
+                        .begin_content_submission(output, generation, now)
+                        .unwrap();
+                    let image = render.resource(resource(generation)).unwrap();
+                    check_pixels(generation, HEIGHT, image.cpu_bytes().unwrap()).unwrap();
+                    transport
+                        .content_prepared(key.grant, output, generation, 7, 8, now)
+                        .unwrap();
+                    if generation == 1 {
+                        predecessor = Some(
+                            transport
+                                .lease_content_resource(key.grant, resource(1))
+                                .unwrap(),
+                        );
+                    }
+                    transport
+                        .content_presented_at(
+                            key.grant,
+                            output,
+                            generation,
+                            generation + 9,
+                            7,
+                            8,
+                            now,
+                        )
+                        .unwrap();
+                    shown = generation;
+                    if generation == 2 {
+                        let held = predecessor.take().unwrap();
+                        check_pixels(1, HEIGHT, held.cpu_bytes().unwrap()).unwrap();
+                    }
+                }
+            })
+            .unwrap();
+        match panel.told.try_recv() {
+            Ok(count) => {
+                assert_eq!((shown, count), (2, 2));
+                replies += 1;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => (),
+            Err(error) => panic!("retained peer failed: {error}"),
+        }
+    }
+    assert_eq!(session.accepted(1), 2);
+    session.held[0].release(0);
+    session.owner.close(key).unwrap();
+    drop(panel.go);
+    session.join(panel.thread);
+    session.close();
 }

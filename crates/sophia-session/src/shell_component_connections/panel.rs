@@ -71,6 +71,8 @@ fn registration_detail(result: Result<(), sophia_runtime::private_transfer::Fail
 
 #[derive(Default)]
 pub(super) struct Trial {
+    #[cfg(all(test, feature = "experimental-native-frame-transaction"))]
+    pub(super) retained: bool,
     cause: Option<&'static str>,
     // Fallback only. A transfer failure or an earlier setup receipt
     // collected by close wins over the reason for pausing presentation.
@@ -296,7 +298,7 @@ impl Connection {
             }
             trial.reports = Some(rx);
             crate::session_eprintln!(
-                "sophia_panel_trial schema=1 status=listener slot={} connection_epoch={} revision=16",
+                "sophia_panel_trial schema=1 status=listener slot={} connection_epoch={} revision=18",
                 key.slot,
                 key.grant.connection_epoch
             );

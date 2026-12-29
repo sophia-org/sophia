@@ -44,6 +44,7 @@ fn check_record(tag: &str, bytes: &[u8], grant: ContentGrant, sequence: Option<u
 }
 
 struct PrivatePanel {
+    retained: bool,
     peer: raw::Peer,
     stream: UnixStream,
     grant: ContentGrant,
@@ -53,6 +54,11 @@ struct PrivatePanel {
 
 impl PrivatePanel {
     fn connect(path: &Path, grant: ContentGrant) -> Self {
+        Self::connect_profile(path, grant, false)
+    }
+
+    fn connect_profile(path: &Path, grant: ContentGrant, retained: bool) -> Self {
+        let frame_bit = if retained { 1 << 18 } else { 0 };
         let mut peer = raw::Peer::connect(path);
         peer.authenticate();
         let negotiate = encode_shell_file_negotiate(
@@ -65,7 +71,7 @@ impl PrivatePanel {
             ShellV1ClientHello {
                 minimum_revision: 18,
                 maximum_revision: 18,
-                required_capabilities: 0x0800_0781,
+                required_capabilities: 0x0800_0781 | frame_bit,
             },
         )
         .unwrap();
@@ -74,12 +80,17 @@ impl PrivatePanel {
         let welcome = decode_shell_file_negotiated(&negotiated).unwrap().welcome;
         assert_eq!(
             (welcome.selected_revision, welcome.capabilities),
-            (18, 0x0800_0783)
+            (18, 0x0800_0783 | frame_bit)
         );
         peer.ack(&negotiated);
+        if retained {
+            // The test peer uses this solely as the submission layout selector.
+            peer.set_revision(SHELL_FRAME_REVISION);
+        }
         let stream = UnixStream::connect(path.with_file_name("pixel-v1.sock")).unwrap();
         stream.set_write_timeout(Some(WAIT)).unwrap();
         let mut panel = Self {
+            retained,
             peer,
             stream,
             grant,
@@ -150,9 +161,15 @@ impl PrivatePanel {
                 assert_eq!(word(&bytes, 32), self.sequence);
                 None
             } else {
-                let header = decode_shell_file_record_at_revision(&bytes, ShellFileClass::Event, 8)
-                    .unwrap()
-                    .header;
+                let layout = if self.retained {
+                    SHELL_FRAME_REVISION
+                } else {
+                    8
+                };
+                let header =
+                    decode_shell_file_record_at_revision(&bytes, ShellFileClass::Event, layout)
+                        .unwrap()
+                        .header;
                 assert_eq!(header.connection_epoch, self.grant.connection_epoch);
                 assert_eq!(header.sequence, self.sequence);
                 Some(header.kind)
@@ -251,6 +268,9 @@ impl PrivatePanel {
             check_record("ST1R", &release, self.grant, Some(self.sequence));
         }
         assert_eq!(word(&release, 88), 0);
+        if self.retained {
+            return;
+        }
         self.submit(
             n + 2,
             ShellContentRecord::ResourceRetire(ContentResourceRetire {
@@ -263,10 +283,24 @@ impl PrivatePanel {
 
 impl Session {
     fn begin_private(&mut self, pid: u32) -> (ComponentConnectionKey, PathBuf) {
+        self.begin_panel_profile(pid, false)
+    }
+
+    fn begin_panel_profile(
+        &mut self,
+        pid: u32,
+        retained: bool,
+    ) -> (ComponentConnectionKey, PathBuf) {
         #[cfg(feature = "experimental-resident-transfer")]
         self.owner.prepare_panel_listener(1).unwrap();
         let key = self.owner.reserve_attempt(1).unwrap();
         self.owner.select_trial(key).unwrap();
+        #[cfg(feature = "experimental-native-frame-transaction")]
+        {
+            self.owner.connections[1].trial.as_mut().unwrap().retained = retained;
+        }
+        #[cfg(not(feature = "experimental-native-frame-transaction"))]
+        assert!(!retained);
         // Keep one image until the next one is ready. A third image must
         // wait for a return because the private receiver has two places.
         self.begin_reserved(key, pid, true, 1)
@@ -472,5 +506,8 @@ fn a_killed_private_panel_keeps_only_the_last_reader_charged() {
     session.close();
 }
 
+#[cfg(feature = "experimental-native-frame-transaction")]
+#[path = "private_panel_frames.rs"]
+mod frames;
 #[path = "private_panel_peers.rs"]
 mod peers;

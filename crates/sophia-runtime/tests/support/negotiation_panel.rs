@@ -60,6 +60,46 @@ fn offer(min: u16, max: u16, mask: u64) -> ShellV1ClientHello {
         required_capabilities: mask,
     }
 }
+#[cfg(all(
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+#[test]
+fn retained_panel_requires_both_exact_opt_ins() {
+    let (mut s, mut epochs) = base();
+    #[cfg(feature = "experimental-resident-transfer")]
+    if !prepare_if_supported(&mut s) {
+        return;
+    }
+    authorize(&mut s, std::process::id());
+    reserve(&mut s, &mut epochs, 1, ContentStoreProfile::Legacy);
+    s.begin_retained_panel_file_negotiation(&epochs, 1, WAIT, POLICY)
+        .unwrap();
+    for bit in 0..64 {
+        assert!(
+            s.select_negotiation(
+                &mut epochs,
+                1,
+                POLICY,
+                offer(18, 18, 0x0804_0781 ^ (1 << bit))
+            )
+            .is_err()
+        );
+    }
+    for (a, b) in [(13, 13), (14, 14), (16, 16), (17, 18), (18, 19)] {
+        assert!(
+            s.select_negotiation(&mut epochs, 1, POLICY, offer(a, b, 0x0804_0781))
+                .is_err()
+        );
+    }
+    let (w, _) = s
+        .select_negotiation(&mut epochs, 1, POLICY, offer(18, 18, 0x0804_0781))
+        .unwrap();
+    assert_eq!((w.selected_revision, w.capabilities), (18, 0x0804_0783));
+    assert!(s.image_config.is_none());
+    s.disconnect(&mut epochs).unwrap();
+}
+
 #[test]
 fn ordinary_owner_never_selects_the_disposable_profile() {
     let (mut s, mut epochs) = base();
@@ -67,6 +107,7 @@ fn ordinary_owner_never_selects_the_disposable_profile() {
     reserve(&mut s, &mut epochs, 1, ContentStoreProfile::Legacy);
     s.begin_file_negotiation(&epochs, 1, WAIT, POLICY).unwrap();
     for input in [
+        offer(18, 18, 0x0804_0781),
         offer(16, 16, 0x0200_0781),
         offer(18, 18, 0x0800_0781),
         offer(18, 18, 0x781),

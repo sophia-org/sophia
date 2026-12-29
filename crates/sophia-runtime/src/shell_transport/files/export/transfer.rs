@@ -23,7 +23,7 @@ const EVENT: usize = 96;
 const STATUS: usize = SHELL_FILE_HEADER_BYTES + 56;
 const META: usize = 128;
 const LIMIT: Duration = Duration::from_secs(2);
-#[cfg(feature = "experimental-panel-transfer")]
+#[cfg(all(test, feature = "experimental-panel-transfer"))]
 pub(in crate::shell_transport) const CAPABILITIES: u64 =
     crate::shell_transport::negotiation_panel::WELCOME;
 #[cfg(not(feature = "experimental-panel-transfer"))]
@@ -33,6 +33,13 @@ pub(in crate::shell_transport) const CAPABILITIES: u64 =
         | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_DISCRETE_INPUT
         | sophia_protocol::SOPHIA_SHELL_CAPABILITY_VIEW_INDICATORS
         | sophia_protocol::SOPHIA_SHELL_CAPABILITY_INDICATOR_ACTIVATION;
+
+fn supports_transfer(capabilities: u64) -> bool {
+    #[cfg(feature = "experimental-panel-transfer")]
+    return crate::shell_transport::negotiation_panel::transfer_profile(capabilities);
+    #[cfg(not(feature = "experimental-panel-transfer"))]
+    return capabilities == CAPABILITIES;
+}
 
 /// The producer knows only the byte stream. There is one outstanding
 /// request on it, with separate frame histories for each allocation.
@@ -218,7 +225,7 @@ impl ShellFiles {
             || self.revoked
             || !self.attached
             || !self.negotiated
-            || self.capabilities != CAPABILITIES
+            || !supports_transfer(self.capabilities)
             || self.image.is_some()
             || self.image_revision != 0
             || !self.content
@@ -403,6 +410,47 @@ impl ShellFiles {
             deadline: None,
         }));
         Ok(())
+    }
+
+    /// A grant may cover several allocations. A retained resource can only
+    /// appear on the target whose transfer established its identity.
+    #[cfg(all(
+        feature = "experimental-native-frame-transaction",
+        feature = "experimental-panel-transfer"
+    ))]
+    pub(in crate::shell_transport) fn retained_target_matches(&self, grant: ContentGrant) -> bool {
+        let Pilot::Active(t) = &self.trial else {
+            return false;
+        };
+        let Some(ShellFrameRecord::Commit(c)) = self.peek_frame_request() else {
+            return false;
+        };
+        let scene = &c.candidate;
+        let [surface] = scene.surfaces.as_slice() else {
+            return false;
+        };
+        let Some(index) = t.lanes.iter().position(|lane| {
+            lane.site.output == [scene.output.id, scene.output.generation]
+                && lane.site.allocation == [surface.allocation.id, surface.allocation.generation]
+        }) else {
+            return false;
+        };
+        self.disclose_transfer()
+            && self.retained_frames()
+            && c.image.is_none()
+            && grant == t.grant
+            && scene.grant == grant
+            && t.topology == scene.facts_generation
+            && scene
+                .placements
+                .iter()
+                .map(|p| p.resource)
+                .chain(c.retire.as_ref().map(|r| r.resource))
+                .all(|id| {
+                    t.generations
+                        .get(&id.id)
+                        .is_some_and(|(target, _)| *target == index)
+                })
     }
 
     pub(in crate::shell_transport) fn disclose_transfer(&self) -> bool {

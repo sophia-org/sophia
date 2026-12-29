@@ -78,6 +78,10 @@ impl OwnedCopyOwner {
         let files = transport
             .files_mut()
             .ok_or(ShellTransportError::NotConnected)?;
+        if files.export().retained_frames() {
+            // No ring job or image timeout. The frame control owner consumes these commits.
+            return Ok(());
+        }
         let Some(ShellFrameRecord::Commit(frame)) = files.export().peek_frame_request() else {
             return Ok(());
         };

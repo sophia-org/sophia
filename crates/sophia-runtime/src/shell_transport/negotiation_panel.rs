@@ -5,7 +5,7 @@ use super::*;
 
 // Exact revision and mask from protocol/sophia-shell-transfer-v1.kdl.
 // These never extend the ordinary shell negotiation range.
-const REVISION: u16 = 18;
+pub(super) const REVISION: u16 = 18;
 const TRANSFER: u64 = 1 << 27;
 const BASE: u64 = SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
     | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
@@ -14,6 +14,13 @@ const BASE: u64 = SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
     | sophia_protocol::SOPHIA_SHELL_CAPABILITY_INDICATOR_ACTIVATION;
 pub(super) const WELCOME: u64 =
     BASE | TRANSFER | sophia_protocol::SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION;
+pub(super) const RETAINED: u64 = WELCOME | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
+
+pub(super) fn transfer_profile(capabilities: u64) -> bool {
+    capabilities == WELCOME
+        || (cfg!(feature = "experimental-native-frame-transaction") && capabilities == RETAINED)
+}
+
 #[cfg(all(
     feature = "experimental-panel-loan",
     target_os = "linux",
@@ -26,6 +33,8 @@ pub(super) const SHEET_WELCOME: u64 =
 #[derive(Clone, Copy)]
 pub(super) enum Profile {
     Bytes,
+    #[cfg(feature = "experimental-native-frame-transaction")]
+    Retained,
     #[cfg(all(
         feature = "experimental-panel-loan",
         target_os = "linux",
@@ -33,6 +42,21 @@ pub(super) enum Profile {
         target_has_atomic = "64"
     ))]
     Sheet,
+}
+
+impl Profile {
+    fn is_transfer(self) -> bool {
+        match self {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Self::Sheet => false,
+            _ => true,
+        }
+    }
 }
 
 const GRANTED: ShellContentAdmissionPolicy = ShellContentAdmissionPolicy::Granted {
@@ -66,11 +90,19 @@ impl ShellComponentTransport {
         timeout: Duration,
         policy: ShellContentAdmissionPolicy,
     ) -> Result<(), ShellTransportError> {
-        // A protected peer alone cannot establish the host storage guarantees.
-        if !cfg!(any(test, feature = "test-support")) {
-            return Err(ShellTransportError::UnsupportedRevision);
-        }
         self.begin_private_panel(epochs, connection_epoch, timeout, policy, Profile::Bytes)
+    }
+
+    /// Explicitly select retained-only frames for a conformance peer.
+    #[cfg(feature = "experimental-native-frame-transaction")]
+    pub fn begin_retained_panel_file_negotiation(
+        &mut self,
+        epochs: &crate::ContentEpochRegistry,
+        connection_epoch: u64,
+        timeout: Duration,
+        policy: ShellContentAdmissionPolicy,
+    ) -> Result<(), ShellTransportError> {
+        self.begin_private_panel(epochs, connection_epoch, timeout, policy, Profile::Retained)
     }
 
     fn begin_private_panel(
@@ -81,6 +113,10 @@ impl ShellComponentTransport {
         policy: ShellContentAdmissionPolicy,
         profile: Profile,
     ) -> Result<(), ShellTransportError> {
+        // A protected peer alone cannot establish the host storage guarantees.
+        if !cfg!(any(test, feature = "test-support")) && profile.is_transfer() {
+            return Err(ShellTransportError::UnsupportedRevision);
+        }
         #[cfg(feature = "experimental-resident-transfer")]
         if !self.endpoint.has_panel_listener() {
             return Err(ShellTransportError::WrongContentGrant);
@@ -115,6 +151,8 @@ impl ShellComponentTransport {
             .ok_or(ShellTransportError::WrongContentGrant)?;
         let (revision, welcome) = match owner.panel.ok_or(ShellTransportError::WrongContentGrant)? {
             Profile::Bytes => (REVISION, WELCOME),
+            #[cfg(feature = "experimental-native-frame-transaction")]
+            Profile::Retained => (REVISION, RETAINED),
             #[cfg(all(
                 feature = "experimental-panel-loan",
                 target_os = "linux",

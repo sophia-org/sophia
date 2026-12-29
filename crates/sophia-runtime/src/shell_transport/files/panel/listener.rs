@@ -60,7 +60,7 @@ impl ShellComponentTransport {
         report: SyncSender<PanelFault>,
     ) -> Result<(), ShellTransportError> {
         let refused = || ShellTransportError::WrongContentGrant;
-        if self.capabilities != crate::shell_transport::negotiation_panel::WELCOME
+        if !crate::shell_transport::negotiation_panel::transfer_profile(self.capabilities)
             || !self.authentication_required
             || self.peer_closed
         {

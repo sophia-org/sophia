@@ -7,14 +7,13 @@ use crate::{ContentCandidateError as Error, ContentFrameRequestAdmission as Admi
 impl ContentEpochRegistry {
     pub(crate) fn reserve_frame_commit<P: Send + 'static>(
         &mut self,
-        worker: &mut crate::IsbValidationWorker<P>,
+        copy_worker: Option<(&mut crate::IsbValidationWorker<P>, std::time::Instant)>,
         ring: Option<&crate::OwnedRing>,
         input: &mut Option<crate::ContentFrameCommit>,
         response_room: usize,
         job_slot_available: bool,
         source_error: Option<Error>,
         now: u64,
-        deadline: std::time::Instant,
         // Some for a combined frame: the copy takes one combined credit and
         // its reservation lands here. A later refusal releases that credit
         // as today; callers use the reservation only for an accepted copy.
@@ -31,6 +30,9 @@ impl ContentEpochRegistry {
             .ok_or(Error::Stale)?;
         if epoch.resources.is_revoked() {
             return Err(Error::Stale);
+        }
+        if frame.image.is_some() && copy_worker.is_none() {
+            return Err(Error::Malformed);
         }
         if frame.image.is_some()
             && ring.is_none_or(|ring| {
@@ -93,6 +95,7 @@ impl ContentEpochRegistry {
                     None
                 };
                 if let Some(image) = frame.image {
+                    let (worker, deadline) = copy_worker.expect("copy worker checked");
                     let ring = ring.expect("copy source checked");
                     #[cfg(any(test, feature = "experimental-combined-frame-job"))]
                     let reserved = match combined.as_mut() {

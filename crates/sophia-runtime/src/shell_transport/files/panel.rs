@@ -279,7 +279,7 @@ impl ShellTransportConnection<'_> {
     ) -> Result<(), PanelStop> {
         if self.state.content_grant() != Some(config.grant)
             || self.state.peer_closed
-            || self.state.capabilities != crate::shell_transport::negotiation_panel::WELCOME
+            || !crate::shell_transport::negotiation_panel::transfer_profile(self.state.capabilities)
         {
             return Err(PanelStop::Custody(Errno::ESTALE));
         }
