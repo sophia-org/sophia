@@ -253,6 +253,7 @@ impl Fixture {
             sites: self.sites.clone(),
             budget,
             socket,
+            prepaid: None,
             wake: self.wire.server.wake(),
             work: None,
             store_engine: self.store.as_ref().map(|_| EngineInstance::next().unwrap()),

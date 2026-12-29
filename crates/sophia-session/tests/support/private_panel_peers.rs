@@ -75,6 +75,50 @@ impl Drop for Producer {
     }
 }
 
+#[test]
+fn foreign_pixel_peer_cannot_join_an_admitted_childs_allocation() {
+    let _slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut session = Session::new("foreign-pixel");
+    let mut child = Producer(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "shell_component_connections::panel::tests::progress::private_child",
+            ])
+            .env(CHILD, "allocation")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let (key, path) = session.begin_private(child.0.id());
+    let pixel = path.with_file_name("pixel-v1.sock");
+    let mut input = child.0.stdin.take().unwrap();
+    writeln!(input, "{} {}", key.grant.connection_epoch, path.display()).unwrap();
+    while !pixel.exists() {
+        session.turn();
+    }
+    // Same uid, different pid. Keep the socket empty and connected. Only
+    // the child owns the negotiated 9P connection.
+    let _foreign = UnixStream::connect(&pixel).unwrap();
+    let bytes = session.owner.panel_accounts.bytes.clone();
+    assert_eq!(bytes.used(), expected_panel_queue());
+    writeln!(input, "allocate").unwrap();
+    loop {
+        let ended = session.pass();
+        if !ended.is_empty() {
+            assert_eq!(ended, [(key, ShellTransportError::WrongContentGrant)]);
+            break;
+        }
+    }
+    assert!(!pixel.exists());
+    assert_eq!(bytes.used(), 0);
+    assert_eq!(session.owner.panel_accounts.sources.used(), 0);
+    drop(input);
+    drop(child);
+    session.close();
+}
+
 fn sdk(session: &mut Session, frames: u64) -> Running {
     sdk_profile(session, frames, false)
 }
@@ -165,7 +209,10 @@ fn sdk_panel_with_window_and_neighbours() {
 fn sdk_retained_frames() {
     let _slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
     let mut session = Session::new("sdk-frames");
+    let mut window = WindowPeer::open("sdk-frames");
+    window.draw(1);
     let panel = sdk_profile(&mut session, 2, true);
+    window.withhold_suffix(2);
     let key = session.held[0].key;
     panel.go.send(()).unwrap();
     let mut shown = 0;
@@ -216,6 +263,7 @@ fn sdk_retained_frames() {
                         )
                         .unwrap();
                     shown = generation;
+                    window.retained(1);
                     if generation == 2 {
                         let held = predecessor.take().unwrap();
                         check_pixels(1, HEIGHT, held.cpu_bytes().unwrap()).unwrap();
@@ -233,6 +281,9 @@ fn sdk_retained_frames() {
         }
     }
     assert_eq!(session.accepted(1), 2);
+    // Both presentations and the predecessor release passed the SDK. Only
+    // now advance the independent application clock to the missing byte.
+    window.expire(2);
     session.held[0].release(0);
     session.owner.close(key).unwrap();
     drop(panel.go);

@@ -103,12 +103,20 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
     let (mut marks, reader) = UnixStream::pair().unwrap();
     marks.set_nonblocking(true).unwrap();
     let (rx, writer) = UnixStream::pair().unwrap();
-    let mut stream = (!sibling).then_some(rx);
+    // For the wrong-pid control let the child submit allocations over 9P
+    // with its inherited pixel route. Only the foreign socket queues on
+    // the sibling listener, whose single pending place is already taken.
+    let connect_sibling = sibling && !other;
+    let mut stream = (!connect_sibling).then_some(rx);
     let mut child = Child(
         Command::new(std::env::var_os("SOPHIA_PANEL_HELLO").unwrap())
             .env_clear()
             .arg(s.socket_path())
-            .arg(if sibling { "--sibling" } else { "--life" })
+            .arg(if connect_sibling {
+                "--sibling"
+            } else {
+                "--life"
+            })
             .stdin(Stdio::from(OwnedFd::from(reader)))
             .stdout(Stdio::from(OwnedFd::from(writer)))
             .spawn()
@@ -146,6 +154,10 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
     }
     // The owner is the same uid but a different pid. Queue it first.
     let _foreign = other.then(|| UnixStream::connect(&path).unwrap());
+    let pending_debit = budget.used();
+    if sibling {
+        assert!(pending_debit >= 128 * 1024);
+    }
     let grant = s.content_grant().unwrap();
     s.open_indicator_interval(2);
     let snapshots = [snapshot(0), snapshot(1)];
@@ -234,6 +246,9 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
                     eprintln!("one registered set, VmPin delta={}", receipt.extent);
                     eprintln!("native panel budget and VmLck agree {receipt:?}");
                 }
+            }
+            if sibling && i + 1 < count {
+                assert_eq!(budget.used(), pending_debit);
             }
             if other && i + 1 == count {
                 assert!(matches!(

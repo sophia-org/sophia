@@ -138,7 +138,7 @@ impl<I: Input> Receiver<I> {
         prepare: impl FnMut(&mut [u8]) -> usize,
         released: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, Failure> {
-        let [funds] = Funding::supplied([grant], budget)?;
+        let [funds] = Funding::supplied([grant], budget, None)?;
         Self::from_supplied(input, funds, prepare, released)
     }
 
@@ -169,7 +169,7 @@ impl<I: Input> Receiver<I> {
         budget: &ImageBudget,
         released: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, Failure> {
-        let [funds] = Funding::resident([grant], budget)?;
+        let [funds] = Funding::resident([grant], budget, None)?;
         Self::resident_on(input, funds, released)
     }
 
@@ -190,6 +190,29 @@ impl<I: Input> Receiver<I> {
         )
     }
 
+    /// The private Session fixture provides the window admission and byte
+    /// stream. Register both fresh destinations before accepting any offer.
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        any(test, feature = "test-support")
+    ))]
+    pub fn resident_window(
+        input: I,
+        grant: Grant,
+        budget: &ImageBudget,
+        released: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, Failure> {
+        if !matches!(grant.scope.target, Target::Window(_)) {
+            return Err(Failure::Invalid);
+        }
+        let mut receiver = Self::resident(input, grant, budget, released)?;
+        Self::pin_destinations(std::iter::once(&mut receiver), |target| {
+            matches!(target, Target::Window(_))
+        })?;
+        Ok(receiver)
+    }
+
     /// Finish a resident panel set before disclosing its stream or
     /// accepting a single offer. No direct probe or supplied receipt can
     /// substitute for registration of every destination.
@@ -200,12 +223,23 @@ impl<I: Input> Receiver<I> {
     where
         I: 'a,
     {
+        Self::pin_destinations(receivers, |target| matches!(target, Target::Component(_)))
+    }
+
+    #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+    fn pin_destinations<'a>(
+        receivers: impl Iterator<Item = &'a mut Self>,
+        accepts: fn(Target) -> bool,
+    ) -> Result<(), Failure>
+    where
+        I: 'a,
+    {
         let mut mappings = Vec::with_capacity(4);
         for receiver in receivers {
             if receiver.last != 0
                 || receiver.free.len() != 2
                 || mappings.len() >= 4
-                || !matches!(receiver.grant.scope.target, Target::Component(_))
+                || !accepts(receiver.grant.scope.target)
             {
                 return Err(Failure::Invalid);
             }

@@ -274,7 +274,7 @@ fn four_slots_share_one_table_across_out_of_order_returns() {
     let budget = ImageBudget::new(2 << 20);
     let mut second = grant;
     second.scope.target = Target::Component(SurfaceId::new(2, 1));
-    let pair = Funding::resident([grant, second], &budget).unwrap();
+    let pair = Funding::resident([grant, second], &budget, None).unwrap();
     let mut receivers = pair.map(|funds| Receiver::resident_on(payload(), funds, || {}).unwrap());
     Receiver::pin_panel(receivers.iter_mut()).unwrap();
     assert_eq!(counters(), (4 * n, 4 * n, 1));
@@ -290,4 +290,15 @@ fn four_slots_share_one_table_across_out_of_order_returns() {
     budget.check_disposals();
     assert_eq!(counters(), (0, 0, 0));
     assert_eq!(budget.used(), 0);
+}
+
+#[test]
+fn window_registration_rejects_a_component_before_reserving_any_pages() {
+    let (grant, _) = picture();
+    let budget = ImageBudget::new(0);
+    assert!(matches!(
+        Receiver::resident_window(payload(), grant, &budget, || {}),
+        Err(Failure::Invalid)
+    ));
+    assert!(!budget.disposal_started());
 }

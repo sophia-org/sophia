@@ -116,6 +116,23 @@ pub struct ImageCharge {
 }
 
 impl ImageCharge {
+    /// A prepaid stream must cover the same accounts as the images, apart
+    /// from an optional final limit applied to the destinations alone.
+    #[cfg(any(
+        test,
+        feature = "test-support",
+        feature = "experimental-panel-transfer"
+    ))]
+    pub(crate) fn covers_queue(&self, budget: &ImageBudget, bytes: u64) -> bool {
+        self.bytes == bytes
+            && matches!(budget.0.len().checked_sub(self.totals.len()), Some(0 | 1))
+            && self
+                .totals
+                .iter()
+                .zip(&budget.0)
+                .all(|(a, b)| Arc::ptr_eq(a, b))
+    }
+
     /// Move part of this existing debit into an independent lifetime.
     /// No total changes until the corresponding part is dropped.
     #[cfg(any(

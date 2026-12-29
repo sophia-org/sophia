@@ -421,3 +421,66 @@ fn sheet_profile_is_exact_and_never_a_byte_or_recovery_choice() {
         );
     }
 }
+
+#[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
+#[test]
+fn pending_stream_needs_room_before_bind_and_refuses_unsolicited_data() {
+    use crate::image_budget::ImageBudget;
+    use crate::shell_transport::files::Listening;
+    use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    use std::io::Write;
+
+    let (state, _) = base();
+    #[cfg(feature = "experimental-resident-transfer")]
+    let mut state = state;
+    #[cfg(feature = "experimental-resident-transfer")]
+    if !prepare_if_supported(&mut state) {
+        return;
+    }
+    let path = state.socket_path().with_file_name("pixel-v1.sock");
+    let parent = ImageBudget::new(u64::MAX);
+    let bind = |budget: &ImageBudget| Listening::bind(path.clone(), budget);
+    let first = bind(&parent).unwrap();
+    let q = parent.used();
+    assert!(q >= 128 * 1024);
+    // A failed bind cannot remove another listener or keep its own debit.
+    assert!(bind(&parent).is_err());
+    assert_eq!(parent.used(), q);
+    assert!(path.exists());
+    drop(first);
+    assert_eq!(parent.used(), 0);
+    assert!(matches!(
+        bind(&parent.within(q - 1)),
+        Err(ShellTransportError::ContentQueueSaturated)
+    ));
+    assert!(!path.exists());
+    assert_eq!(parent.used(), 0);
+
+    for data in [true, false] {
+        let pending = bind(&parent.within(q)).unwrap();
+        let mut peer = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let extra = net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            net::connect(&extra, &SocketAddrUnix::new(&path).unwrap()),
+            Err(rustix::io::Errno::AGAIN)
+        );
+        if data {
+            peer.write_all(&[1]).unwrap();
+        } else {
+            drop(peer);
+        }
+        assert_eq!(parent.used(), q);
+        assert!(matches!(
+            pending.accept(),
+            Err(ShellTransportError::WrongContentGrant)
+        ));
+        assert!(!path.exists());
+        assert_eq!(parent.used(), 0);
+    }
+}

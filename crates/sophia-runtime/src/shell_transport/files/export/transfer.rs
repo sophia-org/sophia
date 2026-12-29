@@ -43,10 +43,19 @@ fn supports_transfer(capabilities: u64) -> bool {
 
 /// The producer knows only the byte stream. There is one outstanding
 /// request on it, with separate frame histories for each allocation.
-struct Stream(Arc<UnixStream>);
+struct Stream(Arc<ChargedSocket>);
+
+// Keep this field order on setup failure as well as normal teardown.
+struct ChargedSocket {
+    socket: UnixStream,
+    _queue: Arc<crate::image_budget::ImageCharge>,
+}
+
+#[cfg(not(feature = "experimental-resident-transfer"))]
+pub(in crate::shell_transport) const SUPPLIED_QUEUE: u64 = 128 * 1024;
 impl Input for Stream {
     fn try_receive(&mut self, to: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
-        self.0.as_ref().read_vectored(to)
+        (&self.0.socket).read_vectored(to)
     }
 }
 
@@ -88,6 +97,7 @@ pub(in crate::shell_transport) struct Supplied {
     pub sites: Vec<Site>,
     pub budget: PanelBudget,
     pub socket: UnixStream,
+    pub prepaid: Option<Arc<crate::image_budget::ImageCharge>>,
     pub wake: Wake,
     pub work: Option<sophia_wake::Notifier>,
     pub store_engine: Option<EngineInstance>,
@@ -134,9 +144,7 @@ pub(super) struct Transfer {
     work: Option<sophia_wake::Notifier>,
     chunk_limit: u32,
     sent: Option<Pending>,
-    socket: Arc<UnixStream>,
-    // Drop the stream before returning the one charge for the whole stream.
-    _stream_charge: Arc<crate::image_budget::ImageCharge>,
+    socket: Arc<ChargedSocket>,
     deadline: Option<Instant>,
 }
 impl Pilot {
@@ -210,7 +218,7 @@ impl ShellFiles {
         let Pilot::Active(t) = &self.trial else {
             return None;
         };
-        Some((t.socket.as_ref(), t.deadline?))
+        Some((&t.socket.socket, t.deadline?))
     }
 
     /// A test owner has already selected the content profile. No revision
@@ -247,12 +255,12 @@ impl ShellFiles {
         {
             return Err(Errno::EINVAL.into());
         }
-        let stream = Arc::new(s.socket);
+        let stream = s.socket;
         #[cfg(feature = "experimental-resident-transfer")]
         let stream_bytes =
             crate::private_transfer::PanelPlan::queue(&stream).map_err(|_| Errno::EIO)?;
         #[cfg(not(feature = "experimental-resident-transfer"))]
-        let stream_bytes = 128 * 1024;
+        let stream_bytes = SUPPLIED_QUEUE;
         stream.set_nonblocking(true).map_err(|_| Errno::EIO)?;
         #[cfg(not(test))]
         if s.store_engine.is_none() {
@@ -333,17 +341,30 @@ impl ShellFiles {
         };
         #[cfg(feature = "experimental-resident-transfer")]
         let funds = match grants.as_slice() {
-            [a] => Vec::from(Funding::resident([*a], &s.budget.bytes).map_err(failure)?),
-            [a, b] => Vec::from(Funding::resident([*a, *b], &s.budget.bytes).map_err(failure)?),
+            [a] => Vec::from(
+                Funding::resident([*a], &s.budget.bytes, s.prepaid.as_ref()).map_err(failure)?,
+            ),
+            [a, b] => Vec::from(
+                Funding::resident([*a, *b], &s.budget.bytes, s.prepaid.as_ref())
+                    .map_err(failure)?,
+            ),
             _ => return Err(Errno::EINVAL.into()),
         };
         #[cfg(not(feature = "experimental-resident-transfer"))]
         let funds = match grants.as_slice() {
-            [a] => Vec::from(Funding::supplied([*a], &s.budget.bytes).map_err(failure)?),
-            [a, b] => Vec::from(Funding::supplied([*a, *b], &s.budget.bytes).map_err(failure)?),
+            [a] => Vec::from(
+                Funding::supplied([*a], &s.budget.bytes, s.prepaid.as_ref()).map_err(failure)?,
+            ),
+            [a, b] => Vec::from(
+                Funding::supplied([*a, *b], &s.budget.bytes, s.prepaid.as_ref())
+                    .map_err(failure)?,
+            ),
             _ => return Err(Errno::EINVAL.into()),
         };
-        let stream_charge = funds[0].queue.clone();
+        let stream = Arc::new(ChargedSocket {
+            socket: stream,
+            _queue: funds[0].queue.clone(),
+        });
         let mut prepared = Vec::with_capacity(count);
         for (site, mut lane) in s.sites.into_iter().zip(funds) {
             lane.source = Some(sources.split(1).ok_or(Errno::EINVAL)?);
@@ -406,7 +427,6 @@ impl ShellFiles {
             chunk_limit: limits.max_chunk_bytes,
             sent: None,
             socket: stream,
-            _stream_charge: stream_charge,
             deadline: None,
         }));
         Ok(())

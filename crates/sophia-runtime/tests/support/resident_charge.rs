@@ -69,7 +69,7 @@ fn one_stream_is_paid_once_and_images_return_their_own_shares() {
     let plan = PanelPlan::new([(1920, 24), (2560, 24)], grants[0].queue_bytes).unwrap();
     let root = ImageBudget::new(plan.charge);
     let owner = root.within(plan.charge);
-    let [left, right] = Funding::resident(grants, &owner).unwrap();
+    let [left, right] = Funding::resident(grants, &owner, None).unwrap();
     assert_eq!((root.used(), owner.used()), (plan.charge, plan.charge));
     assert!(root.within(plan.charge).reserve(1).is_err());
     let held = right.allowance as u64;
@@ -96,12 +96,12 @@ fn missing_last_return_place_gives_back_the_first_three_and_all_bytes() {
     assert_eq!(held.len(), 64);
     held.truncate(61);
     assert!(matches!(
-        Funding::resident(grants(), &owner),
+        Funding::resident(grants(), &owner, None),
         Err(Failure::Budget)
     ));
     assert_eq!((root.used(), owner.used()), (0, 0));
     drop(held.pop());
-    let exact = Funding::resident(grants(), &owner).unwrap();
+    let exact = Funding::resident(grants(), &owner, None).unwrap();
     assert!(root.release_place().is_none());
     drop(exact);
     assert_eq!((root.used(), owner.used()), (0, 0));
@@ -130,7 +130,7 @@ fn invalid_second_lane_and_queue_overflow_never_start_the_worker() {
         }),
     ] {
         assert!(matches!(
-            Funding::resident(pair, &root),
+            Funding::resident(pair, &root, None),
             Err(Failure::Invalid)
         ));
         assert_eq!(root.used(), 0);
@@ -181,13 +181,13 @@ fn mixed_output_storage_is_independent_of_the_two_site_rehearsal() {
         let budget = ImageBudget::new(plan.charge);
         let short = budget.within(plan.charge - 1);
         assert!(matches!(
-            Funding::resident(lanes, &short),
+            Funding::resident(lanes, &short, None),
             Err(Failure::Budget)
         ));
         assert_eq!((locked(), budget.used(), short.used()), (prior, 0, 0));
         assert!(!budget.disposal_started());
 
-        let paid = Funding::resident(lanes, &budget).unwrap();
+        let paid = Funding::resident(lanes, &budget, None).unwrap();
         let receivers = paid.map(|lane| Receiver::resident_on(Idle, lane, || {}).unwrap());
         assert_eq!(
             (locked() - prior, budget.used()),
@@ -202,4 +202,37 @@ fn mixed_output_storage_is_independent_of_the_two_site_rehearsal() {
     }
     prepare([(3840, 24)]);
     prepare([(1920, 24), (3840, 24), (7680, 48)]);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn prepaid_stream_must_match_the_amount_and_owning_branch() {
+    use super::{Failure, Funding, ImageBudget, PanelPlan};
+    use std::sync::Arc;
+    let grants = grants();
+    let plan = PanelPlan::new([(1920, 24), (2560, 24)], grants[0].queue_bytes).unwrap();
+    let root = ImageBudget::new(plan.charge);
+    let owner = root.within(plan.charge);
+    let sibling = root.within(plan.charge);
+    let images = owner.within(plan.charge - plan.queue);
+    for (account, size) in [
+        (&sibling, plan.queue),
+        (&owner, plan.queue - 1),
+        (&owner, plan.queue + 1),
+    ] {
+        let wrong = Arc::new(account.reserve(size).unwrap());
+        assert!(matches!(
+            Funding::resident(grants, &images, Some(&wrong)),
+            Err(Failure::Invalid)
+        ));
+        assert_eq!(root.used(), size);
+    }
+    let debit = Arc::new(owner.reserve(plan.queue).unwrap());
+    let both = Funding::resident(grants, &images, Some(&debit)).unwrap();
+    assert_eq!(root.used(), plan.charge);
+    assert!(both.iter().all(|lane| Arc::ptr_eq(&debit, &lane.queue)));
+    drop(both);
+    assert_eq!(root.used(), plan.queue);
+    drop(debit);
+    assert_eq!(root.used(), 0);
 }

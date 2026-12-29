@@ -58,6 +58,10 @@ impl PrivatePanel {
     }
 
     fn connect_profile(path: &Path, grant: ContentGrant, retained: bool) -> Self {
+        Self::before_allocation(path, grant, retained).allocate()
+    }
+
+    fn negotiate(path: &Path, grant: ContentGrant, retained: bool) -> raw::Peer {
         let frame_bit = if retained { 1 << 18 } else { 0 };
         let mut peer = raw::Peer::connect(path);
         peer.authenticate();
@@ -87,16 +91,26 @@ impl PrivatePanel {
             // The test peer uses this solely as the submission layout selector.
             peer.set_revision(SHELL_FRAME_REVISION);
         }
+        peer
+    }
+
+    fn before_allocation(path: &Path, grant: ContentGrant, retained: bool) -> Self {
+        let peer = Self::negotiate(path, grant, retained);
         let stream = UnixStream::connect(path.with_file_name("pixel-v1.sock")).unwrap();
         stream.set_write_timeout(Some(WAIT)).unwrap();
-        let mut panel = Self {
+        Self {
             retained,
             peer,
             stream,
             grant,
             sequence: 2,
             returned: 0,
-        };
+        }
+    }
+
+    fn allocate(self) -> Self {
+        let mut panel = self;
+        let grant = panel.grant;
         panel.submit(2, allocation(grant));
         let result = decode_shell_file_allocation_result(&panel.event()).unwrap();
         assert_eq!(result.transaction.raw(), 1_000_002);
@@ -329,6 +343,70 @@ impl Session {
     }
 }
 
+fn expected_panel_image() -> u64 {
+    let floor = FRAME_BYTES.next_multiple_of(4096) + 4096;
+    #[cfg(feature = "experimental-resident-transfer")]
+    let floor =
+        floor.max(sophia_linux_peer::ResidentPixels::extent(FRAME_BYTES as usize).unwrap() as u64);
+    floor
+}
+
+fn expected_panel_queue() -> u64 {
+    let floor = 128 * 1024;
+    #[cfg(feature = "experimental-resident-transfer")]
+    let floor = {
+        let (probe, _) = UnixStream::pair().unwrap();
+        floor.max(rustix::net::sockopt::socket_recv_buffer_size(&probe).unwrap() as u64)
+    };
+    floor
+}
+
+#[test]
+fn pending_pixel_stream_spends_once_before_allocation_and_returns_on_close() {
+    let _slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    // Cancel the first attempt with a peer already in the listen queue.
+    // Run the second with space for precisely one stream and two images.
+    for cancel in [true, false] {
+        let mut session = Session::new(if cancel { "q-cancel" } else { "q-join" });
+        let bytes = session.owner.panel_accounts.bytes.clone();
+        let unrelated = bytes.reserve(777).unwrap();
+        let sources = session.owner.panel_accounts.sources.clone();
+        let (key, path) = session.begin_private(std::process::id());
+        let pixel = path.with_file_name("pixel-v1.sock");
+        let panel = session.join(std::thread::spawn(move || {
+            PrivatePanel::before_allocation(&path, key.grant, false)
+        }));
+        assert!(pixel.exists());
+        let queue = expected_panel_queue();
+        assert_eq!(bytes.used(), queue + 777);
+        assert_eq!(sources.used(), 0);
+        let images = 2 * expected_panel_image();
+        let rest = bytes.reserve((64 << 20) - 777 - queue - images).unwrap();
+        let panel = if cancel {
+            panel
+        } else {
+            let panel = session.join(std::thread::spawn(move || panel.allocate()));
+            assert!(!pixel.exists());
+            assert_eq!(bytes.used(), 64 << 20);
+            assert_eq!(sources.used(), 1);
+            panel
+        };
+        session.owner.close(key).unwrap();
+        assert!(!pixel.exists());
+        #[cfg(feature = "experimental-resident-transfer")]
+        bytes.check_disposals();
+        assert_eq!(
+            (bytes.used(), sources.used()),
+            ((64 << 20) - queue - images, 0)
+        );
+        drop(rest);
+        assert_eq!(bytes.used(), 777);
+        drop(unrelated);
+        drop(panel);
+        session.close();
+    }
+}
+
 #[test]
 fn a_stalled_neighbour_leaves_the_private_panel_running() {
     let _slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
@@ -414,6 +492,16 @@ fn private_child() {
         connection_epoch: epoch,
         content_grant_epoch: epoch,
     };
+    if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new("allocation")) {
+        let mut peer = PrivatePanel::negotiate(Path::new(path), grant, false);
+        let mut signal = String::new();
+        std::io::stdin().read_line(&mut signal).unwrap();
+        assert_eq!(signal, "allocate\n");
+        assert_eq!(peer.submit(&submission(grant, 2, allocation(grant))).0, 119);
+        signal.clear();
+        std::io::stdin().read_line(&mut signal).unwrap();
+        return;
+    }
     let mut panel = PrivatePanel::connect(Path::new(path), grant);
     for n in 1..=4000 {
         panel.draw(n);
@@ -480,7 +568,7 @@ fn a_killed_private_panel_keeps_only_the_last_reader_charged() {
     #[cfg(feature = "experimental-resident-transfer")]
     bytes.check_disposals();
     let charged = bytes.used();
-    assert!(charged >= FRAME_BYTES);
+    assert_eq!(charged, expected_panel_image());
     let sibling = &session.owner.connections[0].panel_budget.bytes;
     assert!(sibling.reserve(64 * 1024 * 1024 - charged + 1).is_err());
     let rest = sibling.reserve(64 * 1024 * 1024 - charged).unwrap();

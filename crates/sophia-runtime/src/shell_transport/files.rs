@@ -26,6 +26,8 @@ mod control;
 mod custody_dispatch;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+#[cfg(all(test, target_os = "linux", feature = "experimental-panel-transfer"))]
+pub(in crate::shell_transport) use panel::listener::Listening;
 #[cfg(feature = "experimental-panel-transfer")]
 pub use panel::{PanelChannel, PanelFault, PanelOutput, PanelStop};
 mod export;

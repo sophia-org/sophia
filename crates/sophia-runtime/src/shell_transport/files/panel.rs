@@ -198,6 +198,7 @@ impl ShellFileWire {
         epochs: &ContentEpochRegistry,
         config: PanelChannel,
         now: Instant,
+        prepaid: Option<std::sync::Arc<crate::image_budget::ImageCharge>>,
     ) -> Result<(), PanelStop> {
         if self.panel.is_some() || self.image.is_some() {
             return Err(PanelStop::Custody(Errno::EACCES));
@@ -219,6 +220,7 @@ impl ShellFileWire {
             wake: self.server.wake(),
             work: Some(owner.work.notifier()),
             socket: config.socket,
+            prepaid,
             budget: config.budget,
             store_engine: Some(config.engine),
         };
@@ -288,7 +290,7 @@ impl ShellTransportConnection<'_> {
             .wire
             .as_mut()
             .ok_or(PanelStop::Custody(Errno::ESTALE))?;
-        wire.start_panel(self.content_epochs, config, now)
+        wire.start_panel(self.content_epochs, config, now, None)
     }
 
     /// Call once per owner pass using the existing content store clock.
