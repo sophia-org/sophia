@@ -57,7 +57,7 @@ the retained session directory. The `current` link can move at login.
 
 The term *unified* describes the intended ownership and presentation rules
 across roles. The new carrier currently covers the bar. A working terminal
-beside it demonstrates composition, not an X11 migration to revision 17.
+beside it demonstrates composition. The terminal still speaks X11.
 
 ## From login to a displayed picture
 
@@ -98,6 +98,35 @@ beside it demonstrates composition, not an X11 migration to revision 17.
    reader can outlive replacement, lock or stop. A slot stays unavailable
    until every reader is done. The panel cannot be offered for direct
    scanout or an overlay plane.
+
+### One successful update
+
+After the initial handoff, the same sheet serves successive draws. The
+bar can reuse its source before the compositor has finished with the
+private copy.
+
+```mermaid
+sequenceDiagram
+    participant B as Bar
+    participant S as Session
+    participant D as Display
+    B->>B: Finish drawing into the shared sheet
+    B->>S: Offer n on 9P (SS1O)
+    S->>S: Copy into a free private image and confirm the fence
+    S-->>B: Release n as copied (SS1R)
+    Note over B,S: The bar also waits for the write reply
+    B->>S: Request a frame permit
+    S-->>B: Grant the permit
+    B->>S: Submit the candidate with the copied resource
+    S->>D: Compose the private image with application layers
+    D-->>S: Report presentation
+    S-->>B: Presented with the display epoch
+    B->>S: Retire the previous resource
+    S-->>B: ResourceReleased after the previous readers finish
+```
+
+A first picture has no previous generation to retire. An update that
+ends in withdrawal or lateness stops before the permit request.
 
 ### Private sheet records
 
