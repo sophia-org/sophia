@@ -92,14 +92,29 @@ impl Panels {
         );
     }
     fn terminal(&mut self, n: u64, status: u16, reason: ContentReason) {
-        let r = decode_shell_file_resource_status(&self.read(88)).unwrap();
+        let status_bytes = self.read(88);
+        let r = decode_shell_file_resource_status(&status_bytes).unwrap();
+        let header = sophia_protocol::shell_files::decode_shell_file_record_at_revision(
+            &status_bytes,
+            sophia_protocol::shell_files::ShellFileClass::Event,
+            8,
+        )
+        .unwrap()
+        .header;
         assert_eq!(r.transaction.raw(), n);
         let ShellContentRecord::ResourceStatus(s) = r.record else {
             panic!()
         };
+        assert_eq!(s.grant, GRANT);
         assert_eq!((s.status, s.reason), (status, reason as u16));
+        let site = self.f.sites[(s.resource.id - 9) as usize];
+        let bytes = (site.size.width * site.size.height * 4) as u64;
+        assert_eq!(s.admitted_bytes, if status == 2 { bytes } else { 0 });
         let b = self.read(96);
         assert_eq!(&b[..4], b"PT3R");
+        assert_eq!(b[32..40], (header.sequence + 1).to_le_bytes());
+        assert_eq!(b[48..56], s.resource.id.to_le_bytes());
+        assert_eq!(b[56..64], s.resource.generation.to_le_bytes());
         assert_eq!(b[40..48], n.to_le_bytes());
         assert_eq!(b[88..96], (reason as u64).to_le_bytes());
     }
@@ -110,6 +125,10 @@ impl Panels {
         len
     }
     fn deliver_bytes(&mut self, n: u64, bytes: Vec<u8>, clock: Instant) {
+        assert_eq!(self.send_bytes(n, bytes, clock), Some(Step::Complete));
+        self.terminal(n, 2, ContentReason::None);
+    }
+    fn send_bytes(&mut self, n: u64, bytes: Vec<u8>, clock: Instant) -> Option<Step> {
         let mut stream = self.tx.try_clone().unwrap();
         let len = bytes.len();
         let writer = std::thread::spawn(move || {
@@ -119,16 +138,16 @@ impl Panels {
             stream.write_all(&bytes).unwrap();
         });
         let end = Instant::now() + WAIT;
-        loop {
+        let result = loop {
             assert!(Instant::now() < end);
             match self.f.visit(TOPOLOGY, clock).unwrap() {
-                Some(Step::Complete) => break,
+                end @ (Some(Step::Complete) | None) => break end,
                 Some(Step::Progress | Step::Waiting) => std::thread::yield_now(),
                 other => panic!("unexpected transfer state {other:?}"),
             }
-        }
+        };
         writer.join().unwrap();
-        self.terminal(n, 2, ContentReason::None);
+        result
     }
     fn finish(&mut self, n: u64, index: usize, clock: Instant) -> crate::WindowImageRef {
         let len = self.deliver(n, index, clock);
@@ -474,3 +493,6 @@ fn private_panel_matches_revision_ten_pixels() {
 fn supplied_large_panel_matches_revision_ten_pixels() {
     exact_frames(512);
 }
+
+#[path = "panel_mixed.rs"]
+mod mixed;
