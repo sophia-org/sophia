@@ -15,7 +15,7 @@ run_fixture() {
         [[ -n $disk && -e /dev/usb_hid_mouse && -e /dev/usb_hid_kbd ]] && break
         sleep 1
     done
-    [[ -n $disk ]]
+    [[ -n $disk && -e /dev/usb_hid_mouse && -e /dev/usb_hid_kbd ]]
     mount -t ext4 -o nosuid $disk /test-input
     cd /test-input
     ./check-library

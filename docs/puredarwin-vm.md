@@ -98,10 +98,11 @@ python3 -B tools/darwin/prepare_full.py \
   upstream/result/puredarwin-arm64-virt-full.img "$KC" bundle
 ```
 
-The preparer reads the GPT and edits a scratch copy. It replaces the
-Argon startup job with a one-shot test so only one process owns the
-display. The stock disk retains the upstream kernel. A second disk
-overlays the EFI partition with the development kernel. The preparer
+The preparer reads the GPT and edits a scratch copy. It disables the
+Argon and console login jobs and starts a one-shot test with exclusive
+use of the display and serial console. The stock disk retains the
+upstream kernel. A second disk overlays the EFI partition with the
+development kernel. The preparer
 checks the changed disk against the raw copy and records SHA-256 digests.
 Keep the original build and transfer the whole `bundle` directory to
 the Mac. Use a trusted build. The manifest detects mismatched files

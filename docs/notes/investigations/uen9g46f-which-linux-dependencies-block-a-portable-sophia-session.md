@@ -746,3 +746,51 @@ development kernel ran the protected session with all six frames
 matching. These results cover the preparation and boot code only.
 They do not establish which library the full image ships or that the
 full desktop image boots.
+
+## Full ARM64 guest results
+
+Crunch built `image-arm64-virt-full` from upstream PureDarwin
+`b2385bf56d37946682209cd46994c95c7c43cc72` on December 29, 2026. The
+original image was 8,659,140,608 bytes. The [full guest check](../../puredarwin-vm.md#full-arm64-image)
+used Sophia `4093122e0`, Procage `2c8188c` and development kernel
+`5fce239`. QEMU compared the compressed development disk with the edited
+raw copy byte for byte before transfer.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Original full image | `67f3f9b1b1917edbee2c2f128deb056e1be10e83b5de6bdf0722f2ea0288f6e6` |
+| Packaged sandbox library | `978d65abaaebfe6772dfa0a3365ebc0675ca6b027e461d6e61a874619a34a3c5` |
+| Upstream kernel | `64b6ca05875f73db3cc36a546a5a00ecda9d63a56aa7143492c0f0d375964196` |
+| Development kernel | `d7ce119b2aeacff9343980a99fde51184618819c8c5e964a4f22d1eadc01b676` |
+
+The Mini booted both kernels against the same full userland with 6 GiB
+of guest memory. On both boots, the packaged library resolved the five
+profile and parameter functions and compiled and freed a profile.
+The upstream kernel refused the required program grant. The protected
+session still needs the development compiler and kernel.
+
+One repeat with the stock console login enabled reached the automatic
+login prompt without the test startup marker. The preparer now removes
+both the console login and Argon jobs from the disposable disk. Three
+consecutive stock boots and the stock half of the combined check then
+reported the library success, grant refusal and exit status zero.
+
+On the development boot, all six 1280 × 800 frames matched after one
+readback each. The test covered 47 seconds idle, both keyboard directions,
+a tablet click, restart, checkpoint recovery and another key. The
+supervisor observed two distinct sandbox denials and two retirements.
+Return exited successfully. In the Cocoa window, the right column kept
+focus through two restarts and Escape exited. This covers virtual devices
+and two synthetic surfaces. The guest build emitted no warnings.
+
+On Crunch, four Session tests failed during a parallel workspace run.
+All four passed when run serially with the same all-features binary.
+`RUST_TEST_THREADS=1 cargo xtask check` then passed, including all 1,876
+active Session library tests. The vendored SDK still reported the
+deprecated `fetch_update` call and missing manifest lint inheritance.
+
+The Mac passed the four disk-tool tests, formatting, five selected
+login tests and Clippy on the configuration and runtime libraries. The
+complete Mac workspace still fails to compile under `cargo test` and
+`cargo xtask check`. The failures include Linux memory seals, the
+Linux-only memory advice in ISB and GBM scanout type mismatches.

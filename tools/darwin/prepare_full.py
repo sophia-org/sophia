@@ -10,7 +10,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 JOBS = "/System/Library/LaunchDaemons"
-ARGON = JOBS + "/org.puredarwin.argon.plist"
+DISABLED = ("org.puredarwin.argon", "com.apple.getty")
 JOB = JOBS + "/org.sophia.test.plist"
 
 
@@ -45,16 +45,19 @@ def stage_root(dest):
         if not Path(local).stat().st_size:
             raise ValueError(f"empty guest file {path}")
 
-    # Keep the full userland. Only one launchd job may own the virtual head.
-    extract(ARGON, "argon")
-    if plistlib.loads(Path("argon").read_bytes())["Label"] != "org.puredarwin.argon":
-        raise ValueError("unexpected desktop job")
+    # The fixture needs both the virtual head and an uninterrupted serial
+    # console. The stock getty can reset the terminal during test startup.
+    for label in DISABLED:
+        path = f"{JOBS}/{label}.plist"
+        extract(path, label)
+        if plistlib.loads(Path(label).read_bytes())["Label"] != label:
+            raise ValueError(f"unexpected launch job at {path}")
+        edit("rm " + path)
     extract("/usr/lib/libIOKitCF.dylib", "libIOKitCF.dylib")
     extract("/usr/lib/libsandbox.1.dylib", "sandbox")
     Path("libIOKitCF.dylib").replace(dest / "libIOKitCF.dylib")
-    edit("rm " + ARGON)
     listing = subprocess.check_output(["debugfs", "-R", f"ls -p {JOBS}", "root.ext4"])
-    if Path(ARGON).name.encode() in listing or Path(JOB).name.encode() in listing:
+    if any((label + ".plist").encode() in listing for label in (*DISABLED, "org.sophia.test")):
         raise ValueError("unexpected competing launch job")
     Path("job").write_bytes(plistlib.dumps(dict(
         Label="org.sophia.test", ProgramArguments=["/bin/zsh", "-f", "/start-test"],
