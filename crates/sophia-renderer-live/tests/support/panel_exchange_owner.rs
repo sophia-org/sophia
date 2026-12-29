@@ -186,6 +186,10 @@ fn unknown_wins_over_a_queued_withdrawal_and_keeps_both_sides() {
         assert!(r.c.lane.unknown());
         assert!(r.c.pending.is_some());
         assert_eq!(r.c.stats, Statistics::default());
+        // Observe the worker's terminal event as well. Reading held before
+        // it runs can mask an incorrect retirement after a late owner visit.
+        assert!(r.wake.wait(Some(Instant::now() + LIMIT)).unwrap());
+        assert_eq!(r.c.lane.clear_state(Instant::now()), State::Unknown);
         assert_eq!(r.c.lane.held(), 12288);
     }
 }
