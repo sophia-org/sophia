@@ -92,6 +92,17 @@ int main(int argc, char **argv) {
             return fail("stdin must be null");
     }
 
+#ifdef SOPHIA_PROBE_NO_PROCFS
+    /* The portable trial has no procfs grant. Inspect the descriptor table
+       directly under the inherited, unchanged descriptor limit. */
+    int limit = getdtablesize();
+    if (limit <= fd) return fail("fd limit");
+    for (int i = 3; i < limit; i++) {
+        if (i == fd || i == issuer) continue;
+        if (fcntl(i, F_GETFD) != -1 || errno != EBADF)
+            return fail("unrelated inherited descriptor");
+    }
+#else
     DIR *directory = opendir("/proc/self/fd");
     if (!directory) return fail("fd inventory");
     struct dirent *entry;
@@ -105,8 +116,15 @@ int main(int argc, char **argv) {
         }
     }
     closedir(directory);
+#endif
     /* What SDK adoption must do; this C observation does not qualify the SDK. */
     if (fcntl(fd, F_SETFD, FD_CLOEXEC) || (issuer >= 0 && fcntl(issuer, F_SETFD, FD_CLOEXEC))) return fail("set CLOEXEC");
+#ifdef SOPHIA_PROBE_SINGLE_PROCESS
+    /* The portable trial runs with process creation denied. */
+    extern int check_wm_resources(void);
+    if (fcntl(fd, F_GETFD) != FD_CLOEXEC) return fail("check CLOEXEC");
+    if (check_wm_resources()) return fail("WM resource check");
+#else
     pid_t child = fork();
     if (child < 0) return fail("fork");
     if (child == 0) {
@@ -116,6 +134,7 @@ int main(int argc, char **argv) {
     int status;
     if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status))
         return fail("ordinary exec exclusion");
+#endif
     if (write(fd, "READY\n", 6) != 6) return fail("write");
     struct pollfd pending = { .fd = fd, .events = POLLIN };
     if (poll(&pending, 1, 5000) <= 0) return fail("owner deadline");

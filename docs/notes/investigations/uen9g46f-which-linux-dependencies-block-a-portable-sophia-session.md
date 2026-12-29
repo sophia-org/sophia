@@ -1,0 +1,141 @@
+---
+id: uen9g46f
+date: 2026-12-29
+kind: investigation
+status: investigating
+tags: [investigation, portability, darwin, freebsd]
+---
+# Which Linux dependencies block a portable Sophia Session?
+
+## Scope and evidence
+
+Local master `702c971ff`, Apple silicon macOS and the pinned PureDarwin
+25.5.0 ARM64 minimal guest. This is an inventory for [t256](../../../todo.md)
+and the [portable interface direction](../concepts/fp9o6pdb-portable-plan-9-interfaces-with-native-frame-mechanisms.md).
+It changes no role contract or platform support claim.
+
+The CPU scene passed `tools/darwin/run desktop-check`. The two
+`sophia-launch-authentication` library tests filtered by `login_run`
+passed on the host and in the guest. They use an ordinary application
+and real Factotum. The ignored application helper runs as a child.
+[Earlier evidence](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379)
+also covers FreeBSD 15.2. This run did not repeat the FreeBSD login test.
+
+On both Darwin systems, a fresh launch channel for a WindowManager with
+no protection domain returned `ProtectedLaunchRequired`. With the
+SpatialPolicy domain the supervisor returned `InvalidBubblewrap` for
+`/usr/bin/bwrap`. Both attempts left no child or protection evidence
+and the owner read EOF. This tests the supervisor before authentication.
+No protected WM attached.
+
+## What needs a host implementation?
+
+| Area | Current dependency | Portable boundary |
+| --- | --- | --- |
+| [Launch](../../../crates/sophia-runtime/src/supervisor/protection.rs) | Bubblewrap creates the restricted process and its view of paths and devices. [Process supervision](../../../crates/sophia-runtime/src/supervisor/process.rs) verifies the inner child with pidfds and Linux procfs. | Restrict a fresh child before client code runs. Preserve only approved descriptors and verify the identity, lifetime and termination of the actual role process. Keep Linux as one implementation. |
+| [Role admission](../../../crates/sophia-runtime/src/lib.rs) | RoleEndpoint, policy socket and profile I/O, output transport, control, inspection and parts of shell transport are Linux-gated. The WM path checks Linux peer credentials. | Retain Factotum, the exact launch reservation, epoch and grant checks. Peer metadata can refuse a connection. A PID or matching user alone cannot authorize it. Darwin deliberately [refuses connector identity](../../../crates/sophia-linux-peer/src/unsupported.rs). |
+| [Session composition](../../../crates/sophia-session/Cargo.toml) | The WM service is inside native Session. Even a library build without defaults pulls in X authority and the PAM helper library. | Separate headless Session ownership and WM service from physical seat, X server and login dependencies. Retain one shared 9P core and one Engine. |
+| [Login](../../../crates/sophia-session/src/live_session/login.rs) | login1, active seat and VT assumptions. The [locked page](../../../crates/sophia-factotum-pam/src/locked_page.rs) uses `MADV_DONTDUMP`. The PAM executable uses `prctl`. | Provide local session and lock integration plus tested secret protection per host. Preserve the required protections on Linux. PAM itself is a separate choice. |
+| [X11](../../../crates/sophia-x-authority/src/connection_wait.rs) and [reload](../../../crates/sophia-config/src/watch.rs) | Direct eventfd use, RDHUP, NOSIGNAL and CMSG_CLOEXEC fail to compile on the Mac. Automatic reload requires inotify. | Evaluate the existing [wake abstraction](../../../crates/sophia-wake/src/lib.rs), preserving counting and ordering where required. Test hangup, signal handling, descriptor ownership and change notifications independently. |
+| [Shared images](../../../crates/sophia-linux-peer/src/pixel_source.rs) | Linux memfd and seals, descriptor transfer, fence admission and optional rings. Some FreeBSD operations exist. Darwin refuses unsealable fences. | Prove fixed size, lifetime, synchronization, revocation and safe failure before enabling images. See [descriptor transfer evidence](xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md). |
+| [Physical devices](../../../crates/sophia-backend-live/Cargo.toml) | libseat, udev, libinput, sysfs, DRM/KMS and page flips. [Rendering](../../../crates/sophia-renderer-live/Cargo.toml) adds GBM, EGL, DMA-BUF and fences. | Supply seat, device discovery, input, presentation and completion per backend. Reuse available libraries where their semantics match. Keep CPU composition independently testable. |
+
+The Mac exposed these build failures with `cargo check --locked --workspace
+--lib --keep-going` (libseat, locked page and seven X authority errors)
+and `cargo check --locked -p sophia-session --lib --features native-session`
+(libseat and libudev). Passing a default library check does not cover
+Linux-gated modules. The 9P2000.L wire dialect can operate directly on a
+stream without mounting Linux v9fs.
+
+The Mac also failed `cargo test` in the SDK's `sophia-isb` (memfd,
+file seals, LinuxDontFork) and native EGL (device identifier types).
+`cargo xtask check` failed in the same SDK dependency and the seat and
+device builds. Address SDK issues upstream and update reviewed pins.
+
+## Rust launcher search
+
+No candidate examined establishes the whole [launch contract](../../factotum-launch-authentication.md)
+across Linux, Darwin and the BSDs.
+
+- [Procage 0.17.1](https://docs.rs/crate/procage/0.17.1/source/src/options.rs)
+  can pass an explicit descriptor to an external child. Its [macOS backend](https://docs.rs/crate/procage/0.17.1/source/src/macos/sys.rs)
+  uses private compilation and extension APIs. It supports Linux and macOS.
+- [Birdcage 0.8.1](https://docs.rs/crate/birdcage/0.8.1/source/src/macos.rs)
+  calls `sandbox_init` on the caller before spawn. Evaluate only in a dedicated
+  helper. Its [stated scope](https://github.com/phylum-dev/birdcage#about)
+  is filesystem and network restrictions. [Nono](https://docs.rs/nono/0.84.0/nono/)
+  also targets Linux and macOS.
+- [ai-sandbox 0.2.1](https://docs.rs/crate/ai-sandbox/0.2.1)
+  lists FreeBSD and OpenBSD, but still requires Bubblewrap on Linux and
+  selects sandbox-exec on macOS. [Capsicum](https://docs.rs/capsicum/)
+  and [pledge](https://docs.rs/pledge/) are host-specific building blocks.
+  Evaluate each BSD independently, including how clients acquire their
+  endpoint after exec. NetBSD remains open.
+
+Read-only inspection of the pinned minimal image found
+`/usr/bin/sandbox-exec`, Sandbox.kext and `sandbox_init` in
+`/usr/lib/system/libsystem_sandbox.dylib`. The image lacked
+`/usr/lib/libsandbox.1.dylib`. The system sandbox library did not export
+`sandbox_compile_string` or `sandbox_extension_issue_file`. The
+[upstream build recipe](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/nix/pkgs/apple/libsandbox.nix)
+is distinct from what the image ships. The runtime results follow below.
+
+## First portable test
+
+Use a disposable headless Session with a generic child and a real protected
+WM role. Verify resource restrictions, exact launch channel inheritance,
+authenticated attach, rejection without authority, exit and revocation,
+then restart with a fresh epoch. Also prove cleanup if the launcher exits
+first. Require the same observations on Linux and each new backend. Keep
+unsupported roles unavailable. Defer physical display and login acceptance
+to their own checks.
+
+## FreeBSD feasibility
+
+On 29 December 2026 a checksum-verified FreeBSD 15.2-RELEASE amd64
+cloud image booted under QEMU/KVM on Crunch with a disposable qcow2
+overlay. The test account logged in and found the system C compiler.
+The physical FreeBSD disk stayed detached. Procage 0.17.1 at
+`e41ed2e` exposes its [runtime API](https://github.com/hupe1980/procage/blob/e41ed2e2fdcdd5ae541d416b4490452f2dbd426b/crates/procage/src/lib.rs#L244-L270)
+only on Linux and macOS. No Procage test has run in the guest yet.
+
+We asked about scope in [Procage issue 6](https://github.com/hupe1980/procage/issues/6). A first experiment
+could test whether a child can start under Capsicum, receive an approved
+descriptor across exec and end with its supervisor. Check unsupported
+policies explicitly. A successful policy build alone would leave every
+runtime guarantee unproved. The [maintainer's guidance](https://github.com/hupe1980/procage/pull/3#issuecomment-8004614607)
+favours one issue per capability.
+
+## Procage launch trials
+
+On 29 December 2026 the [standalone trial](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial)
+used upstream Procage 0.17.1 with default features off. Sophia's existing
+C handoff fixture ran as a single process with no procfs requirement.
+The parent supplied a connected Unix stream and kept an unrelated
+inheritable descriptor. The child checked its descriptors, set close on
+exec and replied on the stream. A second launch exercised forced stop.
+Both paths required reaping, EOF and a receipt with no relaxation.
+This variant checks the close-on-exec flag. The original Bubblewrap
+fixture also forks and executes itself to check the result.
+
+| Host | Launch channel | WM resources |
+| --- | --- | --- |
+| macOS 27.3.1 arm64, Rust 1.99.1 | Passed, same child and program PID | Passed reading the candidate, writing the checkpoint and connecting to a private Unix socket |
+| Void Linux 6.18.71_1 amd64, Rust 1.100.1 | Passed on T1, Landlock ABI 7. The program and supervisor had distinct PIDs | Refused before spawn. Literal file access, Unix socket access and trust-handoff protections required approximations |
+| PureDarwin 25.5.0 arm64 | Procage refused at cage creation. The guest lacked `sandbox_compile_string` | Unrun |
+
+An earlier Linux trial used an executable directory rule with the
+runtime base. A static fixture ran and a dynamically linked fixture got
+EACCES. The final test uses `Exec::Never` on Linux for the initial
+program and its ELF interpreter, and `Exec::Program` on macOS, which
+allows re-executing the same program. Neither requests fork permission.
+The tests use ordinary fixture bytes. They do not run Session, issue a
+grant, authenticate a client or exercise checkpoint replacement.
+
+The Mini retained logs in
+`~/.local/state/sophia-mini/procage-freebsd/` under `host-final.log`,
+`linux3.log` and `guest-final.serial`. The same macOS test executable
+ran in the guest, SHA-256
+`4e9010ee88792f6f222d0a765be120287de0d2ede089f62508ac4c65e8e21495`.
+The [fork](https://github.com/greenm01/procage) started at upstream
+`e41ed2e`. No fork changes were needed for these observations.
