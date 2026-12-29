@@ -621,6 +621,15 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, approved change of carrier.** Use
+[revision 18 and bit 27](../../sophia-shell-transfer-v1.md) for
+[Session-owned storage](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md).
+Update Session and both SDKs together. The bar has a single user and
+needs no compatibility interval for the private revision 16 experiment.
+Revision 14 stays frozen. The initial transfer profile excludes frame
+transactions. Require an explicit replacement and demonstrate parity
+before t492. Keep all host, application and workload gates below.
+
 **2026-12-29, private build.** [The Session checks](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md)
 cover 16 sources per component, 32 across Session and one 64 MiB
 receiver budget across replacements. Both private SDK producers ran
@@ -646,8 +655,7 @@ path, then t481, then this with the shell's optimizations kept, then
 
 This is step 7 of the contract's
 [migration](../../sophia-shared-pixel-memory.md#11-migration): the shell moves
-from its revision 10 ring to this contract, under the shell revision and the
-capability bit that are reserved for it.
+from its revision 10 ring to Session storage under revision 18 and bit 27.
 
 Exit: the number of sources that the shell may have is decided and its limit
 is tested; the gate of step 7 is met, with the shell workload of t448 passing
