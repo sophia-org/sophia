@@ -19,6 +19,9 @@ mod topology;
 pub(super) struct Head {
     pub(super) target: HeadRenderTarget,
     pub(super) pending: Option<crate::PendingRenderedFrame>,
+    /// Buffer handle and first byte in this head's most recent native submission.
+    #[cfg(all(test, feature = "experimental-panel-loan"))]
+    pub(super) cpu_samples: Vec<(u64, u8)>,
     pub(super) prepared: Option<crate::BoxedRenderedPrimaryPlaneScanoutSubmission>,
     pub(super) content: Option<crate::LiveProductionScanoutContent>,
     pub(super) logical_checksum: Option<u64>,
@@ -83,6 +86,8 @@ impl MirroredTarget {
                         mapping: OutputHeadMapping::Fit,
                     },
                     pending: None,
+                    #[cfg(all(test, feature = "experimental-panel-loan"))]
+                    cpu_samples: Vec::new(),
                     prepared: None,
                     content: None,
                     logical_checksum: None,
@@ -205,10 +210,18 @@ impl MirroredTarget {
             let head = &mut self.heads[*index];
             let frame = head.content.unwrap().frame().raw();
             let pending = head.pending.take().unwrap();
+            #[cfg(all(test, feature = "experimental-panel-loan"))]
+            head.cpu_samples.clear();
             // Worker completion is supplied. Image identity comes from the
             // actual queued layer; the allocation is a device-free stand-in.
             if let crate::PendingRenderedFrame::Mixed(frame, _) = &pending {
                 for layer in &frame.layers {
+                    #[cfg(all(test, feature = "experimental-panel-loan"))]
+                    if let LiveOwnedMixedCompositionLayer::Cpu { buffer, .. } = layer
+                        && let Some(&byte) = buffer.bytes.first()
+                    {
+                        head.cpu_samples.push((buffer.handle, byte));
+                    }
                     if let LiveOwnedMixedCompositionLayer::DmaBuf {
                         image_id, frame, ..
                     } = layer
