@@ -121,10 +121,6 @@ impl ShellComponentProcesses {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "private scheduler selection follows separately")
-    )]
     pub(crate) fn start_panel_sheet(
         &mut self,
         slot: usize,

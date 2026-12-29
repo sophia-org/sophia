@@ -123,7 +123,14 @@ fn a_file_that_others_can_change_is_not_allowed() {
     }
 }
 
-#[cfg(feature = "experimental-panel-default")]
+#[cfg(any(
+    feature = "experimental-panel-default",
+    all(
+        feature = "experimental-panel-loan",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    )
+))]
 #[test]
 fn panel_default_program_has_separate_size_and_digest_limits() {
     let place = Place::new("panel-check");

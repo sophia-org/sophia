@@ -249,3 +249,15 @@ fn unselected_or_missing_input_grant_never_opens_sheet() {
         }
     });
 }
+
+impl ShellComponentConnections {
+    pub(crate) fn hold_sheet_predecessor_source(
+        &mut self,
+        key: ComponentConnectionKey,
+    ) -> sophia_runtime::OwnedRingSourceReservation {
+        let geometry = sophia_runtime::OwnedRingGeometry::new(3, 4 * 1024 * 1024).unwrap();
+        self.epochs
+            .reserve_owned_ring_source(key.grant, geometry)
+            .unwrap()
+    }
+}

@@ -23,6 +23,13 @@ mod policy;
 #[cfg(feature = "experimental-panel-transfer")]
 mod private_panel;
 mod scheduling;
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+mod sheet_launch;
 
 #[cfg(test)]
 #[path = "../../../tests/support/component_reconnect.rs"]
@@ -50,6 +57,13 @@ struct Ready {
 /// shutdown path. `poll` does not start replacements, and join success alone
 /// cannot dispose byte owners. The live scheduler supplies presentation state.
 pub struct ShellComponentSession {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    sheet_start: sheet_launch::Startup,
     #[cfg(all(
         feature = "experimental-panel-loan",
         target_os = "linux",
@@ -193,6 +207,13 @@ impl ShellComponentSession {
         }
         if lean {
             self.processes.enable_lean_frame_transactions()?;
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            self.sheet_start.frames_enabled();
         } else if terminal_only {
             self.processes.enable_terminal_frame_transactions()?;
         } else {
@@ -288,6 +309,13 @@ impl ShellComponentSession {
             let _ = slot;
         }
         Ok(Self {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            sheet_start: sheet_launch::Startup::configured(selections, policy),
             processes,
             plans,
             launch_evidence: std::array::from_fn(|_| None),
@@ -478,6 +506,7 @@ impl ShellComponentSession {
             self.plans[key.slot]
                 .gpu
                 .panel_target(key.grant.connection_epoch, evidence, outputs)?;
+        self.sheet_start.check_output(key, output)?;
         let clock = self.sheet_clocks[key.slot]
             .take()
             .filter(|(active, _)| *active == key)

@@ -254,6 +254,15 @@ pub(super) fn service_components(
     )?;
     // Native startup may negotiate once its source snapshot is ready. Opening
     // and input remain separately gated by current native presentation authority.
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    if presentation == ComponentPresentation::Active {
+        components.sheet_start_outputs(outputs);
+    }
     if let Err(error) = components.start_next(Instant::now(), |role| {
         // A covered desktop cannot present a replacement. Keep servicing and reaping existing roles.
         presentation == ComponentPresentation::Active

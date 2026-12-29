@@ -118,3 +118,48 @@ fn selected_sheet_retains_pending_authentication_until_stop_is_serviced() {
     assert!(!owner.process_retained(key));
     assert!(owner.slots[0].process.is_none());
 }
+
+#[test]
+fn sheet_budget_refusal_cancels_the_listener_without_retaining_an_attempt() {
+    let launches = LaunchCoordinator::new(Default::default(), factotum::namespaces());
+    let (mut owner, directory) = owner(&launches);
+    let old = owner.reserve_start(0).unwrap();
+    // A 12 MiB source leaves less than the 16 MiB minimum in the bar's 24 MiB allowance.
+    let pin = owner.connections.hold_sheet_predecessor_source(old);
+    owner.request_stop(old).unwrap();
+    let before = owner.collect();
+    assert_eq!((before.active_epochs, before.retired_epochs), (0, 1));
+
+    let error = owner
+        .start_panel_sheet(
+            0,
+            |_, _| panic!("refused reservation reached preparation"),
+            INPUT,
+        )
+        .unwrap_err();
+    assert_eq!(
+        crate::component_start_cause::classify(&error).as_str(),
+        "content_budget"
+    );
+    assert_eq!(owner.attempt(0), Some(old));
+    assert_eq!(owner.phase(old).unwrap(), ComponentConnectionPhase::Revoked);
+    assert!(!owner.process_retained(old));
+    assert_eq!(owner.collect(), before);
+    assert!(!directory.join("t533.9p").exists());
+    assert_eq!(
+        owner.connections.socket_path(0).unwrap(),
+        directory.join("shell.sock")
+    );
+    assert!(directory.join("shell.sock").exists());
+
+    drop(pin);
+    assert!(owner.collect().quiescent());
+    let next = start(&mut owner);
+    assert_eq!(next.grant.connection_epoch, old.grant.connection_epoch + 2);
+    assert_eq!(
+        next.grant.content_grant_epoch,
+        old.grant.content_grant_epoch + 2
+    );
+    assert!(!owner.connections.sheet_selected(next));
+    owner.request_stop(next).unwrap();
+}

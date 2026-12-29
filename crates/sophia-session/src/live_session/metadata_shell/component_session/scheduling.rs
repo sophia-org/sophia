@@ -70,22 +70,52 @@ impl ShellComponentSession {
             }
             return Err(reason.into());
         }
-        let result = self.processes.start(
-            slot,
-            |key, socket| {
-                #[cfg(feature = "experimental-panel-transfer")]
-                let prepared = match program.as_deref() {
-                    Some(path) => plan.prepare_program(key, socket, path),
-                    None => plan.prepare(key, socket),
-                };
-                #[cfg(not(feature = "experimental-panel-transfer"))]
-                let prepared = plan.prepare(key, socket);
-                let (spec, evidence) = prepared.map_err(|e| e.to_string())?;
-                self.launch_evidence[slot] = Some((key, evidence));
-                Ok(spec)
-            },
-            self.policy,
-        );
+        #[cfg(not(feature = "experimental-panel-transfer"))]
+        let program = None::<std::path::PathBuf>;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let (sibling, sheet) = self.sheet_start.take(slot).unzip();
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let program = sibling.or(program);
+        let prepare = |key: ComponentConnectionKey, socket: &Path| {
+            let prepared = match program.as_deref() {
+                Some(path) => plan.prepare_program(key, socket, path),
+                None => plan.prepare(key, socket),
+            };
+            let (spec, evidence) = prepared.map_err(|e| e.to_string())?;
+            self.launch_evidence[slot] = Some((key, evidence));
+            Ok(spec)
+        };
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let result = if let Some(output) = sheet {
+            let result = self.processes.start_panel_sheet(slot, prepare, self.policy);
+            self.sheet_start
+                .started(slot, output, result.as_ref().ok().copied());
+            result
+        } else {
+            self.processes.start(slot, prepare, self.policy)
+        };
+        #[cfg(not(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        )))]
+        let result = self.processes.start(slot, prepare, self.policy);
         #[cfg(feature = "experimental-panel-transfer")]
         let result = if trial {
             result.and_then(|key| self.processes.select_trial(key))

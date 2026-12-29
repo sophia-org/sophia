@@ -81,12 +81,26 @@ impl ReviewedPrograms {
 
     // A separate list, size bound and cache for the private panel. This
     // check cannot add a program to application admission or vice versa.
-    #[cfg(feature = "experimental-panel-default")]
+    #[cfg(any(
+        feature = "experimental-panel-default",
+        all(
+            feature = "experimental-panel-loan",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        )
+    ))]
     pub(crate) fn panel(path: &Path, digest: [u8; 32]) -> bool {
         Self::new(&[digest]).check_panel(path)
     }
 
-    #[cfg(feature = "experimental-panel-default")]
+    #[cfg(any(
+        feature = "experimental-panel-default",
+        all(
+            feature = "experimental-panel-loan",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        )
+    ))]
     fn check_panel(&self, path: &Path) -> bool {
         const PANEL_LIMIT: u64 = 64 * 1024 * 1024;
         path.is_absolute()

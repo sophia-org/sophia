@@ -11,6 +11,23 @@ fn number(words: &mut SplitWhitespace<'_>, prefix: &str) -> Option<u64> {
 pub(super) fn reduce(mut words: SplitWhitespace<'_>) -> Option<String> {
     (words.next()? == "schema=1").then_some(())?;
     let status = words.next()?.strip_prefix("status=")?;
+    // Reservation can fail before either epoch exists. Do not invent one.
+    if status == "launch" {
+        let slot = number(&mut words, "slot=")?;
+        let cause = words.next()?.strip_prefix("cause=")?;
+        if slot >= sophia_config::MAX_SHELL_COMPONENTS as u64
+            || !matches!(
+                cause,
+                "selected" | "outputs" | "program" | "spent" | "launch" | "profile" | "recovery"
+            )
+            || words.next().is_some()
+        {
+            return None;
+        }
+        return Some(format!(
+            "sophia_panel_sheet schema=1 status=launch slot={slot} cause={cause}"
+        ));
+    }
     let epoch = number(&mut words, "connection_epoch=")?;
     let grant = number(&mut words, "content_grant_epoch=")?;
     if epoch == 0 || grant == 0 {
