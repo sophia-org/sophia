@@ -16,9 +16,10 @@ requires Session to retain a readable image without further producer work.
 ## Finding
 
 On Crunch, Session refused to publish the short frame. A second window
-presented before the deadline and again after it. The first lane still
-waited one nanosecond before the deadline and closed at the deadline.
-Its previous Engine image kept the same identity and every byte.
+presented while the first waited. One nanosecond before the deadline,
+the first lane still waited. At the deadline it closed. The second
+window presented again at that same clock value, after Session handled
+the expiry. The first window kept its previous image ID and every byte.
 
 The CPU panel's `PanelReceiver` and the test window's `ApplicationImages`
 both use `sophia_runtime::private_transfer::Receiver`.
