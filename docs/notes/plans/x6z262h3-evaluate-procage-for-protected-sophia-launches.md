@@ -42,8 +42,11 @@ with weaker protection.
 **PureDarwin.** Track [issue 350](https://github.com/PureDarwin/PureDarwin/issues/350)
 for the minimal ARM64 image's shared library. Work on macOS admission
 can proceed independently. The [guest trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#loading-libsandbox-in-puredarwin)
-also found two independent limits on regular expressions and
-case-sensitive paths. Test a native implementation in the
+found limits on grouped expressions, process information and
+case-sensitive paths. [Compare the compilers](#compare-the-puredarwin-compilers)
+before testing any change in a guest. Build the three minimal ARM64
+images with the library and repeat the checks from a clean boot.
+Test a native implementation in the
 [development fork](https://github.com/greenm01/procage) only where it can
 enforce the requested policy. Repeat the same positive and negative
 controls on the pinned guest before enabling a role there.
@@ -120,3 +123,24 @@ Then connect the headless Session owner to the real WM files. Require a
 successful attach, policy activation and one committed layout. The
 [supervisor results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-login-on-macos)
 cover only the test root.
+
+## Compare the PureDarwin compilers
+
+From `tools/probes/procage` on macOS, set `PD` to a PureDarwin checkout.
+The [example](../../../tools/probes/procage/examples/profile.rs) emits
+Procage's channel policy before host path resolution. The
+[comparison](../../../tools/probes/procage/compare_sbpl.c) links the
+selected compiler directly and never installs a profile.
+
+```sh
+src="$PD/src/Libraries/libsandbox"
+out=$(mktemp -d)
+cargo run --locked --example profile > "$out/probe.sb"
+cc -I"$src" "$src/sbpl.c" compare_sbpl.c -o "$out/compare"
+"$out/compare" "$out/probe.sb"
+```
+
+Exit 1 means at least one compiler refused the grouped deny rule or
+the policy. Exit 2 means the input could not be read or was missing.
+Keep the first refusal for each mode. A successful compile still needs
+separate enforcement tests.

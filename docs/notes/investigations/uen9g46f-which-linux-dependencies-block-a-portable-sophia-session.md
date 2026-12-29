@@ -240,3 +240,29 @@ The Mini retained the guest transcripts `guest-symbols-1798560625.serial`,
 `guest-deny-1798560862.serial` and `guest-library-1798560575.serial` under
 `~/.local/state/sophia-mini/procage-freebsd/`. The library had SHA-256
 `645364740376bf4364c7ec449ea3c10d6e989a0c2b5e4161b3b09a6c3734b551`.
+
+## PureDarwin packaging and strict compilation
+
+Local commit `9e7ffb8` on `arm64/include-libsandbox` in the
+[PureDarwin fork](https://github.com/greenm01/PureDarwin) adds the existing
+library to the minimal ARM64 virt debug, release and netboot images.
+Crunch parsed both Nix files and evaluated the three package lists
+with stand-in derivations. We have yet to build or boot these images.
+
+We [compared the compilers](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-puredarwin-compilers)
+from `v2026.12.1` and the fork at `9e7ffb8`. Both ran on the Mini and in
+the pinned ARM64 guest. Each gave the same first refusal in each mode.
+
+| Profile | Ordinary compilation | Strict compilation |
+| --- | --- | --- |
+| Deny reads matching `^/tmp/(red\|blue)$` | Unsupported regular expression | Compiled |
+| Procage runtime base with `Exec::Program` | Grouped expression on line 19 | Cannot enforce the denial of `process-info-pidinfo` on line 5 |
+
+Strict mode expands the simple group. It still cannot compile the
+channel policy. The profile came from Procage's policy library before
+any host-specific additions. The test never applied the result or
+started a protected child. We kept the original deny rules.
+
+The Mini retained `package-check2.log` and `guest-compare-1798561695.serial`
+in the trial directory. The input profile had SHA-256
+`8c2a5d01fba4638205fe2ba713ece057a2d90c843cfc38f04a176792860782be`.
