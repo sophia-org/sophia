@@ -727,3 +727,22 @@ lifetime handling, unexpected exits, public socket admission, a login
 session and physical devices remain separate work. The Mini retained
 `verified.log`, `cocoa.log` and the two display captures under
 `~/.local/state/sophia-mini/procage-freebsd/session/`.
+
+## Preparing the full ARM64 guest
+
+On December 29, 2026, the Mini rebuilt the protected guest after
+`7dbc52380`. The 21 compiler warnings came from helpers whose callers
+only build on Linux. The guest build emitted no warnings. The minimal
+control still matched all six frames, including the first key after
+47 seconds idle and the restored state after restarting the WM.
+
+For a separate test of the [full disk tools](../../puredarwin-vm.md#full-arm64-image),
+Crunch staged the Argon job and a locally built sandbox library on a
+read-only copy of the minimal image. The preparer found both partitions
+and QEMU compared the resulting disk with the modified raw copy byte
+for byte. Both test boots loaded the staged library and compiled a
+parameterized profile. The pinned kernel refused the grant. The
+development kernel ran the protected session with all six frames
+matching. These results cover the preparation and boot code only.
+They do not establish which library the full image ships or that the
+full desktop image boots.

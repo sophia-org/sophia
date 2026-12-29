@@ -81,3 +81,48 @@ and retire before the guest exits. The CPU fixture paints synthetic content.
 This check covers a private Session worker with a shared Factotum owner on
 a virtual display. Physical input, login, lock and application rendering
 require separate tests.
+
+### Full ARM64 image
+
+Build the full QEMU target on an x86-64 Linux host with Nix flakes,
+Python 3.11 or later, GNU coreutils, sfdisk, debugfs, mtools, qemu-img
+and qemu-io. Reserve room for the Nix build, two copies of the raw image
+and a compressed bundle. Use a clean PureDarwin checkout for the image
+and the separate development kernel from the protected WM setup.
+
+```sh
+git clone https://github.com/PureDarwin/PureDarwin.git upstream
+git -C upstream checkout --detach b2385bf56d37946682209cd46994c95c7c43cc72
+(cd upstream && nix build .#image-arm64-virt-full --no-write-lock-file)
+python3 -B tools/darwin/prepare_full.py \
+  upstream/result/puredarwin-arm64-virt-full.img "$KC" bundle
+```
+
+The preparer reads the GPT and edits a scratch copy. It replaces the
+Argon startup job with a one-shot test so only one process owns the
+display. The stock disk retains the upstream kernel. A second disk
+overlays the EFI partition with the development kernel. The preparer
+checks the changed disk against the raw copy and records SHA-256 digests.
+Keep the original build and transfer the whole `bundle` directory to
+the Mac. Use a trusted build. The manifest detects mismatched files
+but cannot authenticate its source.
+
+```sh
+python3 -B tools/darwin/test_full_guest.py
+tools/darwin/run wm-check "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE" --full "$BUNDLE"
+tools/darwin/run wm "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE" --full "$BUNDLE"
+```
+
+Each boot uses 6 GiB of guest memory, a fresh writable overlay and a
+separate, temporary ext4 disk for the test programs. No login or network
+is needed. The check boots the upstream kernel first and requires the
+Rust launcher to refuse the unsupported program grant. It then boots
+the development kernel and runs the same two-window checks as above.
+Interactive mode boots only the development kernel. Omit `--full` to
+repeat the minimal image control.
+
+On both full boots, a separate probe loads the guest's
+`/usr/lib/libsandbox.1.dylib`, sets a profile parameter, compiles a rule
+and frees the profile. This tests the shipped library independently.
+The protected launcher still links the development compiler for its
+strict policy and requires kernel support for the program grant.

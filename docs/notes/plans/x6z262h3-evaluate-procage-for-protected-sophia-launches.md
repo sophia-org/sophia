@@ -58,8 +58,9 @@ qualifies. A failed launch must never retry with weaker protection.
 
 ## Host checks
 
-**PureDarwin.** Track [issue 350](https://github.com/PureDarwin/PureDarwin/issues/350)
-for the minimal ARM64 image's shared library. The
+**PureDarwin.** [Issue 350](https://github.com/PureDarwin/PureDarwin/issues/350)
+is closed. Use the [full ARM64 image](../../puredarwin-vm.md#full-arm64-image)
+to check the shipped shared library. Keep the minimal disk as a control. The
 [native sandbox check](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-sandbox-on-puredarwin)
 covers case-sensitive fixtures and grouped expressions. Procage still
 rejects the volume. The [channel profile test](#test-the-channel-profile-in-puredarwin)
@@ -81,8 +82,9 @@ files, public socket refusal and unplanned child loss before considering a
 general backend. Keep rejecting paths whose identity the backend cannot verify.
 
 [Compare the compilers](#compare-the-puredarwin-compilers)
-after each change. Preserve every denial. Build the three minimal ARM64
-images with the library and repeat the checks from a clean boot.
+after each change. Preserve every denial. Require the full image's stock
+kernel to refuse the unsupported launch before running the protected
+session with the development kernel.
 Test a native implementation in the
 [development fork](https://github.com/greenm01/procage) only where it can
 enforce the requested policy. Repeat the same positive and negative

@@ -1,4 +1,5 @@
 """Check Sophia on an isolated PureDarwin ARM64 virt guest."""
+from contextlib import chdir
 import hashlib
 import json
 import os
@@ -62,7 +63,8 @@ def desktop_files(binary, debugfs, private=False):
             files.append(("libxkbcommon.dylib", "libxkbcommon.dylib"))
     source = fetch(GOP + "PDGOP.c", "cf33421d35371624694b2f2ccfd9273b79f214d44f7bd16ed80b5c0ac193bd87")
     fetch(GOP + "include/PDGOP.h", "37eef6a483eff5135dfc6dc5b018c0eefffd5fe25a66edba35fbef32f9b755b8")
-    run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
+    if debugfs is not None:
+        run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
     run("clang", "-O2", "-Wall", "-Werror", "-Wno-deprecated-declarations",
         *(["-DSOPHIA_PRIVATE_WM"] if private else []),
         "-I", CACHE, source, HERE / "virt_frame.c", HERE / "frame_transfer.c",
@@ -212,7 +214,7 @@ def interact(vm, private=False):
         raise RuntimeError(f"QEMU exited with {vm.returncode}: {tail!r}")
 
 
-def exercise(vm, reference, sandbox, profiles=None):
+def exercise(vm, reference, sandbox, profiles=None, full=None):
     def wait(marker):
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
@@ -225,7 +227,16 @@ def exercise(vm, reference, sandbox, profiles=None):
             time.sleep(.1)
         raise RuntimeError(f"guest did not reach {marker!r}: {log[-800:]!r}")
 
-    wait(b"2004h")
+    if full:
+        wait(b"SOPHIA_FULL_BOOT")
+        wait(b"SOPHIA_LIBRARY_OK")
+        print("PASS  Guest libsandbox compiled and freed a profile", flush=True)
+        if sandbox:
+            wait(b"EXIT=0")
+            profiles.check(Path("serial").read_bytes())
+            return
+    else:
+        wait(b"2004h")
     if sandbox:
         guest_command = b"uname -a; /sandbox-check"
         if profiles:
@@ -240,8 +251,9 @@ def exercise(vm, reference, sandbox, profiles=None):
             profiles.check(log)
         print("PASS  PureDarwin enforced the file grants and the child used both streams")
         return
-    vm.stdin.write(b"uname -a; /virt-frame --desktop; echo EXIT=$?\r")
-    vm.stdin.flush()
+    if not full:
+        vm.stdin.write(b"uname -a; /virt-frame --desktop; echo EXIT=$?\r")
+        vm.stdin.flush()
     wait(b"SOPHIA_MACH_FRAME 1 R")
     log = Path("serial").read_bytes()
     if b"DEBUG_ARM64_VIRT" not in log or b"IOVirtIOGPU" not in log:
@@ -291,18 +303,27 @@ def native_frames(binary):
     return reference
 
 
-def boot(binary, reference, profiles=None):
-    prepare(binary, profiles)
+def boot(binary, reference, profiles=None, full=None):
+    if full:
+        extra = full.stage(binary, profiles, desktop_files)
+        machine = "virt,highmem=on,highmem-mmio=off,highmem-ecam=off,highmem-redists=off,gic-version=3"
+        memory = "6144"
+        disk = "file=guest.img,format=qcow2,if=none,id=disk"
+    else:
+        prepare(binary, profiles)
+        extra = profiles.extra_drives() if profiles else []
+        machine = "virt,highmem=off,gic-version=3"
+        memory = "2048"
+        disk = "file=guest.img,format=raw,if=none,snapshot=on,id=disk"
     firmware = Path(subprocess.check_output(["brew", "--prefix", "qemu"], text=True).strip()) / "share/qemu/edk2-aarch64-code.fd"
-    args = ["qemu-system-aarch64", "-machine", "virt,highmem=off,gic-version=3",
-            "-cpu", "host", "-accel", "hvf", "-smp", "2", "-m", "2048", "-bios", firmware,
+    args = ["qemu-system-aarch64", "-machine", machine,
+            "-cpu", "host", "-accel", "hvf", "-smp", "2", "-m", memory, "-bios", firmware,
             "-device", "virtio-gpu-pci",
-            "-drive", "file=guest.img,format=raw,if=none,snapshot=on,id=disk",
+            "-drive", disk,
             "-device", "virtio-blk-pci,drive=disk", "-nic", "none",
             "-display", "cocoa,show-cursor=on" if binary and reference is None else "none",
             "-serial", "stdio", "-no-reboot"]
-    if profiles:
-        args.extend(profiles.extra_drives())
+    args.extend(extra)
     args.extend(["-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet"])
     if reference is not None:
         args.extend(["-qmp", "unix:qmp,server=on,wait=off"])
@@ -310,7 +331,7 @@ def boot(binary, reference, profiles=None):
         args.extend(["-name", "Sophia | PureDarwin ARM64"])
     with open("serial", "wb") as log, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=log, stderr=log) as vm:
         try:
-            exercise(vm, reference, binary is None, profiles)
+            exercise(vm, reference, binary is None, profiles, full)
         finally:
             if vm.poll() is None:
                 vm.kill()
@@ -320,12 +341,19 @@ if __name__ == "__main__":
     from sandbox_profiles import PROFILES, ProfileCheck, RustCheck
 
     profiles = None
-    if len(sys.argv) == 7 and sys.argv[1] in ("wm", "wm-check"):
+    if sys.argv[1:2] in (["wm"], ["wm-check"]):
         from private_session import PrivateSession
-        session = PrivateSession(*sys.argv[2:])
-        with tempfile.TemporaryDirectory() as tmp:
-            os.chdir(tmp)
-            boot(session.build(), True if sys.argv[1] == "wm-check" else None, session)
+        from full_guest import FullGuest
+        if len(sys.argv) != 7 and not (len(sys.argv) == 9 and sys.argv[7] == "--full"):
+            raise SystemExit("expected wm or wm-check PD PROCAGE KERNEL WM PROFILE [--full BUNDLE]")
+        session = PrivateSession(*sys.argv[2:7])
+        full = FullGuest(sys.argv[8], session.kernel, verify) if len(sys.argv) == 9 else None
+        checking = sys.argv[1] == "wm-check"
+        if full and checking:
+            with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+                boot(None, None, RustCheck(session.pd, session.fork), full)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            boot(session.build(), True if checking else None, session, full)
         raise SystemExit(0)
     if len(sys.argv) in (4, 5) and sys.argv[1] == "rust-check":
         binary = None
